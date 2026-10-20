@@ -147,7 +147,7 @@ namespace RerunXR.Client
             if (reader.BaseStream.Position != reader.BaseStream.Length) throw new InvalidDataException("Trailing SERS bytes");
         }
     }
-    public enum VideoCodec : byte { H264 = 0, H265 = 1, Av1 = 2 }
+    public enum VideoCodec : byte { H264 = 0, H265 = 1, Av1 = 2, Vp8 = 3, Vp9 = 4 }
     public sealed class VideoSample
     {
         public BinaryHeader Header { get; }
@@ -160,7 +160,7 @@ namespace RerunXR.Client
         {
             using var reader = PayloadReader.Open(frame, "VSMP", 17, out var header); Header = header;
             StreamId = reader.ReadUInt32(); var codec = reader.ReadByte(); var keyframe = reader.ReadByte();
-            if (codec > 2 || keyframe > 1 || reader.ReadUInt16() != 0) throw new InvalidDataException("Invalid VSMP codec, flags or padding");
+            if (codec > (header.Minor == 1 ? 4 : 2) || keyframe > 1 || reader.ReadUInt16() != 0) throw new InvalidDataException("Invalid VSMP codec, flags or padding");
             Codec = (VideoCodec)codec; Keyframe = keyframe == 1; Pts = reader.ReadInt64();
             Data = reader.ReadBytes(Header.PayloadLength - 16);
         }

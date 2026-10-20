@@ -12,6 +12,7 @@ mod sampling;
 pub mod series;
 pub mod source;
 pub mod temporal;
+pub mod video;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};
@@ -46,6 +47,7 @@ pub struct Recording {
     pub db: EntityDb,
     pub transforms: TransformResolutionCache,
     pub(crate) density_cache: density::DensityCache,
+    pub(crate) video_cache: video::VideoCache,
 }
 
 #[derive(Default)]
@@ -64,6 +66,7 @@ impl StoreHub {
                     db,
                     transforms,
                     density_cache: Default::default(),
+                    video_cache: Default::default(),
                 }
             });
         }

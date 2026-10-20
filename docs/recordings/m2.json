@@ -277,7 +277,7 @@
       "bytes": 177063645,
       "license": "CC-BY-4.0",
       "attribution": "Humaid Tech Inc., EgoViz-120: 120 Hours of Synchronized Real-World Egocentric Data, 2026",
-      "status": "acquired and inventoried; video/ROS software acceptance pending",
+      "status": "video replay software accepted; ROS software and physical headset gates pending",
       "streams": {
         "MarkerArray_messages": 900,
         "markers_add": 1332,
@@ -292,7 +292,12 @@
         "No finite marker lifetimes",
         "No DELETEALL"
       ],
-      "provenance": "RERUN_XR_BUILDS/m2/egoviz-120-source-inventory.json"
+      "provenance": "RERUN_XR_BUILDS/m2/egoviz-120-source-inventory.json",
+      "software_acceptance": {
+        "feature": "video replay",
+        "evidence": "RERUN_XR_BUILDS/video/delivery-manifest.json",
+        "hardware_verified": false
+      }
     },
     {
       "file": "ros2-localization-tutorial/sensor-data-real.mcap",

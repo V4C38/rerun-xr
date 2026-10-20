@@ -14,7 +14,7 @@ The first message is `hello_request`:
 {"type":"hello_request","protocol":"rerun-xr/1","token":"session-token","ts_client":1234.5,"max_minor":1,"extensions":["entity_attachments","multi_view"],"rates":{"points":10},"min_rates":1,"budgets":{"max_points":8000000}}
 ```
 
-`hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Unsupported video, live, writeback, map tiles and viewer sync are unavailable. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. `hello.minor` selects 0 or 1, never above the requested `max_minor` (omitted means 0). Optional `entity_attachments` and `multi_view` extensions are acknowledged independently in `hello.extensions`. `multi_view` is enabled for file/connected sources; built-in fixtures and legacy clients retain the single-view contract. Playback supports paused/playing modes and 0.5×, 1× and 2× speed.
+`hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Live, writeback, map tiles and viewer sync availability are explicit. Video passthrough requires negotiated `video_streams`; JPEG fallback uses the ordinary image path. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. `hello.minor` selects 0 or 1, never above the requested `max_minor` (omitted means 0). Optional `entity_attachments` and `multi_view` extensions are acknowledged independently in `hello.extensions`. `multi_view` is enabled for file/connected sources; built-in fixtures and legacy clients retain the single-view contract. Playback supports paused/playing modes and 0.5×, 1× and 2× speed.
 
 `min_rates` accepts 1–2 Hz, bounded by the mesh class's 2 Hz maximum. Default point/depth/image/mesh caps are 10/5/10/2 Hz. The server rejects requests outside the supported ranges.
 
@@ -29,7 +29,7 @@ The first message is `hello_request`:
 
 Changes are transactional: an invalid cursor or budget emits `error` and retains the previous session state. Instance reductions retain every nonempty source and its primitive parts; insufficient totals reject the candidate budget. Client cursors and subscriptions are independent. Authentication failures emit an error and close. No robot adapter is connected.
 
-While subscribed views are visible, `blueprint` describes their source-derived layout, `time` states the authoritative cursor, and `scene` replaces the subscribed visible set. Source `entity_idx` is stable across views; presentation keys are `(view_id, entity_idx)`. Entities have `kind`, `blob_ids`, `resource_blob_ids`, `pos`, `quat`, `scale`, `params`, `rate` and `density`. `resource_blob_ids` are immutable dependencies, including a mesh's IMG texture: request and retain them with the primary blobs, without creating an image panel. `scene.decimated` lists reduced source entities and `scene.prefetch` is currently empty.
+While subscribed views are visible, `blueprint` describes their source-derived layout, `time` states the authoritative cursor, and `scene` replaces the subscribed visible set. Source `entity_idx` is stable across views; presentation keys are `(view_id, entity_idx)`. Entities have `kind`, `blob_ids`, `resource_blob_ids`, `pos`, `quat`, `scale`, `params`, `rate` and `density`. `resource_blob_ids` are immutable dependencies, including a mesh's IMG texture: request and retain them with the primary blobs, without creating an image panel. `scene.timeline` and exact signed-i64 `scene.t` identify the cursor used to extract that snapshot. Both fields are optional for legacy peers and must appear together. A paused client keeps its loading state until the scene identity matches the authoritative `time`; receiving a newer time alone must not make a previous seek appear ready. `scene.decimated` lists reduced source entities and `scene.prefetch` is currently empty.
 
 With `entity_attachments`, an entity may have additional `attachments` containing ScenePart fields (`kind`, blob/dependency IDs, pose, params and rate/density) under the same source and view identity. A representation kind must be unique within that presentation. Cache content IDs once across views/attachments; key presentation state by the view/source pair. Clients lacking the extension receive supported primary representations and explicit diagnostics for additional unsupported combinations.
 
@@ -186,7 +186,7 @@ Calibration and inherited transforms follow the current cursor even within a dep
 delivery interval. RGB registration instead resolves the camera and image affine at
 the original depth sample, so moving calibration cannot pair unrelated source frames.
 For converted recordings, the default timeline preference is `frame`, `recording`,
-`log_time`, then another temporal timeline; explicit timeline requests override it.
+`message_log_time` (MCAP), `log_time`, then another temporal timeline; explicit timeline requests override it.
 
 Registered color uses an immutable `IMG ` dependency in `resource_blob_ids`, with
 `color_blob_id`, `color_sample_time`, `color_depth_sample_time`, `color_max_delta_ns`
@@ -232,8 +232,8 @@ Unsupported archetypes appear as `kind:"unsupported"`, with no blobs and `params
 
 Rust and portable C# implement the following unchanged brief layouts with minor 0
 and envelope flags 0. INST and SERS now support source extraction, delivery and Unity presentation for the Go2 subset; POSE remains a typed reader/encoder without general instanced-mesh source delivery.
-The session can cache validated INST, POSE and SERS frames; VSMP requires a future
-active decoder session and is rejected explicitly rather than retained in the blob cache.
+The session caches validated INST, POSE and SERS frames. Negotiated VSMP samples
+enter bounded decoder input queues and are never retained in the immutable blob cache.
 Existing minor-0 PNTS, LINE, MESH, DPTH and IMG bytes/goldens are unchanged. Changed layouts require negotiated minor 1, with explicit optional-field flags described here.
 
 | FourCC | Payload, little endian |
@@ -270,3 +270,54 @@ queries pending the separate transform-class cap implementation.
 Minor-1 `INST` uses byte 1 of its 8-byte prefix as a screen-space flag (0 or 1); bytes 2–3 remain zero. With flag 1, X/Y scales are UI-point radii and Z is the full arrow length. The server emits this extension only at minor 1. Primitive codes and 44-byte records stay unchanged; legacy byte 1 is always zero. GPU instance counts, residency and uploads are bounded, with source/delivered counts exposed in scene density.
 
 Minor-1 `SERS` adds series flag bit 1 for gaps. After any band arrays, append `u8 break_before[n]`, each 0 or 1. A true value prevents connecting the previous sample to that bucket. Minor 0 rejects this bit; bit 0 remains the unchanged uncertainty-band layout. Min/max reduction queries the requested visible window using pixel buckets, retains actual recorded scalar values and exact timestamps, and reports source channel identity in scene params. Unavailable/cleared values create gaps rather than an invented zero or bridge. Recorded command-velocity channels stay distinct from odometry-derived quantities. The current portable plot displays the envelope, axes, series metadata and replay cursor; general later-milestone plot archetypes remain separate.
+
+## Negotiated recorded video
+
+Minor 1 plus `video_streams` enables native video delivery. `hello_request.decoders`
+contains available `h264`, `h265`, `av1`, `vp8`, `vp9` decoders. The client probes
+actual Editor/Android decoder availability. `max_video_streams` defaults to two
+(0–8), and `max_video_px` defaults to 921,600 (at most 2,304,000 for the explicit
+authentic HD verification configuration). Incompatible codecs, dimensions, excess
+streams or a reported decoder failure use marked JPEG image panels at
+`video_transcoded` (default 5 Hz, bounded by `min_rates`). Decoding happens outside
+the source lock, with one host job at a time and bounded output/cache residency.
+
+One source entity owns a decoder shared across its view instances. A fresh positive
+stream ID starts each seek/source generation; IDs are never reused in a connection.
+`video_stream` precedes its samples and includes `stream_id`, `entity_idx`, `view_id`,
+`codec`, `width`, `height`, `timescale`, `pts_origin`, `target_pts`, `csd0`, `csd1`,
+`color_matrix` and nullable `full_range`. Codec initialization is decoder-ready
+Annex-B/OBU data. Native PTS ticks remain exact signed integers; timescale zero
+explicitly means sequence ticks without an invented frame rate. MP4 samples retain
+decode order and original distinct DTS/PTS. Source row timestamps are mapped from
+the selected UI timeline to the recorded native timestamp clock when present.
+
+`VSMP` retains its existing 16-byte payload prefix. Minor-0 codec IDs 0/1/2 remain
+H264/H265/AV1; minor 1 adds VP8=3 and VP9=4. Envelope flags remain zero. The envelope
+blob ID is `(stream_id << 32) | ordinal`, starting at ordinal one. Each generation
+starts with the preceding keyframe. `video_target {stream_id,target_pts}` moves the
+exact selected source frame during forward playback without resetting the decoder.
+Select the last source PTS at or before the cursor; hold bounded future output and
+never present future sensor data on a paused seek. `video_end` follows the last
+encoded packet, and the client flushes the decoder only after queued input drains.
+`video_stop` cancels the generation; late packets/acknowledgements cannot revive it.
+
+Transport admits at most 32 unconsumed samples and 8 MiB per decoder. The decoder
+acknowledges actual encoded-input consumption with
+`video_ack {stream_id,sample_id}`; receipt alone never grants credit. The client
+pumps acknowledgements while paused. `video_failed {stream_id,entity_idx,reason}`
+can demote only the current owned generation to JPEG fallback. Malformed or stale
+failure reports cannot demote another source or replacement generation.
+
+Editor FFmpeg and Android MediaCodec use the same bounded decoder interface. Three
+leased Y/UV output slots apply backpressure; crop/row/pixel strides are packed into
+persistent R8/RG8 texture uploads. BT.601/709 full/limited metadata is authoritative.
+Absent color metadata visibly infers BT.601 limited, matching the pinned host
+decoder's input interpretation; source pixels and inference are independently
+verified. Video uploads share the workspace byte allowance with other classes.
+
+Independent wire fixtures, ABI details and malformed records:
+[video-streams](tests/fixtures/video-streams/ABI.md). Authentic acceptance uses
+`scripts/verify-video-replay.py` plus Unity captures and the native backend tests.
+An AAR or APK establishes packaging; physical decoding, stereo and throughput remain
+hardware gates.

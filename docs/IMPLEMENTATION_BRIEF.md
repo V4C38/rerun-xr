@@ -819,7 +819,7 @@ The fragment shader shades the point like Rerun's point renderer, as a sphere im
   - **Decode:** the decoder writes into an `ImageReader` in `YUV_420_888`. The plugin copies the Y plane and interleaved UV plane into two pooled direct `ByteBuffer`s, which the Unity side uploads into an R8 and an RG8 texture.
   - **Display:** a shader converts YUV to RGB with the matrix from the decoder's output format (BT.601 / BT.709, full or limited range).
   - **Cost:** about 1.4 MB per 720p frame.
-  - **Seeking:** decode from the keyframe the server sends and drop frames until `pts ≥ t`.
+  - **Seeking:** decode from the preceding keyframe in source decode order. Select the last source presentation timestamp at or before the cursor; never show a future frame on a paused seek. Preserve original native PTS ticks, including B-frame reordering. Hold bounded future output during forward playback and flush EOF for delayed final frames.
   - **Zero-copy import:** when S4 measures the copy cost above budget, the plugin imports the decoder's `AHardwareBuffer` as a `VkImage` with a `VkSamplerYcbcrConversion` and converts to an RGBA render texture in one pass. That becomes the only video path.
   - **Transcoded video** arrives as `IMG ` frames and uses the image path.
 - **Audio (`PCM `):**
@@ -1475,10 +1475,12 @@ through visible Unity output and verification, using the same checkpoint rule.
 | ROS 2 scan and marker replay | Upstream plus custom LaserScan and Marker/MarkerArray lenses, named TF, namespaces/IDs, replacement, lifetimes, DELETE/DELETEALL and local mesh resources. Accept using an authentic ROS 2 recording; generated messages only supplement lifecycle tests. |
 | Recorded blueprint layouts | BlueprintReader classes/filters/origins/shares/tabs/backgrounds/settings and Horizontal/Vertical/Grid/Tabs containers, independent subscriptions/membership, camera linking and explicit later-milestone view cards, through an actual recorded layout. |
 
-The full M2 exit additionally requires all these features and the authentic RGB-D
-and ROS demos. M3 polish, M4 general live/scale work, M5 remaining views, M6 general
-picking/write-back/viewer synchronization and M7 release remain outside this
-Go2-first effort except for the dependencies explicitly named above.
+Calibrated RGB-D and video replay software now pass their full feature gates;
+see M2_CHECKLIST.md and PROGRESS.md for recording-bound evidence. The full M2 exit
+requires every remaining row and authentic ROS acceptance. Continue through M4–M7
+after the remaining M2 features; M3 software is accepted and its hardware gates
+remain explicit. The earlier Go2-first boundary does not limit the user's current
+authorization to finish the full roadmap.
 
 ### M3 — Presentation quality
 

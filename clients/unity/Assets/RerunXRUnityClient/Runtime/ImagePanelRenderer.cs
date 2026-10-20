@@ -220,7 +220,7 @@ namespace RerunXR.Presentation
                     pendingBySource[entity.entity_idx]=entity.blob_ids[0];
                 if(!snapshots.ContainsKey((entity.Key,entity.blob_ids[0])))snapshots[(entity.Key,entity.blob_ids[0])]=entity;
                 if(!Playing)panel.Canvas.enabled = false;
-                panel.Caption.text=$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
+                panel.Caption.text=((bool?)entity.Parameters["transcoded"]==true?"transcoded · ":"")+$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
                 panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
             }
             Revision = revision;RefreshChrome();
@@ -346,7 +346,7 @@ namespace RerunXR.Presentation
                 var fit=Mathf.Min(panel.Chrome.ContentRect.width/r.Tile.Width,panel.Chrome.ContentRect.height/r.Tile.Height);
                 panel.Image.rectTransform.sizeDelta = new Vector2(r.Tile.Width*fit,r.Tile.Height*fit); panel.Image.rectTransform.anchoredPosition = panel.Chrome.ContentRect.center;
                 panel.Image.texture = r.Texture; panel.Image.color = new Color(1,1,1,(float)panel.PresentedEntity.Parameters["opacity"]);
-                if(Playing)panel.Caption.text=id==panel.Entity.blob_ids[0]?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame";
+                if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?"transcoded · ":"")+(id==panel.Entity.blob_ids[0]?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
                 DrawPlane(panel, r);
             }
         }

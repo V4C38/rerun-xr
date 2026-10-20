@@ -24,6 +24,7 @@ serde_json.workspace = true
 re_sdk.workspace = true
 re_chunk_index.workspace = true
 re_data_source.workspace = true
+re_importer = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false, features = ["mcap"] }
 re_async.workspace = true
 re_redap_client.workspace = true
 re_log_channel.workspace = true
@@ -32,6 +33,9 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 tiff = "=0.11.3"
 png = "=0.18.1"
 re_rvl = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+
+re_video = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false, features = ["ffmpeg", "av1"] }
+re_quota_channel = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
 
 [dev-dependencies]
 tempfile.workspace = true

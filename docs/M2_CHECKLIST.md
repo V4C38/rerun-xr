@@ -52,8 +52,12 @@ bounded playback. The signed ARM64 package and dependency checks accompany the
 feature. See [PROGRESS](PROGRESS.md#calibrated-rgb-d-replay-software-20-october) and
 external `Builds/rgbd/delivery-manifest.json` for source hashes and evidence.
 Physical stereo, decoder/upload throughput and device ergonomics remain open.
-Video replay is the next complete feature; the remainder of M2 and M4–M7 remain
-authorized. Do not interpret a helper, codec reader or build as a feature exit.
+Video replay software is accepted as a complete feature: authentic four-camera
+source/transport/Unity replay, eight exact-frame seeks, five decoder backends,
+5 Hz fallback, bounded playback and a signed ARM64 package pass. Source provenance
+and commit-bound evidence are in external `Builds/video/delivery-manifest.json`.
+Physical MediaCodec performance remains open. ROS and grid/voxel replay are active;
+the remainder of M2 and M4–M7 remain authorized. Do not interpret a helper, codec reader or build as a feature exit.
 
 ## Supporting requirement coverage and remaining M2 catalog
 
@@ -68,8 +72,8 @@ work remains; **verified** applies only to the specific software item named.
 | Requirement | Implementation | Automated evidence | Authentic recording / acceptance evidence | Hardware gate |
 | --- | --- | --- | --- | --- |
 | Go2 camera, odom, recorded cmd_vel, map, costmap, timeline | verified in Editor | full-range transport matrix and authentic Unity assertions/captures | all named streams replay from the supplied unchanged recording | headset demo open |
-| RGB-D calibrated registration, depth delivered at 5 Hz | partial | depth-format and RGB-D fixtures, median reduction, independent grids | authentic TUM fr3 sitting_xyz acquired/converted; server 5 Hz, units, source median and reverse-seek checks pass; Unity demo open | stereo/performance open |
-| ROS 2 scan and marker demo | open | custom lenses pending | missing authentic recording with scan/markers/TF and lifecycle events | headset demo open |
+| RGB-D calibrated registration, depth delivered at 5 Hz | verified software | all 11 scalar types, independent GPU colormaps, source medians, affine panels, caps and reverse seeks | authentic TUM source/transport/Unity registration and bounded playback pass; signed ARM64 package verified | stereo/performance open |
+| ROS 2 scan and marker demo | in progress | bounded CDR, scan/TF and marker lifecycle lenses under implementation | authentic real-robot scans/TF and EgoViz marker arrays acquired separately; published laser calibration attributed; authentic finite lifetime/DELETEALL still missing | headset demo open |
 | Corpus checksums, provenance, licensing, stream inventories on SSD | partial | SQLite read-only inventory and replay export | [recordings manifest](recordings/m2.json); recording-specific Go2 redistribution license unverified | — |
 | Shared extraction, membership, encoding, delivery | partial | points/depth/images share sampling | remaining classes pending | — |
 | Compatible archetypes on one entity | partial | transactional compositional snapshots and per-view identity tests | actual camera image+pinhole/frustum and robot fill/wires verified; remaining combinations pending | — |
@@ -79,7 +83,7 @@ work remains; **verified** applies only to the specific software item named.
 | INST typed Rust/C# framing | verified | independent goldens, malformed records, bounded reader and renderer | actual Go2 frame shafts/heads rendered; other primitive demos open | device rendering open |
 | POSE typed Rust/C# framing | verified | independent Python wire golden and malformed records | pose extraction/rendering pending | rendering open |
 | SERS typed Rust/C# framing | verified | envelope/band/gap goldens, exact i64 times, malformed records | four Go2 Scalar channels queried and visibly rendered | — |
-| VSMP typed Rust/C# framing | verified | signed source PTS golden; invalid flags/codecs/padding | delivery/demux/decoder pending | decode throughput open |
+| VSMP delivery and five-codec replay | verified software | independent legacy/minor-1 goldens, malformed fields, source clocks, credits, GOP/EOF/B-frame and stale-generation tests | authentic four-stream original bytes/PTS, eight Unity exact-frame seeks, GPU color, two-native/two-JPEG fallback and bounded playback pass | physical MediaCodec/throughput open |
 | Stable entity identity and per-view presentation identity | partial | `(view_id, entity_idx)` snapshot keys, duplicate rollback, shared blob IDs | Go2 independent spatial/image/plot membership and shared camera verified; remaining classes open | multi-view rendering open |
 | Immutable blob and decoded-resource sharing | partial | blob cache and image decoder queue regressions | texture cache shared by blob; new classes pending | residency open |
 | Mesh UV, textures, factors, normals, faces, annotation colors | verified for Go2 | UV/material goldens, transformed normals, annotation inheritance, clears/reverse | actual costmap source/GPU pixels and UVs; independent rendered factor/alpha checks | device rendering open |

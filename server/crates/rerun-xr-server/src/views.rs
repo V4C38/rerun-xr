@@ -15,6 +15,7 @@ pub struct PlotView {
 pub struct Layout {
     pub image_views: Vec<(u32, String)>,
     pub depth_views: Vec<(u32, String)>,
+    pub video_views: Vec<(u32, String)>,
     pub plot_views: Vec<PlotView>,
     pub tree_view: u32,
 }
@@ -32,6 +33,7 @@ impl Layout {
             .context("Missing source inventory entities")?;
         let mut images = BTreeSet::new();
         let mut depths = BTreeSet::new();
+        let mut videos = BTreeSet::new();
         let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (path, descriptors) in entities {
             let descriptors = descriptors
@@ -48,6 +50,12 @@ impl Layout {
                     || d.starts_with("rerun.archetypes.EncodedDepthImage:")
             }) {
                 depths.insert(path.clone());
+            }
+            if descriptors.iter().filter_map(Value::as_str).any(|d| {
+                d.starts_with("rerun.archetypes.VideoStream:")
+                    || d.starts_with("rerun.archetypes.VideoFrameReference:")
+            }) {
+                videos.insert(path.clone());
             }
             if descriptors
                 .iter()
@@ -82,6 +90,14 @@ impl Layout {
                 (id, path)
             })
             .collect();
+        let video_views = videos
+            .into_iter()
+            .map(|path| {
+                let id = next;
+                next += 1;
+                (id, path)
+            })
+            .collect();
         let plot_views = groups
             .into_iter()
             .map(|(name, mut paths)| {
@@ -106,6 +122,7 @@ impl Layout {
         Ok(Self {
             image_views,
             depth_views,
+            video_views,
             plot_views,
             tree_view: next,
         })
@@ -124,6 +141,10 @@ impl Layout {
         }
         for (id, path) in &self.depth_views {
             views.push(json!({"view_id":id,"class":"Spatial2D","name":path,"space_origin":path,"filter":[path],"presentation":"depth_panel","entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(*id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
+            panels.push(json!({"view_id":id,"share":1}));
+        }
+        for (id, path) in &self.video_views {
+            views.push(json!({"view_id":id,"class":"Spatial2D","name":path,"space_origin":path,"filter":[path],"presentation":"video_panel","entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(*id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
             panels.push(json!({"view_id":id,"share":1}));
         }
         for plot in &self.plot_views {

@@ -43,6 +43,7 @@ namespace RerunXR.Client
     }
     public sealed class SceneSnapshot
     {
+        public string? timeline; public long? t;
         public string type = "scene"; public SceneEntity[] entities = Array.Empty<SceneEntity>();
         public ulong[] prefetch = Array.Empty<ulong>(); public uint[] decimated = Array.Empty<uint>();
         public JArray pinholes = new JArray();
@@ -52,6 +53,9 @@ namespace RerunXR.Client
     public sealed class SceneState
     {
         public IReadOnlyDictionary<PresentationKey, SceneEntity> Entities => entities;
+        public string? Timeline { get; private set; }
+        public long? Cursor { get; private set; }
+        public bool MatchesCursor(string timeline, long cursor) => Timeline == null || (Timeline == timeline && Cursor == cursor);
         public JArray Pinholes { get; private set; } = new JArray();
         public IReadOnlyDictionary<string,int> ClassRates { get; private set; } = new Dictionary<string,int>();
         public double MinimumRate { get; private set; } = 1;
@@ -59,13 +63,14 @@ namespace RerunXR.Client
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
         public void Apply(SceneSnapshot snapshot, BlobCache? blobs = null)
         {
+            if ((snapshot.timeline == null) != !snapshot.t.HasValue || snapshot.timeline != null && string.IsNullOrWhiteSpace(snapshot.timeline)) throw new InvalidDataException("Invalid scene cursor identity");
             if(snapshot.entities==null || snapshot.pinholes==null)throw new InvalidDataException("Invalid scene collections");
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
-            foreach (var name in new[] { "points", "images", "depth", "meshes" })
+            foreach (var name in new[] { "points", "images", "depth", "meshes", "video_transcoded" })
             {
                 var value = snapshot.class_rates[name]; if (value == null) continue;
-                var maximum = name == "meshes" ? 2 : name == "depth" ? 5 : 10;
+                var maximum = name == "meshes" ? 2 : (name == "depth" || name == "video_transcoded") ? 5 : 10;
                 if (value.Type != JTokenType.Integer || !int.TryParse(value.ToString(Formatting.None), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) || cap < snapshot.min_rate || cap > maximum) throw new InvalidDataException("Invalid scene class rate");
                 caps[name] = cap;
             }
@@ -124,6 +129,7 @@ namespace RerunXR.Client
                 replacement.Add(source.Key, source);
             }
             entities = replacement;
+            Timeline = snapshot.timeline; Cursor = snapshot.t;
             Representations = representations;
             Pinholes = snapshot.pinholes;
             ClassRates = caps; MinimumRate = snapshot.min_rate;

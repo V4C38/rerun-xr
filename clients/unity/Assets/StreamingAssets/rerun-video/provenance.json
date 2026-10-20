@@ -1,0 +1,60 @@
+{
+  "source_sha256": {
+    "native/video_decoder/android/com/rerunxr/video/YuvPlanes.java": "da9f00f94355643fde746ba5514ce5297b00c32000bf5788f40898bcf8491ebc",
+    "native/video_decoder/android/com/rerunxr/video/VideoDecoder.java": "0b2c0de17b88fda8ad9308e48d3402525049ee480be243c64483b5d608190aea",
+    "native/video_decoder/editor/decoder.c": "76a7bf8b18547b777febda195fa8503ac86e3930687eb37e7a399c2b648c4224"
+  },
+  "aar_sha256": "133fb05088cd5d611a97d063b95db257a7123aa3bc00d2d5473c11ea281fbf01",
+  "editor_dylib_sha256": "0abf416283102e7f97c0e046939137ba66898b77932540be776b8747c30ce7fd",
+  "ffmpeg_version": [
+    "ffmpeg version 8.0 Copyright (c) 2000-2025 the FFmpeg developers",
+    "built with Apple clang version 17.0.0 (clang-1700.0.13.3)",
+    "configuration: --prefix=/opt/homebrew/Cellar/ffmpeg/8.0_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags='-Wl,-ld_classic' --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon",
+    "libavutil      60.  8.100 / 60.  8.100",
+    "libavcodec     62. 11.100 / 62. 11.100",
+    "libavformat    62.  3.100 / 62.  3.100",
+    "libavdevice    62.  1.100 / 62.  1.100",
+    "libavfilter    11.  4.100 / 11.  4.100",
+    "libswscale      9.  1.100 /  9.  1.100",
+    "libswresample   6.  1.100 /  6.  1.100",
+    "",
+    "Exiting with exit code 0"
+  ],
+  "ffmpeg_license": [
+    "ffmpeg version 8.0 Copyright (c) 2000-2025 the FFmpeg developers",
+    "  built with Apple clang version 17.0.0 (clang-1700.0.13.3)",
+    "  configuration: --prefix=/opt/homebrew/Cellar/ffmpeg/8.0_1 --enable-shared --enable-pthreads --enable-version3 --cc=clang --host-cflags= --host-ldflags='-Wl,-ld_classic' --enable-ffplay --enable-gnutls --enable-gpl --enable-libaom --enable-libaribb24 --enable-libbluray --enable-libdav1d --enable-libharfbuzz --enable-libjxl --enable-libmp3lame --enable-libopus --enable-librav1e --enable-librist --enable-librubberband --enable-libsnappy --enable-libsrt --enable-libssh --enable-libsvtav1 --enable-libtesseract --enable-libtheora --enable-libvidstab --enable-libvmaf --enable-libvorbis --enable-libvpx --enable-libwebp --enable-libx264 --enable-libx265 --enable-libxml2 --enable-libxvid --enable-lzma --enable-libfontconfig --enable-libfreetype --enable-frei0r --enable-libass --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenjpeg --enable-libspeex --enable-libsoxr --enable-libzmq --enable-libzimg --disable-libjack --disable-indev=jack --enable-videotoolbox --enable-audiotoolbox --enable-neon",
+    "  libavutil      60.  8.100 / 60.  8.100",
+    "  libavcodec     62. 11.100 / 62. 11.100",
+    "  libavformat    62.  3.100 / 62.  3.100",
+    "  libavdevice    62.  1.100 / 62.  1.100",
+    "  libavfilter    11.  4.100 / 11.  4.100",
+    "  libswscale      9.  1.100 /  9.  1.100",
+    "  libswresample   6.  1.100 /  6.  1.100",
+    "ffmpeg is free software; you can redistribute it and/or modify",
+    "it under the terms of the GNU General Public License as published by",
+    "the Free Software Foundation; either version 3 of the License, or",
+    "(at your option) any later version.",
+    "",
+    "ffmpeg is distributed in the hope that it will be useful,",
+    "but WITHOUT ANY WARRANTY; without even the implied warranty of",
+    "MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the",
+    "GNU General Public License for more details.",
+    "",
+    "You should have received a copy of the GNU General Public License",
+    "along with ffmpeg.  If not, see <http://www.gnu.org/licenses/>."
+  ],
+  "ffmpeg_linkage": [
+    "/Volumes/M2_EXT_1/Development/Builds/video-decoder/librerun_video_decoder.dylib:",
+    "\t/Volumes/M2_EXT_1/Development/Builds/video-decoder/librerun_video_decoder.dylib (compatibility version 0.0.0, current version 0.0.0)",
+    "\t/opt/homebrew/opt/ffmpeg/lib/libavcodec.62.dylib (compatibility version 62.0.0, current version 62.11.100)",
+    "\t/opt/homebrew/opt/ffmpeg/lib/libswscale.9.dylib (compatibility version 9.0.0, current version 9.1.100)",
+    "\t/opt/homebrew/opt/ffmpeg/lib/libavutil.60.dylib (compatibility version 60.0.0, current version 60.8.100)",
+    "\t/usr/lib/libSystem.B.dylib (compatibility version 1.0.0, current version 1356.0.0)"
+  ],
+  "android_runtime": "Android platform MediaCodec/ImageReader only; no FFmpeg in Android AAR",
+  "editor_runtime": "Locally installed host FFmpeg shared libraries; not redistributed in Android package",
+  "native_output_slots": 6,
+  "native_frame_pool_bytes_max": 20760576,
+  "per_decoder_input_bytes_max": 8388608
+}

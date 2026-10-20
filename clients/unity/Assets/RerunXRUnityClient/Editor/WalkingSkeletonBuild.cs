@@ -19,6 +19,7 @@ namespace RerunXR.Spikes.Editor
             PrepareDecoderPlugins();
             RerunXR.Presentation.Editor.PresentationAssetImporter.Prepare();
             PlatformProbeBuild.Configure();
+            PlayerSettings.allowUnsafeCode = true;
             var camera = Camera.main;
             camera.fieldOfView = 90;
             UnityEngine.Object.DestroyImmediate(GameObject.Find("Stereo reference cube"));
@@ -35,6 +36,9 @@ namespace RerunXR.Spikes.Editor
             var selectionMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Selection.mat");
             if (selectionMaterial == null) { selectionMaterial = new Material(Shader.Find("Sprites/Default")); AssetDatabase.CreateAsset(selectionMaterial, Root + "Settings/Selection.mat"); }
             presenter.selection = presenter.gameObject.AddComponent<SelectionBoundsRenderer>(); presenter.selection.material = selectionMaterial;
+            var videoMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Video.mat");
+            if(videoMaterial==null){videoMaterial=new Material(Shader.Find("RerunXR/VideoYuv"));AssetDatabase.CreateAsset(videoMaterial,Root+"Settings/Video.mat");}
+            presenter.videos=presenter.gameObject.AddComponent<VideoPanelRenderer>();presenter.videos.material=videoMaterial;
             var instanceMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Instances.mat");
             if (instanceMaterial == null) { instanceMaterial = new Material(Shader.Find("RerunXR/Instances")); AssetDatabase.CreateAsset(instanceMaterial, Root + "Settings/Instances.mat"); }
             instanceMaterial.enableInstancing = true; EditorUtility.SetDirty(instanceMaterial);
@@ -112,6 +116,7 @@ namespace RerunXR.Spikes.Editor
         public static void CameraImageAndroid() { Build("camera-images"); }
         [MenuItem("Rerun XR/M2/Build Android RGB-D replay")]
         public static void RgbdAndroid() { Build("rgbd"); }
+        public static void VideoAndroid() { Build("video"); }
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }
         static void Build(string milestone)

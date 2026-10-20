@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Reproduce portable replay verification; invoke through scripts/dev run."""
+import argparse
 import os
 from pathlib import Path
 import secrets
@@ -15,12 +16,16 @@ def run(*args):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--existing-build", action="store_true", help="Run managed loopbacks against already verified server/plugins without rebuilding Unity assets")
+    args = parser.parse_args()
     if not os.environ.get("RERUN_XR_BUILDS"):
         sys.exit("Run scripts/dev run -- python3 scripts/verify-local.py")
-    run("python3", "scripts/build-image-decoder.py", "macos")
-    run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
-    run("python3", "-m", "unittest", "discover", "-s", "tests")
-    run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
+    if not args.existing_build:
+        run("python3", "scripts/build-image-decoder.py", "macos")
+        run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
+        run("python3", "-m", "unittest", "discover", "-s", "tests")
+        run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
     for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture", "--image-fixture", "--encoded-image-fixture", "--camera-image-fixture", "--rgbd-fixture", "--depth-formats-fixture", "--camera-same-entity-fixture"):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

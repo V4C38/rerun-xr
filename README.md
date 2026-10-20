@@ -2,8 +2,8 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active feature: calibrated RGB-D replay**, following accepted Go2 and M3
-presentation software. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
+**Active work: ROS replay and grid/voxel integration**, following accepted Go2, M3
+presentation, calibrated RGB-D and video software. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
 and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
 through verification. Develop on **main**. The broader M2 catalogue remains tracked.
 
@@ -39,7 +39,19 @@ Use `--camera-same-entity-fixture` for a JPEG and pinhole on one source entity, 
 
 Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. The app negotiates original scalar depth, all 12 pinned colormaps, registered color and independent depth panels. Legacy fixtures retain their U16 wire layout.
 
-The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay software is complete against the supplied recording; hardware gates and the broader M2 catalogue remain. Authentic scan and marker/video recordings are acquired for the remaining features; finite marker lifetime/DELETEALL and a missing scan extrinsic remain named acceptance inputs.
+Video replay accepts `VideoStream` and `AssetVideo`/`VideoFrameReference` from
+RRD or MCAP files opened with `--file`. The client negotiates actual H.264, H.265,
+AV1, VP8 and VP9 decoder availability, with two 1280×720 decoders by default;
+unsupported/oversized/additional streams use server JPEG fallback at 5 Hz.
+The host needs FFmpeg on PATH for that fallback (or `RERUN_XR_FFMPEG` pointing to
+its executable). Source timestamps and preceding-keyframe seeks are preserved.
+The Android plugin uses platform MediaCodec; the macOS ARM64 Editor plugin needs
+local FFmpeg shared libraries. See [video adapter setup](native/video_decoder/README.md)
+and [recorded verification](docs/PROGRESS.md#recorded-video-replay-20-october).
+The explicit Editor test option `--rerun-xr-max-video-px 2304000` negotiates native
+1920×1200 streams; it does not change the default or establish device throughput.
+
+The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay software is complete against the supplied recording; hardware gates and the broader M2 catalogue remain. Authentic scan and marker/video recordings are acquired for the remaining features; authentic finite marker lifetime/DELETEALL events remain named acceptance inputs. The scan author’s published laser extrinsic is retained as separately attributed calibration.
 
 Replay the supplied recording with:
 

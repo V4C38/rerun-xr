@@ -1,6 +1,9 @@
 #[cfg(test)]
 mod integration_tests;
 mod playback;
+mod video_delivery;
+mod video_session;
+mod video_transcode;
 mod views;
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
@@ -85,7 +88,11 @@ async fn main() -> Result<()> {
     let auto_layout = args.file.is_some() || args.connect.is_some();
     let hub = tokio::task::spawn_blocking(move || -> Result<_> {
         if let Some(path) = args.file {
-            rerun_xr_ingest::open_rrd(&path)
+            if path.extension().is_some_and(|extension|extension.eq_ignore_ascii_case("mcap")) {
+                let (hub,report) = rerun_xr_ingest::source::load(path.to_str().context("Source path must be UTF-8")?,Duration::from_secs(300),false)?;
+                eprintln!("Imported source: {}",serde_json::to_string(&report)?);
+                Ok(hub)
+            } else {rerun_xr_ingest::open_rrd(&path)}
         } else if let Some(uri) = args.connect {
             let (hub, report) = rerun_xr_ingest::source::load(
                 &uri,
@@ -203,6 +210,7 @@ enum Request {
         min_rates: Option<f64>,
         extensions: Option<Vec<String>>,
         max_minor: Option<u16>,
+        decoders: Option<Vec<String>>,
     },
     #[serde(rename = "recording_request")]
     Recording { store_id: String },
@@ -222,6 +230,14 @@ enum Request {
         end: i64,
         pixels: u32,
     },
+    #[serde(rename = "video_failed")]
+    VideoFailed {
+        stream_id: u32,
+        entity_idx: u32,
+        reason: String,
+    },
+    #[serde(rename = "video_ack")]
+    VideoAck { stream_id: u32, sample_id: u64 },
     #[serde(rename = "blob_request")]
     Blob { blob_ids: Vec<u64> },
     #[serde(rename = "budget_request")]
@@ -273,6 +289,16 @@ struct ClientSession {
     wire_minor: u16,
     timeline_density: bool,
     typed_depth: bool,
+    video_streams: bool,
+    video_codecs: HashSet<String>,
+    failed_video_entities: HashMap<u32, String>,
+    video_limit: usize,
+    video_pixels: usize,
+    video_texture_reservation: usize,
+    native_videos: Vec<video_session::NativeVideo>,
+    fallback_videos: Vec<video_transcode::FallbackVideo>,
+    video_frames: Arc<video_transcode::Snapshot>,
+    video_transcoded_cap: u32,
     last_density: HashMap<String, Arc<rerun_xr_ingest::density::TimelineDensity>>,
     multi_view: bool,
     layout: Option<views::Layout>,
@@ -306,6 +332,16 @@ impl Default for ClientSession {
             wire_minor: 0,
             timeline_density: false,
             typed_depth: false,
+            video_streams: false,
+            video_codecs: HashSet::new(),
+            failed_video_entities: HashMap::new(),
+            video_limit: 2,
+            video_pixels: 921_600,
+            video_texture_reservation: 0,
+            native_videos: Vec::new(),
+            fallback_videos: Vec::new(),
+            video_frames: Arc::new(video_transcode::Snapshot::default()),
+            video_transcoded_cap: 5,
             last_density: HashMap::new(),
             multi_view: false,
             layout: None,
@@ -317,6 +353,42 @@ impl Default for ClientSession {
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let mut video_transcoded_cap = self.video_transcoded_cap;
+        if let Some(value) = rates
+            .as_ref()
+            .and_then(|rates| rates.get("video_transcoded"))
+        {
+            video_transcoded_cap = value
+                .as_u64()
+                .context("video_transcoded must be unsigned")?
+                .try_into()?;
+            ensure!(
+                (1..=5).contains(&video_transcoded_cap)
+                    && f64::from(video_transcoded_cap) >= self.min_rate,
+                "video_transcoded must be min_rates..=5"
+            );
+        }
+        let mut video_limit = self.video_limit;
+        let mut video_pixels = self.video_pixels;
+        if let Some(budgets) = &budgets {
+            if let Some(value) = budgets.get("max_video_streams") {
+                video_limit = value
+                    .as_u64()
+                    .context("max_video_streams must be unsigned")?
+                    .try_into()?;
+                ensure!(video_limit <= 8, "max_video_streams must be 0..=8");
+            }
+            if let Some(value) = budgets.get("max_video_px") {
+                video_pixels = value
+                    .as_u64()
+                    .context("max_video_px must be unsigned")?
+                    .try_into()?;
+                ensure!(
+                    (1..=2_304_000).contains(&video_pixels),
+                    "max_video_px must be 1..=2304000"
+                );
+            }
+        }
         let mut instance_budget = self.instance_budget;
         if let Some(value) = budgets
             .as_ref()
@@ -428,6 +500,9 @@ impl ClientSession {
         self.depth_pixels = depth_pixels;
         self.cap = cap;
         self.budget = budget;
+        self.video_transcoded_cap = video_transcoded_cap;
+        self.video_limit = video_limit;
+        self.video_pixels = video_pixels;
         Ok(())
     }
     fn density_frames(&mut self, hub: &StoreHub) -> Result<Vec<Value>> {
@@ -462,10 +537,12 @@ impl ClientSession {
             .iter()
             .find(|t| t.name == "frame")
             .or_else(|| timelines.iter().find(|t| t.name == "recording"))
+            .or_else(|| timelines.iter().find(|t| t.name == "message_log_time"))
             .or_else(|| timelines.iter().find(|t| t.name == "log_time"))
             .or_else(|| timelines.iter().find(|t| t.time_type == "temporal"))
             .or_else(|| timelines.first())
             .context("Recording has no temporal data")?;
+        self.failed_video_entities.clear();
         self.timeline = timeline.name.clone();
         self.time = timeline.range[0];
         self.playback = Some(playback::PlaybackClock::new(
@@ -498,7 +575,11 @@ impl ClientSession {
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
         let mut density_frames = self.density_frames(hub)?;
-        let store = self.store.as_ref().context("No active recording")?;
+        let selected_store = self.store.clone();
+        let store = selected_store.as_ref().context("No active recording")?;
+        self.video_texture_reservation = 0;
+        self.native_videos.clear();
+        self.fallback_videos.clear();
         if !self.visible {
             // Hidden views retain their last scene/blob set and only receive cursor facts.
             density_frames.push(
@@ -642,6 +723,17 @@ impl ClientSession {
             "Visible images exceed max_texture_px; reduce max_image_px"
         );
         let image_paths: HashSet<_> = images.iter().map(|e| e.path.clone()).collect();
+        let video_paths: HashSet<_> = self
+            .layout
+            .as_ref()
+            .map(|layout| {
+                layout
+                    .video_views
+                    .iter()
+                    .map(|(_, path)| path.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         let auxiliary = if spatial_visible {
             hub.auxiliary_at_with_caps(
                 store,
@@ -652,7 +744,11 @@ impl ClientSession {
                 self.mesh_cap,
             )?
             .into_iter()
-            .filter(|e| !camera_paths.contains(&e.path) && !image_paths.contains(&e.path))
+            .filter(|e| {
+                !camera_paths.contains(&e.path)
+                    && !image_paths.contains(&e.path)
+                    && !video_paths.contains(&e.path)
+            })
             .filter(|e| {
                 self.layout.as_ref().is_none_or(|layout| {
                     !layout
@@ -677,7 +773,9 @@ impl ClientSession {
             .map(|tile| tile.width as usize * tile.height as usize)
             .sum();
         ensure!(
-            image_texture_pixels + mesh_texture_pixels <= self.texture_pixels,
+            image_texture_pixels
+                + mesh_texture_pixels.saturating_add(self.video_texture_reservation)
+                <= self.texture_pixels,
             "Camera images and mesh textures exceed max_texture_px; reduce image resolution or increase texture budget"
         );
         let quotas = rerun_xr_scene::density_quotas(
@@ -1179,6 +1277,7 @@ impl ClientSession {
                     "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
             }
         }
+        entities.extend(video_session::scene_videos(self, hub, &mut blobs)?);
         if let Some(layout) = &self.layout {
             let mut panels = Vec::new();
             for entity in &mut entities {
@@ -1194,7 +1293,7 @@ impl ClientSession {
                         }
                     }
                 }
-                if entity["kind"] == "image" {
+                if entity["kind"] == "image" && entity["view_id"] == 0 {
                     entity["params"]["panel_visible"] = json!(false);
                     for (view_id, path) in &layout.image_views {
                         if entity["params"]["entity_path"].as_str() == Some(path.as_str())
@@ -1210,7 +1309,7 @@ impl ClientSession {
                 }
             }
             if !self.subscribed.contains(&0) {
-                entities.clear();
+                entities.retain(|entity| entity["view_id"].as_u64() != Some(0));
             } else {
                 entities.retain(|entity| entity["kind"] != "depth_panel");
             }
@@ -1279,7 +1378,7 @@ impl ClientSession {
             })
             .sum();
         ensure!(
-            texture_pixels <= self.texture_pixels,
+            texture_pixels.saturating_add(self.video_texture_reservation) <= self.texture_pixels,
             "Visible camera, registration and material textures exceed max_texture_px; lower image resolution"
         );
         let depth_bytes: usize = blobs
@@ -1325,7 +1424,7 @@ impl ClientSession {
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
     }
@@ -1458,6 +1557,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         min_rates,
         extensions,
         max_minor,
+        decoders,
     } = request
     else {
         failure(
@@ -1500,11 +1600,24 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     client.timeline_density = extensions
         .as_ref()
         .is_some_and(|values| values.iter().any(|value| value == "timeline_density"));
+    client.video_streams = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "video_streams"));
+    client.video_codecs = decoders.unwrap_or_default().into_iter().collect();
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
         ensure!(
             client.min_rate.is_finite() && (1.0..=2.0).contains(&client.min_rate),
             "min_rates must be 1..=2 Hz (the mesh class cap)"
+        );
+        ensure!(
+            client.video_codecs.len() <= 5
+                && client
+                    .video_codecs
+                    .iter()
+                    .all(|codec| matches!(codec.as_str(), "h264" | "h265" | "av1" | "vp8" | "vp9")),
+            "Invalid video decoder list"
         );
         client.budget(rates, budgets)
     })();
@@ -1515,10 +1628,12 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density","typed_depth"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density","typed_depth","video_streams"],"live":unavailable("bounded source snapshots only"),"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
+    let mut videos = video_session::VideoSessions::default();
+    let mut transcodes = video_transcode::VideoTranscodes::default();
     let catalog = {
         app.hub
             .lock()
@@ -1543,12 +1658,40 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         for frame in frames {
             send(&mut socket, frame).await?;
         }
+        let video_frames = {
+            let mut hub = app
+                .hub
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+            videos.synchronize(&mut hub, &client, false)?
+        };
+        video_session::send_frames(&mut socket, video_frames).await?;
+        {
+            let mut hub = app
+                .hub
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+            transcodes.synchronize(&mut hub, &client, false)?;
+        }
     }
     let mut tick = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let message = tokio::select! {
             message = socket.recv() => { let Some(message) = message else { break; }; message? },
+            completion = transcodes.rx.recv() => {
+                if let Some(completion)=completion {
+                    transcodes.complete(completion);
+                    let mut candidate=client.clone();candidate.video_frames=transcodes.snapshot();
+                    let result={let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;candidate.scene(&mut hub)};
+                    match result {
+                        Ok(frames)=>{client=candidate;for frame in frames {send(&mut socket,frame).await?;}},
+                        Err(error)=>failure(&mut socket,"transcode_scene_failed",error).await?,
+                    }
+                    {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
+                }
+                continue;
+            },
             _ = tick.tick(), if client.playback.as_ref().is_some_and(|clock|clock.playing()) => {
                 let now = std::time::Instant::now();
                 let mut candidate = client.clone();
@@ -1557,7 +1700,12 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.time = time;
                     let result = { let mut hub = app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?; candidate.scene(&mut hub) };
                     match result {
-                        Ok(frames) => { client = candidate; for frame in frames { send(&mut socket,frame).await?; } },
+                        Ok(frames) => {
+                            client = candidate; for frame in frames { send(&mut socket,frame).await?; }
+                            let video_frames = { let mut hub = app.hub.lock().map_err(|_| anyhow::anyhow!("Store lock poisoned"))?; videos.synchronize(&mut hub,&client,false)? };
+                            video_session::send_frames(&mut socket,video_frames).await?;
+        {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
+                        },
                         Err(error) => {
                             let clock=client.playback.as_mut().unwrap();clock.set_playing(false,now);clock.seek(client.time,now);
                             failure(&mut socket,"playback_paused",error).await?;
@@ -1584,6 +1732,28 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 continue;
             }
         };
+        if let Request::VideoAck {
+            stream_id,
+            sample_id,
+        } = request
+        {
+            let frames = {
+                let mut hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                videos.acknowledge(&mut hub, &client, stream_id, sample_id)
+            };
+            match frames {
+                Ok(frames) => video_session::send_frames(&mut socket, frames).await?,
+                Err(error) => failure(&mut socket, "invalid_video_ack", error).await?,
+            }
+            continue;
+        }
+        let video_reset = matches!(
+            &request,
+            Request::Recording { .. } | Request::Step { .. } | Request::Time { t: Some(_), .. }
+        );
         if let Request::Blob { blob_ids } = request {
             if blob_ids.len() > 256 {
                 failure(
@@ -1608,6 +1778,13 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             continue;
         }
         let mut candidate = client.clone();
+        if video_reset {
+            candidate.video_frames = Arc::new(video_transcode::Snapshot {
+                frames: candidate.video_frames.frames.clone(),
+                last: HashMap::new(),
+                errors: candidate.video_frames.errors.clone(),
+            });
+        }
         let result = (|| -> Result<Vec<Value>> {
             let mut hub = app
                 .hub
@@ -1703,6 +1880,21 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         .plot_windows
                         .insert(view_id, ([start, end], pixels));
                 }
+                Request::VideoFailed {
+                    stream_id,
+                    entity_idx,
+                    reason,
+                } => {
+                    ensure!(
+                        candidate.video_streams && videos.owns(stream_id, entity_idx),
+                        "Unknown failed video decoder"
+                    );
+                    ensure!(
+                        !reason.is_empty() && reason.len() <= 2048,
+                        "Invalid decoder failure reason"
+                    );
+                    candidate.failed_video_entities.insert(entity_idx, reason);
+                }
                 Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
                 Request::Subscribe { views } => {
                     ensure!(
@@ -1719,7 +1911,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     frames.push(json!({"type":"subscription","views":views}));
                 }
                 Request::Hello { .. } => bail!("Session is already authenticated"),
-                Request::Blob { .. } => unreachable!(),
+                Request::Blob { .. } | Request::VideoAck { .. } => unreachable!(),
             }
             frames.extend(candidate.scene(&mut hub)?);
             Ok(frames)
@@ -1729,6 +1921,21 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 client = candidate;
                 for frame in frames {
                     send(&mut socket, frame).await?;
+                }
+                let video_frames = {
+                    let mut hub = app
+                        .hub
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                    videos.synchronize(&mut hub, &client, video_reset)?
+                };
+                video_session::send_frames(&mut socket, video_frames).await?;
+                {
+                    let mut hub = app
+                        .hub
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                    transcodes.synchronize(&mut hub, &client, video_reset)?;
                 }
             }
             Err(error) => failure(&mut socket, "request_failed", error).await?,
@@ -1944,3 +2151,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod video_integration_tests;

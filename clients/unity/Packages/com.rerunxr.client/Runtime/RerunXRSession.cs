@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -24,6 +25,50 @@ namespace RerunXR.Client
         {
             get => enableTypedDepth;
             set { if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Set depth negotiation before connecting");enableTypedDepth=value; }
+        }
+        string[] videoDecoderCodecs=Array.Empty<string>();
+        int maxVideoStreams=2,maxVideoPixels=921600;
+        void BeforeConnection(){if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Configure video before connecting");}
+        public string[] VideoDecoderCodecs
+        {
+            get=>(string[])videoDecoderCodecs.Clone();
+            set { BeforeConnection();if(value==null || value.Length>5 || value.Distinct().Count()!=value.Length || value.Any(codec=>codec!="h264"&&codec!="h265"&&codec!="av1"&&codec!="vp8"&&codec!="vp9"))throw new ArgumentException("Invalid video decoder codecs");videoDecoderCodecs=(string[])value.Clone(); }
+        }
+        public int MaxVideoStreams {get=>maxVideoStreams;set{BeforeConnection();if(value<0||value>8)throw new ArgumentOutOfRangeException(nameof(value));maxVideoStreams=value;}}
+        public int MaxVideoPixels {get=>maxVideoPixels;set{BeforeConnection();if(value<1||value>2_304_000)throw new ArgumentOutOfRangeException(nameof(value));maxVideoPixels=value;}}
+        public VideoPlayback Videos {get;}=new VideoPlayback();
+        public event Action<VideoStreamConfiguration>? VideoConfigured;
+        public event Action<uint>? VideoSampleAvailable;
+        public event Action<uint>? VideoEnded;
+        public event Action<uint>? VideoStopped;
+        public event Action<uint,long>? VideoTargetChanged;
+        readonly ConcurrentQueue<(uint StreamId,ulong SampleId)> videoAcks=new ConcurrentQueue<(uint,ulong)>();
+        void RequireVideoNegotiation()
+        {
+            if((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("video_streams")!=true || videoDecoderCodecs.Length==0)throw new InvalidDataException("Video delivery was not negotiated");
+        }
+        void StopVideos()
+        {
+            var ids=Videos.Configurations.Select(config=>config.StreamId).ToArray();Videos.StopAll();
+            while(videoAcks.TryDequeue(out _)){}
+            foreach(var id in ids)VideoStopped?.Invoke(id);
+        }
+        /// <summary>May be called by a decoder worker after its input copy is consumed.
+        /// The owner must pump FlushVideoAcksAsync even when paused.</summary>
+        public void AcknowledgeVideoSample(uint streamId,ulong sampleId)=>videoAcks.Enqueue((streamId,sampleId));
+        /// <summary>Report a current decoder failure on the session owner. The server
+        /// replaces this source with a marked JPEG fallback; cancelled epochs are ignored.</summary>
+        public Task ReportVideoFailureAsync(uint streamId,string reason,CancellationToken cancellation)
+        {
+            var config=Videos.Get(streamId);if(config==null)return Task.CompletedTask;
+            if(string.IsNullOrEmpty(reason)||Encoding.UTF8.GetByteCount(reason)>2048)throw new ArgumentException("Invalid video decoder failure reason",nameof(reason));
+            return SendAsync(new{type="video_failed",stream_id=streamId,entity_idx=config.EntityIdx,reason},cancellation);
+        }
+        public async Task FlushVideoAcksAsync(CancellationToken cancellation)
+        {
+            while(videoAcks.TryDequeue(out var ack))
+                if(Videos.Acknowledge(ack.StreamId,ack.SampleId))
+                    await SendAsync(new{type="video_ack",stream_id=ack.StreamId,sample_id=ack.SampleId},cancellation);
         }
         readonly SemaphoreSlim sender = new SemaphoreSlim(1, 1);
         readonly Stopwatch clock = Stopwatch.StartNew();
@@ -54,7 +99,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "timeline_density" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "timeline_density" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -106,12 +151,15 @@ namespace RerunXR.Client
                     case "INST": _ = new InstanceWire(bytes); break;
                     case "POSE": _ = new PoseTile(bytes); break;
                     case "SERS": _ = new SeriesTile(bytes); break;
-                    case "VSMP": _ = new VideoSample(bytes); break;
+                    case "VSMP":
+                        RequireVideoNegotiation();
+                        if(bytes.Length>VideoPlayback.WindowBytes)throw new InvalidDataException("Video sample exceeds negotiated input window");
+                        var videoSample=new VideoSample(bytes);
+                        if(Videos.Receive(videoSample))VideoSampleAvailable?.Invoke(videoSample.StreamId);
+                        return "VSMP";
                     case "IMG ": _ = new ImageTile(bytes); break;
                     default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }
-                if (header.FourCC == "VSMP")
-                    throw new InvalidDataException("Video delivery requires an active decoder session");
                 outstandingBlobs.Remove(header.BlobId);
                 Blobs.Add(header.BlobId, bytes);
                 await RequestMissingAsync(cancellation);
@@ -135,6 +183,7 @@ namespace RerunXR.Client
                     foreach (var definition in timelines) _ = definition.Bounds;
                     outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
                     densities.Clear(); DensityRevision++;
+                    StopVideos();
                     Recording = message; Timelines = timelines; break;
                 case "subscription":
                     var views = message["views"]?.ToObject<uint[]>() ?? throw new InvalidDataException("Missing subscription views");
@@ -148,6 +197,31 @@ namespace RerunXR.Client
                     densities[density.Timeline]=density;
                     densityDefinition.range=new[]{density.Bounds.Start,density.Bounds.End};
                     DensityRevision++;
+                    break;
+                case "video_stream":
+                    RequireVideoNegotiation();
+                    var videoConfig=VideoStreamConfiguration.Read(message);
+                    var videoCodec=videoConfig.Codec.ToString().ToLowerInvariant();
+                    if(!videoDecoderCodecs.Contains(videoCodec) || (long)videoConfig.Width*videoConfig.Height>maxVideoPixels)throw new InvalidDataException("Video decoder/pixel limit exceeded");
+                    var replaced=Videos.Configure(videoConfig,maxVideoStreams);
+                    if(replaced.HasValue)VideoStopped?.Invoke(replaced.Value);
+                    VideoConfigured?.Invoke(videoConfig);
+                    break;
+                case "video_target":
+                    RequireVideoNegotiation();
+                    var targetStream=VideoStreamConfiguration.UInt(message["stream_id"]);
+                    var targetPts=VideoStreamConfiguration.Signed(message["target_pts"]);
+                    if(Videos.Get(targetStream)!=null){Videos.SetTarget(targetStream,targetPts);VideoTargetChanged?.Invoke(targetStream,targetPts);}
+                    break;
+                case "video_end":
+                    RequireVideoNegotiation();
+                    var ended=VideoStreamConfiguration.UInt(message["stream_id"]);
+                    if(Videos.End(ended))VideoEnded?.Invoke(ended);
+                    break;
+                case "video_stop":
+                    RequireVideoNegotiation();
+                    var stopped=VideoStreamConfiguration.UInt(message["stream_id"]);
+                    if(Videos.Stop(stopped))VideoStopped?.Invoke(stopped);
                     break;
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
@@ -189,6 +263,6 @@ namespace RerunXR.Client
             outstandingBlobs.UnionWith(missing);
             await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
-        public void Dispose() { socket.Dispose(); sender.Dispose(); }
+        public void Dispose() { StopVideos(); socket.Dispose(); sender.Dispose(); }
     }
 }

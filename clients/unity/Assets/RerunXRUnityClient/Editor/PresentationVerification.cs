@@ -143,7 +143,8 @@ namespace RerunXR.Spikes.Editor
             foreach(var image in p.Session.Scene.Representations.Where(e=>e.kind=="image"&&p.images.PanelVisible(e.Key)))Add("camera "+image.Key,p.images.PanelWorldCorners(image.Key));
             foreach(var depth in p.Session.Scene.Representations.Where(e=>e.kind=="depth_panel"&&p.depthPanels!=null&&p.depthPanels.PanelVisible(e.Key)))Add("depth "+depth.Key,p.depthPanels.PanelWorldCorners(depth.Key));
             foreach(var plot in p.PlotPanels){var corners=new Vector3[4];plot.GetComponent<RectTransform>().GetWorldCorners(corners);Add("plot "+plot.ViewId,corners);}
-            Add("browser",p.WorkspacePanels.BrowserWorldCorners);
+            foreach(var video in p.Session.Scene.Representations.Where(e=>e.kind=="video"&&p.videos!=null&&p.videos.PanelVisible(e.Key)))Add("video "+video.Key,p.videos.PanelWorldCorners(video.Key));
+            if(p.WorkspacePanels.BrowserVisible)Add("browser",p.WorkspacePanels.BrowserWorldCorners);
             var timelineCorners=new Vector3[4];p.Timeline.GetComponent<RectTransform>().GetWorldCorners(timelineCorners);Add("timeline",timelineCorners);
             Require(p.Timeline.Rendering,"timeline is not rendered");
             foreach(var panel in panels)foreach(var corner in panel.Corners)Require(corner.x>=0&&corner.x<=1600&&corner.y>=0&&corner.y<=1200,"panel outside initial capture frustum: "+panel.Name+" "+corner);

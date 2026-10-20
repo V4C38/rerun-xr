@@ -4,10 +4,10 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: end-to-end video replay**, following Go2, M3 presentation and
-calibrated RGB-D software acceptance. Video extraction/demux, source-PTS delivery,
-bounded seek/cancellation, Editor/native Android decoding and JPEG fallback form
-one feature. Continue through the remaining complete M2 features and M4–M7 on main.
+**Current delivery: ROS replay and grid/voxel integration**, following Go2, M3
+presentation, calibrated RGB-D and video software acceptance. Finish each feature
+through visible recorded replay, verification and a validated commit; continue
+through the remaining complete M2 features and M4–M7 on main.
 Go2 G1–G6 software acceptance remains
 recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
@@ -33,6 +33,53 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Recorded video replay (20 October)
+
+The unchanged CC-BY-4.0 EgoViz recording supplies four original H.264 streams,
+450 frames each at 1920×1200. Source SHA-256:
+`9855f15293e6d4f12c792ee275d2ebfe07d63c628946cc002006480a0c3d871a`.
+MCAP receipt time selects the recording cursor; source protobuf timestamps remain
+exact signed-i64 nanoseconds. Pinned upstream demux/keyframe indexing also covers
+AssetVideo/VideoFrameReference, with independent MP4 B-frame and EOF regressions.
+Source ingestion and immutable indexes are bounded and reused across subscriptions.
+
+Minor-1 video negotiation supports H.264, H.265, AV1, VP8 and VP9. Source-shared
+decoders use fresh seek epochs, preceding-keyframe delivery, source PTS selection,
+consumption-based credits, bounded queues and cancellation of obsolete work.
+Hidden views stop delivery; hiding one camera preserves other source decoders.
+Unsupported codecs, negotiated size limits, decoder limits and current-generation
+runtime failures select server JPEG fallback on the independent 5 Hz grid.
+Transcoding runs outside the store lock, with one bounded host decoder job and a
+bounded result cache. Texture budgets reserve native planes and pending fallback
+frames before asynchronous delivery, preserving transactional request validation.
+
+The Android AAR uses platform MediaCodec and stride/crop-aware ImageReader planes;
+it includes no FFmpeg. The Editor backend uses local host FFmpeg. Both deliver
+pooled Y/UV leases through the same production uGUI YUV shader, with BT.601/BT.709
+full/limited conversion. Absent source color metadata is visibly marked inferred
+and follows the pinned decoder’s BT.601 limited input semantics. Panels share
+source decoders, textures and focus behavior. Paused loading waits for matching
+scene cursor identity, source target PTS and the actually presented frame.
+
+Authentic public-transport acceptance verifies every delivered encoded byte and
+original timestamp, eight forward/reverse/repeated GOP seeks, independent views,
+and two-native/two-JPEG fallback. Unity verifies exact original-frame NV12 hashes,
+60 independent source-color GPU samples, all five codec backends, four color
+standards, four simultaneously visible non-overlapping camera panels, panel
+hide/reopen and 270 presented frames during 12 seconds of bounded
+playback. Evidence: external `Builds/video/transport-verification.json`,
+`video/verification.json`, `video/source-reference.json`, source-derived captures,
+`video-decoder/codec-regressions/results.json` and `video-decoder/focused-final.log`.
+Software acceptance passes 117 Rust tests (eight external/system corpus tests
+separately gated), strict workspace/all-target Clippy, formatting, 14 Python tests,
+managed malformed-input/credit/cursor checks and all ten managed replay loopbacks.
+The fresh signed ARM64 IL2CPP APK is 94,184,807 bytes, SHA-256
+`32599c2de727ceb9abc09d9f7cdab81a6b56ce03804089523b2b3eac99c3a69b`.
+Signature/ABI/decoder classes/production shaders/notices pass package validation;
+Editor FFmpeg is excluded. See external `Builds/video/delivery-manifest.json` for
+the commit, tree and hashes of all evidence. Physical decoding, stereo, headset
+throughput and thermal behavior remain unverified.
 
 ## Calibrated RGB-D replay software (20 October)
 

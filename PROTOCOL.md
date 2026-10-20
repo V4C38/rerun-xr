@@ -6,7 +6,7 @@ One WebSocket at `/ws` carries one UTF-8 JSON object per text frame, terminated 
 
 ## Connect and control
 
-Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--file PATH`, or `--connect URI --snapshot-seconds 3`. Connect mode captures a bounded source snapshot, then disconnects from upstream. The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
+Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--image-fixture`, `--file PATH`, or `--connect URI --snapshot-seconds 3`. Connect mode captures a bounded source snapshot, then disconnects from upstream. The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
 
 The first message is `hello_request`:
 
@@ -16,12 +16,12 @@ The first message is `hello_request`:
 
 `hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Unsupported video, live, writeback, map tiles and viewer sync are unavailable. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. The current subset accepts paused scrubbing only.
 
-`min_rates` accepts 1–5 Hz, bounded by the depth class's 5 Hz maximum. Default point/depth caps are 10/5 Hz. The server rejects requests outside the supported ranges.
+`min_rates` accepts 1–5 Hz, bounded by the depth class's 5 Hz maximum. Default point/depth/image caps are 10/5/10 Hz. The server rejects requests outside the supported ranges.
 
 | Request | Fields |
 | --- | --- |
 | `time_request` | Optional `timeline`, `t` (i64 in timeline units), `mode:"paused"`, `speed:1` |
-| `budget_request` | Optional `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800) |
+| `budget_request` | Optional `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), `rates.images` (integer 1–10 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800), `budgets.max_image_px` (1–921,600 per panel; default 921,600), `budgets.max_texture_px` (1–16,777,216 visible image pixels; default 16,777,216) |
 | `subscribe_request` | `views:[0]` to show, `views:[]` to hide |
 | `blob_request` | `blob_ids:[u64,…]`, at most 256 per request |
 
@@ -37,7 +37,7 @@ Positions are in Rerun root coordinates, including resolved hierarchical transfo
 
 | Offset | Bytes | Field |
 | --- | --- | --- |
-| 0 | 4 | ASCII FourCC (`PNTS`, `LINE`, `MESH`, or `DPTH`) |
+| 0 | 4 | ASCII FourCC (`PNTS`, `LINE`, `MESH`, `DPTH`, or `IMG `) |
 | 4 | 2 | minor version (0) |
 | 6 | 2 | flags (0; compression unavailable) |
 | 8 | 8 | blob ID |
@@ -70,8 +70,20 @@ Pixel indices follow the pinned Rerun renderer without a half-pixel offset: `rdf
 
 Depth uses the shared deterministic rate grid, including first appearance, static precedence and Clear lifetime boundaries. Resolution reduction uses an integer stride, with focal lengths divided by that stride and the principal point adjusted for the sampling origin. If the regular grid misses every valid pixel, the origin shifts to retain a valid ray. Bounds are computed from the delivered valid samples. Reductions appear in `scene.decimated` and source/delivered rate and density counts. At most 32 depth images may be visible in this local checkpoint.
 
-Pinholes produce LINE frustums with `params.role:"pinhole_frustum"`, respecting image-plane distance, color and uniform line radius. `scene.pinholes` retains `{entity_idx,entity_path,projection}` records for linking. Image planes/panels are pending. Frustum updates query the exact paused cursor; their own rate estimation/caps remain pending.
+Pinholes produce LINE frustums with `params.role:"pinhole_frustum"`, respecting image-plane distance, color and uniform line radius. `scene.pinholes` retains `{entity_idx,entity_path,projection}` records for linking. Camera image planes and panel↔frustum links are pending; standalone raw image panels are supported. Frustum updates query the exact paused cursor; their own rate estimation/caps remain pending.
 
-GpuResidency owns a separate 16 MiB packed-depth LRU and the per-entity indirect draw arguments. DPTH bytes upload incrementally and incomplete buffers stay hidden. The shader back-projects packed U16 samples directly and emits an indirect quad draw per cloud, skipping zeros. This initial packed-buffer path precedes the planned R16 texture path. Depth and PNTS share `maxVisiblePoints`; when point tiles are visible, depth reserves at most half of that budget. The remaining point LOD pass uses the balance. Combined PNTS/LINE/MESH/DPTH uploads stay within 2 MiB per frame, or 256 KiB while manipulating. Device throughput and stereo correctness remain unverified.
+GpuResidency owns a separate 16 MiB packed-depth LRU and the per-entity indirect draw arguments. DPTH bytes upload incrementally and incomplete buffers stay hidden. The shader back-projects packed U16 samples directly and emits an indirect quad draw per cloud, skipping zeros. This initial packed-buffer path precedes the planned R16 texture path. Depth and PNTS share `maxVisiblePoints`; when point tiles are visible, depth reserves at most half of that budget. The remaining point LOD pass uses the balance. Combined PNTS/LINE/MESH/DPTH/IMG uploads stay within 2 MiB per frame, or 256 KiB while manipulating. Device throughput and stereo correctness remain unverified.
+
+`IMG ` payload: uint16 width, height; uint8 format (4 = RGBA8), uint8 colorspace (1 = sRGB), two zero reserved bytes; `4*width*height` straight-alpha RGBA8 bytes, row-major from the top left. Dimensions are 1–4,096, pixels 1–921,600, exact payload length `8 + 4*width*height`. Format values 1/2/3 are reserved for JPEG/PNG/R8 and currently rejected, as are other color spaces and nonzero reserved bytes. Shared independent fixture: [tests/fixtures/images.json](tests/fixtures/images.json).
+
+Raw U8 `Image` with L, RGB or RGBA color model uses `kind:"image"`, exactly one IMG blob and pixel density counts. Params include `resolution:[w,h]`, `source_resolution:[w,h]`, `sample_time`, `opacity` (0–1), `filter` (1 = nearest), and `entity_path`. Source buffers must have an exact length, each dimension at most 16,384 and at most 64 MiB. L expands to RGB; missing alpha is opaque. Unchanged RGBA dimensions preserve every source byte. Reduction partitions source pixels into integer boxes and averages alpha-weighted sRGB channels and alpha, retaining the full image extent. This is an initial box reducer, not a linear-light area filter. The shared sampling grid handles static images, first appearance, flat/recursive clears and reverse scrubs. Source/delivered counts and `scene.decimated` identify reductions.
+
+At most 16 supported image panels may be visible. `max_image_px` controls each image's reduction. The sum of delivered image pixels must fit `max_texture_px`; the server rejects an insufficient total budget transactionally and asks for a lower per-image budget. It does not yet redistribute a total texture budget automatically. Pixel counts are conservative when multiple entities share a blob.
+
+Unity's ImagePanelRenderer owns a 16,777,216-pixel GPU texture LRU, separate from GpuResidency's geometry buffers. It stages whole rows through a small sRGB RGBA32 Texture2D and copies them into an sRGB RenderTexture. Partial textures remain hidden; complete textures and scene facts survive hide/reopen. Each panel preserves aspect ratio, flips top-down wire rows for UI coordinates, applies logged opacity and follows the workspace's position/yaw/fade at a readable world size. Two columns above the geometry provide an initial auto layout. Panels currently share view 0's subscription and timeline; independent panel manipulation and subscriptions remain pending.
+
+Uploads across all five classes total at most 2 MiB/frame (PNTS 1 MiB; LINE/MESH/DPTH/IMG 256 KiB each), or 256 KiB during manipulation (PNTS 192 KiB + 48 bytes; LINE/MESH 8 KiB each; DPTH 16 KiB − 48 bytes; IMG 32 KiB). The PNTS share still fits one maximum-sized tile. Texture allocation, staging overhead and native GPU copies require headset performance measurements; the limits account for pixel payload bytes, not measured CPU/GPU time.
+
+EncodedImage JPEG/PNG, other numeric/YUV/Bayer images, segmentation, non-nearest filters, image overlays/draw order, camera image planes and RGB-D registration remain pending. These panels are standalone views; logged 3D transforms do not place them on the camera plane. Encoded images and unsupported raw formats produce explicit diagnostics. No native image decoder or main-thread compressed-image decode has been introduced.
 
 Unsupported archetypes appear as `kind:"unsupported"`, with no blobs and `params.entity_path`, `params.archetypes`, and `params.reason`. If a point entity also contains an unsupported archetype, it keeps its point data and includes `params.reason` and `params.unsupported_archetypes`; its entity index remains unique. Metadata-only recording, transform and view-coordinate entities do not create cards. Visibility of diagnostics follows latest-at component availability. Unsupported custom components without archetype descriptors remain pending. Point visibility honors flat and recursive `Clear` operations at the actual cursor, independently of the rate grid. A newly appearing entity uses its first available row; after a clear, it uses its first post-clear row until the next grid boundary. Those choices are deterministic across repeated scrubs. Static points retain the pinned Rerun query engine's precedence over temporal rows and clears.

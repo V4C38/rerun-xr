@@ -10,14 +10,14 @@ As of 20 October 2026, the project has a working local replay foundation and is 
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, auto 3D layout and diagnostics | RGB/image panels, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, auto 3D layout and diagnostics | Encoded images, RGB-D registration, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. Raw depth and pinhole replay are implemented; image panels and RGB registration are the next dependent slice toward the RGB-D demo. Earlier M0/M1 gaps remain open.
+The active milestone is M2. Raw depth, pinhole replay and standalone raw image panels are implemented. Encoded color images, camera image planes and RGB-D registration are the next dependent slices toward the RGB-D demo. Earlier M0/M1 gaps remain open.
 
 ## M0 local checkpoint
 
@@ -196,3 +196,34 @@ The shared independent DPTH fixture tests odd-width padding, malformed buffers a
 This remains a partial M2 checkpoint. RGB/image panels and registered color, encoded and non-U16 depth, other colormaps, skewed/nested pinholes, explicit frame archetypes, 2D image transforms, picking and image↔panel linking remain open. Depth and pinhole must currently be separate parent/child entities with matching source resolutions. Device throughput, stereo/input validation, and the original RGB-D/Go2/ROS demo gates remain unverified. The broad M2 view/layout work and earlier M0/M1 gaps remain open.
 
 Verified: 34 Rust tests, nine storage tests and all four Rust→C# replay fixtures pass. Cargo formatting and Clippy with warnings denied pass. The Unity calibration/GPU/color/shared-budget/timeline checks pass. The final 91.3 MB Android APK builds successfully and passes signature, ARM64-only, IL2CPP and Internet-permission checks. PICO/XR validation reports zero required errors and one API-selection recommendation. Logs: external `Builds/depth-portable-verification.log`, `Builds/depth-unity-verification.log` and `Builds/depth-unity-android.log`; APK details: `Builds/depth/apk-verification.json`. The temporary fixture server was stopped. These are local results, without headset or robot validation.
+
+## M2 raw image panel checkpoint
+
+Raw U8 luminance, RGB and RGBA images now replay through IMG blobs into standalone world-space image panels. The server caps images at 10 Hz, samples deterministically across clears and reverse scrubs, converts to straight-alpha sRGB RGBA8, and applies bounded integer-box reduction. Default image budget is 921,600 pixels, with a 16,777,216-pixel visible texture limit and at most 16 panels. Insufficient total texture budgets reject the request transactionally; automatic total-budget distribution remains open.
+
+Unity uploads rows through a small staging texture into a bounded RenderTexture LRU. Incomplete textures stay hidden. Completed textures survive hide/reopen and are shared by blob identity. Panels preserve aspect ratio and top-down image orientation, multiply logged opacity with the workspace fade, and show entity/rate captions. A two-column auto layout places them above the geometry at a readable world size. A screenshot review caught overlap caused by the XR scale factor; spacing/sizing were corrected and the capture check now requires equally visible red and green quadrants.
+
+Combined PNTS/LINE/MESH/DPTH/IMG payload uploads remain bounded to 2 MiB/frame or 256 KiB while manipulating, preserving enough PNTS allowance for one maximum-sized tile. These are byte limits, not device frame-time measurements. The row-copy path has local Metal GPU evidence; Android Vulkan throughput and stereo presentation still require a headset.
+
+Verification:
+
+- 37 Rust tests and nine storage-guard tests; formatting and Clippy with warnings denied. Rust assertions include RGB expansion and alpha-weighted reduction.
+- Portable C# golden-frame/malformed-layout assertions and five Rust→WebSocket→C# fixtures. Image assertions cover source pixels/alpha, static luminance, 10 Hz sampling, size/rate changes, clear/restart/reverse scrub, invalid-budget rollback and hidden-scene/cache retention.
+- Unity GPU readback matches every RGBA byte, including alpha, after row-chunked uploads. A partial image stays hidden and a cached image uploads zero additional bytes.
+- Unity render capture verifies red/green/blue orientation and panel overlap. Pointer timeline cycling, frame-20 scrubbing, hide/reopen and image texture identity are checked together.
+
+Reproduce portable checks:
+
+```sh
+scripts/dev run -- python3 scripts/verify-local.py
+scripts/dev run -- cargo fmt --manifest-path server/Cargo.toml --all --check
+scripts/dev run -- cargo clippy --manifest-path server/Cargo.toml --workspace --all-targets -j 2 -- -D warnings
+```
+
+Start `--image-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_IMAGES=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using the same commands and local Burst workaround as the depth checkpoint. Use `WalkingSkeletonBuild.ImageAndroid` to build `Builds/images/rerun-xr-replay.apk`. Local artifacts: `Builds/images/local-replay.png`, `Builds/images/verification.json`, and `Builds/images-*-verification.log` / `images-unity-android.log`.
+
+M2 and every original M0–M7 exit gate remain open. This slice supports raw U8 images and nearest filtering only. Encoded JPEG/PNG (including DimOS camera streams), other pixel formats, image-plane/frustum linking, calibrated RGB-D registration, overlays/draw order, independent image-panel controls and the full RGB-D demo remain pending. It does not implement the brief's compressed image decoder or planned encoded-image pass-through path. The overall 15–20% scope estimate remains approximate.
+
+The Android image checkpoint builds successfully: 91,348,869 bytes, ARM64 only, IL2CPP present, Internet permission and APK signature v2 verified. PICO/XR validation has zero required errors and one API-selection recommendation. APK details are in `Builds/images/apk-verification.json`. These remain local build results without headset or robot evidence.
+
+The existing depth/frustum/shared-point-budget/timeline Unity verification also passes with the new combined upload allocation (`Builds/images-depth-regression.log`). Temporary fixture servers were stopped after verification.

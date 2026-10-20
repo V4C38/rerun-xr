@@ -63,6 +63,12 @@ var projectionJson = JObject.FromObject(new DepthProjection { intrinsics = new f
 Check(DepthProjection.Read(projectionJson).Backproject(depthTile,2).SequenceEqual(new float[]{11.25f,20,32.5f}), "depth units or camera affine");
 projectionJson["intrinsics"]![0] = 0; Reject(() => DepthProjection.Read(projectionJson), "zero depth focal length accepted");
 Console.WriteLine("PASS: DPTH golden, invalid padding/meter/truncation and calibrated depth back-projection");
+var imageBytes = Convert.FromHexString((string)JObject.Parse(File.ReadAllText("tests/fixtures/images.json"))["frame_hex"]!);
+var imageTile = new ImageTile(imageBytes);
+Check(imageTile.Width == 2 && imageTile.Height == 2 && imageTile.Header.BlobId == 18446744073709551600UL && imageBytes[ImageTile.PixelsOffset+7] == 128, "IMG independent golden");
+for (var count=0; count<imageBytes.Length; count++) Reject(() => new ImageTile(imageBytes[..count]), "truncated IMG accepted");
+foreach (var at in new[]{24,26,28,29,30,31}) {var bad=(byte[])imageBytes.Clone(); bad[at]=at<28?(byte)0:(byte)99; Reject(() => new ImageTile(bad), "malformed IMG accepted");}
+Console.WriteLine("PASS: IMG golden dimensions, alpha, u64 identity, truncation, format/colorspace and reserved bytes");
 var range = new TimelineRange(1_700_000_000_000_000_001, 1_700_000_000_000_000_101);
 Check(range.AtFraction(0) == range.Start && range.AtFraction(1) == range.End && range.AtFraction(.5) == range.Start + 50, "timeline fraction lost epoch precision");
 Check(range.Step(range.Start, 1) == range.Start + 5 && range.Step(range.End, 1) == range.End, "timeline step or clamp");
@@ -74,6 +80,7 @@ if (args.Length >= 2)
 {
     var robotics = args.Length >= 3 && args[2] == "robotics";
     var meshes = args.Length >= 3 && args[2] == "meshes";
+    var images = args.Length >= 3 && args[2] == "images";
     var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
@@ -83,7 +90,7 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics ? 6 : meshes || depth ? 5 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics ? 6 : meshes || depth || images ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
             Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
@@ -96,7 +103,7 @@ if (args.Length >= 2)
             if (meshes) Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
             if (depth) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Pinholes.Count == 1, "depth/pinhole presence");
         }
-        if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH")
+        if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ")
         {
             if (type == "PNTS") points++; else if (type == "LINE") lines++;
             var complete = session.Scene.Entities.Values.SelectMany(e => e.blob_ids).All(id => session.Blobs.Get(id) != null);
@@ -114,6 +121,41 @@ if (args.Length >= 2)
             }
         }
         if (received == 99) throw new Exception("Integration did not finish");
+    }
+    if (images)
+    {
+        SceneEntity Color() => session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/color");
+        async Task ImageScene(object command)
+        {
+            await session.SendAsync(command,deadline.Token);
+            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+            while(session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+        }
+        Check(session.Scene.Entities.Values.Count(e=>e.kind=="image")==2 && Color().rate.delivered_hz==10 && Color().rate.source_hz==30 && (long)Color().Parameters["sample_time"]! == 18, "image panel presence/rate sampling");
+        var rgba = new ImageTile(session.Blobs.Get(Color().blob_ids[0])!);
+        Check(rgba.Width==64 && rgba.Height==48 && rgba.Frame[ImageTile.PixelsOffset+1]==18, "frame20 image pixels");
+        await ImageScene(new { type="budget_request", budgets=new { max_image_px=768 }, rates=new { images=2 } });
+        Check(Color().density.delivered==768 && Color().density.source==3072 && (long)Color().Parameters["sample_time"]! == 15 && Color().rate.delivered_hz==2, "image size/rate reduction");
+        await ImageScene(new { type="time_request",t=4 });
+        Check(session.Scene.Entities.Values.Count(e=>e.kind=="image")==1,"clear retained stale image");
+        await ImageScene(new { type="time_request",t=5 });
+        Check((long)Color().Parameters["sample_time"]! == 5,"image restart delayed by rate grid");
+        foreach(var bad in new object[]{new {type="budget_request",rates=new {images=11}},new {type="budget_request",budgets=new {max_image_px=0}},new {type="budget_request",budgets=new {max_texture_px=1}}})
+        {
+            await session.SendAsync(bad,deadline.Token); Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid image budget accepted");
+        }
+        await ImageScene(new {type="time_request",t=20});
+        Check(Color().density.delivered==768 && Color().rate.delivered_hz==2,"invalid image budget mutated session");
+        var imageRevision=session.SceneRevision; var imageRetained=Color().blob_ids[0];
+        await session.SendAsync(new {type="subscribe_request", views=Array.Empty<uint>()},deadline.Token);
+        while(await session.ReceiveAsync(deadline.Token)!="subscription") { }
+        while(await session.ReceiveAsync(deadline.Token)!="time") { }
+        await session.SendAsync(new {type="time_request",t=0},deadline.Token);
+        while(await session.ReceiveAsync(deadline.Token)!="time") { }
+        Check(session.SceneRevision==imageRevision && session.Blobs.Get(imageRetained)!=null,"hidden images did not retain cache");
+        await ImageScene(new {type="subscribe_request",views=new uint[]{0}});
+        Check((long)Color().Parameters["sample_time"]! == 0,"show image did not refresh cursor");
+        Console.WriteLine("PASS: raw image pixels, 10 Hz sampling, box reduction, clear/restart, reverse scrub, transactional budgets and hide/reopen cache");
     }
     if (depth)
     {

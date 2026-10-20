@@ -20,7 +20,7 @@ def main():
     run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
     run("python3", "-m", "unittest", "discover", "-s", "tests")
     run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
-    for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture"):
+    for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture", "--image-fixture"):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -39,7 +39,7 @@ def main():
                         time.sleep(.1)
                 else:
                     raise RuntimeError("Server readiness timed out")
-                mode = {"--fixture": [], "--robotics-fixture": ["robotics"], "--mesh-fixture": ["meshes"], "--depth-fixture": ["depth"]}[fixture]
+                mode = {"--fixture": [], "--robotics-fixture": ["robotics"], "--mesh-fixture": ["meshes"], "--depth-fixture": ["depth"], "--image-fixture": ["images"]}[fixture]
                 run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--", f"ws://127.0.0.1:{port}/ws", token, *mode)
             finally:
                 server.terminate()

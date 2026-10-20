@@ -37,6 +37,17 @@ namespace RerunXR.Client
                 if (entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 || replacement.ContainsKey(entity.entity_idx))
                     throw new InvalidDataException("Invalid scene snapshot");
                 if (entity.kind == "depth") _ = DepthProjection.Read(entity.Parameters);
+                if (entity.kind == "image")
+                {
+                    var resolution = entity.Parameters["resolution"] as JArray;
+                    var opacity = entity.Parameters["opacity"];
+                    if (entity.blob_ids.Length != 1 || resolution == null || resolution.Count != 2 ||
+                        resolution[0].Type != JTokenType.Integer || resolution[1].Type != JTokenType.Integer ||
+                        resolution[0].Value<long>() < 1 || resolution[0].Value<long>() > 4096 || resolution[1].Value<long>() < 1 || resolution[1].Value<long>() > 4096 ||
+                        resolution[0].Value<long>() * resolution[1].Value<long>() > 921600 || opacity == null || (opacity.Type != JTokenType.Float && opacity.Type != JTokenType.Integer) ||
+                        double.IsNaN(opacity.Value<double>()) || opacity.Value<double>() < 0 || opacity.Value<double>() > 1 || (int?)entity.Parameters["filter"] != 1)
+                        throw new InvalidDataException("Invalid image panel parameters");
+                }
                 replacement.Add(entity.entity_idx, entity);
             }
             entities = replacement;

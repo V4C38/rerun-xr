@@ -2,6 +2,7 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 pub mod depth;
+pub mod images;
 pub mod lines;
 pub mod meshes;
 

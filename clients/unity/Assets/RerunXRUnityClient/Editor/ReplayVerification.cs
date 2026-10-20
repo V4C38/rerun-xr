@@ -13,6 +13,7 @@ namespace RerunXR.Spikes.Editor
     {
         const string Active = "rerunxr.verification.active", Deadline = "rerunxr.verification.deadline";
         static int frames;
+        static bool imageGolden;
         static ReplayVerification() { EditorApplication.update += Update; }
         public static void Run()
         {
@@ -45,13 +46,16 @@ namespace RerunXR.Spikes.Editor
                 if (presenter == null || !presenter.Ready || presenter.points.Residency == null || presenter.points.Residency.Count != 3) return;
                 var robotics = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_ROBOTICS") == "1";
                 var meshes = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_MESHES") == "1";
+                var images = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_IMAGES") == "1";
+                if (images && !imageGolden) {ImageVerification.Golden(); imageGolden=true;}
+                if (images && !ImageVerification.Ready(presenter)) return;
                 var depth = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_DEPTH") == "1";
                 if (depth && !DepthVerification.Ready(presenter)) return;
                 if (robotics && (presenter.lines.Visible.Count != 2 || presenter.lines.Visible.Any(id => presenter.points.Residency.Line(id) == null))) return;
                 if (meshes && (presenter.meshes.Visible.Count != 2 || presenter.meshes.Visible.Any(id => presenter.points.Residency.Mesh(id) == null))) return;
                 if (presenter.motion.Opacity < .999f || Mathf.Abs(presenter.motion.transform.localScale.x - presenter.motion.targetScale) > .002f) return;
                 if (++frames < 30) return;
-                if (presenter.Session.Scene.Entities.Count != (robotics ? 6 : meshes || depth ? 5 : 3)) throw new InvalidOperationException("Unexpected fixture scene");
+                if (presenter.Session.Scene.Entities.Count != (robotics ? 6 : meshes || depth || images ? 5 : 3)) throw new InvalidOperationException("Unexpected fixture scene");
                 var commands = new uint[presenter.points.Residency.Count * 4];
                 presenter.points.IndirectArguments.GetData(commands);
                 var vertices = commands[0] + commands[4] + commands[8];
@@ -75,14 +79,16 @@ namespace RerunXR.Spikes.Editor
                         if (!copy.SequenceEqual(resource.Tile.Frame.Skip(24))) throw new InvalidOperationException("GPU MESH upload mismatch");
                     }
                 }
+                if (images) ImageVerification.Verify(presenter,interaction);
                 if (depth) DepthVerification.Verify(presenter, interaction);
-                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), depth ? "depth/verification.json" : meshes ? "meshes/verification.json" : interaction ? "interaction/verification.json" : robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
+                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), images ? "images/verification.json" : depth ? "depth/verification.json" : meshes ? "meshes/verification.json" : interaction ? "interaction/verification.json" : robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                Capture(presenter, Path.Combine(Path.GetDirectoryName(path), "local-replay.png"), meshes, depth);
+                Capture(presenter, Path.Combine(Path.GetDirectoryName(path), "local-replay.png"), meshes, depth, images);
                 var report = meshes ? Newtonsoft.Json.JsonConvert.SerializeObject(new { result = "passed", entities = 5, point_tiles = 3, mesh_blobs = 2, triangles = 3, chunked_upload_exact = true, rendered_vertex_colors = true, timeline_interaction = interaction }) : interaction ? "{\"result\":\"passed\",\"timeline_cycle\":true,\"ray_scrub\":20,\"hidden_subscription\":true,\"scene_cache_and_gpu_arena_retained\":true,\"reopened\":true}" : robotics ? "{\"result\":\"passed\",\"entities\":6,\"point_tiles\":3,\"line_blobs\":2,\"segments\":14,\"unsupported_cards\":1}" : "{\"result\":\"passed\",\"entities\":3,\"resident_tiles\":3,\"axis_conversion\":\"RFU\",\"frames_after_upload\":30}";
                 if (depth) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=5,depth_pixels=3072,depth_hz=5,frustum_segments=8,gpu_projection_verified=true,shared_point_budget=1000,timeline_interaction=interaction});
+                if (images) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=5,image_panels=2,gpu_rows_and_alpha_exact=true,chunked_upload=true,orientation_verified=true,timeline_interaction=interaction});
                 File.WriteAllText(path, report);
-                Debug.Log(depth ? "RERUN_XR_M2_DEPTH_PASS: calibrated GPU back-projection, depth/frustum replay, shared point budget and rendered depth colors" : meshes ? "RERUN_XR_M2_MESH_PASS: 3 PNTS + 2 complete MESH blobs, 3 triangles, byte-exact chunked GPU uploads and rendered vertex colors" : robotics ? "RERUN_XR_M2_ROBOTICS_PASS: 3 PNTS + box/line GPU blobs + visible unsupported document" : "RERUN_XR_M1_REPLAY_PASS: Rust fixture → WebSocket → Unity scene → 3 resident GPU tiles");
+                Debug.Log(images ? "RERUN_XR_M2_IMAGES_PASS: raw image panels, exact chunked GPU textures, alpha and orientation" : depth ? "RERUN_XR_M2_DEPTH_PASS: calibrated GPU back-projection, depth/frustum replay, shared point budget and rendered depth colors" : meshes ? "RERUN_XR_M2_MESH_PASS: 3 PNTS + 2 complete MESH blobs, 3 triangles, byte-exact chunked GPU uploads and rendered vertex colors" : robotics ? "RERUN_XR_M2_ROBOTICS_PASS: 3 PNTS + box/line GPU blobs + visible unsupported document" : "RERUN_XR_M1_REPLAY_PASS: Rust fixture → WebSocket → Unity scene → 3 resident GPU tiles");
                 SessionState.SetBool(Active, false); EditorApplication.Exit(0);
             }
             catch (Exception error) { SessionState.SetBool(Active, false); Debug.LogException(error); EditorApplication.Exit(1); }
@@ -119,7 +125,7 @@ namespace RerunXR.Spikes.Editor
                 if (!copy.SequenceEqual(bytes.Skip(24))) throw new InvalidOperationException("Chunked MESH upload corrupted bytes");
             }
         }
-        static void Capture(WorkspacePresenter presenter, string path, bool meshes, bool depth)
+        static void Capture(WorkspacePresenter presenter, string path, bool meshes, bool depth, bool images)
         {
             var target = new RenderTexture(1024, 1024, 24);
             var previous = presenter.view.targetTexture; var active = RenderTexture.active;
@@ -128,6 +134,7 @@ namespace RerunXR.Spikes.Editor
             {
                 presenter.view.targetTexture = target;
                 presenter.depths.SendMessage("LateUpdate"); presenter.points.SendMessage("LateUpdate"); presenter.lines.SendMessage("LateUpdate"); presenter.meshes.SendMessage("LateUpdate");
+                presenter.images.SendMessage("LateUpdate");
                 presenter.view.Render(); RenderTexture.active = target; image.ReadPixels(new Rect(0, 0, 1024, 1024), 0, 0); image.Apply(); File.WriteAllBytes(path, image.EncodeToPNG());
                 if (meshes)
                 {
@@ -135,6 +142,7 @@ namespace RerunXR.Spikes.Editor
                     if (pixels.Count(c => c.g > 180 && c.r < 128 && c.b < 128) < 1000 || pixels.Count(c => c.r > 180 && c.g < 128 && c.b < 128) < 1000)
                         throw new InvalidOperationException("Mesh capture did not contain the expected red and green vertex colors");
                 }
+                if (images) ImageVerification.CaptureCheck(image);
                 if (depth && image.GetPixels32().Count(c => c.g > 80 && c.r > 30 && c.b < 130 && c.g > c.b + 30) < 100)
                     throw new InvalidOperationException("Capture did not contain expected Turbo depth colors");
             }

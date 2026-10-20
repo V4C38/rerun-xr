@@ -73,6 +73,7 @@ namespace RerunXR.Client
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
                     case "DPTH": _ = new DepthTile(bytes); break;
+                    case "IMG ": _ = new ImageTile(bytes); break;
                     default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }
                 Blobs.Add(header.BlobId, bytes); return header.FourCC;

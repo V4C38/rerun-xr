@@ -1,0 +1,4 @@
+{
+  "description": "Independent 2x2 top-down RGBA8 sRGB; red, green half-alpha / blue, transparent white",
+  "frame_hex": "494d472000000000f0ffffffffffffff07000000180000000200020004010000ff0000ff00ff00800000ffffffffff00"
+}

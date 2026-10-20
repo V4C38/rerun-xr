@@ -19,6 +19,7 @@ namespace RerunXR.Presentation
         public RoboticsLineRenderer lines;
         public RoboticsMeshRenderer meshes;
         public DepthCloudRenderer depths;
+        public ImagePanelRenderer images;
         public MotionSystem motion;
         public RerunTheme theme;
         public string endpoint = "ws://127.0.0.1:8787/ws", token = "";
@@ -67,7 +68,7 @@ namespace RerunXR.Presentation
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
             var session = new RerunXRSession(); Session = session; Ready = fitted = false;
-            depths.ResetScene();
+            depths.ResetScene(); images.ResetScene();
             pendingTime = null; subscriptionRequested = true; sceneHalfHeight = 0;
             appliedSceneRevision = 0;
             motion.requested = false; panelMotion.requested = true;
@@ -89,7 +90,7 @@ namespace RerunXR.Presentation
                     {
                         Ready = fitted = false; sceneHalfHeight = 0; pendingTime = null;
                     }
-                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH") dirty = true;
+                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ") dirty = true;
                     if (type == "scene" && !Ready)
                     {
                         Ready = true;
@@ -133,16 +134,20 @@ namespace RerunXR.Presentation
                 var meshIds = Session.Scene.Entities.Values.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var depthEntities = Session.Scene.Entities.Values.Where(e => e.kind == "depth").ToArray();
                 var depthIds = depthEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var imageEntities = Session.Scene.Entities.Values.Where(e => e.kind == "image").ToArray();
+                var imageIds = imageEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).ToArray();
                 try
                 {
-                    var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1280 * 1024);
-                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 16 * 1024 : 256 * 1024);
-                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 16 * 1024 : 256 * 1024);
-                    var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, motion.manipulating ? 32 * 1024 - 48 : 256 * 1024);
+                    var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1024 * 1024);
+                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 8 * 1024 : 256 * 1024);
+                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 8 * 1024 : 256 * 1024);
+                    var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, motion.manipulating ? 16 * 1024 - 48 : 256 * 1024);
+                    var imagesReady = images.Apply(imageIds, Session.Blobs, motion.manipulating ? 32 * 1024 : 256 * 1024);
+                    if (images.Revision != Session.SceneRevision) images.SetScene(imageEntities, Session.SceneRevision);
                     if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
-                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady;
+                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady;
                     if (!dirty) appliedSceneRevision = Session.SceneRevision;
                     if (!fitted && geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
                     {

@@ -16,6 +16,8 @@ namespace RerunXR.Spikes.Editor
         static ulong blob;
         static byte[] bytes;
         static object arena;
+        static Texture imageTexture;
+        static ulong imageBlob;
         public static bool Advance(WorkspacePresenter presenter)
         {
             var session = presenter.Session; var panel = presenter.Timeline;
@@ -37,16 +39,20 @@ namespace RerunXR.Spikes.Editor
                     retained = session.Scene.Entities; revision = session.SceneRevision;
                     blob = retained.Values.First(e => e.kind == "points").blob_ids[0]; bytes = session.Blobs.Get(blob);
                     arena = presenter.points.Residency.Arena;
+                    var image = retained.Values.FirstOrDefault(e => e.kind == "image");
+                    if (image != null) { imageBlob = image.blob_ids[0]; imageTexture = presenter.images.Get(imageBlob)?.Texture; Require(imageTexture != null,"Image texture is missing before hide"); }
                     Require(bytes != null, "Visible point blob is missing");
                     Click(panel, TimelinePanel.HideRect.center); phase = 3; return false;
                 case 3:
                     if (presenter.motion.Visibility != WorkspaceVisibility.Hidden || session.SubscribedViews.Count != 0 || panel.Rendering) return false;
+                    if (imageTexture != null) Require(presenter.images.Get(imageBlob)?.Texture == imageTexture,"Hide discarded the image texture");
                     Require(ReferenceEquals(retained, session.Scene.Entities) && revision == session.SceneRevision, "Hide replaced the scene");
                     Require(ReferenceEquals(bytes, session.Blobs.Get(blob)) && presenter.points.Residency.Count == 3, "Hide cleared cached geometry");
                     presenter.Toggle(); phase = 4; return false;
                 case 4:
                     if (session.SubscribedViews.Count != 1 || session.SceneRevision <= revision || presenter.Loading || presenter.motion.Opacity < .999f) return false;
                     Require(session.Timeline.Current.t == 20, "Reopening changed the cursor");
+                    if (imageTexture != null) Require(presenter.images.Get(imageBlob)?.Texture == imageTexture,"Reopening recreated the image texture");
                     Require(ReferenceEquals(bytes, session.Blobs.Get(blob)) && ReferenceEquals(arena, presenter.points.Residency.Arena), "Reopening rebuilt the cache or arena");
                     Require(presenter.points.Residency.Count == 3, "Reopening lost resident points");
                     phase = 5;

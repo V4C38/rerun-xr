@@ -29,18 +29,20 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture"])]
     connect: Option<String>,
-    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture"])]
+    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture"])]
     fixture: bool,
-    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture"])]
+    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture"])]
     robotics_fixture: bool,
-    #[arg(long, conflicts_with = "depth_fixture")]
+    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture"])]
     mesh_fixture: bool,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "image_fixture")]
     depth_fixture: bool,
+    #[arg(long)]
+    image_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -79,9 +81,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.depth_fixture {
+            let messages = if args.image_fixture {
+                rerun_xr_ingest::images::fixture()?
+            } else if args.depth_fixture {
                 rerun_xr_ingest::depth::fixture()?
             } else if args.mesh_fixture {
                 rerun_xr_ingest::meshes::fixture()?
@@ -95,7 +99,7 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, or --depth-fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, or --image-fixture");
         }
     })
     .await??;
@@ -213,6 +217,9 @@ struct ClientSession {
     cap: u32,
     budget: usize,
     triangle_budget: usize,
+    image_cap: u32,
+    image_pixels: usize,
+    texture_pixels: usize,
     depth_cap: u32,
     depth_pixels: usize,
     min_rate: f64,
@@ -229,6 +236,9 @@ impl Default for ClientSession {
             cap: 10,
             budget: 8_000_000,
             triangle_budget: 2_000_000,
+            image_cap: 10,
+            image_pixels: 921_600,
+            texture_pixels: 16_777_216,
             depth_cap: 5,
             depth_pixels: 76_800,
             min_rate: 1.0,
@@ -240,6 +250,29 @@ impl Default for ClientSession {
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let mut image_cap = self.image_cap;
+        let mut image_pixels = self.image_pixels;
+        let mut texture_pixels = self.texture_pixels;
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("images")) {
+            let hz = value.as_f64().context("images rate must be numeric")?;
+            ensure!(
+                hz.is_finite() && hz >= self.min_rate && hz <= 10. && hz.fract() == 0.,
+                "Image rate must be an integer between min_rates and 10 Hz"
+            );
+            image_cap = hz as u32;
+        }
+        for (name, target, limit) in [
+            ("max_image_px", &mut image_pixels, 921_600),
+            ("max_texture_px", &mut texture_pixels, 16_777_216),
+        ] {
+            if let Some(value) = budgets.as_ref().and_then(|v| v.get(name)) {
+                *target = value
+                    .as_u64()
+                    .with_context(|| format!("{name} must be an unsigned integer"))?
+                    .try_into()?;
+                ensure!((1..=limit).contains(target), "{name} must be 1..={limit}");
+            }
+        }
         let mut cap = self.cap;
         let mut budget = self.budget;
         let mut triangle_budget = self.triangle_budget;
@@ -291,6 +324,9 @@ impl ClientSession {
                 "max_triangles must be 1..=2000000"
             );
         }
+        self.image_cap = image_cap;
+        self.image_pixels = image_pixels;
+        self.texture_pixels = texture_pixels;
         self.triangle_budget = triangle_budget;
         self.depth_cap = depth_cap;
         self.depth_pixels = depth_pixels;
@@ -345,10 +381,37 @@ impl ClientSession {
             "More than 32 visible depth images exceed the local replay limit"
         );
         let camera_paths: HashSet<_> = cameras.iter().map(|e| e.path.clone()).collect();
+        let image_excluded = point_paths
+            .iter()
+            .cloned()
+            .chain(camera_paths.iter().cloned())
+            .collect();
+        let images = hub.images_at(
+            store,
+            &self.timeline,
+            self.time,
+            self.image_cap,
+            self.image_pixels,
+            &image_excluded,
+        )?;
+        ensure!(
+            images.iter().filter(|e| e.tile.is_some()).count() <= 16,
+            "More than 16 image panels exceed the local replay limit"
+        );
+        ensure!(
+            images
+                .iter()
+                .filter_map(|e| e.tile.as_ref())
+                .map(|t| t.width as usize * t.height as usize)
+                .sum::<usize>()
+                <= self.texture_pixels,
+            "Visible images exceed max_texture_px; reduce max_image_px"
+        );
+        let image_paths: HashSet<_> = images.iter().map(|e| e.path.clone()).collect();
         let auxiliary = hub
             .auxiliary_at(store, &self.timeline, self.time, &point_paths)?
             .into_iter()
-            .filter(|e| !camera_paths.contains(&e.path))
+            .filter(|e| !camera_paths.contains(&e.path) && !image_paths.contains(&e.path))
             .collect::<Vec<_>>();
         let quotas = rerun_xr_scene::density_quotas(
             &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
@@ -478,6 +541,42 @@ impl ClientSession {
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
                 "rate":{"source_hz":source_hz,"delivered_hz":delivered_hz},"density":{"source":source,"delivered":delivered,"unit":unit}}));
         }
+        for entity in images {
+            let entity_idx = self.entities[&entity.path];
+            let mut ids = Vec::new();
+            let source = entity.source_resolution[0] * entity.source_resolution[1];
+            let mut delivered = 0;
+            let mut resolution = [0, 0];
+            let kind = if let Some(tile) = entity.tile {
+                resolution = [tile.width, tile.height];
+                delivered = tile.width as usize * tile.height as usize;
+                let payload = tile.encode()?;
+                let id = blob_id(*b"IMG ", &payload);
+                blobs.insert(
+                    id,
+                    Header {
+                        fourcc: *b"IMG ",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?,
+                );
+                ids.push(id);
+                "image"
+            } else {
+                "unsupported"
+            };
+            if delivered < source || entity.delivered_hz < entity.source_hz {
+                decimated.push(entity_idx);
+            }
+            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
+                "params":{"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,"resolution":resolution,"source_resolution":entity.source_resolution,"opacity":entity.opacity,"filter":entity.filter,
+                    "presentation":"standalone panel; camera registration and overlays pending","density_method":"integer box average of premultiplied sRGB channels"},
+                "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"pixels"}}));
+        }
         if self.visible {
             for entity in auxiliary {
                 let entity_idx = self.entities[&entity.path];
@@ -605,7 +704,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (raw U16)","Pinhole"],"compression":[],"time_modes":["paused"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (raw U16)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused"]}})).await?;
     let catalog = {
         app.hub
             .lock()

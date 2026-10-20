@@ -24,4 +24,6 @@ The floating timeline also accepts pointer input: drag its rail, use the step bu
 
 Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support unlit vertex colors and triangle-budget previews; textures and the remaining M2 data/layout work are pending. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
 
-Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. RGB panels, encoded depth and the full RGB-D demo remain pending.
+Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; encoded depth and the full RGB-D demo remain pending.
+
+Use `--image-fixture` for color and luminance image panels alongside points. Raw U8 L/RGB/RGBA images support 10 Hz sampling, pixel budgets, alpha, clears and cached hide/reopen. Encoded JPEG/PNG, camera image planes and RGB-D color registration are the next image steps.

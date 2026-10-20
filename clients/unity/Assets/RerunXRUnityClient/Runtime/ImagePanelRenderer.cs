@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using RerunXR.Client;
+using Unity.Collections;
+using UnityEngine;
+using UnityEngine.Experimental.Rendering;
+using UnityEngine.UI;
+
+namespace RerunXR.Presentation
+{
+    /// <summary>Bounded texture LRU. Row uploads stay hidden until the complete image is resident.</summary>
+    public sealed class ImagePanelRenderer : MonoBehaviour
+    {
+        public MotionSystem motion;
+        public RerunTheme theme;
+        public sealed class Resource
+        {
+            public ImageTile Tile;
+            public RenderTexture Texture;
+            public int Rows;
+            public bool Complete => Rows == Tile.Height;
+        }
+        sealed class Panel
+        {
+            public GameObject Root;
+            public Canvas Canvas;
+            public CanvasGroup Group;
+            public RawImage Image;
+            public Text Caption;
+            public SceneEntity Entity;
+        }
+        readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
+        readonly LinkedList<ulong> lru = new LinkedList<ulong>();
+        readonly Dictionary<uint, Panel> panels = new Dictionary<uint, Panel>();
+        Texture2D staging;
+        long pixels;
+        public long Revision { get; private set; } = -1;
+        public int VisibleCount => panels.Count;
+        public int LastUploadBytes { get; private set; }
+        public long ResidentPixels => pixels;
+        public Resource Get(ulong id) => resources.TryGetValue(id, out var r) && r.Complete ? r : null;
+        public void ResetScene()
+        {
+            foreach (var panel in panels.Values) Destroy(panel.Root);
+            panels.Clear(); Revision = -1;
+        }
+        public void SetScene(IEnumerable<SceneEntity> entities, long revision)
+        {
+            var visible = entities.ToArray(); var keep = new HashSet<uint>(visible.Select(e => e.entity_idx));
+            foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { Destroy(panels[key].Root); panels.Remove(key); }
+            foreach (var entity in visible)
+            {
+                if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Image panel needs exactly one IMG blob");
+                if (!panels.TryGetValue(entity.entity_idx, out var panel))
+                {
+                    var root = new GameObject("Image panel", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(transform, false);
+                    root.transform.localScale = Vector3.one * .000625f * theme.xrScale;
+                    root.GetComponent<RectTransform>().sizeDelta = new Vector2(640, 480);
+                    var canvas = root.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
+                    var surface = new GameObject("Surface", typeof(RectTransform), typeof(Image)); surface.transform.SetParent(root.transform, false);
+                    surface.GetComponent<RectTransform>().sizeDelta = new Vector2(640,480); surface.GetComponent<Image>().color = theme.panel; surface.GetComponent<Image>().raycastTarget = false;
+                    var image = new GameObject("Pixels", typeof(RectTransform), typeof(RawImage)); image.transform.SetParent(root.transform, false);
+                    // Wire rows start at the top; GPU texture row zero is the bottom.
+                    var raw = image.GetComponent<RawImage>(); raw.uvRect = new Rect(0,1,1,-1); raw.raycastTarget = false;
+                    var title = new GameObject("Caption", typeof(RectTransform), typeof(Text)); title.transform.SetParent(root.transform,false);
+                    var caption = title.GetComponent<Text>(); caption.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); caption.fontSize = 16; caption.color = theme.text; caption.alignment = TextAnchor.MiddleLeft; caption.raycastTarget = false;
+                    title.GetComponent<RectTransform>().sizeDelta = new Vector2(616,40); title.GetComponent<RectTransform>().anchoredPosition = new Vector2(0,216);
+                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption}; panels.Add(entity.entity_idx,panel);
+                }
+                panel.Entity = entity; panel.Canvas.enabled = false;
+                panel.Caption.text = (string)entity.Parameters["entity_path"] + $"  ·  {entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
+            }
+            Revision = revision;
+        }
+        public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
+        {
+            LastUploadBytes = 0;
+            var required = new HashSet<ulong>(references);
+            foreach (var id in required)
+            {
+                if (!resources.TryGetValue(id, out var r))
+                {
+                    var bytes = cache.Get(id); if (bytes == null) continue;
+                    var tile = new ImageTile(bytes);
+                    while (pixels + tile.Pixels > 16777216)
+                    {
+                        var victim = lru.First; while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
+                        if (victim == null) throw new InvalidOperationException("Visible images exceed GPU texture budget");
+                        var old = resources[victim.Value]; pixels -= old.Tile.Pixels; old.Texture.Release(); Destroy(old.Texture); resources.Remove(victim.Value); lru.Remove(victim);
+                    }
+                    var descriptor = new RenderTextureDescriptor(tile.Width,tile.Height) {graphicsFormat=GraphicsFormat.R8G8B8A8_SRGB,depthBufferBits=0,msaaSamples=1,useMipMap=false};
+                    var texture = new RenderTexture(descriptor) {name="Rerun IMG",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+                    if (!texture.Create()) {Destroy(texture); throw new InvalidOperationException("Could not allocate image texture");}
+                    r = new Resource {Tile=tile,Texture=texture}; resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
+                }
+                lru.Remove(id); lru.AddLast(id);
+                var rows = Math.Min(r.Tile.Height-r.Rows,uploadBytes/(r.Tile.Width*4));
+                if (rows == 0) continue;
+                if (staging == null || staging.width != r.Tile.Width || staging.height != rows)
+                {
+                    if (staging != null) Destroy(staging);
+                    staging = new Texture2D(r.Tile.Width,rows,TextureFormat.RGBA32,false,false) {name="IMG row staging"};
+                }
+                var count = rows*r.Tile.Width*4;
+                NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*r.Tile.Width*4,staging.GetRawTextureData<byte>(),0,count);
+                staging.Apply(false,false);
+                Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
+                r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
+            }
+            return required.All(id => Get(id) != null);
+        }
+        void LateUpdate()
+        {
+            var ordered = panels.OrderBy(p => p.Key).Select(p => p.Value).ToArray();
+            for (var i=0; i<ordered.Length; i++)
+            {
+                var panel=ordered[i]; var r=Get(panel.Entity.blob_ids[0]);
+                panel.Canvas.enabled = r != null && motion.Visibility != WorkspaceVisibility.Hidden;
+                panel.Group.alpha = motion.Opacity;
+                if (r == null) continue;
+                // Two columns above the geometry; panels retain their own readable world size.
+                var columns=Math.Min(2,ordered.Length);
+                panel.Root.transform.SetPositionAndRotation(motion.transform.position + motion.transform.rotation * new Vector3((i%2-(columns-1)*.5f)*.66f*theme.xrScale/1.6f,.62f+(i/2)*.50f*theme.xrScale/1.6f,0),motion.transform.rotation);
+                var fit=Mathf.Min(616f/r.Tile.Width,404f/r.Tile.Height);
+                panel.Image.rectTransform.sizeDelta = new Vector2(r.Tile.Width*fit,r.Tile.Height*fit); panel.Image.rectTransform.anchoredPosition = new Vector2(0,-18);
+                panel.Image.texture = r.Texture; panel.Image.color = new Color(1,1,1,(float)panel.Entity.Parameters["opacity"]);
+
+            }
+        }
+        void OnDestroy()
+        {
+            ResetScene(); if (staging != null) Destroy(staging);
+            foreach(var r in resources.Values) {r.Texture.Release(); Destroy(r.Texture);} resources.Clear(); lru.Clear(); pixels=0;
+        }
+    }
+}

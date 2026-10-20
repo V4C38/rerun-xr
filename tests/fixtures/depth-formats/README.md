@@ -1,0 +1,1 @@
+Independent golden containers built with Python struct/zlib; no Rust codec encoder. Run `python3 tests/generate-depth-formats.py` to reproduce. U16 pixels: [0,1000,2500,65535]; U8: [0,1,128,255]. F32 meter=1 -> [0,1000,2501,0] mm. Inverse RVL A=100 B=0, meter=1 -> [0,1000,2000,4000] mm.

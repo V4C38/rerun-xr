@@ -1,5 +1,6 @@
 //! M0 read-path experiments using the pinned upstream Rerun store and transforms.
 pub mod depth;
+mod depth_decode;
 pub mod geometry;
 pub mod images;
 pub mod lazy;

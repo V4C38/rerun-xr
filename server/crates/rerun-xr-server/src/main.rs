@@ -49,6 +49,8 @@ struct Args {
     camera_image_fixture: bool,
     #[arg(long)]
     rgbd_fixture: bool,
+    #[arg(long, conflicts_with_all = ["file", "connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
+    depth_formats_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -87,9 +89,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture || args.rgbd_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture || args.rgbd_fixture || args.depth_formats_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.rgbd_fixture {
+            let messages = if args.depth_formats_fixture {
+                rerun_xr_ingest::depth::depth_formats_fixture()?
+            } else if args.rgbd_fixture {
                 rerun_xr_ingest::depth::rgbd_fixture()?
             } else if args.camera_image_fixture {
                 rerun_xr_ingest::images::camera_fixture()?
@@ -510,9 +514,14 @@ impl ClientSession {
                         .unwrap()
                         .clone(),
                 );
+                params["source_format"] = json!(cloud.source_format);
+                params["source_meter"] = json!(cloud.source_meter);
+                params["output_quantization_step"] = json!(1. / cloud.tile.meter);
+                params["invalid_sample_count"] = json!(cloud.invalid_samples);
+                params["reduction_method"] = json!("lower-median-valid-block");
                 params["sample_time"] = json!(cloud.sample_time);
                 params["density_method"] =
-                    json!("integer-stride depth sampling with adjusted intrinsics");
+                    json!("lower median of valid depths in square blocks; top-left anchor");
                 if cloud.delivered_hz < cloud.source_hz
                     || cloud.tile.values.len() < cloud.source_pixels
                 {
@@ -760,7 +769,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (raw U16)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused"]}})).await?;
     let catalog = {
         app.hub
             .lock()

@@ -1,4 +1,4 @@
-//! Raw depth/pinhole replay. The 3D pose is resolved before the pinhole projection.
+//! Numeric and encoded depth/pinhole replay. The 3D pose is resolved before the pinhole projection.
 use crate::{
     Recording, StoreHub,
     sampling::{Sample, SamplingQuery, sample},
@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimelineName};
-use re_sdk_types::{archetypes as a, components as c, encodings::ChannelDatatype};
+use re_sdk_types::{archetypes as a, components as c};
 use re_tf::{TransformForest, TransformFrameIdHash};
 use rerun_xr_protocol::{depth::DepthTile, lines::LineTile};
 use serde::Serialize;
@@ -28,10 +28,10 @@ pub struct Projection {
     /// Logged distance of the frustum rectangle. Zero means this projection is not a frustum.
     #[serde(skip_serializing_if = "zero_distance")]
     pub image_plane_distance: f32,
-    /// Source depth size before integer-stride reduction. Zero on a frustum.
+    /// Source depth size before median block reduction. Zero on a frustum.
     #[serde(skip_serializing_if = "zero_uvec2")]
     pub source_resolution: [u32; 2],
-    /// First kept source pixel. Omitted when the grid starts at (0,0).
+    /// Top-left source anchor. Always zero/omitted for median block reduction.
     #[serde(skip_serializing_if = "zero_uvec2")]
     pub sample_origin: [u32; 2],
     /// Source pixels between delivered samples. Zero on a frustum.
@@ -58,6 +58,9 @@ pub struct DepthCloud {
     pub source_hz: f64,
     pub delivered_hz: f64,
     pub source_pixels: usize,
+    pub source_format: String,
+    pub source_meter: f32,
+    pub invalid_samples: usize,
 }
 pub struct CameraEntity {
     pub path: String,
@@ -286,6 +289,7 @@ fn extract(
     path: &EntityPath,
     sampled: Sample,
     max_pixels: usize,
+    encoded: bool,
 ) -> Result<DepthCloud> {
     let query = LatestAtQuery::new(name, sampled.time);
     let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
@@ -304,55 +308,72 @@ fn extract(
         }
         ancestor = current.parent();
     }
-    let buffer = a::DepthImage::descriptor_buffer().component;
+    let (buffer, meter, range, colormap, fill) = if encoded {
+        (
+            a::EncodedDepthImage::descriptor_blob().component,
+            a::EncodedDepthImage::descriptor_meter().component,
+            a::EncodedDepthImage::descriptor_depth_range().component,
+            a::EncodedDepthImage::descriptor_colormap().component,
+            a::EncodedDepthImage::descriptor_point_fill_ratio().component,
+        )
+    } else {
+        (
+            a::DepthImage::descriptor_buffer().component,
+            a::DepthImage::descriptor_meter().component,
+            a::DepthImage::descriptor_depth_range().component,
+            a::DepthImage::descriptor_colormap().component,
+            a::DepthImage::descriptor_point_fill_ratio().component,
+        )
+    };
     let format = a::DepthImage::descriptor_format().component;
-    let meter = a::DepthImage::descriptor_meter().component;
-    let range = a::DepthImage::descriptor_depth_range().component;
-    let colormap = a::DepthImage::descriptor_colormap().component;
-    let fill = a::DepthImage::descriptor_point_fill_ratio().component;
-    let latest =
-        recording
-            .db
-            .latest_at(&query, path, [buffer, format, meter, range, colormap, fill]);
-    let formats = latest
-        .component_batch::<c::ImageFormat>(format)
-        .context("Missing depth image format")?;
-    ensure!(formats.len() == 1, "Depth image format must be singular");
-    let format = &formats[0];
-    ensure!(
-        format.0.pixel_format.is_none()
-            && format.datatype() == ChannelDatatype::U16
-            && format.color_model() == re_sdk_types::encodings::ColorModel::L,
-        "Only raw U16 DepthImage is implemented; encoded and other numeric formats are pending"
+    let media = a::EncodedDepthImage::descriptor_media_type().component;
+    let latest = recording.db.latest_at(
+        &query,
+        path,
+        [buffer, format, media, meter, range, colormap, fill],
     );
-    let (width, height) = (format.0.width as usize, format.0.height as usize);
-    ensure!(
-        projection.resolution == [0., 0.] || projection.resolution == [width as f32, height as f32],
-        "Depth dimensions differ from the logged pinhole resolution"
-    );
-    ensure!(
-        width > 0 && height > 0 && width <= 16384 && height <= 16384,
-        "Invalid source depth dimensions"
-    );
-    let buffers = latest
-        .component_batch::<c::ImageBuffer>(buffer)
-        .context("Missing depth buffer")?;
-    ensure!(
-        buffers.len() == 1
-            && buffers[0].0.len() == width * height * 2
-            && buffers[0].0.len() <= rerun_xr_protocol::MAX_PAYLOAD,
-        "Depth buffer length mismatch or source exceeds 64 MiB"
-    );
-    let bytes: &[u8] = &buffers[0].0;
-    let source: Vec<u16> = bytes
-        .chunks_exact(2)
-        .map(|v| u16::from_le_bytes(v.try_into().unwrap()))
-        .collect();
     let meters = latest
         .component_batch::<c::DepthMeter>(meter)
         .unwrap_or_default();
     ensure!(meters.len() <= 1, "Depth meter must be singular");
-    let meter = meters.first().map(|v| v.0.0).unwrap_or(1000.);
+    let source_meter = meters.first().map(|v| v.0.0).unwrap_or(1000.);
+    ensure!(
+        source_meter.is_finite() && source_meter > 0.,
+        "Depth meter must be finite and positive"
+    );
+    let decoded = if encoded {
+        let buffers = latest
+            .component_batch::<c::Blob>(buffer)
+            .context("Missing encoded depth buffer")?;
+        ensure!(buffers.len() == 1, "Encoded depth buffer must be singular");
+        let media_types = latest
+            .component_batch::<c::MediaType>(media)
+            .unwrap_or_default();
+        ensure!(media_types.len() <= 1, "Depth media type must be singular");
+        crate::depth_decode::encoded(
+            &buffers[0].0,
+            media_types.first().map(|v| v.0.as_str()),
+            source_meter,
+        )?
+    } else {
+        let formats = latest
+            .component_batch::<c::ImageFormat>(format)
+            .context("Missing depth image format")?;
+        ensure!(formats.len() == 1, "Depth image format must be singular");
+        let buffers = latest
+            .component_batch::<c::ImageBuffer>(buffer)
+            .context("Missing depth buffer")?;
+        ensure!(buffers.len() == 1, "Depth buffer must be singular");
+        crate::depth_decode::raw(&buffers[0].0, &formats[0], source_meter)?
+    };
+    let (width, height) = (decoded.width, decoded.height);
+    ensure!(
+        projection.resolution == [0., 0.] || projection.resolution == [width as f32, height as f32],
+        "Depth dimensions differ from the logged pinhole resolution"
+    );
+    let meter = decoded.meter;
+    let source = decoded.values;
+    ensure!(max_pixels > 0, "Depth pixel budget must be positive");
     let mut stride = ((width * height) as f64 / max_pixels as f64)
         .sqrt()
         .ceil()
@@ -363,39 +384,11 @@ fn extract(
     {
         stride += 1;
     }
-    let sample_grid = |ox: usize, oy: usize| {
-        let source = &source;
-        let (w, h) = (
-            (width - ox).div_ceil(stride),
-            (height - oy).div_ceil(stride),
-        );
-        (
-            w,
-            h,
-            (0..h)
-                .flat_map(|y| {
-                    (0..w).map(move |x| source[(oy + y * stride) * width + ox + x * stride])
-                })
-                .collect::<Vec<_>>(),
-        )
-    };
-    let (mut ox, mut oy) = (0, 0);
-    let (mut w, mut h, mut values) = sample_grid(ox, oy);
-    if !values.iter().any(|v| *v > 0)
-        && let Some(first) = source.iter().position(|v| *v > 0)
-    {
-        ox = (first % width) % stride;
-        oy = (first / width) % stride;
-        (w, h, values) = sample_grid(ox, oy);
-    }
-    projection.intrinsics = [
-        projection.intrinsics[0] / stride as f32,
-        projection.intrinsics[1] / stride as f32,
-        (projection.intrinsics[2] - ox as f32) / stride as f32,
-        (projection.intrinsics[3] - oy as f32) / stride as f32,
-    ];
+    let (w, h) = (width.div_ceil(stride), height.div_ceil(stride));
+    let values = crate::depth_decode::reduce(&source, width, height, stride);
+    projection.intrinsics = projection.intrinsics.map(|v| v / stride as f32);
     projection.source_resolution = [width as u32, height as u32];
-    projection.sample_origin = [ox as u32, oy as u32];
+    projection.sample_origin = [0, 0];
     projection.sample_stride = stride as u32;
     let colors = latest
         .component_batch::<c::Colormap>(colormap)
@@ -423,7 +416,7 @@ fn extract(
         .unwrap_or_default();
     ensure!(ranges.len() <= 1, "Depth range must be singular");
     projection.depth_range = if let Some(range) = ranges.first() {
-        range.0.0.map(|v| v as f32 / meter)
+        range.0.0.map(|v| v as f32 / source_meter)
     } else {
         let max = source.iter().copied().max().unwrap_or(0) as f32 / meter;
         [0., if max > 0. { max } else { 1. }]
@@ -457,6 +450,9 @@ fn extract(
         source_hz: sampled.source_hz,
         delivered_hz: sampled.delivered_hz,
         source_pixels: width * height,
+        source_format: decoded.format,
+        source_meter,
+        invalid_samples: decoded.invalid,
     })
 }
 
@@ -510,6 +506,12 @@ pub fn fixture() -> Result<Vec<re_log_msg::LogMsg>> {
 }
 
 pub fn rgbd_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
+    rgbd_fixture_impl(false)
+}
+pub fn depth_formats_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
+    rgbd_fixture_impl(true)
+}
+fn rgbd_fixture_impl(formats: bool) -> Result<Vec<re_log_msg::LogMsg>> {
     let (recording, storage) =
         re_sdk::RecordingStreamBuilder::new("rerun_xr_rgbd_fixture").memory()?;
     recording.log_static("/", &a::ViewCoordinates::RDF())?;
@@ -538,12 +540,20 @@ pub fn rgbd_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
             }
         })
         .collect::<Vec<_>>();
-    recording.log_static(
-        "world/camera/color",
-        &a::Image::from_rgba32(color, [64, 48]),
-    )?;
+    if !formats {
+        recording.log_static(
+            "world/camera/color",
+            &a::Image::from_rgba32(color.clone(), [64, 48]),
+        )?;
+    }
     for frame in 0..=20_i64 {
         recording.set_time_sequence("frame", frame);
+        if formats && frame % 2 == 0 {
+            recording.log(
+                "world/camera/color",
+                &a::Image::from_rgba32(color.clone(), [64, 48]),
+            )?;
+        }
         if frame % 10 == 0 {
             for (i, name) in ["a", "b", "c"].iter().enumerate() {
                 recording.log(
@@ -564,12 +574,49 @@ pub fn rgbd_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
             })
             .flat_map(u16::to_le_bytes)
             .collect::<Vec<_>>();
-        recording.log(
-            "world/camera/depth",
-            &a::DepthImage::from_gray16(values, [64, 48])
-                .with_meter(1000.)
-                .with_depth_range([0., 2500.]),
-        )?;
+        if formats {
+            let (bytes, media, meter): (&[u8], &str, f32) = match frame % 5 {
+                0 => (
+                    include_bytes!("../../../../tests/fixtures/depth-formats/replay.png"),
+                    "image/png",
+                    1000.,
+                ),
+                1 => (
+                    include_bytes!("../../../../tests/fixtures/depth-formats/replay-u16.tiff"),
+                    "image/tiff",
+                    1000.,
+                ),
+                2 => (
+                    include_bytes!("../../../../tests/fixtures/depth-formats/replay-f32.tiff"),
+                    "image/tiff",
+                    1.,
+                ),
+                3 => (
+                    include_bytes!("../../../../tests/fixtures/depth-formats/replay.rvl"),
+                    "application/rvl",
+                    1000.,
+                ),
+                _ => (
+                    include_bytes!("../../../../tests/fixtures/depth-formats/replay-inverse.rvl"),
+                    "application/rvl",
+                    1.,
+                ),
+            };
+            recording.log(
+                "world/camera/depth",
+                &a::EncodedDepthImage::new(bytes.to_vec())
+                    .with_media_type(c::MediaType::from(media))
+                    .with_meter(meter)
+                    .with_depth_range([0., 2.5 * meter as f64]),
+            )?;
+        } else {
+            recording.log(
+                "world/camera/depth",
+                &a::DepthImage::from_gray16(values, [64, 48])
+                    .with_meter(1000.)
+                    .with_depth_range([0., 2500.]),
+            )?;
+        }
     }
     recording.set_time_sequence("frame", 4);
     recording.log("world/camera/depth", &a::Clear::flat())?;
@@ -614,16 +661,23 @@ impl StoreHub {
         let query = LatestAtQuery::new(name, time);
         let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
         let buffer = a::DepthImage::descriptor_buffer().component;
+        let blob = a::EncodedDepthImage::descriptor_blob().component;
         let intrinsics = a::Pinhole::descriptor_image_from_camera().component;
         let mut entities = Vec::new();
         for path in recording.db.sorted_entity_paths() {
             if excluded.contains(&path.to_string()) {
                 continue;
             }
-            let latest = recording.db.latest_at(&query, path, [buffer, intrinsics]);
-            let is_depth = latest
+            let latest = recording
+                .db
+                .latest_at(&query, path, [buffer, blob, intrinsics]);
+            let is_encoded = latest
+                .component_batch_raw(blob)
+                .is_some_and(|v| !v.is_empty());
+            let is_raw = latest
                 .component_batch_raw(buffer)
                 .is_some_and(|v| !v.is_empty());
+            let is_depth = is_raw || is_encoded;
             let is_pinhole = latest
                 .component_batch_raw(intrinsics)
                 .is_some_and(|v| !v.is_empty());
@@ -668,7 +722,9 @@ impl StoreHub {
                 let extra = entity.archetypes.iter().any(|a| {
                     !matches!(
                         a.as_str(),
-                        "rerun.archetypes.DepthImage" | "rerun.archetypes.Pinhole"
+                        "rerun.archetypes.DepthImage"
+                            | "rerun.archetypes.EncodedDepthImage"
+                            | "rerun.archetypes.Pinhole"
                     )
                 });
                 ensure!(
@@ -680,10 +736,21 @@ impl StoreHub {
                     !(is_depth && is_pinhole),
                     "DepthImage and Pinhole on the same entity are not implemented; log depth below its camera"
                 );
+                ensure!(
+                    !(is_raw && is_encoded),
+                    "Conflicting raw and encoded depth on the same entity"
+                );
                 if is_depth {
-                    let sampled = sample(recording, &request, path, buffer)?
-                        .context("Depth unavailable at sampled cursor")?;
-                    entity.depth = Some(extract(recording, name, path, sampled, max_pixels)?);
+                    let sampled = sample(
+                        recording,
+                        &request,
+                        path,
+                        if is_encoded { blob } else { buffer },
+                    )?
+                    .context("Depth unavailable at sampled cursor")?;
+                    entity.depth = Some(extract(
+                        recording, name, path, sampled, max_pixels, is_encoded,
+                    )?);
                 } else {
                     let mut projection =
                         camera(&forest, TransformFrameIdHash::from_entity_path(path))?;
@@ -743,6 +810,7 @@ impl StoreHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use re_sdk_types::encodings::ChannelDatatype;
     #[test]
     fn sparse_reduction_keeps_a_valid_ray_and_camera_orientation() -> Result<()> {
         let (stream, storage) = re_sdk::RecordingStreamBuilder::new("depth_sparse").memory()?;
@@ -779,8 +847,11 @@ mod tests {
         assert_eq!(cloud.tile.values, [1000]);
         assert_eq!(cloud.tile.width, 1);
         assert_eq!(cloud.tile.height, 1);
-        assert_eq!(world(&cloud.projection, 0., 0., 1.), [2., 4., 4.]);
-        assert_eq!(cloud.projection.intrinsics, [1., 1., 0., 0.]);
+        assert_eq!(
+            world(&cloud.projection, 0., 0., 1.),
+            [2. - 1. / 3., 4., 4. + 1. / 3.]
+        );
+        assert_eq!(cloud.projection.intrinsics, [1., 1., 1. / 3., 1. / 3.]);
         assert_eq!(
             cloud.source_hz, 0.,
             "Static depth must retain static precedence across temporal clears"
@@ -802,7 +873,7 @@ mod tests {
             &a::DepthImage::from_data_type_and_bytes(
                 1_f32.to_le_bytes().to_vec(),
                 [1, 1],
-                ChannelDatatype::F32,
+                ChannelDatatype::F64,
             ),
         )?;
         stream.log(
@@ -827,7 +898,7 @@ mod tests {
         let scene = hub.cameras_at(&id, "frame", 0, 5, 76800, &Default::default())?;
         for (path, reason) in [
             ("/orphan", "ancestor Pinhole"),
-            ("/camera/float", "raw U16"),
+            ("/camera/float", "Unsupported raw depth datatype"),
             ("/camera/mixed", "Additional archetypes"),
         ] {
             let e = scene.iter().find(|e| e.path == path).unwrap();
@@ -841,6 +912,150 @@ mod tests {
                 e.reason.as_ref().unwrap().contains(reason),
                 "{:?}",
                 e.reason
+            );
+        }
+        Ok(())
+    }
+    #[test]
+    fn encoded_formats_replay_clear_reverse_and_independent_image_grid() -> Result<()> {
+        let mut hub = StoreHub::default();
+        for msg in depth_formats_fixture()? {
+            hub.ingest(&msg)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        for cursor in [0, 3, 4, 5, 11, 20, 3, 0, 20] {
+            let entities = hub.cameras_at(&id, "frame", cursor, 5, 768, &Default::default())?;
+            assert!(
+                entities.iter().all(|e| e.reason.is_none()),
+                "{:?}",
+                entities.iter().map(|e| &e.reason).collect::<Vec<_>>()
+            );
+            if cursor == 4 {
+                assert!(entities.iter().all(|e| e.depth.is_none()));
+                continue;
+            }
+            let cloud = entities.iter().find_map(|e| e.depth.as_ref()).unwrap();
+            assert_eq!(cloud.tile.values.len(), 768);
+            assert_eq!(cloud.projection.intrinsics, [24., 24., 16., 12.]);
+            assert_eq!(cloud.projection.sample_origin, [0, 0]);
+            assert_eq!(cloud.projection.sample_stride, 2);
+            assert_eq!(cloud.tile.meter, 1000.);
+            assert!(cloud.invalid_samples > 0);
+            assert_eq!(cloud.delivered_hz, 5.);
+            let images = hub.images_at(&id, "frame", cursor, 10, 921600, &Default::default())?;
+            let image = images.iter().find(|e| e.tile.is_some()).unwrap();
+            if cursor == 3 {
+                assert_eq!(cloud.sample_time, 0);
+                assert_eq!(image.sample_time, 3);
+            }
+            assert_eq!(image.delivered_hz, 10.);
+            for (i, value) in cloud
+                .tile
+                .values
+                .iter()
+                .enumerate()
+                .filter(|(_, v)| **v > 0)
+            {
+                let anchor = [(i % 32) * 2, (i / 32) * 2];
+                let source_projection = Projection {
+                    intrinsics: [48., 48., 32., 24.],
+                    ..cloud.projection.clone()
+                };
+                assert_eq!(
+                    world(
+                        &cloud.projection,
+                        (i % 32) as f32,
+                        (i / 32) as f32,
+                        *value as f32 / 1000.
+                    ),
+                    world(
+                        &source_projection,
+                        anchor[0] as f32,
+                        anchor[1] as f32,
+                        *value as f32 / 1000.
+                    )
+                );
+            }
+        }
+        Ok(())
+    }
+    #[test]
+    fn mixed_formats_keep_valid_entities_and_report_bad_sources() -> Result<()> {
+        let (stream, storage) =
+            re_sdk::RecordingStreamBuilder::new("depth_formats_mixed").memory()?;
+        stream.log_static(
+            "camera",
+            &a::Pinhole::from_focal_length_and_resolution([2., 4.], [2., 2.]),
+        )?;
+        let png = include_bytes!("../../../../tests/fixtures/depth-formats/u16.png").to_vec();
+        stream.set_time_sequence("frame", 0);
+        stream.log("camera/png", &a::EncodedDepthImage::new(png.clone()))?;
+        stream.log(
+            "camera/bad",
+            &a::EncodedDepthImage::new(png.clone())
+                .with_media_type(c::MediaType::from("image/tiff")),
+        )?;
+        stream.log(
+            "camera/float",
+            &a::DepthImage::from_data_type_and_bytes(
+                include_bytes!("../../../../tests/fixtures/depth-formats/fractional.f32").to_vec(),
+                [2, 2],
+                ChannelDatatype::F32,
+            )
+            .with_meter(1.),
+        )?;
+        stream.log(
+            "camera/u8",
+            &a::DepthImage::from_data_type_and_bytes(
+                vec![0, 1, 128, 255],
+                [2, 2],
+                ChannelDatatype::U8,
+            ),
+        )?;
+        stream.log("camera/conflict", &a::EncodedDepthImage::new(png))?;
+        stream.log(
+            "camera/conflict",
+            &a::DepthImage::from_gray16(vec![0; 8], [2, 2]),
+        )?;
+        stream.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for msg in storage.take() {
+            hub.ingest(&msg)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let entities = hub.cameras_at(&id, "frame", 0, 5, 76800, &Default::default())?;
+        let cloud = entities
+            .iter()
+            .find(|e| e.path == "/camera/float")
+            .unwrap()
+            .depth
+            .as_ref()
+            .unwrap();
+        assert_eq!(cloud.tile.values, [0, 1000, 2501, 0]);
+        assert_eq!(
+            world(&cloud.projection, 0., 1., 2.501),
+            [-1.2505, 0., 2.501]
+        );
+        assert_eq!(cloud.projection.bounds_max, [0., 0., 2.501]);
+        assert_eq!(entities.iter().filter(|e| e.depth.is_some()).count(), 3);
+        for name in ["/camera/bad", "/camera/conflict"] {
+            assert!(
+                entities
+                    .iter()
+                    .find(|e| e.path == name)
+                    .unwrap()
+                    .reason
+                    .is_some()
             );
         }
         Ok(())

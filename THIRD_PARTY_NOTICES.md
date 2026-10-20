@@ -15,3 +15,9 @@ Source URLs and SHA-256 archive pins are in `scripts/build-image-decoder.py`.
 
 This software is based in part on the work of the Independent JPEG Group.
 The decoder notices are also packaged in `StreamingAssets/image-decoder-notices.txt`.
+
+Server depth decoding uses Rerun `re_rvl` at commit
+`da3164fcb09437b5b32375460a8626cd3f960ddd` (MIT/Apache-2.0),
+`image` 0.25.10 (MIT/Apache-2.0), `png` 0.18.1 (MIT/Apache-2.0),
+and `tiff` 0.11.3 (MIT). Exact versions and transitive dependencies are in
+`server/Cargo.lock`; upstream notices remain with their crate distributions.

@@ -275,7 +275,24 @@ impl StoreHub {
                     })
                     .filter_map(|d| d.archetype.as_ref())
                     .map(ToString::to_string)
-                    .filter(|s| !allowed.contains(&s.as_str()))
+                    .filter(|s| {
+                        !allowed.contains(&s.as_str())
+                            && !matches!(
+                                s.as_str(),
+                                "rerun.archetypes.Points3D"
+                                    | "rerun.archetypes.Mesh3D"
+                                    | "rerun.archetypes.Asset3D"
+                                    | "rerun.archetypes.Boxes3D"
+                                    | "rerun.archetypes.Ellipsoids3D"
+                                    | "rerun.archetypes.Cylinders3D"
+                                    | "rerun.archetypes.Arrows3D"
+                                    | "rerun.archetypes.LineStrips3D"
+                                    | "rerun.archetypes.InstancePoses3D"
+                                    | "rerun.archetypes.AnnotationContext"
+                                    | "rerun.archetypes.GridMap"
+                                    | "rerun.archetypes.VoxelGridMap"
+                            )
+                    })
                     .collect();
                 ensure!(
                     extra.is_empty(),

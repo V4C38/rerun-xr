@@ -1,0 +1,8 @@
+{
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "pixel_shader_sources": {
+    "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/conversions/yuv_converter.wgsl": "55db484284de06237be3a0e51f3c3bd24e5da66903592bf13dbbfbe0edd5443d",
+    "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/conversions/bayer_converter.wgsl": "3bb4dcf25fd8ad4430d1c06b4247de455455c4a0c814264e0d951f2dc2d9a395"
+  },
+  "scope": "Original pinned GPU sample_yuv/srgb_from_yuv and channel_at/demosaic, compute wrapper only; 4x4 nonneutral fixture, no production image/voxel decoder imports"
+}

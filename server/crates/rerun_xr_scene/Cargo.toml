@@ -8,3 +8,5 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }
+
+meshopt = "=0.6.2"

@@ -18,6 +18,7 @@ namespace RerunXR.Spikes.Editor
         {
             PrepareDecoderPlugins();
             RerunXR.Presentation.Editor.PresentationAssetImporter.Prepare();
+            var labelFontPath=RerunXR.Presentation.Editor.LabelFontAssets.Ensure();
             PlatformProbeBuild.Configure();
             PlayerSettings.allowUnsafeCode = true;
             var camera = Camera.main;
@@ -63,6 +64,13 @@ namespace RerunXR.Spikes.Editor
             if (meshMaterial == null) { meshMaterial = new Material(Shader.Find("RerunXR/Meshes")); AssetDatabase.CreateAsset(meshMaterial, Root + "Settings/Meshes.mat"); }
             var meshes = workspace.AddComponent<RoboticsMeshRenderer>(); meshes.points = renderer; meshes.motion = motion; meshes.material = meshMaterial;
             presenter.meshes = meshes;
+            var voxelMaterial=AssetDatabase.LoadAssetAtPath<Material>(Root+"Settings/Voxels.mat");
+            if(voxelMaterial==null){voxelMaterial=new Material(Shader.Find("RerunXR/Voxels"));AssetDatabase.CreateAsset(voxelMaterial,Root+"Settings/Voxels.mat");}
+            var voxels=workspace.AddComponent<VoxelBrickRenderer>();voxels.material=voxelMaterial;voxels.points=renderer;voxels.motion=motion;presenter.voxels=voxels;
+            var gridMaterial=AssetDatabase.LoadAssetAtPath<Material>(Root+"Settings/GridMap.mat");
+            if(gridMaterial==null){gridMaterial=new Material(Shader.Find("RerunXR/GridMap"));AssetDatabase.CreateAsset(gridMaterial,Root+"Settings/GridMap.mat");}
+            var grids=workspace.AddComponent<GridMapSurfaceRenderer>();grids.material=gridMaterial;grids.points=renderer;grids.motion=motion;presenter.grids=grids;
+            var labels=workspace.AddComponent<LabelPresenter>();labels.points=renderer;labels.motion=motion;labels.theme=theme;labels.view=camera;labels.font=AssetDatabase.LoadAssetAtPath<TMPro.TMP_FontAsset>(labelFontPath);presenter.labels=labels;
             var depthMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Depth.mat");
             if (depthMaterial == null) { depthMaterial = new Material(Shader.Find("RerunXR/Depth")); AssetDatabase.CreateAsset(depthMaterial, Root + "Settings/Depth.mat"); }
             var depths = workspace.AddComponent<DepthCloudRenderer>(); depths.points = renderer; depths.motion = motion; depths.material = depthMaterial;
@@ -116,6 +124,7 @@ namespace RerunXR.Spikes.Editor
         public static void CameraImageAndroid() { Build("camera-images"); }
         [MenuItem("Rerun XR/M2/Build Android RGB-D replay")]
         public static void RgbdAndroid() { Build("rgbd"); }
+        public static void GridsAndroid() { Build("grids"); }
         public static void VideoAndroid() { Build("video"); }
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }

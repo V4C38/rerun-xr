@@ -11,6 +11,7 @@ namespace RerunXR.Presentation
     {
         public ComputeShader lod;
         public Material material;
+        public int RenderLayer;
         public Camera view;
         public MotionSystem motion;
         public Matrix4x4 wireToUnity = Matrix4x4.identity;
@@ -57,7 +58,7 @@ namespace RerunXR.Presentation
             lod.SetInt("_EyeInstances", view.stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2 : 1);
             lod.Dispatch(reset, 1, 1, 1); lod.Dispatch(count, (Residency.Count + 63) / 64, 1, 1); lod.Dispatch(finalize, (Residency.Count + 63) / 64, 1, 1);
             material.SetFloat("_Opacity", motion.Opacity);
-            var parameters = new RenderParams(material) { worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+            var parameters = new RenderParams(material) { layer = RenderLayer, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
             Graphics.RenderPrimitivesIndirect(parameters, MeshTopology.Triangles, args, Residency.Count);
         }
         void OnDestroy() { Residency?.Dispose(); args?.Dispose(); wanted?.Dispose(); total?.Dispose(); Destroy(lod); Destroy(material); }

@@ -2,8 +2,10 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: ROS replay and grid/voxel integration**, following accepted Go2, M3
-presentation, calibrated RGB-D and video software. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
+**Active work: remaining M2 geometry, image, panel and blueprint features.** Go2,
+M3 presentation, calibrated RGB-D, video and native grid/voxel replay pass their
+software gates. Authentic ROS scan/marker replay passes source/wire/Unity and
+package checks; real finite-lifetime/DELETEALL evidence remains missing. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
 and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
 through verification. Develop on **main**. The broader M2 catalogue remains tracked.
 
@@ -27,7 +29,8 @@ Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p
 
 The floating timeline accepts pointer input: drag its rail, step between actual recorded updates, play/pause, select 0.5×/1×/2× speed, or switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 
-Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support UV/albedo textures, vertex colors, face modes and bounded triangle previews. The real Go2 costmap uses the shared texture cache. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
+Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support UV/albedo textures, vertex colors, face modes and topology-preserving
+triangle-budget simplification. Impossible topology/presence budgets reject atomically. The real Go2 costmap uses the shared texture cache. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
 
 Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; `--depth-formats-fixture` exercises raw U8/U16/F32 and PNG/TIFF/RVL depth with valid-block median reduction. The authentic TUM RGB-D source, transport and Unity demo pass; see the complete-feature evidence below.
 

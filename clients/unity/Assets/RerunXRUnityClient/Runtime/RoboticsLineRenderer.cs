@@ -7,6 +7,7 @@ namespace RerunXR.Presentation
     public sealed class RoboticsLineRenderer : MonoBehaviour
     {
         public Material material;
+        public int RenderLayer;
         public PointRenderer points;
         public MotionSystem motion;
         public readonly List<ulong> Visible = new List<ulong>();
@@ -19,7 +20,7 @@ namespace RerunXR.Presentation
             foreach (var id in Visible)
             {
                 var resource = points.Residency.Line(id); if (resource == null) continue;
-                var parameters = new RenderParams(material) { matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                var parameters = new RenderParams(material) { layer = RenderLayer, matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, resource.Tile.Segments * 6);
             }
         }

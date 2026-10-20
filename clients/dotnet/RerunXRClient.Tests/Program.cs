@@ -8,11 +8,14 @@ TransportContextChecks.Run();
 ImageQueueChecks.Run();
 M2WireChecks.Run();
 MeshMaterialChecks.Run();
+MeshDrawChecks.Run();
 PlotChecks.Run();
 DensityChecks.Run();
 ClassRateChecks.Run();
 TypedDepthChecks.Run();
 VideoPlaybackChecks.Run();
+GridMetadataChecks.Run();
+WorldLabelChecks.Run();
 var fixture = JObject.Parse(File.ReadAllText("tests/fixtures/points.json"));
 var bytes = Convert.FromHexString((string)fixture["frame_hex"]!);
 var tile = new PointTile(bytes);
@@ -327,16 +330,17 @@ if (args.Length >= 2)
     {
         var costmap = session.Scene.Representations.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
         Check(new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!).Max[2] == 34.5f && (long?)costmap.Parameters["sample_t"] == 15, "scrub did not use mesh rate grid");
-        await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 2 } }, deadline.Token);
+        var accepted=session.Scene.Representations;
+        foreach(var triangles in new[]{2,1}) {
+            await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = triangles } }, deadline.Token);
+            Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "Topology/presence budget that removes a boundary was accepted");
+            Check(ReferenceEquals(accepted,session.Scene.Representations),"Rejected mesh budget replaced visible source geometry");
+        }
+        await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 3 } }, deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-        Check(session.Scene.Representations.Where(e => e.kind == "mesh").Sum(e => e.density.delivered) == 2, "triangle budget exceeded or presence lost");
-        Check(session.Scene.Representations.Count(e => e.kind == "mesh" && e.density.delivered < e.density.source && e.Reduced && e.density.unit == "triangles") == 1, "mesh reduction not badged");
-        while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
-        Check(session.Scene.Representations.Where(e => e.kind == "mesh").All(e => new MeshTile(session.Blobs.Get(e.blob_ids[0])!).Indices == 3), "reduced MESH payload does not match density");
-        await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 1 } }, deadline.Token);
-        Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "insufficient mesh budget accepted");
+        Check(session.Scene.Representations.Where(e=>e.kind=="mesh").Sum(e=>e.density.delivered)==3,"Valid mesh budget lost a source partition");
         Check(session.Scene.Representations.Where(e=>e.kind=="mesh").All(e=>e.rate.delivered_hz==2 && e.rate.source_hz==3), "mesh rate reduction not reported");
-        Console.WriteLine("PASS: changed mesh on scrub, triangle reduction preserves both entities, insufficient budget rolls back");
+        Console.WriteLine("PASS: changed mesh on scrub, complete source surfaces, topology/presence budget rejection and atomic rollback");
     }
     var revision = session.SceneRevision; var retained = session.Scene.Entities;
     var id = retained.Values.First(e => e.kind == "points").blob_ids[0]; var cached = session.Blobs.Get(id);

@@ -13,6 +13,9 @@ pub struct LoadReport {
     pub log_messages: usize,
     pub manifest_messages: usize,
     pub termination: String,
+    #[cfg(feature = "ros")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ros: Option<crate::ros::import::ImportReport>,
 }
 
 /// Consume upstream's file/HTTP/importer/proxy path with a bounded wait.
@@ -21,6 +24,18 @@ pub fn load(
     timeout: Duration,
     live_snapshot: bool,
 ) -> Result<(StoreHub, LoadReport)> {
+    load_with_resources(source, timeout, live_snapshot, None)
+}
+
+/// Optional local resource root for ROS marker meshes and textures.
+pub fn load_with_resources(
+    source: &str,
+    timeout: Duration,
+    live_snapshot: bool,
+    resource_root: Option<std::path::PathBuf>,
+) -> Result<(StoreHub, LoadReport)> {
+    #[cfg(not(feature = "ros"))]
+    let _ = resource_root;
     ensure!(!timeout.is_zero(), "Source timeout must be positive");
     let input = re_data_source::LogDataSource::from_uri(
         re_log_msg::FileSource::Cli,
@@ -47,6 +62,8 @@ pub fn load(
         log_messages: 0,
         manifest_messages: 0,
         termination: String::new(),
+        #[cfg(feature = "ros")]
+        ros: None,
     };
     let mut hub = StoreHub::default();
     loop {
@@ -102,6 +119,26 @@ pub fn load(
         report.termination
     );
     runtime.shutdown_timeout(Duration::from_secs(1));
+    #[cfg(feature = "ros")]
+    if !live_snapshot {
+        let local = source
+            .strip_prefix("file://localhost")
+            .or_else(|| source.strip_prefix("file://"))
+            .unwrap_or(source);
+        let path = std::path::Path::new(local);
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("mcap"))
+            && path.is_file()
+        {
+            let resources =
+                resource_root.or_else(|| path.parent().map(std::path::Path::to_path_buf));
+            report.ros = Some(
+                crate::ros::import::supplement(&mut hub, path, resources)
+                    .context("ROS supplemental MCAP conversion")?,
+            );
+        }
+    }
     Ok((hub, report))
 }
 
@@ -160,5 +197,72 @@ mod tests {
     #[test]
     fn zero_deadline_is_rejected() {
         assert!(load("missing.rrd", Duration::ZERO, false).is_err());
+    }
+}
+
+#[cfg(all(test, feature = "ros"))]
+mod ros_acceptance {
+    use super::*;
+    #[test]
+    #[ignore = "Requires authentic ROS scan corpus and independent source oracle on SSD"]
+    fn authentic_registered_scan_replay_matches_original_rays() -> Result<()> {
+        let corpus = std::env::var("RERUN_XR_ROS_MCAP")?;
+        let oracle = std::path::PathBuf::from(std::env::var("RERUN_XR_ROS_ORACLE")?);
+        let reference: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(oracle.join("registered-reference.json"))?)?;
+        let (mut hub, report) = load(&corpus, Duration::from_secs(120), false)?;
+        let ros = report.ros.context("No ROS supplemental import report")?;
+        assert!(ros.supplemental_calibration.is_some());
+        assert!(
+            ros.channels
+                .iter()
+                .any(|c| c.schema.ends_with("LaserScan") && c.converted == 662)
+        );
+        let store = hub
+            .recordings()
+            .find(|(id, _)| id.is_recording())
+            .context("Missing recording")?
+            .0
+            .to_string();
+        assert_eq!(
+            hub.recordings().filter(|(id, _)| id.is_recording()).count(),
+            1
+        );
+        let samples = reference["samples"].as_array().unwrap();
+        for ordinal in [0usize, 2, 3, 1, 0] {
+            let sample = &samples[ordinal];
+            let (_, entities) = hub.points_at(
+                &store,
+                "message_log_time",
+                sample["log_time"].as_i64().unwrap(),
+                30,
+            )?;
+            let scan = entities
+                .iter()
+                .find(|e| e.path.starts_with("/ros_scans/"))
+                .context("Scan geometry missing")?;
+            ensure!(scan.reason.is_none(), "Scan diagnostic: {:?}", scan.reason);
+            assert_eq!(
+                scan.points.len(),
+                sample["valid_points"].as_u64().unwrap() as usize
+            );
+            for ray in sample["registered_rays_at_cursor"].as_array().unwrap() {
+                let expected = ray["point"].as_array().unwrap();
+                ensure!(
+                    scan.points
+                        .iter()
+                        .any(|p| p
+                            .position
+                            .iter()
+                            .zip(expected)
+                            .all(
+                                |(got, want)| (f64::from(*got) - want.as_f64().unwrap()).abs()
+                                    < 3e-4
+                            )),
+                    "Source ray missing from transformed scan: {ray}"
+                );
+            }
+        }
+        Ok(())
     }
 }

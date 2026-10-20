@@ -24,7 +24,7 @@ Shader "RerunXR/Meshes"
             ByteAddressBuffer _Mesh;
             float4x4 _Scene;
             float _Opacity;
-            uint _MeshFlags, _MeshUvOffset, _MeshFaceMode;
+            uint _MeshFlags, _MeshUvOffset, _MeshFaceMode, _MeshFrontMode;
             float4 _MeshFactor;
             TEXTURE2D(_MeshTexture); SAMPLER(sampler_MeshTexture);
             struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -46,8 +46,10 @@ Shader "RerunXR/Meshes"
             float4 Frag(Output input, bool front : SV_IsFrontFace) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                // _Scene includes Rerun-to-Unity handedness conversion: restore source CCW.
-                bool sourceFront = determinant((float3x3)_Scene) < 0 ? !front : front;
+                // Canonical draws correct only presentation handedness. Node reflections
+                // retain their winding, matching pinned Rerun's fixed source-CCW culling.
+                bool mirrored = _MeshFrontMode == 0 ? determinant((float3x3)_Scene) < 0 : _MeshFrontMode == 2;
+                bool sourceFront = mirrored ? !front : front;
                 if ((_MeshFaceMode == 2 && !sourceFront) || (_MeshFaceMode == 3 && sourceFront)) discard;
                 float4 texel = (_MeshFlags & 4) != 0 ? SAMPLE_TEXTURE2D(_MeshTexture, sampler_MeshTexture, input.uv) : float4(1,1,1,1);
                 float4 color = input.color * _MeshFactor * texel;

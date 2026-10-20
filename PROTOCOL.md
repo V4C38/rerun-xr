@@ -21,7 +21,7 @@ The first message is `hello_request`:
 | Request | Fields |
 | --- | --- |
 | `time_request` | Optional `timeline`, `t` (i64 in timeline units), `mode:"paused"` or `"playing"`, `speed:0.5`, `1` or `2` |
-| `budget_request` | Optional `rates.meshes` (integer 1–2 Hz), `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), `rates.images` (integer 1–10 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800), `budgets.max_image_px` (1–921,600 per panel; default 921,600), `budgets.max_texture_px` (1–16,777,216 visible image pixels; default 16,777,216), `budgets.max_instances` (1–32,768; default 32,768) |
+| `budget_request` | Optional `rates.meshes` (integer 1–2 Hz), `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), `rates.images` (integer 1–10 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800), `budgets.max_image_px` (1–921,600 per panel; default 921,600), `budgets.max_texture_px` (1–16,777,216 visible image pixels; default 16,777,216), `budgets.max_instances` (1–32,768; default 32,768), `budgets.max_labels` (1–200; default 200) |
 | `subscribe_request` | `views:[u32,…]`, distinct known view IDs; `[]` hides all. Without `multi_view`, only view 0 is known. |
 | `step_request` | `direction:-1` or `1`; seek the preceding/following recorded timestamp on the active timeline and pause when a timestamp exists. At a boundary, retain the cursor. |
 | `plot_window_request` | `view_id` must identify a known plot, `start` and `end` are i64 with `start < end`, `pixels` is 1–4096. Subsequent SERS queries use that visible window. |
@@ -321,3 +321,49 @@ Independent wire fixtures, ABI details and malformed records:
 `scripts/verify-video-replay.py` plus Unity captures and the native backend tests.
 An AAR or APK establishes packaging; physical decoding, stereo and throughput remain
 hardware gates.
+
+## Grids, canonical meshes and source labels
+
+Protocol minor 1 adds presentation metadata without changing legacy MESH/IMG/LINE
+payloads. `grid_map` references IMG textures; params contain `tiles` with
+`blob_id`, four root-space `quad` corners and `[u0,v0,u1,v1]` `uv_rect` for cropped
+halo filtering. Opacity, draw order, min/mag filtering, source/delivered resolution
+and allocated/reserved texture pixels remain explicit. Dynamic rasters reserve
+both old/new epochs in the aggregate texture budget. Categorical data uses nearest
+sampling; continuous reductions use premultiplied area filtering. Source pose and
+cell calibration determine the quad; draw order does not translate source geometry.
+
+`voxel_grid` references canonical MESH resources and params `root_from_grid`
+(column-major 3×4 affine), positive `voxel_size[3]`, and `bricks` records with
+`blob_id` and signed integer `coordinate[3]`. Each brick covers 32³ grid cells;
+placement is applied per draw, allowing identical geometry to share one immutable
+blob across coordinates and views. `bounds_min/max` declare root-space bounds.
+Changed or removed cells invalidate affected neighboring brick halos; replacement
+scenes remove absent draws. Whole-cell power-of-two coarsening shares the triangle
+budget with ordinary meshes and raster quads. Admission preserves every source's
+minimum presence, then favors static geometry. Impossible caps reject atomically.
+Minor-0 sessions receive an explicit unavailable-presentation diagnostic.
+
+A `mesh` part may provide `mesh_draws:[{blob_id,root_from_mesh}]`, using the same
+column-major 3×4 affine convention. Every draw must reference a declared MESH;
+canonical bytes remain unchanged when a node or recording frame moves. Missing
+`mesh_draws` preserves legacy identity placement of world-space meshes. Optional
+root-space bounds are paired, finite and validated against transformed resources.
+Rank-two flattened surfaces remain meaningful; rank-zero/one draws have no visible
+triangle area. Local GLB/glTF, OBJ/MTL and STL assets retain materials and node poses.
+Mesh simplification preserves topology and attribute seams; a cap that cannot be
+met without deleting a source boundary fails transactionally. Per-scene unique
+mesh payload residency is capped at 64 MiB.
+
+Each ScenePart may contain `labels` records with `anchor[3]` in root coordinates,
+UTF-8 `text`, `rgba[4]`, nullable positive `height_world`, and `source_instance`.
+The `labels` part keeps independent sample/rate metadata beside geometry, and
+`skeleton` uses the existing LINE payload for inherited keypoint connections.
+At most 4,096 candidates, 4 KiB per source string and 1 MiB of source text enter a
+scene. `budgets.max_labels` is 1–200 (default 200); `scene.max_labels` confirms the
+accepted value. The client selects nearest labels in displayed world space,
+recycles at most 200 TMP objects, renders plain source text with at most 256 visible
+characters/four explicit lines, and retains full bounded source text. Source
+heights follow recording scale; ordinary annotation chips use a legible room-space
+height. Inherited annotation colors and original source/view/instance identity
+remain attached through seeking, hiding and clear operations.

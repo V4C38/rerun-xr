@@ -1,0 +1,495 @@
+//! Clear-aware, capped Asset3D extraction with immutable CPU model reuse.
+use super::*;
+use crate::StoreHub;
+use re_chunk_store::LatestAtQuery;
+use re_sdk_types::{archetypes::Asset3D, components as c};
+use re_tf::{TransformForest, TransformFrameIdHash};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
+#[derive(Default)]
+pub struct AssetCache {
+    entries: BTreeMap<String, Arc<CpuAsset>>,
+    bytes: usize,
+}
+#[derive(Clone, Debug)]
+pub struct AssetDraw {
+    pub mesh_index: usize,
+    pub root_from_mesh: [f64; 12],
+}
+#[derive(Debug)]
+pub struct AssetEntity {
+    pub path: String,
+    pub meshes: Vec<MeshTile>,
+    pub draws: Vec<AssetDraw>,
+    pub bounds_min: Option<[f32; 3]>,
+    pub bounds_max: Option<[f32; 3]>,
+    pub sample_time: i64,
+    pub source_hz: f64,
+    pub delivered_hz: f64,
+    pub reason: Option<String>,
+}
+fn resident(model: &CpuAsset) -> usize {
+    model
+        .meshes
+        .iter()
+        .map(|m| {
+            m.positions.len() * 36
+                + m.indices.len() * 4
+                + m.texture.as_ref().map(|t| t.body.len()).unwrap_or(0)
+        })
+        .sum::<usize>()
+        + model.instances.len() * 104
+}
+impl AssetCache {
+    fn get_or_load(
+        &mut self,
+        key: String,
+        bytes: &[u8],
+        media: Option<&str>,
+        base: Option<&Path>,
+    ) -> Result<Arc<CpuAsset>> {
+        if let Some(model) = self
+            .entries
+            .get(&key)
+            .filter(|m| m.resources.iter().all(ResourceStamp::current))
+        {
+            return Ok(model.clone());
+        }
+        if let Some(old) = self.entries.remove(&key) {
+            self.bytes = self.bytes.saturating_sub(resident(&old));
+        }
+        let model = Arc::new(load(bytes, media, base, &AssetLimits::default())?);
+        let size = resident(&model);
+        ensure!(
+            size <= 256 * 1024 * 1024,
+            "CPU asset model exceeds256MiB cache"
+        );
+        while self.entries.len() >= 4 || self.bytes + size > 256 * 1024 * 1024 {
+            let oldest = self
+                .entries
+                .keys()
+                .next()
+                .cloned()
+                .context("CPU asset cache admission failed")?;
+            let old = self.entries.remove(&oldest).unwrap();
+            self.bytes = self.bytes.saturating_sub(resident(&old));
+        }
+        self.bytes += size;
+        self.entries.insert(key, model.clone());
+        Ok(model)
+    }
+}
+type PreparedAsset = (Vec<MeshTile>, Vec<AssetDraw>, [f32; 3], [f32; 3]);
+impl StoreHub {
+    /// An empty visible set suppresses all CPU decoding and geometry extraction.
+    #[allow(clippy::too_many_arguments)]
+    pub fn assets_at(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        visible: Option<&BTreeSet<String>>,
+        cap: u32,
+        max_triangles: usize,
+    ) -> Result<Vec<AssetEntity>> {
+        ensure!(
+            (1..=2).contains(&cap) && max_triangles > 0 && max_triangles <= 2_000_000,
+            "Invalid Asset3D query budgets"
+        );
+        let temporal = self
+            .timeline_info(store)?
+            .into_iter()
+            .find(|t| t.name == timeline)
+            .context("Unknown timeline")?
+            .time_type
+            != "sequence";
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.is_recording() && id.to_string() == store)
+            .context("Unknown recording")?;
+        let name = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|n| n.as_str() == timeline)
+            .context("Unknown timeline")?;
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let current = LatestAtQuery::new(name, cursor);
+        let forest = TransformForest::new(&recording.db, &recording.transforms, &current);
+        let mut output = Vec::new();
+        let component = Asset3D::descriptor_blob().component;
+        for path in recording.db.sorted_entity_paths() {
+            if visible.is_some_and(|set| !set.contains(&path.to_string())) {
+                continue;
+            }
+            let Some(sample) = crate::sampling::sample(
+                recording,
+                &crate::sampling::SamplingQuery {
+                    timeline: name,
+                    cursor,
+                    cap,
+                    temporal,
+                },
+                path,
+                component,
+            )?
+            else {
+                continue;
+            };
+            let query = LatestAtQuery::new(name, sample.time);
+            let media = Asset3D::descriptor_media_type().component;
+            let factor = Asset3D::descriptor_albedo_factor().component;
+            let latest = recording
+                .db
+                .latest_at(&query, path, [component, media, factor]);
+            let mut entity = AssetEntity {
+                path: path.to_string(),
+                meshes: Vec::new(),
+                draws: Vec::new(),
+                bounds_min: None,
+                bounds_max: None,
+                sample_time: sample.time,
+                source_hz: sample.source_hz,
+                delivered_hz: sample.delivered_hz,
+                reason: None,
+            };
+            let result = (|| -> Result<PreparedAsset> {
+                let blobs = latest
+                    .component_batch::<c::Blob>(component)
+                    .context("Asset3D blob missing")?;
+                ensure!(blobs.len() == 1, "Asset3D requires one blob");
+                let bytes: &[u8] = &blobs[0].0;
+                let media_values = latest
+                    .component_batch::<c::MediaType>(media)
+                    .unwrap_or_default();
+                ensure!(
+                    media_values.len() <= 1,
+                    "Asset3D requires uniform media type"
+                );
+                let media = media_values.first().map(|v| v.0.as_str());
+                let metadata = crate::ros::cards::provenance(&recording.db, &query, path);
+                let base = metadata
+                    .as_ref()
+                    .and_then(|m| m["mesh_resolved"].as_str())
+                    .map(Path::new)
+                    .and_then(Path::parent);
+                let mut hash = Sha256::new();
+                hash.update(bytes);
+                hash.update(media.unwrap_or("").as_bytes());
+                if let Some(base) = base {
+                    hash.update(base.to_string_lossy().as_bytes());
+                }
+                let key = format!("{:x}", hash.finalize());
+                let model = recording.asset_cache.get_or_load(key, bytes, media, base)?;
+                let (_, world) = forest
+                    .transform_from_to(
+                        TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root()),
+                        std::iter::once(crate::robotics::source_frame(
+                            &recording.db,
+                            &current,
+                            path,
+                        )),
+                        &|_| 1.,
+                    )
+                    .next()
+                    .context("Missing Asset3D frame")?;
+                let matrix = world?.target_from_source.to_cols_array();
+                let used: BTreeSet<usize> = model
+                    .instances
+                    .iter()
+                    .map(|instance| instance.mesh_index)
+                    .collect();
+                let remap: BTreeMap<usize, usize> = used
+                    .iter()
+                    .enumerate()
+                    .map(|(new, &old)| (old, new))
+                    .collect();
+                let mut meshes = used
+                    .iter()
+                    .map(|&index| model.meshes[index].clone())
+                    .collect::<Vec<_>>();
+                let draws = model
+                    .instances
+                    .iter()
+                    .map(|instance| AssetDraw {
+                        mesh_index: remap[&instance.mesh_index],
+                        root_from_mesh: compose(&matrix, &instance.asset_from_mesh),
+                    })
+                    .collect::<Vec<_>>();
+                let factors = latest
+                    .component_batch::<c::AlbedoFactor>(factor)
+                    .unwrap_or_default();
+                ensure!(factors.len() <= 1, "Asset3D factor must be uniform");
+                if let Some(factor) = factors.first() {
+                    let color = factor.0.0.to_be_bytes();
+                    let embedded = metadata
+                        .as_ref()
+                        .and_then(|m| m["mesh_use_embedded_materials"].as_bool());
+                    for mesh in &mut meshes {
+                        if embedded == Some(false) {
+                            mesh.texture = None;
+                            mesh.colours.fill([255; 4]);
+                            mesh.albedo_factor = color;
+                        } else if embedded == Some(true) {
+                            mesh.albedo_factor = std::array::from_fn(|i| {
+                                if i == 3 {
+                                    ((mesh.albedo_factor[i] as u32 * color[i] as u32 + 127) / 255)
+                                        as u8
+                                } else {
+                                    multiply_srgb(mesh.albedo_factor[i], color[i])
+                                }
+                            });
+                        } else {
+                            mesh.albedo_factor = color;
+                        }
+                    }
+                }
+                let total = meshes.iter().map(|m| m.indices.len() / 3).sum::<usize>();
+                if total > max_triangles {
+                    if max_triangles < meshes.len() {
+                        return Err(rerun_xr_scene::MeshBudgetError {
+                            requested_triangles: max_triangles,
+                            retained_triangles: meshes.len(),
+                        }
+                        .into());
+                    }
+                    let quotas = rerun_xr_scene::density_quotas(
+                        &meshes
+                            .iter()
+                            .map(|mesh| mesh.indices.len() / 3)
+                            .collect::<Vec<_>>(),
+                        max_triangles,
+                    )?;
+                    meshes = meshes
+                        .iter()
+                        .zip(quotas)
+                        .map(|(mesh, quota)| rerun_xr_scene::simplify_mesh(mesh, quota))
+                        .collect::<Result<Vec<_>>>()?;
+                }
+                let (min, max) = draw_bounds(&meshes, &draws)?;
+                Ok((meshes, draws, min, max))
+            })();
+            match result {
+                Ok((meshes, draws, min, max)) => {
+                    entity.meshes = meshes;
+                    entity.draws = draws;
+                    entity.bounds_min = Some(min);
+                    entity.bounds_max = Some(max);
+                }
+                Err(error) if error.is::<rerun_xr_scene::MeshBudgetError>() => return Err(error),
+                Err(error) => entity.reason = Some(error.to_string()),
+            }
+            output.push(entity);
+        }
+        Ok(output)
+    }
+}
+fn draw_bounds(meshes: &[MeshTile], draws: &[AssetDraw]) -> Result<([f32; 3], [f32; 3])> {
+    let boxes = meshes
+        .iter()
+        .map(|mesh| {
+            let min = std::array::from_fn::<_, 3, _>(|axis| {
+                mesh.positions
+                    .iter()
+                    .map(|p| p[axis])
+                    .fold(f32::INFINITY, f32::min)
+            });
+            let max = std::array::from_fn::<_, 3, _>(|axis| {
+                mesh.positions
+                    .iter()
+                    .map(|p| p[axis])
+                    .fold(f32::NEG_INFINITY, f32::max)
+            });
+            (min, max)
+        })
+        .collect::<Vec<_>>();
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for draw in draws {
+        let (lo, hi) = boxes
+            .get(draw.mesh_index)
+            .context("Invalid asset draw mesh index")?;
+        ensure!(
+            draw.root_from_mesh.iter().all(|v| v.is_finite()),
+            "Nonfinite asset draw matrix"
+        );
+        for bits in 0..8 {
+            let corner = std::array::from_fn(|axis| {
+                f64::from(if bits & (1 << axis) == 0 {
+                    lo[axis]
+                } else {
+                    hi[axis]
+                })
+            });
+            let transformed = point(&draw.root_from_mesh, corner).map(|v| v as f32);
+            ensure!(
+                transformed.iter().all(|v| v.is_finite()),
+                "Asset draw bounds exceed render precision"
+            );
+            for axis in 0..3 {
+                min[axis] = min[axis].min(transformed[axis]);
+                max[axis] = max[axis].max(transformed[axis]);
+            }
+        }
+    }
+    ensure!(
+        min.iter().chain(&max).all(|v| v.is_finite()),
+        "Asset has no finite draw bounds"
+    );
+    Ok((min, max))
+}
+fn multiply_srgb(a: u8, b: u8) -> u8 {
+    let linear = |v: u8| {
+        let x = v as f32 / 255.;
+        if x <= 0.04045 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    linear_factor([linear(a) * linear(b), 0., 0., 1.])[0]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use re_sdk_types::archetypes as a;
+    #[test]
+    fn assets_follow_cursor_transforms_clears_reverse_and_visibility() -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("asset_source_semantics").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("scene", &a::Transform3D::from_translation([0., 0., 0.]))?;
+        rec.log(
+            "scene/model",
+            &a::Asset3D::from_file_contents(super::super::tests::glb(), Some("model/gltf-binary")),
+        )?;
+        rec.set_time_sequence("frame", 10);
+        rec.log("scene", &a::Transform3D::from_translation([5., 0., 0.]))?;
+        rec.set_time_sequence("frame", 12);
+        rec.log("scene/model", &a::Clear::flat())?;
+        rec.set_time_sequence("frame", 20);
+        rec.log(
+            "scene/model",
+            &a::Asset3D::from_file_contents(super::super::tests::glb(), Some("model/gltf-binary")),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .recordings()
+            .find(|(id, _)| id.is_recording())
+            .unwrap()
+            .0
+            .to_string();
+        for (time, x) in [(0, 2.), (10, 7.), (20, 7.), (0, 2.)] {
+            let output = hub.assets_at(&store, "frame", time, None, 2, 1)?;
+            assert_eq!(output.len(), 1);
+            assert_eq!(output[0].reason, None);
+            assert_eq!(
+                point(
+                    &output[0].draws[0].root_from_mesh,
+                    output[0].meshes[0].positions[0].map(f64::from)
+                )[0],
+                x
+            );
+            assert_eq!(output[0].meshes[0].positions[0], [0.; 3]);
+        }
+        let initial = hub.assets_at(&store, "frame", 0, None, 2, 1)?;
+        let moved = hub.assets_at(&store, "frame", 10, None, 2, 1)?;
+        assert_eq!(initial[0].meshes, moved[0].meshes);
+        assert_eq!(
+            initial[0].meshes[0].encode_minor1(0)?,
+            moved[0].meshes[0].encode_minor1(0)?
+        );
+        assert_ne!(
+            initial[0].draws[0].root_from_mesh,
+            moved[0].draws[0].root_from_mesh
+        );
+        assert_eq!(initial[0].bounds_min, Some([0., 3., 4.]));
+        assert_eq!(moved[0].bounds_min, Some([5., 3., 4.]));
+        assert_eq!(moved[0].bounds_max, Some([7., 6., 4.]));
+        assert!(hub.assets_at(&store, "frame", 12, None, 2, 1)?.is_empty());
+        assert!(
+            hub.assets_at(&store, "frame", 10, Some(&BTreeSet::new()), 2, 1)?
+                .is_empty()
+        );
+        assert_eq!(
+            hub.recordings()
+                .find(|(id, _)| id.is_recording())
+                .unwrap()
+                .1
+                .asset_cache
+                .entries
+                .len(),
+            1
+        );
+        Ok(())
+    }
+    #[test]
+    fn impossible_asset_topology_cap_is_a_transactional_query_error() -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("asset_topology_admission").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "quad",
+            &a::Asset3D::from_file_contents(
+                b"v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\nf 1 2 3\nf 2 4 3\n".to_vec(),
+                Some("model/obj"),
+            ),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .recordings()
+            .find(|(id, _)| id.is_recording())
+            .unwrap()
+            .0
+            .to_string();
+        let before = hub.assets_at(&store, "frame", 0, None, 2, 2)?;
+        let error = hub.assets_at(&store, "frame", 0, None, 2, 1).unwrap_err();
+        assert!(error.is::<rerun_xr_scene::MeshBudgetError>());
+        let after = hub.assets_at(&store, "frame", 0, None, 2, 2)?;
+        assert_eq!(before[0].meshes, after[0].meshes);
+        assert_eq!(after[0].meshes[0].indices.len(), 6);
+        Ok(())
+    }
+    #[test]
+    fn asset_cache_evicts_and_reloads_changed_local_material() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("paint.mtl");
+        std::fs::write(&path, b"newmtl paint\nKd 1 0 0\n")?;
+        let obj = b"mtllib paint.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl paint\nf 1 2 3\n";
+        let mut cache = AssetCache::default();
+        let first =
+            cache.get_or_load("one".into(), obj, Some("model/obj"), Some(directory.path()))?;
+        assert_eq!(first.meshes[0].albedo_factor, [255, 0, 0, 255]);
+        std::fs::write(&path, b"newmtl paint\nKd 0.00 1 0\n")?;
+        let next =
+            cache.get_or_load("one".into(), obj, Some("model/obj"), Some(directory.path()))?;
+        assert_eq!(next.meshes[0].albedo_factor, [0, 255, 0, 255]);
+        assert!(!Arc::ptr_eq(&first, &next));
+        for i in 0..8 {
+            cache.get_or_load(
+                i.to_string(),
+                &super::super::tests::glb(),
+                Some("model/gltf-binary"),
+                None,
+            )?;
+        }
+        assert_eq!(cache.entries.len(), 4);
+        assert!(cache.bytes < 256 * 1024 * 1024);
+        Ok(())
+    }
+}

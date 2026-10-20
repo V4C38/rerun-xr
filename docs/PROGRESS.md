@@ -11,15 +11,15 @@ through the remaining complete M2 features and M4–M7 on main.
 Go2 G1–G6 software acceptance remains
 recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
-The broader M2 catalog remains planned after Go2 replay acceptance. Video, voxel
-grids, ROS lenses and general recorded blueprint support are not prerequisites
-for replaying this recording. No complete M0–M7 exit gate has passed.
+The remaining M2 catalogue is active, with Go2 retained as an integrated regression
+target. No complete M0–M7 exit gate has passed because software and physical-device
+gates are tracked separately.
 
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
-| M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
+| M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Go2 source/transport/Unity features verified: camera, textured costmap, source spatial styles/frames/arrows, four plots, workspace and playback; earlier image/depth formats retained | PICO hardware gates, broader M2 catalog and authentic ROS lifecycle acceptance |
+| M2 — Robotics data/layout | Go2, calibrated RGB-D and video software accepted; native grid/voxel and authentic ROS source/Unity gates pass | General instanced geometry/poses, remaining image formats/overlays, rich plots/logs, recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, general playback/scale orchestration, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
@@ -33,6 +33,65 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Recorded grids, voxels and ROS replay (21 October)
+
+Source, public-wire and Unity checks now pass for native GridMap, VoxelGridMap and
+solid uniform voxel boxes. The corpus is derived from 93 original recorded DimOS
+Go2 lidar frames through the recorded replay/mapping path. It contains 23 snapshots
+and 1,778 genuine removed cells; generated sensor data is not used. External
+`Builds/grids/verification.json` records 30 forward/reverse/repeated seeks, exact
+GPU mesh/texture data, 30 raster and 41 voxel source-color pixel checks, changed and
+removed bricks, shared immutable meshes, independent visibility and bounded replay.
+Joint mesh/voxel/raster admission, static precedence, whole-cell coarsening and
+texture epoch overlap are tested. Impossible topology or presence budgets reject
+transactionally. Meshopt preserves material/UV/normal/color boundaries.
+
+The unchanged MIT real-robot ROS recording provides 662 scans and 4,611 recorded
+TF messages. Its original author's separately published base-to-laser calibration
+is checksum-bound and explicitly marked supplemental, rather than recorded TF.
+Seven public-wire and Unity seeks compare original registered rays, counts and
+exact GPU payloads; source-only rendering verifies 3,326 geometry pixels. Original
+header and receipt clocks remain distinct.
+
+The unchanged CC-BY-4.0 EgoViz MCAP supplies 900 MarkerArray messages containing
+1,332 ADD and 468 DELETE events. Fifteen source/wire/Unity cases verify positions,
+full instance basis/scale/color, line endpoints/radii/colors, original lifecycle,
+reverse identity and source visibility. Independent original-CDR checks found 246
+invalid ADD geometries and invalid tracking samples. Invalid members produce named
+cards and unavailable-frame tombstones while preserving valid siblings; DELETE
+ignores irrelevant NaNs. The source-only production render verifies 87,383 pixels.
+Unconverted channels keep topic/schema/rate/provenance cards. The pinned MCAP
+importer has a private lens registry; the bounded local supplemental pass preserves
+upstream lenses, source clocks and the same StoreId (see `rerun_xr_ingest/src/ros`).
+
+Canonical GLB/glTF, OBJ/MTL and STL assets preserve immutable mesh resources,
+materials and affine node placements. Independent managed/GPU checks cover full-u64
+references, shared buffers, rank-two/sheared placements, reflected winding and
+transformed bounds. Source labels and keypoint skeletons share clear/rate/annotation
+handling; nearest-label selection recycles at most 200 TMP objects with bounded
+plain text and one packaged Inter SDF atlas. These implementations support the
+remaining general geometry feature; InstancePoses3D and complete capsule rendering
+are still pending and are not marked accepted by the grid/ROS checks.
+
+Portable verification: 191 Rust tests pass (12 environment/recording checks ignored
+in the general run), strict workspace/all-target Clippy passes, 14 Python checks
+pass, managed goldens/malformed-input tests pass, and all ten Rust-to-C# replay
+loopbacks pass. The authentic server grid admission/reverse/hidden test also passes
+separately. Go2's current Unity regression passes with 150 scene revisions and 13
+completed camera images over 30 seconds. Authentic RGB-D and video regressions also
+pass after integration. A fresh development-signed ARM64 IL2CPP package passes PICO
+validation, signature/ABI/plugin checks, all four spatial shaders, the bounded Inter
+atlas/mobile TMP shader and license inclusion. APK SHA-256:
+`0dc5806c7d24e8882a020b90095d2a0376f78d37877aeac9b3f3cf44ec09ca7e`.
+Commit-bound evidence is under external `Builds/grids/delivery-manifest.json` and
+`Builds/ros/delivery-manifest.json`.
+
+Authentic finite marker lifetimes and DELETEALL remain missing acceptance evidence.
+An additional original physical Franka recording was inspected (46,119 Marker
+events) and contains neither. Synthetic fixtures verify both lifecycle operations
+without replacing the missing real-recording gate. Physical execution, stereo and
+device performance remain unverified. Full M2 and M4–M7 remain open.
 
 ## Recorded video replay (20 October)
 

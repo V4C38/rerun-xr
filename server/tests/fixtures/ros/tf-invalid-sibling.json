@@ -1,0 +1,19 @@
+{
+  "provenance": "Synthetic regression only; independent Python struct CDR1 packing, not authentic evidence",
+  "schema": "tf2_msgs/msg/TFMessage",
+  "stamp_ns": 10,
+  "edges": [
+    {
+      "parent": "world",
+      "child": "left",
+      "translation_x": "NaN",
+      "expected": "unavailable"
+    },
+    {
+      "parent": "world",
+      "child": "right",
+      "translation_x": 2.0,
+      "expected": "valid"
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 //! Server-owned rate scheduling and deterministic spatial point tiling.
+mod meshes;
 use anyhow::{Result, ensure};
+pub use meshes::{MeshBudgetError, simplify_mesh};
 use rerun_xr_protocol::{MAX_TILE_POINTS, Point};
 
 /// Allocate fairly under a global cap, preserving at least one point per nonempty entity.

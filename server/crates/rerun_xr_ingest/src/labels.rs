@@ -1,0 +1,634 @@
+//! Bounded, clear-aware label content with current-cursor frame transforms.
+use crate::StoreHub;
+use anyhow::{Context, Result, ensure};
+use re_chunk_store::LatestAtQuery;
+use re_sdk_types::components as c;
+use re_tf::{TransformForest, TransformFrameIdHash};
+use re_types_core::ComponentIdentifier;
+use serde::Serialize;
+use std::collections::BTreeSet;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Label {
+    pub anchor: [f32; 3],
+    pub text: String,
+    pub rgba: [u8; 4],
+    pub height_world: Option<f32>,
+    pub source_instance: u32,
+}
+#[derive(Clone, Debug, Serialize)]
+pub struct LabelEntity {
+    pub path: String,
+    pub sample_time: i64,
+    pub source_hz: f64,
+    pub delivered_hz: f64,
+    pub labels: Vec<Label>,
+    pub reason: Option<String>,
+}
+#[derive(Clone, Default, Debug, Serialize)]
+pub struct LabelSet {
+    pub entities: Vec<LabelEntity>,
+    pub reduced_candidates: usize,
+    pub truncated_text: usize,
+    pub reduced_diagnostics: usize,
+}
+struct Candidate {
+    anchor: [f32; 3],
+    text: String,
+    rgba: [u8; 4],
+    height: Option<f32>,
+    index: usize,
+    truncated: bool,
+}
+fn component(prefix: &str, field: &str) -> ComponentIdentifier {
+    ComponentIdentifier::try_new(format!("{prefix}:{field}"))
+        .expect("nonempty component identifier")
+}
+fn center(points: &[[f32; 3]]) -> [f32; 3] {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for p in points {
+        for a in 0..3 {
+            lo[a] = lo[a].min(p[a]);
+            hi[a] = hi[a].max(p[a]);
+        }
+    }
+    if points.is_empty() {
+        [0.; 3]
+    } else {
+        std::array::from_fn(|a| (lo[a] as f64 * 0.5 + hi[a] as f64 * 0.5) as f32)
+    }
+}
+fn bounded_text(value: &str, limit: usize) -> (&str, bool) {
+    let mut end = value.len().min(limit);
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    (&value[..end], end < value.len())
+}
+
+impl StoreHub {
+    /// Candidate order is stable source path then instance. Nearest-to-user
+    /// selection of at most 200 labels belongs to the client camera, not source.
+    pub fn labels_at(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        visible_paths: Option<&BTreeSet<String>>,
+        cap: u32,
+        candidate_limit: usize,
+    ) -> Result<LabelSet> {
+        ensure!(
+            (1..=10).contains(&cap) && (1..=4096).contains(&candidate_limit),
+            "Invalid label query bounds"
+        );
+        let temporal = self
+            .timeline_info(store)?
+            .into_iter()
+            .find(|t| t.name == timeline)
+            .context("Unknown timeline")?
+            .time_type
+            != "sequence";
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .context("Unknown recording")?;
+        let name = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|n| n.as_str() == timeline)
+            .context("Unknown timeline")?;
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let current = LatestAtQuery::new(name, cursor);
+        let forest = TransformForest::new(&recording.db, &recording.transforms, &current);
+        let custom: ComponentIdentifier = crate::ros::marker_geometry::LABEL_COMPONENT.into();
+        let mut result = LabelSet::default();
+        let mut admitted = 0;
+        let mut text_bytes = 0;
+        let mut diagnostics = 0;
+        for path in recording.db.sorted_entity_paths() {
+            if visible_paths.is_some_and(|visible| !visible.contains(&path.to_string())) {
+                continue;
+            }
+            let present = recording
+                .db
+                .storage_engine()
+                .store()
+                .physical_chunks()
+                .filter(|chunk| chunk.entity_path() == path)
+                .flat_map(|chunk| chunk.component_descriptors().map(|d| d.component))
+                .collect::<BTreeSet<_>>();
+            let prefix = [
+                "Points3D",
+                "Boxes3D",
+                "Ellipsoids3D",
+                "Cylinders3D",
+                "Arrows3D",
+                "LineStrips3D",
+            ]
+            .into_iter()
+            .find(|prefix| {
+                present.contains(&component(prefix, "labels"))
+                    || present.contains(&component(prefix, "class_ids"))
+            });
+            let primary = if present.contains(&custom) {
+                custom
+            } else if let Some(prefix) = prefix {
+                let field = match prefix {
+                    "Points3D" => "positions",
+                    "Boxes3D" | "Ellipsoids3D" => "half_sizes",
+                    "Cylinders3D" => "lengths",
+                    "Arrows3D" => "vectors",
+                    _ => "strips",
+                };
+                component(prefix, field)
+            } else {
+                continue;
+            };
+            let request = crate::sampling::SamplingQuery {
+                timeline: name,
+                cursor,
+                cap,
+                temporal,
+            };
+            let Some(sample) = crate::sampling::sample(recording, &request, path, primary)? else {
+                continue;
+            };
+            let content_component = prefix
+                .map(|prefix| {
+                    let labels = component(prefix, "labels");
+                    if present.contains(&labels) {
+                        labels
+                    } else {
+                        component(prefix, "class_ids")
+                    }
+                })
+                .unwrap_or(custom);
+            let content = crate::sampling::sample(recording, &request, path, content_component)?;
+            let content_query =
+                LatestAtQuery::new(name, content.as_ref().map_or(cursor, |sample| sample.time));
+            let query = LatestAtQuery::new(name, sample.time);
+            let extracted = (|| -> Result<(Vec<Candidate>, usize)> {
+                let mut candidates = vec![];
+                let mut explicit_frame = None;
+                let total;
+                if primary == custom {
+                    let values = recording
+                        .db
+                        .latest_at(&query, path, [custom])
+                        .component_batch::<c::Text>(custom)
+                        .unwrap_or_default();
+                    let Some(text) = values.first() else {
+                        return Ok((vec![], 0));
+                    };
+                    ensure!(
+                        text.0.as_str().len() <= 64 * 1024,
+                        "Label metadata exceeds64KiB"
+                    );
+                    let value: serde_json::Value = serde_json::from_str(text.0.as_str())?;
+                    let frame = value["reference_frame"]
+                        .as_str()
+                        .context("Label has no reference frame")?;
+                    ensure!(!frame.is_empty(), "Label has an empty reference frame");
+                    explicit_frame =
+                        Some(TransformFrameIdHash::new(&c::TransformFrameId::from(frame)));
+                    let anchor = value["position"]
+                        .as_array()
+                        .context("Label has no source anchor")?;
+                    ensure!(anchor.len() == 3, "Invalid label anchor");
+                    let anchor =
+                        std::array::from_fn(|i| anchor[i].as_f64().unwrap_or(f64::NAN) as f32);
+                    let color = value["color"].as_array().context("Label has no RGBA")?;
+                    ensure!(color.len() == 4, "Invalid label RGBA");
+                    let mut rgba = [0; 4];
+                    for (i, v) in color.iter().enumerate() {
+                        rgba[i] = u8::try_from(v.as_u64().context("Invalid label RGBA")?)?;
+                    }
+                    let height = value["height_world"]
+                        .as_f64()
+                        .context("Label has no source height")?
+                        as f32;
+                    ensure!(height.is_finite() && height >= 0., "Invalid label height");
+                    let text = value["text"].as_str().context("Label has no source text")?;
+                    if height > 0. && !text.is_empty() {
+                        candidates.push(Candidate {
+                            anchor,
+                            text: text.into(),
+                            rgba,
+                            height: Some(height),
+                            index: 0,
+                            truncated: false,
+                        });
+                    }
+                    total = candidates.len();
+                } else {
+                    let prefix = prefix.unwrap();
+                    let labels = component(prefix, "labels");
+                    let colors = component(prefix, "colors");
+                    let classes = component(prefix, "class_ids");
+                    let keypoints = component(prefix, "keypoint_ids");
+                    let show = component(prefix, "show_labels");
+                    let ids = [
+                        labels,
+                        colors,
+                        classes,
+                        keypoints,
+                        show,
+                        component(prefix, "positions"),
+                        component(prefix, "centers"),
+                        component(prefix, "half_sizes"),
+                        component(prefix, "lengths"),
+                        component(prefix, "vectors"),
+                        component(prefix, "origins"),
+                        component(prefix, "strips"),
+                    ];
+                    let latest = recording.db.latest_at(&query, path, ids);
+                    let label_content =
+                        recording.db.latest_at(&content_query, path, [labels, show]);
+                    let show = recording
+                        .db
+                        .latest_at(&current, path, [show])
+                        .component_batch::<c::ShowLabels>(show)
+                        .and_then(|v| v.first().copied())
+                        .map(|v| bool::from(v.0));
+                    if show == Some(false) {
+                        return Ok((vec![], 0));
+                    }
+                    let labels = label_content
+                        .component_batch::<c::Text>(labels)
+                        .unwrap_or_default();
+                    let colors = latest
+                        .component_batch::<c::Color>(colors)
+                        .unwrap_or_default();
+                    let classes = latest
+                        .component_batch::<c::ClassId>(classes)
+                        .unwrap_or_default();
+                    let keypoints = latest
+                        .component_batch::<c::KeypointId>(keypoints)
+                        .unwrap_or_default();
+                    let anchors = match prefix {
+                        "Points3D" => latest
+                            .component_batch::<c::Position3D>(component(prefix, "positions"))
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|p| p.0.0)
+                            .collect::<Vec<_>>(),
+                        "LineStrips3D" => latest
+                            .component_batch::<c::LineStrip3D>(component(prefix, "strips"))
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|s| center(&s.0.iter().map(|p| p.0).collect::<Vec<_>>()))
+                            .collect(),
+                        "Arrows3D" => {
+                            let vectors = latest
+                                .component_batch::<c::Vector3D>(component(prefix, "vectors"))
+                                .unwrap_or_default();
+                            let origins = latest
+                                .component_batch::<c::Position3D>(component(prefix, "origins"))
+                                .unwrap_or_default();
+                            vectors
+                                .iter()
+                                .enumerate()
+                                .map(|(i, v)| {
+                                    let origin = origins
+                                        .get(i)
+                                        .or_else(|| origins.first())
+                                        .map(|v| v.0.0)
+                                        .unwrap_or([0.; 3]);
+                                    std::array::from_fn(|a| origin[a] + v.0.0[a] * 0.5)
+                                })
+                                .collect()
+                        }
+                        _ => {
+                            let count = if prefix == "Cylinders3D" {
+                                latest
+                                    .component_batch::<c::Length>(component(prefix, "lengths"))
+                                    .map_or(0, |v| v.len())
+                            } else {
+                                latest
+                                    .component_batch::<c::HalfSize3D>(component(
+                                        prefix,
+                                        "half_sizes",
+                                    ))
+                                    .map_or(0, |v| v.len())
+                            };
+                            let centers = latest
+                                .component_batch::<c::Translation3D>(component(prefix, "centers"))
+                                .unwrap_or_default();
+                            (0..count)
+                                .map(|i| {
+                                    centers
+                                        .get(i)
+                                        .or_else(|| centers.first())
+                                        .map(|v| v.0.0)
+                                        .unwrap_or([0.; 3])
+                                })
+                                .collect()
+                        }
+                    };
+                    // Pinned component_fallbacks::show_labels_fallback: a shared
+                    // label is visible; per-instance labels default off at30.
+                    if !show.unwrap_or(labels.len() == 1 || anchors.len() < 30) {
+                        return Ok((vec![], 0));
+                    }
+                    let context = crate::annotations::inherited(&recording.db, &current, path);
+                    let count = if labels.len() == 1 && !anchors.is_empty() {
+                        1
+                    } else if !labels.is_empty() {
+                        labels.len().min(anchors.len())
+                    } else {
+                        anchors.len()
+                    };
+                    ensure!(
+                        anchors.len() <= 1_000_000,
+                        "Label source exceeds one million anchors"
+                    );
+                    let mut valid_count = 0;
+                    for i in 0..count {
+                        let class = classes.get(i).or_else(|| classes.first());
+                        let keypoint = keypoints.get(i).or_else(|| keypoints.first());
+                        let info = class.and_then(|id| {
+                            crate::annotations::info(
+                                context.as_ref(),
+                                id.0.0,
+                                keypoint.map(|v| v.0.0),
+                            )
+                        });
+                        let text = labels
+                            .get(i)
+                            .map(|v| v.0.as_str())
+                            .or_else(|| info.and_then(|v| v.label.as_ref().map(|v| v.as_str())))
+                            .unwrap_or("");
+                        if text.is_empty() {
+                            continue;
+                        }
+                        valid_count += 1;
+                        if candidates.len() >= candidate_limit.saturating_sub(admitted) {
+                            continue;
+                        }
+                        let (text, truncated) = bounded_text(text, 4096);
+                        let rgba = colors
+                            .get(i)
+                            .or_else(|| colors.first())
+                            .map(|v| v.0.0.to_be_bytes())
+                            .or_else(|| info.and_then(|v| v.color.map(|v| v.0.to_be_bytes())))
+                            .unwrap_or_else(|| crate::annotations::entity_color(path));
+                        let anchor = if labels.len() == 1 {
+                            center(&anchors)
+                        } else {
+                            anchors[i]
+                        };
+                        candidates.push(Candidate {
+                            anchor,
+                            text: text.into(),
+                            rgba,
+                            height: None,
+                            index: i,
+                            truncated,
+                        });
+                    }
+                    total = valid_count;
+                }
+                let (_, resolved) = forest
+                    .transform_from_to(
+                        TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root()),
+                        std::iter::once(explicit_frame.unwrap_or_else(|| {
+                            crate::robotics::source_frame(&recording.db, &query, path)
+                        })),
+                        &|_| 1.,
+                    )
+                    .next()
+                    .context("Missing label transform")?;
+                let matrix = resolved?.target_from_source.to_cols_array();
+                for candidate in &mut candidates {
+                    candidate.anchor = crate::robotics::transform(&matrix, candidate.anchor);
+                    ensure!(
+                        candidate.anchor.iter().all(|v| v.is_finite()),
+                        "Invalid label world anchor"
+                    );
+                    if let Some(height) = candidate.height.as_mut() {
+                        *height *= crate::robotics::radius_scale(&matrix);
+                        ensure!(
+                            height.is_finite(),
+                            "Label world height exceeds render precision"
+                        );
+                    }
+                }
+                Ok((candidates, total))
+            })();
+            let mut entity = LabelEntity {
+                path: path.to_string(),
+                sample_time: sample.time,
+                source_hz: sample.source_hz,
+                delivered_hz: sample.delivered_hz,
+                labels: vec![],
+                reason: None,
+            };
+            match extracted {
+                Err(error) => entity.reason = Some(error.to_string()),
+                Ok((candidates, total)) => {
+                    result.reduced_candidates += total.saturating_sub(candidates.len());
+                    for candidate in candidates {
+                        if admitted >= candidate_limit || text_bytes >= 1024 * 1024 {
+                            result.reduced_candidates += 1;
+                            continue;
+                        }
+                        let (text, truncated) =
+                            bounded_text(&candidate.text, 4096.min(1024 * 1024 - text_bytes));
+                        result.truncated_text += usize::from(truncated || candidate.truncated);
+                        text_bytes += text.len();
+                        entity.labels.push(Label {
+                            anchor: candidate.anchor,
+                            text: text.into(),
+                            rgba: candidate.rgba,
+                            height_world: candidate.height,
+                            source_instance: candidate.index as u32,
+                        });
+                        admitted += 1;
+                    }
+                }
+            }
+            if entity.reason.is_some() {
+                if diagnostics < 256 {
+                    result.entities.push(entity);
+                    diagnostics += 1;
+                } else {
+                    result.reduced_diagnostics += 1;
+                }
+            } else if !entity.labels.is_empty() {
+                result.entities.push(entity);
+            }
+        }
+        Ok(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use re_sdk_types::archetypes as a;
+    #[test]
+    fn shared_labels_use_batch_center_current_transform_hidden_filter_and_reverse_clears()
+    -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("label_content_transform_fixture").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("world", &a::Transform3D::from_translation([0., 0., 0.]))?;
+        rec.log(
+            "world/points",
+            &a::Points3D::new([[1., 0., 0.], [3., 0., 0.]])
+                .with_labels(["shared source label"])
+                .with_colors([0x10203040u32]),
+        )?;
+        rec.set_time_sequence("frame", 10);
+        rec.log("world", &a::Transform3D::from_translation([10., 0., 0.]))?;
+        rec.set_time_sequence("frame", 20);
+        rec.log("world/points", &a::Clear::recursive())?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|entry| entry.recording)
+            .unwrap()
+            .store_id;
+        for cursor in [0, 10, 20, 10, 0] {
+            let result = hub.labels_at(&id, "frame", cursor, None, 10, 4096)?;
+            if cursor == 20 {
+                assert!(result.entities.is_empty());
+                continue;
+            }
+            let entity = result
+                .entities
+                .iter()
+                .find(|v| v.path == "/world/points")
+                .unwrap();
+            assert_eq!(entity.labels.len(), 1);
+            assert_eq!(entity.sample_time, cursor);
+            assert_eq!(
+                entity.labels[0].anchor,
+                [if cursor == 10 { 12. } else { 2. }, 0., 0.]
+            );
+            assert_eq!(entity.labels[0].text, "shared source label");
+            assert_eq!(entity.labels[0].rgba, [16, 32, 48, 64]);
+        }
+        assert!(
+            hub.labels_at(&id, "frame", 10, Some(&BTreeSet::new()), 10, 4096)?
+                .entities
+                .is_empty()
+        );
+        assert!(hub.labels_at(&id, "frame", 10, None, 0, 4096).is_err());
+        assert!(hub.labels_at(&id, "frame", 10, None, 10, 4097).is_err());
+        Ok(())
+    }
+    #[test]
+    fn utf8_reduction_never_splits_codepoints() {
+        assert_eq!(bounded_text("a😀z", 4), ("a", true));
+        assert_eq!(bounded_text("a😀z", 5), ("a😀", true));
+        assert_eq!(bounded_text("a😀z", 6), ("a😀z", false));
+    }
+}
+
+#[cfg(test)]
+mod bounds_tests {
+    use super::*;
+    use re_sdk_types::archetypes as a;
+    #[test]
+    fn candidate_limit_utf8_and_current_show_labels_are_explicit() -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("bounded_labels_fixture").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "points",
+            &a::Points3D::new([[0., 0., 0.], [1., 0., 0.]])
+                .with_labels(["😀".repeat(2000), "second".into()]),
+        )?;
+        rec.set_time_sequence("frame", 10);
+        rec.log(
+            "points",
+            &a::Points3D::update_fields().with_show_labels(false),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let result = hub.labels_at(&id, "frame", 0, None, 10, 1)?;
+        assert_eq!(result.reduced_candidates, 1);
+        assert_eq!(result.truncated_text, 1);
+        assert_eq!(result.entities[0].labels.len(), 1);
+        assert_eq!(result.entities[0].labels[0].text.len(), 4096);
+        assert!(result.entities[0].labels[0].text.is_char_boundary(4096));
+        assert!(
+            hub.labels_at(&id, "frame", 10, None, 10, 1)?
+                .entities
+                .is_empty()
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::*;
+    use re_sdk_types::archetypes as a;
+    #[test]
+    fn pinned_default_hides_thirty_instance_labels_but_explicit_show_and_shared_label_work()
+    -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("pinned_label_visibility_fixture").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "many",
+            &a::Points3D::new((0..30).map(|i| [i as f32, 0., 0.]))
+                .with_labels((0..30).map(|i| format!("point{i}"))),
+        )?;
+        rec.log(
+            "shared",
+            &a::Points3D::new((0..30).map(|i| [i as f32, 0., 0.])).with_labels(["shared"]),
+        )?;
+        rec.set_time_sequence("frame", 10);
+        rec.log("many", &a::Points3D::update_fields().with_show_labels(true))?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let initial = hub.labels_at(&id, "frame", 0, None, 10, 4096)?;
+        assert_eq!(initial.entities.len(), 1);
+        assert_eq!(initial.entities[0].path, "/shared");
+        assert_eq!(initial.entities[0].labels[0].anchor, [14.5, 0., 0.]);
+        let overridden = hub.labels_at(&id, "frame", 10, None, 10, 4096)?;
+        assert_eq!(
+            overridden
+                .entities
+                .iter()
+                .find(|v| v.path == "/many")
+                .unwrap()
+                .labels
+                .len(),
+            30
+        );
+        Ok(())
+    }
+}

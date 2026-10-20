@@ -1,0 +1,26 @@
+{
+  "provenance": "Synthetic ROS2 CDR1 regression fixture, independently packed with Python struct; never authentic demo evidence",
+  "header_stamp": 1000000023,
+  "frame_id": "/laser",
+  "valid_source_indices": [
+    0,
+    1
+  ],
+  "points": [
+    [
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      2,
+      0
+    ]
+  ],
+  "rejected_ranges": [
+    "NaN",
+    "below range_min",
+    "positive infinity"
+  ]
+}

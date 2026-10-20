@@ -7,6 +7,7 @@ pub mod instances;
 pub mod lines;
 pub mod meshes;
 pub mod point_style;
+pub mod poses;
 pub mod series;
 pub mod video;
 

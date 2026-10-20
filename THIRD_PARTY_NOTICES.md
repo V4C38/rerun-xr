@@ -21,3 +21,18 @@ Server depth decoding uses Rerun `re_rvl` at commit
 `image` 0.25.10 (MIT/Apache-2.0), `png` 0.18.1 (MIT/Apache-2.0),
 and `tiff` 0.11.3 (MIT). Exact versions and transitive dependencies are in
 `server/Cargo.lock`; upstream notices remain with their crate distributions.
+
+GridMap/VoxelGridMap CPU color conversion uses unmodified pinned Rerun palette
+sources at `da3164fcb09437b5b32375460a8626cd3f960ddd`, with original upstream
+MIT/Apache notices and checksums in
+`server/crates/rerun_xr_ingest/src/palettes/`. Mesh simplification uses meshopt
+0.6.2 (MIT), with its exact dependency pin in `server/Cargo.lock`.
+
+World labels use the existing licensed Inter font and TextMeshPro resources from
+Unity's installed `com.unity.ugui` 2.0.0 package. The mobile SDF shader/includes,
+style and line-breaking resources are retained with their original package GUIDs.
+The original Unity Companion notice is included under
+`Resources/RerunXR/Licenses/TextMeshPro-Unity-LICENSE.md` and packaged verbatim as
+`assets/rerun-ui-notices/TextMeshPro-Unity-LICENSE.txt`. A single dynamic 2048²
+Inter atlas is generated from the packaged source font; no bundled replacement
+font or emoji atlas is imported.

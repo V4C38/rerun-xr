@@ -1,0 +1,11 @@
+{
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "source": "crates/viewer_support/re_renderer/src/colormap.rs",
+  "sha256": "e24cc18e6388415f89b021eca0958e02533badff5ea342eaccc8c8560e094047",
+  "changes": "Replace re_log debug_assert import with a module-local no-op macro so debug servers preserve pinned release CPU behavior for NaN/out-of-range values; prepend provenance comment. CPU algorithms unchanged.",
+  "licenses": [
+    "licenses/LICENSE-MIT",
+    "licenses/LICENSE-APACHE"
+  ],
+  "additional_notices": "Turbo approximation Copyright2019GoogleLLC Apache2.0; Matplotlib polynomial coefficients CC0; retained original inline notices."
+}

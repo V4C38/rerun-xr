@@ -34,6 +34,8 @@ namespace RerunXR.Presentation
         readonly Dictionary<ulong, MeshResource> meshes = new Dictionary<ulong, MeshResource>();
         readonly LinkedList<ulong> meshLru = new LinkedList<ulong>();
         long meshBytes;
+        public long MeshResidentBytes => meshBytes;
+        public int MeshResourceCount => meshes.Count;
         public sealed class DepthResource
         {
             public GraphicsBuffer Buffer;

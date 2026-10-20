@@ -24,6 +24,7 @@ namespace RerunXR.Client
     public class ScenePart
     {
         public string kind = "points";
+        public WorldLabel[] labels = Array.Empty<WorldLabel>();
         public ulong[] resource_blob_ids = Array.Empty<ulong>();
         public ulong[] blob_ids = Array.Empty<ulong>(); public float[] pos = new float[3];
         public float[] quat = new float[] { 0, 0, 0, 1 }; public float[] scale = new float[] { 1, 1, 1 };
@@ -39,7 +40,7 @@ namespace RerunXR.Client
         internal SceneEntity WithPart(ScenePart part) => new SceneEntity {
             entity_idx = entity_idx, view_id = view_id, kind = part.kind,
             blob_ids = part.blob_ids, resource_blob_ids = part.resource_blob_ids, pos = part.pos, quat = part.quat, scale = part.scale,
-            rate = part.rate, density = part.density, Parameters = part.Parameters };
+            rate = part.rate, density = part.density, labels = part.labels, Parameters = part.Parameters };
     }
     public sealed class SceneSnapshot
     {
@@ -49,6 +50,7 @@ namespace RerunXR.Client
         public JArray pinholes = new JArray();
         public JObject class_rates = new JObject();
         public double min_rate = 1;
+        public int max_labels = 200;
     }
     public sealed class SceneState
     {
@@ -59,12 +61,15 @@ namespace RerunXR.Client
         public JArray Pinholes { get; private set; } = new JArray();
         public IReadOnlyDictionary<string,int> ClassRates { get; private set; } = new Dictionary<string,int>();
         public double MinimumRate { get; private set; } = 1;
+        public int MaximumLabels { get; private set; } = 200;
         public IReadOnlyList<SceneEntity> Representations { get; private set; } = Array.Empty<SceneEntity>();
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
         public void Apply(SceneSnapshot snapshot, BlobCache? blobs = null)
         {
             if ((snapshot.timeline == null) != !snapshot.t.HasValue || snapshot.timeline != null && string.IsNullOrWhiteSpace(snapshot.timeline)) throw new InvalidDataException("Invalid scene cursor identity");
             if(snapshot.entities==null || snapshot.pinholes==null)throw new InvalidDataException("Invalid scene collections");
+            if(snapshot.max_labels<1 || snapshot.max_labels>200)throw new InvalidDataException("Invalid visible label budget");
+            var labelCount=0; var labelBytes=0;
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
             foreach (var name in new[] { "points", "images", "depth", "meshes", "video_transcoded" })
@@ -89,6 +94,12 @@ namespace RerunXR.Client
                         entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 ||
                         entity.pos.Concat(entity.quat).Concat(entity.scale).Any(value => float.IsNaN(value) || float.IsInfinity(value)))
                         throw new InvalidDataException("Invalid scene representation");
+                if(entity.labels==null)throw new InvalidDataException("Invalid label collection");
+                foreach(var label in entity.labels){if(label==null)throw new InvalidDataException("Null label");labelBytes+=label.Validate();labelCount++;}
+                if(labelCount>4096||labelBytes>1024*1024)throw new InvalidDataException("Label candidates exceed scene residency limit");
+                if (entity.kind == "voxel_grid") VoxelParameters.Read(entity.Parameters).ValidateReferences(entity.blob_ids);
+                if (entity.kind == "grid_map") GridParameters.Read(entity.Parameters, entity.blob_ids);
+                if(entity.kind=="mesh") {var draws=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null)draws.ValidateTile(id,new MeshTile(bytes));}}
                 if (entity.kind == "depth" || entity.kind == "depth_panel")
                 {
                     if(entity.blob_ids.Length!=1)throw new InvalidDataException("Depth presentation needs one DPTH blob");
@@ -132,7 +143,7 @@ namespace RerunXR.Client
             Timeline = snapshot.timeline; Cursor = snapshot.t;
             Representations = representations;
             Pinholes = snapshot.pinholes;
-            ClassRates = caps; MinimumRate = snapshot.min_rate;
+            ClassRates = caps; MinimumRate = snapshot.min_rate; MaximumLabels = snapshot.max_labels;
         }
     }
     public sealed class BlobCache

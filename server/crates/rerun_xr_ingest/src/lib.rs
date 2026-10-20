@@ -1,15 +1,35 @@
 //! M0 read-path experiments using the pinned upstream Rerun store and transforms.
 mod annotations;
+#[cfg(feature = "ros")]
+pub mod assets;
 pub mod density;
 pub mod depth;
 mod depth_decode;
 pub mod geometry;
+#[cfg(feature = "grids")]
+pub mod grids;
+#[cfg(feature = "grids")]
+pub mod image_pixels;
 pub mod images;
+#[cfg(feature = "ros")]
+pub mod instance_poses;
+#[cfg(feature = "ros")]
+pub mod labels;
 pub mod lazy;
+#[cfg(feature = "ros")]
+mod marker_styles;
 pub mod meshes;
+#[cfg(any(feature = "ros", feature = "grids"))]
+pub mod palettes;
+#[cfg(feature = "ros")]
+mod primitive_geometry;
 pub mod robotics;
+#[cfg(feature = "ros")]
+pub mod ros;
 mod sampling;
 pub mod series;
+#[cfg(feature = "ros")]
+pub mod skeletons;
 pub mod source;
 pub mod temporal;
 pub mod video;
@@ -48,6 +68,8 @@ pub struct Recording {
     pub transforms: TransformResolutionCache,
     pub(crate) density_cache: density::DensityCache,
     pub(crate) video_cache: video::VideoCache,
+    #[cfg(feature = "ros")]
+    pub(crate) asset_cache: assets::AssetCache,
 }
 
 #[derive(Default)]
@@ -67,6 +89,8 @@ impl StoreHub {
                     transforms,
                     density_cache: Default::default(),
                     video_cache: Default::default(),
+                    #[cfg(feature = "ros")]
+                    asset_cache: Default::default(),
                 }
             });
         }

@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 pub struct AuxiliaryEntity {
     pub path: String,
     pub archetypes: Vec<String>,
+    pub provenance: Option<serde_json::Value>,
     pub lines: Option<LineTile>,
     pub mesh: Option<rerun_xr_protocol::meshes::MeshTile>,
     pub instances: Vec<Instances>,
@@ -153,62 +154,319 @@ impl StoreHub {
                 .collect();
             if point_paths.contains(&path.to_string()) {
                 archetypes.remove("rerun.archetypes.Points3D");
-                if !archetypes.is_empty() {
-                    let reason = format!(
-                        "Additional archetypes are not implemented: {}",
-                        archetypes.iter().cloned().collect::<Vec<_>>().join(", ")
-                    );
+            }
+            // These parts have independent source extractors and may coexist on
+            // this stable entity path. Auxiliary geometry must not reject them.
+            for name in [
+                "rerun.archetypes.Points3D",
+                "rerun.archetypes.Image",
+                "rerun.archetypes.EncodedImage",
+                "rerun.archetypes.EncodedDepthImage",
+                "rerun.archetypes.VideoStream",
+                "rerun.archetypes.AssetVideo",
+                "rerun.archetypes.VideoFrameReference",
+                "rerun.archetypes.DepthImage",
+                "rerun.archetypes.SegmentationImage",
+                "rerun.archetypes.Pinhole",
+                "rerun.archetypes.Scalars",
+                "rerun.archetypes.SeriesLines",
+                "rerun.archetypes.SeriesPoints",
+                "rerun.archetypes.InstancePoses3D",
+            ] {
+                archetypes.remove(name);
+            }
+            #[cfg(feature = "ros")]
+            archetypes.remove("rerun.archetypes.Asset3D");
+            #[cfg(feature = "grids")]
+            for name in ["rerun.archetypes.GridMap", "rerun.archetypes.VoxelGridMap"] {
+                archetypes.remove(name);
+            }
+            let supported = [
+                "rerun.archetypes.Mesh3D",
+                "rerun.archetypes.LineStrips3D",
+                "rerun.archetypes.Arrows3D",
+                "rerun.archetypes.Boxes3D",
+                "rerun.archetypes.Ellipsoids3D",
+                "rerun.archetypes.Cylinders3D",
+            ];
+            let unknown = archetypes
+                .iter()
+                .filter(|name| !supported.contains(&name.as_str()))
+                .cloned()
+                .collect::<Vec<_>>();
+            if !unknown.is_empty() {
+                let reason = format!(
+                    "Archetype not implemented in local viewer: {}",
+                    unknown.join(", ")
+                );
+                #[cfg(feature = "ros")]
+                let reason =
+                    crate::ros::cards::reason(&recording.db, &query, path).unwrap_or(reason);
+                output.push(AuxiliaryEntity {
+                    provenance: None,
+                    path: path.to_string(),
+                    archetypes: unknown,
+                    lines: None,
+                    mesh: None,
+                    instances: Vec::new(),
+                    reason: Some(reason),
+                    sample_time: time,
+                    source_hz: 0.,
+                    delivered_hz: 0.,
+                });
+            }
+            for archetype in supported
+                .into_iter()
+                .filter(|name| archetypes.contains(*name))
+            {
+                let archetypes = BTreeSet::from([archetype.to_owned()]);
+                let primary = if archetypes.contains("rerun.archetypes.Mesh3D") {
+                    Some((a::Mesh3D::descriptor_vertex_positions().component, mesh_cap))
+                } else if archetypes.contains("rerun.archetypes.LineStrips3D") {
+                    Some((a::LineStrips3D::descriptor_strips().component, geometry_cap))
+                } else if archetypes.contains("rerun.archetypes.Arrows3D") {
+                    Some((a::Arrows3D::descriptor_vectors().component, geometry_cap))
+                } else if archetypes.contains("rerun.archetypes.Boxes3D") {
+                    Some((a::Boxes3D::descriptor_half_sizes().component, geometry_cap))
+                } else if archetypes.contains("rerun.archetypes.Ellipsoids3D") {
+                    Some((
+                        a::Ellipsoids3D::descriptor_half_sizes().component,
+                        geometry_cap,
+                    ))
+                } else if archetypes.contains("rerun.archetypes.Cylinders3D") {
+                    Some((a::Cylinders3D::descriptor_lengths().component, geometry_cap))
+                } else {
+                    None
+                };
+                let sampled = if let Some((component, cap)) = primary {
+                    let request = crate::sampling::SamplingQuery {
+                        timeline: name,
+                        cursor: time,
+                        cap,
+                        temporal,
+                    };
+                    let Some(sampled) =
+                        crate::sampling::sample(recording, &request, path, component)?
+                    else {
+                        continue;
+                    };
+                    sampled
+                } else {
+                    crate::sampling::Sample {
+                        time,
+                        source_hz: 0.,
+                        delivered_hz: 0.,
+                    }
+                };
+                // Geometry samples independently from current-cursor transforms and visibility.
+                let query = LatestAtQuery::new(name, sampled.time);
+                #[cfg(feature = "ros")]
+                if matches!(
+                    archetype,
+                    "rerun.archetypes.Boxes3D"
+                        | "rerun.archetypes.Ellipsoids3D"
+                        | "rerun.archetypes.Cylinders3D"
+                ) {
+                    let solid = (|| -> Result<_> {
+                        let (_, resolved) = forest
+                            .transform_from_to(
+                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                &|_| 1.,
+                            )
+                            .next()
+                            .context("Missing primitive transform")?;
+                        crate::primitive_geometry::extract_solid(
+                            &recording.db,
+                            &query,
+                            path,
+                            &resolved?.target_from_source.to_cols_array(),
+                            archetype,
+                        )
+                    })();
+                    match solid {
+                        Ok(Some(batch)) => {
+                            if !batch.instances.instances.is_empty() {
+                                output.push(AuxiliaryEntity {
+                                    provenance: None,
+                                    path: path.to_string(),
+                                    archetypes: vec![archetype.into()],
+                                    lines: None,
+                                    mesh: None,
+                                    instances: vec![batch.instances],
+                                    reason: None,
+                                    sample_time: sampled.time,
+                                    source_hz: sampled.source_hz,
+                                    delivered_hz: sampled.delivered_hz,
+                                });
+                            }
+                            if let Some(mesh) = batch.mesh {
+                                output.push(AuxiliaryEntity {
+                                    provenance: None,
+                                    path: path.to_string(),
+                                    archetypes: vec![archetype.into()],
+                                    lines: None,
+                                    mesh: Some(mesh),
+                                    instances: vec![],
+                                    reason: None,
+                                    sample_time: sampled.time,
+                                    source_hz: sampled.source_hz,
+                                    delivered_hz: sampled.delivered_hz,
+                                });
+                            }
+                            continue;
+                        }
+                        Err(error) => {
+                            output.push(AuxiliaryEntity {
+                                provenance: None,
+                                path: path.to_string(),
+                                archetypes: vec![archetype.into()],
+                                lines: None,
+                                mesh: None,
+                                instances: vec![],
+                                reason: Some(error.to_string()),
+                                sample_time: sampled.time,
+                                source_hz: sampled.source_hz,
+                                delivered_hz: sampled.delivered_hz,
+                            });
+                            continue;
+                        }
+                        Ok(None) => {}
+                    }
+                }
+                if archetypes.contains("rerun.archetypes.Mesh3D") {
+                    let extracted = (|| {
+                        let (_, resolved) = forest
+                            .transform_from_to(
+                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                &|_| 1.,
+                            )
+                            .next()
+                            .context("Missing mesh transform")?;
+                        crate::meshes::extract(
+                            &recording.db,
+                            &query,
+                            path,
+                            &resolved?.target_from_source.to_cols_array(),
+                        )
+                    })();
+                    let (mesh, reason) = match extracted {
+                        Ok(Some(tile)) => (Some(tile), None),
+                        Ok(None) => continue,
+                        Err(error) => (None, Some(error.to_string())),
+                    };
                     output.push(AuxiliaryEntity {
+                        provenance: None,
+                        path: path.to_string(),
+                        archetypes: archetypes.into_iter().collect(),
+                        lines: None,
+                        mesh,
+                        instances: Vec::new(),
+                        reason,
+                        sample_time: sampled.time,
+                        source_hz: sampled.source_hz,
+                        delivered_hz: sampled.delivered_hz,
+                    });
+                    continue;
+                }
+                #[cfg(feature = "ros")]
+                if archetypes.contains("rerun.archetypes.Arrows3D")
+                    && let Some(style) = crate::ros::cards::provenance(&recording.db, &query, path)
+                        .and_then(|value| value.get("arrow").cloned())
+                {
+                    let extracted = (|| -> Result<rerun_xr_protocol::meshes::MeshTile> {
+                        let (_, resolved) = forest
+                            .transform_from_to(
+                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                &|_| 1.,
+                            )
+                            .next()
+                            .context("Missing marker arrow transform")?;
+                        let vector = a::Arrows3D::descriptor_vectors().component;
+                        let origin = a::Arrows3D::descriptor_origins().component;
+                        let color = a::Arrows3D::descriptor_colors().component;
+                        let latest = recording
+                            .db
+                            .latest_at(&query, path, [vector, origin, color]);
+                        let vectors = latest
+                            .component_batch::<c::Vector3D>(vector)
+                            .unwrap_or_default();
+                        ensure!(vectors.len() == 1, "ROS arrow must have one source vector");
+                        let origin = latest
+                            .component_batch::<c::Position3D>(origin)
+                            .and_then(|v| v.first().map(|p| p.0.0))
+                            .unwrap_or([0.; 3]);
+                        let rgba = latest
+                            .component_batch::<c::Color>(color)
+                            .and_then(|v| v.first().map(|c| c.0.0.to_be_bytes()))
+                            .unwrap_or([255; 4]);
+                        crate::marker_styles::arrow_mesh(
+                            origin,
+                            vectors[0].0.0,
+                            &resolved?.target_from_source.to_cols_array(),
+                            &style,
+                            rgba,
+                        )
+                    })();
+                    let (mesh, reason) = match extracted {
+                        Ok(mesh) if !mesh.indices.is_empty() => (Some(mesh), None),
+                        Ok(_) => continue,
+                        Err(error) => (None, Some(error.to_string())),
+                    };
+                    output.push(AuxiliaryEntity {
+                        path: path.to_string(),
+                        archetypes: archetypes.into_iter().collect(),
+                        provenance: None,
+                        lines: None,
+                        mesh,
+                        instances: vec![],
+                        reason,
+                        sample_time: sampled.time,
+                        source_hz: sampled.source_hz,
+                        delivered_hz: sampled.delivered_hz,
+                    });
+                    continue;
+                }
+                if archetypes.contains("rerun.archetypes.Arrows3D") {
+                    let extracted = (|| -> Result<Vec<Instances>> {
+                        let (_, resolved) = forest
+                            .transform_from_to(
+                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                &|_| 1.,
+                            )
+                            .next()
+                            .context("Missing arrow transform")?;
+                        extract_arrows(
+                            &recording.db,
+                            &query,
+                            path,
+                            &resolved?.target_from_source.to_cols_array(),
+                        )
+                    })();
+                    let (instances, reason) = match extracted {
+                        Ok(v) => (v, None),
+                        Err(e) => (Vec::new(), Some(e.to_string())),
+                    };
+                    output.push(AuxiliaryEntity {
+                        provenance: None,
                         path: path.to_string(),
                         archetypes: archetypes.into_iter().collect(),
                         lines: None,
                         mesh: None,
-                        instances: Vec::new(),
-                        reason: Some(reason),
-                        sample_time: time,
-                        source_hz: 0.,
-                        delivered_hz: 0.,
+                        instances,
+                        reason,
+                        sample_time: sampled.time,
+                        source_hz: sampled.source_hz,
+                        delivered_hz: sampled.delivered_hz,
                     });
-                }
-                continue;
-            }
-            if archetypes.is_empty() {
-                continue;
-            }
-            let primary = if archetypes.contains("rerun.archetypes.Mesh3D") {
-                Some((a::Mesh3D::descriptor_vertex_positions().component, mesh_cap))
-            } else if archetypes.contains("rerun.archetypes.LineStrips3D") {
-                Some((a::LineStrips3D::descriptor_strips().component, geometry_cap))
-            } else if archetypes.contains("rerun.archetypes.Arrows3D") {
-                Some((a::Arrows3D::descriptor_vectors().component, geometry_cap))
-            } else if archetypes.contains("rerun.archetypes.Boxes3D") {
-                Some((a::Boxes3D::descriptor_half_sizes().component, geometry_cap))
-            } else {
-                None
-            };
-            let sampled = if let Some((component, cap)) = primary {
-                let request = crate::sampling::SamplingQuery {
-                    timeline: name,
-                    cursor: time,
-                    cap,
-                    temporal,
-                };
-                let Some(sampled) = crate::sampling::sample(recording, &request, path, component)?
-                else {
                     continue;
-                };
-                sampled
-            } else {
-                crate::sampling::Sample {
-                    time,
-                    source_hz: 0.,
-                    delivered_hz: 0.,
                 }
-            };
-            // Geometry samples independently from current-cursor transforms and visibility.
-            let query = LatestAtQuery::new(name, sampled.time);
-            if archetypes.len() == 1 && archetypes.contains("rerun.archetypes.Mesh3D") {
-                let extracted = (|| {
+                let mut fill_mesh = rerun_xr_protocol::meshes::MeshTile::default();
+                let generated_reason = std::cell::Cell::new(None::<String>);
+                let extract = (|| -> Result<Option<LineTile>> {
                     let (_, resolved) = forest
                         .transform_from_to(
                             TransformFrameIdHash::from_entity_path(&EntityPath::root()),
@@ -216,306 +474,284 @@ impl StoreHub {
                             &|_| 1.,
                         )
                         .next()
-                        .context("Missing mesh transform")?;
-                    crate::meshes::extract(
-                        &recording.db,
-                        &query,
-                        path,
-                        &resolved?.target_from_source.to_cols_array(),
-                    )
-                })();
-                let (mesh, reason) = match extracted {
-                    Ok(Some(tile)) => (Some(tile), None),
-                    Ok(None) => continue,
-                    Err(error) => (None, Some(error.to_string())),
-                };
-                output.push(AuxiliaryEntity {
-                    path: path.to_string(),
-                    archetypes: archetypes.into_iter().collect(),
-                    lines: None,
-                    mesh,
-                    instances: Vec::new(),
-                    reason,
-                    sample_time: sampled.time,
-                    source_hz: sampled.source_hz,
-                    delivered_hz: sampled.delivered_hz,
-                });
-                continue;
-            }
-            if archetypes.contains("rerun.archetypes.Arrows3D") {
-                let extracted = (|| -> Result<Vec<Instances>> {
-                    let (_, resolved) = forest
-                        .transform_from_to(
-                            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                            std::iter::once(source_frame(&recording.db, &query, path)),
-                            &|_| 1.,
-                        )
-                        .next()
-                        .context("Missing arrow transform")?;
-                    extract_arrows(
-                        &recording.db,
-                        &query,
-                        path,
-                        &resolved?.target_from_source.to_cols_array(),
-                    )
-                })();
-                let (instances, reason) = match extracted {
-                    Ok(v) => (v, None),
-                    Err(e) => (Vec::new(), Some(e.to_string())),
-                };
-                output.push(AuxiliaryEntity {
-                    path: path.to_string(),
-                    archetypes: archetypes.into_iter().collect(),
-                    lines: None,
-                    mesh: None,
-                    instances,
-                    reason,
-                    sample_time: sampled.time,
-                    source_hz: sampled.source_hz,
-                    delivered_hz: sampled.delivered_hz,
-                });
-                continue;
-            }
-            let mut fill_mesh = rerun_xr_protocol::meshes::MeshTile::default();
-            let extract = (|| -> Result<Option<LineTile>> {
-                let (_, resolved) = forest
-                    .transform_from_to(
-                        TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                        std::iter::once(source_frame(&recording.db, &query, path)),
-                        &|_| 1.,
-                    )
-                    .next()
-                    .context("Missing transform")?;
-                let matrix = resolved?.target_from_source.to_cols_array();
-                if archetypes.contains("rerun.archetypes.LineStrips3D") {
-                    let strips = a::LineStrips3D::descriptor_strips().component;
-                    let colours = a::LineStrips3D::descriptor_colors().component;
-                    let radii = a::LineStrips3D::descriptor_radii().component;
-                    let latest = recording
-                        .db
-                        .latest_at(&query, path, [strips, colours, radii]);
-                    let Some(values) = latest.component_batch::<c::LineStrip3D>(strips) else {
-                        return Ok(None);
-                    };
-                    if values.is_empty() {
-                        return Ok(None);
-                    }
-                    let colours = latest
-                        .component_batch::<c::Color>(colours)
-                        .unwrap_or_default();
-                    let radii = latest
-                        .component_batch::<c::Radius>(radii)
-                        .unwrap_or_default();
-                    let (mut radius, screen_space) = uniform_radius(&radii)?;
-                    if !screen_space {
-                        radius *= radius_scale(&matrix);
-                    }
-                    let tile = LineTile {
-                        strips: values
-                            .iter()
-                            .map(|s| s.0.iter().map(|p| transform(&matrix, p.0)).collect())
-                            .collect(),
-                        colours: (0..values.len())
-                            .map(|i| {
-                                if colours.is_empty() {
-                                    Ok(crate::annotations::entity_color(path))
-                                } else {
-                                    colour(&colours, i, values.len())
-                                }
-                            })
-                            .collect::<Result<_>>()?,
-                        radius,
-                        screen_space,
-                    };
-                    tile.encode()?;
-                    return Ok(Some(tile));
-                }
-                if archetypes.contains("rerun.archetypes.Boxes3D") {
-                    let sizes = a::Boxes3D::descriptor_half_sizes().component;
-                    let centers = a::Boxes3D::descriptor_centers().component;
-                    let rotations = a::Boxes3D::descriptor_quaternions().component;
-                    let axes = a::Boxes3D::descriptor_rotation_axis_angles().component;
-                    let colours = a::Boxes3D::descriptor_colors().component;
-                    let radii = a::Boxes3D::descriptor_radii().component;
-                    let fill = a::Boxes3D::descriptor_fill_mode().component;
-                    let latest = recording.db.latest_at(
-                        &query,
-                        path,
-                        [sizes, centers, rotations, axes, colours, radii, fill],
-                    );
-                    let Some(sizes) = latest.component_batch::<c::HalfSize3D>(sizes) else {
-                        return Ok(None);
-                    };
-                    if sizes.is_empty() {
-                        return Ok(None);
-                    }
-                    let centers = latest
-                        .component_batch::<c::Translation3D>(centers)
-                        .unwrap_or_default();
-                    let rotations = latest
-                        .component_batch::<c::RotationQuat>(rotations)
-                        .unwrap_or_default();
-                    let axes = latest
-                        .component_batch::<c::RotationAxisAngle>(axes)
-                        .unwrap_or_default();
-                    let colours = latest
-                        .component_batch::<c::Color>(colours)
-                        .unwrap_or_default();
-                    let radii = latest
-                        .component_batch::<c::Radius>(radii)
-                        .unwrap_or_default();
-                    let fills = latest
-                        .component_batch::<c::FillMode>(fill)
-                        .unwrap_or_default();
-                    let fill_mode = fills.first().copied().unwrap_or_default();
-                    for len in [centers.len(), rotations.len(), axes.len()] {
-                        ensure!(
-                            len == 0 || len == 1 || len == sizes.len(),
-                            "Box component cardinality mismatch"
-                        );
-                    }
-                    let (mut radius, screen_space) = if radii.is_empty() {
-                        (0.5, true)
-                    } else {
-                        uniform_radius(&radii)?
-                    };
-                    if !screen_space {
-                        radius *= radius_scale(&matrix);
-                    }
-                    let mut tile = LineTile {
-                        strips: Vec::new(),
-                        colours: Vec::new(),
-                        radius,
-                        screen_space,
-                    };
-                    for (i, size) in sizes.iter().enumerate() {
-                        let center = centers
-                            .get(i)
-                            .or_else(|| centers.first())
-                            .map(|v| v.0.0)
-                            .unwrap_or([0.; 3]);
-                        let mut rotation = rotations
-                            .get(i)
-                            .or_else(|| rotations.first())
-                            .map(|v| v.0.xyzw())
-                            .unwrap_or([0., 0., 0., 1.]);
-                        if let Some(axis) = axes.get(i).or_else(|| axes.first()) {
-                            ensure!(
-                                rotations.is_empty(),
-                                "Ambiguous box rotation representations"
-                            );
-                            let angle = axis.0.angle.radians;
-                            let length = axis.0.axis.0.iter().map(|v| v * v).sum::<f32>().sqrt();
-                            ensure!(
-                                angle.is_finite() && (length > 0. || angle == 0.),
-                                "Invalid axis-angle box rotation"
-                            );
-                            if angle != 0. {
-                                let s = (angle * 0.5).sin() / length;
-                                rotation = [
-                                    axis.0.axis.0[0] * s,
-                                    axis.0.axis.0[1] * s,
-                                    axis.0.axis.0[2] * s,
-                                    (angle * 0.5).cos(),
-                                ];
-                            }
-                        }
-                        let mut corners = [[0.; 3]; 8];
-                        for (corner, p) in corners.iter_mut().enumerate() {
-                            let local = std::array::from_fn(|a| {
-                                size.0.0[a].abs() * if corner & (1 << a) == 0 { -1. } else { 1. }
-                            });
-                            let rotated = rotate(local, rotation)?;
-                            *p =
-                                transform(&matrix, std::array::from_fn(|a| rotated[a] + center[a]));
-                        }
-                        let rgba = if colours.is_empty() {
-                            crate::annotations::entity_color(path)
-                        } else {
-                            colour(&colours, i, sizes.len())?
+                        .context("Missing transform")?;
+                    let matrix = resolved?.target_from_source.to_cols_array();
+                    if archetypes.contains("rerun.archetypes.LineStrips3D") {
+                        let strips = a::LineStrips3D::descriptor_strips().component;
+                        let colours = a::LineStrips3D::descriptor_colors().component;
+                        let radii = a::LineStrips3D::descriptor_radii().component;
+                        let latest = recording
+                            .db
+                            .latest_at(&query, path, [strips, colours, radii]);
+                        let Some(values) = latest.component_batch::<c::LineStrip3D>(strips) else {
+                            return Ok(None);
                         };
-                        if fill_mode.has_solid() {
-                            let offset = fill_mesh.positions.len() as u32;
-                            fill_mesh.positions.extend(corners);
-                            let mut color = rgba;
-                            if fill_mode == c::FillMode::TransparentFillMajorWireframe {
-                                color[3] /= 4;
-                            }
-                            fill_mesh.colours.extend([color; 8]);
-                            for face in [
-                                [0, 2, 3, 1],
-                                [4, 5, 7, 6],
-                                [0, 1, 5, 4],
-                                [2, 6, 7, 3],
-                                [0, 4, 6, 2],
-                                [1, 3, 7, 5],
-                            ] {
-                                fill_mesh.indices.extend([
-                                    face[0] + offset,
-                                    face[1] + offset,
-                                    face[2] + offset,
-                                    face[0] + offset,
-                                    face[2] + offset,
-                                    face[3] + offset,
-                                ]);
+                        if values.is_empty() {
+                            return Ok(None);
+                        }
+                        let colours = latest
+                            .component_batch::<c::Color>(colours)
+                            .unwrap_or_default();
+                        let radii = latest
+                            .component_batch::<c::Radius>(radii)
+                            .unwrap_or_default();
+                        let (mut radius, screen_space) = uniform_radius(&radii)?;
+                        if !screen_space {
+                            radius *= radius_scale(&matrix);
+                        }
+                        let tile = LineTile {
+                            strips: values
+                                .iter()
+                                .map(|s| s.0.iter().map(|p| transform(&matrix, p.0)).collect())
+                                .collect(),
+                            colours: (0..values.len())
+                                .map(|i| {
+                                    if colours.is_empty() {
+                                        Ok(crate::annotations::entity_color(path))
+                                    } else {
+                                        colour(&colours, i, values.len())
+                                    }
+                                })
+                                .collect::<Result<_>>()?,
+                            radius,
+                            screen_space,
+                        };
+                        #[cfg(feature = "ros")]
+                        {
+                            let component: re_types_core::ComponentIdentifier =
+                                crate::ros::marker_geometry::LINE_COLORS_COMPONENT.into();
+                            let colors = recording
+                                .db
+                                .latest_at(&query, path, [component])
+                                .component_batch::<c::Color>(component)
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(|color| color.0.0.to_be_bytes())
+                                .collect::<Vec<_>>();
+                            if !colors.is_empty()
+                                && let Some(gradient) =
+                                    crate::marker_styles::gradient_lines(&tile, &colors)?
+                            {
+                                if gradient.source_segments > gradient.delivered_segments {
+                                    generated_reason.set(Some(format!(
+                                        "Deterministic gradient segment reduction: {} of {} source segments",
+                                        gradient.delivered_segments, gradient.source_segments
+                                    )));
+                                }
+                                fill_mesh = gradient.mesh;
+                                return Ok(None);
                             }
                         }
-                        if !fill_mode.has_wireframe() {
-                            continue;
+                        tile.encode()?;
+                        return Ok(Some(tile));
+                    }
+                    if archetypes.contains("rerun.archetypes.Boxes3D") {
+                        let sizes = a::Boxes3D::descriptor_half_sizes().component;
+                        let centers = a::Boxes3D::descriptor_centers().component;
+                        let rotations = a::Boxes3D::descriptor_quaternions().component;
+                        let axes = a::Boxes3D::descriptor_rotation_axis_angles().component;
+                        let colours = a::Boxes3D::descriptor_colors().component;
+                        let radii = a::Boxes3D::descriptor_radii().component;
+                        let fill = a::Boxes3D::descriptor_fill_mode().component;
+                        let latest = recording.db.latest_at(
+                            &query,
+                            path,
+                            [sizes, centers, rotations, axes, colours, radii, fill],
+                        );
+                        let Some(sizes) = latest.component_batch::<c::HalfSize3D>(sizes) else {
+                            return Ok(None);
+                        };
+                        if sizes.is_empty() {
+                            return Ok(None);
                         }
-                        for corner in 0..8 {
-                            for axis in 0..3 {
-                                let other = corner ^ (1 << axis);
-                                if corner < other {
-                                    tile.strips.push(vec![corners[corner], corners[other]]);
-                                    tile.colours.push(rgba);
+                        let centers = latest
+                            .component_batch::<c::Translation3D>(centers)
+                            .unwrap_or_default();
+                        let rotations = latest
+                            .component_batch::<c::RotationQuat>(rotations)
+                            .unwrap_or_default();
+                        let axes = latest
+                            .component_batch::<c::RotationAxisAngle>(axes)
+                            .unwrap_or_default();
+                        let colours = latest
+                            .component_batch::<c::Color>(colours)
+                            .unwrap_or_default();
+                        let radii = latest
+                            .component_batch::<c::Radius>(radii)
+                            .unwrap_or_default();
+                        let fills = latest
+                            .component_batch::<c::FillMode>(fill)
+                            .unwrap_or_default();
+                        let fill_mode = fills.first().copied().unwrap_or_default();
+                        for len in [centers.len(), rotations.len(), axes.len()] {
+                            ensure!(
+                                len == 0 || len == 1 || len == sizes.len(),
+                                "Box component cardinality mismatch"
+                            );
+                        }
+                        let (mut radius, screen_space) = if radii.is_empty() {
+                            (0.5, true)
+                        } else {
+                            uniform_radius(&radii)?
+                        };
+                        if !screen_space {
+                            radius *= radius_scale(&matrix);
+                        }
+                        let mut tile = LineTile {
+                            strips: Vec::new(),
+                            colours: Vec::new(),
+                            radius,
+                            screen_space,
+                        };
+                        for (i, size) in sizes.iter().enumerate() {
+                            let center = centers
+                                .get(i)
+                                .or_else(|| centers.first())
+                                .map(|v| v.0.0)
+                                .unwrap_or([0.; 3]);
+                            let mut rotation = rotations
+                                .get(i)
+                                .or_else(|| rotations.first())
+                                .map(|v| v.0.xyzw())
+                                .unwrap_or([0., 0., 0., 1.]);
+                            if let Some(axis) = axes.get(i).or_else(|| axes.first()) {
+                                ensure!(
+                                    rotations.is_empty(),
+                                    "Ambiguous box rotation representations"
+                                );
+                                let angle = axis.0.angle.radians;
+                                let length =
+                                    axis.0.axis.0.iter().map(|v| v * v).sum::<f32>().sqrt();
+                                ensure!(
+                                    angle.is_finite() && (length > 0. || angle == 0.),
+                                    "Invalid axis-angle box rotation"
+                                );
+                                if angle != 0. {
+                                    let s = (angle * 0.5).sin() / length;
+                                    rotation = [
+                                        axis.0.axis.0[0] * s,
+                                        axis.0.axis.0[1] * s,
+                                        axis.0.axis.0[2] * s,
+                                        (angle * 0.5).cos(),
+                                    ];
+                                }
+                            }
+                            let mut corners = [[0.; 3]; 8];
+                            for (corner, p) in corners.iter_mut().enumerate() {
+                                let local = std::array::from_fn(|a| {
+                                    size.0.0[a].abs()
+                                        * if corner & (1 << a) == 0 { -1. } else { 1. }
+                                });
+                                let rotated = rotate(local, rotation)?;
+                                *p = transform(
+                                    &matrix,
+                                    std::array::from_fn(|a| rotated[a] + center[a]),
+                                );
+                            }
+                            let rgba = if colours.is_empty() {
+                                crate::annotations::entity_color(path)
+                            } else {
+                                colour(&colours, i, sizes.len())?
+                            };
+                            if fill_mode.has_solid() {
+                                let offset = fill_mesh.positions.len() as u32;
+                                fill_mesh.positions.extend(corners);
+                                let mut color = rgba;
+                                if fill_mode == c::FillMode::TransparentFillMajorWireframe {
+                                    color[3] /= 4;
+                                }
+                                fill_mesh.colours.extend([color; 8]);
+                                for face in [
+                                    [0, 2, 3, 1],
+                                    [4, 5, 7, 6],
+                                    [0, 1, 5, 4],
+                                    [2, 6, 7, 3],
+                                    [0, 4, 6, 2],
+                                    [1, 3, 7, 5],
+                                ] {
+                                    fill_mesh.indices.extend([
+                                        face[0] + offset,
+                                        face[1] + offset,
+                                        face[2] + offset,
+                                        face[0] + offset,
+                                        face[2] + offset,
+                                        face[3] + offset,
+                                    ]);
+                                }
+                            }
+                            if !fill_mode.has_wireframe() {
+                                continue;
+                            }
+                            for corner in 0..8 {
+                                for axis in 0..3 {
+                                    let other = corner ^ (1 << axis);
+                                    if corner < other {
+                                        tile.strips.push(vec![corners[corner], corners[other]]);
+                                        tile.colours.push(rgba);
+                                    }
                                 }
                             }
                         }
+                        if tile.strips.is_empty() {
+                            return Ok(None);
+                        }
+                        tile.encode()?;
+                        return Ok(Some(tile));
                     }
-                    if tile.strips.is_empty() {
-                        return Ok(None);
+                    anyhow::bail!(
+                        "Archetype not implemented in local viewer: {}",
+                        archetypes.iter().cloned().collect::<Vec<_>>().join(", ")
+                    );
+                })();
+                let (lines, reason) = match extract {
+                    Ok(Some(tile)) => (Some(tile), None),
+                    Ok(None) => (None, generated_reason.take()),
+                    Err(error) => {
+                        fill_mesh = rerun_xr_protocol::meshes::MeshTile::default();
+                        (None, Some(error.to_string()))
                     }
-                    tile.encode()?;
-                    return Ok(Some(tile));
+                };
+                if !fill_mesh.indices.is_empty() {
+                    output.push(AuxiliaryEntity {
+                        provenance: None,
+                        path: path.to_string(),
+                        archetypes: vec![archetype.to_owned()],
+                        lines: None,
+                        mesh: Some(fill_mesh),
+                        instances: Vec::new(),
+                        reason: reason.clone(),
+                        sample_time: sampled.time,
+                        source_hz: sampled.source_hz,
+                        delivered_hz: sampled.delivered_hz,
+                    });
+                    if lines.is_none() {
+                        continue;
+                    }
                 }
-                anyhow::bail!(
-                    "Archetype not implemented in local viewer: {}",
-                    archetypes.iter().cloned().collect::<Vec<_>>().join(", ")
-                );
-            })();
-            let (lines, reason) = match extract {
-                Ok(Some(tile)) => (Some(tile), None),
-                Ok(None) => (None, None),
-                Err(error) => (None, Some(error.to_string())),
-            };
-            if !fill_mesh.indices.is_empty() {
+                if lines.is_none() && reason.is_none() {
+                    continue;
+                }
                 output.push(AuxiliaryEntity {
+                    provenance: None,
                     path: path.to_string(),
-                    archetypes: vec!["rerun.archetypes.Boxes3D".into()],
-                    lines: None,
-                    mesh: Some(fill_mesh),
+                    archetypes: archetypes.into_iter().collect(),
+                    lines,
+                    mesh: None,
                     instances: Vec::new(),
-                    reason: None,
+                    reason,
                     sample_time: sampled.time,
                     source_hz: sampled.source_hz,
                     delivered_hz: sampled.delivered_hz,
                 });
             }
-            if lines.is_none() && reason.is_none() {
-                continue;
-            }
-            output.push(AuxiliaryEntity {
-                path: path.to_string(),
-                archetypes: archetypes.into_iter().collect(),
-                lines,
-                mesh: None,
-                instances: Vec::new(),
-                reason,
-                sample_time: sampled.time,
-                source_hz: sampled.source_hz,
-                delivered_hz: sampled.delivered_hz,
-            });
+        }
+        #[cfg(feature = "ros")]
+        for entity in &mut output {
+            entity.provenance = crate::ros::cards::provenance(
+                &recording.db,
+                &LatestAtQuery::new(name, entity.sample_time),
+                &EntityPath::from(entity.path.as_str()),
+            );
         }
         Ok(output)
     }
@@ -835,6 +1071,68 @@ mod tests {
                 .unwrap()
                 .contains("TextDocument")
         );
+        Ok(())
+    }
+}
+
+#[cfg(all(test, feature = "ros"))]
+mod mixed_tests {
+    use super::*;
+    #[test]
+    fn compatible_point_mesh_and_solids_share_source_path_with_independent_rate_classes()
+    -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("mixed_geometry_source_fixture").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("world/mixed", &a::Points3D::new([[0., 0., 0.]]))?;
+        rec.log(
+            "world/mixed",
+            &a::Mesh3D::new([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+                .with_triangle_indices([[0, 1, 2]]),
+        )?;
+        rec.log(
+            "world/mixed",
+            &a::Boxes3D::from_half_sizes([[1., 2., 3.]]).with_fill_mode(c::FillMode::Solid),
+        )?;
+        rec.log(
+            "world/mixed",
+            &a::Ellipsoids3D::from_half_sizes([[2., 3., 4.]]).with_fill_mode(c::FillMode::Solid),
+        )?;
+        rec.log(
+            "world/mixed",
+            &a::Cylinders3D::from_lengths_and_radii([4.], [2.]).with_fill_mode(c::FillMode::Solid),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let (_, points) = hub.points_at(&id, "frame", 0, 10)?;
+        assert!(points.iter().any(|p| p.path == "/world/mixed"));
+        let point_paths = points.iter().map(|p| p.path.clone()).collect();
+        let aux = hub.auxiliary_at_with_caps(&id, "frame", 0, &point_paths, 10, 2)?;
+        let parts = aux
+            .iter()
+            .filter(|v| v.path == "/world/mixed")
+            .collect::<Vec<_>>();
+        assert_eq!(parts.len(), 4);
+        assert!(
+            parts.iter().all(|v| v.reason.is_none()),
+            "{:?}",
+            parts.iter().map(|v| &v.reason).collect::<Vec<_>>()
+        );
+        assert_eq!(parts.iter().filter(|v| v.mesh.is_some()).count(), 1);
+        let primitives = parts
+            .iter()
+            .flat_map(|v| v.instances.iter().map(|v| v.primitive as u8))
+            .collect::<BTreeSet<_>>();
+        assert_eq!(primitives, BTreeSet::from([0, 1, 3]));
         Ok(())
     }
 }

@@ -1,7 +1,8 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 using RerunXR.Client;
-using System.Linq;
 using UnityEngine.Rendering;
 
 namespace RerunXR.Presentation
@@ -9,42 +10,120 @@ namespace RerunXR.Presentation
     public sealed class RoboticsMeshRenderer : MonoBehaviour
     {
         public Material material;
+        public int RenderLayer;
         public PointRenderer points;
         public MotionSystem motion;
         public readonly List<ulong> Visible = new List<ulong>();
         ImagePanelRenderer images;
+        sealed class Group
+        {
+            public MeshDrawParameters Parameters;
+            public readonly HashSet<ulong> Validated = new HashSet<ulong>();
+        }
+        sealed class Draw
+        {
+            public PresentationKey Key; public ulong BlobId; public Matrix4x4 RootFromMesh;
+            public int Rank,Generation; public Group Group;
+            public readonly MaterialPropertyBlock Properties = new MaterialPropertyBlock();
+        }
+        readonly Dictionary<(PresentationKey,int),Draw> retained = new Dictionary<(PresentationKey,int),Draw>();
+        readonly List<Draw> active = new List<Draw>();
+        readonly HashSet<ulong> visibleMembership = new HashSet<ulong>();
+        readonly Stack<Draw> recycled = new Stack<Draw>();
+        IEnumerable<SceneEntity> lastScene;
+        int generation;
+        public int PresentationDraws => active.Count;
+        public int LastRenderedDraws { get; private set; }
         public void SetScene(IEnumerable<SceneEntity> values, ImagePanelRenderer imageRenderer)
         {
-            Visible.Clear(); Visible.AddRange(values.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct());
-            images = imageRenderer;
+            if(ReferenceEquals(lastScene,values)&&images==imageRenderer)return;
+            var staged=new List<(PresentationKey,MeshDraw,Group)>();
+            foreach(var entity in values){
+                if(entity.kind!="mesh")continue;
+                var parameters=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids);
+                if(staged.Count+parameters.Draws.Count>MeshDrawParameters.MaximumDraws)throw new InvalidDataException("Visible canonical mesh placements exceed32768");
+                var group=new Group{Parameters=parameters};
+                foreach(var draw in parameters.Draws)staged.Add((entity.Key,draw,group));
+            }
+            images=imageRenderer;lastScene=values;
+            if(generation==int.MaxValue){foreach(var state in retained.Values)state.Generation=0;generation=0;}
+            generation++;active.Clear();Visible.Clear();visibleMembership.Clear();
+            var ordinals=new Dictionary<PresentationKey,int>();
+            foreach(var item in staged){
+                ordinals.TryGetValue(item.Item1,out var ordinal);ordinals[item.Item1]=ordinal+1;
+                var key=(item.Item1,ordinal);
+                if(!retained.TryGetValue(key,out var state)){state=recycled.Count>0?recycled.Pop():new Draw();retained.Add(key,state);}
+                state.Key=item.Item1;state.BlobId=item.Item2.BlobId;state.RootFromMesh=Matrix(item.Item2.RootFromMesh);state.Rank=item.Item2.LinearRank;state.Group=item.Item3;state.Generation=generation;active.Add(state);
+                if(visibleMembership.Add(state.BlobId))Visible.Add(state.BlobId);
+            }
+            var stale=new List<(PresentationKey,int)>();foreach(var item in retained)if(item.Value.Generation!=generation)stale.Add(item.Key);
+            foreach(var key in stale){var state=retained[key];retained.Remove(key);state.Properties.Clear();state.Group=null;if(recycled.Count<256)recycled.Push(state);}
         }
-        void Awake() { material = Instantiate(material); material.enableInstancing = true; }
+        void Awake() { material=material==null?new Material(Shader.Find("RerunXR/Meshes")):Instantiate(material);material.enableInstancing=true; }
+        void UpdateMembership(){visibleMembership.Clear();foreach(var id in Visible)visibleMembership.Add(id);}
         void LateUpdate()
         {
-            if (motion.Visibility == WorkspaceVisibility.Hidden) return;
-            material.SetMatrix("_Scene", transform.localToWorldMatrix * points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter));
-            material.SetFloat("_Opacity", motion.Opacity);
-            foreach (var id in Visible)
-            {
-                var resource = points.Residency.Mesh(id); if (resource == null) continue;
-                var tile = resource.Tile;
-                var texture = tile.TextureBlobId == 0 ? null : images?.Get(tile.TextureBlobId)?.Texture;
-                if (tile.TextureBlobId != 0 && texture == null) continue;
-                BindMaterial(resource.Properties,tile,texture);
-                var parameters = new RenderParams(material) { matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-                Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, resource.Tile.Indices);
+            LastRenderedDraws=0;
+            if(points==null||motion==null||motion.Visibility==WorkspaceVisibility.Hidden)return;
+            var scene=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+            UpdateMembership();
+            foreach(var draw in active){
+                if(!visibleMembership.Contains(draw.BlobId)||draw.Rank<2)continue;
+                var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;
+                if(draw.Group.Validated.Add(draw.BlobId))draw.Group.Parameters.ValidateTile(draw.BlobId,resource.Tile);
+                var texture=resource.Tile.TextureBlobId==0?null:images?.Get(resource.Tile.TextureBlobId)?.Texture;
+                if(resource.Tile.TextureBlobId!=0&&texture==null)continue;
+                BindDraw(draw.Properties,resource,texture,scene*draw.RootFromMesh,motion.Opacity,Mirrored(scene));
+                var bounds=BoundsOf(scene*draw.RootFromMesh,resource.Tile.Min,resource.Tile.Max);
+                var parameters=new RenderParams(material){layer=RenderLayer,camera=points.view,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices);LastRenderedDraws++;
             }
+        }
+        public bool TryRootBounds(out Vector3 min,out Vector3 max)=>TryRootBounds(null,null,out min,out max);
+        public bool TryRootBounds(PresentationKey key,out Vector3 min,out Vector3 max)=>TryRootBounds(key,null,out min,out max);
+        public bool TryRootBounds(uint entityIndex,out Vector3 min,out Vector3 max)=>TryRootBounds(null,entityIndex,out min,out max);
+        bool TryRootBounds(PresentationKey? key,uint? entityIndex,out Vector3 min,out Vector3 max)
+        {
+            min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var found=false;UpdateMembership();
+            foreach(var draw in active){
+                if(!visibleMembership.Contains(draw.BlobId)||key.HasValue&&!draw.Key.Equals(key.Value)||entityIndex.HasValue&&draw.Key.EntityIndex!=entityIndex.Value)continue;
+                var resource=points?.Residency.Mesh(draw.BlobId);if(resource==null)continue;
+                var bounds=BoundsOf(draw.RootFromMesh,resource.Tile.Min,resource.Tile.Max);min=Vector3.Min(min,bounds.min);max=Vector3.Max(max,bounds.max);found=true;
+            }
+            if(!found)min=max=default;return found;
+        }
+        static bool Mirrored(Matrix4x4 value)
+        {
+            double a=value.m00,b=value.m01,c=value.m02,d=value.m10,e=value.m11,f=value.m12,g=value.m20,h=value.m21,i=value.m22;
+            return a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)<0;
+        }
+        public static Matrix4x4 Matrix(double[] values)
+        {
+            if(values==null||values.Length!=12)throw new InvalidDataException("Mesh affine needs12 values");
+            var matrix=Matrix4x4.identity;for(var column=0;column<4;column++)for(var row=0;row<3;row++)matrix[row,column]=(float)values[column*3+row];return matrix;
+        }
+        static Bounds BoundsOf(Matrix4x4 affine,float[] min,float[] max)
+        {
+            var lo=Vector3.one*float.PositiveInfinity;var hi=Vector3.one*float.NegativeInfinity;
+            for(var corner=0;corner<8;corner++){
+                var p=affine.MultiplyPoint3x4(new Vector3((corner&1)==0?min[0]:max[0],(corner&2)==0?min[1]:max[1],(corner&4)==0?min[2]:max[2]));
+                if(float.IsNaN(p.x)||float.IsInfinity(p.x)||float.IsNaN(p.y)||float.IsInfinity(p.y)||float.IsNaN(p.z)||float.IsInfinity(p.z))throw new InvalidDataException("Transformed mesh bounds exceed render precision");
+                lo=Vector3.Min(lo,p);hi=Vector3.Max(hi,p);
+            }
+            var center=lo*.5f+hi*.5f;var size=hi-lo;return new Bounds(center,size);
+        }
+        /// <summary>Per-placement bindings, shared immutable geometry; basis correction excludes node reflections.</summary>
+        public static void BindDraw(MaterialPropertyBlock properties,GpuResidency.MeshResource resource,Texture texture,Matrix4x4 scene,float opacity,bool presentationMirrored)
+        {
+            properties.SetBuffer("_Mesh",resource.Buffer);properties.SetMatrix("_Scene",scene);properties.SetFloat("_Opacity",opacity);
+            properties.SetInteger("_MeshFrontMode",presentationMirrored?2:1);BindMaterial(properties,resource.Tile,texture);
         }
         /// <summary>Production mesh bindings; true integer setters match uint shader uniforms.</summary>
         public static void BindMaterial(MaterialPropertyBlock properties,MeshTile tile,Texture texture)
         {
-            properties.SetInteger("_MeshFlags",(int)tile.OptionalFlags);
-            properties.SetInteger("_MeshUvOffset",tile.TexcoordsOffset);
-            properties.SetInteger("_MeshFaceMode",tile.FaceMode);
-            var factor=tile.AlbedoFactor;
-            properties.SetColor("_MeshFactor",new Color(factor[0]/255f,factor[1]/255f,factor[2]/255f,factor[3]/255f).linear);
-            properties.SetTexture("_MeshTexture",texture==null?Texture2D.whiteTexture:texture);
+            properties.SetInteger("_MeshFlags",(int)tile.OptionalFlags);properties.SetInteger("_MeshUvOffset",tile.TexcoordsOffset);properties.SetInteger("_MeshFaceMode",tile.FaceMode);
+            var factor=tile.AlbedoFactor;properties.SetColor("_MeshFactor",new Color(factor[0]/255f,factor[1]/255f,factor[2]/255f,factor[3]/255f).linear);properties.SetTexture("_MeshTexture",texture==null?Texture2D.whiteTexture:texture);
         }
-        void OnDestroy() { Destroy(material); }
+        void OnDestroy(){retained.Clear();active.Clear();recycled.Clear();Destroy(material);}
     }
 }

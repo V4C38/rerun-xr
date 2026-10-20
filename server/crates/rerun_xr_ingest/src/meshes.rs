@@ -69,6 +69,12 @@ pub(crate) fn extract(
         normals.is_empty() || normals.len() == 1 || normals.len() == values.len(),
         "Mesh normal cardinality mismatch"
     );
+    ensure!(
+        normals
+            .iter()
+            .all(|normal| normal.0.0.iter().all(|v| v.is_finite())),
+        "Nonfinite source mesh normal"
+    );
     let face_values = latest
         .component_batch::<c::MeshFaceRendering>(faces)
         .unwrap_or_default();
@@ -214,10 +220,24 @@ fn transform_normal(m: &[f64; 12], n: [f32; 3]) -> [f32; 3] {
         ]
     };
     let det = a[0].iter().zip(c(0)).map(|(x, y)| x * y).sum::<f64>();
-    let p: [f64; 3] =
-        std::array::from_fn(|i| c(i).iter().zip(n).map(|(x, y)| x * y as f64).sum::<f64>() / det);
-    let length = p.iter().map(|x| x * x).sum::<f64>().sqrt();
-    p.map(|x| (x / length) as f32)
+    // Normalize the cofactor product before applying determinant orientation.
+    // Dividing by det is unnecessary for a unit normal and yields NaN at a
+    // singular pose. Rank-two transforms still have a useful surface normal;
+    // fully collapsed normals and source zero vectors remain finite zero.
+    let p: [f64; 3] = std::array::from_fn(|i| {
+        c(i).iter()
+            .zip(n)
+            .map(|(x, y)| x * f64::from(y))
+            .sum::<f64>()
+    });
+    let magnitude = p.iter().map(|v| v.abs()).fold(0.0, f64::max);
+    if magnitude == 0.0 || !magnitude.is_finite() || !p.iter().all(|v| v.is_finite()) {
+        return [0.0; 3];
+    }
+    let scaled = p.map(|v| v / magnitude);
+    let length = scaled.iter().map(|v| v * v).sum::<f64>().sqrt();
+    let orientation = if det < 0.0 { -1.0 } else { 1.0 };
+    scaled.map(|v| (v / length * orientation) as f32)
 }
 fn multiply_srgb(a: u8, b: u8) -> u8 {
     let linear = |v: u8| {
@@ -282,6 +302,94 @@ pub fn fixture() -> Result<Vec<re_log_msg::LogMsg>> {
 mod tests {
     use super::*;
     use crate::StoreHub;
+    #[test]
+    fn zero_and_singular_mesh_normals_stay_finite() -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("mesh_normal_robustness").memory()?;
+        rec.set_time_sequence("frame", 0);
+        let triangle = [[0., 0., 1.], [1., 0., 1.], [0., 1., 1.]];
+        rec.log(
+            "zero",
+            &M::new(triangle).with_vertex_normals([[0., 0., 0.]; 3]),
+        )?;
+        rec.log(
+            "flat",
+            &re_sdk_types::archetypes::Transform3D::from_mat3x3([
+                2., 0., 0., 0., 3., 0., 0., 0., 0.,
+            ]),
+        )?;
+        rec.log(
+            "flat/surface",
+            &M::new(triangle).with_vertex_normals([[0., 0., 1.]; 3]),
+        )?;
+        rec.log(
+            "flat/collapsed_normal",
+            &M::new(triangle).with_vertex_normals([[1., 0., 0.]; 3]),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .recordings()
+            .find(|(id, _)| id.is_recording())
+            .unwrap()
+            .0
+            .to_string();
+        let entities = hub.auxiliary_at(&store, "frame", 0, &Default::default())?;
+        for (path, expected) in [
+            ("/zero", [0.; 3]),
+            ("/flat/surface", [0., 0., 1.]),
+            ("/flat/collapsed_normal", [0.; 3]),
+        ] {
+            let entity = entities.iter().find(|e| e.path == path).unwrap();
+            if let Some(mesh) = entity.mesh.as_ref() {
+                if path == "/zero" {
+                    assert_eq!(mesh.normals, [expected; 3]);
+                }
+                assert!(mesh.normals.iter().flatten().all(|v| v.is_finite()));
+                mesh.encode_minor1(0)?;
+            } else {
+                ensure!(
+                    entity.reason.is_some(),
+                    "Singular transform must produce a diagnostic if unresolved"
+                );
+            }
+        }
+        // Exercise the extraction path with an explicit rank-two affine too;
+        // the upstream forest may reject a singular edge before mesh extraction.
+        let recording = hub
+            .recordings()
+            .find(|(id, _)| id.is_recording())
+            .unwrap()
+            .1;
+        let timeline = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|n| n.as_str() == "frame")
+            .unwrap();
+        let query = LatestAtQuery::new(timeline, 0);
+        let singular = [2., 0., 0., 0., 3., 0., 0., 0., 0., 0., 0., 0.];
+        for (path, normal) in [
+            ("flat/surface", [0., 0., 1.]),
+            ("flat/collapsed_normal", [0.; 3]),
+        ] {
+            let mesh = extract(&recording.db, &query, &EntityPath::from(path), &singular)?.unwrap();
+            assert_eq!(mesh.normals, [normal; 3]);
+            mesh.encode_minor1(0)?;
+        }
+        // Reflection sign must still match inverse transpose for invertible poses.
+        assert_eq!(
+            transform_normal(
+                &[-2., 0., 0., 0., 3., 0., 0., 0., 1., 0., 0., 0.],
+                [1., 0., 0.]
+            ),
+            [-1., 0., 0.]
+        );
+        Ok(())
+    }
     #[test]
     #[ignore = "requires the authentic external-SSD Go2 recording"]
     fn authentic_go2_costmap_source_geometry_and_texture() -> Result<()> {

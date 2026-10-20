@@ -11,6 +11,8 @@ namespace RerunXR.Presentation
     public sealed class InstanceRenderer : MonoBehaviour
     {
         public Material material;
+        public int RenderLayer;
+        public Camera RenderCamera;
         public PointRenderer points;
         public MotionSystem motion;
         public readonly List<ulong> Visible = new List<ulong>();
@@ -137,7 +139,7 @@ namespace RerunXR.Presentation
                     }
                     Array.Copy(batch.Colors,colors,batch.Colors.Length);
                     properties.SetVectorArray("_InstanceColor",colors);
-                    Graphics.DrawMeshInstanced(meshes[resource.Wire.Primitive],0,material,matrices,batch.Matrices.Length,properties,ShadowCastingMode.Off,false,gameObject.layer,points.view,LightProbeUsage.Off);
+                    Graphics.DrawMeshInstanced(meshes[resource.Wire.Primitive],0,material,matrices,batch.Matrices.Length,properties,ShadowCastingMode.Off,false,RenderLayer,RenderCamera??points.view,LightProbeUsage.Off);
                 }
             }
         }

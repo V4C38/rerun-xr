@@ -3,3 +3,5 @@
 *.asset whitespace=-blank-at-eol
 *.unity whitespace=-blank-at-eol
 *.mat whitespace=-blank-at-eol
+# Preserve original Unity package resource bytes.
+"clients/unity/Assets/TextMesh Pro/**" -whitespace

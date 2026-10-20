@@ -56,8 +56,11 @@ Video replay software is accepted as a complete feature: authentic four-camera
 source/transport/Unity replay, eight exact-frame seeks, five decoder backends,
 5 Hz fallback, bounded playback and a signed ARM64 package pass. Source provenance
 and commit-bound evidence are in external `Builds/video/delivery-manifest.json`.
-Physical MediaCodec performance remains open. ROS and grid/voxel replay are active;
-the remainder of M2 and M4–M7 remain authorized. Do not interpret a helper, codec reader or build as a feature exit.
+Physical MediaCodec performance remains open. Native grid/voxel replay is accepted
+through the authentic derived-source demo and signed package. ROS source/wire/Unity
+replay and packaging pass; authentic finite lifetime/DELETEALL evidence remains a
+named acceptance gate. General geometry/poses, images/overlays, rich plots/logs and
+recorded blueprints remain active before M4–M7. Do not interpret a helper, codec reader or build as a feature exit.
 
 ## Supporting requirement coverage and remaining M2 catalog
 
@@ -87,9 +90,9 @@ work remains; **verified** applies only to the specific software item named.
 | Stable entity identity and per-view presentation identity | partial | `(view_id, entity_idx)` snapshot keys, duplicate rollback, shared blob IDs | Go2 independent spatial/image/plot membership and shared camera verified; remaining classes open | multi-view rendering open |
 | Immutable blob and decoded-resource sharing | partial | blob cache and image decoder queue regressions | texture cache shared by blob; new classes pending | residency open |
 | Mesh UV, textures, factors, normals, faces, annotation colors | verified for Go2 | UV/material goldens, transformed normals, annotation inheritance, clears/reverse | actual costmap source/GPU pixels and UVs; independent rendered factor/alpha checks | device rendering open |
-| Topology-preserving triangle-budget simplification | open | deterministic triangle preview exists | meshopt integration pending | — |
-| GridMap textured quads | open | pending | real source conversion pending | rendering open |
-| VoxelGridMap and uniform voxel boxes, 32³ greedy bricks | open | updates/clear/brick identity tests pending | pending | rendering open |
+| Topology-preserving triangle-budget simplification | source/managed checks pass | meshopt preserves topology and attribute seams; impossible caps roll back | source mesh reductions and public-wire rollback verified | — |
+| GridMap textured quads | verified software; hardware pending | numeric/RGB/YUV/Bayer conversion, calibrated tiled quads, filters, opacity/order and epoch budgets | authentic DimOS sensor-derived replay; exact GPU RGBA and 30 source pixels pass | physical rendering open |
+| VoxelGridMap and uniform voxel boxes, 32³ greedy bricks | verified software; hardware pending | greedy bricks, halo updates, shared placements, whole-cell reductions, clears/reverse and joint budgets | 23 authentic sensor-derived snapshots, 1,778 genuine removed cells, source/GPU colors and bounded replay pass | physical rendering open |
 | Solid primitives and INST rendering | partial | extraction, transformed bounds, wire validation and bounded instanced renderer | Go2 arrows and robot boxes verified; full primitive catalogue open | device rendering open |
 | InstancePoses3D, limits, POSE rendering | open | wire framing verified | extraction and renderer ownership pending | rendering open |
 | Arrows, keypoints, skeletons | partial | instanced shafts/heads, source/default sizing and inherited annotations | actual Go2 frame arrows verified; skeleton rendering remains | device rendering open |
@@ -97,7 +100,7 @@ work remains; **verified** applies only to the specific software item named.
 | Pinhole semantics, same-entity images/depth, 2D transforms | verified | same-entity/named frames, differing resolutions, current-cursor calibration, source-sample registration, supported affine image transforms | actual Go2 camera and authentic TUM registered cloud/panel verified | stereo open |
 | Depth formats, valid median reduction, units | verified | all 11 scalar types, PNG/TIFF/RVL, exact median source pixels, clears/reverse, unchanged legacy layout | authentic TUM source/transport/Unity demo passes | throughput open |
 | Pinned colormaps, depth panels, frustum/panel linking | verified | all 12 pinned GPU palettes, normalization/alpha and production uGUI/indirect pixels; affine panels and source-linked focus | authentic registered TUM RGB-D cloud/panel, reverse seeks and independent views pass | interaction/stereo open |
-| Local ROS mesh resources | open | pending | ROS recording missing | rendering open |
+| Local ROS mesh resources | source and shared mesh pipeline implemented | bounded local GLB/glTF/OBJ/MTL/STL, materials and canonical affine placements | source fixtures + independent canonical-mesh GPU proof; authentic mesh-resource recording unavailable | physical rendering open |
 | All SDK image formats: numeric, YUV, Bayer | partial | raw U8 L/RGB/RGBA and JPEG/PNG | remaining formats pending | rendering open |
 | Segmentation annotations, opacity/order/filtering | partial | ordinary image alpha/filter path | segmentation conversion and draw order pending | rendering open |
 | Image-coordinate points/boxes/strips/arrows/ellipses | open | pending | pending | rendering open |

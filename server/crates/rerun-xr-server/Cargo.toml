@@ -13,7 +13,7 @@ futures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["net", "sync"] }
-rerun_xr_ingest = { path = "../rerun_xr_ingest" }
+rerun_xr_ingest = { path = "../rerun_xr_ingest", features = ["ros", "grids"] }
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }
 rerun_xr_scene = { path = "../rerun_xr_scene" }
 

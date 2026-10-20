@@ -285,18 +285,33 @@
         "TF": 450,
         "TF_static": 44,
         "h264_streams": 4,
-        "h264_frames_per_stream": 450
+        "h264_frames_per_stream": 450,
+        "marker_types": {
+          "SPHERE_LIST": 900,
+          "LINE_LIST": 900
+        }
       },
       "gaps": [
-        "No LaserScan",
+        "No LaserScan; paired MIT localization corpus provides authentic scans",
         "No finite marker lifetimes",
-        "No DELETEALL"
+        "No DELETEALL",
+        "No text labels or other marker types; independent synthetic fixtures supplement their software coverage"
       ],
       "provenance": "RERUN_XR_BUILDS/m2/egoviz-120-source-inventory.json",
       "software_acceptance": {
         "feature": "video replay",
         "evidence": "RERUN_XR_BUILDS/video/delivery-manifest.json",
         "hardware_verified": false
+      },
+      "ros_source_inventory": "RERUN_XR_BUILDS/ros/original-source-inventory.json",
+      "ros_original_source_conditions": {
+        "invalid_ADD_geometry_events": 246,
+        "invalid_dynamic_TF_by_child": {
+          "zed_head_camera_link": 0,
+          "left_hand_root": 353,
+          "right_hand_root": 3
+        },
+        "required_behavior": "Unavailable source tracking stays diagnostic; preserve valid sibling transforms and markers, honor DELETE even when ignored geometry contains NaN, and never reuse a stale valid pose across an invalid TF sample."
       }
     },
     {
@@ -305,7 +320,7 @@
       "sha256": "a68faf0125fdfda087bc2eb28fac35e056c0f04b3cdcef1fcb74c44f5f6a926f",
       "bytes": 11725941,
       "license": "Repository and package LICENSE both MIT; preserve notices; no separate dataset-specific license found",
-      "status": "authentic CDR-preserving conversion verified; ROS software acceptance pending",
+      "status": "Authentic calibrated scan source and public-wire replay verified; visible Unity and physical headset acceptance pending",
       "streams": {
         "LaserScan": 662,
         "TF": 4611,
@@ -313,14 +328,83 @@
         "all_messages": 14443
       },
       "gaps": [
-        "No Marker/MarkerArray",
-        "No recorded laser-to-base static extrinsic"
+        "No Marker/MarkerArray in this source; paired EgoViz corpus provides authentic ADD/DELETE markers",
+        "Laser extrinsic is supplemental original-author calibration, not recorded TF"
       ],
-      "provenance": "RERUN_XR_BUILDS/m2/ros2-public-source-inventory.json"
+      "provenance": "RERUN_XR_BUILDS/m2/ros2-public-source-inventory.json",
+      "supplemental_calibration": {
+        "classification": "Supplemental author-provided static calibration; not present as a recorded TF message; original recording unchanged",
+        "source": "https://raw.githubusercontent.com/christiaantheunisse/localization-with-ROS/40a8a3da2813b5e3185f5d67f146fbca1b954614/slam_tutorial/launch/slam_launch.py",
+        "source_sha256": "2ca524b5ddff84cb5c93f4115ba8a7da4223a9ee8a4815be69a6999d6d0f58fc",
+        "license": "MIT (original repository LICENSE retained adjacent)",
+        "recording_sha256": "a68faf0125fdfda087bc2eb28fac35e056c0f04b3cdcef1fcb74c44f5f6a926f",
+        "transforms": [
+          {
+            "parent": "base_link",
+            "child": "laser",
+            "translation_m": [
+              0.085,
+              0,
+              0
+            ],
+            "rpy_rad": [
+              0,
+              0,
+              3.14
+            ],
+            "provenance": "Pinned original author launch file lines63-68, exact published numeric values"
+          }
+        ],
+        "manifest": "RERUN_XR_DATASETS/m2/ros2-localization-tutorial/sensor-data-real.author-calibration.json"
+      },
+      "recorded_tf_note": "Original odom-to-base_link TF remains unchanged. The uniquely rooted ROS graph uses odom as an explicit display-coordinate origin. Author base_link-to-laser values retain exact yaw 3.14 radians, not pi.",
+      "source_clock_note": "Original sensor-header and recorder clocks differ by approximately 29 days. Current spatial poses use the recorder cursor; frozen markers use their own source stamp.",
+      "software_evidence": {
+        "registered_source_oracle": "RERUN_XR_BUILDS/m2/ros-source-oracle/registered-reference.json",
+        "public_wire": "RERUN_XR_BUILDS/ros/scan-transport-verification.json",
+        "hardware_verified": false
+      }
+    },
+    {
+      "file": "go2-derived-grids/derived.rrd",
+      "source": "Derived by replaying the original recorded DimOS Go2 lidar through DimOS mapping; no generated sensor data",
+      "sha256": "3a7128e67ac96a7c6bd41e31505f3957d9938068e1fb7e343c63e4742a38724d",
+      "bytes": 1997900,
+      "license": "DimOS Apache-2.0; original recording-specific grant unverified",
+      "status": "Authentic derived GridMap and voxel software accepted; signed ARM64 package verified; hardware gates pending",
+      "original_recording": {
+        "file": "go2_short.db",
+        "sha256": "bbfab6199820c57a296810e61f746d47ae7f0d3f081084a5e6a47d6d8b42ac9a",
+        "stream": "lidar",
+        "frame": "world"
+      },
+      "streams": [
+        "/derived/occupancy_grid",
+        "/derived/voxel_grid",
+        "/derived/uniform_boxes"
+      ],
+      "derivation": {
+        "replay": "SqliteStore.replay().stream('lidar').iterate_ts()",
+        "voxel_algorithm": "VoxelGrid CPU:0 -> PackedVoxels.add_frame, carve_columns=True",
+        "voxel_size": 0.1,
+        "grid_algorithm": "simple_occupancy(VoxelGrid.get_global_pointcloud2())",
+        "min_height": 0.1,
+        "max_height": 2.0,
+        "grid_resolution": 0.1,
+        "maximum_output_hz": 2,
+        "grid_row_conversion": "reverse rows; preserve int8 bits as U8 for RvizMap (-1 -> 255)",
+        "voxel_values": "actual voxel-center world height in metres",
+        "uniform_boxes": "same derived voxel cells, half_size=voxel_size/2, center=(index+.5)*voxel_size, explicit Solid fill",
+        "synthetic_events": [],
+        "recorded_cmd_vel": false
+      },
+      "provenance_manifest": "RERUN_XR_DATASETS/m2/go2-derived-grids/manifest.json",
+      "source_reference": "RERUN_XR_DATASETS/m2/go2-derived-grids/source-reference.json",
+      "evidence": "RERUN_XR_BUILDS/grids/verification.json",
+      "hardware_verified": false
     }
   ],
   "missing_inputs": [
-    "Authentic finite marker lifetime and DELETEALL events (public EgoViz markers cover ADD/DELETE only)",
-    "Recorded laser-to-base static extrinsic for the localization-with-ROS LaserScan bag; render its native laser frame with an explicit diagnostic until supplied"
+    "Authentic finite marker lifetime and DELETEALL events (public EgoViz markers cover ADD/DELETE only)"
   ]
 }

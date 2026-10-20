@@ -1,6 +1,6 @@
 # Rerun XR for PICO Space Pro — Implementation Plan
 
-*19 Oct 2026 · Johannes Tscharn*
+*19 Oct 2026 · Johannes Tscharn · delivery plan revised 20 Oct 2026*
 
 **What it is:** a PICO Space Pro app built with Unity 6 as a Full Space OpenXR app, plus a host-side process, **`RerunXRServer`** (Rust). Together they turn any Rerun session — live from a robot or replayed from an `.rrd` — into a room-scale workspace:
 
@@ -10,6 +10,28 @@
 - For DimOS, a click in the scene sends a navigation goal to the robot, and a teleop pad drives it.
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
+
+## 0. Current execution contract — Go2 replay
+
+The active delivery is **complete replay of the user-supplied
+`go2-ar-nyboesgade-1.rrd`**, using the six complete features and acceptance gates in
+[§9 M2](#m2--robotics-data-and-layout-complete-go2-replay-first). This execution order
+takes precedence over older incremental checkpoint notes and broad prerequisite
+lists. Keep the architecture and full product catalog below; deliver the source's
+actual camera, costmap, spatial data, plots, layout and playback first.
+
+- Develop, commit and push on **`main`**. Do not create/switch branches or worktrees.
+- A **feature checkpoint** includes the full recorded-source → server → wire → client
+  → Unity → controls → verification path. Individual decoders/readers, payloads,
+  fixtures, refactors and builds are tasks within a feature, not checkpoint exits.
+- Complete the current feature on the actual Go2 recording, then continue to the next
+  without another scope-selection discussion. Keep implementation tests focused and
+  do broad build/regression runs at feature/integration boundaries.
+- Video formats, voxel grids, RGB-D, ROS lenses and general recorded blueprints remain
+  a named expansion backlog after Go2 acceptance. They do not gate this recording's
+  replay. Preserve the distinction between Go2 completion and the full M2 catalog.
+- Hardware verification remains separate. Do not use a hardware-only gate to hide
+  unfinished software, or a synthetic fixture to replace real recording evidence.
 
 ## Names
 
@@ -1051,7 +1073,7 @@ Each session is capped at `max_bitrate_mbps` (default 120).
 ## 8. Testing
 
 - **Fixtures:**
-  - a DimOS Go2 recording (`dimos --replay`);
+  - the user's exact `go2-ar-nyboesgade-1.rrd` as the active Go2 acceptance source (checksum, source inventory, complete feature and replay gates in §9 M2); other DimOS replay data supplements it;
   - Rerun example recordings covering images, video, depth (RGB-D), meshes, plots, segmentation, tensors, graphs, geo, state timelines and audio;
   - an MRI volume (`Volume3D`) and a 4D volume series;
   - a 3DGS `.ply` loaded as `GaussianSplats3D`;
@@ -1111,21 +1133,342 @@ Each session is capped at `max_bitrate_mbps` (default 120).
   - timeline bar.
 - **Demo:** a DimOS Go2 replay scrubbed in the headset, with the scan sampled at 10 Hz and badged.
 
-### M2 — Robotics data and layout
-- **3D:**
-  - `Mesh3D` (costmap), voxel bricks for `VoxelGridMap` and uniform `Boxes3D`, `GridMap`;
-  - `LINE` lines, arrows and keypoint skeletons, `INST` primitives, `InstancePoses3D` via `POSE`;
-  - labels, pinhole frustums, depth clouds (`DPTH`).
-- **2D:**
-  - `EncodedImage`, `Image` in all pixel formats, `SegmentationImage`, 2D overlays;
-  - `VideoStream` and `AssetVideo`, including server transcoding;
-  - series and `Measurements` bands, text logs, entity tree.
-- **Sources:** MCAP lenses for `LaserScan` and `Marker`/`MarkerArray`, unconverted-channel cards.
-- **Layout:** `BlueprintReader` with auto layout, `PanelLayout`, panel ↔ frustum linking.
-- **Demo:**
-  - parity with the DimOS viewer screenshot: camera, odom and cmd_vel plots, 3D map with costmap, timeline;
-  - an RGB-D recording with its depth cloud at 5 Hz;
-  - a ROS 2 bag with laser scans and markers.
+### M2 — Robotics data and layout: complete Go2 replay first
+
+**Active delivery target:** fully replay the user's `go2-ar-nyboesgade-1.rrd` in the
+Unity client, with its camera, textured costmap, complete spatial scene, recorded
+plots, usable workspace and working playback. Finish the six features below in
+order, carrying each from recorded data through server, protocol, client, Unity
+rendering and verification. Protocol readers, component decoders, refactors and
+individual regression fixes are implementation tasks inside these features.
+
+The broader M2 catalog remains planned under **Remaining M2 feature backlog**
+below. Those additional formats, sources and views do not block the active Go2
+replay target. Report its completion as **“Go2 replay software complete; hardware
+gates pending”** when appropriate. Reserve **“M2 software complete”** for the full
+catalog and its Go2, RGB-D and ROS acceptance gates; do not conflate these statuses.
+
+#### Recording and source contract
+
+- Original, read-only input:
+  `/Users/johannestscharn/Desktop/rerun.io/go2-ar-nyboesgade-1.rrd`.
+- Working input: `$RERUN_XR_DATASETS/m2/go2-ar-nyboesgade-1.rrd`, currently on the
+  external SSD. Size: **195,454,016 bytes**. SHA-256:
+  `af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864`.
+- Recorded store: `Recording:dimos:4f8fe84a2b9f4af4a73c449977ab3511`.
+  Timelines: `log_time` and `log_tick`. The observed `log_time` extent is
+  `[1792330119422336000, 1792351402732557000]` ns, about 5 h 55 min. Treat this as
+  recorded time with potentially sparse intervals, not a continuous short clip
+  or an assumed 30 Hz frame sequence. Inspect per-entity temporal availability.
+- The current inventory contains a recording store and no blueprint store.
+  Deliver the Go2 auto layout first; arbitrary recorded blueprint support is in
+  the remaining backlog. Reinspect if the source checksum changes.
+- Open the original recording through the pinned upstream ingest/query path.
+  Do not rewrite the file into a simpler schema, move the camera to a child
+  entity, delete archetypes or replace recorded streams with generated data to
+  make the implementation pass. Synthetic fixtures supplement the real file.
+- Preserve both the source timestamps and stable source entity IDs. Runtime
+  behavior must be driven by archetypes/components and view membership; the
+  paths below bind acceptance checks to this recording, not hardcoded renderer
+  special cases. Presentation instances use `(view_id, entity_idx)`; compatible
+  representations on one source entity retain that identity and share resources.
+- All recordings, reference dumps, caches, captures, logs and builds stay on the
+  external SSD. Reuse [recordings/m2.json](recordings/m2.json) for provenance.
+  The separate `go2_short.db` and TUM recording are supplementary inputs and do
+  not replace this Go2 acceptance source. No additional dataset acquisition is
+  needed before implementing the Go2 features.
+
+| Recorded paths | Actual data/role | Required replay behavior |
+| --- | --- | --- |
+| `/world/color_image` | `EncodedImage` + `Pinhole` + transform/frame association on the same entity | Camera panel, calibrated image plane and frustum, all visible together |
+| `/world/global_costmap` | `Mesh3D` positions, triangle indices, UVs, texture buffer/format, parent frame | Correctly placed textured surface with source transparency and orientation |
+| `/world/global_map`, `/world/lidar` | `Points3D` positions, radii, class IDs, parent frame | Global map and updating scans with inherited annotation colors and correct world/screen radii |
+| `/world/path` | Colored/radius-styled `LineStrips3D`, parent frame | Recorded trajectory in the correct frame and lifetime |
+| `/world/robot_body` | `Boxes3D`, colors, parent frame | Robot geometry with the recorded or pinned-default fill and pose |
+| `/world/clicked_point`, `/world/goal`, `/world/way_point` | `Points3D`, parent frame | Recorded markers, respecting presence/absence and inherited transforms |
+| `/world/tf/world` and its `base_link`, `camera_link`, `camera_optical` descendants | `Arrows3D` + `CoordinateFrame` | Colored frame axes/arrows, including heads, with correct named-frame transforms |
+| `/tf_links/base_link`, `/tf_links/camera_link`, `/tf_links/camera_optical`, `/world/odom`, `/world/goal_request` | Transform and named-frame state | Feed Rerun transform resolution; reproduce any intended visualizers rather than inventing fallback geometry |
+| `/plots/odom/x`, `/plots/odom/y` | Recorded `Scalars` | Both odometry traces over the visible time window, linked to the shared cursor |
+| `/plots/cmd_vel/linear_x`, `/plots/cmd_vel/angular_z` | Recorded `Scalars` | Actual recorded command traces with separate labels/scales for unlike units |
+| `/` and `/__properties` | `AnnotationContext` and `RecordingInfo` | Inherited styling, recording metadata and source provenance; these are not unsupported geometry cards |
+
+No `VideoStream`, `AssetVideo`, depth stream, `VoxelGridMap`, `GridMap` or MCAP
+source appears in the current inventory. In particular, the costmap's path does
+not make it a `GridMap`, and an encoded camera image is not a video stream.
+Implement the archetypes actually present before expanding to other formats.
+
+#### Delivery rules for agents
+
+1. **Develop and commit on `main`.** Do not create or switch to another branch or
+   worktree. Preserve unrelated/uncommitted work. Push validated changes to `main`.
+2. **A checkpoint is a complete user-visible feature.** It includes source queries,
+   transformations, encoding, delivery, resource ownership, visible Unity output,
+   controls where applicable, and acceptance on this real recording. A new FourCC,
+   parser, fixture, rate cap, shader, successful build or isolated test is not a
+   feature checkpoint. Small implementation commits are allowed; they are work in
+   progress until the entire feature passes.
+3. Implement shared infrastructure only as needed to finish the current feature.
+   Keep the source/query, view-membership, encoding and session-delivery owners
+   clear, but do not create a separate infrastructure milestone or stop at a
+   refactor. Do not stop to ask which remaining feature to tackle next.
+4. Preserve minor-0 binary layouts and their goldens. Negotiate minor-1 extensions
+   with explicit optional-field flags when changing a binary layout. Negotiate
+   compositional scene capabilities where older clients cannot render the extra
+   representation. Build every required Rust and C# reader and Unity consumer
+   within the feature that uses it. A compatible archetype alongside another must
+   not make the whole entity unsupported.
+5. Reuse deterministic sampling, clear handling, static precedence, diagnostics,
+   budgets and resource sharing. Every visual component reports its own source
+   and delivered rate/density where caps differ. Budget changes are transactional;
+   insufficient budgets do not silently drop an entity or corrupt the prior scene.
+6. Run focused checks while editing, then the portable suite and the relevant
+   real-recording Unity check/capture at feature completion. Fix relevant regressions
+   in the same feature. Run a full Unity regression sweep after changes to shared
+   rendering/layout. Build Android when platform/native changes need it and at the
+   final integration gate; do not rebuild an APK or repeat every unrelated replay
+   scenario after each helper edit. Keep verification necessary and evidence based.
+7. Keep one feature status table in [M2_CHECKLIST.md](M2_CHECKLIST.md). Update it when
+   a feature completes or a material blocker is discovered. The detailed coverage
+   inventory and historical progress notes are supporting evidence, not a queue of
+   tiny checkpoints. Report the completed feature, acceptance evidence and next
+   feature; avoid repeated protocol-only progress summaries and completion percentages.
+8. Continue through all six features and the integrated acceptance gate. Missing
+   recordings for later ROS/video features do not block Go2 work. Hardware-only
+   verification remains explicit and separate from unfinished software.
+
+#### G1 — Recorded camera, panel and frustum, end to end
+
+**Result:** the actual `/world/color_image` appears in a floating panel and on its
+correctly posed pinhole image plane, with the frustum visible at the same time.
+
+- Query the live `EncodedImage` payload/media type and `Pinhole` calibration at the
+  relevant sample/cursor times. Support their coexistence with transform/frame
+  components on this one entity. Select data from currently present components;
+  historical archetype descriptors and partial updates must not cause stale reads
+  or a “Missing encoded image” error after clear/restart.
+- Resolve the camera's named parent frame and calibration through pinned Rerun
+  semantics, including camera coordinates, resolution and image-plane distance.
+  Keep real invalid-calibration diagnostics, with valid peers still visible.
+- Deliver image and frustum as compatible representations of the same entity.
+  Request, retain, upload and release every referenced blob; do not lose the
+  frustum when image extraction succeeds. Keep rate grids for images and transforms
+  independent, and apply the source opacity/filter semantics.
+- Reuse the bounded background image decoder/upload path. Panel and plane share
+  one decoded texture. Implement panel/frustum focus linking: focusing the camera
+  panel identifies/focuses its frustum, and the frustum's focus affordance opens or
+  focuses the camera panel through the existing pointer path. This is panel linking,
+  not general scene picking or robot write-back.
+- **Done when:** actual recorded images render with correct orientation, colors,
+  pose and corners at early/middle/late available times; source image/pose changes,
+  reverse/repeated seeks and hide/reopen work; synthetic raw/encoded same-entity
+  clear/restart regressions pass; Unity captures prove the panel and frustum/plane
+  render together and share a texture; no camera-combination unsupported card remains.
+
+#### G2 — Recorded textured costmap, end to end
+
+**Result:** `/world/global_costmap` renders as the recorded textured mesh surface in
+its correct position relative to the global map and robot.
+
+- Query indexed/non-indexed geometry, source UVs, albedo texture buffer/format,
+  factor, vertex colors, normals and face settings when present, plus pinned defaults
+  for absent fields. Inspect the actual texture format; do not assume its buffer is
+  an encoded PNG or JPEG. Convert/upload with matching color, alpha and row semantics.
+- Extend the mesh/material protocol and Rust/C# validation as necessary, preserving
+  legacy MESH bytes. Carry an explicit texture reference, UV/normal presence flags,
+  material factor and face mode. Retain all texture dependencies in client blob and
+  GPU residency; use the shared decoded-resource path rather than a floating panel
+  or a separate texture per source/view instance.
+- Render UVs, material colors, alpha and face winding correctly after axis conversion.
+  Transparent texels must not occlude unrelated scene content. Handle source geometry
+  or texture updates and clears; content IDs allow unchanged geometry/texture sharing.
+- Apply the mesh rate cap and triangle/texture budgets, with visible reduction
+  metadata. This costmap must stay a complete surface; reject an insufficient budget
+  transactionally rather than silently displaying half its quad. General large-mesh
+  simplification may remain in the expansion backlog if unused by this recording.
+- **Done when:** independent source texture/UV/corner checks and actual Unity captures
+  agree on orientation, transparency and placement; temporal updates/reverse seeks
+  restore the correct surface; clear removes old geometry and texture references;
+  memory/upload limits and shared resources hold; the textured-costmap diagnostic is gone.
+
+#### G3 — Complete recorded Go2 spatial scene, end to end
+
+**Result:** the camera and costmap sit in a complete, correctly styled replay of the
+recorded map, lidar, robot, trajectory, frame arrows and goal/waypoint markers.
+
+- Resolve `class_ids` through the inherited, time-correct `AnnotationContext`, with
+  explicit source colors taking Rerun's precedence. Consume annotation metadata as
+  styling state. Match the source's palette; do not substitute a convenient colormap.
+- Implement the point and line radius semantics actually used by this recording:
+  per-instance/uniform values, supported cardinalities and world versus screen space.
+  Extend PNTS/LINE through negotiated layouts as needed, with legacy support. Remove
+  the existing fallback-radius/ignored-class-ID behavior for these valid fields.
+- Use `re_tf` for entity hierarchy and named `parent_frame`/`child_frame` links, including
+  `CoordinateFrame.frame` and the `/tf_links` graph. Distinguish already transformed
+  coordinates from local coordinates; convert axes exactly once. Apply cursor/sample
+  rules consistently to positions, rotations, scale, normals and transformed bounds.
+- Render `Arrows3D` shafts and solid heads with recorded colors/radii, and preserve the
+  accompanying `CoordinateFrame`. Implement any required instancing/POSE dependency
+  inside this spatial feature. Match the recorded/default robot box appearance and
+  the recorded path/point markers; transform-only state remains meaningful state.
+- Preserve spatial tiling, deterministic rate/density reductions and every nonempty
+  entity under budgets. Render source lifetimes and clears correctly in both seek
+  directions; avoid duplicate frames or geometry after partial component updates.
+- **Done when:** upstream reference transforms, point colors/radii, arrow endpoints,
+  box corners, marker positions and scene bounds agree at selected real times; Unity
+  captures show every recorded spatial visualizer; all valid spatial fields render
+  without ignored-field or mixed-archetype diagnostics; budget and residency tests pass.
+
+#### G4 — Recorded odometry and command plots, end to end
+
+**Result:** visible, usable plots for all four recorded scalar channels follow the
+same cursor as the spatial scene and camera.
+
+- Use range queries over each plot's visible time window, not just latest-at values
+  or a scan of all rows for every frame. Resolve repeated timestamps by upstream row
+  semantics and preserve exact i64 times. Handle gaps and nonfinite values explicitly.
+- Reduce samples into min/max pixel buckets without losing extrema, while preserving
+  gaps and endpoint behavior. Use the existing SERS framing/typed readers, extending
+  the protocol only where the feature requires it. Bounds, series identity, window
+  limits and allocations are validated before publishing a replacement.
+- Build actual Unity plots with traces/envelopes, readable axes, names, appropriate
+  scales, rate/density information where relevant, and a shared cursor marker. Show
+  odom x/y together where their units agree; present linear and angular cmd_vel with
+  distinct labeled scales/subplots. Use source metadata or documented DimOS units;
+  do not silently put unlike units on one unlabeled axis.
+- Implement plot window pan/zoom or useful window controls through the existing
+  pointer path. Scrubbing, playback, seeking backward and hiding a plot update range
+  queries and cancel stale work. Recycle buffers/meshes and bound sample/cache counts.
+- **Never derive cmd_vel from odometry.** These four paths already contain recorded
+  scalar data. No generated sine waves or renamed velocity derivatives count as evidence.
+- **Done when:** plotted values, extrema, gaps and cursor markers match independent
+  source queries at early/middle/late times; plot controls work; actual Go2 Unity
+  captures show all four traces alongside the scene/camera; hidden panels suppress
+  their extraction; reverse seeks and repeated window changes do not leak resources.
+
+#### G5 — Usable Go2 workspace and entity controls, end to end
+
+**Result:** opening this RRD produces one coherent workspace with a spatial view,
+camera panel, odometry plot, command plots, entity browser and shared timeline.
+
+- Implement a deterministic, labeled auto layout for the source's spatial/camera/
+  scalar subtrees. Give panels useful readable sizes; initialize them without overlap
+  and allow basic show/hide/focus. Reuse functional uGUI/TextMeshPro and current pointer
+  input. Leave M3's visual/motion polish and general picking to their own milestones.
+- Implement real view membership/origins and per-view subscriptions. A source appearing
+  in multiple views keeps its source ID; each view presentation has independent state,
+  while immutable blobs and decoded resources are shared. A hidden view suppresses
+  extraction/delivery and redraw without clearing another view or losing retained cache.
+- Add a bounded, recycled entity tree with path filtering, source provenance, visibility
+  controls and clear availability/diagnostic state. Include metadata/transform nodes as
+  appropriate state, not error cards. New unsupported data still gets an explicit card.
+- Keep camera panel/frustum linking working in the combined layout. Pointer capture on
+  controls must prevent simultaneous workspace grabs. No robot command/write-back is
+  emitted by replay controls or by displaying recorded goal/click markers.
+- **Done when:** the actual recording opens into the complete layout without manually
+  positioning every panel; panel/tree/filter/focus controls work through Editor pointer
+  input; independently hiding/reopening each view preserves peers and shared resources;
+  all panels use the same timeline and appear in one readable Unity capture.
+
+#### G6 — Complete recording playback and navigation, end to end
+
+**Result:** the user can play, pause, change speed, seek and scrub the full supplied
+recording while all visible features stay synchronized.
+
+- Implement server-owned `playing` alongside paused replay, at up to 30 Hz ticks.
+  Base temporal playback on recorded timestamps and elapsed monotonic time; preserve
+  i64 precision and do not equate `log_tick` sequence values with nanoseconds. Report
+  authoritative time facts and apply all class caps independently while playing.
+- Provide play/pause, 0.5×/1×/2× speeds, previous/next recorded-update steps, a draggable
+  timeline and timeline selection. Clamp/pause at recording bounds and define seek
+  behavior during playback. Show the selected timeline and current time clearly.
+- Respect the source's long/sparse time extent. Derive useful navigation markers and
+  test times from actual source indices. A gap-jump control may be offered explicitly;
+  1× playback must retain the recorded timing rather than silently compressing gaps.
+- Coalesce rapid pointer seeks, cancel/supersede stale work and deliver the most recent
+  requested cursor. Repeated/reverse seeks reproduce the same sampled content IDs and
+  lifetimes. All panels, plots, poses and textures use the authoritative cursor; a
+  temporary missing blob must not display data from an unrelated newer sample.
+- Keep queues, uploads, cache/residency and disposal bounded across sustained playback,
+  scrubbing and repeated hide/reopen. This includes the playback dependency formerly
+  grouped under M4; general follow-live, reconnect, large-recording paging and broad
+  prefetch orchestration remain M4 work.
+- **Done when:** recorded motion, image/costmap updates, frame arrows and all plots run
+  together; play/pause/speed/steps/slider/timeline changes work; exact seek/reference
+  checks cover the entire time extent and sparse intervals; a representative sustained
+  run shows bounded resources, cancellation and no stale/duplicate presentations.
+
+#### Integrated Go2 replay acceptance
+
+Build one real-recording harness, preferably `scripts/verify-go2-replay.py` plus a
+Unity `Go2ReplayVerification` entry point, around these feature gates. Extend the
+existing transport probe where useful; its four late-time snapshots alone do not
+establish full replay or rendering acceptance.
+
+1. Verify the source checksum and inventory. Build a reference time matrix from actual
+   per-entity data indices: before first temporal data, first availability of each
+   required visualizer, times with movement/command changes, camera/costmap updates,
+   representative middle/late times, gaps and the last available data. Verify static
+   precedence and actual clears when present; synthetic regressions cover absent
+   corner cases. Absence before an entity's first row is valid, not an excuse to
+   replace it with generated data or to require it at every timestamp.
+2. At those times, compare server/portable-client results with independent pinned
+   upstream queries: entity availability, named-frame transforms, camera calibration,
+   source image samples, costmap vertices/UV/texture samples, annotation colors/radii,
+   scalar values and plot envelopes. Read every delivered payload with typed readers.
+3. Render the real RRD in Unity. Assert the relevant GPU uploads, shared texture/mesh
+   references, compositional scene parts, plot geometry and panel state. Capture a
+   complete workspace and useful close-ups at matching reference times. Compare actual
+   camera/costmap image regions and spatial anchors; a successful mono screenshot
+   is software evidence, not headset stereo or performance evidence.
+4. Exercise play/pause, each speed, both timelines, steps, rapid/reverse/repeated seeks,
+   plot window changes and independent view hide/reopen. Traverse the full recorded
+   extent through an accelerated deterministic test schedule, including every occupied
+   delivery-grid interval for required streams, without waiting through hours of idle
+   wall time. Also run a representative recorded interval at actual 1× timing. Report
+   the covered times/streams; do not silently skip untested late data or gaps.
+5. Assert bounded decode/work queues, staging bytes, cache/GPU residency and per-frame
+   uploads under the configured budgets. Measure source/converted data, resource counts
+   and allocations before/after repeated seek/hide cycles; visible resources remain
+   valid and obsolete resources eventually retire. Reuse existing ownership machinery.
+6. Run the portable suite, formatting, strict Clippy and the full Unity regression sweep
+   after integration. Produce one fresh signed Android ARM64 IL2CPP build with decoder/
+   plugin package, ABI, shader, permission and PICO validation checks. Record the source
+   hash, tested commit, configuration, reference-time coverage, captures and APK path
+   together on the SSD. Finish implementation and validation before a status handoff.
+
+**Go2 software exit:** G1–G6 and this integrated gate pass on the exact supplied RRD;
+all recorded visualizers and four plot channels are implemented, with no valid
+source feature left as an unsupported card or ignored-field fallback. There is no
+synthetic substitution, fixture-only acceptance or dependency on obtaining a
+separate ROS/RGB-D/video recording.
+
+**Hardware gates:** physical PICO execution, stereo/multiview, passthrough, hand/
+controller ergonomics, actual refresh/upload/decoder throughput, thermal behavior
+and sustained device performance. A signed build does not close these gates. A
+missing headset must not be used to mark unfinished software complete.
+
+#### Remaining M2 feature backlog — after Go2 replay acceptance
+
+Keep these requirements for subsequent full-feature delivery; they are not the
+active Go2 implementation queue. Each row is implemented from authentic source
+through visible Unity output and verification, using the same checkpoint rule.
+
+| Complete feature | Required implementation and acceptance |
+| --- | --- |
+| Calibrated RGB-D replay | Raw/encoded depth, pinned colormaps, depth panels, supported image-space transforms and registered 3D presentation; source units, 5 Hz delivery, seeking and real RGB-D Unity demo. Existing formats/median code are inputs to this feature. |
+| Voxel data replay | `VoxelGridMap` and uniform voxel `Boxes3D`, colormap/ranges, 32³ greedy-meshed bricks, changed-brick reuse, clears/removal, transforms, bounds, triangle budgets and rendered update/seek evidence. |
+| GridMap replay | Actual `GridMap` raster/components, textured calibrated quads, source pose/cell size, opacity/draw order, updates and resource disposal, from a representative recording. This is distinct from the Go2 Mesh3D costmap. |
+| General instanced geometry and annotations | Remaining solid primitives, `InstancePoses3D`/POSE limits and instanced draws, transformed bounds, labels, keypoint skeletons and inherited annotation styles; demonstrate every added visualizer end to end. |
+| Additional image formats and image overlays | Numeric channels, YUV and Bayer conversion/display semantics from the pinned SDK; segmentation via annotations, filtering, opacity/order, and points/boxes/strips/arrows/ellipses in image coordinates. Finish each supported format/overlay through actual pixels and seeks. |
+| Video replay | Finish each negotiated codec end to end, including actual source ingest, GOP/keyframe index, source PTS, seek/cancellation/frame dropping, Editor decoder, Android MediaCodec AAR with bounded/stride-aware Y/UV pools and BT.601/709 range conversion, JPEG fallback at 5 Hz, packaging and recorded-color/seek evidence. Then complete AssetVideo/FrameReference demux/container delivery. A VSMP reader or AAR build alone is not a checkpoint. |
+| Rich plots and logs | Remaining SeriesLines/SeriesPoints styles, Measurements uncertainty bands, axes/cursor/window behavior, bounded/recycled text logs with severity/filter/provenance and unconverted-channel cards. |
+| ROS 2 scan and marker replay | Upstream plus custom LaserScan and Marker/MarkerArray lenses, named TF, namespaces/IDs, replacement, lifetimes, DELETE/DELETEALL and local mesh resources. Accept using an authentic ROS 2 recording; generated messages only supplement lifecycle tests. |
+| Recorded blueprint layouts | BlueprintReader classes/filters/origins/shares/tabs/backgrounds/settings and Horizontal/Vertical/Grid/Tabs containers, independent subscriptions/membership, camera linking and explicit later-milestone view cards, through an actual recorded layout. |
+
+The full M2 exit additionally requires all these features and the authentic RGB-D
+and ROS demos. M3 polish, M4 general live/scale work, M5 remaining views, M6 general
+picking/write-back/viewer synchronization and M7 release remain outside this
+Go2-first effort except for the dependencies explicitly named above.
 
 ### M3 — Presentation quality
 - **Panels:**

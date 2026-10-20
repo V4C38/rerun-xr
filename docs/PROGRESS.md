@@ -1,23 +1,40 @@
 # Development progress
 
-Local development is authorized. No PICO headset or DimOS robot session is connected. Device performance, passthrough, stereo correctness and robot integration remain unverified. The original milestone definitions remain in [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md).
+Local development is authorized. No PICO headset or DimOS robot session is connected. Device performance, passthrough, stereo correctness and robot integration remain unverified. The current execution contract and full product roadmap are in [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md).
 
 ## Overall plan status
 
-As of 20 October 2026, the project has a working local replay foundation and is implementing M2 incrementally. No complete M0–M7 exit gate has passed. A rough scope estimate is 15–20% of the full implementation; this is an engineering estimate, not a measured completion percentage or a delivery forecast. The broad view catalog and device performance work account for much of the remaining scope.
+**Current delivery: complete replay of `go2-ar-nyboesgade-1.rrd`.** Follow the six
+end-to-end feature checkpoints and integrated acceptance gate in
+[the brief](IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first)
+and [active feature table](M2_CHECKLIST.md#active-go2-feature-queue). Develop on main.
+No Go2 feature is accepted merely because a wire reader, helper or fixture passes.
+
+The broader M2 catalog remains planned after Go2 replay acceptance. Video, voxel
+grids, RGB-D, ROS lenses and general recorded blueprint support are not prerequisites
+for replaying this recording. No complete M0–M7 exit gate has passed.
 
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Partial implementation: points, lines, wireframe boxes, colored meshes, raw and PNG/TIFF/RVL depth clouds, pinhole frustums, raw color and JPEG/PNG image panels, camera image planes, RGB-D registration, auto 3D layout and diagnostics | Textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Partial implementation: points, lines, wireframe boxes, colored meshes, raw and PNG/TIFF/RVL depth clouds, pinhole frustums, raw color and JPEG/PNG image panels, camera image planes, RGB-D registration, auto 3D layout and diagnostics | Active: actual Go2 camera, textured costmap, spatial styling/frames, four plots, layout and playback; broader M2 feature catalog follows Go2 acceptance |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels, JPEG/PNG encoded image panels, camera image planes and RGB-D color registration are implemented. Raw U8/U16/F32 and PNG/TIFF/RVL depth with median reduction are implemented. Authentic RGB-D demo gates remain open. The [M2 checklist](M2_CHECKLIST.md) tracks all remaining requirements without changing the milestone scope. Earlier M0/M1 gaps remain open.
+The active work is G1 camera → G2 textured costmap → G3 complete spatial scene →
+G4 recorded plots → G5 workspace/entity controls → G6 playback. Full definitions,
+dependencies, real-source checks and finish conditions live in the brief. The
+source inventory and previously verified low-level work are inputs to these features;
+they are not substitutes for feature completion. Earlier M0/M1 and hardware gates
+remain open. No calendar ETA or total completion percentage is established here.
+
+The sections below are historical implementation/verification notes. Older uses of
+“checkpoint” describe partial work and do not define future checkpoint boundaries.
+The Go2-first execution contract in the brief takes precedence over their sequencing.
 
 ## M0 local checkpoint
 

@@ -2,6 +2,12 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
+**Active target: fully replay the supplied `go2-ar-nyboesgade-1.rrd`.** Follow the
+[Go2 feature delivery plan](docs/IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first)
+and [feature status table](docs/M2_CHECKLIST.md#active-go2-feature-queue). Each checkpoint
+is a complete feature from recorded data through visible, verified Unity output.
+All development stays on **main**. Broader M2 formats/sources follow Go2 acceptance.
+
 External SSD setup precedes M0. See the [accepted setup plan](docs/EXTERNAL_SSD_PLAN.md), [workspace guide](docs/EXTERNAL_WORKSPACE.md), and [verification record](docs/SETUP_VERIFICATION.md).
 
 On this Mac, use the canonical checkout at `/Volumes/M2_EXT_1/Development/Repositories/pico-rerun-integration`.
@@ -34,4 +40,4 @@ Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongs
 
 Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. PNG/TIFF/RVL depth formats are implemented; other colormaps remain pending.
 
-The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. M2 remains incomplete; an authentic ROS 2 scan/marker recording is still missing.
+The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay and full M2 remain incomplete. A missing ROS 2 scan/marker recording is a later M2 acceptance blocker, not a blocker for Go2 replay.

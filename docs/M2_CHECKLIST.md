@@ -1,10 +1,42 @@
 # M2 acceptance checklist
 
-The scope is §9 M2 of [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md), including
-its supporting protocol, budgets, renderers, sources and panels. This checklist
-tracks the whole milestone across checkpoints. **M2 is incomplete.** Implementation
-or a synthetic fixture alone does not pass an authentic-recording demo. Device
-stereo, ergonomics, decoding throughput and sustained performance are hardware gates.
+The active delivery is **complete replay of the user's
+`go2-ar-nyboesgade-1.rrd`**. The authoritative implementation order, detailed work and
+acceptance requirements are in [the brief, §9 M2](IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first).
+Develop and commit on **main**. A checkpoint is an entire feature working from
+recorded source through visible Unity output and verification. Protocol readers,
+helper fixes, individual regressions and builds do not complete a feature.
+
+## Active Go2 feature queue
+
+Work G1 → G6, then the integrated Go2 acceptance gate. None is accepted yet. Do not
+select tasks from the component inventory below instead of finishing these features.
+
+| Feature checkpoint | Current state | Complete-feature acceptance |
+| --- | --- | --- |
+| G1 — Recorded camera, panel and frustum | in progress; same-entity composition is uncommitted and not yet accepted on Go2 | Actual `/world/color_image` displayed as panel plus calibrated plane/frustum together, linking controls, updates/seeks/clears and Unity capture |
+| G2 — Recorded textured costmap | open; colored mesh path exists | Actual textured `/world/global_costmap`, correct UVs/pose/material/alpha, updates/clears, budgets, shared residency and rendered source comparison |
+| G3 — Complete Go2 spatial scene | partial foundation; ignored radii/class IDs and frame-arrow combinations remain | Correct map/lidar colors/radii, named TF, robot/path/frame arrows/recorded goal markers, all lifetimes, bounds and real rendered evidence |
+| G4 — Recorded odom and cmd_vel plots | open; SERS framing exists | All four recorded scalar paths, range queries, extrema-preserving buckets, usable axes/window controls and synchronized cursor in Unity |
+| G5 — Usable Go2 workspace and entity controls | partial foundation; one auto spatial view and pointer timeline exist | Complete readable auto layout, camera/odom/cmd panels, entity tree/filter/visibility, independent subscriptions and shared resources |
+| G6 — Recording playback and navigation | partial foundation; paused cursor/scrubbing exists | Play/pause/speed/steps/timeline selection, correct sparse recorded timing, synchronized updates, cancellation and bounded sustained replay |
+| Integrated Go2 acceptance (delivery exit) | open | Exact source/reference-time matrix, real Unity workspace/captures, full-range replay checks, regression sweep and fresh signed ARM64 IL2CPP package |
+
+**Current target status: Go2 replay incomplete.** Camera, costmap, plots and complete
+spatial styling/frames still prevent parity. The source already contains the needed
+Go2 streams. Remaining ROS/video/RGB-D expansion work does not block this queue.
+
+After G1–G6 and the integrated gate pass, report **“Go2 replay software complete;
+hardware gates pending”** if device checks remain. Full M2 completion additionally
+requires the feature backlog in the brief and its RGB-D/ROS demos. Physical PICO
+execution, stereo, ergonomics and sustained device performance remain explicit gates.
+
+## Supporting requirement coverage and remaining M2 catalog
+
+The following inventory records coverage across the original full M2 scope. Its
+`verified` rows identify supporting engineering evidence, not completed feature
+checkpoints. Use it to find dependencies and remaining expansion work after Go2;
+do not turn each row into another delivery checkpoint.
 
 State: **partial** means some implementation/evidence exists; **open** means required
 work remains; **verified** applies only to the specific software item named.

@@ -47,6 +47,8 @@ namespace RerunXR.Spikes.Editor
         public static void Android() { Build("m1"); }
         [MenuItem("Rerun XR/M2/Build Android robotics replay")]
         public static void RoboticsAndroid() { Build("m2"); }
+        [MenuItem("Rerun XR/M1/Build Android timeline controls")]
+        public static void InteractionAndroid() { Build("interaction"); }
         static void Build(string milestone)
         {
             Configure();

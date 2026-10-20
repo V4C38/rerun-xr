@@ -24,13 +24,19 @@ namespace RerunXR.Presentation
         public bool Ready { get; private set; }
         public RerunXRSession Session { get; private set; }
         CancellationTokenSource lifetime;
-        Text statusText;
+        public TimelinePanel Timeline { get; private set; }
+        public bool Loading => dirty || (Session != null && Session.SceneRevision != appliedSceneRevision);
+        long appliedSceneRevision;
         CanvasGroup panel;
+        Canvas panelCanvas;
         MotionSystem panelMotion;
         float sceneHalfHeight;
         bool dirty, fitted;
         float lastScrub;
-        long start, end;
+        float nextTimeRequest;
+        long? pendingTime;
+        string pendingTimeline;
+        bool subscriptionRequested = true;
         void Start()
         {
             endpoint = PlayerPrefs.GetString("rerunxr.endpoint", endpoint);
@@ -59,6 +65,9 @@ namespace RerunXR.Presentation
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
             var session = new RerunXRSession(); Session = session; Ready = fitted = false;
+            pendingTime = null; subscriptionRequested = true; sceneHalfHeight = 0;
+            appliedSceneRevision = 0;
+            motion.requested = false; panelMotion.requested = true;
             try
             {
                 Status = "Connecting…";
@@ -75,9 +84,7 @@ namespace RerunXR.Presentation
                     }
                     if (type == "recording")
                     {
-                        var selected = session.Recording["timelines"]?.FirstOrDefault(t => (string)t["name"] == "frame") ?? session.Recording["timelines"]?.First;
-                        if (selected == null) throw new InvalidOperationException("Recording has no timeline");
-                        start = (long)selected["range"][0]; end = (long)selected["range"][1];
+                        Ready = fitted = false; sceneHalfHeight = 0; pendingTime = null;
                     }
                     if (type == "scene" || type == "PNTS" || type == "LINE") dirty = true;
                     if (type == "scene" && !Ready)
@@ -110,7 +117,13 @@ namespace RerunXR.Presentation
             if (Keyboard.current?.spaceKey.wasPressedThisFrame == true) Toggle();
             if (Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
             if (Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
-            if (Session != null && Ready && dirty)
+            FlushTimeRequest();
+            if (Ready && fitted)
+            {
+                if (motion.requested && !subscriptionRequested) SetSubscription(true);
+                else if (motion.Visibility == WorkspaceVisibility.Hidden && subscriptionRequested) SetSubscription(false);
+            }
+            if (Session != null && Ready && Loading)
             {
                 var ids = Session.Scene.Entities.Values.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var lineIds = Session.Scene.Entities.Values.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
@@ -120,6 +133,7 @@ namespace RerunXR.Presentation
                     var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1536 * 1024);
                     var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 64 * 1024 - 48 : 512 * 1024);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds); dirty = !pointsReady || !linesReady;
+                    if (!dirty) appliedSceneRevision = Session.SceneRevision;
                     if (!fitted && geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
                     {
                         var bounds = new Bounds(); var first = true;
@@ -145,15 +159,15 @@ namespace RerunXR.Presentation
                 }
                 catch (Exception error) { Status = error.Message; dirty = false; }
             }
-            if (statusText != null) statusText.text = "RERUN XR   /   LOCAL REPLAY\n" + Status;
             if (panel != null)
             {
                 if (Ready && fitted)
                 {
-                    panelMotion.targetPosition = motion.targetPosition - Vector3.up * (sceneHalfHeight * motion.targetScale + .15f);
+                    panelMotion.targetPosition = motion.targetPosition - Vector3.up * (sceneHalfHeight * motion.targetScale + .26f);
                     panelMotion.targetYaw = motion.targetYaw; panelMotion.requested = motion.requested;
                 }
                 panel.alpha = panelMotion.Opacity;
+                panelCanvas.enabled = panelMotion.Visibility != WorkspaceVisibility.Hidden;
             }
         }
         public void Show()
@@ -164,14 +178,41 @@ namespace RerunXR.Presentation
             motion.requested = true;
         }
         public void Toggle() { if (!motion.requested) Show(); else motion.requested = false; }
-        public async void Scrub(int direction)
+        public void Scrub(int direction)
         {
             if (!Ready || Session == null || Time.unscaledTime - lastScrub < .1f) return;
             lastScrub = Time.unscaledTime;
-            var step = Math.Max(1, (long)(((decimal)end - start) / 20));
-            var target = (long)Math.Max(start, Math.Min(end, (decimal)Session.Timeline.Current.t + direction * (decimal)step));
-            try { await Session.SendAsync(new { type = "time_request", t = target, mode = "paused" }, lifetime.Token); }
-            catch (Exception error) { Status = error.Message; }
+            var definition = Session.ActiveTimeline; if (definition == null) return;
+            QueueTime(definition.name, definition.Bounds.Step(Session.Timeline.Current.t, direction));
+        }
+        public void SeekFraction(double fraction)
+        {
+            var definition = Session?.ActiveTimeline; if (!Ready || definition == null) return;
+            QueueTime(definition.name, definition.Bounds.AtFraction(fraction));
+        }
+        public void NextTimeline()
+        {
+            if (!Ready || Session == null || Session.Timelines.Count == 0) return;
+            var index = Session.Timelines.ToList().FindIndex(t => t.name == Session.Timeline.Current.timeline);
+            var next = Session.Timelines[(index + 1) % Session.Timelines.Count];
+            QueueTime(next.name, next.Bounds.Start);
+        }
+        void QueueTime(string timeline, long time) { pendingTimeline = timeline; pendingTime = time; }
+        async void FlushTimeRequest()
+        {
+            if (!pendingTime.HasValue || Time.unscaledTime < nextTimeRequest || Session == null || lifetime == null) return;
+            var session = Session; var cancellation = lifetime.Token; var time = pendingTime.Value; var timeline = pendingTimeline;
+            pendingTime = null; nextTimeRequest = Time.unscaledTime + .1f;
+            try { await session.SendAsync(new { type = "time_request", timeline, t = time, mode = "paused" }, cancellation); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
+        }
+        async void SetSubscription(bool visible)
+        {
+            var session = Session; var cancellation = lifetime.Token; subscriptionRequested = visible;
+            try { await session.SendAsync(new { type = "subscribe_request", views = visible ? new uint[] { 0 } : Array.Empty<uint>() }, cancellation); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
         }
         void OnGUI()
         {
@@ -207,12 +248,10 @@ namespace RerunXR.Presentation
             var root = new GameObject("Replay controls", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(anchor.transform, false);
             root.transform.localScale = Vector3.one * .001f * theme.xrScale;
             var canvas = root.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
-            root.GetComponent<RectTransform>().sizeDelta = new Vector2(580, 160); panel = root.GetComponent<CanvasGroup>();
-            var background = new GameObject("Surface", typeof(RectTransform), typeof(Image)); background.transform.SetParent(root.transform, false);
-            var rect = background.GetComponent<RectTransform>(); rect.sizeDelta = new Vector2(580, 160); background.GetComponent<Image>().color = theme.panel;
-            var label = new GameObject("Status", typeof(RectTransform), typeof(Text)); label.transform.SetParent(root.transform, false);
-            statusText = label.GetComponent<Text>(); statusText.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); statusText.fontSize = 14;
-            statusText.color = theme.text; label.GetComponent<RectTransform>().sizeDelta = new Vector2(540, 140);
+            panelCanvas = canvas;
+            panel = root.GetComponent<CanvasGroup>();
+            Timeline = root.AddComponent<TimelinePanel>(); Timeline.Initialize(this, panel);
+            var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
         void OnDestroy() { lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
     }

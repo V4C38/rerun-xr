@@ -38,6 +38,8 @@ namespace RerunXR.Spikes.Editor
                 if (DateTime.UtcNow > DateTime.Parse(SessionState.GetString(Deadline, ""))) throw new TimeoutException("Unity replay verification timed out");
                 if (!EditorApplication.isPlaying) return;
                 var presenter = UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();
+                var interaction = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_TIMELINE") == "1";
+                if (interaction && (presenter == null || !TimelineInteractionVerification.Advance(presenter))) return;
                 if (presenter == null || !presenter.Ready || presenter.points.Residency == null || presenter.points.Residency.Count != 3) return;
                 var robotics = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_ROBOTICS") == "1";
                 if (robotics && (presenter.lines.Visible.Count != 2 || presenter.lines.Visible.Any(id => presenter.points.Residency.Line(id) == null))) return;
@@ -47,7 +49,7 @@ namespace RerunXR.Spikes.Editor
                 var commands = new uint[presenter.points.Residency.Count * 4];
                 presenter.points.IndirectArguments.GetData(commands);
                 var vertices = commands[0] + commands[4] + commands[8];
-                if (vertices == 0 || vertices > 36) throw new InvalidOperationException("GPU LOD produced invalid indirect point counts: " + vertices);
+                if (vertices == 0 || vertices > (interaction ? 108 : 36)) throw new InvalidOperationException("GPU LOD produced invalid indirect point counts: " + vertices);
                 if (robotics)
                 {
                     if (presenter.lines.Visible.Sum(id => presenter.points.Residency.Line(id).Tile.Segments) != 14) throw new InvalidOperationException("Unexpected line/box segments");
@@ -57,10 +59,10 @@ namespace RerunXR.Spikes.Editor
                         if (header[0] != resource.Tile.Strips || header[1] != resource.Tile.Points) throw new InvalidOperationException("GPU LINE upload mismatch");
                     }
                 }
-                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
+                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), interaction ? "interaction/verification.json" : robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 Capture(presenter, Path.Combine(Path.GetDirectoryName(path), "local-replay.png"));
-                File.WriteAllText(path, robotics ? "{\"result\":\"passed\",\"entities\":6,\"point_tiles\":3,\"line_blobs\":2,\"segments\":14,\"unsupported_cards\":1}" : "{\"result\":\"passed\",\"entities\":3,\"resident_tiles\":3,\"axis_conversion\":\"RFU\",\"frames_after_upload\":30}");
+                File.WriteAllText(path, interaction ? "{\"result\":\"passed\",\"timeline_cycle\":true,\"ray_scrub\":20,\"hidden_subscription\":true,\"scene_cache_and_gpu_arena_retained\":true,\"reopened\":true}" : robotics ? "{\"result\":\"passed\",\"entities\":6,\"point_tiles\":3,\"line_blobs\":2,\"segments\":14,\"unsupported_cards\":1}" : "{\"result\":\"passed\",\"entities\":3,\"resident_tiles\":3,\"axis_conversion\":\"RFU\",\"frames_after_upload\":30}");
                 Debug.Log(robotics ? "RERUN_XR_M2_ROBOTICS_PASS: 3 PNTS + box/line GPU blobs + visible unsupported document" : "RERUN_XR_M1_REPLAY_PASS: Rust fixture → WebSocket → Unity scene → 3 resident GPU tiles");
                 SessionState.SetBool(Active, false); EditorApplication.Exit(0);
             }

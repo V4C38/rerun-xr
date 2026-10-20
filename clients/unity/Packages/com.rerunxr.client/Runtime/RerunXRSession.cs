@@ -28,6 +28,10 @@ namespace RerunXR.Client
         public JObject? Recording { get; private set; }
         public JObject? Blueprint { get; private set; }
         public JArray Recordings { get; private set; } = new JArray();
+        public IReadOnlyList<TimelineDefinition> Timelines { get; private set; } = Array.Empty<TimelineDefinition>();
+        public IReadOnlyList<uint> SubscribedViews { get; private set; } = new uint[] { 0 };
+        public long SceneRevision { get; private set; }
+        public TimelineDefinition? ActiveTimeline => Timelines.FirstOrDefault(t => t.name == Timeline.Current.timeline);
         public double Now => epoch + clock.Elapsed.TotalSeconds;
         public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { Blobs = new BlobCache(blobBudget); }
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
@@ -82,12 +86,22 @@ namespace RerunXR.Client
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
                     Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
                 case "recordings": Recordings = message["recordings"] as JArray ?? throw new InvalidDataException("Invalid recording catalog"); break;
-                case "recording": Recording = message; break;
+                case "recording":
+                    var timelines = message["timelines"]?.ToObject<TimelineDefinition[]>() ?? throw new InvalidDataException("Missing timeline metadata");
+                    if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
+                        throw new InvalidDataException("Invalid timeline catalog");
+                    foreach (var definition in timelines) _ = definition.Bounds;
+                    Recording = message; Timelines = timelines; break;
+                case "subscription":
+                    var views = message["views"]?.ToObject<uint[]>() ?? throw new InvalidDataException("Missing subscription views");
+                    if (views.Length > 1 || views.Any(v => v != 0)) throw new InvalidDataException("Unknown subscription view");
+                    SubscribedViews = views; break;
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
                     var snapshot = message.ToObject<SceneSnapshot>() ?? throw new InvalidDataException("Invalid scene");
                     Scene.Apply(snapshot);
+                    SceneRevision++;
                     Blobs.SetRequired(snapshot.entities.SelectMany(e => e.blob_ids));
                     var missing = snapshot.entities.SelectMany(e => e.blob_ids).Concat(snapshot.prefetch).Distinct().Where(id => Blobs.Get(id) == null).ToArray();
                     for (var start = 0; start < missing.Length; start += 256)

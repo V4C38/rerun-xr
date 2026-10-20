@@ -25,7 +25,9 @@ The first message is `hello_request`:
 
 Changes are transactional: an invalid cursor or budget emits `error` and retains the previous session state. Client cursors and subscriptions are independent. Authentication failures emit an error and close. No robot adapter is connected.
 
-After a change, `blueprint` describes auto view 0 and its `view_coordinates`, `time` states the authoritative cursor, and `scene` replaces the entire visible set. Entities have stable `entity_idx`, `view_id`, `kind`, `blob_ids`, `pos`, `quat`, `scale`, `params`, `rate` and `density`. `scene.decimated` lists reduced entities. `scene.prefetch` is currently empty.
+While view 0 is visible, `blueprint` describes auto view 0 and its `view_coordinates`, `time` states the authoritative cursor, and `scene` replaces the entire visible set. Entities have stable `entity_idx`, `view_id`, `kind`, `blob_ids`, `pos`, `quat`, `scale`, `params`, `rate` and `density`. `scene.decimated` lists reduced entities. `scene.prefetch` is currently empty.
+
+`subscribe_request` returns `subscription {views:[0]}` or `subscription {views:[]}`. With all views hidden, the server skips scene extraction and sends only `time` facts for state changes. It retains the last scene blobs so in-flight requests still work. A hidden view must not be cleared by the client: its SceneState, BlobCache and GPU residency remain intact. Showing it returns the acknowledgement followed by a fresh blueprint/time/scene at the current server cursor. An invalid show request rolls back the visibility change. Duplicate or unknown view IDs are rejected.
 
 Positions are in Rerun root coordinates, including resolved hierarchical transforms. The server never converts axes. `RFU`, for example, maps wire `[x,y,z]` to Unity `[x,z,y]`. Entity poses in the current point subset are identity because the host has already transformed positions. Rates sample a fixed recording-time grid before density reduction. Density allocation retains at least one point for each nonempty entity; an insufficient budget is rejected. Source and delivered quantities are always reported.
 

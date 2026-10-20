@@ -276,6 +276,12 @@ impl ClientSession {
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
         let store = self.store.as_ref().context("No active recording")?;
+        if !self.visible {
+            // Hidden views retain their last scene/blob set and only receive cursor facts.
+            return Ok(vec![
+                json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":"paused","speed":1,"ts_server":now()}),
+            ]);
+        }
         let (coordinates, extracted) = hub.points_at(store, &self.timeline, self.time, self.cap)?;
         let auxiliary = hub.auxiliary_at(
             store,
@@ -541,8 +547,12 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 }
                 Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
                 Request::Subscribe { views } => {
-                    ensure!(views.iter().all(|v| *v == 0), "Only view 0 exists");
+                    ensure!(
+                        views.len() <= 1 && views.iter().all(|v| *v == 0),
+                        "Only view 0 exists; each view must be listed once"
+                    );
                     candidate.visible = !views.is_empty();
+                    frames.push(json!({"type":"subscription","views":views}));
                 }
                 Request::Hello { .. } => bail!("Session is already authenticated"),
                 Request::Blob { .. } => unreachable!(),
@@ -688,13 +698,60 @@ mod tests {
         command(&mut second, json!({"type":"time_request","t":0})).await?;
         assert_eq!(scene(&mut second).await?["entities"], initial["entities"]);
         command(&mut first, json!({"type":"subscribe_request","views":[]})).await?;
-        assert!(
-            scene(&mut first).await?["entities"]
-                .as_array()
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            fact(&mut first).await?,
+            json!({"type":"subscription","views":[]})
         );
+        assert_eq!(fact(&mut first).await?["type"], "time");
+        // A hidden cursor change must not send a replacement scene or discard cached blobs.
+        command(&mut first, json!({"type":"time_request","t":0})).await?;
+        assert_eq!(fact(&mut first).await?["t"], 0);
+        let retained = later["entities"][0]["blob_ids"][0].as_u64().unwrap();
+        command(
+            &mut first,
+            json!({"type":"blob_request","blob_ids":[retained]}),
+        )
+        .await?;
+        let frame = first
+            .next()
+            .await
+            .context("Missing retained blob")??
+            .into_data();
+        assert_eq!(Header::decode(&frame)?.blob_id, retained);
+        command(&mut first, json!({"type":"subscribe_request","views":[0]})).await?;
+        assert_eq!(
+            fact(&mut first).await?,
+            json!({"type":"subscription","views":[0]})
+        );
+        assert_eq!(scene(&mut first).await?["entities"], initial["entities"]);
         task.abort();
+        Ok(())
+    }
+    #[test]
+    fn hidden_views_do_not_extract_and_failed_show_keeps_them_hidden() -> Result<()> {
+        let mut hub = StoreHub::default();
+        for message in rerun_xr_ingest::deterministic_fixture()? {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let mut client = ClientSession::default();
+        client.activate(&hub, store)?;
+        client.scene(&mut hub)?;
+        let blobs = Arc::clone(&client.blobs);
+        client.visible = false;
+        client.budget(None, Some(json!({"max_points":1})))?;
+        assert_eq!(client.scene(&mut hub)?.len(), 1);
+        assert!(Arc::ptr_eq(&blobs, &client.blobs));
+        let mut candidate = client.clone();
+        candidate.visible = true;
+        assert!(candidate.scene(&mut hub).is_err());
+        assert!(!client.visible);
+        assert!(Arc::ptr_eq(&blobs, &client.blobs));
         Ok(())
     }
 }

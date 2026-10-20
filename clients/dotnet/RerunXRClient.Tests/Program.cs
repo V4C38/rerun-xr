@@ -41,6 +41,12 @@ Check(lineTile.Min.SequenceEqual(new float[]{0,0,0}) && lineTile.Max.SequenceEqu
 for (int count = 0; count < lineBytes.Length; count++) Reject(() => new LineTile(lineBytes[..count]), "truncated LINE accepted");
 var badLine = (byte[])lineBytes.Clone(); Array.Fill(badLine, (byte)255, 44, 4); Reject(() => new LineTile(badLine), "malformed strip offsets accepted");
 Console.WriteLine("PASS: independent LINE golden, bounds, truncation and invalid strip offsets");
+var range = new TimelineRange(1_700_000_000_000_000_001, 1_700_000_000_000_000_101);
+Check(range.AtFraction(0) == range.Start && range.AtFraction(1) == range.End && range.AtFraction(.5) == range.Start + 50, "timeline fraction lost epoch precision");
+Check(range.Step(range.Start, 1) == range.Start + 5 && range.Step(range.End, 1) == range.End, "timeline step or clamp");
+Check(new TimelineRange(long.MinValue, long.MaxValue).AtFraction(.5) == -1, "full i64 timeline range overflow");
+Reject(() => range.AtFraction(double.NaN), "invalid timeline fraction accepted"); Reject(() => new TimelineRange(2,1), "reversed range accepted");
+Console.WriteLine("PASS: exact timeline endpoints, nanosecond scrubbing, full i64 span and invalid ranges");
 
 if (args.Length >= 2)
 {
@@ -82,4 +88,18 @@ if (args.Length >= 2)
         }
         if (received == 99) throw new Exception("Integration did not finish");
     }
+    var revision = session.SceneRevision; var retained = session.Scene.Entities;
+    var id = retained.Values.First(e => e.kind == "points").blob_ids[0]; var cached = session.Blobs.Get(id);
+    await session.SendAsync(new { type = "subscribe_request", views = Array.Empty<uint>() }, deadline.Token);
+    while (await session.ReceiveAsync(deadline.Token) != "subscription") { }
+    Check(session.SubscribedViews.Count == 0 && session.SceneRevision == revision && ReferenceEquals(session.Scene.Entities, retained), "hide replaced the scene");
+    await session.SendAsync(new { type = "time_request", t = 0 }, deadline.Token);
+    // The hide response contains a time fact before the cursor command response.
+    do { await session.ReceiveAsync(deadline.Token); } while (session.Timeline.Current.t != 0);
+    Check(session.SceneRevision == revision && ReferenceEquals(session.Blobs.Get(id), cached), "hidden scrub cleared the scene/cache");
+    await session.SendAsync(new { type = "subscribe_request", views = new uint[] { 0 } }, deadline.Token);
+    while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+    Check(session.SubscribedViews.SequenceEqual(new uint[] { 0 }) && session.SceneRevision == revision + 1, "show did not refresh the scene");
+    Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == 6, "show used stale time");
+    Console.WriteLine("PASS: hide/scrub/show preserves scene/cache while hidden and refreshes at the authoritative cursor");
 }

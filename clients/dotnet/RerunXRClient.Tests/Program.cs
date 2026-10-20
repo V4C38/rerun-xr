@@ -95,7 +95,8 @@ if (args.Length >= 2)
     var images = args.Length >= 3 && args[2] == "images";
     var encodedImages = args.Length >= 3 && args[2] == "encoded";
     var cameraImages = args.Length >= 3 && args[2] == "camera";
-    var rgbd = args.Length >= 3 && args[2] == "rgbd";
+    var depthFormats = args.Length >= 3 && args[2] == "depthformats";
+    var rgbd = depthFormats || args.Length >= 3 && args[2] == "rgbd";
     var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
@@ -234,6 +235,30 @@ if (args.Length >= 2)
         while (await session.ReceiveAsync(deadline.Token) != "scene") { }
         Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Entities.Values.Count(e => e.kind == "image") == 1, "cleared depth removed the cloud and kept the color image");
         Console.WriteLine("PASS: RGB-D color index, source-pixel mapping and clear");
+    }
+    if (depthFormats)
+    {
+        async Task FormatScene(object message)
+        {
+            await session.SendAsync(message, deadline.Token);
+            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+            while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+        }
+        await FormatScene(new { type="budget_request", budgets=new {max_depth_px=768} });
+        foreach (var cursor in new[]{3,20,11,5,0,20})
+        {
+            await FormatScene(new {type="time_request",t=cursor});
+            var cloud=session.Scene.Entities.Values.Single(e=>e.kind=="depth");
+            var image=session.Scene.Entities.Values.Single(e=>e.kind=="image");
+            var formatTile=new DepthTile(session.Blobs.Get(cloud.blob_ids[0])!);
+            Check(formatTile.Width==32 && formatTile.Height==24 && formatTile.Meter==1000,"depth format DPTH layout");
+            Check((string?)cloud.Parameters["reduction_method"]=="lower-median-valid-block" && (double)cloud.Parameters["output_quantization_step"]! > 0,"depth format metadata");
+            Check((int)cloud.Parameters["sample_stride"]! == 2 && cloud.Parameters["sample_origin"]==null,"top-left block anchors");
+            Check((uint)cloud.Parameters["color_entity_idx"]! == image.entity_idx,"reduced RGB-D registration");
+            if(cursor==3) Check((long)cloud.Parameters["sample_time"]! == 0 && (long)image.Parameters["sample_time"]! == 3,"independent rate grids");
+            if(cursor==20) Check((string?)cloud.Parameters["source_format"]=="rvl-u16","RVL replay routing");
+        }
+        Console.WriteLine("PASS: encoded depth formats, bounded U16 transport, median blocks, independent grids and reverse scrub");
     }
     if (depth)
     {

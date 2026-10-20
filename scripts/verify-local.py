@@ -21,7 +21,7 @@ def main():
     run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
     run("python3", "-m", "unittest", "discover", "-s", "tests")
     run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
-    for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture", "--image-fixture", "--encoded-image-fixture", "--camera-image-fixture", "--rgbd-fixture"):
+    for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture", "--image-fixture", "--encoded-image-fixture", "--camera-image-fixture", "--rgbd-fixture", "--depth-formats-fixture"):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -30,7 +30,7 @@ def main():
         binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server"
         with subprocess.Popen([str(binary), fixture, "--bind", f"127.0.0.1:{port}"], env=env, stdout=subprocess.DEVNULL) as server:
             try:
-                for attempt in range(100):
+                for attempt in range(600):
                     if server.poll() is not None:
                         raise RuntimeError("Server failed to start")
                     try:
@@ -40,7 +40,7 @@ def main():
                         time.sleep(.1)
                 else:
                     raise RuntimeError("Server readiness timed out")
-                mode = {"--fixture": [], "--robotics-fixture": ["robotics"], "--mesh-fixture": ["meshes"], "--depth-fixture": ["depth"], "--image-fixture": ["images"], "--encoded-image-fixture": ["encoded"], "--camera-image-fixture": ["camera"], "--rgbd-fixture": ["rgbd"]}[fixture]
+                mode = {"--fixture": [], "--robotics-fixture": ["robotics"], "--mesh-fixture": ["meshes"], "--depth-fixture": ["depth"], "--image-fixture": ["images"], "--encoded-image-fixture": ["encoded"], "--camera-image-fixture": ["camera"], "--rgbd-fixture": ["rgbd"], "--depth-formats-fixture": ["depthformats"]}[fixture]
                 run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--", f"ws://127.0.0.1:{port}/ws", token, *mode)
             finally:
                 server.terminate()

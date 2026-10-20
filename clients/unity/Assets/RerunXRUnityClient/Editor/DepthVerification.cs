@@ -90,7 +90,8 @@ namespace RerunXR.Spikes.Editor
             var image = presenter.Session.Scene.Entities.Values.Single(e => e.kind == "image");
             if ((string)depth.Parameters["camera_path"] != "/world/camera" || (string)image.Parameters["camera_path"] != "/world/camera")
                 throw new InvalidOperationException("RGB-D entities do not share the pinhole");
-            if ((int)depth.Parameters["sample_stride"] != 1 || (int)depth.Parameters["source_resolution"][0] != 64)
+            var stride = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_DEPTH_FORMATS") == "1" ? 2 : 1;
+            if ((int)depth.Parameters["sample_stride"] != stride || (int)depth.Parameters["source_resolution"][0] != 64)
                 throw new InvalidOperationException("RGB-D source sample mapping is missing");
             if (presenter.images.Get(image.blob_ids[0]).Tile.Format != ImageTile.Rgba8)
                 throw new InvalidOperationException("RGB-D color image was re-encoded");

@@ -364,3 +364,67 @@ loading, PICO Vulkan stereo, sustained loads, frame timing and thermal acceptanc
 remain hardware verification. This corrective milestone does not close the full image
 or M2 exit gate. Known Unity Quick Search startup exceptions remain unrelated to the
 passing product checks.
+
+
+## M2 depth formats and median reduction — 20 October 2026
+
+Depth replay now accepts raw grayscale U8/U16/F32 and `EncodedDepthImage`
+PNG U8/U16, single-image grayscale TIFF U8/U16/F32, and ROS compressedDepth
+RVL (integer and inverse-depth variants). All decode happens on the server.
+The pinned Rerun RVL decoder and pinned Rust PNG/TIFF dependencies are used.
+PNG/TIFF signatures are sniffed without media type; RVL requires an explicit
+`application/rvl`. Conflicting media types, malformed containers, unsupported
+TIFF layouts, invalid meters and unrepresentable positive depths produce
+entity diagnostics while valid peers remain available.
+
+Encoded/raw buffers and decoded source/normalized buffers are capped at 64 MiB.
+Dimensions and decoded sizes are checked before pixel allocation; codecs have
+allocation limits. TIFF retains its stricter initial 1 MiB IFD-value limit.
+DPTH format 1 and all existing wire, residency and upload limits remain unchanged.
+Integer samples preserve source values and meter (default 1000). Floating samples
+apply the source meter before conversion to U16 millimeters with meter 1000;
+nonfinite/nonpositive samples become zero. Positive samples that cannot round into
+1–65535 millimeters are diagnosed rather than clamped. Scene params expose source
+format/meter, output quantization step, source invalid-sample count and reduction
+method. Logged depth color ranges retain source units before meter conversion.
+
+Budget-derived square blocks now select the lower median of valid depths.
+Partial edges participate and empty blocks produce zero. Stride 1 is unchanged.
+Each block anchors at its top-left source pixel; intrinsics divide by stride and
+RGB-D samples that same anchor. The shifted-grid fallback has been removed.
+Bounds use the delivered valid samples. Depth and image rate grids stay independent.
+
+Validation completed locally:
+
+- Portable verifier passes: 50 Rust tests, 12 Python checks, managed client checks
+  and all nine Rust/WebSocket/C# fixtures, including `--depth-formats-fixture`.
+  Independent Python struct/zlib fixtures cover both PNG depths, TIFF U8/U16/F32,
+  both RVL variants and fractional F32. Tests assert bytes, units, quantization,
+  projection, malformed/truncated containers, size limits, format conflicts,
+  mixed valid/invalid entities, median outliers/holes/even counts/partial edges,
+  sparse/all-invalid images, clears and reverse scrubbing.
+- Rust formatting and Clippy with `--all-targets -- -D warnings` pass.
+- Unity depth, raw images, encoded images, camera images and RGB-D regressions pass.
+  The new depth-format RGB-D replay also passes: 3072 source pixels reduce to 768,
+  with stride 2, registered rendered colors, independent rate grids, clear and reverse
+  scrub checks, pointer timeline interaction, and hide/reopen resource retention.
+- A fresh Android ARM64 IL2CPP APK builds successfully: 65,968,927 bytes, packaged
+  native image decoder and notices, generated IL2CPP native call site, Internet
+  permission and APK signature v2 verified. PICO/XR validation reports zero required
+  errors and one recommendation. Build-generated scene changes were discarded.
+
+Reproduce portable checks with `scripts/dev run -- python3 scripts/verify-local.py`.
+Run all six Unity scenarios with `scripts/dev run -- python3 scripts/verify-image-replays.py`;
+`--only depth raw depth-formats` selects the new/relevant checks. The format fixture
+cycles PNG, TIFF and RVL through one depth entity, with temporal color images.
+Use `WalkingSkeletonBuild.RgbdAndroid` for the unchanged DPTH client build.
+The replay harness allows sixty seconds for server readiness during cold/concurrent
+builds. Local evidence is under external `Builds/depth-formats-*` and
+`Builds/corrective-{depth,raw,encoded,camera,rgbd,depth-formats}-replay.log`.
+The reduced render and report are `Builds/depth-formats/local-replay.png` and
+`Builds/depth-formats/verification.json`; the APK is `Builds/rgbd/rerun-xr-replay.apk`.
+
+No Android/PICO device is connected (`adb devices` is empty). Runtime loading,
+PICO stereo and sustained performance remain pending device verification.
+Other colormaps, same-entity pinholes, arbitrary calibration, depth panels and
+look-through interaction remain subsequent work. This does not close the M2 exit gate.

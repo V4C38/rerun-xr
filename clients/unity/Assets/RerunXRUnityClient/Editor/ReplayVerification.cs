@@ -41,9 +41,11 @@ namespace RerunXR.Spikes.Editor
                 if (DateTime.UtcNow.Ticks > long.Parse(SessionState.GetString(Deadline, "0"), System.Globalization.CultureInfo.InvariantCulture)) throw new TimeoutException("Unity replay verification timed out");
                 if (!EditorApplication.isPlaying) return;
                 var presenter = UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();
+                var formats = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_DEPTH_FORMATS") == "1";
                 var interaction = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_TIMELINE") == "1";
                 if (interaction && (presenter == null || !TimelineInteractionVerification.Advance(presenter))) return;
                 if (presenter == null || !presenter.Ready || presenter.points.Residency == null || presenter.points.Residency.Count != 3) return;
+                if (formats && !DepthFormatVerification.Advance(presenter)) return;
                 var robotics = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_ROBOTICS") == "1";
                 var meshes = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_MESHES") == "1";
                 var images = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_IMAGES") == "1";
@@ -100,7 +102,7 @@ namespace RerunXR.Spikes.Editor
                 if (cameraImages) ImageVerification.CameraVerify(presenter,interaction);
                 if (depth) DepthVerification.Verify(presenter, interaction);
                 if (rgbd) DepthVerification.RgbVerify(presenter, interaction);
-                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), rgbd ? "rgbd/verification.json" : cameraImages ? "camera-images/verification.json" : encoded ? "encoded-images/verification.json" : images ? "images/verification.json" : depth ? "depth/verification.json" : meshes ? "meshes/verification.json" : interaction ? "interaction/verification.json" : robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
+                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), formats ? "depth-formats/verification.json" : rgbd ? "rgbd/verification.json" : cameraImages ? "camera-images/verification.json" : encoded ? "encoded-images/verification.json" : images ? "images/verification.json" : depth ? "depth/verification.json" : meshes ? "meshes/verification.json" : interaction ? "interaction/verification.json" : robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 Capture(presenter, Path.Combine(Path.GetDirectoryName(path), "local-replay.png"), meshes, depth, images, encoded, cameraImages, rgbd);
                 var report = meshes ? Newtonsoft.Json.JsonConvert.SerializeObject(new { result = "passed", entities = 5, point_tiles = 3, mesh_blobs = 2, triangles = 3, chunked_upload_exact = true, rendered_vertex_colors = true, timeline_interaction = interaction }) : interaction ? "{\"result\":\"passed\",\"timeline_cycle\":true,\"ray_scrub\":20,\"hidden_subscription\":true,\"scene_cache_and_gpu_arena_retained\":true,\"reopened\":true}" : robotics ? "{\"result\":\"passed\",\"entities\":6,\"point_tiles\":3,\"line_blobs\":2,\"segments\":14,\"unsupported_cards\":1}" : "{\"result\":\"passed\",\"entities\":3,\"resident_tiles\":3,\"axis_conversion\":\"RFU\",\"frames_after_upload\":30}";
@@ -108,7 +110,8 @@ namespace RerunXR.Spikes.Editor
                 if (images) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=5,image_panels=2,gpu_rows_and_alpha_exact=true,chunked_upload=true,orientation_verified=true,timeline_interaction=interaction});
                 if (encoded) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=7,image_panels=3,png_alpha_exact=true,jpeg_passthrough=true,chunked_upload=true,orientation_verified=true,timeline_interaction=interaction});
                 if (cameraImages) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=5,image_panels=1,image_planes=1,shared_texture=true,orientation_verified=true,timeline_interaction=interaction});
-                if (rgbd) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=6,depth_pixels=3072,registered_color=true,shared_texture=true,timeline_interaction=interaction});
+                if (formats) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=6,depth_pixels=768,source_pixels=3072,sample_stride=2,registered_color=true,clear_reverse_scrub=true,independent_rate_grids=true,timeline_interaction=interaction});
+                else if (rgbd) report = Newtonsoft.Json.JsonConvert.SerializeObject(new {result="passed",entities=6,depth_pixels=3072,registered_color=true,shared_texture=true,timeline_interaction=interaction});
                 File.WriteAllText(path, report);
                 Debug.Log(rgbd ? "RERUN_XR_M2_RGBD_PASS: depth cloud samples the camera image" : cameraImages ? "RERUN_XR_M2_CAMERA_IMAGES_PASS: pinhole image plane, shared panel texture and quadrant orientation" : encoded ? "RERUN_XR_M2_ENCODED_IMAGES_PASS: JPEG/PNG pass-through, decoded PNG alpha, chunked GPU upload and quadrant orientation" : images ? "RERUN_XR_M2_IMAGES_PASS: raw image panels, exact chunked GPU textures, alpha and orientation" : depth ? "RERUN_XR_M2_DEPTH_PASS: calibrated GPU back-projection, depth/frustum replay, shared point budget and rendered depth colors" : meshes ? "RERUN_XR_M2_MESH_PASS: 3 PNTS + 2 complete MESH blobs, 3 triangles, byte-exact chunked GPU uploads and rendered vertex colors" : robotics ? "RERUN_XR_M2_ROBOTICS_PASS: 3 PNTS + box/line GPU blobs + visible unsupported document" : "RERUN_XR_M1_REPLAY_PASS: Rust fixture → WebSocket → Unity scene → 3 resident GPU tiles");
                 SessionState.SetBool(Active, false); EditorApplication.Exit(0);

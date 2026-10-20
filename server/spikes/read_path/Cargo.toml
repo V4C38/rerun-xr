@@ -1,0 +1,16 @@
+[package]
+name = "rerun-xr-read-path"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+serde_json.workspace = true
+rerun_xr_ingest = { path = "../../crates/rerun_xr_ingest" }
+re_log_encoding.workspace = true
+re_log_msg.workspace = true
+re_log_types.workspace = true
+futures.workspace = true

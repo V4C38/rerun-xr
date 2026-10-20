@@ -1,0 +1,221 @@
+#!/usr/bin/python3
+"""Guarded, project-scoped development entry point for the external SSD."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import shutil
+import subprocess
+import sys
+
+
+class SetupError(Exception):
+    pass
+
+
+def disk_info(path):
+    try:
+        return plistlib.loads(subprocess.check_output(
+            ["/usr/sbin/diskutil", "info", "-plist", str(path)],
+            stderr=subprocess.DEVNULL, timeout=15))
+    except (subprocess.SubprocessError, plistlib.InvalidFileException) as exc:
+        raise SetupError("Required external SSD is unavailable; no storage was created.") from exc
+
+
+def load_config():
+    path = Path(os.environ.get("RERUN_XR_CONFIG", str(
+        Path.home() / ".config/rerun-xr/workspace.json")))
+    try:
+        config = json.loads(path.read_text())
+        for key in ("mount", "volume_uuid", "development_root", "repository", "unity_version"):
+            if not config.get(key):
+                raise ValueError("Missing " + key)
+        return config
+    except (OSError, ValueError) as exc:
+        raise SetupError("Missing or invalid local workspace configuration: " + str(path)) from exc
+
+
+def guard(config):
+    mount = Path(config["mount"])
+    if not mount.is_absolute() or not os.path.ismount(mount):
+        raise SetupError("Required SSD is not mounted at " + str(mount) + "; no storage was created.")
+    info = disk_info(mount)
+    if (info.get("MountPoint") != str(mount)
+            or info.get("VolumeUUID", "").upper() != config["volume_uuid"].upper()
+            or info.get("Internal") is not False
+            or info.get("FilesystemName") != "APFS"):
+        raise SetupError("External SSD identity, mount location, or APFS format does not match; refusing to start.")
+    root = Path(config["development_root"])
+    repo = Path(config["repository"])
+    if not root.is_dir() or not repo.is_dir():
+        raise SetupError("External workspace is missing; refusing to create a replacement.")
+    for path in (root, repo):
+        require_external(path, mount)
+    for source, destination in config.get("storage_links", {}).items():
+        source = Path(source)
+        destination = require_external(Path(destination), mount)
+        if not source.is_symlink() or source.resolve() != destination.resolve() or not destination.is_dir():
+            raise SetupError("External storage link is missing or changed: " + str(source) + "; refusing internal fallback.")
+    free = shutil.disk_usage(mount).free
+    if free < 30_000_000_000:
+        print("WARNING: external SSD has only %.1f GB free (30 GB threshold)." % (free / 1e9), file=sys.stderr)
+    return mount, root, repo, info
+
+
+def require_external(path, mount):
+    path = Path(path)
+    try:
+        path.resolve().relative_to(mount.resolve())
+    except ValueError as exc:
+        raise SetupError("Storage path escapes the external SSD: " + str(path)) from exc
+    if path.exists() and path.stat().st_dev != mount.stat().st_dev:
+        raise SetupError("Storage path is on a different filesystem: " + str(path))
+    return path
+
+
+def environment(root, mount, unity_version=None):
+    paths = {
+        "CARGO_HOME": root / "Caches/cargo",
+        "RUSTUP_HOME": root / "Toolchains/rustup",
+        "CARGO_TARGET_DIR": root / "Builds/cargo",
+        "GRADLE_USER_HOME": root / "Caches/gradle",
+        "NUGET_PACKAGES": root / "Caches/NuGet/packages",
+        "NUGET_HTTP_CACHE_PATH": root / "Caches/NuGet/http",
+        "NUGET_PLUGINS_CACHE_PATH": root / "Caches/NuGet/plugins",
+        "DOTNET_CLI_HOME": root / "Caches/dotnet",
+        "ArtifactsPath": root / "Builds/dotnet",
+        "UPM_CACHE_ROOT": root / "Caches/Unity",
+        "UNITY_ASSET_STORE_CACHE_PATH": root / "Caches/UnityAssetStore",
+        "ASSETSTORE_CACHE_PATH": root / "Caches/UnityAssetStore",
+        "BEE_CACHE_DIRECTORY": root / "Caches/UnityBee",
+        "PIP_CACHE_DIR": root / "Caches/pip",
+        "UV_CACHE_DIR": root / "Caches/uv",
+        "UV_PYTHON_INSTALL_DIR": root / "Toolchains/python",
+        "UV_TOOL_DIR": root / "Toolchains/uv-tools",
+        "UV_TOOL_BIN_DIR": root / "Toolchains/bin",
+        "PYTHONPYCACHEPREFIX": root / "Caches/python/bytecode",
+        "npm_config_cache": root / "Caches/npm",
+        "npm_config_prefix": root / "Toolchains/npm",
+        "ANDROID_HOME": root / "SDKs/Android",
+        "ANDROID_SDK_ROOT": root / "SDKs/Android",
+        "ANDROID_AVD_HOME": root / "Caches/Android/avd",
+        "ANDROID_TMP": root / "Temporary/pico-rerun-integration/android",
+        "PICO_HOME": root / "Applications/PICO/tools",
+        "TMPDIR": root / "Temporary/pico-rerun-integration",
+        "TMP": root / "Temporary/pico-rerun-integration",
+        "TEMP": root / "Temporary/pico-rerun-integration",
+        "RERUN_XR_BUILDS": root / "Builds",
+        "RERUN_XR_DATASETS": root / "Datasets",
+    }
+    if unity_version:
+        editor_root = root / "Applications/Unity" / unity_version
+        # Current Hub installs modules alongside the signed app bundle.
+        android = editor_root / "PlaybackEngines/AndroidPlayer"
+        if not android.is_dir():
+            android = editor_root / "Unity.app/Contents/PlaybackEngines/AndroidPlayer"
+        if (android / "SDK/platform-tools/adb").is_file():
+            paths["ANDROID_HOME"] = paths["ANDROID_SDK_ROOT"] = android / "SDK"
+        if (android / "NDK").is_dir():
+            paths["ANDROID_NDK_HOME"] = paths["ANDROID_NDK_ROOT"] = android / "NDK"
+        if (android / "OpenJDK/bin/java").is_file():
+            paths["JAVA_HOME"] = android / "OpenJDK"
+    # Check every destination before creating any of them, including existing symlinks.
+    for path in paths.values():
+        require_external(path, mount)
+    for path in paths.values():
+        path.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    # Old per-cache overrides can take precedence over UPM_CACHE_ROOT.
+    for name in ("UPM_NPM_CACHE_PATH", "UPM_CACHE_PATH", "UPM_GIT_LFS_CACHE_PATH"):
+        env.pop(name, None)
+    env.update({key: str(value) for key, value in paths.items()})
+    env["UseArtifactsOutput"] = "true"
+    env["PYTHONNOUSERSITE"] = "1"
+    # The JVM ignores TMPDIR on macOS; set its supported temporary-directory property.
+    env["JAVA_TOOL_OPTIONS"] = (env.get("JAVA_TOOL_OPTIONS", "") +
+                               " -Djava.io.tmpdir=" + str(paths["TMPDIR"])).strip()
+    if "JAVA_HOME" in paths:
+        env["PATH"] = str(paths["JAVA_HOME"] / "bin") + os.pathsep + env.get("PATH", "")
+    env["PATH"] = os.pathsep.join([
+        str(root / "Toolchains/bin"), str(root / "Toolchains/npm/bin"),
+        str(root / "Caches/cargo/bin"), str(Path.home() / ".cargo/bin"),
+        "/opt/homebrew/bin", "/usr/local/bin", env.get("PATH", "/usr/bin:/bin")])
+    env["RERUN_XR_DEVELOPMENT_ROOT"] = str(root)
+    return env
+
+
+def execute(command, env, cwd):
+    os.chdir(cwd)
+    os.execvpe(str(command[0]), [str(arg) for arg in command], env)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["check", "env", "run", "shell", "unity", "hub", "pico", "usage", "build"])
+    parser.add_argument("args", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    extra = args.args[1:] if args.args[:1] == ["--"] else args.args
+    config = load_config()
+    mount, root, repo, info = guard(config)
+    if args.action == "check":
+        print(json.dumps({"volume_uuid": info["VolumeUUID"], "mount": str(mount),
+                          "repository": str(repo), "ownership_enabled": info.get("GlobalPermissionsEnabled"),
+                          "free_gb": round(shutil.disk_usage(mount).free / 1e9, 2)}, indent=2))
+        return
+    env = environment(root, mount, config["unity_version"])
+    if args.action == "env":
+        print(json.dumps({k: v for k, v in env.items() if k not in os.environ or os.environ[k] != v}, indent=2))
+    elif args.action == "run":
+        if not extra:
+            raise SetupError("Usage: scripts/dev run -- COMMAND [ARG ...]")
+        execute(extra, env, repo)
+    elif args.action == "shell":
+        # Non-login shell retains the project environment. Keep credentials in the real home.
+        execute(["/bin/zsh", "-f"], env, repo)
+    elif args.action == "hub":
+        execute(["/Applications/Unity Hub.app/Contents/MacOS/Unity Hub"] + extra, env, repo)
+    elif args.action == "unity":
+        editor = require_external(root / "Applications/Unity" / config["unity_version"] / "Unity.app/Contents/MacOS/Unity", mount)
+        if not editor.is_file():
+            raise SetupError("Unity Editor is not installed at " + str(editor))
+        project = require_external(repo / "clients/unity", mount)
+        if not project.is_dir() and "-createProject" not in extra:
+            raise SetupError("clients/unity does not exist yet. Product implementation begins at M0 in the brief.")
+        log_args = [] if "-logFile" in extra else ["-logFile", root / "Builds/unity-editor.log"]
+        execute([editor, "-projectPath", project] + log_args + extra, env, repo)
+    elif args.action == "pico":
+        executable = config.get("pico_executable")
+        if not executable or not require_external(Path(executable), mount).is_file():
+            raise SetupError("PICO Developer Center is not installed; inspect the local configuration.")
+        cache = require_external(root / "Caches/PICO/DeveloperCenter", mount)
+        cache.mkdir(parents=True, exist_ok=True)
+        execute([executable, "--disk-cache-dir=" + str(cache)] + extra, env, repo)
+    elif args.action == "usage":
+        subprocess.run(["df", "-h", "/System/Volumes/Data", str(mount)], check=True)
+        subprocess.run(["du", "-sh"] + [str(p) for p in sorted(root.iterdir())], check=True)
+    elif args.action == "build":
+        if not extra or extra[0] not in ("rust", "dotnet", "unity"):
+            raise SetupError("Usage: scripts/dev build rust|dotnet|unity [ARGS]")
+        kind, rest = extra[0], extra[1:]
+        if kind == "rust":
+            manifest = repo / "server/Cargo.toml"
+            if not manifest.is_file():
+                raise SetupError("No server/Cargo.toml yet; the product milestones remain pending.")
+            execute(["cargo", "build", "--manifest-path", manifest] + rest, env, repo)
+        elif kind == "dotnet":
+            if not rest:
+                raise SetupError("Pass a .csproj or .sln: scripts/dev build dotnet PATH")
+            execute(["dotnet", "build", "--artifacts-path", root / "Builds/dotnet"] + rest, env, repo)
+        else:
+            if "-executeMethod" not in rest:
+                raise SetupError("Pass -executeMethod for the project's Android build entry point and an external output path.")
+            execute([sys.executable, Path(__file__).resolve(), "unity", "-batchmode", "-quit", "-buildTarget", "Android"] + rest, env, repo)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (SetupError, OSError) as exc:
+        print("Rerun XR: " + str(exc), file=sys.stderr)
+        sys.exit(1)

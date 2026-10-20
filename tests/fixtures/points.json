@@ -1,0 +1,32 @@
+{
+  "description": "Independent little-endian PNTS golden frame; two extrema and a degenerate Y axis.",
+  "frame_hex": "504e5453000000001032547698badcfe0700000048000000000080bf0000804000000000000000400000804000002041c000403800000000a000203902000000010000000ad7233c0000000000000000ffff0000ffff0000ff0001ff00ff02ff",
+  "blob_id": "18364758544493064720",
+  "entity_idx": 7,
+  "positions": [
+    [
+      -1,
+      4,
+      0
+    ],
+    [
+      2,
+      4,
+      10
+    ]
+  ],
+  "rgba": [
+    [
+      255,
+      0,
+      1,
+      255
+    ],
+    [
+      0,
+      255,
+      2,
+      255
+    ]
+  ]
+}

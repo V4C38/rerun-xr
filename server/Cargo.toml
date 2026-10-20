@@ -1,0 +1,40 @@
+[workspace]
+resolver = "2"
+members = ["crates/rerun_xr_ingest", "crates/rerun_xr_protocol", "crates/rerun_xr_scene", "crates/rerun-xr-server", "spikes/read_path"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+publish = false
+
+[workspace.dependencies]
+anyhow = "1.0"
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "signal"] }
+futures = "0.3"
+tempfile = "3"
+# 0.39.0 is not published on crates.io. Use the exact upstream release commit.
+re_entity_db = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_log_msg = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_log_types = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_sdk_types = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_types_core = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_chunk = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_chunk_store = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_tf = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_log_encoding = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false, features = ["decoder", "encoder"] }
+re_sdk = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_chunk_index = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_data_source = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_async = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_redap_client = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+re_log_channel = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+
+[profile.dev]
+debug = 1
+
+[profile.test]
+debug = 1

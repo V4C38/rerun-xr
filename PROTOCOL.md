@@ -1,0 +1,47 @@
+# Rerun XR wire protocol — rerun-xr/1
+
+This is the implemented local replay subset of §5 of the [brief](docs/IMPLEMENTATION_BRIEF.md). The Rust and portable C# implementations and the shared binary golden fixture change with this document.
+
+One WebSocket at `/ws` carries one UTF-8 JSON object per text frame, terminated by `\n`. Control requests are limited to 32 KiB. Binary integers and IEEE floats are little endian. JSON `u64` identities and `i64` times must use integer-aware parsers; JavaScript numbers cannot preserve them.
+
+## Connect and control
+
+Start `rerun-xr-server --fixture`, `--file PATH`, or `--connect URI --snapshot-seconds 3`. Connect mode captures a bounded source snapshot, then disconnects from upstream. The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
+
+The first message is `hello_request`:
+
+```json
+{"type":"hello_request","protocol":"rerun-xr/1","token":"session-token","ts_client":1234.5,"rates":{"points":10},"min_rates":1,"budgets":{"max_points":8000000}}
+```
+
+`hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Unsupported video, live, writeback, map tiles and viewer sync are unavailable. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. The current subset accepts paused scrubbing only.
+
+| Request | Fields |
+| --- | --- |
+| `time_request` | Optional `timeline`, `t` (i64 in timeline units), `mode:"paused"`, `speed:1` |
+| `budget_request` | Optional `rates.points` (integer 1–10 Hz, at least negotiated `min_rates`), `budgets.max_points` (1–8,000,000) |
+| `subscribe_request` | `views:[0]` to show, `views:[]` to hide |
+| `blob_request` | `blob_ids:[u64,…]`, at most 256 per request |
+
+Changes are transactional: an invalid cursor or budget emits `error` and retains the previous session state. Client cursors and subscriptions are independent. Authentication failures emit an error and close. No robot adapter is connected.
+
+After a change, `blueprint` describes auto view 0 and its `view_coordinates`, `time` states the authoritative cursor, and `scene` replaces the entire visible set. Entities have stable `entity_idx`, `view_id`, `kind`, `blob_ids`, `pos`, `quat`, `scale`, `params`, `rate` and `density`. `scene.decimated` lists reduced entities. `scene.prefetch` is currently empty.
+
+Positions are in Rerun root coordinates, including resolved hierarchical transforms. The server never converts axes. `RFU`, for example, maps wire `[x,y,z]` to Unity `[x,z,y]`. Entity poses in the current point subset are identity because the host has already transformed positions. Rates sample a fixed recording-time grid before density reduction. Density allocation retains at least one point for each nonempty entity; an insufficient budget is rejected. Source and delivered quantities are always reported.
+
+## Binary blobs
+
+| Offset | Bytes | Field |
+| --- | --- | --- |
+| 0 | 4 | ASCII FourCC (`PNTS`) |
+| 4 | 2 | minor version (0) |
+| 6 | 2 | flags (0; compression unavailable) |
+| 8 | 8 | blob ID |
+| 16 | 4 | entity index (scene references remain authoritative for shared blobs) |
+| 20 | 4 | payload byte length (maximum 64 MiB) |
+
+ID is the low 64 bits, interpreted little endian, of BLAKE3(FourCC || payload). Equal IDs identify equal typed payloads. Headers can name the originating entity; consumers resolve ownership using scene references.
+
+`PNTS` payload: float32 min[3], max[3], quantization_scale[3]; uint32 count; uint32 tile_flags (1); float32 uniform_radius. The 48-byte header is followed by count records of uint16 x,y,z,padding (8 bytes), then count RGBA8 colors. World coordinate = min + quantized * scale. Count is 1–16,384. Scale is zero for a degenerate axis. Radius is positive and expressed in world units. Per-point radii, screen-space radii and uniform-color variants are not yet accepted. Tiles are spatial octree leaves with deterministic shuffled point order.
+
+The shared golden fixture is [tests/fixtures/points.json](tests/fixtures/points.json). Both implementations reject truncated frames, unsupported versions/flags/layouts and invalid bounds. The Unity renderer uploads the aligned PNTS payload into persistent raw slots and dequantizes in the vertex shader.

@@ -1,0 +1,634 @@
+use anyhow::{Context, Result, bail, ensure};
+use axum::{
+    Router,
+    extract::{
+        State, WebSocketUpgrade,
+        ws::{Message, WebSocket},
+    },
+    response::Response,
+    routing::get,
+};
+use clap::Parser;
+use futures::SinkExt;
+use rerun_xr_ingest::StoreHub;
+use rerun_xr_protocol::{Header, PROTOCOL, PointTile, blob_id};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    collections::{HashMap, HashSet},
+    io::Read,
+    net::SocketAddr,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+#[derive(Parser)]
+#[command(
+    name = "RerunXRServer",
+    about = "Local rerun-xr/1 point replay checkpoint"
+)]
+struct Args {
+    #[arg(long, conflicts_with_all = ["connect", "fixture"])]
+    file: Option<PathBuf>,
+    #[arg(long, conflicts_with_all = ["file", "fixture"])]
+    connect: Option<String>,
+    #[arg(long)]
+    fixture: bool,
+    #[arg(long, default_value = "127.0.0.1:8787")]
+    bind: SocketAddr,
+    #[arg(long, default_value_t = 3)]
+    snapshot_seconds: u64,
+}
+#[derive(Clone)]
+struct App {
+    hub: Arc<Mutex<StoreHub>>,
+    token: Arc<String>,
+}
+fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs_f64()
+}
+
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
+async fn main() -> Result<()> {
+    let args = Args::parse();
+    ensure!(
+        args.bind.ip().is_loopback(),
+        "This local checkpoint accepts loopback binding only; remote pairing/TLS remains pending"
+    );
+    let hub = tokio::task::spawn_blocking(move || -> Result<_> {
+        if let Some(path) = args.file {
+            rerun_xr_ingest::open_rrd(&path)
+        } else if let Some(uri) = args.connect {
+            let (hub, report) = rerun_xr_ingest::source::load(
+                &uri,
+                Duration::from_secs(args.snapshot_seconds),
+                true,
+            )?;
+            eprintln!(
+                "Captured source snapshot: {}",
+                serde_json::to_string(&report)?
+            );
+            Ok(hub)
+        } else if args.fixture {
+            let mut hub = StoreHub::default();
+            for message in rerun_xr_ingest::deterministic_fixture()? {
+                hub.ingest(&message)?;
+            }
+            Ok(hub)
+        } else {
+            bail!("Choose --file, --connect (bounded snapshot), or --fixture");
+        }
+    })
+    .await??;
+    let token = match std::env::var("RERUN_XR_TOKEN") {
+        Ok(value) => {
+            ensure!(
+                value.len() >= 24,
+                "RERUN_XR_TOKEN must contain at least 24 characters"
+            );
+            value
+        }
+        Err(_) => {
+            let mut bytes = [0; 24];
+            std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+            bytes.iter().map(|b| format!("{b:02x}")).collect()
+        }
+    };
+    let address = args.bind;
+    let app = Router::new()
+        .route("/ws", get(upgrade))
+        .route(
+            "/health",
+            get(|| async { "RerunXRServer local checkpoint\n" }),
+        )
+        .with_state(App {
+            hub: Arc::new(Mutex::new(hub)),
+            token: Arc::new(token.clone()),
+        });
+    let listener = tokio::net::TcpListener::bind(address).await?;
+    println!("RerunXRServer ws://{}/ws", listener.local_addr()?);
+    println!("Local session token: {token}");
+    axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}
+async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
+    ws.max_message_size(1024 * 1024)
+        .max_frame_size(1024 * 1024)
+        .on_upgrade(move |socket| async move {
+            if let Err(error) = session(socket, app).await {
+                eprintln!("Session ended: {error:#}");
+            }
+        })
+}
+async fn send(socket: &mut WebSocket, value: Value) -> Result<()> {
+    socket
+        .send(Message::Text(
+            (serde_json::to_string(&value)? + "\n").into(),
+        ))
+        .await?;
+    Ok(())
+}
+async fn failure(socket: &mut WebSocket, code: &str, error: impl std::fmt::Display) -> Result<()> {
+    send(
+        socket,
+        json!({"type":"error", "code":code, "message":error.to_string()}),
+    )
+    .await
+}
+#[derive(Deserialize)]
+#[serde(tag = "type")]
+enum Request {
+    #[serde(rename = "hello_request")]
+    Hello {
+        protocol: String,
+        token: String,
+        ts_client: f64,
+        rates: Option<Value>,
+        budgets: Option<Value>,
+        min_rates: Option<f64>,
+    },
+    #[serde(rename = "recording_request")]
+    Recording { store_id: String },
+    #[serde(rename = "time_request")]
+    Time {
+        timeline: Option<String>,
+        t: Option<i64>,
+        mode: Option<String>,
+        speed: Option<f64>,
+    },
+    #[serde(rename = "blob_request")]
+    Blob { blob_ids: Vec<u64> },
+    #[serde(rename = "budget_request")]
+    Budget {
+        rates: Option<Value>,
+        budgets: Option<Value>,
+    },
+    #[serde(rename = "subscribe_request")]
+    Subscribe { views: Vec<u32> },
+}
+fn parse(message: Message) -> Result<Request> {
+    let Message::Text(text) = message else {
+        bail!("Expected a JSON text control frame");
+    };
+    ensure!(
+        text.len() <= 32_768 && text.ends_with('\n'),
+        "Control frames must end in newline and fit 32 KiB"
+    );
+    let mut frames = text.trim_end().lines();
+    let first = frames.next().context("Empty control frame")?;
+    ensure!(
+        frames.next().is_none(),
+        "Send one JSON control message per WebSocket frame"
+    );
+    Ok(serde_json::from_str(first)?)
+}
+#[derive(Clone)]
+struct ClientSession {
+    store: Option<String>,
+    timeline: String,
+    time: i64,
+    cap: u32,
+    budget: usize,
+    min_rate: f64,
+    entities: HashMap<String, u32>,
+    blobs: Arc<HashMap<u64, Vec<u8>>>,
+    visible: bool,
+}
+impl Default for ClientSession {
+    fn default() -> Self {
+        Self {
+            store: None,
+            timeline: String::new(),
+            time: 0,
+            cap: 10,
+            budget: 8_000_000,
+            min_rate: 1.0,
+            entities: HashMap::new(),
+            blobs: Arc::new(HashMap::new()),
+            visible: true,
+        }
+    }
+}
+impl ClientSession {
+    fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let mut cap = self.cap;
+        let mut budget = self.budget;
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("points")) {
+            let hz = value.as_f64().context("points rate must be numeric")?;
+            ensure!(
+                hz.is_finite() && hz >= self.min_rate && hz <= 10.0 && hz.fract() == 0.0,
+                "This checkpoint accepts integer point rates between min_rates and 10 Hz"
+            );
+            cap = hz as u32;
+        }
+        if let Some(value) = budgets.as_ref().and_then(|v| v.get("max_points")) {
+            budget = value
+                .as_u64()
+                .context("max_points must be an unsigned integer")?
+                .try_into()?;
+            ensure!(
+                (1..=8_000_000).contains(&budget),
+                "max_points must be 1..=8000000"
+            );
+        }
+        self.cap = cap;
+        self.budget = budget;
+        Ok(())
+    }
+    fn activate(&mut self, hub: &StoreHub, store: String) -> Result<Vec<Value>> {
+        ensure!(
+            hub.catalog()
+                .iter()
+                .any(|entry| entry.recording && entry.store_id == store),
+            "Unknown recording"
+        );
+        let timelines = hub.timeline_info(&store)?;
+        let timeline = timelines
+            .iter()
+            .find(|t| t.name == "frame")
+            .or_else(|| timelines.iter().find(|t| t.name != "log_time"))
+            .or_else(|| timelines.first())
+            .context("Recording has no temporal data")?;
+        self.timeline = timeline.name.clone();
+        self.time = timeline.range[0];
+        self.store = Some(store.clone());
+        self.blobs = Arc::new(HashMap::new());
+        self.entities.clear();
+        Ok(vec![
+            json!({"type":"recording", "store_id":store, "timelines":timelines, "history_truncated":false,
+            "entities":hub.catalog().into_iter().find(|r| r.store_id == store).unwrap().entities.into_iter().enumerate().map(|(i, path)| json!({"path":path,"entity_idx":i,"source":"recording"})).collect::<Vec<_>>()}),
+        ])
+    }
+    fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
+        let store = self.store.as_ref().context("No active recording")?;
+        let (coordinates, extracted) = hub.points_at(store, &self.timeline, self.time, self.cap)?;
+        let quotas = rerun_xr_scene::density_quotas(
+            &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
+            self.budget,
+        )?;
+        let mut entities = Vec::new();
+        let mut decimated = Vec::new();
+        let mut blobs = HashMap::new();
+        let all_paths = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.store_id == *store)
+            .unwrap()
+            .entities;
+        for (index, path) in all_paths.iter().enumerate() {
+            self.entities.entry(path.clone()).or_insert(index as u32);
+        }
+        for (entity, quota) in extracted.into_iter().zip(quotas) {
+            if !self.visible {
+                continue;
+            }
+            let entity_idx = self.entities[&entity.path];
+            let source = entity.points.len();
+            let points = rerun_xr_scene::reduce_points(&entity.points, quota);
+            let mut ids = Vec::new();
+            for tile in rerun_xr_scene::point_tiles(&points)? {
+                let payload = PointTile::encode(&tile, 0.01)?;
+                let id = blob_id(*b"PNTS", &payload);
+                let frame = Header {
+                    fourcc: *b"PNTS",
+                    minor: 0,
+                    flags: 0,
+                    blob_id: id,
+                    entity_idx,
+                    payload_len: payload.len() as u32,
+                }
+                .encode(&payload)?;
+                ids.push(id);
+                blobs.insert(id, frame);
+            }
+            if entity.delivered_hz < entity.source_hz || quota < source {
+                decimated.push(entity_idx);
+            }
+            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"points","blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
+                "params":{"entity_path":entity.path,"sample_time":entity.sample_time},
+                "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
+        }
+        self.blobs = Arc::new(blobs);
+        Ok(vec![
+            json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]}),
+            json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":"paused","speed":1,"ts_server":now()}),
+            json!({"type":"scene","entities":entities,"pinholes":[],"decimated":decimated,"prefetch":[]}),
+        ])
+    }
+}
+async fn session(mut socket: WebSocket, app: App) -> Result<()> {
+    let first = tokio::time::timeout(Duration::from_secs(10), socket.recv())
+        .await?
+        .context("Closed before hello")??;
+    let request = parse(first)?;
+    let mut client = ClientSession::default();
+    let Request::Hello {
+        protocol,
+        token,
+        ts_client,
+        rates,
+        budgets,
+        min_rates,
+    } = request
+    else {
+        failure(
+            &mut socket,
+            "hello_required",
+            "First command must be hello_request",
+        )
+        .await?;
+        return Ok(());
+    };
+    if protocol != PROTOCOL || token != *app.token || !ts_client.is_finite() {
+        failure(
+            &mut socket,
+            if protocol != PROTOCOL { "protocol_mismatch" } else if token != *app.token { "unauthorized" } else { "invalid_request" },
+            "Protocol or session token is invalid",
+        )
+        .await?;
+        socket.close().await?;
+        return Ok(());
+    }
+    client.min_rate = min_rates.unwrap_or(1.0);
+    let negotiation = (|| -> Result<()> {
+        ensure!(client.min_rate.is_finite() && (1.0..=10.0).contains(&client.min_rate), "min_rates must be 1..=10 Hz");
+        client.budget(rates, budgets)
+    })();
+    if let Err(error) = negotiation { failure(&mut socket, "invalid_request", error).await?; socket.close().await?; return Ok(()); }
+    let unavailable = |reason: &str| json!({"available":false,"reason":reason});
+    send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
+        "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
+            "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
+            "archetypes":["Points3D"],"compression":[],"time_modes":["paused"]}})).await?;
+    let catalog = {
+        app.hub
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?
+            .catalog()
+    };
+    send(&mut socket, json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":"snapshot","state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
+    if let Some(store) = catalog
+        .iter()
+        .filter(|r| r.recording)
+        .next()
+        .filter(|_| catalog.iter().filter(|r| r.recording).count() == 1)
+    {
+        let frames = {
+            let mut hub = app
+                .hub
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+            let mut frames = client.activate(&hub, store.store_id.clone())?;
+            frames.extend(client.scene(&mut hub)?);
+            frames
+        };
+        for frame in frames {
+            send(&mut socket, frame).await?;
+        }
+    }
+    while let Some(message) = socket.recv().await {
+        let message = message?;
+        match message {
+            Message::Close(_) => break,
+            Message::Ping(data) => {
+                socket.send(Message::Pong(data)).await?;
+                continue;
+            }
+            Message::Pong(_) => continue,
+            _ => {}
+        }
+        let request = match parse(message) {
+            Ok(request) => request,
+            Err(error) => {
+                failure(&mut socket, "invalid_request", error).await?;
+                continue;
+            }
+        };
+        if let Request::Blob { blob_ids } = request {
+            if blob_ids.len() > 256 {
+                failure(
+                    &mut socket,
+                    "invalid_request",
+                    "At most 256 blobs per request",
+                )
+                .await?;
+                continue;
+            }
+            let mut seen = HashSet::new();
+            for id in blob_ids {
+                if !seen.insert(id) {
+                    continue;
+                }
+                if let Some(bytes) = client.blobs.get(&id) {
+                    socket.send(Message::Binary(bytes.clone().into())).await?;
+                } else {
+                    failure(
+                        &mut socket,
+                        "blob_unavailable",
+                        format!("Blob {id} is absent from the current scene"),
+                    )
+                    .await?;
+                }
+            }
+            continue;
+        }
+        let mut candidate = client.clone();
+        let result = (|| -> Result<Vec<Value>> {
+            let mut hub = app
+                .hub
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+            let mut frames = Vec::new();
+            match request {
+                Request::Recording { store_id } => {
+                    frames.extend(candidate.activate(&hub, store_id)?)
+                }
+                Request::Time {
+                    timeline,
+                    t,
+                    mode,
+                    speed,
+                } => {
+                    ensure!(
+                        mode.as_deref().is_none_or(|m| m == "paused")
+                            && speed.is_none_or(|s| s == 1.0),
+                        "This checkpoint supports paused scrubbing only"
+                    );
+                    let timelines = hub
+                        .timeline_info(candidate.store.as_ref().context("No active recording")?)?;
+                    let selected = timeline.unwrap_or_else(|| candidate.timeline.clone());
+                    let info = timelines
+                        .iter()
+                        .find(|i| i.name == selected)
+                        .context("Unknown timeline")?;
+                    let time = t.unwrap_or(candidate.time);
+                    ensure!(
+                        (info.range[0]..=info.range[1]).contains(&time),
+                        "Cursor is outside recording range"
+                    );
+                    candidate.timeline = selected;
+                    candidate.time = time;
+                }
+                Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
+                Request::Subscribe { views } => {
+                    ensure!(views.iter().all(|v| *v == 0), "Only view 0 exists");
+                    candidate.visible = !views.is_empty();
+                }
+                Request::Hello { .. } => bail!("Session is already authenticated"),
+                Request::Blob { .. } => unreachable!(),
+            }
+            frames.extend(candidate.scene(&mut hub)?);
+            Ok(frames)
+        })();
+        match result {
+            Ok(frames) => {
+                client = candidate;
+                for frame in frames {
+                    send(&mut socket, frame).await?;
+                }
+            }
+            Err(error) => failure(&mut socket, "request_failed", error).await?,
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::StreamExt;
+    use tokio_tungstenite::{connect_async, tungstenite::Message as ClientMessage};
+    type Client = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+    async fn start() -> Result<(String, tokio::task::JoinHandle<()>)> {
+        let mut hub = StoreHub::default();
+        for message in rerun_xr_ingest::deterministic_fixture()? {
+            hub.ingest(&message)?;
+        }
+        let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+            hub: Arc::new(Mutex::new(hub)),
+            token: Arc::new("test-token-with-at-least-24-chars".into()),
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let uri = format!("ws://{}/ws", listener.local_addr()?);
+        let task = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        Ok((uri, task))
+    }
+    async fn command(client: &mut Client, value: Value) -> Result<()> {
+        client
+            .send(ClientMessage::Text(
+                (serde_json::to_string(&value)? + "\n").into(),
+            ))
+            .await?;
+        Ok(())
+    }
+    async fn fact(client: &mut Client) -> Result<Value> {
+        let message = tokio::time::timeout(Duration::from_secs(10), client.next())
+            .await?
+            .context("Missing reply")??;
+        Ok(serde_json::from_str(message.to_text()?)?)
+    }
+    async fn scene(client: &mut Client) -> Result<Value> {
+        for _ in 0..10 {
+            let value = fact(client).await?;
+            ensure!(value["type"] != "error", "Server error: {value}");
+            if value["type"] == "scene" {
+                return Ok(value);
+            }
+        }
+        bail!("Scene did not arrive")
+    }
+    async fn hello(uri: &str) -> Result<Client> {
+        let (mut client, _) = connect_async(uri).await?;
+        command(&mut client, json!({"type":"hello_request","protocol":PROTOCOL,"token":"test-token-with-at-least-24-chars","ts_client":1})).await?;
+        Ok(client)
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn wrong_token_is_explicit_and_closed() -> Result<()> {
+        let (uri, task) = start().await?;
+        let (mut client, _) = connect_async(uri).await?;
+        command(
+            &mut client,
+            json!({"type":"hello_request","protocol":PROTOCOL,"token":"wrong","ts_client":1}),
+        )
+        .await?;
+        assert_eq!(fact(&mut client).await?["code"], "unauthorized");
+        assert!(matches!(
+            client.next().await.transpose()?,
+            Some(ClientMessage::Close(_))
+        ));
+        task.abort();
+        Ok(())
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reductions_preserve_presence_and_are_labelled() -> Result<()> {
+        let (uri, task) = start().await?;
+        let mut client = hello(&uri).await?;
+        let _ = scene(&mut client).await?;
+        command(&mut client, json!({"type":"budget_request","budgets":{"max_points":3}})).await?;
+        let reduced = scene(&mut client).await?;
+        let entities = reduced["entities"].as_array().unwrap();
+        assert_eq!(entities.len(), 3);
+        assert!(entities.iter().all(|e| e["density"]["delivered"] == 1));
+        assert_eq!(reduced["decimated"].as_array().unwrap().len(), 2);
+        task.abort();
+        Ok(())
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn independent_cursors_blob_reply_and_failed_budget_rollback() -> Result<()> {
+        let (uri, task) = start().await?;
+        let mut first = hello(&uri).await?;
+        let mut second = hello(&uri).await?;
+        let initial = scene(&mut first).await?;
+        let other = scene(&mut second).await?;
+        assert_eq!(initial["entities"], other["entities"]);
+        let blob = initial["entities"][0]["blob_ids"][0].as_u64().unwrap();
+        command(&mut first, json!({"type":"blob_request","blob_ids":[blob]})).await?;
+        let frame = first.next().await.context("Missing blob")??.into_data();
+        assert_eq!(Header::decode(&frame)?.blob_id, blob);
+        assert_eq!(PointTile::decode(&frame[24..])?.points.len(), 1);
+        command(
+            &mut first,
+            json!({"type":"budget_request","budgets":{"max_points":1}}),
+        )
+        .await?;
+        assert_eq!(fact(&mut first).await?["type"], "error");
+        command(
+            &mut first,
+            json!({"type":"time_request","timeline":"frame","t":20}),
+        )
+        .await?;
+        let later = scene(&mut first).await?;
+        assert_eq!(
+            later["entities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|e| e["density"]["source"].as_u64().unwrap())
+                .sum::<u64>(),
+            18
+        );
+        command(&mut second, json!({"type":"time_request","t":0})).await?;
+        assert_eq!(scene(&mut second).await?["entities"], initial["entities"]);
+        command(&mut first, json!({"type":"subscribe_request","views":[]})).await?;
+        assert!(
+            scene(&mut first).await?["entities"]
+                .as_array()
+                .unwrap()
+                .is_empty()
+        );
+        task.abort();
+        Ok(())
+    }
+}

@@ -1,0 +1,289 @@
+//! M0 read-path experiments using the pinned upstream Rerun store and transforms.
+pub mod geometry;
+pub mod lazy;
+pub mod source;
+use std::collections::HashMap;
+
+use anyhow::{Context, Result, ensure};
+use re_chunk_store::LatestAtQuery;
+use re_entity_db::EntityDb;
+use re_log_msg::LogMsg;
+use re_log_types::{EntityPath, StoreId};
+use re_sdk_types::archetypes::{Points3D, Transform3D};
+use re_tf::{TransformForest, TransformFrameIdHash, TransformResolutionCache};
+use serde::Serialize;
+
+#[derive(Debug, Serialize)]
+pub struct Sample {
+    pub store_id: String,
+    pub timeline: String,
+    pub time: i64,
+    pub entity: String,
+    pub point_count: Option<usize>,
+    pub target_from_entity: Option<[f64; 12]>,
+    pub transform_error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CatalogEntry {
+    pub store_id: String,
+    pub recording: bool,
+    pub timelines: Vec<String>,
+    pub entities: Vec<String>,
+}
+
+pub struct Recording {
+    pub db: EntityDb,
+    pub transforms: TransformResolutionCache,
+}
+
+#[derive(Default)]
+pub struct StoreHub {
+    recordings: HashMap<StoreId, Recording>,
+}
+
+impl StoreHub {
+    pub fn ingest(&mut self, message: &LogMsg) -> Result<()> {
+        let store_id = message.store_id().clone();
+        if matches!(message, LogMsg::SetStoreInfo(..)) {
+            self.recordings.entry(store_id.clone()).or_insert_with(|| {
+                let db = EntityDb::new(store_id.clone());
+                let transforms = TransformResolutionCache::new(&db);
+                Recording { db, transforms }
+            });
+        }
+        let recording = self
+            .recordings
+            .get_mut(&store_id)
+            .context("Rerun data arrived before SetStoreInfo")?;
+        let events = recording.db.add_log_msg(message)?;
+        recording.transforms.process_store_events(events.iter());
+        Ok(())
+    }
+
+    pub fn recordings(&self) -> impl Iterator<Item = (&StoreId, &Recording)> {
+        self.recordings.iter()
+    }
+
+    pub fn catalog(&self) -> Vec<CatalogEntry> {
+        let mut entries: Vec<_> = self
+            .recordings
+            .iter()
+            .map(|(id, recording)| CatalogEntry {
+                store_id: id.to_string(),
+                recording: id.is_recording(),
+                timelines: recording
+                    .db
+                    .timelines()
+                    .into_keys()
+                    .map(|name| name.to_string())
+                    .collect(),
+                entities: recording
+                    .db
+                    .sorted_entity_paths()
+                    .map(ToString::to_string)
+                    .collect(),
+            })
+            .collect();
+        entries.sort_by(|a, b| a.store_id.cmp(&b.store_id));
+        entries
+    }
+
+    pub fn sample(
+        &mut self,
+        timeline: &str,
+        times: &[i64],
+        entities: &[EntityPath],
+        target: &EntityPath,
+    ) -> Result<Vec<Sample>> {
+        ensure!(
+            !times.is_empty() && !entities.is_empty(),
+            "Specify at least one time and entity"
+        );
+        let mut recordings: Vec<_> = self
+            .recordings
+            .iter_mut()
+            .filter(|(id, _)| id.is_recording())
+            .collect();
+        recordings.sort_by_key(|(id, _)| id.to_string());
+        ensure!(
+            !recordings.is_empty(),
+            "Source contains no recording stores"
+        );
+        let component = Points3D::descriptor_positions().component;
+        let mut samples = Vec::new();
+        for (id, recording) in recordings {
+            let timeline_name = recording
+                .db
+                .timelines()
+                .into_keys()
+                .find(|name| name.as_str() == timeline)
+                .with_context(|| format!("Timeline {timeline:?} is absent from recording {id}"))?;
+            recording.transforms.ensure_timeline_is_initialized(
+                recording.db.storage_engine().store(),
+                timeline_name,
+            );
+            for &time in times {
+                let query = LatestAtQuery::new(timeline_name, time);
+                let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+                for entity in entities {
+                    let result = recording.db.latest_at(&query, entity, [component]);
+                    let point_count = result
+                        .component_batch_raw(component)
+                        .map(|array| array.len());
+                    let (_, transform) = forest
+                        .transform_from_to(
+                            TransformFrameIdHash::from_entity_path(target),
+                            std::iter::once(TransformFrameIdHash::from_entity_path(entity)),
+                            &|_| 1.0,
+                        )
+                        .next()
+                        .context("TransformForest returned no result")?;
+                    let (target_from_entity, transform_error) = match transform {
+                        Ok(transform) => (Some(transform.target_from_source.to_cols_array()), None),
+                        Err(error) => (None, Some(error.to_string())),
+                    };
+                    samples.push(Sample {
+                        store_id: id.to_string(),
+                        timeline: timeline.to_owned(),
+                        time,
+                        entity: entity.to_string(),
+                        point_count,
+                        target_from_entity,
+                        transform_error,
+                    });
+                }
+            }
+        }
+        Ok(samples)
+    }
+}
+
+/// Three entities at three times, with static parent and changing child transforms.
+pub fn deterministic_fixture() -> Result<Vec<LogMsg>> {
+    let (recording, storage) =
+        re_sdk::RecordingStreamBuilder::new("rerun_xr_m0_fixture").memory()?;
+    recording.log_static("world", &Transform3D::from_translation([10.0, 20.0, 30.0]))?;
+    for frame in 0..3_i64 {
+        recording.set_time_sequence("frame", frame * 10);
+        for (index, name) in ["world/a", "world/b", "world/c"].iter().enumerate() {
+            let count = (frame as usize + 1) * (index + 1);
+            let points: Vec<[f32; 3]> = (0..count)
+                .map(|point| [point as f32, index as f32, 0.0])
+                .collect();
+            recording.log(*name, &Points3D::new(points))?;
+            recording.log(
+                *name,
+                &Transform3D::from_translation([frame as f32, index as f32, 1.0]),
+            )?;
+        }
+    }
+    recording.flush_blocking()?;
+    Ok(storage.take())
+}
+
+pub fn open_rrd(path: &std::path::Path) -> Result<StoreHub> {
+    let file = std::fs::File::open(path).with_context(|| format!("Opening {}", path.display()))?;
+    decode_rrd(std::io::BufReader::new(file))
+}
+
+pub fn decode_rrd(reader: impl std::io::BufRead) -> Result<StoreHub> {
+    let decoder = re_log_encoding::rrd::Decoder::<LogMsg>::decode_eager(reader)?;
+    let mut hub = StoreHub::default();
+    for message in decoder {
+        hub.ingest(&message?)?;
+    }
+    ensure!(
+        !hub.recordings.is_empty(),
+        "RRD contains no store metadata (empty, invalid, or truncated input)"
+    );
+    Ok(hub)
+}
+
+pub fn write_fixture(path: &std::path::Path) -> Result<()> {
+    let messages = deterministic_fixture()?;
+    let bytes = re_log_encoding::rrd::Encoder::encode(messages.iter().map(Ok))?;
+    std::fs::write(path, bytes).with_context(|| format!("Writing {}", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entities() -> Vec<EntityPath> {
+        ["world/a", "world/b", "world/c"]
+            .map(EntityPath::from)
+            .to_vec()
+    }
+
+    #[test]
+    fn points_and_hierarchical_transforms_follow_latest_at() -> Result<()> {
+        let mut hub = StoreHub::default();
+        for message in deterministic_fixture()? {
+            hub.ingest(&message)?;
+        }
+        let samples = hub.sample("frame", &[0, 10, 20], &entities(), &EntityPath::root())?;
+        assert_eq!(samples.len(), 9);
+        for (index, sample) in samples.iter().enumerate() {
+            let frame = index / 3;
+            let entity = index % 3;
+            assert_eq!(sample.point_count, Some((frame + 1) * (entity + 1)));
+            let matrix = sample
+                .target_from_entity
+                .context("fixture transform must resolve")?;
+            assert_eq!(
+                &matrix[9..12],
+                &[10.0 + frame as f64, 20.0 + entity as f64, 31.0]
+            );
+        }
+        let between = hub.sample("frame", &[5, 15], &entities(), &EntityPath::root())?;
+        assert_eq!(between[0].point_count, Some(1));
+        assert_eq!(between[3].point_count, Some(2));
+        Ok(())
+    }
+
+    #[test]
+    fn replayed_messages_do_not_duplicate_points() -> Result<()> {
+        let mut hub = StoreHub::default();
+        let messages = deterministic_fixture()?;
+        for message in messages.iter().chain(messages.iter()) {
+            hub.ingest(message)?;
+        }
+        let samples = hub.sample("frame", &[20], &entities(), &EntityPath::root())?;
+        assert_eq!(
+            samples.iter().map(|s| s.point_count).collect::<Vec<_>>(),
+            vec![Some(3), Some(6), Some(9)]
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn invalid_rrd_and_unknown_timeline_fail_explicitly() -> Result<()> {
+        assert!(decode_rrd(std::io::Cursor::new(b"not an rrd")).is_err());
+        let mut hub = StoreHub::default();
+        for message in deterministic_fixture()? {
+            hub.ingest(&message)?;
+        }
+        assert!(
+            hub.sample("typo", &[0], &entities(), &EntityPath::root())
+                .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn lazy_store_materializes_only_one_entity() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("fixture.rrd");
+        write_fixture(&path)?;
+        let result =
+            futures::executor::block_on(lazy::sample(&path, "frame", 10, &"world/b".into()))?;
+        assert_eq!(result.point_count, Some(4));
+        assert_eq!(
+            result.loaded_entity_paths,
+            vec![EntityPath::from("world/b").to_string()]
+        );
+        assert!(result.loaded_chunks > 0 && result.loaded_chunks < result.manifest_chunks as u64);
+        Ok(())
+    }
+}

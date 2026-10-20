@@ -1,0 +1,94 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json;
+
+namespace RerunXR.Client
+{
+    public sealed class Rate { public double delivered_hz; public double source_hz; }
+    public sealed class Density { public int delivered; public int source; public string unit = "points"; }
+    public sealed class SceneEntity
+    {
+        public uint entity_idx; public uint view_id; public string kind = "points";
+        public ulong[] blob_ids = Array.Empty<ulong>(); public float[] pos = new float[3];
+        public float[] quat = new float[] { 0, 0, 0, 1 }; public float[] scale = new float[] { 1, 1, 1 };
+        public Rate rate = new Rate(); public Density density = new Density();
+        public bool Reduced => rate.delivered_hz < rate.source_hz || density.delivered < density.source;
+    }
+    public sealed class SceneSnapshot
+    {
+        public string type = "scene"; public SceneEntity[] entities = Array.Empty<SceneEntity>();
+        public ulong[] prefetch = Array.Empty<ulong>(); public uint[] decimated = Array.Empty<uint>();
+    }
+    public sealed class SceneState
+    {
+        public IReadOnlyDictionary<uint, SceneEntity> Entities => entities;
+        Dictionary<uint, SceneEntity> entities = new Dictionary<uint, SceneEntity>();
+        public void Apply(SceneSnapshot snapshot)
+        {
+            var replacement = new Dictionary<uint, SceneEntity>();
+            foreach (var entity in snapshot.entities)
+            {
+                if (entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 || replacement.ContainsKey(entity.entity_idx))
+                    throw new InvalidDataException("Invalid scene snapshot");
+                replacement.Add(entity.entity_idx, entity);
+            }
+            entities = replacement;
+        }
+    }
+    public sealed class BlobCache
+    {
+        sealed class Entry { public byte[] Bytes = Array.Empty<byte>(); public LinkedListNode<ulong> Node = null!; }
+        readonly long limit; readonly Dictionary<ulong, Entry> entries = new Dictionary<ulong, Entry>();
+        readonly LinkedList<ulong> lru = new LinkedList<ulong>(); readonly HashSet<ulong> required = new HashSet<ulong>();
+        public long Bytes { get; private set; }
+        public BlobCache(long maxBytes) { if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes)); limit = maxBytes; }
+        public void SetRequired(IEnumerable<ulong> ids) { required.Clear(); required.UnionWith(ids); }
+        public byte[]? Get(ulong id)
+        {
+            if (!entries.TryGetValue(id, out var entry)) return null;
+            lru.Remove(entry.Node); lru.AddLast(entry.Node); return entry.Bytes;
+        }
+        public void Add(ulong id, byte[] bytes)
+        {
+            if (entries.ContainsKey(id)) return;
+            if (bytes.LongLength > limit) throw new InvalidDataException("Blob exceeds cache budget");
+            long reclaimable = 0;
+            foreach (var item in entries) if (!required.Contains(item.Key)) reclaimable += item.Value.Bytes.LongLength;
+            if (Bytes + bytes.LongLength - reclaimable > limit) throw new InvalidDataException("Visible blobs exceed cache budget; request a lower server budget");
+            for (var node = lru.First; Bytes + bytes.LongLength > limit && node != null;)
+            {
+                var next = node.Next;
+                if (!required.Contains(node.Value)) { Bytes -= entries[node.Value].Bytes.LongLength; entries.Remove(node.Value); lru.Remove(node); }
+                node = next;
+            }
+            entries.Add(id, new Entry { Bytes = bytes, Node = lru.AddLast(id) }); Bytes += bytes.LongLength;
+        }
+    }
+    public sealed class TimeSnapshot
+    {
+        public string timeline = ""; public long t; public string mode = "paused"; public double speed = 1; public double ts_server;
+    }
+    public sealed class TimelineView
+    {
+        public TimeSnapshot Current { get; private set; } = new TimeSnapshot();
+        public double ServerOffset { get; private set; }
+        public void Synchronize(double echoedClient, double server, double receivedClient) => ServerOffset = server - (echoedClient + receivedClient) * 0.5;
+        public void Apply(TimeSnapshot snapshot) { if ((double.IsNaN(snapshot.speed) || double.IsInfinity(snapshot.speed))) throw new InvalidDataException("Invalid playback speed"); Current = snapshot; }
+        public long Cursor(double nowClient, bool temporal, double playbackRate = 30)
+        {
+            if (Current.mode == "paused") return Current.t;
+            var delta = (nowClient + ServerOffset - Current.ts_server) * Current.speed * (temporal ? 1e9 : playbackRate);
+            return checked(Current.t + (long)delta);
+        }
+    }
+    public sealed class BudgetGovernor
+    {
+        public double MinRate { get; }
+        public BudgetGovernor(double minRate = 1) { if (minRate <= 0 || double.IsNaN(minRate)) throw new ArgumentOutOfRangeException(nameof(minRate)); MinRate = minRate; }
+        public double SuggestedRate(double current, double cpuMs, double gpuMs, double targetMs) =>
+            Math.Max(MinRate, Math.Max(cpuMs, gpuMs) > targetMs ? Math.Floor(current * 0.8) : current);
+        public string RequestPointsRate(double rate) => JsonConvert.SerializeObject(new { type = "budget_request", rates = new { points = Math.Max(MinRate, Math.Floor(rate)) } }) + "\n";
+    }
+}

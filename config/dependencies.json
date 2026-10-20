@@ -1,0 +1,13 @@
+{
+  "pico_unity_sdk": {
+    "version": "6.1.1",
+    "sdk_id": "7611020209201397813",
+    "version_id": "7681463310847737861",
+    "archive": "PICO-Unity-SDK-6.1.1-20260903.zip",
+    "sha256": "b1398e3387d94a8823ebc0df67b03dca022bd54f11b453f3c29a01dc341622a0"
+  },
+  "rerun": {
+    "version": "0.39.0",
+    "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd"
+  }
+}

@@ -1,0 +1,38 @@
+#pragma kernel Reset
+#pragma kernel Count
+#pragma kernel Finalize
+ByteAddressBuffer _Arena;
+StructuredBuffer<uint> _Slots;
+RWStructuredBuffer<uint> _Wanted, _Total;
+RWByteAddressBuffer _Args;
+float4x4 _Scene, _LeftVP, _RightVP;
+float3 _Camera;
+float _Pixels, _TargetPixels;
+uint _Count, _MaxVisible, _EyeInstances;
+#define SLOT_BYTES 196656
+bool InFrustum(float3 p, float radius, float4x4 vp)
+{
+    float4 q = mul(vp, float4(p, 1));
+    // Conservative sphere test for either eye. Extra margin prevents edge popping.
+    float r = radius * max(length(vp[0].xyz), length(vp[1].xyz));
+    return q.w + r > 0 && abs(q.x) <= abs(q.w) + r && abs(q.y) <= abs(q.w) + r;
+}
+[numthreads(1,1,1)] void Reset(uint3 id : SV_DispatchThreadID) { _Total[0] = 0; }
+[numthreads(64,1,1)] void Count(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    uint b = _Slots[id.x] * SLOT_BYTES;
+    float3 lo = asfloat(_Arena.Load3(b)), hi = asfloat(_Arena.Load3(b + 12));
+    float3 center = mul(_Scene, float4((lo + hi) * .5, 1)).xyz;
+    float radius = max(length(mul((float3x3)_Scene, hi - lo) * .5), asfloat(_Arena.Load(b + 44)) * length(_Scene[0].xyz));
+    float projected = radius * _Pixels / max(.01, distance(center, _Camera) - radius);
+    uint wanted = min(_Arena.Load(b + 36), max(1, (uint)(projected * projected / max(1, _TargetPixels))));
+    if (!InFrustum(center, radius, _LeftVP) && !InFrustum(center, radius, _RightVP)) wanted = 0;
+    _Wanted[id.x] = wanted; InterlockedAdd(_Total[0], wanted);
+}
+[numthreads(64,1,1)] void Finalize(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _Count) return;
+    uint k = (uint)floor(_Wanted[id.x] * min(1.0, (float)_MaxVisible / max(1.0, (float)_Total[0])));
+    _Args.Store4(id.x * 16, uint4(k * 6, _EyeInstances, _Slots[id.x] * 16384 * 6, 0));
+}

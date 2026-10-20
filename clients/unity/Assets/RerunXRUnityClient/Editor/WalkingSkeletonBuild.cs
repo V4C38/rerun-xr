@@ -1,0 +1,66 @@
+using System;
+using System.IO;
+using RerunXR.Presentation;
+using UnityEditor;
+using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace RerunXR.Spikes.Editor
+{
+    public static class WalkingSkeletonBuild
+    {
+        public const string ScenePath = "Assets/RerunXRUnityClient/Replay.unity";
+        const string Root = "Assets/RerunXRUnityClient/";
+        [MenuItem("Rerun XR/M1/Configure replay")]
+        public static void Configure()
+        {
+            PlatformProbeBuild.Configure();
+            var camera = Camera.main;
+            UnityEngine.Object.DestroyImmediate(GameObject.Find("Stereo reference cube"));
+            UnityEngine.Object.DestroyImmediate(GameObject.Find("Platform measurements"));
+            var theme = AssetDatabase.LoadAssetAtPath<RerunTheme>(Root + "Settings/RerunTheme.asset");
+            if (theme == null) { theme = ScriptableObject.CreateInstance<RerunTheme>(); AssetDatabase.CreateAsset(theme, Root + "Settings/RerunTheme.asset"); }
+            var material = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Points.mat");
+            if (material == null) { material = new Material(Shader.Find("RerunXR/Points")); AssetDatabase.CreateAsset(material, Root + "Settings/Points.mat"); }
+            var workspace = new GameObject("WorkspaceRoot"); var motion = workspace.AddComponent<MotionSystem>(); motion.theme = theme;
+            var renderer = workspace.AddComponent<PointRenderer>(); renderer.view = camera; renderer.motion = motion; renderer.material = material;
+            renderer.lod = AssetDatabase.LoadAssetAtPath<ComputeShader>(Root + "Shaders/PointLod.compute");
+            if (renderer.lod == null) throw new InvalidOperationException("Point LOD compute shader is missing");
+            var presenter = new GameObject("RerunXRUnityClient").AddComponent<WorkspacePresenter>();
+            presenter.view = camera; presenter.points = renderer; presenter.motion = motion; presenter.theme = theme;
+            var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
+            PlayerSettings.productName = "Rerun XR";
+            PlayerSettings.SetApplicationIdentifier(NamedBuildTarget.Android, "com.rerunxr.client");
+            PlayerSettings.insecureHttpOption = InsecureHttpOption.DevelopmentOnly;
+            EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), ScenePath);
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
+            AssetDatabase.SaveAssets();
+        }
+        [MenuItem("Rerun XR/M1/Build Android replay")]
+        public static void Android()
+        {
+            Configure();
+            var root = Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");
+            if (string.IsNullOrEmpty(root)) throw new InvalidOperationException("Run through scripts/dev build unity");
+            var oldKey = PlayerSettings.Android.keystoreName; var oldAlias = PlayerSettings.Android.keyaliasName;
+            var oldKeyPass = PlayerSettings.Android.keystorePass; var oldAliasPass = PlayerSettings.Android.keyaliasPass;
+            try
+            {
+                PlayerSettings.Android.keystoreName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android/debug.keystore");
+                PlayerSettings.Android.keystorePass = "android"; PlayerSettings.Android.keyaliasName = "androiddebugkey"; PlayerSettings.Android.keyaliasPass = "android";
+                PlatformProbeBuild.Validate();
+                EditorSceneManager.OpenScene(ScenePath);
+                Directory.CreateDirectory(Path.Combine(root, "m1"));
+                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, "m1/rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development);
+                if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Replay Android build failed");
+            }
+            finally
+            {
+                PlayerSettings.Android.keystoreName = oldKey; PlayerSettings.Android.keyaliasName = oldAlias;
+                PlayerSettings.Android.keystorePass = oldKeyPass; PlayerSettings.Android.keyaliasPass = oldAliasPass; AssetDatabase.SaveAssets();
+            }
+        }
+    }
+}

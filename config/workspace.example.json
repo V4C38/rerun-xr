@@ -1,0 +1,8 @@
+{
+  "mount": "/Volumes/YOUR_SSD",
+  "volume_uuid": "COPY-FROM-DISKUTIL-INFO",
+  "development_root": "/Volumes/YOUR_SSD/Development",
+  "repository": "/Volumes/YOUR_SSD/Development/Repositories/pico-rerun-integration",
+  "unity_version": "6000.3.26f1",
+  "pico_executable": ""
+}

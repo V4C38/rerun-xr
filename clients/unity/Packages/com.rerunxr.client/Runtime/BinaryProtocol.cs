@@ -1,0 +1,66 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Text;
+
+namespace RerunXR.Client
+{
+    public sealed class BinaryHeader
+    {
+        public const int Size = 24;
+        public const int MaxPayload = 64 * 1024 * 1024;
+        public string FourCC { get; private set; } = "";
+        public ulong BlobId { get; private set; }
+        public uint EntityIndex { get; private set; }
+        public int PayloadLength { get; private set; }
+        public static BinaryHeader Read(byte[] frame)
+        {
+            if (frame.Length < Size) throw new InvalidDataException("Truncated binary header");
+            using var reader = new BinaryReader(new MemoryStream(frame, false));
+            var fourcc = Encoding.ASCII.GetString(reader.ReadBytes(4));
+            if (reader.ReadUInt16() != 0) throw new InvalidDataException("Unsupported protocol minor");
+            if (reader.ReadUInt16() != 0) throw new InvalidDataException("Compressed or flagged frames are unavailable");
+            var id = reader.ReadUInt64(); var entity = reader.ReadUInt32(); var length = reader.ReadUInt32();
+            if (length > MaxPayload || (long)length + Size != frame.Length) throw new InvalidDataException("Binary payload length mismatch");
+            return new BinaryHeader { FourCC = fourcc, BlobId = id, EntityIndex = entity, PayloadLength = (int)length };
+        }
+    }
+
+    public sealed class PointTile
+    {
+        public byte[] Frame { get; }
+        public BinaryHeader Header { get; }
+        public float[] Min { get; } = new float[3];
+        public float[] Max { get; } = new float[3];
+        public float[] Scale { get; } = new float[3];
+        public int Count { get; }
+        public float Radius { get; }
+        public int RecordsOffset => BinaryHeader.Size + 48;
+        public int ColoursOffset => RecordsOffset + Count * 8;
+        static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+        public PointTile(byte[] frame)
+        {
+            Header = BinaryHeader.Read(frame);
+            if (Header.FourCC != "PNTS" || Header.PayloadLength < 48) throw new InvalidDataException("Expected PNTS tile");
+            using var reader = new BinaryReader(new MemoryStream(frame, false));
+            reader.BaseStream.Position = BinaryHeader.Size;
+            for (var axis = 0; axis < 3; axis++) Min[axis] = reader.ReadSingle();
+            for (var axis = 0; axis < 3; axis++) Max[axis] = reader.ReadSingle();
+            for (var axis = 0; axis < 3; axis++) Scale[axis] = reader.ReadSingle();
+            var count = reader.ReadUInt32(); var flags = reader.ReadUInt32(); Radius = reader.ReadSingle();
+            if (count == 0 || count > 16384 || flags != 1 || Header.PayloadLength != 48 + count * 12)
+                throw new InvalidDataException("Unsupported or malformed PNTS layout");
+            if (!Finite(Radius) || Radius <= 0) throw new InvalidDataException("Invalid PNTS radius");
+            for (var axis = 0; axis < 3; axis++)
+                if (!Finite(Min[axis]) || !Finite(Max[axis]) || !Finite(Scale[axis]) || Min[axis] > Max[axis] || Scale[axis] < 0)
+                    throw new InvalidDataException("Invalid PNTS bounds");
+            Count = (int)count; Frame = frame;
+        }
+        public float Coordinate(int index, int axis)
+        {
+            if (index < 0 || index >= Count || axis < 0 || axis > 2) throw new ArgumentOutOfRangeException();
+            var offset = RecordsOffset + index * 8 + axis * 2;
+            return Min[axis] + (Frame[offset] | Frame[offset + 1] << 8) * Scale[axis];
+        }
+    }
+}

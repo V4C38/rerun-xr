@@ -1,0 +1,57 @@
+Shader "RerunXR/Points"
+{
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        Pass
+        {
+            Cull Off
+            AlphaToMask On
+            HLSLPROGRAM
+            #pragma target 4.5
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile_instancing
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #define UNITY_INDIRECT_DRAW_ARGS IndirectDrawArgs
+            #include "UnityIndirect.cginc"
+            ByteAddressBuffer _Arena;
+            float4x4 _Scene;
+            float _Opacity;
+            struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
+            Output Vert(Input input)
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+                Output o = (Output)0; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                InitIndirectDrawArgs(0);
+                uint vertex = GetIndirectVertexID_Base(input.vertex);
+                uint slot = vertex / (16384 * 6), pointIndex = vertex / 6 % 16384, corner = vertex % 6;
+                uint b = slot * 196656, rec = b + 48 + pointIndex * 8;
+                uint2 packed = _Arena.Load2(rec);
+                float3 q = float3(packed.x & 65535, packed.x >> 16, packed.y & 65535);
+                float3 p = asfloat(_Arena.Load3(b)) + q * asfloat(_Arena.Load3(b + 24));
+                float3 world = mul(_Scene, float4(p, 1)).xyz;
+                float2 corners[6] = {float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1)};
+                o.uv = corners[corner];
+                float radius = asfloat(_Arena.Load(b + 44)) * length(_Scene[0].xyz);
+                float3 right = float3(UNITY_MATRIX_I_V._m00, UNITY_MATRIX_I_V._m10, UNITY_MATRIX_I_V._m20);
+                float3 up = float3(UNITY_MATRIX_I_V._m01, UNITY_MATRIX_I_V._m11, UNITY_MATRIX_I_V._m21);
+                world += (right * o.uv.x + up * o.uv.y) * radius;
+                o.position = TransformWorldToHClip(world);
+                uint rgba = _Arena.Load(b + 48 + _Arena.Load(b + 36) * 8 + pointIndex * 4);
+                o.color = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255.0;
+                o.color.rgb = SRGBToLinear(o.color.rgb);
+                return o;
+            }
+            float4 Frag(Output input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float r2 = dot(input.uv, input.uv); clip(1 - r2);
+                return float4(input.color.rgb * (.65 + .35 * sqrt(saturate(1 - r2))), input.color.a * _Opacity);
+            }
+            ENDHLSL
+        }
+    }
+}

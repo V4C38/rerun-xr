@@ -1,0 +1,43 @@
+# Local configuration, disposable caches, build products and recordings.
+.local/
+.venv/
+__pycache__/
+.DS_Store
+.idea/
+.vscode/
+target/
+bin/
+obj/
+artifacts/
+[Ll]ibrary/
+[Tt]emp/
+[Ll]ogs/
+[Oo]bj/
+[Uu]ser[Ss]ettings/
+[Bb]uild/
+[Bb]uilds/
+[Cc]aches/
+[Dd]atasets/
+*.rrd
+*.mcap
+*.apk
+*.aab
+*.dmg
+*.zip
+*.splat
+*.ply
+*.vdb
+# Local signing material and generated IDE files.
+*.keystore
+*.jks
+clients/unity/*.csproj
+clients/unity/*.sln
+clients/unity/Assets/CompositionLayers/UserSettings.meta
+# Unity native crash diagnostics may contain process memory.
+mono_crash.*
+*.dmp
+clients/unity/.utmp/
+clients/unity/Assets/Resources/PerformanceTestRun*.json*
+clients/unity/Assets/Resources/PXR_DebuggerPanel.prefab*
+clients/unity/Assets/Resources/PXR_PICODebugger.prefab*
+clients/unity/Assets/Resources/PXR_PicoDebuggerSO.asset*

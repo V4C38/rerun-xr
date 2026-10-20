@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Reproduce portable replay verification; invoke through scripts/dev run."""
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def main():
+    if not os.environ.get("RERUN_XR_BUILDS"):
+        sys.exit("Run scripts/dev run -- python3 scripts/verify-local.py")
+    run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
+    run("python3", "-m", "unittest", "discover", "-s", "tests")
+    run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+    token = secrets.token_urlsafe(24)
+    env = dict(os.environ, RERUN_XR_TOKEN=token)
+    binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server"
+    with subprocess.Popen([str(binary), "--fixture", "--bind", f"127.0.0.1:{port}"], env=env, stdout=subprocess.DEVNULL) as server:
+        try:
+            for attempt in range(100):
+                if server.poll() is not None:
+                    raise RuntimeError("Server failed to start")
+                try:
+                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1):
+                        break
+                except OSError:
+                    time.sleep(.1)
+            else:
+                raise RuntimeError("Server readiness timed out")
+            run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--", f"ws://127.0.0.1:{port}/ws", token)
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+    print("PASS: local replay verification completed")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,93 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net.WebSockets;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace RerunXR.Client
+{
+    /// <summary>Single-reader session. Receive on the owning synchronization context before reading Scene/Blobs.</summary>
+    public sealed class RerunXRSession : IDisposable
+    {
+        public const string Protocol = "rerun-xr/1";
+        readonly ClientWebSocket socket = new ClientWebSocket();
+        readonly SemaphoreSlim sender = new SemaphoreSlim(1, 1);
+        readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly double epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+        public SceneState Scene { get; } = new SceneState();
+        public BlobCache Blobs { get; }
+        public TimelineView Timeline { get; } = new TimelineView();
+        public JObject? Hello { get; private set; }
+        public JObject? Recording { get; private set; }
+        public JObject? Blueprint { get; private set; }
+        public double Now => epoch + clock.Elapsed.TotalSeconds;
+        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { Blobs = new BlobCache(blobBudget); }
+        public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
+        {
+            if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
+            await socket.ConnectAsync(endpoint, cancellation);
+            await SendAsync(new { type = "hello_request", protocol = Protocol, token, ts_client = Now,
+                client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
+                rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
+        }
+        public async Task SendAsync(object message, CancellationToken cancellation)
+        {
+            var bytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(message) + "\n");
+            await sender.WaitAsync(cancellation);
+            try { await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellation); }
+            finally { sender.Release(); }
+        }
+        public async Task<string> ReceiveAsync(CancellationToken cancellation)
+        {
+            using var stream = new MemoryStream();
+            var buffer = new byte[16 * 1024]; WebSocketReceiveResult received;
+            WebSocketMessageType? kind = null;
+            do
+            {
+                received = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation);
+                if (received.MessageType == WebSocketMessageType.Close) throw new EndOfStreamException("Server closed the session");
+                if (kind.HasValue && kind.Value != received.MessageType) throw new InvalidDataException("Mixed WebSocket message types");
+                kind = received.MessageType;
+                if (stream.Length + received.Count > BinaryHeader.Size + BinaryHeader.MaxPayload) throw new InvalidDataException("Message exceeds session limit");
+                stream.Write(buffer, 0, received.Count);
+            } while (!received.EndOfMessage);
+            var bytes = stream.ToArray();
+            if (kind == WebSocketMessageType.Binary)
+            {
+                var tile = new PointTile(bytes); Blobs.Add(tile.Header.BlobId, bytes); return "PNTS";
+            }
+            if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Control frame exceeds session limit");
+            var text = new UTF8Encoding(false, true).GetString(bytes);
+            if (!text.EndsWith("\n", StringComparison.Ordinal)) throw new InvalidDataException("Control frame is missing newline");
+            var message = JObject.Parse(text); var type = (string?)message["type"] ?? throw new InvalidDataException("Control frame has no type");
+            switch (type)
+            {
+                case "hello":
+                    Hello = message;
+                    var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
+                    Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
+                case "recording": Recording = message; break;
+                case "blueprint": Blueprint = message; break;
+                case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
+                case "scene":
+                    var snapshot = message.ToObject<SceneSnapshot>() ?? throw new InvalidDataException("Invalid scene");
+                    Scene.Apply(snapshot);
+                    Blobs.SetRequired(snapshot.entities.SelectMany(e => e.blob_ids));
+                    var missing = snapshot.entities.SelectMany(e => e.blob_ids).Concat(snapshot.prefetch).Distinct().Where(id => Blobs.Get(id) == null).ToArray();
+                    for (var start = 0; start < missing.Length; start += 256)
+                        await SendAsync(new { type = "blob_request", blob_ids = missing.Skip(start).Take(256).ToArray() }, cancellation);
+                    break;
+                case "error": throw new InvalidDataException((string?)message["code"] + ": " + (string?)message["message"]);
+            }
+            return type;
+        }
+        public void Dispose() { socket.Dispose(); sender.Dispose(); }
+    }
+}

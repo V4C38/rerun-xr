@@ -4,6 +4,7 @@ using RerunXR.Client;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
+ImageQueueChecks.Run();
 var fixture = JObject.Parse(File.ReadAllText("tests/fixtures/points.json"));
 var bytes = Convert.FromHexString((string)fixture["frame_hex"]!);
 var tile = new PointTile(bytes);

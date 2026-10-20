@@ -167,6 +167,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RerunXR.Presentation.ImagePanelRenderer
   motion: {fileID: 2040495211}
   theme: {fileID: 11400000, guid: 2ff062732d7e44950a96f2c4261de0f1, type: 2}
+  points: {fileID: 2040495215}
+  material: {fileID: 2100000, guid: 8b1b090b41c834fdaa8779141499cfc2, type: 2}
+  applyMilliseconds: 1
 --- !u!114 &101724450
 MonoBehaviour:
   m_ObjectHideFlags: 0

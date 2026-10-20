@@ -296,3 +296,71 @@ scripts/dev run -- python3 scripts/verify-local.py
 ```
 
 Start `--rgbd-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_RGBD=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using `--burst-disable-compilation`. `WalkingSkeletonBuild.RgbdAndroid` is the Android build entry and writes into `Builds/rgbd`. This checkpoint did not build that APK. The temporary fixture server was stopped. These are local results, without headset or robot validation. Encoded depth, other colormaps, look-through cameras and same-entity `Pinhole` plus image remain pending.
+
+
+## Corrective audit milestone — 20 October 2026
+
+The five findings in [the implementation audit](IMPLEMENTATION_AUDIT_2026-10-20.md)
+are corrected locally. The audit describes the original revision; its reproduction
+results remain historical evidence, not current expected behavior.
+
+- Failed image blobs settle with entity-specific diagnostics and remain terminal until
+  session reset. Valid peers render. Textures are allocated only after worker success;
+  failure, cancellation, eviction, reset and destruction have explicit cleanup.
+- JPEG/PNG decode now runs through pinned libjpeg-turbo/libpng native plugins on one
+  worker, with two waiting jobs and 16 MiB reserved decoded/staging capacity. Old jobs
+  are cancelled by required-set identity and session generation; an active obsolete
+  native decode completes, then discards its result. Queue saturation defers admission.
+  Uploaded buffers and encoded resource references are released. macOS ARM64 Editor
+  and Android ARM64 binaries, reproducible build source and licenses are included.
+- Upload scheduling preserves 32/256 KiB allowances and adds a configurable 1 ms
+  deadline before allocations and bounded row chunks. Zero upload allowance performs
+  no GPU allocation or upload. Timing and occupancy counters are public. The deadline
+  gates starting work; an in-progress driver call can exceed it.
+- Image-plane depth/coverage now matches geometry: no blending, MSAA alpha-to-coverage,
+  and explicit zero discard. Owned plane meshes are destroyed centrally. Ordinary
+  workspace hide/reopen retains completed resources.
+- Points retain positions/colors and explicitly report ignored radii, labels, class IDs,
+  keypoint IDs and show-label fields. Diagnostics name the 0.01 m world-space fallback.
+  Per-point and screen-space radius rendering remains future work.
+
+Permanent verification and local evidence (external `Builds/corrective-*`):
+
+- Portable verifier passes: 44 Rust tests, 12 Python checks (including native ABI),
+  standalone managed queue assertions and all eight Rust/WebSocket/C# replay fixtures.
+  Formatting and workspace/all-target Clippy with warnings denied pass.
+- Native ABI checks compare exact top-first PNG RGBA/alpha, JPEG alpha, every truncated
+  fixture, actual/header dimension mismatch, undersized output and canary boundaries,
+  and a generated 1280×720 maximum-size image. Queue tests cover one worker, saturation,
+  stale scrub results, active reset with reused blob IDs, terminal failure and staging caps.
+- `CorrectiveVerification.Run` passes mixed malformed PNG/JPEG with a valid peer,
+  repeated failed applies, zero-byte allocation checks, and five create/remove/reset
+  lifetimes. Native texture and owned mesh counts return to baseline after player-frame
+  deferred destruction. MSAA4 zero/full/partial alpha and opacity fades pass over the
+  actual Points, Meshes and Depth shaders. Measured background green is 1.0 at zero
+  coverage and approximately 0.737 at half coverage after sRGB readback. A permanent
+  maximum-size Unity fixture uploads 3,686,400 bytes under the 32 KiB allowance and
+  1 ms deadline, releases staging, and records about 0.30 ms peak apply in this local
+  run. This is workstation evidence, not a PICO timing measurement.
+- All three Cursor replay scenarios pass through the permanent
+  `scripts/verify-image-replays.py`: encoded images, camera planes and RGB-D, each with
+  timeline cycling, frame-20 pointer scrub, hide/reopen and retained caches.
+
+Reproduce native builds with `scripts/dev run -- python3 scripts/build-image-decoder.py`;
+run portable checks with `scripts/dev run -- python3 scripts/verify-local.py`. Run
+`RerunXR.Spikes.Editor.CorrectiveVerification.Run` through guarded Unity batch mode,
+then `scripts/dev run -- python3 scripts/verify-image-replays.py`. Build the player
+with `WalkingSkeletonBuild.RgbdAndroid`; Configure includes the native plugins and
+image-plane material/shader references. See [native build details](../native/image_decoder/README.md).
+
+A fresh Android ARM64 IL2CPP APK builds successfully (65,966,757 bytes), including
+the complete decoder notices in StreamingAssets. Package inspection finds the stripped ARM64 decoder, exported
+`rx_decode`, only system `libm`/`libdl`/`libc` dependencies, and the generated
+`RerunXRClient.cpp` P/Invoke call site. `scripts/verify-android-decoder.py` records
+this evidence and explicitly marks runtime loading unverified.
+
+No Android/PICO device is connected (`adb devices` is empty). IL2CPP runtime decoder
+loading, PICO Vulkan stereo, sustained loads, frame timing and thermal acceptance
+remain hardware verification. This corrective milestone does not close the full image
+or M2 exit gate. Known Unity Quick Search startup exceptions remain unrelated to the
+passing product checks.

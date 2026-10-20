@@ -18,7 +18,7 @@ namespace RerunXR.Spikes.Editor
             var hex=(string)fixture["frame_hex"]; var bytes=new byte[hex.Length/2];
             for(var i=0;i<bytes.Length;i++) bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
             var tile=new ImageTile(bytes); var cache=new BlobCache(4096); cache.Add(tile.Header.BlobId,bytes);
-            var root=new GameObject("Image verification"); var renderer=root.AddComponent<ImagePanelRenderer>();
+            var root=new GameObject("Image verification"); var renderer=root.AddComponent<ImagePanelRenderer>(); renderer.applyMilliseconds=1000;
             try
             {
                 var ids=new[]{tile.Header.BlobId};
@@ -67,15 +67,16 @@ namespace RerunXR.Spikes.Editor
             var hex=(string)fixture["png_frame_hex"]; var bytes=new byte[hex.Length/2];
             for(var i=0;i<bytes.Length;i++) bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
             var tile=new ImageTile(bytes); var cache=new BlobCache(1<<20); cache.Add(tile.Header.BlobId,bytes);
-            var root=new GameObject("Encoded image verification"); var renderer=root.AddComponent<ImagePanelRenderer>();
+            var root=new GameObject("Encoded image verification"); var renderer=root.AddComponent<ImagePanelRenderer>(); renderer.applyMilliseconds=1000;
             try
             {
                 var ids=new[]{tile.Header.BlobId};
                 Require(!renderer.Apply(ids,cache,7) && renderer.LastUploadBytes==0,"Encoded image upload exceeded row budget");
-                Require(!renderer.Apply(ids,cache,8) && renderer.Get(ids[0])==null && renderer.LastUploadBytes==8,"Partial encoded image became visible");
-                Require(renderer.Apply(ids,cache,8) && renderer.Get(ids[0]).Decoded!=null,"Chunked encoded image did not complete");
+                var deadline=DateTime.UtcNow.AddSeconds(10);
+                while (renderer.LastUploadBytes==0 && DateTime.UtcNow<deadline) { renderer.Apply(ids,cache,8); System.Threading.Thread.Sleep(1); }
+                Require(renderer.Get(ids[0])==null && renderer.LastUploadBytes==8,"Partial encoded image became visible");
+                Require(renderer.Apply(ids,cache,8) && renderer.Get(ids[0]).Decoded==null && renderer.StagingBytes==0,"Chunked encoded image did not release staging");
                 var resource=renderer.Get(ids[0]);
-                Require(resource.Decoded[7]==128,"PNG alpha did not survive decode");
                 DecodedBytes(resource);
                 Require(renderer.Apply(ids,cache,8) && renderer.LastUploadBytes==0,"Cached encoded image uploaded twice");
             }
@@ -85,7 +86,7 @@ namespace RerunXR.Spikes.Editor
         {
             var request=AsyncGPUReadback.Request(resource.Texture,0,TextureFormat.RGBA32); request.WaitForCompletion();
             Require(!request.hasError,"Encoded image GPU readback failed");
-            Require(request.GetData<byte>().ToArray().SequenceEqual(resource.Decoded),"GPU texture differs from decoded PNG rows/alpha");
+            Require(request.GetData<byte>().ToArray().SequenceEqual(new byte[]{255,0,0,255,0,255,0,128,0,0,255,255,255,255,255,0}),"GPU texture differs from decoded PNG rows/alpha");
         }
         public static bool EncodedReady(WorkspacePresenter presenter) => !presenter.Loading && presenter.Session.Scene.Entities.Count==7 && presenter.images.VisibleCount==3 && presenter.Session.Scene.Entities.Values.Count(e=>e.kind=="unsupported")==1 && presenter.Session.Scene.Entities.Values.Where(e=>e.kind=="image").All(e=>presenter.images.Get(e.blob_ids[0])!=null);
         public static void EncodedVerify(WorkspacePresenter presenter,bool interaction)
@@ -97,7 +98,7 @@ namespace RerunXR.Spikes.Editor
                 Require(resource.Tile.Width==(int)entity.Parameters["resolution"][0] && resource.Tile.Height==(int)entity.Parameters["resolution"][1],"Encoded scene dimensions mismatch");
                 if ((string)entity.Parameters["entity_path"]=="/images/png")
                 {
-                    Require(resource.Tile.Format==ImageTile.Png && resource.Decoded!=null && resource.Decoded[7]==128,"PNG pass-through alpha mismatch");
+                    Require(resource.Tile.Format==ImageTile.Png && resource.Decoded==null,"PNG pass-through alpha mismatch");
                     DecodedBytes(resource);
                 }
                 if ((string)entity.Parameters["entity_path"]=="/images/jpeg")

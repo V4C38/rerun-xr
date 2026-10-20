@@ -17,6 +17,7 @@ def run(*args):
 def main():
     if not os.environ.get("RERUN_XR_BUILDS"):
         sys.exit("Run scripts/dev run -- python3 scripts/verify-local.py")
+    run("python3", "scripts/build-image-decoder.py", "macos")
     run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
     run("python3", "-m", "unittest", "discover", "-s", "tests")
     run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")

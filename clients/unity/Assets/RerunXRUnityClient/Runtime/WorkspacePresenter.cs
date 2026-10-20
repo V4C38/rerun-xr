@@ -89,6 +89,7 @@ namespace RerunXR.Presentation
                     if (type == "recording")
                     {
                         Ready = fitted = false; sceneHalfHeight = 0; pendingTime = null;
+                        images.ResetScene(); depths.ResetScene();
                     }
                     if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ") dirty = true;
                     if (type == "scene" && !Ready)
@@ -186,7 +187,7 @@ namespace RerunXR.Presentation
                     var reductions = Session.Scene.Entities.Values.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
-                        string.Join("\n", reductions) + (dirty ? "\nLoading visible tiles…" : "") +
+                        string.Join("\n", reductions) + "\n" + string.Join("\n", images.Diagnostics(imageEntities)) + (dirty ? "\nLoading visible tiles…" : "") +
                         string.Join("", Session.Scene.Entities.Values.Where(e => e.Parameters["reason"]?.Type == JTokenType.String).Select(e => "\n" + (string)e.Parameters["entity_path"] + ": " + (string)e.Parameters["reason"]));
                 }
                 catch (Exception error) { Status = error.Message; dirty = false; }

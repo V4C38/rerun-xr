@@ -9,7 +9,8 @@ namespace RerunXR.Client
     {
         public const int Jpeg = 1, Png = 2, Rgba8 = 4;
         public BinaryHeader Header { get; }
-        public byte[] Frame { get; }
+        public byte[] Frame { get; private set; }
+        public void ReleaseEncodedInput() { if (Format != Rgba8) Frame = Array.Empty<byte>(); }
         public int Width { get; }
         public int Height { get; }
         public int Format { get; }

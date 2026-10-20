@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Diagnostics;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 using Unity.Collections;
@@ -45,6 +46,36 @@ namespace RerunXR.Presentation
         Texture2D staging;
         Material ownedMaterial;
         long pixels;
+        ImageDecodeQueue decodeQueue;
+        ImageDecodeQueue decoder => decodeQueue ?? (decodeQueue = new ImageDecodeQueue());
+        readonly Dictionary<ulong, string> failures = new Dictionary<ulong, string>();
+        public double applyMilliseconds = 1;
+        public double LastApplyMilliseconds { get; private set; }
+        public long StagingBytes => decodeQueue?.ReservedBytes ?? 0;
+        public int WaitingDecodes => decodeQueue?.WaitingCount ?? 0;
+        public double LastDecodeMilliseconds => decodeQueue?.LastDecodeMilliseconds ?? 0;
+        public string Failure(ulong id) => failures.TryGetValue(id, out var error) ? error : null;
+        public ImageDecodeQueue.Phase State(ulong id) => Failure(id) != null ? ImageDecodeQueue.Phase.Failed :
+            Get(id) != null ? ImageDecodeQueue.Phase.Ready : resources.ContainsKey(id) ? ImageDecodeQueue.Phase.Uploading :
+            decodeQueue?.Get(id)?.State ?? ImageDecodeQueue.Phase.Queued;
+        public bool Settled(ulong id) => Get(id) != null || Failure(id) != null;
+        public string[] Diagnostics(IEnumerable<SceneEntity> entities) => entities
+            .Where(e => e.blob_ids.Any(id => Failure(id) != null))
+            .Select(e => (string)e.Parameters["entity_path"] + ": " + string.Join("; ", e.blob_ids.Select(Failure).Where(f => f != null))).ToArray();
+        static void DisposePanel(Panel panel)
+        {
+            Destroy(panel.Root);
+            if (panel.Plane != null) Destroy(panel.Plane);
+            if (panel.PlaneMesh != null) Destroy(panel.PlaneMesh);
+        }
+        void RemoveResource(ulong id)
+        {
+            var resource = resources[id];
+            pixels -= resource.Tile.Pixels;
+            resource.Decoded = null;
+            resource.Texture.Release(); Destroy(resource.Texture);
+            resources.Remove(id); lru.Remove(id); decoder.Release(id); decoder.Forget(id);
+        }
         public long Revision { get; private set; } = -1;
         public int VisibleCount => panels.Count;
         public int LastUploadBytes { get; private set; }
@@ -62,13 +93,15 @@ namespace RerunXR.Presentation
         }
         public void ResetScene()
         {
-            foreach (var panel in panels.Values) { Destroy(panel.Root); if (panel.Plane != null) Destroy(panel.Plane); }
+            foreach (var panel in panels.Values) DisposePanel(panel);
+            foreach (var id in resources.Keys.ToArray()) RemoveResource(id);
+            decodeQueue?.Reset(); failures.Clear();
             panels.Clear(); Revision = -1;
         }
         public void SetScene(IEnumerable<SceneEntity> entities, long revision)
         {
             var visible = entities.ToArray(); var keep = new HashSet<uint>(visible.Select(e => e.entity_idx));
-            foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { Destroy(panels[key].Root); if (panels[key].Plane != null) Destroy(panels[key].Plane); panels.Remove(key); }
+            foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { DisposePanel(panels[key]); panels.Remove(key); }
             foreach (var entity in visible)
             {
                 if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Image panel needs exactly one IMG blob");
@@ -95,68 +128,76 @@ namespace RerunXR.Presentation
         }
         public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
-            LastUploadBytes = 0;
+            var timer = Stopwatch.StartNew(); LastUploadBytes = 0;
             var required = new HashSet<ulong>(references);
-            foreach (var id in required)
-            {
-                if (!resources.TryGetValue(id, out var r))
-                {
-                    var bytes = cache.Get(id); if (bytes == null) continue;
-                    var tile = new ImageTile(bytes);
-                    while (pixels + tile.Pixels > 16777216)
-                    {
-                        var victim = lru.First; while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
-                        if (victim == null) throw new InvalidOperationException("Visible images exceed GPU texture budget");
-                        var old = resources[victim.Value]; pixels -= old.Tile.Pixels; old.Texture.Release(); Destroy(old.Texture); resources.Remove(victim.Value); lru.Remove(victim);
-                    }
-                    var descriptor = new RenderTextureDescriptor(tile.Width,tile.Height) {graphicsFormat=GraphicsFormat.R8G8B8A8_SRGB,depthBufferBits=0,msaaSamples=1,useMipMap=false};
-                    var texture = new RenderTexture(descriptor) {name="Rerun IMG",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
-                    if (!texture.Create()) {Destroy(texture); throw new InvalidOperationException("Could not allocate image texture");}
-                    r = new Resource {Tile=tile,Texture=texture,Decoded=tile.Format==ImageTile.Rgba8?null:Decode(tile)}; resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
-                }
-                lru.Remove(id); lru.AddLast(id);
-                var rowBytes = r.Tile.Width*4;
-                var rows = Math.Min(r.Tile.Height-r.Rows,rowBytes==0?0:uploadBytes/rowBytes);
-                if (rows == 0) continue;
-                if (staging == null || staging.width != r.Tile.Width || staging.height != rows)
-                {
-                    if (staging != null) Destroy(staging);
-                    staging = new Texture2D(r.Tile.Width,rows,TextureFormat.RGBA32,false,false) {name="IMG row staging"};
-                }
-                var count = rows*rowBytes;
-                if (r.Decoded != null) NativeArray<byte>.Copy(r.Decoded,r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
-                else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
-                staging.Apply(false,false);
-                Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
-                r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
-            }
-            return required.All(id => Get(id) != null);
-        }
-        static byte[] Decode(ImageTile tile)
-        {
-            var count = tile.Header.PayloadLength - 8;
-            var container = new byte[count];
-            Buffer.BlockCopy(tile.Frame, ImageTile.PixelsOffset, container, 0, count);
-            var temp = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
+            decoder.SetRequired(required);
+            foreach (var id in resources.Keys.Where(id => !required.Contains(id) && !resources[id].Complete).ToArray()) RemoveResource(id);
             try
             {
-                if (!ImageConversion.LoadImage(temp, container, false)) throw new InvalidOperationException("Encoded image decode failed");
-                if (temp.width != tile.Width || temp.height != tile.Height) throw new InvalidOperationException("Decoded image size does not match the IMG header");
-                var raw = temp.GetPixels32();
-                var decoded = new byte[tile.Pixels * 4];
-                for (var y = 0; y < tile.Height; y++)
+                foreach (var id in required)
                 {
-                    var source = (tile.Height - 1 - y) * tile.Width;
-                    for (var x = 0; x < tile.Width; x++)
+                    if (Failure(id) != null) continue;
+                    Resource r = null;
+                    try
                     {
-                        var pixel = raw[source + x];
-                        var at = (y * tile.Width + x) * 4;
-                        decoded[at] = pixel.r; decoded[at + 1] = pixel.g; decoded[at + 2] = pixel.b; decoded[at + 3] = pixel.a;
+                        if (!resources.TryGetValue(id, out r))
+                        {
+                            var bytes = cache.Get(id); if (bytes == null) continue;
+                            var tile = new ImageTile(bytes);
+                            var job = decoder.Get(id);
+                            if (tile.Format != ImageTile.Rgba8)
+                            {
+                                if (job == null) { decoder.Enqueue(id, tile); continue; }
+                                if (job.State == ImageDecodeQueue.Phase.Failed) { failures[id] = job.Error; continue; }
+                                if (job.State != ImageDecodeQueue.Phase.Uploading) continue;
+                            }
+                            if (uploadBytes < tile.Width * 4 || timer.Elapsed.TotalMilliseconds >= applyMilliseconds) continue;
+                            while (pixels + tile.Pixels > 16777216)
+                            {
+                                var victim = lru.First;
+                                while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
+                                if (victim == null) throw new InvalidOperationException("Visible images exceed GPU texture budget");
+                                RemoveResource(victim.Value);
+                            }
+                            var descriptor = new RenderTextureDescriptor(tile.Width,tile.Height) {graphicsFormat=GraphicsFormat.R8G8B8A8_SRGB,depthBufferBits=0,msaaSamples=1,useMipMap=false};
+                            var texture = new RenderTexture(descriptor) {name="Rerun IMG",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+                            try
+                            {
+                                if (!texture.Create()) throw new InvalidOperationException("Could not allocate image texture");
+                                r = new Resource {Tile=tile,Texture=texture,Decoded=job?.Output};
+                                resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
+                            }
+                            catch { texture.Release(); Destroy(texture); throw; }
+                        }
+                        lru.Remove(id); lru.AddLast(id);
+                        var rowBytes = r.Tile.Width*4;
+                        while (!r.Complete && uploadBytes >= rowBytes && timer.Elapsed.TotalMilliseconds < applyMilliseconds)
+                        {
+                            // A chunk is at most 16 KiB, except for a single wider row.
+                            var rows = Math.Min(r.Tile.Height-r.Rows, Math.Min(uploadBytes/rowBytes, Math.Max(1,16384/rowBytes)));
+                            if (staging == null || staging.width != r.Tile.Width || staging.height != rows)
+                            {
+                                if (staging != null) Destroy(staging);
+                                staging = new Texture2D(r.Tile.Width,rows,TextureFormat.RGBA32,false,false) {name="IMG row staging"};
+                            }
+                            var count = rows*rowBytes;
+                            if (r.Decoded != null) NativeArray<byte>.Copy(r.Decoded,r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
+                            else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
+                            staging.Apply(false,false);
+                            Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
+                            r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
+                        }
+                        if (r.Complete) { r.Decoded=null; r.Tile.ReleaseEncodedInput(); decoder.Release(id); }
+                    }
+                    catch (Exception error)
+                    {
+                        if (resources.ContainsKey(id)) RemoveResource(id);
+                        decoder.Release(id); failures[id]=error.Message;
                     }
                 }
-                return decoded;
+                return required.All(Settled);
             }
-            finally { UnityEngine.Object.Destroy(temp); }
+            finally { LastApplyMilliseconds=timer.Elapsed.TotalMilliseconds; }
         }
         void LateUpdate()
         {
@@ -235,7 +276,7 @@ namespace RerunXR.Presentation
         void OnDestroy()
         {
             ResetScene(); if (staging != null) Destroy(staging); if (ownedMaterial != null) Destroy(ownedMaterial);
-            foreach(var r in resources.Values) {r.Texture.Release(); Destroy(r.Texture);} resources.Clear(); lru.Clear(); pixels=0;
+            decodeQueue?.Dispose();
         }
     }
 }

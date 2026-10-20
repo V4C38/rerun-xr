@@ -16,6 +16,7 @@ namespace RerunXR.Spikes.Editor
         [MenuItem("Rerun XR/M1/Configure replay")]
         public static void Configure()
         {
+            PrepareDecoderPlugins();
             PlatformProbeBuild.Configure();
             var camera = Camera.main;
             camera.fieldOfView = 90;
@@ -53,6 +54,22 @@ namespace RerunXR.Spikes.Editor
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
+        }
+        public static void PrepareDecoderPlugins()
+        {
+            foreach (var path in new[] { "Assets/Plugins/macOS/librerun_image_decoder.dylib", "Assets/Plugins/Android/arm64-v8a/librerun_image_decoder.so" })
+            {
+                if (!File.Exists(path)) throw new InvalidOperationException("Native image decoder missing. Run scripts/dev run -- python3 scripts/build-image-decoder.py");
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                var plugin = (PluginImporter)AssetImporter.GetAtPath(path);
+                bool android = path.EndsWith(".so", StringComparison.Ordinal);
+                plugin.SetCompatibleWithAnyPlatform(false);
+                plugin.SetCompatibleWithEditor(!android);
+                plugin.SetCompatibleWithPlatform(BuildTarget.Android, android);
+                if (android) plugin.SetPlatformData(BuildTarget.Android, "CPU", "ARM64");
+                else { plugin.SetEditorData("OS", "OSX"); plugin.SetEditorData("CPU", "ARM64"); }
+                plugin.SaveAndReimport();
+            }
         }
         [MenuItem("Rerun XR/M1/Build Android replay")]
         public static void Android() { Build("m1"); }

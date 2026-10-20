@@ -7,13 +7,14 @@ Shader "RerunXR/ImagePlane"
     }
     SubShader
     {
-        Tags { "RenderType"="Transparent" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }
+        Tags { "RenderType"="Opaque" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
             Cull Off
             ZWrite On
             ZTest LEqual
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend Off
+            AlphaToMask On
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex Vert
@@ -38,7 +39,9 @@ Shader "RerunXR/ImagePlane"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float4 color = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
-                return float4(color.rgb, color.a * _Opacity);
+                float coverage = saturate(color.a * _Opacity);
+                if (coverage <= 0) discard;
+                return float4(color.rgb, coverage);
             }
             ENDHLSL
         }

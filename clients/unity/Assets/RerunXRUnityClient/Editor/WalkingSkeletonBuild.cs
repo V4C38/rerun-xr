@@ -18,6 +18,7 @@ namespace RerunXR.Spikes.Editor
         {
             PlatformProbeBuild.Configure();
             var camera = Camera.main;
+            camera.fieldOfView = 90;
             UnityEngine.Object.DestroyImmediate(GameObject.Find("Stereo reference cube"));
             UnityEngine.Object.DestroyImmediate(GameObject.Find("Platform measurements"));
             var theme = AssetDatabase.LoadAssetAtPath<RerunTheme>(Root + "Settings/RerunTheme.asset");
@@ -29,6 +30,10 @@ namespace RerunXR.Spikes.Editor
             renderer.lod = AssetDatabase.LoadAssetAtPath<ComputeShader>(Root + "Shaders/PointLod.compute");
             if (renderer.lod == null) throw new InvalidOperationException("Point LOD compute shader is missing");
             var presenter = new GameObject("RerunXRUnityClient").AddComponent<WorkspacePresenter>();
+            var lineMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Lines.mat");
+            if (lineMaterial == null) { lineMaterial = new Material(Shader.Find("RerunXR/Lines")); AssetDatabase.CreateAsset(lineMaterial, Root + "Settings/Lines.mat"); }
+            var lines = workspace.AddComponent<RoboticsLineRenderer>(); lines.points = renderer; lines.motion = motion; lines.material = lineMaterial;
+            presenter.lines = lines;
             presenter.view = camera; presenter.points = renderer; presenter.motion = motion; presenter.theme = theme;
             var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
             PlayerSettings.productName = "Rerun XR";
@@ -39,7 +44,10 @@ namespace RerunXR.Spikes.Editor
             AssetDatabase.SaveAssets();
         }
         [MenuItem("Rerun XR/M1/Build Android replay")]
-        public static void Android()
+        public static void Android() { Build("m1"); }
+        [MenuItem("Rerun XR/M2/Build Android robotics replay")]
+        public static void RoboticsAndroid() { Build("m2"); }
+        static void Build(string milestone)
         {
             Configure();
             var root = Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");
@@ -52,8 +60,8 @@ namespace RerunXR.Spikes.Editor
                 PlayerSettings.Android.keystorePass = "android"; PlayerSettings.Android.keyaliasName = "androiddebugkey"; PlayerSettings.Android.keyaliasPass = "android";
                 PlatformProbeBuild.Validate();
                 EditorSceneManager.OpenScene(ScenePath);
-                Directory.CreateDirectory(Path.Combine(root, "m1"));
-                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, "m1/rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development);
+                Directory.CreateDirectory(Path.Combine(root, milestone));
+                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development);
                 if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Replay Android build failed");
             }
             finally

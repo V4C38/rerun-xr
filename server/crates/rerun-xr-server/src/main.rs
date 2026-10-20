@@ -29,12 +29,14 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture"])]
     connect: Option<String>,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "robotics_fixture")]
     fixture: bool,
+    #[arg(long)]
+    robotics_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -73,14 +75,19 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture {
+        } else if args.fixture || args.robotics_fixture {
             let mut hub = StoreHub::default();
-            for message in rerun_xr_ingest::deterministic_fixture()? {
+            let messages = if args.robotics_fixture {
+                rerun_xr_ingest::robotics::fixture()?
+            } else {
+                rerun_xr_ingest::deterministic_fixture()?
+            };
+            for message in messages {
                 hub.ingest(&message)?;
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), or --fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, or --robotics-fixture");
         }
     })
     .await??;
@@ -270,6 +277,12 @@ impl ClientSession {
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
         let store = self.store.as_ref().context("No active recording")?;
         let (coordinates, extracted) = hub.points_at(store, &self.timeline, self.time, self.cap)?;
+        let auxiliary = hub.auxiliary_at(
+            store,
+            &self.timeline,
+            self.time,
+            &extracted.iter().map(|e| e.path.clone()).collect(),
+        )?;
         let quotas = rerun_xr_scene::density_quotas(
             &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
             self.budget,
@@ -316,6 +329,43 @@ impl ClientSession {
                 "params":{"entity_path":entity.path,"sample_time":entity.sample_time},
                 "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
         }
+        if self.visible {
+            for entity in auxiliary {
+                let entity_idx = self.entities[&entity.path];
+                if let Some(existing) = entities
+                    .iter_mut()
+                    .find(|e| e["entity_idx"].as_u64() == Some(entity_idx as u64))
+                {
+                    existing["params"]["reason"] = json!(entity.reason);
+                    existing["params"]["unsupported_archetypes"] = json!(entity.archetypes);
+                    continue;
+                }
+                let mut ids = Vec::new();
+                let mut count = 0;
+                let kind = if let Some(tile) = entity.lines {
+                    count = tile.strips.iter().map(Vec::len).sum::<usize>();
+                    let payload = tile.encode()?;
+                    let id = blob_id(*b"LINE", &payload);
+                    let frame = Header {
+                        fourcc: *b"LINE",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?;
+                    ids.push(id);
+                    blobs.insert(id, frame);
+                    "lines"
+                } else {
+                    "unsupported"
+                };
+                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
+                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"rate_reason":"auxiliary geometry rate estimation and caps are pending"},
+                    "rate":{"delivered_hz":0,"source_hz":0},"density":{"delivered":count,"source":count,"unit":"vertices"}}));
+            }
+        }
         self.blobs = Arc::new(blobs);
         Ok(vec![
             json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]}),
@@ -350,7 +400,13 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     if protocol != PROTOCOL || token != *app.token || !ts_client.is_finite() {
         failure(
             &mut socket,
-            if protocol != PROTOCOL { "protocol_mismatch" } else if token != *app.token { "unauthorized" } else { "invalid_request" },
+            if protocol != PROTOCOL {
+                "protocol_mismatch"
+            } else if token != *app.token {
+                "unauthorized"
+            } else {
+                "invalid_request"
+            },
             "Protocol or session token is invalid",
         )
         .await?;
@@ -359,15 +415,22 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
-        ensure!(client.min_rate.is_finite() && (1.0..=10.0).contains(&client.min_rate), "min_rates must be 1..=10 Hz");
+        ensure!(
+            client.min_rate.is_finite() && (1.0..=10.0).contains(&client.min_rate),
+            "min_rates must be 1..=10 Hz"
+        );
         client.budget(rates, budgets)
     })();
-    if let Err(error) = negotiation { failure(&mut socket, "invalid_request", error).await?; socket.close().await?; return Ok(()); }
+    if let Err(error) = negotiation {
+        failure(&mut socket, "invalid_request", error).await?;
+        socket.close().await?;
+        return Ok(());
+    }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D"],"compression":[],"time_modes":["paused"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)"],"compression":[],"time_modes":["paused"]}})).await?;
     let catalog = {
         app.hub
             .lock()
@@ -377,8 +440,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     send(&mut socket, json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":"snapshot","state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
     if let Some(store) = catalog
         .iter()
-        .filter(|r| r.recording)
-        .next()
+        .find(|r| r.recording)
         .filter(|_| catalog.iter().filter(|r| r.recording).count() == 1)
     {
         let frames = {
@@ -576,10 +638,14 @@ mod tests {
         let (uri, task) = start().await?;
         let mut client = hello(&uri).await?;
         let _ = scene(&mut client).await?;
-        command(&mut client, json!({"type":"budget_request","budgets":{"max_points":3}})).await?;
+        command(
+            &mut client,
+            json!({"type":"budget_request","budgets":{"max_points":3}}),
+        )
+        .await?;
         let reduced = scene(&mut client).await?;
         let entities = reduced["entities"].as_array().unwrap();
-        assert_eq!(entities.len(), 3);
+        assert_eq!(entities.len(), 3, "{reduced}");
         assert!(entities.iter().all(|e| e["density"]["delivered"] == 1));
         assert_eq!(reduced["decimated"].as_array().unwrap().len(), 2);
         task.abort();

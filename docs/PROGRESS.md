@@ -55,6 +55,35 @@ adb shell am start -n com.rerunxr.client/com.unity3d.player.UnityPlayerActivity 
 
 Run those Android commands inside `scripts/dev shell`, with the Unity Android SDK platform-tools directory on PATH.
 
-Full M1 exit criteria remain open: QR scanning, Boxes3D, prefetch, a fully world-anchored interactive timeline/panel treatment and hidden-view subscriptions. There is no claim of measured headset refresh, stereo correctness, point-budget defaults, direct mapped-memory throughput or a Go2 demo. Live playback, other archetypes and later milestones remain pending. The [protocol](../PROTOCOL.md) lists the current supported subset.
+Full M1 exit criteria remain open: QR scanning, solid Boxes3D, prefetch, interactive timeline controls and hidden-view subscriptions. Later local work is recorded below. There is no claim of measured headset refresh, stereo correctness, point-budget defaults, direct mapped-memory throughput or a Go2 demo. Live playback, other archetypes and later milestones remain pending. The [protocol](../PROTOCOL.md) lists the current supported subset.
 
 Verified locally: 16 Rust tests, 9 storage-guard tests, portable C# golden/malformed-frame/cache/timing/motion assertions, and Rust-to-C# WebSocket integration passed. Unity Editor replay verification passed with three GPU-resident tiles and nonzero compute-generated indirect draw counts. The ARM64 IL2CPP/Vulkan APK rebuilt successfully with no point-shader errors; PICO/XR validation reports zero errors and one automatic-API-selection recommendation (the project pins API 35). Results: external `Builds/m1-unity-android-verified.log`, `Builds/m1-unity-replay-verification.log`, `Builds/m1/unity-replay-verification.json` and `Builds/m1/rerun-xr-replay.apk`. Unity's Quick Search indexer emitted an Editor startup exception; replay verification itself completed successfully.
+
+## M2 initial robotics geometry checkpoint
+
+Implemented: root-space LineStrips3D and wireframe Boxes3D (center, quaternion or axis-angle rotation, inherited transform, per-strip colors, uniform world/pixel radius). Other archetypes become visible diagnostics. Unsupported data on a point entity adds a diagnostic without replacing its points or duplicating its entity index. Recording metadata stays out of the visual tree, and diagnostics follow latest-at availability.
+
+The portable client validates LINE headers, strip offsets and finite positions using an independent shared fixture. Unity keeps line buffers in a separate 32 MiB LRU owned by GpuResidency. Large line uploads are split across frames; incomplete buffers stay hidden until all bytes arrive. The combined point/line upload budgets are 2 MiB normally and 256 KiB during manipulation. Line vertices are expanded on the GPU. The initial scene fits before appearance; its lower bound sits at the workspace base. The status/timeline surface is world anchored and follows its own motion spring.
+
+The robotics fixture contains three point entities, one trajectory, one box and an unsupported document. A later TextDocument on a point entity checks that unsupported-data diagnostics respect time without hiding points. The local verification script runs both fixture modes through Rust → WebSocket → C# and scrubs to frame 20.
+
+```sh
+scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --robotics-fixture
+# In another terminal:
+scripts/dev run -- python3 scripts/verify-local.py
+scripts/dev build unity --burst-disable-compilation -executeMethod RerunXR.Spikes.Editor.WalkingSkeletonBuild.RoboticsAndroid
+```
+
+For Editor/GPU verification, run the fixture server on localhost:8787 with a token supplied through `RERUN_XR_TOKEN`, then use the same environment token inside `scripts/dev shell`:
+
+```sh
+RERUN_XR_VERIFY_ROBOTICS=1 scripts/dev unity -batchmode -buildTarget Android \
+  --burst-disable-compilation -executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run \
+  -logFile "$RERUN_XR_BUILDS/m2-unity-robotics-verification.log"
+```
+
+Verification checks three resident point tiles, GPU-generated point draw counts, two complete LINE uploads containing 14 segments, the unsupported document, axis conversion, and a byte-for-byte chunked GPU upload. It saves `Builds/m2/unity-robotics-verification.json` and a settled mono capture at `Builds/m2/local-replay.png`. The desktop camera has a 90° field of view for the workspace fixture; actual headset projection remains runtime controlled.
+
+This is a partial M2 checkpoint. Meshes, voxel maps, solid primitives/INST, POSE, pinholes/depth, labels, images/video, series/log panels, MCAP lenses and recorded blueprints remain pending. Auxiliary class rate caps, recursive clears, custom components without archetypes, network pairing and full device input/presentation remain open. M0 hardware gates and the full M1/M2 exit criteria have not been declared complete.
+
+Verified: all 19 Rust tests and 9 storage tests pass; both C# integration fixtures pass, including frame-20 scrubbing and additional-archetype visibility. Cargo formatting and Clippy with warnings denied pass. Unity GPU verification, byte-exact chunked uploads and the settled mono capture pass. The final Android build succeeds, contains only ARM64 native libraries, includes IL2CPP and Internet permission, and reports zero required PICO/XR validation errors (one API-selection recommendation). The 91.3 MB APK is external `Builds/m2/rerun-xr-replay.apk`; build log: `Builds/m2-unity-android.log`. Temporary verification servers were stopped. No headset or robot result is inferred from these checks.

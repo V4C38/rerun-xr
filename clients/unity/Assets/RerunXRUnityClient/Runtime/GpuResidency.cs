@@ -15,6 +15,16 @@ namespace RerunXR.Presentation
         readonly Dictionary<ulong, int> resident = new Dictionary<ulong, int>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
         readonly Stack<int> free = new Stack<int>();
+        public sealed class LineResource
+        {
+            public GraphicsBuffer Buffer;
+            public LineTile Tile;
+            public int Uploaded;
+            public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
+        }
+        readonly Dictionary<ulong, LineResource> lines = new Dictionary<ulong, LineResource>();
+        readonly LinkedList<ulong> lineLru = new LinkedList<ulong>();
+        long lineBytes;
         readonly int capacity;
         public int Count { get; private set; }
         public GpuResidency(int maxBytes)
@@ -54,6 +64,41 @@ namespace RerunXR.Presentation
             if (slots.Count != 0) Slots.SetData(slots.ToArray()); Count = slots.Count;
             return Count == required.Count;
         }
-        public void Dispose() { Arena.Dispose(); Slots.Dispose(); }
+        public LineResource Line(ulong id) => lines.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
+        public bool ApplyLines(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
+        {
+            const long limit = 32 * 1024 * 1024;
+            var required = new HashSet<ulong>(references);
+            foreach (var id in required)
+            {
+                if (!lines.ContainsKey(id))
+                {
+                    var bytes = cache.Get(id); if (bytes == null) continue;
+                    var tile = new LineTile(bytes); var size = tile.Header.PayloadLength;
+                    if (size > limit) throw new InvalidOperationException("LINE blob exceeds GPU geometry budget");
+                    while (lineBytes + size > limit)
+                    {
+                        var victim = lineLru.First;
+                        while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
+                        if (victim == null) throw new InvalidOperationException("Visible lines exceed GPU budget");
+                        var entry = lines[victim.Value]; lineBytes -= entry.Tile.Header.PayloadLength; entry.Buffer.Dispose(); lines.Remove(victim.Value); lineLru.Remove(victim);
+                    }
+                    var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4);
+                    var resource = new LineResource { Buffer = buffer, Tile = tile }; resource.Properties.SetBuffer("_Lines", buffer);
+                    lines.Add(id, resource); lineBytes += size;
+                }
+                var pending = lines[id];
+                var copy = Math.Min(pending.Tile.Header.PayloadLength - pending.Uploaded, uploadBytes / 4 * 4);
+                if (copy > 0)
+                {
+                    var mapped = pending.Buffer.LockBufferForWrite<uint>(pending.Uploaded / 4, copy / 4);
+                    NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
+                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;
+                }
+                lineLru.Remove(id); lineLru.AddLast(id);
+            }
+            return required.All(id => Line(id) != null);
+        }
+        public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); }
     }
 }

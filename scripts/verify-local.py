@@ -20,32 +20,33 @@ def main():
     run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
     run("python3", "-m", "unittest", "discover", "-s", "tests")
     run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-    token = secrets.token_urlsafe(24)
-    env = dict(os.environ, RERUN_XR_TOKEN=token)
-    binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server"
-    with subprocess.Popen([str(binary), "--fixture", "--bind", f"127.0.0.1:{port}"], env=env, stdout=subprocess.DEVNULL) as server:
-        try:
-            for attempt in range(100):
-                if server.poll() is not None:
-                    raise RuntimeError("Server failed to start")
-                try:
-                    with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1):
-                        break
-                except OSError:
-                    time.sleep(.1)
-            else:
-                raise RuntimeError("Server readiness timed out")
-            run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--", f"ws://127.0.0.1:{port}/ws", token)
-        finally:
-            server.terminate()
+    for fixture in ("--fixture", "--robotics-fixture"):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        token = secrets.token_urlsafe(24)
+        env = dict(os.environ, RERUN_XR_TOKEN=token)
+        binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server"
+        with subprocess.Popen([str(binary), fixture, "--bind", f"127.0.0.1:{port}"], env=env, stdout=subprocess.DEVNULL) as server:
             try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait()
+                for attempt in range(100):
+                    if server.poll() is not None:
+                        raise RuntimeError("Server failed to start")
+                    try:
+                        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=1):
+                            break
+                    except OSError:
+                        time.sleep(.1)
+                else:
+                    raise RuntimeError("Server readiness timed out")
+                run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--", f"ws://127.0.0.1:{port}/ws", token, *(["robotics"] if fixture == "--robotics-fixture" else []))
+            finally:
+                server.terminate()
+                try:
+                    server.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    server.kill()
+                    server.wait()
     print("PASS: local replay verification completed")
 
 

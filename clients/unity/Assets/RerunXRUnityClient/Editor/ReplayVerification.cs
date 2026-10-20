@@ -18,11 +18,15 @@ namespace RerunXR.Spikes.Editor
         {
             if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RERUN_XR_TOKEN"))) throw new InvalidOperationException("RERUN_XR_TOKEN is required");
             EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            var shader = Shader.Find("RerunXR/Points");
-            if (ShaderUtil.GetShaderMessages(shader).Any(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error))
-                throw new InvalidOperationException("Point shader has compile errors");
+            foreach (var name in new[] { "RerunXR/Points", "RerunXR/Lines" })
+            {
+                var shader = Shader.Find(name);
+                if (shader == null || ShaderUtil.GetShaderMessages(shader).Any(m => m.severity == UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error))
+                    throw new InvalidOperationException(name + " has compile errors");
+            }
             var axes = WorkspacePresenter.Axes("RFU");
             if (axes.MultiplyVector(new Vector3(1, 2, 3)) != new Vector3(1, 3, 2)) throw new InvalidOperationException("RFU conversion failed");
+            VerifyChunkedLineUpload();
             SessionState.SetBool(Active, true); SessionState.SetString(Deadline, DateTime.UtcNow.AddSeconds(120).ToString("O"));
             EditorApplication.isPlaying = true;
         }
@@ -35,19 +39,61 @@ namespace RerunXR.Spikes.Editor
                 if (!EditorApplication.isPlaying) return;
                 var presenter = UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();
                 if (presenter == null || !presenter.Ready || presenter.points.Residency == null || presenter.points.Residency.Count != 3) return;
+                var robotics = Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_ROBOTICS") == "1";
+                if (robotics && (presenter.lines.Visible.Count != 2 || presenter.lines.Visible.Any(id => presenter.points.Residency.Line(id) == null))) return;
+                if (presenter.motion.Opacity < .999f || Mathf.Abs(presenter.motion.transform.localScale.x - presenter.motion.targetScale) > .002f) return;
                 if (++frames < 30) return;
-                if (presenter.Session.Scene.Entities.Count != 3) throw new InvalidOperationException("Unexpected fixture scene");
+                if (presenter.Session.Scene.Entities.Count != (robotics ? 6 : 3)) throw new InvalidOperationException("Unexpected fixture scene");
                 var commands = new uint[presenter.points.Residency.Count * 4];
                 presenter.points.IndirectArguments.GetData(commands);
                 var vertices = commands[0] + commands[4] + commands[8];
                 if (vertices == 0 || vertices > 36) throw new InvalidOperationException("GPU LOD produced invalid indirect point counts: " + vertices);
-                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), "m1/unity-replay-verification.json");
+                if (robotics)
+                {
+                    if (presenter.lines.Visible.Sum(id => presenter.points.Residency.Line(id).Tile.Segments) != 14) throw new InvalidOperationException("Unexpected line/box segments");
+                    foreach (var id in presenter.lines.Visible)
+                    {
+                        var resource = presenter.points.Residency.Line(id); var header = new uint[4]; resource.Buffer.GetData(header);
+                        if (header[0] != resource.Tile.Strips || header[1] != resource.Tile.Points) throw new InvalidOperationException("GPU LINE upload mismatch");
+                    }
+                }
+                var path = Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"), robotics ? "m2/unity-robotics-verification.json" : "m1/unity-replay-verification.json");
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllText(path, "{\"result\":\"passed\",\"entities\":3,\"resident_tiles\":3,\"axis_conversion\":\"RFU\",\"frames_after_upload\":30}");
-                Debug.Log("RERUN_XR_M1_REPLAY_PASS: Rust fixture → WebSocket → Unity scene → 3 resident GPU tiles");
+                Capture(presenter, Path.Combine(Path.GetDirectoryName(path), "local-replay.png"));
+                File.WriteAllText(path, robotics ? "{\"result\":\"passed\",\"entities\":6,\"point_tiles\":3,\"line_blobs\":2,\"segments\":14,\"unsupported_cards\":1}" : "{\"result\":\"passed\",\"entities\":3,\"resident_tiles\":3,\"axis_conversion\":\"RFU\",\"frames_after_upload\":30}");
+                Debug.Log(robotics ? "RERUN_XR_M2_ROBOTICS_PASS: 3 PNTS + box/line GPU blobs + visible unsupported document" : "RERUN_XR_M1_REPLAY_PASS: Rust fixture → WebSocket → Unity scene → 3 resident GPU tiles");
                 SessionState.SetBool(Active, false); EditorApplication.Exit(0);
             }
             catch (Exception error) { SessionState.SetBool(Active, false); Debug.LogException(error); EditorApplication.Exit(1); }
+        }
+        static void VerifyChunkedLineUpload()
+        {
+            var fixture = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath, "../../../tests/fixtures/lines.json"))));
+            var hex = (string)fixture["frame_hex"]; var bytes = new byte[hex.Length / 2];
+            for (var i = 0; i < bytes.Length; i++) bytes[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+            var tile = new RerunXR.Client.LineTile(bytes); var cache = new RerunXR.Client.BlobCache(4096); cache.Add(tile.Header.BlobId, bytes);
+            using (var residency = new GpuResidency(GpuResidency.SlotBytes))
+            {
+                var ids = new[] { tile.Header.BlobId };
+                if (residency.ApplyLines(ids, cache, 16) || residency.Line(ids[0]) != null) throw new InvalidOperationException("Incomplete LINE upload became visible");
+                for (var i = 16; i < tile.Header.PayloadLength; i += 16) residency.ApplyLines(ids, cache, 16);
+                var resource = residency.Line(ids[0]); if (resource == null) throw new InvalidOperationException("Chunked LINE upload did not finish");
+                var words = new uint[tile.Header.PayloadLength / 4]; resource.Buffer.GetData(words); var copy = new byte[tile.Header.PayloadLength]; Buffer.BlockCopy(words, 0, copy, 0, copy.Length);
+                if (!copy.SequenceEqual(bytes.Skip(24))) throw new InvalidOperationException("Chunked LINE upload corrupted bytes");
+            }
+        }
+        static void Capture(WorkspacePresenter presenter, string path)
+        {
+            var target = new RenderTexture(1024, 1024, 24);
+            var previous = presenter.view.targetTexture; var active = RenderTexture.active;
+            var image = new Texture2D(1024, 1024, TextureFormat.RGB24, false);
+            try
+            {
+                presenter.view.targetTexture = target;
+                presenter.points.SendMessage("LateUpdate"); presenter.lines.SendMessage("LateUpdate");
+                presenter.view.Render(); RenderTexture.active = target; image.ReadPixels(new Rect(0, 0, 1024, 1024), 0, 0); image.Apply(); File.WriteAllBytes(path, image.EncodeToPNG());
+            }
+            finally { presenter.view.targetTexture = previous; RenderTexture.active = active; target.Release(); UnityEngine.Object.DestroyImmediate(target); UnityEngine.Object.DestroyImmediate(image); }
         }
     }
 }

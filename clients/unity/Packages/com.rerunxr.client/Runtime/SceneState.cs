@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace RerunXR.Client
 {
@@ -14,6 +15,7 @@ namespace RerunXR.Client
         public ulong[] blob_ids = Array.Empty<ulong>(); public float[] pos = new float[3];
         public float[] quat = new float[] { 0, 0, 0, 1 }; public float[] scale = new float[] { 1, 1, 1 };
         public Rate rate = new Rate(); public Density density = new Density();
+        [JsonProperty("params")] public JObject Parameters = new JObject();
         public bool Reduced => rate.delivered_hz < rate.source_hz || density.delivered < density.source;
     }
     public sealed class SceneSnapshot

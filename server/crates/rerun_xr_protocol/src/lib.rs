@@ -1,6 +1,7 @@
 //! Portable rerun-xr/1 framing and point tiles. All multibyte fields are little endian.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+pub mod lines;
 
 pub const PROTOCOL: &str = "rerun-xr/1";
 pub const HEADER_SIZE: usize = 24;

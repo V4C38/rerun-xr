@@ -27,6 +27,7 @@ namespace RerunXR.Client
         public JObject? Hello { get; private set; }
         public JObject? Recording { get; private set; }
         public JObject? Blueprint { get; private set; }
+        public JArray Recordings { get; private set; } = new JArray();
         public double Now => epoch + clock.Elapsed.TotalSeconds;
         public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { Blobs = new BlobCache(blobBudget); }
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
@@ -61,7 +62,14 @@ namespace RerunXR.Client
             var bytes = stream.ToArray();
             if (kind == WebSocketMessageType.Binary)
             {
-                var tile = new PointTile(bytes); Blobs.Add(tile.Header.BlobId, bytes); return "PNTS";
+                var header = BinaryHeader.Read(bytes);
+                switch (header.FourCC)
+                {
+                    case "PNTS": _ = new PointTile(bytes); break;
+                    case "LINE": _ = new LineTile(bytes); break;
+                    default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
+                }
+                Blobs.Add(header.BlobId, bytes); return header.FourCC;
             }
             if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Control frame exceeds session limit");
             var text = new UTF8Encoding(false, true).GetString(bytes);
@@ -73,6 +81,7 @@ namespace RerunXR.Client
                     Hello = message;
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
                     Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
+                case "recordings": Recordings = message["recordings"] as JArray ?? throw new InvalidDataException("Invalid recording catalog"); break;
                 case "recording": Recording = message; break;
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;

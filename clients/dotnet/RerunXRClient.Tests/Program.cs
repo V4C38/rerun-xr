@@ -33,25 +33,41 @@ Check(spring.AtRest, "spring did not settle");
 spring.Target = 0; spring.Step(.01, .3); var interrupted = spring.Value; spring.Target = 1;
 Check(spring.Value == interrupted, "retarget jumped");
 Console.WriteLine("PASS: motion settles without overshoot and preserves continuity on interruption");
+var lineFixture = JObject.Parse(File.ReadAllText("tests/fixtures/lines.json"));
+var lineBytes = Convert.FromHexString((string)lineFixture["frame_hex"]!);
+var lineTile = new LineTile(lineBytes);
+Check(lineTile.Strips == 2 && lineTile.Points == 5 && lineTile.Segments == 3 && lineTile.Radius == 2 && lineTile.ScreenSpace, "LINE golden header");
+Check(lineTile.Min.SequenceEqual(new float[]{0,0,0}) && lineTile.Max.SequenceEqual(new float[]{2,2,3}), "LINE bounds");
+for (int count = 0; count < lineBytes.Length; count++) Reject(() => new LineTile(lineBytes[..count]), "truncated LINE accepted");
+var badLine = (byte[])lineBytes.Clone(); Array.Fill(badLine, (byte)255, 44, 4); Reject(() => new LineTile(badLine), "malformed strip offsets accepted");
+Console.WriteLine("PASS: independent LINE golden, bounds, truncation and invalid strip offsets");
 
-if (args.Length == 2)
+if (args.Length >= 2)
 {
+    var robotics = args.Length >= 3 && args[2] == "robotics";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
-    int points = 0; bool frame20 = false;
+    int points = 0; int lines = 0; bool frame20 = false;
     for (int received = 0; received < 100; received++)
     {
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == 3, "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics ? 6 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
-            Check(session.Scene.Entities.Values.Sum(e => e.density.source) == expected, "latest-at fixture scene count");
+            Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
+            if (robotics)
+            {
+                Check(session.Scene.Entities.Values.Count(e => e.kind == "lines") == 2, "box/line presence");
+                Check(session.Scene.Entities.Values.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("TextDocument"), "unsupported entity reason missing");
+                var a = session.Scene.Entities.Values.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/a");
+                Check((a.Parameters["reason"]?.ToString().Contains("TextDocument") == true) == frame20, "additional archetype latest-at visibility");
+            }
         }
-        if (type == "PNTS")
+        if (type == "PNTS" || type == "LINE")
         {
-            points++;
-            if (points == 3 && !frame20)
+            if (type == "PNTS") points++; else lines++;
+            if (points == 3 && (!robotics || lines == 2) && !frame20)
             {
                 frame20 = true; points = 0;
                 await session.SendAsync(new { type = "time_request", timeline = "frame", t = 20, mode = "paused" }, deadline.Token);

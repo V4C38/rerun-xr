@@ -15,6 +15,7 @@ namespace RerunXR.Presentation
             (fade.AtRest ? WorkspaceVisibility.Hidden : WorkspaceVisibility.Closing);
         readonly Spring x = new Spring(), y = new Spring(), z = new Spring(), yaw = new Spring(), scale = new Spring(1), fade = new Spring();
         double last;
+        public void SetInitialScale(float value) { targetScale = value; scale.Value = scale.Target = value; scale.Velocity = 0; }
         void OnEnable() { last = Time.realtimeSinceStartupAsDouble; Application.onBeforeRender += Advance; }
         void OnDisable() { Application.onBeforeRender -= Advance; }
         public void Place(Vector3 position, float angle)

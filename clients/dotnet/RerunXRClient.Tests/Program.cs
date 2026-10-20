@@ -32,6 +32,13 @@ Check(scene.Entities.Count == 2, "failed multi-view replacement changed scene");
 scene.Apply(new SceneSnapshot { entities = new[] { new SceneEntity {entity_idx=7,view_id=2,blob_ids=new ulong[]{44}} } });
 Check(scene.Entities.Count==1 && scene.Entities.ContainsKey(new PresentationKey(2,7)), "removing one view removed peer presentation");
 Console.WriteLine("PASS: per-view presentation identity, shared blob identity and atomic duplicate rejection");
+var composite = new SceneEntity { entity_idx = 12, view_id = 3, kind = "points", blob_ids = new ulong[] { 1 }, attachments = new[] {new ScenePart { kind = "lines", blob_ids = new ulong[] { 2 } }} };
+scene.Apply(new SceneSnapshot {entities = new[]{composite}});
+Check(scene.Entities.Count==1 && scene.Representations.Count==2 && scene.Representations.All(e=>e.Key.Equals(composite.Key)), "attachment invented source identity");
+var beforeParts=scene.Representations;
+Reject(()=>scene.Apply(new SceneSnapshot {entities=new[]{new SceneEntity {entity_idx=12, attachments=new[]{new ScenePart {kind="points"}}}}}), "duplicate attachment kind accepted");
+Check(ReferenceEquals(beforeParts,scene.Representations), "invalid attachments changed live representations");
+scene.Apply(new SceneSnapshot()); Check(scene.Representations.Count==0,"clear retained attached representations");
 var time = new TimelineView(); time.Synchronize(100, 200, 100);
 time.Apply(new TimeSnapshot { t = 1_700_000_000_000_000_001, ts_server = 200, speed = 1, mode = "playing" });
 Check(time.Cursor(101, true) == 1_700_000_001_000_000_001, "nanosecond precision lost");
@@ -104,7 +111,8 @@ if (args.Length >= 2)
     var meshes = args.Length >= 3 && args[2] == "meshes";
     var images = args.Length >= 3 && args[2] == "images";
     var encodedImages = args.Length >= 3 && args[2] == "encoded";
-    var cameraImages = args.Length >= 3 && args[2] == "camera";
+    var sameCamera = args.Length >= 3 && args[2] == "samecamera";
+    var cameraImages = args.Length >= 3 && (args[2] == "camera" || sameCamera);
     var depthFormats = args.Length >= 3 && args[2] == "depthformats";
     var rgbd = depthFormats || args.Length >= 3 && args[2] == "rgbd";
     var depth = args.Length >= 3 && args[2] == "depth";
@@ -116,25 +124,25 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics || rgbd ? 6 : encodedImages ? 7 : meshes || depth || images || cameraImages ? 5 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (sameCamera ? 4 : robotics || rgbd ? 6 : encodedImages ? 7 : meshes || depth || images || cameraImages ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
-            Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
+            Check(session.Scene.Representations.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
             {
-                Check(session.Scene.Entities.Values.Count(e => e.kind == "lines") == 2, "box/line presence");
-                Check(session.Scene.Entities.Values.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("TextDocument"), "unsupported entity reason missing");
-                var a = session.Scene.Entities.Values.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/a");
+                Check(session.Scene.Representations.Count(e => e.kind == "lines") == 2, "box/line presence");
+                Check(session.Scene.Representations.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("TextDocument"), "unsupported entity reason missing");
+                var a = session.Scene.Representations.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/a");
                 Check((a.Parameters["reason"]?.ToString().Contains("TextDocument") == true) == frame20, "additional archetype latest-at visibility");
             }
-            if (meshes) Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
-            if (depth) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Pinholes.Count == 1, "depth/pinhole presence");
-            if (cameraImages) Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 1 && session.Scene.Entities.Values.Count(e => e.kind == "lines") == 1 && session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "camera image plane presence");
-            if (rgbd) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Entities.Values.Count(e => e.kind == "image") == 1 && session.Scene.Pinholes.Count == 1, "rgbd presence");
+            if (meshes) Check(session.Scene.Representations.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
+            if (depth) Check(session.Scene.Representations.Count(e => e.kind == "depth") == 1 && session.Scene.Pinholes.Count == 1, "depth/pinhole presence");
+            if (cameraImages) Check(session.Scene.Representations.Count(e => e.kind == "image") == 1 && session.Scene.Representations.Count(e => e.kind == "lines") == 1 && session.Scene.Representations.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "camera image plane presence");
+            if (rgbd) Check(session.Scene.Representations.Count(e => e.kind == "depth") == 1 && session.Scene.Representations.Count(e => e.kind == "image") == 1 && session.Scene.Pinholes.Count == 1, "rgbd presence");
         }
         if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ")
         {
             if (type == "PNTS") points++; else if (type == "LINE") lines++;
-            var complete = session.Scene.Entities.Values.SelectMany(e => e.blob_ids).All(id => session.Blobs.Get(id) != null);
+            var complete = session.Scene.Representations.SelectMany(e => e.blob_ids).All(id => session.Blobs.Get(id) != null);
             if (points == 3 && complete && (!robotics || lines == 2) && !frame20)
             {
                 frame20 = true; points = 0;
@@ -152,20 +160,20 @@ if (args.Length >= 2)
     }
     if (images)
     {
-        SceneEntity Color() => session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/color");
+        SceneEntity Color() => session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/color");
         async Task ImageScene(object command)
         {
             await session.SendAsync(command,deadline.Token);
             while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while(session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+            while(session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
         }
-        Check(session.Scene.Entities.Values.Count(e=>e.kind=="image")==2 && Color().rate.delivered_hz==10 && Color().rate.source_hz==30 && (long)Color().Parameters["sample_time"]! == 18, "image panel presence/rate sampling");
+        Check(session.Scene.Representations.Count(e=>e.kind=="image")==2 && Color().rate.delivered_hz==10 && Color().rate.source_hz==30 && (long)Color().Parameters["sample_time"]! == 18, "image panel presence/rate sampling");
         var rgba = new ImageTile(session.Blobs.Get(Color().blob_ids[0])!);
         Check(rgba.Width==64 && rgba.Height==48 && rgba.Frame[ImageTile.PixelsOffset+1]==18, "frame20 image pixels");
         await ImageScene(new { type="budget_request", budgets=new { max_image_px=768 }, rates=new { images=2 } });
         Check(Color().density.delivered==768 && Color().density.source==3072 && (long)Color().Parameters["sample_time"]! == 15 && Color().rate.delivered_hz==2, "image size/rate reduction");
         await ImageScene(new { type="time_request",t=4 });
-        Check(session.Scene.Entities.Values.Count(e=>e.kind=="image")==1,"clear retained stale image");
+        Check(session.Scene.Representations.Count(e=>e.kind=="image")==1,"clear retained stale image");
         await ImageScene(new { type="time_request",t=5 });
         Check((long)Color().Parameters["sample_time"]! == 5,"image restart delayed by rate grid");
         foreach(var bad in new object[]{new {type="budget_request",rates=new {images=11}},new {type="budget_request",budgets=new {max_image_px=0}},new {type="budget_request",budgets=new {max_texture_px=1}}})
@@ -187,20 +195,20 @@ if (args.Length >= 2)
     }
     if (encodedImages)
     {
-        SceneEntity Jpeg() => session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/jpeg");
-        SceneEntity Wide() => session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/wide");
+        SceneEntity Jpeg() => session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/jpeg");
+        SceneEntity Wide() => session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/wide");
         async Task EncodedScene(object command)
         {
             await session.SendAsync(command, deadline.Token);
             while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+            while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
         }
-        Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 3 && Jpeg().rate.delivered_hz == 10 && Jpeg().rate.source_hz == 30 && (long)Jpeg().Parameters["sample_time"]! == 18, "encoded panel presence/rate sampling");
+        Check(session.Scene.Representations.Count(e => e.kind == "image") == 3 && Jpeg().rate.delivered_hz == 10 && Jpeg().rate.source_hz == 30 && (long)Jpeg().Parameters["sample_time"]! == 18, "encoded panel presence/rate sampling");
         Check((string?)Jpeg().Parameters["density_method"] == "encoded pass-through" && new ImageTile(session.Blobs.Get(Jpeg().blob_ids[0])!).Format == ImageTile.Jpeg, "JPEG pass-through");
-        Check(new ImageTile(session.Blobs.Get(session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/png").blob_ids[0])!).Format == ImageTile.Png, "PNG pass-through");
-        Check(session.Scene.Entities.Values.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("image/webp"), "unsupported encoded media type");
+        Check(new ImageTile(session.Blobs.Get(session.Scene.Representations.Single(e => (string?)e.Parameters["entity_path"] == "/images/png").blob_ids[0])!).Format == ImageTile.Png, "PNG pass-through");
+        Check(session.Scene.Representations.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("image/webp"), "unsupported encoded media type");
         await EncodedScene(new { type = "time_request", t = 4 });
-        Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 2, "clear retained stale encoded image");
+        Check(session.Scene.Representations.Count(e => e.kind == "image") == 2, "clear retained stale encoded image");
         await EncodedScene(new { type = "time_request", t = 5 });
         Check((long)Jpeg().Parameters["sample_time"]! == 5, "encoded restart delayed by rate grid");
         await EncodedScene(new { type = "budget_request", budgets = new { max_image_px = 256 }, rates = new { images = 10 } });
@@ -223,19 +231,26 @@ if (args.Length >= 2)
     }
     if (cameraImages)
     {
-        var image = session.Scene.Entities.Values.Single(e => e.kind == "image");
+        var image = session.Scene.Representations.Single(e => e.kind == "image");
         Check((string?)image.Parameters["camera_path"] == "/world/camera", "camera path");
         var plane = (JArray)image.Parameters["image_plane"]!;
         Check(plane.Count == 4 && plane.All(corner => corner is JArray xyz && xyz.Count == 3), "four image-plane corners");
         var linked = (JArray)session.Scene.Pinholes[0]!["image_entity_idx"]!;
         Check(linked.Count == 1 && (uint)linked[0]! == image.entity_idx, "pinhole image index");
-        Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && new ImageTile(session.Blobs.Get(image.blob_ids[0])!).Format == ImageTile.Jpeg, "camera image fixture shape");
-        Console.WriteLine("PASS: camera image plane corners, camera path and pinhole image index");
+        Check(session.Scene.Representations.All(e => e.kind != "depth") && new ImageTile(session.Blobs.Get(image.blob_ids[0])!).Format == ImageTile.Jpeg, "camera image fixture shape");
+        if (sameCamera) {
+            var source = session.Scene.Entities[image.Key];
+            Check(source.kind == "image" && source.attachments.Length == 1 && source.attachments[0].kind == "lines", "same-entity camera lost image or frustum");
+            Check(session.Scene.Representations.Count == 5 && session.Scene.Entities.Count == 4, "source identity duplicated by attachments");
+            var attachedFrustum = session.Scene.Representations.Single(e=>e.kind=="lines");
+            Check(attachedFrustum.Key.Equals(image.Key) && session.Blobs.Get(attachedFrustum.blob_ids[0]) != null, "attached frustum not requested/cached");
+        }
+        Console.WriteLine("PASS: camera image plane corners, shared source identity, frustum attachment and pinhole image index");
     }
     if (rgbd)
     {
-        var depthEntity = session.Scene.Entities.Values.Single(e => e.kind == "depth");
-        var image = session.Scene.Entities.Values.Single(e => e.kind == "image");
+        var depthEntity = session.Scene.Representations.Single(e => e.kind == "depth");
+        var image = session.Scene.Representations.Single(e => e.kind == "image");
         Check((string?)depthEntity.Parameters["camera_path"] == "/world/camera" && (string?)image.Parameters["camera_path"] == "/world/camera", "rgbd camera path");
         Check((uint)depthEntity.Parameters["color_entity_idx"]! == image.entity_idx, "rgbd color index");
         var plane = (JArray)image.Parameters["image_plane"]!;
@@ -243,7 +258,7 @@ if (args.Length >= 2)
         Check((int)depthEntity.Parameters["sample_stride"]! == 1 && (int)depthEntity.Parameters["source_resolution"]![0]! == 64, "rgbd source mapping");
         await session.SendAsync(new { type = "time_request", t = 4 }, deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-        Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Entities.Values.Count(e => e.kind == "image") == 1, "cleared depth removed the cloud and kept the color image");
+        Check(session.Scene.Representations.All(e => e.kind != "depth") && session.Scene.Representations.Count(e => e.kind == "image") == 1, "cleared depth removed the cloud and kept the color image");
         Console.WriteLine("PASS: RGB-D color index, source-pixel mapping and clear");
     }
     if (depthFormats)
@@ -252,14 +267,14 @@ if (args.Length >= 2)
         {
             await session.SendAsync(message, deadline.Token);
             while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+            while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
         }
         await FormatScene(new { type="budget_request", budgets=new {max_depth_px=768} });
         foreach (var cursor in new[]{3,20,11,5,0,20})
         {
             await FormatScene(new {type="time_request",t=cursor});
-            var cloud=session.Scene.Entities.Values.Single(e=>e.kind=="depth");
-            var image=session.Scene.Entities.Values.Single(e=>e.kind=="image");
+            var cloud=session.Scene.Representations.Single(e=>e.kind=="depth");
+            var image=session.Scene.Representations.Single(e=>e.kind=="image");
             var formatTile=new DepthTile(session.Blobs.Get(cloud.blob_ids[0])!);
             Check(formatTile.Width==32 && formatTile.Height==24 && formatTile.Meter==1000,"depth format DPTH layout");
             Check((string?)cloud.Parameters["reduction_method"]=="lower-median-valid-block" && (double)cloud.Parameters["output_quantization_step"]! > 0,"depth format metadata");
@@ -272,12 +287,12 @@ if (args.Length >= 2)
     }
     if (depth)
     {
-        SceneEntity Cloud() => session.Scene.Entities.Values.Single(e => e.kind == "depth");
+        SceneEntity Cloud() => session.Scene.Representations.Single(e => e.kind == "depth");
         async Task DepthScene(object command)
         {
             await session.SendAsync(command, deadline.Token);
             while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-            while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+            while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
         }
         Check((long)Cloud().Parameters["sample_time"]! == 18 && Cloud().rate.delivered_hz == 5 && Cloud().rate.source_hz == 30 && Cloud().Reduced, "depth rate cap metadata");
         Check(new DepthTile(session.Blobs.Get(Cloud().blob_ids[0])!).Value(1) == 1370, "depth scrub sample");
@@ -285,7 +300,7 @@ if (args.Length >= 2)
         Check(Cloud().density.delivered == 768 && Cloud().density.source == 3072 && Cloud().rate.delivered_hz == 2 && (long)Cloud().Parameters["sample_time"]! == 15, "depth pixel/rate budget");
         Check(DepthProjection.Read(Cloud().Parameters).intrinsics.SequenceEqual(new float[]{24,24,16,12}), "reduced depth intrinsics");
         await DepthScene(new { type = "time_request", t = 4 });
-        Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "clear retained stale depth or hid camera");
+        Check(session.Scene.Representations.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "clear retained stale depth or hid camera");
         await DepthScene(new { type = "time_request", t = 5 });
         Check((long)Cloud().Parameters["sample_time"]! == 5, "post-clear depth missed its first row");
         var revisionBefore = session.SceneRevision;
@@ -298,17 +313,17 @@ if (args.Length >= 2)
     }
     if (meshes)
     {
-        var costmap = session.Scene.Entities.Values.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
+        var costmap = session.Scene.Representations.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
         Check(new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!).Max[2] == 34.5f && (long?)costmap.Parameters["sample_t"] == 15, "scrub did not use mesh rate grid");
         await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 2 } }, deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "scene") { }
-        Check(session.Scene.Entities.Values.Where(e => e.kind == "mesh").Sum(e => e.density.delivered) == 2, "triangle budget exceeded or presence lost");
-        Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh" && e.density.delivered < e.density.source && e.Reduced && e.density.unit == "triangles") == 1, "mesh reduction not badged");
-        while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
-        Check(session.Scene.Entities.Values.Where(e => e.kind == "mesh").All(e => new MeshTile(session.Blobs.Get(e.blob_ids[0])!).Indices == 3), "reduced MESH payload does not match density");
+        Check(session.Scene.Representations.Where(e => e.kind == "mesh").Sum(e => e.density.delivered) == 2, "triangle budget exceeded or presence lost");
+        Check(session.Scene.Representations.Count(e => e.kind == "mesh" && e.density.delivered < e.density.source && e.Reduced && e.density.unit == "triangles") == 1, "mesh reduction not badged");
+        while (session.Scene.Representations.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+        Check(session.Scene.Representations.Where(e => e.kind == "mesh").All(e => new MeshTile(session.Blobs.Get(e.blob_ids[0])!).Indices == 3), "reduced MESH payload does not match density");
         await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 1 } }, deadline.Token);
         Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "insufficient mesh budget accepted");
-        Check(session.Scene.Entities.Values.Where(e=>e.kind=="mesh").All(e=>e.rate.delivered_hz==2 && e.rate.source_hz==3), "mesh rate reduction not reported");
+        Check(session.Scene.Representations.Where(e=>e.kind=="mesh").All(e=>e.rate.delivered_hz==2 && e.rate.source_hz==3), "mesh rate reduction not reported");
         Console.WriteLine("PASS: changed mesh on scrub, triangle reduction preserves both entities, insufficient budget rolls back");
     }
     var revision = session.SceneRevision; var retained = session.Scene.Entities;
@@ -323,6 +338,6 @@ if (args.Length >= 2)
     await session.SendAsync(new { type = "subscribe_request", views = new uint[] { 0 } }, deadline.Token);
     while (await session.ReceiveAsync(deadline.Token) != "scene") { }
     Check(session.SubscribedViews.SequenceEqual(new uint[] { 0 }) && session.SceneRevision == revision + 1, "show did not refresh the scene");
-    Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == 6, "show used stale time");
+    Check(session.Scene.Representations.Where(e => e.kind == "points").Sum(e => e.density.source) == 6, "show used stale time");
     Console.WriteLine("PASS: hide/scrub/show preserves scene/cache while hidden and refreshes at the authoritative cursor");
 }

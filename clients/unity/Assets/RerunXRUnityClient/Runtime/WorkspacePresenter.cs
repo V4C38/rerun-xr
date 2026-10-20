@@ -130,12 +130,12 @@ namespace RerunXR.Presentation
             }
             if (Session != null && Ready && Loading)
             {
-                var ids = Session.Scene.Entities.Values.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var lineIds = Session.Scene.Entities.Values.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var meshIds = Session.Scene.Entities.Values.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var depthEntities = Session.Scene.Entities.Values.Where(e => e.kind == "depth").ToArray();
+                var ids = Session.Scene.Representations.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var lineIds = Session.Scene.Representations.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var meshIds = Session.Scene.Representations.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var depthEntities = Session.Scene.Representations.Where(e => e.kind == "depth").ToArray();
                 var depthIds = depthEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var imageEntities = Session.Scene.Entities.Values.Where(e => e.kind == "image").ToArray();
+                var imageEntities = Session.Scene.Representations.Where(e => e.kind == "image").ToArray();
                 var imageIds = imageEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).ToArray();
                 try
@@ -147,7 +147,7 @@ namespace RerunXR.Presentation
                     var imagesReady = images.Apply(imageIds, Session.Blobs, motion.manipulating ? 32 * 1024 : 256 * 1024);
                     if (images.Revision != Session.SceneRevision) images.SetScene(imageEntities, Session.SceneRevision);
                     if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
-                    depths.ApplyColor(Session.Scene.Entities, images);
+                    depths.ApplyColor(Session.Scene.Representations, images);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
                     meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady;
                     if (!dirty) appliedSceneRevision = Session.SceneRevision;
@@ -184,11 +184,11 @@ namespace RerunXR.Presentation
                         motion.SetInitialScale(Mathf.Min(1, .6f / Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z))))); fitted = true; Show();
                     }
                     if (!fitted && geometry.Length == 0) { fitted = true; Show(); }
-                    var reductions = Session.Scene.Entities.Values.Where(e => e.Reduced).Select(e =>
+                    var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
                         string.Join("\n", reductions) + "\n" + string.Join("\n", images.Diagnostics(imageEntities)) + (dirty ? "\nLoading visible tiles…" : "") +
-                        string.Join("", Session.Scene.Entities.Values.Where(e => e.Parameters["reason"]?.Type == JTokenType.String).Select(e => "\n" + (string)e.Parameters["entity_path"] + ": " + (string)e.Parameters["reason"]));
+                        string.Join("", Session.Scene.Representations.Where(e => e.Parameters["reason"]?.Type == JTokenType.String).Select(e => "\n" + (string)e.Parameters["entity_path"] + ": " + (string)e.Parameters["reason"]));
                 }
                 catch (Exception error) { Status = error.Message; dirty = false; }
             }

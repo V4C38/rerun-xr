@@ -20,15 +20,24 @@ namespace RerunXR.Client
     }
     public sealed class Rate { public double delivered_hz; public double source_hz; }
     public sealed class Density { public int delivered; public int source; public string unit = "points"; }
-    public sealed class SceneEntity
+    public class ScenePart
     {
-        [JsonIgnore] public PresentationKey Key => new PresentationKey(view_id, entity_idx);
-        public uint entity_idx; public uint view_id; public string kind = "points";
+        public string kind = "points";
         public ulong[] blob_ids = Array.Empty<ulong>(); public float[] pos = new float[3];
         public float[] quat = new float[] { 0, 0, 0, 1 }; public float[] scale = new float[] { 1, 1, 1 };
         public Rate rate = new Rate(); public Density density = new Density();
         [JsonProperty("params")] public JObject Parameters = new JObject();
         public bool Reduced => rate.delivered_hz < rate.source_hz || density.delivered < density.source;
+    }
+    public sealed class SceneEntity : ScenePart
+    {
+        [JsonIgnore] public PresentationKey Key => new PresentationKey(view_id, entity_idx);
+        public uint entity_idx; public uint view_id;
+        public ScenePart[] attachments = Array.Empty<ScenePart>();
+        internal SceneEntity WithPart(ScenePart part) => new SceneEntity {
+            entity_idx = entity_idx, view_id = view_id, kind = part.kind,
+            blob_ids = part.blob_ids, pos = part.pos, quat = part.quat, scale = part.scale,
+            rate = part.rate, density = part.density, Parameters = part.Parameters };
     }
     public sealed class SceneSnapshot
     {
@@ -40,14 +49,25 @@ namespace RerunXR.Client
     {
         public IReadOnlyDictionary<PresentationKey, SceneEntity> Entities => entities;
         public JArray Pinholes { get; private set; } = new JArray();
+        public IReadOnlyList<SceneEntity> Representations { get; private set; } = Array.Empty<SceneEntity>();
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
         public void Apply(SceneSnapshot snapshot)
         {
             var replacement = new Dictionary<PresentationKey, SceneEntity>();
-            foreach (var entity in snapshot.entities)
+            var representations = new List<SceneEntity>();
+            foreach (var source in snapshot.entities)
             {
-                if (entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 || replacement.ContainsKey(entity.Key))
-                    throw new InvalidDataException("Invalid scene snapshot");
+                if (source == null || source.attachments == null || source.attachments.Length > 16 || replacement.ContainsKey(source.Key))
+                    throw new InvalidDataException("Invalid scene identity or attachments");
+                var kinds = new HashSet<string>();
+                var parts = new[] { source }.Concat(source.attachments.Select(part => part == null ? throw new InvalidDataException("Null attachment") : source.WithPart(part)));
+                foreach (var entity in parts)
+                {
+                    if (string.IsNullOrEmpty(entity.kind) || !kinds.Add(entity.kind) || entity.blob_ids == null || entity.Parameters == null ||
+                        entity.pos == null || entity.quat == null || entity.scale == null || entity.rate == null || entity.density == null ||
+                        entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 ||
+                        entity.pos.Concat(entity.quat).Concat(entity.scale).Any(value => float.IsNaN(value) || float.IsInfinity(value)))
+                        throw new InvalidDataException("Invalid scene representation");
                 if (entity.kind == "depth") _ = DepthProjection.Read(entity.Parameters);
                 if (entity.kind == "image")
                 {
@@ -71,9 +91,12 @@ namespace RerunXR.Client
                         }
                     }
                 }
-                replacement.Add(entity.Key, entity);
+                    representations.Add(entity);
+                }
+                replacement.Add(source.Key, source);
             }
             entities = replacement;
+            Representations = representations;
             Pinholes = snapshot.pinholes;
         }
     }

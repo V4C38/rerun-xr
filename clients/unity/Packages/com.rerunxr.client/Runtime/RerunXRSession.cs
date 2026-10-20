@@ -40,7 +40,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
+                extensions = new[] { "entity_attachments" }, rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -109,10 +109,13 @@ namespace RerunXR.Client
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
                     var snapshot = message.ToObject<SceneSnapshot>() ?? throw new InvalidDataException("Invalid scene");
+                    if (snapshot.entities.Any(e => e.attachments != null && e.attachments.Length > 0) &&
+                        (Hello?["extensions"] as JArray)?.Values<string>().Contains("entity_attachments") != true)
+                        throw new InvalidDataException("Entity attachments were not negotiated");
                     Scene.Apply(snapshot);
                     SceneRevision++;
-                    Blobs.SetRequired(snapshot.entities.SelectMany(e => e.blob_ids));
-                    var missing = snapshot.entities.SelectMany(e => e.blob_ids).Concat(snapshot.prefetch).Distinct().Where(id => Blobs.Get(id) == null).ToArray();
+                    Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids));
+                    var missing = Scene.Representations.SelectMany(e => e.blob_ids).Concat(snapshot.prefetch).Distinct().Where(id => Blobs.Get(id) == null).ToArray();
                     for (var start = 0; start < missing.Length; start += 256)
                         await SendAsync(new { type = "blob_request", blob_ids = missing.Skip(start).Take(256).ToArray() }, cancellation);
                     break;

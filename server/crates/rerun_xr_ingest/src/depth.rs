@@ -720,12 +720,18 @@ impl StoreHub {
                     .collect();
                 entity.archetypes = archetypes.into_iter().collect();
                 let extra = entity.archetypes.iter().any(|a| {
-                    !matches!(
-                        a.as_str(),
-                        "rerun.archetypes.DepthImage"
-                            | "rerun.archetypes.EncodedDepthImage"
-                            | "rerun.archetypes.Pinhole"
-                    )
+                    !((is_pinhole
+                        && !is_depth
+                        && matches!(
+                            a.as_str(),
+                            "rerun.archetypes.Image" | "rerun.archetypes.EncodedImage"
+                        ))
+                        || matches!(
+                            a.as_str(),
+                            "rerun.archetypes.DepthImage"
+                                | "rerun.archetypes.EncodedDepthImage"
+                                | "rerun.archetypes.Pinhole"
+                        ))
                 });
                 ensure!(
                     !extra,

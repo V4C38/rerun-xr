@@ -51,6 +51,8 @@ struct Args {
     rgbd_fixture: bool,
     #[arg(long, conflicts_with_all = ["file", "connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     depth_formats_fixture: bool,
+    #[arg(long, conflicts_with_all = ["file", "connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture", "depth_formats_fixture"])]
+    camera_same_entity_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -89,9 +91,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture || args.rgbd_fixture || args.depth_formats_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture || args.rgbd_fixture || args.depth_formats_fixture || args.camera_same_entity_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.depth_formats_fixture {
+            let messages = if args.camera_same_entity_fixture {
+                rerun_xr_ingest::images::same_entity_camera_fixture()?
+            } else if args.depth_formats_fixture {
                 rerun_xr_ingest::depth::depth_formats_fixture()?
             } else if args.rgbd_fixture {
                 rerun_xr_ingest::depth::rgbd_fixture()?
@@ -191,6 +195,7 @@ enum Request {
         rates: Option<Value>,
         budgets: Option<Value>,
         min_rates: Option<f64>,
+        extensions: Option<Vec<String>>,
     },
     #[serde(rename = "recording_request")]
     Recording { store_id: String },
@@ -245,6 +250,7 @@ struct ClientSession {
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
     visible: bool,
+    entity_attachments: bool,
 }
 impl Default for ClientSession {
     fn default() -> Self {
@@ -265,6 +271,7 @@ impl Default for ClientSession {
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
             visible: true,
+            entity_attachments: false,
         }
     }
 }
@@ -418,7 +425,12 @@ impl ClientSession {
         let image_excluded = point_paths
             .iter()
             .cloned()
-            .chain(camera_paths.iter().cloned())
+            .chain(
+                cameras
+                    .iter()
+                    .filter(|e| e.pinhole.is_none())
+                    .map(|e| e.path.clone()),
+            )
             .collect();
         let images = hub.images_at(
             store,
@@ -731,6 +743,9 @@ impl ClientSession {
                     "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
             }
         }
+        let entities = coalesce_entities(entities, self.entity_attachments)?;
+        decimated.sort_unstable();
+        decimated.dedup();
         self.blobs = Arc::new(blobs);
         Ok(vec![
             json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]}),
@@ -739,6 +754,88 @@ impl ClientSession {
         ])
     }
 }
+/// Preserve source identity while allowing independent compatible renderers.
+fn coalesce_entities(entities: Vec<Value>, attachments_enabled: bool) -> Result<Vec<Value>> {
+    let mut indices = HashMap::new();
+    let mut groups: Vec<Vec<Value>> = Vec::new();
+    for entity in entities {
+        let key = (
+            entity["view_id"]
+                .as_u64()
+                .context("Missing view identity")?,
+            entity["entity_idx"]
+                .as_u64()
+                .context("Missing entity identity")?,
+        );
+        let next = groups.len();
+        let index = *indices.entry(key).or_insert_with(|| {
+            groups.push(Vec::new());
+            next
+        });
+        groups[index].push(entity);
+    }
+    let priority = |e: &Value| match e["kind"].as_str() {
+        Some("points") => 0,
+        Some("depth") => 1,
+        Some("image") => 2,
+        Some("mesh") => 3,
+        Some("lines") => 4,
+        _ => 5,
+    };
+    let mut output = Vec::with_capacity(groups.len());
+    for mut group in groups {
+        group.sort_by_key(priority);
+        let mut primary = group.remove(0);
+        let mut parts = Vec::new();
+        let mut kinds = HashSet::new();
+        kinds.insert(
+            primary["kind"]
+                .as_str()
+                .context("Missing representation kind")?
+                .to_owned(),
+        );
+        for mut part in group {
+            let kind = part["kind"]
+                .as_str()
+                .context("Missing representation kind")?;
+            if kind == "unsupported" || !attachments_enabled {
+                let reason = if kind == "unsupported" {
+                    part["params"]["reason"]
+                        .as_str()
+                        .unwrap_or("Unsupported representation")
+                        .to_owned()
+                } else {
+                    format!(
+                        "Additional {kind} presentation requires the entity_attachments extension"
+                    )
+                };
+                let previous = primary["params"]["reason"].as_str().unwrap_or("");
+                primary["params"]["reason"] = json!(if previous.is_empty() {
+                    reason
+                } else {
+                    format!("{previous}; {reason}")
+                });
+                continue;
+            }
+            ensure!(
+                kinds.insert(kind.to_owned()),
+                "Duplicate representation kind on source entity"
+            );
+            let object = part
+                .as_object_mut()
+                .context("Invalid scene representation")?;
+            object.remove("entity_idx");
+            object.remove("view_id");
+            parts.push(part);
+        }
+        if !parts.is_empty() {
+            primary["attachments"] = json!(parts);
+        }
+        output.push(primary);
+    }
+    Ok(output)
+}
+
 async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let first = tokio::time::timeout(Duration::from_secs(10), socket.recv())
         .await?
@@ -752,6 +849,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         rates,
         budgets,
         min_rates,
+        extensions,
     } = request
     else {
         failure(
@@ -778,6 +876,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         socket.close().await?;
         return Ok(());
     }
+    client.entity_attachments = extensions
+        .as_ref()
+        .is_some_and(|values| values.iter().any(|v| v == "entity_attachments"));
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
         ensure!(
@@ -793,7 +894,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
+        "extensions":if client.entity_attachments {vec!["entity_attachments"]} else {vec![]},
+        "capabilities":{"extensions":["entity_attachments"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused"]}})).await?;
     let catalog = {

@@ -69,6 +69,17 @@ Check(imageTile.Width == 2 && imageTile.Height == 2 && imageTile.Header.BlobId =
 for (var count=0; count<imageBytes.Length; count++) Reject(() => new ImageTile(imageBytes[..count]), "truncated IMG accepted");
 foreach (var at in new[]{24,26,28,29,30,31}) {var bad=(byte[])imageBytes.Clone(); bad[at]=at<28?(byte)0:(byte)99; Reject(() => new ImageTile(bad), "malformed IMG accepted");}
 Console.WriteLine("PASS: IMG golden dimensions, alpha, u64 identity, truncation, format/colorspace and reserved bytes");
+var encoded = JObject.Parse(File.ReadAllText("tests/fixtures/encoded-images.json"));
+foreach (var (name, format) in new[] { ("jpeg_frame_hex", ImageTile.Jpeg), ("png_frame_hex", ImageTile.Png) })
+{
+    var encodedBytes = Convert.FromHexString((string)encoded[name]!);
+    var encodedTile = new ImageTile(encodedBytes);
+    Check(encodedTile.Width == 2 && encodedTile.Height == 2 && encodedTile.Format == format, name + " golden");
+    for (var count = 0; count < encodedBytes.Length; count++) Reject(() => new ImageTile(encodedBytes[..count]), "truncated encoded IMG accepted");
+    foreach (var at in new[] { 24, 26, 28, 29, 30, 31 }) { var bad = (byte[])encodedBytes.Clone(); bad[at] = at < 28 ? (byte)0 : (byte)99; Reject(() => new ImageTile(bad), "malformed encoded IMG accepted"); }
+    var magic = (byte[])encodedBytes.Clone(); magic[ImageTile.PixelsOffset] ^= 0xFF; Reject(() => new ImageTile(magic), "encoded container magic accepted");
+}
+Console.WriteLine("PASS: JPEG and PNG IMG golden frames, truncation, header disagreement and container magic");
 var range = new TimelineRange(1_700_000_000_000_000_001, 1_700_000_000_000_000_101);
 Check(range.AtFraction(0) == range.Start && range.AtFraction(1) == range.End && range.AtFraction(.5) == range.Start + 50, "timeline fraction lost epoch precision");
 Check(range.Step(range.Start, 1) == range.Start + 5 && range.Step(range.End, 1) == range.End, "timeline step or clamp");
@@ -81,6 +92,7 @@ if (args.Length >= 2)
     var robotics = args.Length >= 3 && args[2] == "robotics";
     var meshes = args.Length >= 3 && args[2] == "meshes";
     var images = args.Length >= 3 && args[2] == "images";
+    var encodedImages = args.Length >= 3 && args[2] == "encoded";
     var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
@@ -90,7 +102,7 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics ? 6 : meshes || depth || images ? 5 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics ? 6 : encodedImages ? 7 : meshes || depth || images ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
             Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
@@ -156,6 +168,42 @@ if (args.Length >= 2)
         await ImageScene(new {type="subscribe_request",views=new uint[]{0}});
         Check((long)Color().Parameters["sample_time"]! == 0,"show image did not refresh cursor");
         Console.WriteLine("PASS: raw image pixels, 10 Hz sampling, box reduction, clear/restart, reverse scrub, transactional budgets and hide/reopen cache");
+    }
+    if (encodedImages)
+    {
+        SceneEntity Jpeg() => session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/jpeg");
+        SceneEntity Wide() => session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/wide");
+        async Task EncodedScene(object command)
+        {
+            await session.SendAsync(command, deadline.Token);
+            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+            while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+        }
+        Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 3 && Jpeg().rate.delivered_hz == 10 && Jpeg().rate.source_hz == 30 && (long)Jpeg().Parameters["sample_time"]! == 18, "encoded panel presence/rate sampling");
+        Check((string?)Jpeg().Parameters["density_method"] == "encoded pass-through" && new ImageTile(session.Blobs.Get(Jpeg().blob_ids[0])!).Format == ImageTile.Jpeg, "JPEG pass-through");
+        Check(new ImageTile(session.Blobs.Get(session.Scene.Entities.Values.Single(e => (string?)e.Parameters["entity_path"] == "/images/png").blob_ids[0])!).Format == ImageTile.Png, "PNG pass-through");
+        Check(session.Scene.Entities.Values.Single(e => e.kind == "unsupported").Parameters["reason"]!.ToString().Contains("image/webp"), "unsupported encoded media type");
+        await EncodedScene(new { type = "time_request", t = 4 });
+        Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 2, "clear retained stale encoded image");
+        await EncodedScene(new { type = "time_request", t = 5 });
+        Check((long)Jpeg().Parameters["sample_time"]! == 5, "encoded restart delayed by rate grid");
+        await EncodedScene(new { type = "budget_request", budgets = new { max_image_px = 256 }, rates = new { images = 10 } });
+        Check(Wide().density.delivered < Wide().density.source && Wide().Parameters["density_method"]!.ToString().Contains("integer box average"), "encoded image was not re-encoded under the pixel budget");
+        Check((string?)Jpeg().Parameters["density_method"] == "encoded pass-through", "in-budget JPEG was re-encoded");
+        await session.SendAsync(new { type = "budget_request", budgets = new { max_image_px = 0 } }, deadline.Token);
+        Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid encoded image budget accepted");
+        await EncodedScene(new { type = "time_request", t = 20 });
+        Check(Wide().density.delivered < Wide().density.source && (long)Jpeg().Parameters["sample_time"]! == 18, "invalid encoded budget mutated session");
+        var imageRevision = session.SceneRevision; var imageRetained = Jpeg().blob_ids[0];
+        await session.SendAsync(new { type = "subscribe_request", views = Array.Empty<uint>() }, deadline.Token);
+        while (await session.ReceiveAsync(deadline.Token) != "subscription") { }
+        while (await session.ReceiveAsync(deadline.Token) != "time") { }
+        await session.SendAsync(new { type = "time_request", t = 0 }, deadline.Token);
+        while (await session.ReceiveAsync(deadline.Token) != "time") { }
+        Check(session.SceneRevision == imageRevision && session.Blobs.Get(imageRetained) != null, "hidden encoded images did not retain cache");
+        await EncodedScene(new { type = "subscribe_request", views = new uint[] { 0 } });
+        Check((long)Jpeg().Parameters["sample_time"]! == 0, "show encoded image did not refresh cursor");
+        Console.WriteLine("PASS: JPEG/PNG pass-through, 10 Hz sampling, re-encode, clear/restart, transactional budgets and hide/reopen cache");
     }
     if (depth)
     {

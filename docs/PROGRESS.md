@@ -10,14 +10,14 @@ As of 20 October 2026, the project has a working local replay foundation and is 
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, auto 3D layout and diagnostics | Encoded images, RGB-D registration, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, JPEG/PNG encoded image panels, auto 3D layout and diagnostics | Camera image planes, RGB-D registration, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. Raw depth, pinhole replay and standalone raw image panels are implemented. Encoded color images, camera image planes and RGB-D registration are the next dependent slices toward the RGB-D demo. Earlier M0/M1 gaps remain open.
+The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels and JPEG/PNG encoded image panels are implemented. Camera image planes and RGB-D registration are the next dependent slices toward the RGB-D demo. Earlier M0/M1 gaps remain open.
 
 ## M0 local checkpoint
 
@@ -222,8 +222,31 @@ scripts/dev run -- cargo clippy --manifest-path server/Cargo.toml --workspace --
 
 Start `--image-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_IMAGES=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using the same commands and local Burst workaround as the depth checkpoint. Use `WalkingSkeletonBuild.ImageAndroid` to build `Builds/images/rerun-xr-replay.apk`. Local artifacts: `Builds/images/local-replay.png`, `Builds/images/verification.json`, and `Builds/images-*-verification.log` / `images-unity-android.log`.
 
-M2 and every original M0–M7 exit gate remain open. This slice supports raw U8 images and nearest filtering only. Encoded JPEG/PNG (including DimOS camera streams), other pixel formats, image-plane/frustum linking, calibrated RGB-D registration, overlays/draw order, independent image-panel controls and the full RGB-D demo remain pending. It does not implement the brief's compressed image decoder or planned encoded-image pass-through path. The overall 15–20% scope estimate remains approximate.
+M2 and every original M0–M7 exit gate remain open. This slice supports raw U8 images and nearest filtering only. Other pixel formats, image-plane/frustum linking, calibrated RGB-D registration, overlays/draw order, independent image-panel controls and the full RGB-D demo remain pending. The overall 15–20% scope estimate remains approximate.
 
 The Android image checkpoint builds successfully: 91,348,869 bytes, ARM64 only, IL2CPP present, Internet permission and APK signature v2 verified. PICO/XR validation has zero required errors and one API-selection recommendation. APK details are in `Builds/images/apk-verification.json`. These remain local build results without headset or robot evidence.
 
 The existing depth/frustum/shared-point-budget/timeline Unity verification also passes with the new combined upload allocation (`Builds/images-depth-regression.log`). Temporary fixture servers were stopped after verification.
+
+## M2 encoded JPEG/PNG panel checkpoint
+
+JPEG and PNG `EncodedImage` rows now replay through the same IMG blobs and standalone panels as raw images. Format 1 is JPEG and format 2 is PNG. Format 4 remains byte-identical sRGB RGBA8. Format 3 and every other format stay rejected. A container passes through when each side is 1–4096, the pixel count is within the image budget, and the container is at most 4 MiB. Larger images are decoded, reduced with the existing integer-box premultiplied sRGB average, and re-encoded: opaque results as baseline JPEG, results that still have non-opaque alpha as PNG. The WebSocket frame cap is 4 MiB plus the 24-byte header and 8-byte IMG prefix, so a full-budget RGBA frame and a maximum pass-through container both fit. Containers above 4 MiB are re-encoded rather than split.
+
+`--encoded-image-fixture` keeps the three point entities and adds a static alpha PNG, a static quadrant JPEG, a 30 Hz JPEG cleared at frame 4, and one unsupported media type. At the initial cursor the scene has 7 entities. A nonzero draw order stays `kind:"image"` and sets the existing reason; it is not applied. Only nearest filtering is implemented. An entity that logs both `Image` and `EncodedImage` is one diagnostic. Panels are still standalone. Camera image planes, frustum linking and RGB-D registration are not in this slice.
+
+Unity decodes each JPEG or PNG once on the main thread with `ImageConversion.LoadImage`, checks the decoded size, and keeps the existing chunked RGBA upload. The PNG alpha fixture matches the decoded buffer exactly, including the GPU readback. JPEG DCT is not pixel-exact; the capture checks quadrant orientation with a color tolerance. The brief's off-thread `libturbojpeg.so` path remains pending. Headset JPEG throughput is unmeasured.
+
+Verification:
+
+- 40 Rust tests and nine storage-guard tests; formatting and Clippy with warnings denied. Rust assertions cover pass-through bytes, PNG alpha, over-budget re-encode, unsupported media type, clear/restart/reverse scrub and the draw-order diagnostic.
+- Portable C# golden JPEG/PNG frames and malformed layouts, plus six Rust→WebSocket→C# fixtures. The encoded fixture checks 10 Hz sampling, in-budget pass-through, pixel-budget re-encode, clear/restart, invalid-budget rollback and hidden-scene cache retention.
+- Unity batch verification with `RERUN_XR_VERIFY_ENCODED_IMAGES=1` and `RERUN_XR_VERIFY_TIMELINE=1` expects 7 entities, does not use the raw `ImageVerification.Ready` check, and writes `Builds/encoded-images/verification.json` and `Builds/encoded-images/local-replay.png`. Log: `Builds/encoded-images-unity-verification.log`.
+
+Reproduce:
+
+```sh
+scripts/dev run -- cargo test --manifest-path server/Cargo.toml -j 2
+scripts/dev run -- python3 scripts/verify-local.py
+```
+
+Start `--encoded-image-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_ENCODED_IMAGES=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using `--burst-disable-compilation`. `WalkingSkeletonBuild.EncodedImageAndroid` is the Android build entry and writes into `Builds/encoded-images`. This checkpoint did not build that APK. The temporary fixture server was stopped. These are local results, without headset or robot validation.

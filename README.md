@@ -26,4 +26,6 @@ Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point enti
 
 Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; encoded depth and the full RGB-D demo remain pending.
 
-Use `--image-fixture` for color and luminance image panels alongside points. Raw U8 L/RGB/RGBA images support 10 Hz sampling, pixel budgets, alpha, clears and cached hide/reopen. Encoded JPEG/PNG, camera image planes and RGB-D color registration are the next image steps.
+Use `--image-fixture` for color and luminance image panels alongside points. Raw U8 L/RGB/RGBA images support 10 Hz sampling, pixel budgets, alpha, clears and cached hide/reopen.
+
+Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside points. In-budget containers pass through; oversized images are box-reduced and re-encoded. Camera image planes and RGB-D color registration remain the next image steps.

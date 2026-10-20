@@ -64,6 +64,8 @@ namespace RerunXR.Spikes.Editor
         public static void DepthAndroid() { Build("depth"); }
         [MenuItem("Rerun XR/M2/Build Android image replay")]
         public static void ImageAndroid() { Build("images"); }
+        [MenuItem("Rerun XR/M2/Build Android encoded image replay")]
+        public static void EncodedImageAndroid() { Build("encoded-images"); }
         static void Build(string milestone)
         {
             Configure();

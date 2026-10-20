@@ -61,5 +61,85 @@ namespace RerunXR.Spikes.Editor
             Require((double)green.Length/red.Length > .8 && (double)green.Length/red.Length < 1.25,"Image panels overlap or clip a quadrant");
             Require(red.Average(i=>i/image.width)>blue.Average(i=>i/image.width) && red.Average(i=>i%image.width)<green.Average(i=>i%image.width),"Image panel is flipped or mirrored");
         }
+        public static void EncodedGolden()
+        {
+            var fixture=JObject.Parse(File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath,"../../../tests/fixtures/encoded-images.json"))));
+            var hex=(string)fixture["png_frame_hex"]; var bytes=new byte[hex.Length/2];
+            for(var i=0;i<bytes.Length;i++) bytes[i]=Convert.ToByte(hex.Substring(i*2,2),16);
+            var tile=new ImageTile(bytes); var cache=new BlobCache(1<<20); cache.Add(tile.Header.BlobId,bytes);
+            var root=new GameObject("Encoded image verification"); var renderer=root.AddComponent<ImagePanelRenderer>();
+            try
+            {
+                var ids=new[]{tile.Header.BlobId};
+                Require(!renderer.Apply(ids,cache,7) && renderer.LastUploadBytes==0,"Encoded image upload exceeded row budget");
+                Require(!renderer.Apply(ids,cache,8) && renderer.Get(ids[0])==null && renderer.LastUploadBytes==8,"Partial encoded image became visible");
+                Require(renderer.Apply(ids,cache,8) && renderer.Get(ids[0]).Decoded!=null,"Chunked encoded image did not complete");
+                var resource=renderer.Get(ids[0]);
+                Require(resource.Decoded[7]==128,"PNG alpha did not survive decode");
+                DecodedBytes(resource);
+                Require(renderer.Apply(ids,cache,8) && renderer.LastUploadBytes==0,"Cached encoded image uploaded twice");
+            }
+            finally {UnityEngine.Object.Destroy(root);}
+        }
+        static void DecodedBytes(ImagePanelRenderer.Resource resource)
+        {
+            var request=AsyncGPUReadback.Request(resource.Texture,0,TextureFormat.RGBA32); request.WaitForCompletion();
+            Require(!request.hasError,"Encoded image GPU readback failed");
+            Require(request.GetData<byte>().ToArray().SequenceEqual(resource.Decoded),"GPU texture differs from decoded PNG rows/alpha");
+        }
+        public static bool EncodedReady(WorkspacePresenter presenter) => !presenter.Loading && presenter.Session.Scene.Entities.Count==7 && presenter.images.VisibleCount==3 && presenter.Session.Scene.Entities.Values.Count(e=>e.kind=="unsupported")==1 && presenter.Session.Scene.Entities.Values.Where(e=>e.kind=="image").All(e=>presenter.images.Get(e.blob_ids[0])!=null);
+        public static void EncodedVerify(WorkspacePresenter presenter,bool interaction)
+        {
+            Require(EncodedReady(presenter),"Encoded image panels are incomplete");
+            foreach(var entity in presenter.Session.Scene.Entities.Values.Where(e=>e.kind=="image"))
+            {
+                var resource=presenter.images.Get(entity.blob_ids[0]);
+                Require(resource.Tile.Width==(int)entity.Parameters["resolution"][0] && resource.Tile.Height==(int)entity.Parameters["resolution"][1],"Encoded scene dimensions mismatch");
+                if ((string)entity.Parameters["entity_path"]=="/images/png")
+                {
+                    Require(resource.Tile.Format==ImageTile.Png && resource.Decoded!=null && resource.Decoded[7]==128,"PNG pass-through alpha mismatch");
+                    DecodedBytes(resource);
+                }
+                if ((string)entity.Parameters["entity_path"]=="/images/jpeg")
+                    Require(resource.Tile.Format==ImageTile.Jpeg && (string)entity.Parameters["density_method"]=="encoded pass-through" && (long)entity.Parameters["sample_time"]==(interaction?18:0) && entity.rate.delivered_hz==10 && entity.rate.source_hz==30,"JPEG sampling metadata mismatch");
+                if ((string)entity.Parameters["entity_path"]=="/images/wide")
+                    Require(resource.Tile.Format==ImageTile.Jpeg && (string)entity.Parameters["density_method"]=="encoded pass-through","Quadrant JPEG was re-encoded at the default budget");
+            }
+            Require(presenter.Session.Scene.Entities.Values.Single(e=>e.kind=="unsupported").Parameters["reason"].ToString().Contains("image/webp"),"Unsupported encoded image is missing");
+        }
+        public static void EncodedCaptureCheck(Texture2D image)
+        {
+            // The quadrant JPEG is the only opaque white block. The PNG white quadrant is transparent, and the color stream is solid red.
+            var pixels=image.GetPixels32(); var width=image.width;
+            var white=pixels.Select((c,i)=>(c,i)).Where(p=>p.i/width>image.height/3 && p.c.r>200 && p.c.g>200 && p.c.b>200).Select(p=>p.i).ToArray();
+            Require(white.Length>80,"Capture lacks the opaque JPEG white quadrant");
+            var columns=new int[width]; var rows=new int[image.height];
+            foreach (var i in white) columns[i%width]++;
+            DenseSpan(columns, 20, out var minX, out var maxX);
+            foreach (var i in white) if (i%width>=minX && i%width<=maxX) rows[i/width]++;
+            DenseSpan(rows, 20, out var minY, out var maxY);
+            Require(minX>=0 && minY>=0,"JPEG white quadrant is not a solid block");
+            var qw=maxX-minX; var qh=maxY-minY;
+            Require(qw>40 && qh>40 && qw<width/2 && qh<image.height/2,"JPEG white quadrant is clipped or merged with another panel");
+            var left=minX-qw; var right=maxX; var bottom=minY; var top=maxY+qh;
+            Require(left>4 && top<image.height-4,"Quadrant JPEG is outside the capture");
+            bool Inside(int i){var x=i%width; var y=i/width; return x>=left && x<=right && y>=bottom && y<=top;}
+            var red=pixels.Select((c,i)=>(c,i)).Where(p=>Inside(p.i) && p.c.r>180 && p.c.g<90 && p.c.b<90).Select(p=>p.i).ToArray();
+            var green=pixels.Select((c,i)=>(c,i)).Where(p=>Inside(p.i) && p.c.g>180 && p.c.r<90 && p.c.b<90).Select(p=>p.i).ToArray();
+            var blue=pixels.Select((c,i)=>(c,i)).Where(p=>Inside(p.i) && p.c.b>180 && p.c.r<90 && p.c.g<90).Select(p=>p.i).ToArray();
+            Require(red.Length>80 && green.Length>80 && blue.Length>80,"Capture lacks expected JPEG panel quadrants");
+            Require((double)green.Length/red.Length > .6 && (double)green.Length/red.Length < 1.6,"JPEG panels overlap or clip a quadrant");
+            Require(red.Average(i=>i/width)>blue.Average(i=>i/width) && red.Average(i=>i%width)<green.Average(i=>i%width),"JPEG panel is flipped or mirrored");
+        }
+        static void DenseSpan(int[] counts, int minimum, out int min, out int max)
+        {
+            min = max = -1; var run = -1; var best = 0; var bestMin = 0; var bestMax = 0;
+            for (var i = 0; i <= counts.Length; i++)
+            {
+                if (i < counts.Length && counts[i] >= minimum) { if (run < 0) run = i; }
+                else if (run >= 0) { if (i - run > best) { best = i - run; bestMin = run; bestMax = i - 1; } run = -1; }
+            }
+            if (best > 0) { min = bestMin; max = bestMax; }
+        }
     }
 }

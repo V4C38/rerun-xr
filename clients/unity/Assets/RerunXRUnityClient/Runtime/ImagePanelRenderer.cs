@@ -17,6 +17,7 @@ namespace RerunXR.Presentation
         public sealed class Resource
         {
             public ImageTile Tile;
+            public byte[] Decoded;
             public RenderTexture Texture;
             public int Rows;
             public bool Complete => Rows == Tile.Height;
@@ -92,23 +93,51 @@ namespace RerunXR.Presentation
                     var descriptor = new RenderTextureDescriptor(tile.Width,tile.Height) {graphicsFormat=GraphicsFormat.R8G8B8A8_SRGB,depthBufferBits=0,msaaSamples=1,useMipMap=false};
                     var texture = new RenderTexture(descriptor) {name="Rerun IMG",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
                     if (!texture.Create()) {Destroy(texture); throw new InvalidOperationException("Could not allocate image texture");}
-                    r = new Resource {Tile=tile,Texture=texture}; resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
+                    r = new Resource {Tile=tile,Texture=texture,Decoded=tile.Format==ImageTile.Rgba8?null:Decode(tile)}; resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
                 }
                 lru.Remove(id); lru.AddLast(id);
-                var rows = Math.Min(r.Tile.Height-r.Rows,uploadBytes/(r.Tile.Width*4));
+                var rowBytes = r.Tile.Width*4;
+                var rows = Math.Min(r.Tile.Height-r.Rows,rowBytes==0?0:uploadBytes/rowBytes);
                 if (rows == 0) continue;
                 if (staging == null || staging.width != r.Tile.Width || staging.height != rows)
                 {
                     if (staging != null) Destroy(staging);
                     staging = new Texture2D(r.Tile.Width,rows,TextureFormat.RGBA32,false,false) {name="IMG row staging"};
                 }
-                var count = rows*r.Tile.Width*4;
-                NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*r.Tile.Width*4,staging.GetRawTextureData<byte>(),0,count);
+                var count = rows*rowBytes;
+                if (r.Decoded != null) NativeArray<byte>.Copy(r.Decoded,r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
+                else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
                 staging.Apply(false,false);
                 Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
                 r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
             }
             return required.All(id => Get(id) != null);
+        }
+        static byte[] Decode(ImageTile tile)
+        {
+            var count = tile.Header.PayloadLength - 8;
+            var container = new byte[count];
+            Buffer.BlockCopy(tile.Frame, ImageTile.PixelsOffset, container, 0, count);
+            var temp = new Texture2D(2, 2, TextureFormat.RGBA32, false, false);
+            try
+            {
+                if (!ImageConversion.LoadImage(temp, container, false)) throw new InvalidOperationException("Encoded image decode failed");
+                if (temp.width != tile.Width || temp.height != tile.Height) throw new InvalidOperationException("Decoded image size does not match the IMG header");
+                var raw = temp.GetPixels32();
+                var decoded = new byte[tile.Pixels * 4];
+                for (var y = 0; y < tile.Height; y++)
+                {
+                    var source = (tile.Height - 1 - y) * tile.Width;
+                    for (var x = 0; x < tile.Width; x++)
+                    {
+                        var pixel = raw[source + x];
+                        var at = (y * tile.Width + x) * 4;
+                        decoded[at] = pixel.r; decoded[at + 1] = pixel.g; decoded[at + 2] = pixel.b; decoded[at + 3] = pixel.a;
+                    }
+                }
+                return decoded;
+            }
+            finally { UnityEngine.Object.Destroy(temp); }
         }
         void LateUpdate()
         {

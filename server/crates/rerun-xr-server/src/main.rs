@@ -29,20 +29,22 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
     connect: Option<String>,
-    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture"])]
+    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
     fixture: bool,
-    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture"])]
+    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
     robotics_fixture: bool,
-    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture"])]
+    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture", "encoded_image_fixture"])]
     mesh_fixture: bool,
-    #[arg(long, conflicts_with = "image_fixture")]
+    #[arg(long, conflicts_with_all = ["image_fixture", "encoded_image_fixture"])]
     depth_fixture: bool,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "encoded_image_fixture")]
     image_fixture: bool,
+    #[arg(long)]
+    encoded_image_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -81,9 +83,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.image_fixture {
+            let messages = if args.encoded_image_fixture {
+                rerun_xr_ingest::images::encoded_fixture()?
+            } else if args.image_fixture {
                 rerun_xr_ingest::images::fixture()?
             } else if args.depth_fixture {
                 rerun_xr_ingest::depth::fixture()?
@@ -99,7 +103,7 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, or --image-fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, or --encoded-image-fixture");
         }
     })
     .await??;
@@ -139,8 +143,10 @@ async fn main() -> Result<()> {
     Ok(())
 }
 async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
-    ws.max_message_size(1024 * 1024)
-        .max_frame_size(1024 * 1024)
+    let max_frame =
+        rerun_xr_protocol::images::MAX_CONTAINER_BYTES + rerun_xr_protocol::HEADER_SIZE + 8;
+    ws.max_message_size(max_frame)
+        .max_frame_size(max_frame)
         .on_upgrade(move |socket| async move {
             if let Err(error) = session(socket, app).await {
                 eprintln!("Session ended: {error:#}");
@@ -574,7 +580,7 @@ impl ClientSession {
             }
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
                 "params":{"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,"resolution":resolution,"source_resolution":entity.source_resolution,"opacity":entity.opacity,"filter":entity.filter,
-                    "presentation":"standalone panel; camera registration and overlays pending","density_method":"integer box average of premultiplied sRGB channels"},
+                    "presentation":"standalone panel; camera registration and overlays pending","density_method":entity.density_method},
                 "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"pixels"}}));
         }
         if self.visible {

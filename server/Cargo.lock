@@ -3627,6 +3627,7 @@ dependencies = [
  "rerun_xr_protocol",
  "rerun_xr_scene",
  "serde",
+ "serde_json",
  "tempfile",
  "tiff",
  "tokio",

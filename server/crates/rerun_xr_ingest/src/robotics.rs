@@ -14,6 +14,9 @@ pub struct AuxiliaryEntity {
     pub lines: Option<LineTile>,
     pub mesh: Option<rerun_xr_protocol::meshes::MeshTile>,
     pub reason: Option<String>,
+    pub sample_time: i64,
+    pub source_hz: f64,
+    pub delivered_hz: f64,
 }
 pub(crate) fn transform(matrix: &[f64; 12], p: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| {
@@ -75,6 +78,29 @@ impl StoreHub {
         time: i64,
         point_paths: &BTreeSet<String>,
     ) -> Result<Vec<AuxiliaryEntity>> {
+        self.auxiliary_at_with_caps(store, timeline, time, point_paths, 10, 2)
+    }
+
+    pub fn auxiliary_at_with_caps(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        point_paths: &BTreeSet<String>,
+        geometry_cap: u32,
+        mesh_cap: u32,
+    ) -> Result<Vec<AuxiliaryEntity>> {
+        ensure!(
+            (1..=10).contains(&geometry_cap) && (1..=2).contains(&mesh_cap),
+            "Invalid auxiliary rate caps"
+        );
+        let temporal = self
+            .timeline_info(store)?
+            .into_iter()
+            .find(|t| t.name == timeline)
+            .context("Unknown timeline")?
+            .time_type
+            != "sequence";
         let (_, recording) = self
             .recordings
             .iter_mut()
@@ -134,6 +160,9 @@ impl StoreHub {
                         lines: None,
                         mesh: None,
                         reason: Some(reason),
+                        sample_time: time,
+                        source_hz: 0.,
+                        delivered_hz: 0.,
                     });
                 }
                 continue;
@@ -141,6 +170,36 @@ impl StoreHub {
             if archetypes.is_empty() {
                 continue;
             }
+            let primary = if archetypes.contains("rerun.archetypes.Mesh3D") {
+                Some((a::Mesh3D::descriptor_vertex_positions().component, mesh_cap))
+            } else if archetypes.contains("rerun.archetypes.LineStrips3D") {
+                Some((a::LineStrips3D::descriptor_strips().component, geometry_cap))
+            } else if archetypes.contains("rerun.archetypes.Boxes3D") {
+                Some((a::Boxes3D::descriptor_half_sizes().component, geometry_cap))
+            } else {
+                None
+            };
+            let sampled = if let Some((component, cap)) = primary {
+                let request = crate::sampling::SamplingQuery {
+                    timeline: name,
+                    cursor: time,
+                    cap,
+                    temporal,
+                };
+                let Some(sampled) = crate::sampling::sample(recording, &request, path, component)?
+                else {
+                    continue;
+                };
+                sampled
+            } else {
+                crate::sampling::Sample {
+                    time,
+                    source_hz: 0.,
+                    delivered_hz: 0.,
+                }
+            };
+            // Geometry samples independently from current-cursor transforms and visibility.
+            let query = LatestAtQuery::new(name, sampled.time);
             if archetypes.len() == 1 && archetypes.contains("rerun.archetypes.Mesh3D") {
                 let extracted = (|| {
                     let (_, resolved) = forest
@@ -169,6 +228,9 @@ impl StoreHub {
                     lines: None,
                     mesh,
                     reason,
+                    sample_time: sampled.time,
+                    source_hz: sampled.source_hz,
+                    delivered_hz: sampled.delivered_hz,
                 });
                 continue;
             }
@@ -348,6 +410,9 @@ impl StoreHub {
                 lines,
                 mesh: None,
                 reason,
+                sample_time: sampled.time,
+                source_hz: sampled.source_hz,
+                delivered_hz: sampled.delivered_hz,
             });
         }
         Ok(output)
@@ -399,6 +464,86 @@ pub fn fixture() -> Result<Vec<re_log_msg::LogMsg>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn auxiliary_rate_grids_respect_clears_static_precedence_and_reverse_seeks() -> Result<()> {
+        let (recording, storage) =
+            re_sdk::RecordingStreamBuilder::new("auxiliary_rates").memory()?;
+        let mesh = |x: f32| a::Mesh3D::new([[x, 0., 0.], [x + 1., 0., 0.], [x, 1., 0.]]);
+        recording.log_static("world/static", &mesh(99.))?;
+        for t in 0..=30 {
+            recording.set_time_sequence("frame", t);
+            if t == 5 {
+                recording.log("world", &a::Clear::recursive())?;
+            }
+            if t == 0 || t >= 7 {
+                recording.log("world/mesh", &mesh(t as f32))?;
+                recording.log(
+                    "world/line",
+                    &a::LineStrips3D::new([[[t as f32, 0., 0.], [t as f32, 1., 0.]]]),
+                )?;
+            }
+            recording.log("world/static", &mesh(t as f32))?;
+        }
+        recording.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        for (cursor, expected_mesh, expected_line) in [
+            (4, Some(0), Some(3)),
+            (5, None, None),
+            (6, None, None),
+            (13, Some(7), Some(12)),
+            (16, Some(15), Some(15)),
+            (13, Some(7), Some(12)),
+            (4, Some(0), Some(3)),
+        ] {
+            let entities =
+                hub.auxiliary_at_with_caps(&id, "frame", cursor, &BTreeSet::new(), 10, 2)?;
+            let m = entities.iter().find(|e| e.path == "/world/mesh");
+            assert_eq!(m.map(|e| e.sample_time), expected_mesh);
+            if let Some(m) = m {
+                assert_eq!(m.delivered_hz, 2.);
+                assert!(m.source_hz > 2.);
+                assert_eq!(
+                    m.mesh.as_ref().unwrap().positions[0][0],
+                    expected_mesh.unwrap() as f32
+                );
+            }
+            let line = entities.iter().find(|e| e.path == "/world/line");
+            assert_eq!(line.map(|e| e.sample_time), expected_line);
+            let static_mesh = entities.iter().find(|e| e.path == "/world/static").unwrap();
+            assert_eq!(static_mesh.mesh.as_ref().unwrap().positions[0][0], 99.);
+            assert_eq!(static_mesh.source_hz, 0.);
+            assert_eq!(static_mesh.delivered_hz, 0.);
+        }
+        // Lowering mesh cap changes the grid without touching geometry's cap.
+        let entities = hub.auxiliary_at_with_caps(&id, "frame", 29, &BTreeSet::new(), 10, 1)?;
+        assert_eq!(
+            entities
+                .iter()
+                .find(|e| e.path == "/world/mesh")
+                .unwrap()
+                .sample_time,
+            7
+        );
+        assert_eq!(
+            entities
+                .iter()
+                .find(|e| e.path == "/world/line")
+                .unwrap()
+                .sample_time,
+            27
+        );
+        Ok(())
+    }
+
     #[test]
     fn boxes_lines_and_unknown_archetypes_retain_root_coordinates() -> Result<()> {
         let mut hub = StoreHub::default();

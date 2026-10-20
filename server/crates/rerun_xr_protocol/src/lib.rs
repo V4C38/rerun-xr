@@ -3,8 +3,11 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 pub mod depth;
 pub mod images;
+pub mod instances;
 pub mod lines;
 pub mod meshes;
+pub mod series;
+pub mod video;
 
 pub const PROTOCOL: &str = "rerun-xr/1";
 pub const HEADER_SIZE: usize = 24;

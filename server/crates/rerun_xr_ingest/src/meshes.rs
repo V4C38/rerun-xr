@@ -213,6 +213,25 @@ mod tests {
                 .as_ref()
                 .unwrap()
                 .positions[2],
+            [14., 20., 34.5]
+        );
+        assert_eq!(
+            restored
+                .iter()
+                .find(|e| e.path == "/world/costmap")
+                .unwrap()
+                .sample_time,
+            15
+        );
+        let last = hub.auxiliary_at(&id, "frame", 30, &Default::default())?;
+        assert_eq!(
+            last.iter()
+                .find(|e| e.path == "/world/costmap")
+                .unwrap()
+                .mesh
+                .as_ref()
+                .unwrap()
+                .positions[2],
             [14., 20., 35.]
         );
         assert!(

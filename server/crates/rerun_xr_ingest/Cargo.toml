@@ -19,6 +19,7 @@ re_chunk_store.workspace = true
 re_tf.workspace = true
 re_log_encoding.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 re_sdk.workspace = true
 re_chunk_index.workspace = true
 re_data_source.workspace = true

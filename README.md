@@ -22,9 +22,9 @@ Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p
 
 The floating timeline also accepts pointer input: drag its rail, use the step buttons, or click the timeline name to switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 
-Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support unlit vertex colors and triangle-budget previews; textures and the remaining M2 data/layout work are pending. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
+Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support unlit vertex colors and triangle-budget previews; textures and the remaining M2 data/layout work are pending. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
 
-Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; encoded depth and the full RGB-D demo remain pending.
+Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; `--depth-formats-fixture` exercises raw U8/U16/F32 and PNG/TIFF/RVL depth with valid-block median reduction. The authentic RGB-D demo remains pending.
 
 Use `--image-fixture` for color and luminance image panels alongside points. Raw U8 L/RGB/RGBA images support 10 Hz sampling, pixel budgets, alpha, clears and cached hide/reopen.
 
@@ -32,4 +32,6 @@ Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside p
 
 Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains.
 
-Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. Encoded depth and other colormaps remain pending.
+Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. PNG/TIFF/RVL depth formats are implemented; other colormaps remain pending.
+
+The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. M2 remains incomplete; an authentic ROS 2 scan/marker recording is still missing.

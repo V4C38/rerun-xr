@@ -95,6 +95,32 @@ impl StoreHub {
         entries
     }
 
+    /// Physical source inventory for provenance; not a claim of visualizer support.
+    pub fn inventory(&self) -> serde_json::Value {
+        let mut stores = Vec::new();
+        for (id, recording) in self.recordings() {
+            let mut entities =
+                std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
+            for chunk in recording.db.storage_engine().store().physical_chunks() {
+                let components = entities.entry(chunk.entity_path().to_string()).or_default();
+                for descriptor in chunk.component_descriptors() {
+                    components.insert(format!(
+                        "{}:{}",
+                        descriptor
+                            .archetype
+                            .as_ref()
+                            .map(ToString::to_string)
+                            .unwrap_or_default(),
+                        descriptor.component
+                    ));
+                }
+            }
+            stores.push(serde_json::json!({"store_id": id.to_string(), "recording": id.is_recording(), "entities": entities}));
+        }
+        stores.sort_by_key(|s| s["store_id"].as_str().unwrap().to_owned());
+        serde_json::json!(stores)
+    }
+
     pub fn sample(
         &mut self,
         timeline: &str,

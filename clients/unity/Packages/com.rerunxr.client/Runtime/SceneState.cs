@@ -8,10 +8,21 @@ using Newtonsoft.Json.Linq;
 
 namespace RerunXR.Client
 {
+    public readonly struct PresentationKey : IEquatable<PresentationKey>
+    {
+        public uint ViewId { get; }
+        public uint EntityIndex { get; }
+        public PresentationKey(uint viewId, uint entityIndex) { ViewId = viewId; EntityIndex = entityIndex; }
+        public bool Equals(PresentationKey other) => ViewId == other.ViewId && EntityIndex == other.EntityIndex;
+        public override bool Equals(object? other) => other is PresentationKey key && Equals(key);
+        public override int GetHashCode() => unchecked((int)(ViewId * 397) ^ (int)EntityIndex);
+        public override string ToString() => $"{ViewId}:{EntityIndex}";
+    }
     public sealed class Rate { public double delivered_hz; public double source_hz; }
     public sealed class Density { public int delivered; public int source; public string unit = "points"; }
     public sealed class SceneEntity
     {
+        [JsonIgnore] public PresentationKey Key => new PresentationKey(view_id, entity_idx);
         public uint entity_idx; public uint view_id; public string kind = "points";
         public ulong[] blob_ids = Array.Empty<ulong>(); public float[] pos = new float[3];
         public float[] quat = new float[] { 0, 0, 0, 1 }; public float[] scale = new float[] { 1, 1, 1 };
@@ -27,15 +38,15 @@ namespace RerunXR.Client
     }
     public sealed class SceneState
     {
-        public IReadOnlyDictionary<uint, SceneEntity> Entities => entities;
+        public IReadOnlyDictionary<PresentationKey, SceneEntity> Entities => entities;
         public JArray Pinholes { get; private set; } = new JArray();
-        Dictionary<uint, SceneEntity> entities = new Dictionary<uint, SceneEntity>();
+        Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
         public void Apply(SceneSnapshot snapshot)
         {
-            var replacement = new Dictionary<uint, SceneEntity>();
+            var replacement = new Dictionary<PresentationKey, SceneEntity>();
             foreach (var entity in snapshot.entities)
             {
-                if (entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 || replacement.ContainsKey(entity.entity_idx))
+                if (entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 || replacement.ContainsKey(entity.Key))
                     throw new InvalidDataException("Invalid scene snapshot");
                 if (entity.kind == "depth") _ = DepthProjection.Read(entity.Parameters);
                 if (entity.kind == "image")
@@ -60,7 +71,7 @@ namespace RerunXR.Client
                         }
                     }
                 }
-                replacement.Add(entity.entity_idx, entity);
+                replacement.Add(entity.Key, entity);
             }
             entities = replacement;
             Pinholes = snapshot.pinholes;

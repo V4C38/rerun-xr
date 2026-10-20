@@ -12,7 +12,7 @@ namespace RerunXR.Spikes.Editor
         static int phase, cycles;
         static long revision;
         static string expectedTimeline;
-        static IReadOnlyDictionary<uint, SceneEntity> retained;
+        static IReadOnlyDictionary<PresentationKey, SceneEntity> retained;
         static ulong blob;
         static byte[] bytes;
         static object arena;

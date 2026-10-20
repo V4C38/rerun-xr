@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "acceptance": "incomplete",
+  "storage": "RERUN_XR_DATASETS/m2",
+  "recordings": [
+    {
+      "file": "go2-ar-nyboesgade-1.rrd",
+      "source": "User supplied /Users/johannestscharn/Desktop/rerun.io/go2-ar-nyboesgade-1.rrd",
+      "sha256": "af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864",
+      "bytes": 195454016,
+      "license": "User provided; redistribution license not supplied",
+      "status": "catalog inventoried; demo not run",
+      "streams": [
+        "/plots/cmd_vel/angular_z",
+        "/plots/cmd_vel/linear_x",
+        "/plots/odom/x",
+        "/plots/odom/y",
+        "/world/color_image",
+        "/world/global_costmap",
+        "/world/global_map",
+        "/world/lidar",
+        "/world/odom",
+        "/world/path",
+        "/world/tf/world/**"
+      ],
+      "provenance_note": "cmd_vel paths are recorded scalar channels; never replace with differentiated odometry. Producer/source instrumentation has not been independently audited."
+    },
+    {
+      "file": "go2_short.db",
+      "source": "Adjacent DimOS data/go2_short.db",
+      "sha256": "bbfab6199820c57a296810e61f746d47ae7f0d3f081084a5e6a47d6d8b42ac9a",
+      "bytes": 229855232,
+      "license": "DimOS repository Apache-2.0; recording-specific license unverified",
+      "status": "read-only source inventory; replay export complete",
+      "streams": [
+        {
+          "name": "color_image",
+          "count": 855,
+          "first_ts": 1778055838.6949577,
+          "last_ts": 1778055898.4921646,
+          "config": {
+            "payload_module": "dimos.msgs.sensor_msgs.Image.Image",
+            "codec_id": "jpeg",
+            "eager_blobs": false,
+            "page_size": 256,
+            "blob_store": {
+              "class": "dimos.memory2.blobstore.sqlite.SqliteBlobStore",
+              "config": {
+                "path": null
+              }
+            },
+            "vector_store": {
+              "class": "dimos.memory2.vectorstore.sqlite.SqliteVectorStore",
+              "config": {
+                "path": null
+              }
+            },
+            "notifier": {
+              "class": "dimos.memory2.notifier.subject.SubjectNotifier",
+              "config": {}
+            }
+          }
+        },
+        {
+          "name": "color_image_embedded",
+          "count": 108,
+          "first_ts": 1778055838.6949577,
+          "last_ts": 1778055898.4921646,
+          "config": {
+            "payload_module": "dimos.msgs.sensor_msgs.Image.Image",
+            "codec_id": "jpeg",
+            "eager_blobs": false,
+            "page_size": 256,
+            "blob_store": {
+              "class": "dimos.memory2.blobstore.sqlite.SqliteBlobStore",
+              "config": {
+                "path": null
+              }
+            },
+            "vector_store": {
+              "class": "dimos.memory2.vectorstore.sqlite.SqliteVectorStore",
+              "config": {
+                "path": null
+              }
+            },
+            "notifier": {
+              "class": "dimos.memory2.notifier.subject.SubjectNotifier",
+              "config": {}
+            }
+          }
+        },
+        {
+          "name": "lidar",
+          "count": 461,
+          "first_ts": 1778055838.627114,
+          "last_ts": 1778055898.4434438,
+          "config": {
+            "payload_module": "dimos.msgs.sensor_msgs.PointCloud2.PointCloud2",
+            "codec_id": "lcm",
+            "eager_blobs": false,
+            "page_size": 256,
+            "blob_store": {
+              "class": "dimos.memory2.blobstore.sqlite.SqliteBlobStore",
+              "config": {
+                "path": null
+              }
+            },
+            "vector_store": {
+              "class": "dimos.memory2.vectorstore.sqlite.SqliteVectorStore",
+              "config": {
+                "path": null
+              }
+            },
+            "notifier": {
+              "class": "dimos.memory2.notifier.subject.SubjectNotifier",
+              "config": {}
+            }
+          }
+        },
+        {
+          "name": "odom",
+          "count": 1122,
+          "first_ts": 1778055838.6261203,
+          "last_ts": 1778055898.497005,
+          "config": {
+            "payload_module": "dimos.msgs.geometry_msgs.PoseStamped.PoseStamped",
+            "codec_id": "lcm",
+            "eager_blobs": false,
+            "page_size": 256,
+            "blob_store": {
+              "class": "dimos.memory2.blobstore.sqlite.SqliteBlobStore",
+              "config": {
+                "path": null
+              }
+            },
+            "vector_store": {
+              "class": "dimos.memory2.vectorstore.sqlite.SqliteVectorStore",
+              "config": {
+                "path": null
+              }
+            },
+            "notifier": {
+              "class": "dimos.memory2.notifier.subject.SubjectNotifier",
+              "config": {}
+            }
+          }
+        }
+      ],
+      "original_source_sha256": "4f056a042d58ad1dbc8248e408bd61d98bb90e5989cf0520c5400a1088dfe1b9"
+    },
+    {
+      "file": "go2-short-replayed.rrd",
+      "source": "Derived via DimOS ReplayStream.iterate_ts and message.to_rerun",
+      "sha256": "87c62a592d1475323965326f1dc05fd43c208eb75d2ec64f1cd030db628d16c6",
+      "bytes": 136241646,
+      "license": "Same source restrictions",
+      "status": "export complete; demo not run",
+      "streams": {
+        "odom": 1122,
+        "lidar": 461,
+        "color_image": 855,
+        "color_image_embedded": 108
+      }
+    },
+    {
+      "file": "rgbd_dataset_freiburg3_sitting_xyz.tgz",
+      "source": "https://cvg.cit.tum.de/rgbd/dataset/freiburg3/rgbd_dataset_freiburg3_sitting_xyz.tgz",
+      "sha256": "05c071672cda22a668860a935124737a4eb4fa772cbad372e73d5a99ce4be205",
+      "bytes": 775406859,
+      "license": "CC-BY-4.0",
+      "status": "acquired and converted; demo not run"
+    },
+    {
+      "file": "tum-fr3-sitting-xyz.rrd",
+      "source": "Derived with scripts/convert-tum-rgbd.py from authentic TUM images",
+      "sha256": "18ca253101143f82d36e223505a2b9a2f4ae9284b4038798286c9774caa43c39",
+      "bytes": 826143273,
+      "license": "CC-BY-4.0",
+      "status": "converted; demo not run",
+      "streams": {
+        "rgb": {
+          "count": 1261,
+          "first_timestamp": "1341845820.751833",
+          "last_timestamp": "1341845863.315718"
+        },
+        "depth": {
+          "count": 1231,
+          "first_timestamp": "1341845820.751874",
+          "last_timestamp": "1341845863.316245"
+        }
+      },
+      "calibration": {
+        "fx": 535.4,
+        "fy": 539.2,
+        "cx": 320.1,
+        "cy": 247.6,
+        "meter": 5000,
+        "resolution": [
+          640,
+          480
+        ],
+        "registered": true,
+        "distortion": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      },
+      "attribution": "J. Sturm, N. Engelhard, F. Endres, W. Burgard, D. Cremers. A Benchmark for the Evaluation of RGB-D SLAM Systems. IROS 2012.",
+      "references": [
+        "https://cvg.cit.tum.de/data/datasets/rgbd-dataset",
+        "https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats"
+      ]
+    }
+  ],
+  "missing_inputs": [
+    "Authentic ROS 2 MCAP with LaserScan, Marker/MarkerArray, transforms and marker deletion/lifetime events"
+  ]
+}

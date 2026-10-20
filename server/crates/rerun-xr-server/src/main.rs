@@ -235,6 +235,7 @@ struct ClientSession {
     cap: u32,
     budget: usize,
     triangle_budget: usize,
+    mesh_cap: u32,
     image_cap: u32,
     image_pixels: usize,
     texture_pixels: usize,
@@ -254,6 +255,7 @@ impl Default for ClientSession {
             cap: 10,
             budget: 8_000_000,
             triangle_budget: 2_000_000,
+            mesh_cap: 2,
             image_cap: 10,
             image_pixels: 921_600,
             texture_pixels: 16_777_216,
@@ -268,6 +270,15 @@ impl Default for ClientSession {
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let mut mesh_cap = self.mesh_cap;
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("meshes")) {
+            let hz = value.as_f64().context("meshes rate must be numeric")?;
+            ensure!(
+                hz.is_finite() && hz >= self.min_rate && hz <= 2. && hz.fract() == 0.,
+                "Mesh rate must be an integer between min_rates and 2 Hz"
+            );
+            mesh_cap = hz as u32;
+        }
         let mut image_cap = self.image_cap;
         let mut image_pixels = self.image_pixels;
         let mut texture_pixels = self.texture_pixels;
@@ -342,6 +353,11 @@ impl ClientSession {
                 "max_triangles must be 1..=2000000"
             );
         }
+        ensure!(
+            mesh_cap as f64 >= self.min_rate,
+            "Mesh cap is below min_rates"
+        );
+        self.mesh_cap = mesh_cap;
         self.image_cap = image_cap;
         self.image_pixels = image_pixels;
         self.texture_pixels = texture_pixels;
@@ -427,7 +443,14 @@ impl ClientSession {
         );
         let image_paths: HashSet<_> = images.iter().map(|e| e.path.clone()).collect();
         let auxiliary = hub
-            .auxiliary_at(store, &self.timeline, self.time, &point_paths)?
+            .auxiliary_at_with_caps(
+                store,
+                &self.timeline,
+                self.time,
+                &point_paths,
+                self.cap,
+                self.mesh_cap,
+            )?
             .into_iter()
             .filter(|e| !camera_paths.contains(&e.path) && !image_paths.contains(&e.path))
             .collect::<Vec<_>>();
@@ -653,6 +676,9 @@ impl ClientSession {
                     existing["params"]["unsupported_archetypes"] = json!(entity.archetypes);
                     continue;
                 }
+                if entity.delivered_hz < entity.source_hz && !decimated.contains(&entity_idx) {
+                    decimated.push(entity_idx);
+                }
                 let mut ids = Vec::new();
                 let mut count = 0;
                 let mut source = 0;
@@ -678,7 +704,7 @@ impl ClientSession {
                     source = tile.indices.len() / 3;
                     count = mesh_quotas.next().context("Missing mesh quota")?;
                     unit = "triangles";
-                    if count < source {
+                    if count < source && !decimated.contains(&entity_idx) {
                         decimated.push(entity_idx);
                     }
                     let payload = tile.reduced(count).encode()?;
@@ -699,10 +725,10 @@ impl ClientSession {
                     "unsupported"
                 };
                 entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"rate_reason":"auxiliary geometry rate estimation and caps are pending",
+                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"sample_t":entity.sample_time,"rate_reason":"recording-time rate grid; geometry sampled independently from cursor transforms",
                         "rendering":if kind == "mesh" { Some("unlit, double-sided; normals unused") } else { None },
                         "density_method":if kind == "mesh" { Some("deterministic triangle subsampling; topology is not preserved") } else { None }},
-                    "rate":{"delivered_hz":0,"source_hz":0},"density":{"delivered":count,"source":source,"unit":unit}}));
+                    "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
             }
         }
         self.blobs = Arc::new(blobs);
@@ -755,8 +781,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
         ensure!(
-            client.min_rate.is_finite() && (1.0..=5.0).contains(&client.min_rate),
-            "min_rates must be 1..=5 Hz (the depth class cap)"
+            client.min_rate.is_finite() && (1.0..=2.0).contains(&client.min_rate),
+            "min_rates must be 1..=2 Hz (the mesh class cap)"
         );
         client.budget(rates, budgets)
     })();
@@ -959,6 +985,30 @@ mod tests {
         command(&mut client, json!({"type":"hello_request","protocol":PROTOCOL,"token":"test-token-with-at-least-24-chars","ts_client":1})).await?;
         Ok(client)
     }
+    #[test]
+    fn mesh_budget_updates_are_transactional_and_respect_class_floor() -> Result<()> {
+        let mut client = ClientSession::default();
+        assert_eq!(client.mesh_cap, 2);
+        client.budget(Some(json!({"meshes": 1})), None)?;
+        assert_eq!(client.mesh_cap, 1);
+        assert!(
+            client
+                .budget(Some(json!({"meshes": 2})), Some(json!({"max_triangles":0})))
+                .is_err()
+        );
+        assert_eq!(client.mesh_cap, 1);
+        assert_eq!(client.triangle_budget, 2_000_000);
+        for value in [json!(0), json!(3), json!(1.5), json!("1")] {
+            assert!(client.budget(Some(json!({"meshes":value})), None).is_err());
+            assert_eq!(client.mesh_cap, 1);
+        }
+        client.min_rate = 2.;
+        assert!(client.budget(Some(json!({"meshes":1})), None).is_err());
+        client.budget(Some(json!({"meshes":2})), None)?;
+        assert_eq!(client.mesh_cap, 2);
+        Ok(())
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn wrong_token_is_explicit_and_closed() -> Result<()> {
         let (uri, task) = start().await?;

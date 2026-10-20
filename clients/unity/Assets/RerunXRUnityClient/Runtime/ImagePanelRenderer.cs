@@ -42,7 +42,7 @@ namespace RerunXR.Presentation
         }
         readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
-        readonly Dictionary<uint, Panel> panels = new Dictionary<uint, Panel>();
+        readonly Dictionary<PresentationKey, Panel> panels = new Dictionary<PresentationKey, Panel>();
         Texture2D staging;
         Material ownedMaterial;
         long pixels;
@@ -81,7 +81,7 @@ namespace RerunXR.Presentation
         public int LastUploadBytes { get; private set; }
         public long ResidentPixels => pixels;
         public Resource Get(ulong id) => resources.TryGetValue(id, out var r) && r.Complete ? r : null;
-        public bool PlaneVisible(SceneEntity entity) => panels.TryGetValue(entity.entity_idx, out var panel) && panel.PlaneRenderer != null && panel.PlaneRenderer.enabled && panel.PlaneTexture != null && panel.Image.texture == panel.PlaneTexture;
+        public bool PlaneVisible(SceneEntity entity) => panels.TryGetValue(entity.Key, out var panel) && panel.PlaneRenderer != null && panel.PlaneRenderer.enabled && panel.PlaneTexture != null && panel.Image.texture == panel.PlaneTexture;
         public void HidePanels() { foreach (var panel in panels.Values) panel.Canvas.enabled = false; }
         public void HidePresentation()
         {
@@ -100,12 +100,12 @@ namespace RerunXR.Presentation
         }
         public void SetScene(IEnumerable<SceneEntity> entities, long revision)
         {
-            var visible = entities.ToArray(); var keep = new HashSet<uint>(visible.Select(e => e.entity_idx));
+            var visible = entities.ToArray(); var keep = new HashSet<PresentationKey>(visible.Select(e => e.Key));
             foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { DisposePanel(panels[key]); panels.Remove(key); }
             foreach (var entity in visible)
             {
                 if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Image panel needs exactly one IMG blob");
-                if (!panels.TryGetValue(entity.entity_idx, out var panel))
+                if (!panels.TryGetValue(entity.Key, out var panel))
                 {
                     var root = new GameObject("Image panel", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(transform, false);
                     root.transform.localScale = Vector3.one * .000625f * theme.xrScale;
@@ -119,7 +119,7 @@ namespace RerunXR.Presentation
                     var title = new GameObject("Caption", typeof(RectTransform), typeof(Text)); title.transform.SetParent(root.transform,false);
                     var caption = title.GetComponent<Text>(); caption.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); caption.fontSize = 16; caption.color = theme.text; caption.alignment = TextAnchor.MiddleLeft; caption.raycastTarget = false;
                     title.GetComponent<RectTransform>().sizeDelta = new Vector2(616,40); title.GetComponent<RectTransform>().anchoredPosition = new Vector2(0,216);
-                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption}; panels.Add(entity.entity_idx,panel);
+                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption}; panels.Add(entity.Key,panel);
                 }
                 panel.Entity = entity; panel.Canvas.enabled = false;
                 panel.Caption.text = (string)entity.Parameters["entity_path"] + $"  ·  {entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
@@ -201,7 +201,7 @@ namespace RerunXR.Presentation
         }
         void LateUpdate()
         {
-            var ordered = panels.OrderBy(p => p.Key).Select(p => p.Value).ToArray();
+            var ordered = panels.OrderBy(p => p.Key.ViewId).ThenBy(p => p.Key.EntityIndex).Select(p => p.Value).ToArray();
             for (var i=0; i<ordered.Length; i++)
             {
                 var panel=ordered[i]; var r=Get(panel.Entity.blob_ids[0]);

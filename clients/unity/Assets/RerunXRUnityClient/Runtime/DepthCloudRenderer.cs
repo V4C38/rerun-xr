@@ -18,7 +18,7 @@ namespace RerunXR.Presentation
         public MotionSystem motion;
         public sealed class Cloud
         {
-            public uint Entity;
+            public PresentationKey Entity;
             public ulong Blob;
             public DepthProjection Projection;
             public Texture ColorTexture;
@@ -48,7 +48,7 @@ namespace RerunXR.Presentation
             {
                 if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Depth entity needs one DPTH blob");
                 var p = DepthProjection.Read(entity.Parameters);
-                var cloud = new Cloud { Entity = entity.entity_idx, Blob = entity.blob_ids[0], Projection = p };
+                var cloud = new Cloud { Entity = entity.Key, Blob = entity.blob_ids[0], Projection = p };
                 cloud.Properties.SetMatrix("_CameraToRoot", Matrix(p.root_from_rdf));
                 cloud.Properties.SetVector("_Intrinsics", new Vector4(p.intrinsics[0], p.intrinsics[1], p.intrinsics[2], p.intrinsics[3]));
                 cloud.Properties.SetVector("_DepthRange", new Vector4(p.depth_range[0], p.depth_range[1], 0, 0));
@@ -61,7 +61,7 @@ namespace RerunXR.Presentation
             }
             points.Residency.KeepDepthDraws(Visible.Select(c => c.Entity));             Revision = revision;
         }
-        public void ApplyColor(IReadOnlyDictionary<uint, SceneEntity> entities, ImagePanelRenderer images)
+        public void ApplyColor(IReadOnlyDictionary<PresentationKey, SceneEntity> entities, ImagePanelRenderer images)
         {
             foreach (var cloud in Visible)
             {
@@ -69,7 +69,7 @@ namespace RerunXR.Presentation
                 if (!entities.TryGetValue(cloud.Entity, out var entity)) continue;
                 var link = entity.Parameters["color_entity_idx"];
                 if (link == null || link.Type == JTokenType.Null) continue;
-                if (!entities.TryGetValue(link.Value<uint>(), out var image) || image.blob_ids.Length != 1) continue;
+                if (!entities.TryGetValue(new PresentationKey(cloud.Entity.ViewId, link.Value<uint>()), out var image) || image.blob_ids.Length != 1) continue;
                 cloud.ColorTexture = images.Get(image.blob_ids[0])?.Texture;
             }
         }

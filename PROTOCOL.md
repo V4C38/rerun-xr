@@ -16,12 +16,12 @@ The first message is `hello_request`:
 
 `hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Unsupported video, live, writeback, map tiles and viewer sync are unavailable. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. The current subset accepts paused scrubbing only.
 
-`min_rates` accepts 1–5 Hz, bounded by the depth class's 5 Hz maximum. Default point/depth/image caps are 10/5/10 Hz. The server rejects requests outside the supported ranges.
+`min_rates` accepts 1–2 Hz, bounded by the mesh class's 2 Hz maximum. Default point/depth/image/mesh caps are 10/5/10/2 Hz. The server rejects requests outside the supported ranges.
 
 | Request | Fields |
 | --- | --- |
 | `time_request` | Optional `timeline`, `t` (i64 in timeline units), `mode:"paused"`, `speed:1` |
-| `budget_request` | Optional `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), `rates.images` (integer 1–10 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800), `budgets.max_image_px` (1–921,600 per panel; default 921,600), `budgets.max_texture_px` (1–16,777,216 visible image pixels; default 16,777,216) |
+| `budget_request` | Optional `rates.meshes` (integer 1–2 Hz), `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), `rates.images` (integer 1–10 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800), `budgets.max_image_px` (1–921,600 per panel; default 921,600), `budgets.max_texture_px` (1–16,777,216 visible image pixels; default 16,777,216) |
 | `subscribe_request` | `views:[0]` to show, `views:[]` to hide |
 | `blob_request` | `blob_ids:[u64,…]`, at most 256 per request |
 
@@ -97,3 +97,45 @@ Unity draws one unlit double-sided quad from the panel's completed texture. The 
 Other numeric/YUV/Bayer images, segmentation, non-nearest filters and image overlays remain pending. Logged 3D transforms do not replace this pinhole rectangle. Unsupported raw formats produce explicit diagnostics.
 
 Unsupported archetypes appear as `kind:"unsupported"`, with no blobs and `params.entity_path`, `params.archetypes`, and `params.reason`. If a point entity also contains an unsupported archetype, it keeps its point data and includes `params.reason` and `params.unsupported_archetypes`; its entity index remains unique. Metadata-only recording, transform and view-coordinate entities do not create cards. Visibility of diagnostics follows latest-at component availability. Unsupported custom components without archetype descriptors remain pending. Point visibility honors flat and recursive `Clear` operations at the actual cursor, independently of the rate grid. A newly appearing entity uses its first available row; after a clear, it uses its first post-clear row until the next grid boundary. Those choices are deterministic across repeated scrubs. Static points retain the pinned Rerun query engine's precedence over temporal rows and clears.
+
+## M2 payload readers
+
+Rust and portable C# implement the following unchanged brief layouts with minor 0
+and envelope flags 0. These reader/encoder APIs do not advertise rendering support:
+server extraction/delivery and Unity rendering for these classes remain pending.
+The session can cache validated INST, POSE and SERS frames; VSMP requires a future
+active decoder session and is rejected explicitly rather than retained in the blob cache.
+Existing PNTS, LINE, MESH, DPTH and IMG bytes and goldens are unchanged. Negotiation
+for minor-1 layout extensions is still pending.
+
+| FourCC | Payload, little endian |
+| --- | --- |
+| INST | `u8 primitive`, three zero padding bytes, `u32 n`, then n records of `f32 pos[3], quat_xyzw[4], scale[3], u8 rgba[4]` (44 bytes) |
+| POSE | `u32 n`, then n records of `f32 pos[3], quat_xyzw[4], scale[3]` (40 bytes) |
+| SERS | `u32 view_id, n_series`; each series has `u32 series_idx, n, flags`, `i64 t[n]`, `f32 min[n], max[n]`, and when flag bit 0 is set `f32 band_lo[n], band_hi[n]` |
+| VSMP | `u32 stream_id`, `u8 codec, keyframe`, two zero padding bytes, `i64 source_pts`, nonempty encoded sample bytes |
+
+Primitive codes: 0 box, 1 ellipsoid, 2 capsule, 3 cylinder, 4 cone. Codec codes:
+0 H.264 Annex-B, 1 H.265 Annex-B, 2 AV1 OBU. PTS uses source stream timebase;
+the future stream descriptor must provide that timebase before decoding. Framing
+validation does not validate codec bitstreams. Zero poses/instances/series counts
+are valid empty payloads. All sizes are checked against the 64 MiB payload cap
+before allocation. Poses require finite fields and unit quaternions (squared norm
+tolerance 0.001); zero and negative scales are valid. SERS requires unique series
+IDs within a payload, nondecreasing i64 times, finite ordered envelopes and bands,
+known flags and exact array lengths. Payloads with trailing bytes are rejected
+except VSMP, whose remainder is the sample by definition.
+
+`SceneState.Entities` is keyed by `PresentationKey(view_id, entity_idx)`. Two views
+may reference the same source entity and blob; duplicate keys within one view are
+rejected atomically. Image panels and depth draw buffers use this key, while decoded
+images, textures and immutable blobs retain shared content identities. Server
+subscriptions still expose only view 0 until layout/membership delivery is implemented.
+
+Updating Mesh3D now samples on the deterministic mesh grid (default 2 Hz,
+`rates.meshes` may lower it to 1 Hz). LineStrips3D and wire Boxes3D use `rates.points`.
+Each carries sampled time, estimated source/delivered rates and reduction reporting.
+Current-cursor visibility and Rerun clears gate sampled geometry; the first row
+following a clear appears before the next regular boundary. Static geometry keeps
+precedence and source/delivered rate zero. Cursor transforms remain exact paused
+queries pending the separate transform-class cap implementation.

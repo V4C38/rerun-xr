@@ -42,7 +42,7 @@ namespace RerunXR.Presentation
         }
         readonly Dictionary<ulong, DepthResource> depths = new Dictionary<ulong, DepthResource>();
         readonly LinkedList<ulong> depthLru = new LinkedList<ulong>();
-        readonly Dictionary<uint, GraphicsBuffer> depthDraws = new Dictionary<uint, GraphicsBuffer>();
+        readonly Dictionary<PresentationKey, GraphicsBuffer> depthDraws = new Dictionary<PresentationKey, GraphicsBuffer>();
         long depthBytes;
         long lineBytes;
         readonly int capacity;
@@ -185,7 +185,7 @@ namespace RerunXR.Presentation
             }
             return required.All(id => Depth(id) != null);
         }
-        public GraphicsBuffer DepthDraw(uint entity)
+        public GraphicsBuffer DepthDraw(PresentationKey entity)
         {
             if (!depthDraws.TryGetValue(entity, out var buffer))
             {
@@ -194,9 +194,9 @@ namespace RerunXR.Presentation
             }
             return buffer;
         }
-        public void KeepDepthDraws(IEnumerable<uint> entities)
+        public void KeepDepthDraws(IEnumerable<PresentationKey> entities)
         {
-            var keep = new HashSet<uint>(entities);
+            var keep = new HashSet<PresentationKey>(entities);
             foreach (var key in depthDraws.Keys.Where(k => !keep.Contains(k)).ToArray()) { depthDraws[key].Dispose(); depthDraws.Remove(key); }
         }
         public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); foreach (var depth in depths.Values) depth.Buffer.Dispose(); foreach (var draw in depthDraws.Values) draw.Dispose(); }

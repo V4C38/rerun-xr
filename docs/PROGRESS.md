@@ -10,14 +10,14 @@ As of 20 October 2026, the project has a working local replay foundation and is 
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, JPEG/PNG encoded image panels, camera image planes, RGB-D color registration, auto 3D layout and diagnostics | Encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Partial implementation: points, lines, wireframe boxes, colored meshes, raw and PNG/TIFF/RVL depth clouds, pinhole frustums, raw color and JPEG/PNG image panels, camera image planes, RGB-D registration, auto 3D layout and diagnostics | Textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels, JPEG/PNG encoded image panels, camera image planes and RGB-D color registration are implemented. Encoded depth and the remaining RGB-D demo gates are still open. Earlier M0/M1 gaps remain open.
+The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels, JPEG/PNG encoded image panels, camera image planes and RGB-D color registration are implemented. Raw U8/U16/F32 and PNG/TIFF/RVL depth with median reduction are implemented. Authentic RGB-D demo gates remain open. The [M2 checklist](M2_CHECKLIST.md) tracks all remaining requirements without changing the milestone scope. Earlier M0/M1 gaps remain open.
 
 ## M0 local checkpoint
 
@@ -428,3 +428,77 @@ No Android/PICO device is connected (`adb devices` is empty). Runtime loading,
 PICO stereo and sustained performance remain pending device verification.
 Other colormaps, same-entity pinholes, arbitrary calibration, depth panels and
 look-through interaction remain subsequent work. This does not close the M2 exit gate.
+
+
+## M2 wire, view identity and authentic corpus checkpoint — 20 October 2026
+
+M2 remains incomplete. The [full checklist](M2_CHECKLIST.md) is the persistent
+implementation/automation/recording/hardware acceptance record; no milestone
+scope has been reduced. The top-level summaries now include the previously
+completed raw and PNG/TIFF/RVL depth-format milestone.
+
+Implemented in this checkpoint:
+
+- Fixed-layout INST (44-byte records), POSE (40-byte records), SERS envelopes and
+  optional bands, and VSMP source-PTS payloads have typed Rust encoders/readers and
+  portable C# readers. Independent Python struct goldens and malformed cases cover
+  flags, padding, counts, truncation, nonfinite values, quaternion validity, ordered
+  bands/times and exact signed-i64 timestamps. Existing minor-0 layouts/goldens
+  remain unchanged. New spatial/plot/video extraction and rendering, and negotiated
+  minor-1 extensions, remain pending. VSMP is explicitly rejected without a decoder
+  session rather than accumulating in the ordinary blob cache.
+- Scene snapshots, image-panel instances and depth draw buffers use
+  `(view_id, entity_idx)` identity. Blobs and decoded image resources stay keyed by
+  content ID. Managed checks cover two views referencing one source/blob, removal
+  of one view and atomic duplicate-key rejection. Multi-view subscription delivery
+  and PanelLayout remain pending.
+- LineStrips3D/wire Boxes3D and Mesh3D now use the shared deterministic sampling and
+  clear-lifetime logic. Geometry uses the point cap; meshes default to 2 Hz and may
+  be lowered to 1 Hz. Source/delivered rates and sampled times are reported, including
+  rate decimation. Static data retains precedence. Tests cover recursive clears
+  between grid boundaries, first post-clear rows, reverse seeks, independent class
+  grids and transactional mesh-budget rollback. With the mesh cap enabled,
+  `min_rates` now accepts 1–2 Hz. Cursor transforms still use exact paused queries.
+- Authentic recordings and conversions are on the SSD, with provenance in
+  [recordings/m2.json](recordings/m2.json). The user-supplied Go2 RRD includes camera,
+  recorded cmd_vel/odom scalar channels, map and textured costmap. The separate
+  read-only `go2_short.db` inventory records 855 color images, 461 scans, 1122 odometry
+  poses and 108 embedded images; replay export preserves these counts via DimOS's
+  ReplayStream and message logging conversion. Source hashes are unchanged.
+- Official TUM fr3 sitting_xyz data was acquired and converted with all 1261 RGB
+  and 1231 depth timestamps and its published calibration. Exporters close the RRD
+  sink before calculating final output hashes. The transport probe checks real
+  server blob delivery, source-depth medians, units, rates, repeated/reverse seeks
+  and hidden/reopened requests. See [corpus reproduction](recordings/README.md).
+
+Validation:
+
+- 54 Rust tests, 14 Python checks, managed wire/cache/identity checks and all nine
+  Rust/WebSocket/C# fixture scenarios pass. Formatting and workspace Clippy with
+  all targets and warnings denied pass.
+- All six Unity depth/raw-image/encoded-image/camera/RGB-D/depth-format scenarios
+  pass, including pointer timeline cycling, reverse scrub and hide/reopen. The
+  first composite-key attempt exposed an image-panel sort failure; panel ordering
+  now sorts by view then source entity, and the regression scenarios pass.
+- Authentic TUM server transport passes: delivered depth is 5 Hz, 320×240 from
+  640×480, meter 5000, linked to its color image, with every delivered sample equal
+  to independently computed valid-block lower medians from the original PNGs.
+  Source blob identities are stable across repeated/reverse seeks. This is server
+  transport evidence; the real-recording Unity capture/demo remains open.
+- The authentic Go2 probe correctly returns `missing_software`: map points render
+  through the server, but the same-entity camera/pinhole combination, textured
+  costmap and scalar plots are still unsupported. The probe records those failures
+  instead of passing a synthetic replacement. The ROS 2 MCAP recording is still a
+  named missing input, requested from the user.
+- A fresh Android ARM64 IL2CPP APK builds: 92,874,167 bytes, signature v2 verified,
+  ARM64-only native libraries, IL2CPP, Internet permission, packaged native decoder
+  and generated native decoder call sites verified. PICO/XR validation reports
+  zero required errors and one recommendation. Build-generated scene/settings
+  changes are discarded; the scripted build regenerates them. Physical execution,
+  stereo, ergonomics, native decoding and performance remain hardware gates.
+
+Evidence is external `Builds/m2-foundation-{portable,rust,unity,clippy}.log`,
+`Builds/m2-corpus-tests.log`, `Builds/m2-real-{go2,rgbd}-transport.{json,log}`,
+`Builds/m2-foundation-unity-android.log`, `Builds/m2-foundation-apk.json` and
+`Builds/m2-foundation-android-decoder.json`. The fresh APK is
+`Builds/rgbd/rerun-xr-replay.apk`. This checkpoint does not declare M2 software complete.

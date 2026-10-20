@@ -89,7 +89,7 @@ fn main() -> Result<()> {
             println!(
                 "{}",
                 serde_json::to_string_pretty(
-                    &serde_json::json!({"load": report, "catalog": hub.catalog(), "samples": samples})
+                    &serde_json::json!({"load": report, "catalog": hub.catalog(), "inventory": hub.inventory(), "samples": samples})
                 )?
             );
             Ok(())

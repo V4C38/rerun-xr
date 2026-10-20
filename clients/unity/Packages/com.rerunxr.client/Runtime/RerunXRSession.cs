@@ -73,9 +73,15 @@ namespace RerunXR.Client
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
                     case "DPTH": _ = new DepthTile(bytes); break;
+                    case "INST": _ = new InstanceTile(bytes); break;
+                    case "POSE": _ = new PoseTile(bytes); break;
+                    case "SERS": _ = new SeriesTile(bytes); break;
+                    case "VSMP": _ = new VideoSample(bytes); break;
                     case "IMG ": _ = new ImageTile(bytes); break;
                     default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }
+                if (header.FourCC == "VSMP")
+                    throw new InvalidDataException("Video delivery requires an active decoder session");
                 Blobs.Add(header.BlobId, bytes); return header.FourCC;
             }
             if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Control frame exceeds session limit");

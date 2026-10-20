@@ -5,6 +5,7 @@ using RerunXR.Client;
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
 ImageQueueChecks.Run();
+M2WireChecks.Run();
 var fixture = JObject.Parse(File.ReadAllText("tests/fixtures/points.json"));
 var bytes = Convert.FromHexString((string)fixture["frame_hex"]!);
 var tile = new PointTile(bytes);
@@ -21,7 +22,16 @@ cache.SetRequired(new ulong[] { 1, 3 }); Reject(() => cache.Add(4, new byte[1]),
 Check(cache.Bytes == 8 && cache.Get(1) != null, "failed insertion mutated cache");
 var scene = new SceneState(); scene.Apply(new SceneSnapshot { entities = new[] { new SceneEntity { entity_idx = 2 } } });
 Reject(() => scene.Apply(new SceneSnapshot { entities = new[] { new SceneEntity { entity_idx = 3 }, new SceneEntity { entity_idx = 3 } } }), "duplicate entity accepted");
-Check(scene.Entities.ContainsKey(2), "failed snapshot mutated scene"); scene.Apply(new SceneSnapshot()); Check(scene.Entities.Count == 0, "snapshot did not remove hidden entity");
+Check(scene.Entities.ContainsKey(new PresentationKey(0,2)), "failed snapshot mutated scene"); scene.Apply(new SceneSnapshot()); Check(scene.Entities.Count == 0, "snapshot did not remove hidden entity");
+scene.Apply(new SceneSnapshot { entities = new[] {
+    new SceneEntity { entity_idx = 7, view_id = 1, blob_ids = new ulong[] { 44 } },
+    new SceneEntity { entity_idx = 7, view_id = 2, blob_ids = new ulong[] { 44 } } } });
+Check(scene.Entities.Count == 2 && scene.Entities[new PresentationKey(1,7)].blob_ids[0] == scene.Entities[new PresentationKey(2,7)].blob_ids[0], "view membership duplicated source identity or lost presentation");
+Reject(() => scene.Apply(new SceneSnapshot { entities = new[] { new SceneEntity { entity_idx = 7, view_id = 1 }, new SceneEntity { entity_idx = 7, view_id = 1 } } }), "duplicate presentation accepted");
+Check(scene.Entities.Count == 2, "failed multi-view replacement changed scene");
+scene.Apply(new SceneSnapshot { entities = new[] { new SceneEntity {entity_idx=7,view_id=2,blob_ids=new ulong[]{44}} } });
+Check(scene.Entities.Count==1 && scene.Entities.ContainsKey(new PresentationKey(2,7)), "removing one view removed peer presentation");
+Console.WriteLine("PASS: per-view presentation identity, shared blob identity and atomic duplicate rejection");
 var time = new TimelineView(); time.Synchronize(100, 200, 100);
 time.Apply(new TimeSnapshot { t = 1_700_000_000_000_000_001, ts_server = 200, speed = 1, mode = "playing" });
 Check(time.Cursor(101, true) == 1_700_000_001_000_000_001, "nanosecond precision lost");
@@ -289,15 +299,16 @@ if (args.Length >= 2)
     if (meshes)
     {
         var costmap = session.Scene.Entities.Values.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
-        Check(new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!).Max[2] == 35, "scrub did not update mesh geometry");
+        Check(new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!).Max[2] == 34.5f && (long?)costmap.Parameters["sample_t"] == 15, "scrub did not use mesh rate grid");
         await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 2 } }, deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "scene") { }
         Check(session.Scene.Entities.Values.Where(e => e.kind == "mesh").Sum(e => e.density.delivered) == 2, "triangle budget exceeded or presence lost");
-        Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh" && e.Reduced && e.density.unit == "triangles") == 1, "mesh reduction not badged");
+        Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh" && e.density.delivered < e.density.source && e.Reduced && e.density.unit == "triangles") == 1, "mesh reduction not badged");
         while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
         Check(session.Scene.Entities.Values.Where(e => e.kind == "mesh").All(e => new MeshTile(session.Blobs.Get(e.blob_ids[0])!).Indices == 3), "reduced MESH payload does not match density");
         await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 1 } }, deadline.Token);
         Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "insufficient mesh budget accepted");
+        Check(session.Scene.Entities.Values.Where(e=>e.kind=="mesh").All(e=>e.rate.delivered_hz==2 && e.rate.source_hz==3), "mesh rate reduction not reported");
         Console.WriteLine("PASS: changed mesh on scrub, triangle reduction preserves both entities, insufficient budget rolls back");
     }
     var revision = session.SceneRevision; var retained = session.Scene.Entities;

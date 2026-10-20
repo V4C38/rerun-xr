@@ -1,0 +1,9 @@
+#pragma kernel Verify
+#include "DepthProjection.hlsl"
+RWStructuredBuffer<float4> _Output;
+[numthreads(1,1,1)]
+void Verify(uint3 id : SV_DispatchThreadID)
+{
+    uint pixel=id.x; float z=DepthValue(pixel);
+    _Output[pixel]=z>0 ? float4(BackprojectDepth(pixel,z),1) : float4(0,0,0,0);
+}

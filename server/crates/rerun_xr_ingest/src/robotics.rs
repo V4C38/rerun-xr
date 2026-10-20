@@ -38,7 +38,7 @@ fn rotate(p: [f32; 3], q: [f32; 4]) -> Result<[f32; 3]> {
         2. * dot * u[i] + (2. * w * w - 1.) * p[i] + 2. * w * cross[i]
     }))
 }
-fn uniform_radius(values: &[c::Radius]) -> Result<(f32, bool)> {
+pub(crate) fn uniform_radius(values: &[c::Radius]) -> Result<(f32, bool)> {
     if values.is_empty() {
         return Ok((1.5, true));
     }

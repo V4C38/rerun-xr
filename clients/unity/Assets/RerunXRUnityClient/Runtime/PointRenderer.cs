@@ -16,6 +16,7 @@ namespace RerunXR.Presentation
         public Matrix4x4 wireToUnity = Matrix4x4.identity;
         public Vector3 recordingCenter;
         public int maxVisiblePoints = 1000000;
+        [NonSerialized] public int ReservedDepthPoints;
         public float targetPixelsPerPoint = 2;
         public GpuResidency Residency { get; private set; }
         public GraphicsBuffer IndirectArguments => args;
@@ -51,7 +52,7 @@ namespace RerunXR.Presentation
             }
             lod.SetMatrix("_LeftVP", left); lod.SetMatrix("_RightVP", right);
             lod.SetVector("_Camera", view.transform.position); lod.SetFloat("_Pixels", view.pixelHeight);
-            lod.SetFloat("_TargetPixels", targetPixelsPerPoint); lod.SetInt("_MaxVisible", maxVisiblePoints);
+            lod.SetFloat("_TargetPixels", targetPixelsPerPoint); lod.SetInt("_MaxVisible", Math.Max(0, maxVisiblePoints - ReservedDepthPoints));
             lod.SetInt("_Count", Residency.Count);
             lod.SetInt("_EyeInstances", view.stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2 : 1);
             lod.Dispatch(reset, 1, 1, 1); lod.Dispatch(count, (Residency.Count + 63) / 64, 1, 1); lod.Dispatch(finalize, (Residency.Count + 63) / 64, 1, 1);

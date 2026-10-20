@@ -2,12 +2,11 @@
 use crate::StoreHub;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
-use re_log_types::{EntityPath, TimeInt};
+use re_log_types::EntityPath;
 use re_sdk_types::{archetypes, components};
 use re_tf::{TransformForest, TransformFrameIdHash};
 use rerun_xr_protocol::Point;
 use serde::Serialize;
-use std::collections::BTreeSet;
 
 #[derive(Debug, Serialize)]
 pub struct TimelineInfo {
@@ -85,97 +84,21 @@ impl StoreHub {
             .describe_short();
         let mut entities = Vec::new();
         for path in recording.db.sorted_entity_paths() {
-            let at_cursor = recording.db.latest_at(&query, path, [positions]);
-            if at_cursor
-                .component_batch_raw(positions)
-                .is_none_or(|array| array.is_empty())
-            {
+            let Some(sample) = crate::sampling::sample(
+                recording,
+                &crate::sampling::SamplingQuery {
+                    timeline: name,
+                    cursor: time,
+                    cap,
+                    temporal,
+                },
+                path,
+                positions,
+            )?
+            else {
                 continue;
-            }
-            let static_points = at_cursor
-                .get(positions)
-                .and_then(|chunk| chunk.index(Some(&name)))
-                .is_some_and(|(t, _)| t == TimeInt::STATIC);
-            let times: BTreeSet<i64> = recording
-                .db
-                .storage_engine()
-                .store()
-                .physical_chunks()
-                .filter(|chunk| chunk.entity_path() == path)
-                .flat_map(|chunk| {
-                    chunk
-                        .iter_component_indices(name, positions)
-                        .map(|(t, _)| t)
-                })
-                .filter(|t| *t != TimeInt::STATIC)
-                .map(|t| t.as_i64())
-                .collect();
-            let source_hz = if static_points || times.len() < 2 {
-                0.0
-            } else {
-                let duration =
-                    (*times.last().unwrap() as i128 - *times.first().unwrap() as i128) as f64;
-                (times.len() - 1) as f64 / duration * if temporal { 1e9 } else { 30.0 }
             };
-            let mut sample_time = if temporal {
-                rerun_xr_scene::temporal_sample(time, cap, source_hz)?
-            } else if source_hz > cap as f64 {
-                rerun_xr_scene::sequence_sample(time, cap, 30)?
-            } else {
-                time
-            };
-            if let Some(&first) = times
-                .first()
-                .filter(|&&first| first > sample_time && first <= time)
-            {
-                // Presence starts at the first row, even before the first complete rate-grid cell.
-                sample_time = first;
-            }
-            if sample_time < time {
-                let cursor_query = LatestAtQuery::new(name, time);
-                // Rerun applies clears in its query cache. Sampling an older time must not bypass
-                // a clear at the real cursor or reuse a sample from the previous entity lifetime.
-                let clear_component = archetypes::Clear::descriptor_is_recursive().component;
-                let mut ancestor = Some(path.clone());
-                let mut clear_time = None::<i64>;
-                while let Some(current) = ancestor {
-                    let clear = recording
-                        .db
-                        .latest_at(&cursor_query, &current, [clear_component]);
-                    let recursive = clear
-                        .component_batch::<re_types_core::components::ClearIsRecursive>(
-                            clear_component,
-                        )
-                        .is_some_and(|values| {
-                            values.first().is_some_and(|v| {
-                                *v == re_types_core::components::ClearIsRecursive(true.into())
-                            })
-                        });
-                    if (current == *path || recursive)
-                        && let Some((t, _)) = clear
-                            .get(clear_component)
-                            .and_then(|chunk| chunk.index(Some(&name)))
-                        && t != TimeInt::STATIC
-                        && t.as_i64() > sample_time
-                    {
-                        clear_time = Some(clear_time.map_or(t.as_i64(), |old| old.max(t.as_i64())));
-                    }
-                    ancestor = current.parent();
-                }
-                if let Some(cleared_at) = clear_time {
-                    let first_after_clear = times.range(cleared_at..=time).find(|&&candidate| {
-                        recording
-                            .db
-                            .latest_at(&LatestAtQuery::new(name, candidate), path, [positions])
-                            .component_batch_raw(positions)
-                            .is_some_and(|array| !array.is_empty())
-                    });
-                    let Some(&first_after_clear) = first_after_clear else {
-                        continue;
-                    };
-                    sample_time = first_after_clear;
-                }
-            }
+            let sample_time = sample.time;
             let query = LatestAtQuery::new(name, sample_time);
             let latest = recording.db.latest_at(&query, path, [positions, colours]);
             let Some(values) = latest.component_batch::<components::Position3D>(positions) else {
@@ -226,8 +149,8 @@ impl StoreHub {
             entities.push(PointEntity {
                 path: path.to_string(),
                 points,
-                source_hz,
-                delivered_hz: source_hz.min(cap as f64),
+                source_hz: sample.source_hz,
+                delivered_hz: sample.delivered_hz,
                 sample_time,
             });
         }

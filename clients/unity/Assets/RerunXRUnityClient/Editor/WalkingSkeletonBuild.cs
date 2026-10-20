@@ -38,6 +38,10 @@ namespace RerunXR.Spikes.Editor
             if (meshMaterial == null) { meshMaterial = new Material(Shader.Find("RerunXR/Meshes")); AssetDatabase.CreateAsset(meshMaterial, Root + "Settings/Meshes.mat"); }
             var meshes = workspace.AddComponent<RoboticsMeshRenderer>(); meshes.points = renderer; meshes.motion = motion; meshes.material = meshMaterial;
             presenter.meshes = meshes;
+            var depthMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Depth.mat");
+            if (depthMaterial == null) { depthMaterial = new Material(Shader.Find("RerunXR/Depth")); AssetDatabase.CreateAsset(depthMaterial, Root + "Settings/Depth.mat"); }
+            var depths = workspace.AddComponent<DepthCloudRenderer>(); depths.points = renderer; depths.motion = motion; depths.material = depthMaterial;
+            presenter.depths = depths;
             presenter.view = camera; presenter.points = renderer; presenter.motion = motion; presenter.theme = theme;
             var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
             PlayerSettings.productName = "Rerun XR";
@@ -55,6 +59,8 @@ namespace RerunXR.Spikes.Editor
         public static void InteractionAndroid() { Build("interaction"); }
         [MenuItem("Rerun XR/M2/Build Android mesh replay")]
         public static void MeshAndroid() { Build("meshes"); }
+        [MenuItem("Rerun XR/M2/Build Android depth replay")]
+        public static void DepthAndroid() { Build("depth"); }
         static void Build(string milestone)
         {
             Configure();

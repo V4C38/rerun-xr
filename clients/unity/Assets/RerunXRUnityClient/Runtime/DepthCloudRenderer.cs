@@ -1,0 +1,82 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using RerunXR.Client;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.XR;
+
+namespace RerunXR.Presentation
+{
+    // Reserve a shared point budget before the point LOD pass runs.
+    [DefaultExecutionOrder(-50)]
+    public sealed class DepthCloudRenderer : MonoBehaviour
+    {
+        public Material material;
+        public PointRenderer points;
+        public MotionSystem motion;
+        public sealed class Cloud
+        {
+            public uint Entity;
+            public ulong Blob;
+            public DepthProjection Projection;
+            public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
+        }
+        public readonly List<Cloud> Visible = new List<Cloud>();
+        public long Revision { get; private set; } = -1;
+        public int DrawnPixels { get; private set; }
+        void Awake() { material = Instantiate(material); material.enableInstancing = true; }
+        public void ResetScene() { Revision = -1; Visible.Clear(); points.ReservedDepthPoints = 0; }
+        public static Matrix4x4 Matrix(float[] affine)
+        {
+            var result = Matrix4x4.identity;
+            for (var col = 0; col < 4; col++) for (var row = 0; row < 3; row++) result[row,col] = affine[col * 3 + row];
+            return result;
+        }
+        public void SetScene(IEnumerable<SceneEntity> entities, long revision)
+        {
+            Visible.Clear();
+            foreach (var entity in entities)
+            {
+                if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Depth entity needs one DPTH blob");
+                var p = DepthProjection.Read(entity.Parameters);
+                var cloud = new Cloud { Entity = entity.entity_idx, Blob = entity.blob_ids[0], Projection = p };
+                cloud.Properties.SetMatrix("_CameraToRoot", Matrix(p.root_from_rdf));
+                cloud.Properties.SetVector("_Intrinsics", new Vector4(p.intrinsics[0], p.intrinsics[1], p.intrinsics[2], p.intrinsics[3]));
+                cloud.Properties.SetVector("_DepthRange", new Vector4(p.depth_range[0], p.depth_range[1], 0, 0));
+                cloud.Properties.SetFloat("_Fill", p.point_fill_ratio); cloud.Properties.SetInt("_Colormap", p.colormap);
+                Visible.Add(cloud);
+            }
+            points.Residency.KeepDepthDraws(Visible.Select(c => c.Entity)); Revision = revision;
+        }
+        void LateUpdate()
+        {
+            DrawnPixels = points.ReservedDepthPoints = 0;
+            if (motion.Visibility == WorkspaceVisibility.Hidden) return;
+            var active = Visible.Where(c => points.Residency.Depth(c.Blob) != null).ToArray();
+            if (active.Length == 0) return;
+            var total = active.Sum(c => points.Residency.Depth(c.Blob).Tile.Pixels);
+            var depthLimit = points.Residency.Count > 0 ? points.maxVisiblePoints / 2 : points.maxVisiblePoints;
+            var budget = Math.Min(total, Math.Max(0, depthLimit));
+            if (budget < active.Length) throw new InvalidOperationException("Visible point budget cannot preserve depth entities");
+            var quotas = active.Select(c => total == active.Length ? 1 : 1 + (int)((long)(points.Residency.Depth(c.Blob).Tile.Pixels - 1) * (budget - active.Length) / (total - active.Length))).ToArray();
+            var spare = budget - quotas.Sum();
+            for (var i = 0; spare > 0 && i < active.Length; i++) if (quotas[i] < points.Residency.Depth(active[i].Blob).Tile.Pixels) { quotas[i]++; spare--; }
+            material.SetMatrix("_Scene", transform.localToWorldMatrix * points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter));
+            material.SetFloat("_Opacity", motion.Opacity);
+            for (var i = 0; i < active.Length; i++)
+            {
+                var cloud = active[i]; var resource = points.Residency.Depth(cloud.Blob); var quota = quotas[i];
+                cloud.Properties.SetBuffer("_Depth", resource.Buffer); cloud.Properties.SetInt("_Samples", quota);
+                var args = points.Residency.DepthDraw(cloud.Entity);
+                var eyeInstances = points.view.stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2u : 1u;
+                args.SetData(new uint[] { (uint)quota * 6, eyeInstances, 0, 0 });
+                var parameters = new RenderParams(material) { matProps = cloud.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                Graphics.RenderPrimitivesIndirect(parameters, MeshTopology.Triangles, args);
+                DrawnPixels += quota;
+            }
+            points.ReservedDepthPoints = DrawnPixels;
+        }
+        void OnDestroy() { Destroy(material); }
+    }
+}

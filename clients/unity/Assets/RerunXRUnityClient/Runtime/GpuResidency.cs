@@ -34,6 +34,16 @@ namespace RerunXR.Presentation
         readonly Dictionary<ulong, MeshResource> meshes = new Dictionary<ulong, MeshResource>();
         readonly LinkedList<ulong> meshLru = new LinkedList<ulong>();
         long meshBytes;
+        public sealed class DepthResource
+        {
+            public GraphicsBuffer Buffer;
+            public DepthTile Tile;
+            public int Uploaded;
+        }
+        readonly Dictionary<ulong, DepthResource> depths = new Dictionary<ulong, DepthResource>();
+        readonly LinkedList<ulong> depthLru = new LinkedList<ulong>();
+        readonly Dictionary<uint, GraphicsBuffer> depthDraws = new Dictionary<uint, GraphicsBuffer>();
+        long depthBytes;
         long lineBytes;
         readonly int capacity;
         public int Count { get; private set; }
@@ -144,6 +154,51 @@ namespace RerunXR.Presentation
             }
             return required.All(id => Mesh(id) != null);
         }
-        public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); }
+        public DepthResource Depth(ulong id) => depths.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
+        public bool ApplyDepth(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
+        {
+            const long limit = 16 * 1024 * 1024;
+            var required = new HashSet<ulong>(references);
+            foreach (var id in required)
+            {
+                if (!depths.ContainsKey(id))
+                {
+                    var bytes = cache.Get(id); if (bytes == null) continue;
+                    var tile = new DepthTile(bytes); var size = tile.Header.PayloadLength;
+                    while (depthBytes + size > limit)
+                    {
+                        var victim = depthLru.First;
+                        while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
+                        if (victim == null) throw new InvalidOperationException("Visible depth exceeds GPU budget");
+                        var entry = depths[victim.Value]; depthBytes -= entry.Tile.Header.PayloadLength; entry.Buffer.Dispose(); depths.Remove(victim.Value); depthLru.Remove(victim);
+                    }
+                    depths.Add(id, new DepthResource { Tile = tile, Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4) }); depthBytes += size;
+                }
+                var pending = depths[id]; var copy = Math.Min(pending.Tile.Header.PayloadLength - pending.Uploaded, uploadBytes / 4 * 4);
+                if (copy > 0)
+                {
+                    var mapped = pending.Buffer.LockBufferForWrite<uint>(pending.Uploaded / 4, copy / 4);
+                    NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
+                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;
+                }
+                depthLru.Remove(id); depthLru.AddLast(id);
+            }
+            return required.All(id => Depth(id) != null);
+        }
+        public GraphicsBuffer DepthDraw(uint entity)
+        {
+            if (!depthDraws.TryGetValue(entity, out var buffer))
+            {
+                buffer = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, 1, GraphicsBuffer.IndirectDrawArgs.size);
+                depthDraws.Add(entity, buffer);
+            }
+            return buffer;
+        }
+        public void KeepDepthDraws(IEnumerable<uint> entities)
+        {
+            var keep = new HashSet<uint>(entities);
+            foreach (var key in depthDraws.Keys.Where(k => !keep.Contains(k)).ToArray()) { depthDraws[key].Dispose(); depthDraws.Remove(key); }
+        }
+        public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); foreach (var depth in depths.Values) depth.Buffer.Dispose(); foreach (var draw in depthDraws.Values) draw.Dispose(); }
     }
 }

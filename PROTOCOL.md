@@ -6,7 +6,7 @@ One WebSocket at `/ws` carries one UTF-8 JSON object per text frame, terminated 
 
 ## Connect and control
 
-Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--file PATH`, or `--connect URI --snapshot-seconds 3`. Connect mode captures a bounded source snapshot, then disconnects from upstream. The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
+Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--file PATH`, or `--connect URI --snapshot-seconds 3`. Connect mode captures a bounded source snapshot, then disconnects from upstream. The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
 
 The first message is `hello_request`:
 
@@ -16,10 +16,12 @@ The first message is `hello_request`:
 
 `hello` returns the echoed client clock and the server Unix clock (seconds), version and explicit capability availability/reasons. Unsupported video, live, writeback, map tiles and viewer sync are unavailable. Then `recordings` lists stores. With exactly one store, the server activates it; otherwise send `recording_request {store_id}`. Activation sends `recording` with timeline names, ranges and playback rates. The current subset accepts paused scrubbing only.
 
+`min_rates` accepts 1–5 Hz, bounded by the depth class's 5 Hz maximum. Default point/depth caps are 10/5 Hz. The server rejects requests outside the supported ranges.
+
 | Request | Fields |
 | --- | --- |
 | `time_request` | Optional `timeline`, `t` (i64 in timeline units), `mode:"paused"`, `speed:1` |
-| `budget_request` | Optional `rates.points` (integer 1–10 Hz, at least negotiated `min_rates`), `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000) |
+| `budget_request` | Optional `rates.points` (integer 1–10 Hz), `rates.depth` (integer 1–5 Hz), each at least `min_rates`; `budgets.max_points` (1–8,000,000), `budgets.max_triangles` (1–2,000,000; default 2,000,000), `budgets.max_depth_px` (1–76,800 per image; default 76,800) |
 | `subscribe_request` | `views:[0]` to show, `views:[]` to hide |
 | `blob_request` | `blob_ids:[u64,…]`, at most 256 per request |
 
@@ -35,7 +37,7 @@ Positions are in Rerun root coordinates, including resolved hierarchical transfo
 
 | Offset | Bytes | Field |
 | --- | --- | --- |
-| 0 | 4 | ASCII FourCC (`PNTS`, `LINE`, or `MESH`) |
+| 0 | 4 | ASCII FourCC (`PNTS`, `LINE`, `MESH`, or `DPTH`) |
 | 4 | 2 | minor version (0) |
 | 6 | 2 | flags (0; compression unavailable) |
 | 8 | 8 | blob ID |
@@ -59,5 +61,17 @@ Mesh3D uses `kind:"mesh"` and `density.unit:"triangles"`. Indexed and non-indexe
 Triangle allocation retains at least one triangle per nonempty mesh and rejects an insufficient budget transactionally. Preview reduction selects evenly spaced source triangles deterministically and compacts referenced vertices; `params.density_method`, density counts and `scene.decimated` identify the reduction. This can leave holes and is not the topology-preserving mesh simplification required by the full brief. Oversize source payloads produce diagnostics. Mesh rate caps remain pending alongside other auxiliary geometry.
 
 Unity uploads MESH payloads unchanged into a separate 64 MiB GPU LRU, owned by GpuResidency; the shader reads uint32 indices and vertex attributes directly. This local renderer differs from the brief's planned MeshData path: colliders/picking and POSE draws are still open. Partial uploads stay hidden. Combined point/line/mesh uploads remain capped at 2 MiB per frame, or 256 KiB during manipulation. The GPU byte budget is independent of triangle count; an oversized visible set reports an error. These limits are provisional until device measurements.
+
+`DPTH` payload: uint16 width, height; uint8 format (1 = raw U16), three zero bytes; float32 meter; row-major uint16 depth[width*height]; zero padding to a four-byte boundary. Pixel count is 1–76,800, each dimension is 1–4,096, and exact length is `align4(12 + 2*width*height)`. Zero depth is invalid. `meter` is finite and positive and means depth units per world unit, following Rerun: `z = raw_depth / meter`. Unknown formats, nonzero padding, invalid counts and unsafe meters are rejected. Shared fixture: [tests/fixtures/depth.json](tests/fixtures/depth.json).
+
+Raw U16 `DepthImage` uses `kind:"depth"`, exactly one DPTH blob, and `density.unit:"pixels"` (including invalid zero pixels). Its params contain `intrinsics:[fx,fy,cx,cy]`, `resolution:[w,h]`, `root_from_rdf` (12 floats, column-major affine 3×4), `bounds_min/max`, `depth_range` in world units, `colormap` (1 Grayscale or 5 Turbo), `point_fill_ratio`, `camera_path`, and `sample_time`. Logged Rerun depth ranges in source units are divided by `meter`. RGB-D color registration, other colormaps, encoded depth and other numeric formats remain pending.
+
+Pixel indices follow the pinned Rerun renderer without a half-pixel offset: `rdf = [(x-cx)*z/fx, (y-cy)*z/fy, z]`; root position is `root_from_rdf * [rdf,1]`. The matrix combines inherited transforms, the camera's local pose, and its camera axes before projection. Source depth dimensions must match a logged pinhole resolution. Unsupported skew, nested pinholes, explicit coordinate-frame archetypes, 2D transforms below the camera, additional archetypes on the same entity, and a missing camera produce diagnostics. Depth and Pinhole on one entity are currently unsupported; log depth below the camera.
+
+Depth uses the shared deterministic rate grid, including first appearance, static precedence and Clear lifetime boundaries. Resolution reduction uses an integer stride, with focal lengths divided by that stride and the principal point adjusted for the sampling origin. If the regular grid misses every valid pixel, the origin shifts to retain a valid ray. Bounds are computed from the delivered valid samples. Reductions appear in `scene.decimated` and source/delivered rate and density counts. At most 32 depth images may be visible in this local checkpoint.
+
+Pinholes produce LINE frustums with `params.role:"pinhole_frustum"`, respecting image-plane distance, color and uniform line radius. `scene.pinholes` retains `{entity_idx,entity_path,projection}` records for linking. Image planes/panels are pending. Frustum updates query the exact paused cursor; their own rate estimation/caps remain pending.
+
+GpuResidency owns a separate 16 MiB packed-depth LRU and the per-entity indirect draw arguments. DPTH bytes upload incrementally and incomplete buffers stay hidden. The shader back-projects packed U16 samples directly and emits an indirect quad draw per cloud, skipping zeros. This initial packed-buffer path precedes the planned R16 texture path. Depth and PNTS share `maxVisiblePoints`; when point tiles are visible, depth reserves at most half of that budget. The remaining point LOD pass uses the balance. Combined PNTS/LINE/MESH/DPTH uploads stay within 2 MiB per frame, or 256 KiB while manipulating. Device throughput and stereo correctness remain unverified.
 
 Unsupported archetypes appear as `kind:"unsupported"`, with no blobs and `params.entity_path`, `params.archetypes`, and `params.reason`. If a point entity also contains an unsupported archetype, it keeps its point data and includes `params.reason` and `params.unsupported_archetypes`; its entity index remains unique. Metadata-only recording, transform and view-coordinate entities do not create cards. Visibility of diagnostics follows latest-at component availability. Unsupported custom components without archetype descriptors remain pending. Point visibility honors flat and recursive `Clear` operations at the actual cursor, independently of the rate grid. A newly appearing entity uses its first available row; after a clear, it uses its first post-clear row until the next grid boundary. Those choices are deterministic across repeated scrubs. Static points retain the pinned Rerun query engine's precedence over temporal rows and clears.

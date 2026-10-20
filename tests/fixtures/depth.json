@@ -1,0 +1,4 @@
+{
+  "description": "Independent struct-packed odd-width DPTH with invalid zero and padding; arbitrary u64 identity",
+  "frame_hex": "4450544800000000efffffffffffffff0c00000014000000030001000100000000007a440000e803c4090000"
+}

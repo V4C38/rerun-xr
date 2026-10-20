@@ -1,6 +1,7 @@
 //! Portable rerun-xr/1 framing and point tiles. All multibyte fields are little endian.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+pub mod depth;
 pub mod lines;
 pub mod meshes;
 

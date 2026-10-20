@@ -22,10 +22,12 @@ namespace RerunXR.Client
     {
         public string type = "scene"; public SceneEntity[] entities = Array.Empty<SceneEntity>();
         public ulong[] prefetch = Array.Empty<ulong>(); public uint[] decimated = Array.Empty<uint>();
+        public JArray pinholes = new JArray();
     }
     public sealed class SceneState
     {
         public IReadOnlyDictionary<uint, SceneEntity> Entities => entities;
+        public JArray Pinholes { get; private set; } = new JArray();
         Dictionary<uint, SceneEntity> entities = new Dictionary<uint, SceneEntity>();
         public void Apply(SceneSnapshot snapshot)
         {
@@ -34,9 +36,11 @@ namespace RerunXR.Client
             {
                 if (entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 || replacement.ContainsKey(entity.entity_idx))
                     throw new InvalidDataException("Invalid scene snapshot");
+                if (entity.kind == "depth") _ = DepthProjection.Read(entity.Parameters);
                 replacement.Add(entity.entity_idx, entity);
             }
             entities = replacement;
+            Pinholes = snapshot.pinholes;
         }
     }
     public sealed class BlobCache

@@ -18,6 +18,7 @@ namespace RerunXR.Presentation
         public PointRenderer points;
         public RoboticsLineRenderer lines;
         public RoboticsMeshRenderer meshes;
+        public DepthCloudRenderer depths;
         public MotionSystem motion;
         public RerunTheme theme;
         public string endpoint = "ws://127.0.0.1:8787/ws", token = "";
@@ -66,6 +67,7 @@ namespace RerunXR.Presentation
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
             var session = new RerunXRSession(); Session = session; Ready = fitted = false;
+            depths.ResetScene();
             pendingTime = null; subscriptionRequested = true; sceneHalfHeight = 0;
             appliedSceneRevision = 0;
             motion.requested = false; panelMotion.requested = true;
@@ -87,7 +89,7 @@ namespace RerunXR.Presentation
                     {
                         Ready = fitted = false; sceneHalfHeight = 0; pendingTime = null;
                     }
-                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH") dirty = true;
+                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH") dirty = true;
                     if (type == "scene" && !Ready)
                     {
                         Ready = true;
@@ -129,28 +131,37 @@ namespace RerunXR.Presentation
                 var ids = Session.Scene.Entities.Values.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var lineIds = Session.Scene.Entities.Values.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var meshIds = Session.Scene.Entities.Values.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var geometry = ids.Concat(lineIds).Concat(meshIds).ToArray();
+                var depthEntities = Session.Scene.Entities.Values.Where(e => e.kind == "depth").ToArray();
+                var depthIds = depthEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).ToArray();
                 try
                 {
                     var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1280 * 1024);
-                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 32 * 1024 : 384 * 1024);
-                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 32 * 1024 - 48 : 384 * 1024);
+                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 16 * 1024 : 256 * 1024);
+                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 16 * 1024 : 256 * 1024);
+                    var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, motion.manipulating ? 32 * 1024 - 48 : 256 * 1024);
+                    if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
-                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady;
+                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady;
                     if (!dirty) appliedSceneRevision = Session.SceneRevision;
                     if (!fitted && geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
                     {
                         var bounds = new Bounds(); var first = true;
-                        foreach (var id in geometry)
+                        void Include(float[] min, float[] max)
+                        {
+                            var lo = new Vector3(min[0], min[1], min[2]); var hi = new Vector3(max[0], max[1], max[2]);
+                            if (first) { bounds = new Bounds(lo, Vector3.zero); first = false; }
+                            bounds.Encapsulate(lo); bounds.Encapsulate(hi);
+                        }
+                        foreach (var id in ids.Concat(lineIds).Concat(meshIds))
                         {
                             var bytes = Session.Blobs.Get(id); float[] min, max;
                             if (BinaryHeader.Read(bytes).FourCC == "PNTS") { var tile = new PointTile(bytes); min = tile.Min; max = tile.Max; }
                             else if (BinaryHeader.Read(bytes).FourCC == "LINE") { var tile = new LineTile(bytes); min = tile.Min; max = tile.Max; }
                             else { var tile = new MeshTile(bytes); min = tile.Min; max = tile.Max; }
-                            var lo = new Vector3(min[0], min[1], min[2]); var hi = new Vector3(max[0], max[1], max[2]);
-                            if (first) { bounds = new Bounds(lo, Vector3.zero); first = false; }
-                            bounds.Encapsulate(lo); bounds.Encapsulate(hi);
+                            Include(min, max);
                         }
+                        foreach (var cloud in depths.Visible) Include(cloud.Projection.bounds_min, cloud.Projection.bounds_max);
                         points.recordingCenter = bounds.center;
                         sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
                         motion.SetInitialScale(Mathf.Min(1, .6f / Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z))))); fitted = true; Show();

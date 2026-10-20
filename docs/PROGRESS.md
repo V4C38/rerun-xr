@@ -10,14 +10,14 @@ As of 20 October 2026, the project has a working local replay foundation and is 
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, unlit colored meshes, auto 3D layout and diagnostics | Textured costmaps, voxel/grid maps, instances/poses, pinholes/depth, images/video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, auto 3D layout and diagnostics | RGB/image panels, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. The next dependent slice after colored meshes is image/pinhole/depth support, needed for the RGB-D demo; this does not close the earlier M0/M1 gaps.
+The active milestone is M2. Raw depth and pinhole replay are implemented; image panels and RGB registration are the next dependent slice toward the RGB-D demo. Earlier M0/M1 gaps remain open.
 
 ## M0 local checkpoint
 
@@ -163,3 +163,36 @@ This verifies three point tiles, two mesh blobs, three triangles, exact GPU byte
 M2 remains partial. Images, pinholes/depth, textured meshes, voxel/grid maps, solid instances/poses, labels/arrows/skeletons, plots/log panels, video, MCAP lenses and recorded blueprints remain open, alongside auxiliary rate caps and all original demo/device gates.
 
 Verified: 29 Rust tests, nine storage tests and all three portable C# replay integrations pass. Cargo formatting and Clippy with warnings denied pass. Unity mesh/GPU/color and timeline interaction checks pass, including byte-exact chunked LINE and MESH uploads. The final 91.3 MB Android APK builds successfully with ARM64-only native libraries, IL2CPP, Internet permission and a valid APK signature. PICO/XR validation reports zero required errors and one API-selection recommendation. Build log: external `Builds/meshes-unity-android.log`; APK checks: `Builds/meshes/apk-verification.json`. The temporary fixture server was stopped. No headset performance, stereo or robot result is inferred.
+
+## M2 calibrated depth and pinhole checkpoint
+
+Raw U16 DepthImage now replays as a calibrated 3D cloud, with pinhole frustums and camera metadata. Camera poses combine inherited transforms, local transforms logged alongside the pinhole, and camera axes. World depth is `raw / meter`; logged color ranges are converted from source units. Turbo and Grayscale are supported. Zero pixels never produce geometry. The implementation follows the pinned Rerun renderer's integer-pixel convention, without adding a half-pixel offset.
+
+Points and depth now share the existing deterministic sampling implementation, including first appearance, static precedence, flat/recursive clears, post-clear lifetimes and reverse scrubbing. Depth defaults to a 5 Hz cap and accepts integer 1–5 Hz requests; the source/delivered rates and sampled time are reported. `max_depth_px` defaults to 76,800 per image. Integer-stride reduction adjusts the focal lengths and principal point; if the grid misses every valid depth, its origin shifts to retain a valid ray. Invalid or unsupported calibration/data produces a visible diagnostic.
+
+Unity uploads aligned DPTH bytes into a separate 16 MiB LRU owned by GpuResidency. The GPU reads packed U16 samples directly, back-projects them and draws one indirect quad pass per cloud. This initial packed-buffer path precedes the planned R16 texture implementation. Uploads are incremental and hidden until complete. All four geometry classes share the existing 2 MiB/256 KiB frame upload caps. Depth and PNTS also share the visible-point limit: depth can reserve at most half when point tiles are visible, and point LOD receives the remainder. Per-entity draw argument buffers are retained for visible clouds and released when no longer referenced.
+
+The fixture has three point entities, a camera frustum and a changing 64×48 depth image. Its source is 30 Hz on the conventional sequence clock, delivered at 5 Hz; a clear at frame 4 tests immediate removal and the first post-clear row at frame 5. Additional tests cover a sparse one-pixel preview, alternate camera axes, a local camera translation, static depth across a temporal clear, unsupported numeric formats, missing cameras and additional archetypes.
+
+```sh
+scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --depth-fixture
+# In another terminal:
+scripts/dev run -- python3 scripts/verify-local.py
+scripts/dev build unity --burst-disable-compilation \
+  -executeMethod RerunXR.Spikes.Editor.WalkingSkeletonBuild.DepthAndroid
+```
+
+For Editor verification, provide the same `RERUN_XR_TOKEN` as the fixture server on localhost:8787:
+
+```sh
+RERUN_XR_VERIFY_DEPTH=1 RERUN_XR_VERIFY_TIMELINE=1 scripts/dev unity \
+  -batchmode -buildTarget Android --burst-disable-compilation \
+  -executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run \
+  -logFile "$RERUN_XR_BUILDS/depth-unity-verification.log"
+```
+
+The shared independent DPTH fixture tests odd-width padding, malformed buffers and meter values in Rust and C#. Unity checks byte-exact chunked uploads, compares GPU back-projection with independently calculated coordinates, checks zero suppression, and renders the expected depth colors. The replay check verifies eight frustum segments, 3,072 depth samples, shared point budgeting under a 1,000-point cap, timeline cycling, pointer scrubbing and hide/show. Results: external `Builds/depth/verification.json` and `Builds/depth/local-replay.png`. The Android output is `Builds/depth/rerun-xr-replay.apk`.
+
+This remains a partial M2 checkpoint. RGB/image panels and registered color, encoded and non-U16 depth, other colormaps, skewed/nested pinholes, explicit frame archetypes, 2D image transforms, picking and image↔panel linking remain open. Depth and pinhole must currently be separate parent/child entities with matching source resolutions. Device throughput, stereo/input validation, and the original RGB-D/Go2/ROS demo gates remain unverified. The broad M2 view/layout work and earlier M0/M1 gaps remain open.
+
+Verified: 34 Rust tests, nine storage tests and all four Rust→C# replay fixtures pass. Cargo formatting and Clippy with warnings denied pass. The Unity calibration/GPU/color/shared-budget/timeline checks pass. The final 91.3 MB Android APK builds successfully and passes signature, ARM64-only, IL2CPP and Internet-permission checks. PICO/XR validation reports zero required errors and one API-selection recommendation. Logs: external `Builds/depth-portable-verification.log`, `Builds/depth-unity-verification.log` and `Builds/depth-unity-android.log`; APK details: `Builds/depth/apk-verification.json`. The temporary fixture server was stopped. These are local results, without headset or robot validation.

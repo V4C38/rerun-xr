@@ -53,6 +53,16 @@ Reject(() => new MeshTile(badMesh), "out-of-range MESH index accepted");
 badMesh = (byte[])meshBytes.Clone(); BitConverter.GetBytes(float.NaN).CopyTo(badMesh, 32);
 Reject(() => new MeshTile(badMesh), "non-finite MESH accepted");
 Console.WriteLine("PASS: independent MESH golden, bounds, alpha, truncation, invalid indices and non-finite positions");
+var depthBytes = Convert.FromHexString((string)JObject.Parse(File.ReadAllText("tests/fixtures/depth.json"))["frame_hex"]!);
+var depthTile = new DepthTile(depthBytes);
+Check(depthTile.Width == 3 && depthTile.Height == 1 && depthTile.Meter == 1000 && depthTile.Value(0) == 0 && depthTile.Value(2) == 2500, "DPTH golden");
+for (var count = 0; count < depthBytes.Length; count++) Reject(() => new DepthTile(depthBytes[..count]), "truncated DPTH accepted");
+var badDepth = (byte[])depthBytes.Clone(); badDepth[^1] = 1; Reject(() => new DepthTile(badDepth), "nonzero DPTH padding accepted");
+badDepth = (byte[])depthBytes.Clone(); BitConverter.GetBytes(float.NaN).CopyTo(badDepth,32); Reject(() => new DepthTile(badDepth), "invalid DPTH meter accepted");
+var projectionJson = JObject.FromObject(new DepthProjection { intrinsics = new float[] {2,4,1,0}, root_from_rdf = new float[] {1,0,0,0,1,0,0,0,1,10,20,30}, bounds_min = new float[]{0,0,0}, bounds_max = new float[]{20,30,40}, depth_range = new float[]{0,3}, point_fill_ratio=1, colormap=5 });
+Check(DepthProjection.Read(projectionJson).Backproject(depthTile,2).SequenceEqual(new float[]{11.25f,20,32.5f}), "depth units or camera affine");
+projectionJson["intrinsics"]![0] = 0; Reject(() => DepthProjection.Read(projectionJson), "zero depth focal length accepted");
+Console.WriteLine("PASS: DPTH golden, invalid padding/meter/truncation and calibrated depth back-projection");
 var range = new TimelineRange(1_700_000_000_000_000_001, 1_700_000_000_000_000_101);
 Check(range.AtFraction(0) == range.Start && range.AtFraction(1) == range.End && range.AtFraction(.5) == range.Start + 50, "timeline fraction lost epoch precision");
 Check(range.Step(range.Start, 1) == range.Start + 5 && range.Step(range.End, 1) == range.End, "timeline step or clamp");
@@ -64,6 +74,7 @@ if (args.Length >= 2)
 {
     var robotics = args.Length >= 3 && args[2] == "robotics";
     var meshes = args.Length >= 3 && args[2] == "meshes";
+    var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
     int points = 0; int lines = 0; bool frame20 = false;
@@ -72,7 +83,7 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics ? 6 : meshes ? 5 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics ? 6 : meshes || depth ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
             Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
@@ -83,8 +94,9 @@ if (args.Length >= 2)
                 Check((a.Parameters["reason"]?.ToString().Contains("TextDocument") == true) == frame20, "additional archetype latest-at visibility");
             }
             if (meshes) Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
+            if (depth) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Pinholes.Count == 1, "depth/pinhole presence");
         }
-        if (type == "PNTS" || type == "LINE" || type == "MESH")
+        if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH")
         {
             if (type == "PNTS") points++; else if (type == "LINE") lines++;
             var complete = session.Scene.Entities.Values.SelectMany(e => e.blob_ids).All(id => session.Blobs.Get(id) != null);
@@ -102,6 +114,32 @@ if (args.Length >= 2)
             }
         }
         if (received == 99) throw new Exception("Integration did not finish");
+    }
+    if (depth)
+    {
+        SceneEntity Cloud() => session.Scene.Entities.Values.Single(e => e.kind == "depth");
+        async Task DepthScene(object command)
+        {
+            await session.SendAsync(command, deadline.Token);
+            while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+            while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+        }
+        Check((long)Cloud().Parameters["sample_time"]! == 18 && Cloud().rate.delivered_hz == 5 && Cloud().rate.source_hz == 30 && Cloud().Reduced, "depth rate cap metadata");
+        Check(new DepthTile(session.Blobs.Get(Cloud().blob_ids[0])!).Value(1) == 1370, "depth scrub sample");
+        await DepthScene(new { type = "budget_request", budgets = new { max_depth_px = 768 }, rates = new { depth = 2 } });
+        Check(Cloud().density.delivered == 768 && Cloud().density.source == 3072 && Cloud().rate.delivered_hz == 2 && (long)Cloud().Parameters["sample_time"]! == 15, "depth pixel/rate budget");
+        Check(DepthProjection.Read(Cloud().Parameters).intrinsics.SequenceEqual(new float[]{24,24,16,12}), "reduced depth intrinsics");
+        await DepthScene(new { type = "time_request", t = 4 });
+        Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "clear retained stale depth or hid camera");
+        await DepthScene(new { type = "time_request", t = 5 });
+        Check((long)Cloud().Parameters["sample_time"]! == 5, "post-clear depth missed its first row");
+        var revisionBefore = session.SceneRevision;
+        await session.SendAsync(new { type = "budget_request", rates = new { depth = 6 } }, deadline.Token);
+        Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid depth cap accepted");
+        Check(session.SceneRevision == revisionBefore, "invalid depth rate changed scene");
+        await DepthScene(new { type = "time_request", t = 20 });
+        Check(Cloud().rate.delivered_hz == 2 && Cloud().density.delivered == 768, "invalid request lost previous depth budgets");
+        Console.WriteLine("PASS: depth/pinhole replay, source units, 5 Hz sampling, pixel/rate budgets, clears and rollback");
     }
     if (meshes)
     {

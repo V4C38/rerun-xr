@@ -29,16 +29,18 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture"])]
     connect: Option<String>,
-    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture"])]
+    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture"])]
     fixture: bool,
-    #[arg(long, conflicts_with = "mesh_fixture")]
+    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture"])]
     robotics_fixture: bool,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "depth_fixture")]
     mesh_fixture: bool,
+    #[arg(long)]
+    depth_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -77,9 +79,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.mesh_fixture {
+            let messages = if args.depth_fixture {
+                rerun_xr_ingest::depth::fixture()?
+            } else if args.mesh_fixture {
                 rerun_xr_ingest::meshes::fixture()?
             } else if args.robotics_fixture {
                 rerun_xr_ingest::robotics::fixture()?
@@ -91,7 +95,7 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, or --mesh-fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, or --depth-fixture");
         }
     })
     .await??;
@@ -209,6 +213,8 @@ struct ClientSession {
     cap: u32,
     budget: usize,
     triangle_budget: usize,
+    depth_cap: u32,
+    depth_pixels: usize,
     min_rate: f64,
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
@@ -223,6 +229,8 @@ impl Default for ClientSession {
             cap: 10,
             budget: 8_000_000,
             triangle_budget: 2_000_000,
+            depth_cap: 5,
+            depth_pixels: 76_800,
             min_rate: 1.0,
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
@@ -235,6 +243,26 @@ impl ClientSession {
         let mut cap = self.cap;
         let mut budget = self.budget;
         let mut triangle_budget = self.triangle_budget;
+        let mut depth_cap = self.depth_cap;
+        let mut depth_pixels = self.depth_pixels;
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("depth")) {
+            let hz = value.as_f64().context("depth rate must be numeric")?;
+            ensure!(
+                hz.is_finite() && hz >= self.min_rate && hz <= 5. && hz.fract() == 0.,
+                "Depth rate must be an integer between min_rates and 5 Hz"
+            );
+            depth_cap = hz as u32;
+        }
+        if let Some(value) = budgets.as_ref().and_then(|v| v.get("max_depth_px")) {
+            depth_pixels = value
+                .as_u64()
+                .context("max_depth_px must be an unsigned integer")?
+                .try_into()?;
+            ensure!(
+                (1..=76_800).contains(&depth_pixels),
+                "max_depth_px must be 1..=76800 per image"
+            );
+        }
         if let Some(value) = rates.as_ref().and_then(|v| v.get("points")) {
             let hz = value.as_f64().context("points rate must be numeric")?;
             ensure!(
@@ -264,6 +292,8 @@ impl ClientSession {
             );
         }
         self.triangle_budget = triangle_budget;
+        self.depth_cap = depth_cap;
+        self.depth_pixels = depth_pixels;
         self.cap = cap;
         self.budget = budget;
         Ok(())
@@ -301,12 +331,25 @@ impl ClientSession {
             ]);
         }
         let (coordinates, extracted) = hub.points_at(store, &self.timeline, self.time, self.cap)?;
-        let auxiliary = hub.auxiliary_at(
+        let point_paths = extracted.iter().map(|e| e.path.clone()).collect();
+        let cameras = hub.cameras_at(
             store,
             &self.timeline,
             self.time,
-            &extracted.iter().map(|e| e.path.clone()).collect(),
+            self.depth_cap,
+            self.depth_pixels,
+            &point_paths,
         )?;
+        ensure!(
+            cameras.iter().filter(|e| e.depth.is_some()).count() <= 32,
+            "More than 32 visible depth images exceed the local replay limit"
+        );
+        let camera_paths: HashSet<_> = cameras.iter().map(|e| e.path.clone()).collect();
+        let auxiliary = hub
+            .auxiliary_at(store, &self.timeline, self.time, &point_paths)?
+            .into_iter()
+            .filter(|e| !camera_paths.contains(&e.path))
+            .collect::<Vec<_>>();
         let quotas = rerun_xr_scene::density_quotas(
             &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
             self.budget,
@@ -322,6 +365,7 @@ impl ClientSession {
         let mut entities = Vec::new();
         let mut decimated = Vec::new();
         let mut blobs = HashMap::new();
+        let mut pinholes = Vec::new();
         let all_paths = hub
             .catalog()
             .into_iter()
@@ -360,6 +404,79 @@ impl ClientSession {
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"points","blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
                 "params":{"entity_path":entity.path,"sample_time":entity.sample_time},
                 "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
+        }
+        for entity in cameras {
+            let entity_idx = self.entities[&entity.path];
+            let mut ids = Vec::new();
+            let mut params = json!({"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason});
+            let (kind, source, delivered, unit, source_hz, delivered_hz) = if let Some(cloud) =
+                entity.depth
+            {
+                let payload = cloud.tile.encode()?;
+                let id = blob_id(*b"DPTH", &payload);
+                blobs.insert(
+                    id,
+                    Header {
+                        fourcc: *b"DPTH",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?,
+                );
+                ids.push(id);
+                params.as_object_mut().unwrap().extend(
+                    serde_json::to_value(cloud.projection)?
+                        .as_object()
+                        .unwrap()
+                        .clone(),
+                );
+                params["sample_time"] = json!(cloud.sample_time);
+                params["density_method"] =
+                    json!("integer-stride depth sampling with adjusted intrinsics");
+                if cloud.delivered_hz < cloud.source_hz
+                    || cloud.tile.values.len() < cloud.source_pixels
+                {
+                    decimated.push(entity_idx);
+                }
+                (
+                    "depth",
+                    cloud.source_pixels,
+                    cloud.tile.values.len(),
+                    "pixels",
+                    cloud.source_hz,
+                    cloud.delivered_hz,
+                )
+            } else if let Some(tile) = entity.frustum {
+                let payload = tile.encode()?;
+                let id = blob_id(*b"LINE", &payload);
+                blobs.insert(
+                    id,
+                    Header {
+                        fourcc: *b"LINE",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?,
+                );
+                ids.push(id);
+                if let Some(pinhole) = entity.pinhole {
+                    pinholes.push(json!({"entity_idx":entity_idx,"entity_path":entity.path,"projection":pinhole}));
+                }
+                params["role"] = json!("pinhole_frustum");
+                params["rate_reason"] =
+                    json!("pinhole frustum rates and caps are pending; exact paused query");
+                ("lines", 16, 16, "vertices", 0., 0.)
+            } else {
+                ("unsupported", 0, 0, "pixels", 0., 0.)
+            };
+            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
+                "rate":{"source_hz":source_hz,"delivered_hz":delivered_hz},"density":{"source":source,"delivered":delivered,"unit":unit}}));
         }
         if self.visible {
             for entity in auxiliary {
@@ -428,7 +545,7 @@ impl ClientSession {
         Ok(vec![
             json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]}),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":"paused","speed":1,"ts_server":now()}),
-            json!({"type":"scene","entities":entities,"pinholes":[],"decimated":decimated,"prefetch":[]}),
+            json!({"type":"scene","entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[]}),
         ])
     }
 }
@@ -474,8 +591,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
         ensure!(
-            client.min_rate.is_finite() && (1.0..=10.0).contains(&client.min_rate),
-            "min_rates must be 1..=10 Hz"
+            client.min_rate.is_finite() && (1.0..=5.0).contains(&client.min_rate),
+            "min_rates must be 1..=5 Hz (the depth class cap)"
         );
         client.budget(rates, budgets)
     })();
@@ -488,7 +605,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)"],"compression":[],"time_modes":["paused"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (raw U16)","Pinhole"],"compression":[],"time_modes":["paused"]}})).await?;
     let catalog = {
         app.hub
             .lock()

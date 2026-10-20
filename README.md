@@ -23,3 +23,5 @@ Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p
 The floating timeline also accepts pointer input: drag its rail, use the step buttons, or click the timeline name to switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 
 Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support unlit vertex colors and triangle-budget previews; textures and the remaining M2 data/layout work are pending. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
+
+Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. RGB panels, encoded depth and the full RGB-D demo remain pending.

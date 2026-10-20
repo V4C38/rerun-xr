@@ -21,3 +21,5 @@ See [development progress](docs/PROGRESS.md) for implemented local checkpoints, 
 Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --robotics-fixture`. Open the Unity `Replay` scene, press Play and enter the server's printed token. The fixture shows points, a wireframe box, a trajectory and an unsupported-data diagnostic. Space toggles the workspace and arrow keys scrub. The [protocol](PROTOCOL.md) describes this implemented subset. Run `scripts/dev run -- python3 scripts/verify-local.py` for portable verification.
 
 The floating timeline also accepts pointer input: drag its rail, use the step buttons, or click the timeline name to switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
+
+Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support unlit vertex colors and triangle-budget previews; textures and the remaining M2 data/layout work are pending. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.

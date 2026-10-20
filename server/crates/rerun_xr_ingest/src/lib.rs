@@ -1,6 +1,7 @@
 //! M0 read-path experiments using the pinned upstream Rerun store and transforms.
 pub mod geometry;
 pub mod lazy;
+pub mod meshes;
 pub mod robotics;
 pub mod source;
 use std::collections::HashMap;

@@ -12,9 +12,10 @@ pub struct AuxiliaryEntity {
     pub path: String,
     pub archetypes: Vec<String>,
     pub lines: Option<LineTile>,
+    pub mesh: Option<rerun_xr_protocol::meshes::MeshTile>,
     pub reason: Option<String>,
 }
-fn transform(matrix: &[f64; 12], p: [f32; 3]) -> [f32; 3] {
+pub(crate) fn transform(matrix: &[f64; 12], p: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| {
         (matrix[i] * p[0] as f64
             + matrix[3 + i] * p[1] as f64
@@ -131,12 +132,44 @@ impl StoreHub {
                         path: path.to_string(),
                         archetypes: archetypes.into_iter().collect(),
                         lines: None,
+                        mesh: None,
                         reason: Some(reason),
                     });
                 }
                 continue;
             }
             if archetypes.is_empty() {
+                continue;
+            }
+            if archetypes.len() == 1 && archetypes.contains("rerun.archetypes.Mesh3D") {
+                let extracted = (|| {
+                    let (_, resolved) = forest
+                        .transform_from_to(
+                            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                            std::iter::once(TransformFrameIdHash::from_entity_path(path)),
+                            &|_| 1.,
+                        )
+                        .next()
+                        .context("Missing mesh transform")?;
+                    crate::meshes::extract(
+                        &recording.db,
+                        &query,
+                        path,
+                        &resolved?.target_from_source.to_cols_array(),
+                    )
+                })();
+                let (mesh, reason) = match extracted {
+                    Ok(Some(tile)) => (Some(tile), None),
+                    Ok(None) => continue,
+                    Err(error) => (None, Some(error.to_string())),
+                };
+                output.push(AuxiliaryEntity {
+                    path: path.to_string(),
+                    archetypes: archetypes.into_iter().collect(),
+                    lines: None,
+                    mesh,
+                    reason,
+                });
                 continue;
             }
             let extract = (|| -> Result<Option<LineTile>> {
@@ -313,6 +346,7 @@ impl StoreHub {
                 path: path.to_string(),
                 archetypes: archetypes.into_iter().collect(),
                 lines,
+                mesh: None,
                 reason,
             });
         }

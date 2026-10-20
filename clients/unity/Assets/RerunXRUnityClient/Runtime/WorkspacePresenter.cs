@@ -17,6 +17,7 @@ namespace RerunXR.Presentation
         public Camera view;
         public PointRenderer points;
         public RoboticsLineRenderer lines;
+        public RoboticsMeshRenderer meshes;
         public MotionSystem motion;
         public RerunTheme theme;
         public string endpoint = "ws://127.0.0.1:8787/ws", token = "";
@@ -86,7 +87,7 @@ namespace RerunXR.Presentation
                     {
                         Ready = fitted = false; sceneHalfHeight = 0; pendingTime = null;
                     }
-                    if (type == "scene" || type == "PNTS" || type == "LINE") dirty = true;
+                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH") dirty = true;
                     if (type == "scene" && !Ready)
                     {
                         Ready = true;
@@ -127,12 +128,15 @@ namespace RerunXR.Presentation
             {
                 var ids = Session.Scene.Entities.Values.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var lineIds = Session.Scene.Entities.Values.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var geometry = ids.Concat(lineIds).ToArray();
+                var meshIds = Session.Scene.Entities.Values.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var geometry = ids.Concat(lineIds).Concat(meshIds).ToArray();
                 try
                 {
-                    var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1536 * 1024);
-                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 64 * 1024 - 48 : 512 * 1024);
-                    lines.Visible.Clear(); lines.Visible.AddRange(lineIds); dirty = !pointsReady || !linesReady;
+                    var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1280 * 1024);
+                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 32 * 1024 : 384 * 1024);
+                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 32 * 1024 - 48 : 384 * 1024);
+                    lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
+                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady;
                     if (!dirty) appliedSceneRevision = Session.SceneRevision;
                     if (!fitted && geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
                     {
@@ -141,7 +145,8 @@ namespace RerunXR.Presentation
                         {
                             var bytes = Session.Blobs.Get(id); float[] min, max;
                             if (BinaryHeader.Read(bytes).FourCC == "PNTS") { var tile = new PointTile(bytes); min = tile.Min; max = tile.Max; }
-                            else { var tile = new LineTile(bytes); min = tile.Min; max = tile.Max; }
+                            else if (BinaryHeader.Read(bytes).FourCC == "LINE") { var tile = new LineTile(bytes); min = tile.Min; max = tile.Max; }
+                            else { var tile = new MeshTile(bytes); min = tile.Min; max = tile.Max; }
                             var lo = new Vector3(min[0], min[1], min[2]); var hi = new Vector3(max[0], max[1], max[2]);
                             if (first) { bounds = new Bounds(lo, Vector3.zero); first = false; }
                             bounds.Encapsulate(lo); bounds.Encapsulate(hi);
@@ -152,7 +157,7 @@ namespace RerunXR.Presentation
                     }
                     if (!fitted && geometry.Length == 0) { fitted = true; Show(); }
                     var reductions = Session.Scene.Entities.Values.Where(e => e.Reduced).Select(e =>
-                        $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} points");
+                        $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
                         string.Join("\n", reductions) + (dirty ? "\nLoading visible tiles…" : "") +
                         string.Join("", Session.Scene.Entities.Values.Where(e => e.Parameters["reason"]?.Type == JTokenType.String).Select(e => "\n" + (string)e.Parameters["entity_path"] + ": " + (string)e.Parameters["reason"]));

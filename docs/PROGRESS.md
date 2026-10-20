@@ -2,6 +2,23 @@
 
 Local development is authorized. No PICO headset or DimOS robot session is connected. Device performance, passthrough, stereo correctness and robot integration remain unverified. The original milestone definitions remain in [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md).
 
+## Overall plan status
+
+As of 20 October 2026, the project has a working local replay foundation and is implementing M2 incrementally. No complete M0–M7 exit gate has passed. A rough scope estimate is 15–20% of the full implementation; this is an engineering estimate, not a measured completion percentage or a delivery forecast. The broad view catalog and device performance work account for much of the remaining scope.
+
+| Milestone | Current state | Main remaining work |
+| --- | --- | --- |
+| M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
+| M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
+| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, unlit colored meshes, auto 3D layout and diagnostics | Textured costmaps, voxel/grid maps, instances/poses, pinholes/depth, images/video/plots/logs, MCAP and recorded blueprints |
+| M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
+| M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
+| M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
+| M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
+| M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
+
+The active milestone is M2. The next dependent slice after colored meshes is image/pinhole/depth support, needed for the RGB-D demo; this does not close the earlier M0/M1 gaps.
+
 ## M0 local checkpoint
 
 - Rust uses the exact Rerun 0.39.0 release commit, `da3164fcb09437b5b32375460a8626cd3f960ddd`. Those crates were not available as 0.39.0 on crates.io during setup, so the workspace pins the upstream Git revision and tracks Cargo.lock.
@@ -113,3 +130,36 @@ A regression reproduced stale points after a recursive clear between sampling bo
 Regression coverage includes flat versus recursive clears, clearing a parent or its child, post-clear data, reverse scrubbing, temporal sampling, repeated queries in one grid cell, first appearance, static data and re-logging later at the same timestamp as a clear. The wire layout and Unity client are unchanged by this host-side fix; it works with the interaction APK above. This closes the sampled Points3D Clear-archetype gap; lines and boxes already query the actual cursor. It does not add live ingest or the remaining archetypes.
 
 Verified: all 26 Rust tests pass, including six new replay regressions. Formatting and Clippy with warnings denied pass. The full local verifier also passed both Rust-to-C# fixture integrations and the nine storage tests after the extraction change.
+
+## M2 colored mesh checkpoint
+
+Mesh3D now travels from the pinned Rerun query engine through MESH blobs to Unity. Supported: indexed/non-indexed triangles, inherited root-space transforms, uniform or per-vertex RGBA8, and a uniform albedo factor multiplied in linear color space. Clears, reverse scrubs and geometry updates use exact latest-at queries. The renderer is explicitly unlit and double-sided; normals are unused. Texture/UV/class-color data and single-sided face modes show diagnostics. This adds colored costmap-style surfaces, while textured DimOS costmaps remain pending.
+
+`max_triangles` defaults to 2,000,000 and accepts 1–2,000,000. Allocation retains at least one triangle per nonempty mesh; an insufficient budget rolls back the request. Deterministic evenly spaced triangle subsampling compacts vertices and reports source/delivered triangle counts and a reduction badge. This preview can leave holes: topology-preserving simplification remains open.
+
+GpuResidency owns a separate 64 MiB mesh LRU and copies aligned wire bytes incrementally. Partial uploads stay hidden. Combined point/line/mesh upload caps remain 2 MiB normally and 256 KiB during manipulation. The shader pulls indices and colored vertices directly from raw buffers, including 32-bit indices. This is a local alternative to the planned MeshData path, without colliders/picking or instance poses. GPU memory limits and upload throughput still require headset measurement.
+
+```sh
+scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --mesh-fixture
+# In another terminal:
+scripts/dev run -- python3 scripts/verify-local.py
+scripts/dev build unity --burst-disable-compilation \
+  -executeMethod RerunXR.Spikes.Editor.WalkingSkeletonBuild.MeshAndroid
+```
+
+The mesh fixture includes three point entities and two meshes. A clear at frame 5 hides the costmap until it is logged again at frame 10; frame 20 changes its geometry. Shared independent MESH bytes exercise counts, bounds, alpha, 64-bit identities, truncation, invalid indices and non-finite positions in both Rust and C#. The local verifier runs all three fixtures through WebSocket replay and checks mesh reduction, failed-budget rollback and hidden-view retention.
+
+With the mesh server on localhost:8787 and the same `RERUN_XR_TOKEN` in the Editor environment:
+
+```sh
+RERUN_XR_VERIFY_MESHES=1 RERUN_XR_VERIFY_TIMELINE=1 scripts/dev unity \
+  -batchmode -buildTarget Android --burst-disable-compilation \
+  -executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run \
+  -logFile "$RERUN_XR_BUILDS/meshes-unity-interaction-verification.log"
+```
+
+This verifies three point tiles, two mesh blobs, three triangles, exact GPU bytes, hidden partial uploads, a rendered capture containing the expected vertex colors, timeline switching, frame-20 pointer scrubbing and hide/show retention. Results and the mono capture are external `Builds/meshes/verification.json` and `Builds/meshes/local-replay.png`. The Android output path is `Builds/meshes/rerun-xr-replay.apk`.
+
+M2 remains partial. Images, pinholes/depth, textured meshes, voxel/grid maps, solid instances/poses, labels/arrows/skeletons, plots/log panels, video, MCAP lenses and recorded blueprints remain open, alongside auxiliary rate caps and all original demo/device gates.
+
+Verified: 29 Rust tests, nine storage tests and all three portable C# replay integrations pass. Cargo formatting and Clippy with warnings denied pass. Unity mesh/GPU/color and timeline interaction checks pass, including byte-exact chunked LINE and MESH uploads. The final 91.3 MB Android APK builds successfully with ARM64-only native libraries, IL2CPP, Internet permission and a valid APK signature. PICO/XR validation reports zero required errors and one API-selection recommendation. Build log: external `Builds/meshes-unity-android.log`; APK checks: `Builds/meshes/apk-verification.json`. The temporary fixture server was stopped. No headset performance, stereo or robot result is inferred.

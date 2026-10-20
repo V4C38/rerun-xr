@@ -41,6 +41,18 @@ Check(lineTile.Min.SequenceEqual(new float[]{0,0,0}) && lineTile.Max.SequenceEqu
 for (int count = 0; count < lineBytes.Length; count++) Reject(() => new LineTile(lineBytes[..count]), "truncated LINE accepted");
 var badLine = (byte[])lineBytes.Clone(); Array.Fill(badLine, (byte)255, 44, 4); Reject(() => new LineTile(badLine), "malformed strip offsets accepted");
 Console.WriteLine("PASS: independent LINE golden, bounds, truncation and invalid strip offsets");
+var meshFixture = JObject.Parse(File.ReadAllText("tests/fixtures/meshes.json"));
+var meshBytes = Convert.FromHexString((string)meshFixture["frame_hex"]!);
+var meshTile = new MeshTile(meshBytes);
+Check(meshTile.Vertices == 4 && meshTile.Indices == 6 && meshTile.Header.BlobId == 18446744073709551600UL, "MESH golden counts and identity");
+Check(meshTile.Min.SequenceEqual(new float[]{0,0,0}) && meshTile.Max.SequenceEqual(new float[]{2,0,3}), "MESH golden bounds");
+Check(meshBytes[24 + meshTile.ColoursOffset + 11] == 128, "MESH alpha byte");
+for (var count = 0; count < meshBytes.Length; count++) Reject(() => new MeshTile(meshBytes[..count]), "truncated MESH accepted");
+var badMesh = (byte[])meshBytes.Clone(); BitConverter.GetBytes(4u).CopyTo(badMesh, 24 + meshTile.IndicesOffset);
+Reject(() => new MeshTile(badMesh), "out-of-range MESH index accepted");
+badMesh = (byte[])meshBytes.Clone(); BitConverter.GetBytes(float.NaN).CopyTo(badMesh, 32);
+Reject(() => new MeshTile(badMesh), "non-finite MESH accepted");
+Console.WriteLine("PASS: independent MESH golden, bounds, alpha, truncation, invalid indices and non-finite positions");
 var range = new TimelineRange(1_700_000_000_000_000_001, 1_700_000_000_000_000_101);
 Check(range.AtFraction(0) == range.Start && range.AtFraction(1) == range.End && range.AtFraction(.5) == range.Start + 50, "timeline fraction lost epoch precision");
 Check(range.Step(range.Start, 1) == range.Start + 5 && range.Step(range.End, 1) == range.End, "timeline step or clamp");
@@ -51,6 +63,7 @@ Console.WriteLine("PASS: exact timeline endpoints, nanosecond scrubbing, full i6
 if (args.Length >= 2)
 {
     var robotics = args.Length >= 3 && args[2] == "robotics";
+    var meshes = args.Length >= 3 && args[2] == "meshes";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
     int points = 0; int lines = 0; bool frame20 = false;
@@ -59,7 +72,7 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics ? 6 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics ? 6 : meshes ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
             Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
@@ -69,16 +82,18 @@ if (args.Length >= 2)
                 var a = session.Scene.Entities.Values.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/a");
                 Check((a.Parameters["reason"]?.ToString().Contains("TextDocument") == true) == frame20, "additional archetype latest-at visibility");
             }
+            if (meshes) Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
         }
-        if (type == "PNTS" || type == "LINE")
+        if (type == "PNTS" || type == "LINE" || type == "MESH")
         {
-            if (type == "PNTS") points++; else lines++;
-            if (points == 3 && (!robotics || lines == 2) && !frame20)
+            if (type == "PNTS") points++; else if (type == "LINE") lines++;
+            var complete = session.Scene.Entities.Values.SelectMany(e => e.blob_ids).All(id => session.Blobs.Get(id) != null);
+            if (points == 3 && complete && (!robotics || lines == 2) && !frame20)
             {
                 frame20 = true; points = 0;
                 await session.SendAsync(new { type = "time_request", timeline = "frame", t = 20, mode = "paused" }, deadline.Token);
             }
-            else if (points == 3 && frame20)
+            else if (points == 3 && complete && frame20)
             {
                 Check(session.Timeline.Current.t == 20, "scrub time not applied");
                 Check(session.Hello!["capabilities"]!["writeback"]!["available"]!.Value<bool>() == false, "robot capability falsely advertised");
@@ -87,6 +102,20 @@ if (args.Length >= 2)
             }
         }
         if (received == 99) throw new Exception("Integration did not finish");
+    }
+    if (meshes)
+    {
+        var costmap = session.Scene.Entities.Values.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
+        Check(new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!).Max[2] == 35, "scrub did not update mesh geometry");
+        await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 2 } }, deadline.Token);
+        while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+        Check(session.Scene.Entities.Values.Where(e => e.kind == "mesh").Sum(e => e.density.delivered) == 2, "triangle budget exceeded or presence lost");
+        Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh" && e.Reduced && e.density.unit == "triangles") == 1, "mesh reduction not badged");
+        while (session.Scene.Entities.Values.SelectMany(e => e.blob_ids).Any(id => session.Blobs.Get(id) == null)) await session.ReceiveAsync(deadline.Token);
+        Check(session.Scene.Entities.Values.Where(e => e.kind == "mesh").All(e => new MeshTile(session.Blobs.Get(e.blob_ids[0])!).Indices == 3), "reduced MESH payload does not match density");
+        await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 1 } }, deadline.Token);
+        Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "insufficient mesh budget accepted");
+        Console.WriteLine("PASS: changed mesh on scrub, triangle reduction preserves both entities, insufficient budget rolls back");
     }
     var revision = session.SceneRevision; var retained = session.Scene.Entities;
     var id = retained.Values.First(e => e.kind == "points").blob_ids[0]; var cached = session.Blobs.Get(id);

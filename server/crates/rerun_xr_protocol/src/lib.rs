@@ -2,6 +2,7 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 pub mod lines;
+pub mod meshes;
 
 pub const PROTOCOL: &str = "rerun-xr/1";
 pub const HEADER_SIZE: usize = 24;

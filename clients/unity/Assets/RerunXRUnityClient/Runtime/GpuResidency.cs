@@ -24,6 +24,16 @@ namespace RerunXR.Presentation
         }
         readonly Dictionary<ulong, LineResource> lines = new Dictionary<ulong, LineResource>();
         readonly LinkedList<ulong> lineLru = new LinkedList<ulong>();
+        public sealed class MeshResource
+        {
+            public GraphicsBuffer Buffer;
+            public MeshTile Tile;
+            public int Uploaded;
+            public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
+        }
+        readonly Dictionary<ulong, MeshResource> meshes = new Dictionary<ulong, MeshResource>();
+        readonly LinkedList<ulong> meshLru = new LinkedList<ulong>();
+        long meshBytes;
         long lineBytes;
         readonly int capacity;
         public int Count { get; private set; }
@@ -99,6 +109,41 @@ namespace RerunXR.Presentation
             }
             return required.All(id => Line(id) != null);
         }
-        public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); }
+        public MeshResource Mesh(ulong id) => meshes.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
+        public bool ApplyMeshes(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
+        {
+            const long limit = 64 * 1024 * 1024;
+            var required = new HashSet<ulong>(references);
+            foreach (var id in required)
+            {
+                if (!meshes.ContainsKey(id))
+                {
+                    var bytes = cache.Get(id); if (bytes == null) continue;
+                    var tile = new MeshTile(bytes); var size = tile.Header.PayloadLength;
+                    if (size > limit) throw new InvalidOperationException("MESH blob exceeds GPU geometry budget");
+                    while (meshBytes + size > limit)
+                    {
+                        var victim = meshLru.First;
+                        while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
+                        if (victim == null) throw new InvalidOperationException("Visible meshes exceed GPU budget; lower max_triangles");
+                        var entry = meshes[victim.Value]; meshBytes -= entry.Tile.Header.PayloadLength; entry.Buffer.Dispose(); meshes.Remove(victim.Value); meshLru.Remove(victim);
+                    }
+                    var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4);
+                    var resource = new MeshResource { Buffer = buffer, Tile = tile }; resource.Properties.SetBuffer("_Mesh", buffer);
+                    meshes.Add(id, resource); meshBytes += size;
+                }
+                var pending = meshes[id];
+                var copy = Math.Min(pending.Tile.Header.PayloadLength - pending.Uploaded, uploadBytes / 4 * 4);
+                if (copy > 0)
+                {
+                    var mapped = pending.Buffer.LockBufferForWrite<uint>(pending.Uploaded / 4, copy / 4);
+                    NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
+                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;
+                }
+                meshLru.Remove(id); meshLru.AddLast(id);
+            }
+            return required.All(id => Mesh(id) != null);
+        }
+        public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); }
     }
 }

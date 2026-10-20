@@ -34,6 +34,10 @@ namespace RerunXR.Spikes.Editor
             if (lineMaterial == null) { lineMaterial = new Material(Shader.Find("RerunXR/Lines")); AssetDatabase.CreateAsset(lineMaterial, Root + "Settings/Lines.mat"); }
             var lines = workspace.AddComponent<RoboticsLineRenderer>(); lines.points = renderer; lines.motion = motion; lines.material = lineMaterial;
             presenter.lines = lines;
+            var meshMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Meshes.mat");
+            if (meshMaterial == null) { meshMaterial = new Material(Shader.Find("RerunXR/Meshes")); AssetDatabase.CreateAsset(meshMaterial, Root + "Settings/Meshes.mat"); }
+            var meshes = workspace.AddComponent<RoboticsMeshRenderer>(); meshes.points = renderer; meshes.motion = motion; meshes.material = meshMaterial;
+            presenter.meshes = meshes;
             presenter.view = camera; presenter.points = renderer; presenter.motion = motion; presenter.theme = theme;
             var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
             PlayerSettings.productName = "Rerun XR";
@@ -49,6 +53,8 @@ namespace RerunXR.Spikes.Editor
         public static void RoboticsAndroid() { Build("m2"); }
         [MenuItem("Rerun XR/M1/Build Android timeline controls")]
         public static void InteractionAndroid() { Build("interaction"); }
+        [MenuItem("Rerun XR/M2/Build Android mesh replay")]
+        public static void MeshAndroid() { Build("meshes"); }
         static void Build(string milestone)
         {
             Configure();

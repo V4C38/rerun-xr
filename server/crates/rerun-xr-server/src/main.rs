@@ -29,14 +29,16 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture"])]
     connect: Option<String>,
-    #[arg(long, conflicts_with = "robotics_fixture")]
+    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture"])]
     fixture: bool,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "mesh_fixture")]
     robotics_fixture: bool,
+    #[arg(long)]
+    mesh_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -75,9 +77,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.robotics_fixture {
+            let messages = if args.mesh_fixture {
+                rerun_xr_ingest::meshes::fixture()?
+            } else if args.robotics_fixture {
                 rerun_xr_ingest::robotics::fixture()?
             } else {
                 rerun_xr_ingest::deterministic_fixture()?
@@ -87,7 +91,7 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, or --robotics-fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, or --mesh-fixture");
         }
     })
     .await??;
@@ -204,6 +208,7 @@ struct ClientSession {
     time: i64,
     cap: u32,
     budget: usize,
+    triangle_budget: usize,
     min_rate: f64,
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
@@ -217,6 +222,7 @@ impl Default for ClientSession {
             time: 0,
             cap: 10,
             budget: 8_000_000,
+            triangle_budget: 2_000_000,
             min_rate: 1.0,
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
@@ -228,6 +234,7 @@ impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
         let mut cap = self.cap;
         let mut budget = self.budget;
+        let mut triangle_budget = self.triangle_budget;
         if let Some(value) = rates.as_ref().and_then(|v| v.get("points")) {
             let hz = value.as_f64().context("points rate must be numeric")?;
             ensure!(
@@ -246,6 +253,17 @@ impl ClientSession {
                 "max_points must be 1..=8000000"
             );
         }
+        if let Some(value) = budgets.as_ref().and_then(|v| v.get("max_triangles")) {
+            triangle_budget = value
+                .as_u64()
+                .context("max_triangles must be an unsigned integer")?
+                .try_into()?;
+            ensure!(
+                (1..=2_000_000).contains(&triangle_budget),
+                "max_triangles must be 1..=2000000"
+            );
+        }
+        self.triangle_budget = triangle_budget;
         self.cap = cap;
         self.budget = budget;
         Ok(())
@@ -293,6 +311,14 @@ impl ClientSession {
             &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
             self.budget,
         )?;
+        let mesh_quotas = rerun_xr_scene::density_quotas(
+            &auxiliary
+                .iter()
+                .filter_map(|e| e.mesh.as_ref().map(|m| m.indices.len() / 3))
+                .collect::<Vec<_>>(),
+            self.triangle_budget,
+        )?;
+        let mut mesh_quotas = mesh_quotas.into_iter();
         let mut entities = Vec::new();
         let mut decimated = Vec::new();
         let mut blobs = HashMap::new();
@@ -348,8 +374,11 @@ impl ClientSession {
                 }
                 let mut ids = Vec::new();
                 let mut count = 0;
+                let mut source = 0;
+                let mut unit = "vertices";
                 let kind = if let Some(tile) = entity.lines {
                     count = tile.strips.iter().map(Vec::len).sum::<usize>();
+                    source = count;
                     let payload = tile.encode()?;
                     let id = blob_id(*b"LINE", &payload);
                     let frame = Header {
@@ -364,12 +393,35 @@ impl ClientSession {
                     ids.push(id);
                     blobs.insert(id, frame);
                     "lines"
+                } else if let Some(tile) = entity.mesh {
+                    source = tile.indices.len() / 3;
+                    count = mesh_quotas.next().context("Missing mesh quota")?;
+                    unit = "triangles";
+                    if count < source {
+                        decimated.push(entity_idx);
+                    }
+                    let payload = tile.reduced(count).encode()?;
+                    let id = blob_id(*b"MESH", &payload);
+                    let frame = Header {
+                        fourcc: *b"MESH",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?;
+                    ids.push(id);
+                    blobs.insert(id, frame);
+                    "mesh"
                 } else {
                     "unsupported"
                 };
                 entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"rate_reason":"auxiliary geometry rate estimation and caps are pending"},
-                    "rate":{"delivered_hz":0,"source_hz":0},"density":{"delivered":count,"source":count,"unit":"vertices"}}));
+                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"rate_reason":"auxiliary geometry rate estimation and caps are pending",
+                        "rendering":if kind == "mesh" { Some("unlit, double-sided; normals unused") } else { None },
+                        "density_method":if kind == "mesh" { Some("deterministic triangle subsampling; topology is not preserved") } else { None }},
+                    "rate":{"delivered_hz":0,"source_hz":0},"density":{"delivered":count,"source":source,"unit":unit}}));
             }
         }
         self.blobs = Arc::new(blobs);
@@ -436,7 +488,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "capabilities":{"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)"],"compression":[],"time_modes":["paused"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)"],"compression":[],"time_modes":["paused"]}})).await?;
     let catalog = {
         app.hub
             .lock()

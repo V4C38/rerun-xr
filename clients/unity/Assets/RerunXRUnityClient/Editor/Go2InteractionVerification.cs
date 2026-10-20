@@ -111,7 +111,7 @@ namespace RerunXR.Presentation.Editor
                         foreach(var id in entity.blob_ids){var bytes=p.Session.Blobs.Get(id);if(bytes==null||BinaryHeader.Read(bytes).FourCC!="LINE")continue;var line=new LineTile(bytes);Include(new Vector3(line.Min[0],line.Min[1],line.Min[2]));Include(new Vector3(line.Max[0],line.Max[1],line.Max[2]));}
                     }
                     Require(!first&&Vector3.Distance(expected.center,p.points.recordingCenter)<1e-4f,"camera panel focus did not match calibrated camera/frustum bounds");
-                    p.points.recordingCenter=center;p.motion.SetInitialScale(scale);p.motion.Place(position,yaw);
+                    p.FitScene();
                     Next();return false;
                 case 8:
                     if(p.Loading||p.motion.Opacity<.999f)return false;

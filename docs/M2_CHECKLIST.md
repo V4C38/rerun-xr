@@ -1,9 +1,10 @@
 # M2 acceptance checklist
 
-The active delivery is **complete replay of the user's
+The accepted Go2 software target is **complete replay of the user's
 `go2-ar-nyboesgade-1.rrd`**. The authoritative implementation order, detailed work and
 acceptance requirements are in [the brief, §9 M2](IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first).
-Develop and commit on **main**. A checkpoint is an entire feature working from
+M3 presentation software is accepted; the user directed the full roadmap. This file
+retains the complete M2 expansion inventory. Develop and commit on **main**. A checkpoint is an entire feature working from
 recorded source through visible Unity output and verification. Protocol readers,
 helper fixes, individual regressions and builds do not complete a feature.
 

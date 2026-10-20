@@ -19,6 +19,13 @@ namespace RerunXR.Presentation
         public RoboticsLineRenderer lines;
         public RoboticsMeshRenderer meshes;
         public InstanceRenderer instances;
+        public SelectionBoundsRenderer selection;
+        public MapBaseRenderer MapBase { get; private set; }
+        public WorkspaceManipulator Manipulator { get; private set; }
+        public bool DominantRight { get; private set; }
+        public PresentationKey? SelectedEntity { get; private set; }
+        public bool ReducedMotion { get; private set; }
+        public string PresentationError { get; private set; }
         public ReplayWorkspacePanels WorkspacePanels { get; private set; }
         public IEnumerable<SeriesPanelRenderer> PlotPanels => plotPanels.Values;
         readonly Dictionary<uint, SeriesPanelRenderer> plotPanels = new Dictionary<uint, SeriesPanelRenderer>();
@@ -38,6 +45,10 @@ namespace RerunXR.Presentation
         Canvas panelCanvas;
         MotionSystem panelMotion;
         float sceneHalfHeight, fittedExtent;
+        Bounds sourceBounds, workspaceBounds;
+        bool haveSourceBounds, haveWorkspaceBounds, selectedSourceVisible;
+        long selectionRevision = -1;
+        long selectionDetailsRevision = -1;
         bool dirty, fitted, hasFittedGeometry;
         float lastScrub;
         float nextTimeRequest;
@@ -67,7 +78,17 @@ namespace RerunXR.Presentation
             if (instances == null) instances = points.gameObject.AddComponent<InstanceRenderer>();
             instances.points = points; instances.motion = motion;
             BuildPanel();
+            var baseRoot = new GameObject("Map base"); baseRoot.transform.SetParent(transform, false);
+            MapBase = baseRoot.AddComponent<MapBaseRenderer>(); MapBase.Configure(motion, theme);
+            if (selection == null) selection = gameObject.AddComponent<SelectionBoundsRenderer>();
+            selection.Initialize(this);
+            Manipulator = GetComponent<WorkspaceManipulator>(); Manipulator.mapBase = MapBase;
+            var wrist = gameObject.AddComponent<WristTogglePresentation>(); wrist.Configure(theme); Manipulator.wrist = wrist;
+            SetDominantHand(PlayerPrefs.GetInt("rerunxr.dominantRight", 1) != 0, false);
+            Manipulator.Released += () => PlayerPrefs.SetFloat("rerunxr.workspaceScale", motion.targetScale);
+            SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion", 0) != 0, false);
             images.FocusRequested += FocusEntity;
+            images.SelectionRequested += key => SetSelection(key);
             if (!string.IsNullOrWhiteSpace(token)) Connect();
         }
         public async void Connect()
@@ -76,9 +97,10 @@ namespace RerunXR.Presentation
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
             var session = new RerunXRSession(); session.BlobUnavailable += images.CancelUnavailable; Session = session; Ready = fitted = hasFittedGeometry = false;
             depths.ResetScene(); images.ResetScene();
+            SetSelection(null); haveSourceBounds = haveWorkspaceBounds = false; PresentationError = null;
             pendingTime = null; subscriptionRequested = true; sceneHalfHeight = fittedExtent = 0;
             appliedSceneRevision = 0;
-            motion.requested = false; panelMotion.requested = true;
+            motion.ContentReady = false; Show(); panelMotion.requested = false;
             try
             {
                 Status = "Connecting…";
@@ -97,6 +119,9 @@ namespace RerunXR.Presentation
                     if (type == "recording")
                     {
                         Ready = fitted = hasFittedGeometry = false; sceneHalfHeight = fittedExtent = 0; pendingTime = null;
+                        haveSourceBounds = haveWorkspaceBounds = false; SetSelection(null); PresentationError = null; motion.ContentReady = false;
+                        PanelMotion.PersistenceScope = (string)session.Recording?["application_id"] ?? (string)session.Recording?["store_id"] ?? "rerun-xr";
+                        foreach (var oldPlot in plotPanels.Values) Destroy(oldPlot.gameObject); plotPanels.Clear();
                         images.ResetScene(); depths.ResetScene();
                     }
                     if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG " || type == "INST" || type == "SERS") dirty = true;
@@ -109,7 +134,7 @@ namespace RerunXR.Presentation
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
-                if (!cancellation.IsCancellationRequested) { Status = error.Message; Debug.LogError("Rerun XR: " + error.Message); }
+                if (!cancellation.IsCancellationRequested) { PresentationError = Status = error.Message; Debug.LogError("Rerun XR: " + error.Message); }
             }
         }
         public static Matrix4x4 Axes(string xyz)
@@ -128,6 +153,7 @@ namespace RerunXR.Presentation
         void Update()
         {
             if (Keyboard.current?.spaceKey.wasPressedThisFrame == true) Toggle();
+            if (Keyboard.current?.rKey.wasPressedThisFrame == true) SetReducedMotion(!ReducedMotion);
             if (Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
             if (Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
             FlushTimeRequest();
@@ -172,8 +198,7 @@ namespace RerunXR.Presentation
                     meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady || !instancesReady;
                     var plotsReady = ApplyPlots(representations);
                     dirty |= !plotsReady;
-                    if (!dirty) appliedSceneRevision = Session.SceneRevision;
-                    if (geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
+                                        if (geometry.Length > 0 && pointsReady && linesReady && meshesReady && depthsReady && instancesReady && imagesReady && geometry.All(id => Session.Blobs.Get(id) != null))
                     {
                         var bounds = new Bounds(); var first = true;
                         void Include(float[] min, float[] max)
@@ -202,24 +227,27 @@ namespace RerunXR.Presentation
                                 Include(point, point);
                             }
                         }
+                        sourceBounds = bounds; haveSourceBounds = true;
                         var extent = Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y,bounds.size.z)));
                         // Calibration/markers can precede the map. Expand the initial fit when
                         // substantial spatial data arrives, without resetting ordinary updates.
                         if (!hasFittedGeometry || (!motion.manipulating && extent > fittedExtent * 1.5f)) {
+                            workspaceBounds = bounds; haveWorkspaceBounds = true;
                             points.recordingCenter = bounds.center;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
-                            motion.SetInitialScale(Mathf.Min(1, .6f / extent));
-                            fittedExtent = extent; fitted = hasFittedGeometry = true; Show();
+                            motion.SetInitialScale(PlayerPrefs.GetFloat("rerunxr.workspaceScale", Mathf.Min(1, .6f / extent)));
+                            fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
                         }
                     }
                     if (!fitted && geometry.Length == 0) { fitted = true; Show(); }
+                    if (!dirty) { appliedSceneRevision = Session.SceneRevision; motion.ContentReady = true; }
                     var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
                         string.Join("\n", reductions) + "\n" + string.Join("\n", images.Diagnostics(imageEntities)) + (dirty ? "\nLoading visible tiles…" : "") +
                         string.Join("", Session.Scene.Representations.Where(e => e.Parameters["reason"]?.Type == JTokenType.String).Select(e => "\n" + (string)e.Parameters["entity_path"] + ": " + (string)e.Parameters["reason"]));
                 }
-                catch (Exception error) { Status = error.Message; dirty = false; }
+                catch (Exception error) { PresentationError = Status = error.Message; dirty = false; }
             }
             if (Session != null) foreach (var plot in plotPanels.Values)
             {
@@ -228,24 +256,29 @@ namespace RerunXR.Presentation
                 plot.GetComponent<CanvasGroup>().alpha = motion.Opacity;
                 var index = plotPanels.Keys.OrderBy(v => v).ToList().IndexOf(plot.ViewId);
                 var position = new Vector3(.6f, .25f + index * .32f, 0);
+                var plotScale = .000625f * theme.xrScale;
                 if (WorkspacePanels != null && WorkspacePanels.TryGetViewRect(plot.ViewId, out var rectangle))
                 {
                     position = new Vector3((rectangle.center.x-.5f)*1.6f, .35f+(.5f-rectangle.center.y)*.9f, 0);
-                    plot.transform.localScale = Vector3.one * Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/280)*.94f;
+                    plotScale = Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/280)*.94f;
                 }
-                plot.transform.SetPositionAndRotation(motion.transform.position + motion.transform.rotation * position, motion.transform.rotation);
+                PanelMotion.ResolveSlot(motion, position, out var panelPosition, out var panelRotation);
+                var plotMotion = PanelMotion.Apply(plot.transform, motion, panelPosition, panelRotation, plotScale, motion.requested && (WorkspacePanels == null || WorkspacePanels.VisibleViews.Contains(plot.ViewId)), index);
+                plot.GetComponent<CanvasGroup>().alpha = plotMotion.Opacity;
+                plot.GetComponent<Canvas>().enabled &= plotMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive(motion.Visibility != WorkspaceVisibility.Hidden || !Ready);
             if (panel != null)
             {
                 if (Ready && fitted)
                 {
-                    panelMotion.targetPosition = motion.targetPosition - Vector3.up * (sceneHalfHeight * motion.targetScale + .26f);
-                    panelMotion.targetYaw = motion.targetYaw; panelMotion.requested = motion.requested;
+                    panelMotion.requested = motion.requested && motion.ContentReady;
+                    panelMotion.ConfigureChoreography(MotionRole.Timeline, 0, PanelMotion.ActivePanelCount(motion));
                 }
                 panel.alpha = panelMotion.Opacity;
                 panelCanvas.enabled = panelMotion.Visibility != WorkspaceVisibility.Hidden;
             }
+            UpdatePresentation();
         }
         public void Show()
         {
@@ -330,6 +363,9 @@ namespace RerunXR.Presentation
                     plot = root.AddComponent<SeriesPanelRenderer>();
                     var viewId = entity.view_id;
                     plot.Initialize(viewId, (string)entity.Parameters["name"] ?? "Recorded scalars", (string)entity.Parameters["units"] ?? "", theme, start, end, (lo, hi) => RequestPlotWindow(viewId,lo,hi));
+                    PanelMotion.SetPersistenceKey(plot.transform, "plot."+(string)Session.Recording?["store_id"]+"."+entity.view_id);
+                    plot.SelectionRequested += key => SetSelection(key);
+                    plot.SetSelected(SelectedEntity);
                     plotPanels.Add(entity.view_id,plot);
                 }
                 plot.SetTemporal((string)entity.Parameters["time_type"] != "sequence");
@@ -352,8 +388,20 @@ namespace RerunXR.Presentation
         }
         public void FocusEntity(PresentationKey key)
         {
-            var entity = Session?.Scene.Representations.FirstOrDefault(e => e.Key.Equals(key));
-            if (entity == null) return;
+            SetSelection(key);
+            if (!TryGetSourceBounds(key.EntityIndex, out var bounds)) return;
+            workspaceBounds = bounds; haveWorkspaceBounds = true;
+            points.recordingCenter=bounds.center;
+            var extent=Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
+            if(extent>.001f)motion.SetInitialScale(Mathf.Min(1,.6f/extent));
+            sceneHalfHeight=Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y)*.5f;
+            Show();
+        }
+        bool TryGetSourceBounds(uint entityIndex, out Bounds result)
+        {
+            result = default;
+            var entity = Session?.Scene.Representations.FirstOrDefault(e => e.entity_idx == entityIndex);
+            if (entity == null) return false;
             var first=true; var bounds=new Bounds();
             void Include(Vector3 value) { if(first){bounds=new Bounds(value,Vector3.zero);first=false;}else bounds.Encapsulate(value); }
             foreach(var rep in Session.Scene.Representations.Where(e=>e.entity_idx==entity.entity_idx))
@@ -371,12 +419,115 @@ namespace RerunXR.Presentation
                     if(lo!=null){Include(new Vector3(lo[0],lo[1],lo[2]));Include(new Vector3(hi[0],hi[1],hi[2]));}
                 }
             }
-            if(first)return;
-            points.recordingCenter=bounds.center;
-            var extent=Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
-            if(extent>.001f)motion.SetInitialScale(Mathf.Min(1,.6f/extent));
-            sceneHalfHeight=Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y)*.5f;
-            Show();
+            result = bounds; return !first;
+        }
+        public void SetSelection(PresentationKey? key)
+        {
+            SelectedEntity = key; selectionRevision = selectionDetailsRevision = -1;
+            WorkspacePanels?.SetSelected(key); images?.SetSelected(key);
+            foreach (var plot in plotPanels.Values) plot.SetSelected(key);
+            if (!key.HasValue) selection?.Clear();
+        }
+        string SelectedRateClass()
+        {
+            if (Session == null || !SelectedEntity.HasValue) return null;
+            var rep = Session.Scene.Representations.FirstOrDefault(e => e.entity_idx == SelectedEntity.Value.EntityIndex && e.kind != "unsupported");
+            return rep?.kind == "image" ? "images" : rep?.kind == "mesh" ? "meshes" : rep?.kind == "depth" ? "depth" : rep?.kind == "points" || rep?.kind == "lines" || rep?.kind == "instances" ? "points" : null;
+        }
+        public void RestoreViews() => WorkspacePanels?.RestoreViews();
+        public void ChangeSelectedClassRate(int direction)
+        {
+            var name = SelectedRateClass();
+            if (name == null || !Session.Scene.ClassRates.TryGetValue(name,out var cap)) return;
+            var maximum = name == "meshes" ? 2 : name == "depth" ? 5 : 10;
+            var next = Mathf.Clamp(cap + (direction < 0 ? -1 : 1), Mathf.CeilToInt((float)Session.Scene.MinimumRate), maximum);
+            if (next != cap) SendReplayControl(new { type="budget_request", rates=new Dictionary<string,int> {{name,next}} });
+        }
+        void RefreshSelectionDetails()
+        {
+            if (Session == null || WorkspacePanels == null || selectionDetailsRevision == Session.SceneRevision) return;
+            selectionDetailsRevision = Session.SceneRevision;
+            var rep = SelectedEntity.HasValue ? Session.Scene.Representations.FirstOrDefault(e => e.entity_idx == SelectedEntity.Value.EntityIndex) : null;
+            if (rep == null) {WorkspacePanels.SetSelectionDetails("Select a source to inspect delivery",0,false);return;}
+            var name = SelectedRateClass(); var cap=0;
+            var enabled = name != null && Session.Scene.ClassRates.TryGetValue(name,out cap);
+            var label = name == "points" ? "Spatial class (points/lines/instances)" : name == null ? "Recorded series" : name+" class";
+            WorkspacePanels.SetSelectionDetails($"{rep.Parameters["entity_path"]}  ·  {rep.rate.delivered_hz:0.#}/{rep.rate.source_hz:0.#} Hz\n{rep.density.delivered}/{rep.density.source} {rep.density.unit}  ·  {label}"+(enabled?$" cap {cap} Hz (all sources)":""),cap,enabled);
+        }
+        public void SetDominantHand(bool right) => SetDominantHand(right, true);
+        void SetDominantHand(bool right, bool persist)
+        {
+            DominantRight = right; Manipulator?.SetDominantHand(right);
+            if (persist) PlayerPrefs.SetInt("rerunxr.dominantRight", right ? 1 : 0);
+        }
+        public void SetReducedMotion(bool value) => SetReducedMotion(value, true);
+        void SetReducedMotion(bool value, bool persist)
+        {
+            ReducedMotion = value; motion.SetReducedMotion(value); panelMotion.SetReducedMotion(value);
+            foreach (var element in GetComponentsInChildren<MotionSystem>(true)) element.SetReducedMotion(value);
+            if (persist) PlayerPrefs.SetInt("rerunxr.reducedMotion", value ? 1 : 0);
+        }
+        void UpdatePresentation()
+        {
+            if (MapBase == null) return;
+            RefreshSelectionDetails();
+            var center = motion.targetPosition;
+            var radius = .3f;
+            if (TryWorkspaceWorldBounds(out var world))
+            {
+                center = new Vector3(world.center.x, world.min.y - .003f, world.center.z);
+                radius = Mathf.Max(world.size.x, world.size.z) * .55f;
+                Manipulator.SetGrabBounds(world);
+                Manipulator.SetScaleLimits(Mathf.Min(theme.grabMinScale, .12f / Mathf.Max(.01f, workspaceBounds.size.magnitude)), theme.grabMaxScale);
+            }
+            SetTimelineTarget(center);
+            points.enabled = lines.enabled = meshes.enabled = depths.enabled = instances.enabled = motion.ContentReady;
+            MapBase.SetPresentation(center, radius, string.IsNullOrEmpty(PresentationError) && Session != null && (!Ready || !motion.ContentReady), PresentationError);
+            var sourceVisible = SelectedEntity.HasValue && (WorkspacePanels?.SourceVisible(SelectedEntity.Value.EntityIndex) ?? true);
+            if (Session != null && SelectedEntity.HasValue && (selectionRevision != Session.SceneRevision || selectedSourceVisible != sourceVisible))
+            {
+                var key = SelectedEntity.Value;
+                if (sourceVisible && TryGetSourceBounds(key.EntityIndex, out var bounds)) selection.SetBounds(bounds, true); else selection.Clear();
+                selectionRevision = Session.SceneRevision; selectedSourceVisible = sourceVisible;
+            }
+        }
+        public void FitScene()
+        {
+            if (!haveSourceBounds) return;
+            workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = sourceBounds.center;
+            var extent = Mathf.Max(.01f, Mathf.Max(sourceBounds.size.x, Mathf.Max(sourceBounds.size.y,sourceBounds.size.z)));
+            motion.SetInitialScale(Mathf.Min(1,.6f/extent));
+            sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(sourceBounds.size).y)*.5f; Show();
+        }
+        bool TryWorkspaceWorldBounds(out Bounds world)
+        {
+            world=default;if(!haveWorkspaceBounds)return false;
+            var matrix=points.transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+            var min=workspaceBounds.min;var max=workspaceBounds.max;
+            for(var i=0;i<8;i++)
+            {
+                var corner=matrix.MultiplyPoint3x4(new Vector3((i&1)==0?min.x:max.x,(i&2)==0?min.y:max.y,(i&4)==0?min.z:max.z));
+                if(i==0)world=new Bounds(corner,Vector3.zero);else world.Encapsulate(corner);
+            }
+            return true;
+        }
+        void SetTimelineTarget(Vector3 baseCenter)
+        {
+            if(panelMotion==null||!Ready||!fitted)return;
+            var position=baseCenter-Vector3.up*theme.timelineBelowBase;
+            var direction=position-view.transform.position;
+            var orientation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.Euler(0,motion.targetYaw,0);
+            panelMotion.SetFullPose(position,orientation,1);panelMotion.manipulating=motion.manipulating;
+        }
+        void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
+        void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;}
+        [BeforeRenderOrder(220)]
+        void AdvancePanelTarget()
+        {
+            if(panelMotion==null||!Ready||!fitted)return;
+            if(TryWorkspaceWorldBounds(out var world))SetTimelineTarget(new Vector3(world.center.x,world.min.y-.003f,world.center.z));
+            panelMotion.EvaluateAt(Time.realtimeSinceStartupAsDouble);
+            panel.alpha=panelMotion.Opacity;panelCanvas.enabled=panelMotion.Visibility!=WorkspaceVisibility.Hidden;
         }
         void OnGUI()
         {
@@ -392,6 +543,8 @@ namespace RerunXR.Presentation
                         if (GUILayout.Button("Open " + (string)recording["name"])) SelectRecording((string)recording["store_id"]);
             }
             GUILayout.Label(Status);
+            var reduce = GUILayout.Toggle(ReducedMotion, "Reduced motion"); if (reduce != ReducedMotion) SetReducedMotion(reduce);
+            var dominant = GUILayout.Toggle(DominantRight, "Right-handed (toggle on left wrist)"); if (dominant != DominantRight) SetDominantHand(dominant);
             GUILayout.BeginHorizontal(); if (GUILayout.Button("Previous")) Scrub(-1); if (GUILayout.Button("Next")) Scrub(1);
             if (GUILayout.Button(motion.requested ? "Hide workspace" : "Show workspace")) Toggle(); GUILayout.EndHorizontal();
             GUILayout.EndArea();
@@ -410,7 +563,7 @@ namespace RerunXR.Presentation
             panelMotion.Place(view.transform.position + forward * 1.15f - Vector3.up * .6f, Quaternion.LookRotation(forward).eulerAngles.y);
             panelMotion.requested = true;
             var root = new GameObject("Replay controls", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(anchor.transform, false);
-            root.transform.localScale = Vector3.one * .001f * theme.xrScale;
+            root.transform.localScale = Vector3.one * .000625f * theme.xrScale;
             var canvas = root.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
             panelCanvas = canvas;
             panel = root.GetComponent<CanvasGroup>();
@@ -419,6 +572,8 @@ namespace RerunXR.Presentation
             WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);
             WorkspacePanels.VisibilityChanged += () => { dirty = true; if (Ready) SetSubscription(motion.requested); };
             WorkspacePanels.FocusRequested += FocusEntity;
+            WorkspacePanels.SelectionRequested += key => SetSelection(key);
+            WorkspacePanels.RateStepRequested += ChangeSelectedClassRate;
             var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
         void OnDestroy() { lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }

@@ -1,5 +1,6 @@
 //! M0 read-path experiments using the pinned upstream Rerun store and transforms.
 mod annotations;
+pub mod density;
 pub mod depth;
 mod depth_decode;
 pub mod geometry;
@@ -44,6 +45,7 @@ pub struct CatalogEntry {
 pub struct Recording {
     pub db: EntityDb,
     pub transforms: TransformResolutionCache,
+    pub(crate) density_cache: density::DensityCache,
 }
 
 #[derive(Default)]
@@ -58,7 +60,11 @@ impl StoreHub {
             self.recordings.entry(store_id.clone()).or_insert_with(|| {
                 let db = EntityDb::new(store_id.clone());
                 let transforms = TransformResolutionCache::new(&db);
-                Recording { db, transforms }
+                Recording {
+                    db,
+                    transforms,
+                    density_cache: Default::default(),
+                }
             });
         }
         let recording = self

@@ -11,20 +11,27 @@
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
 
-## 0. Current execution contract — Go2 replay
+## 0. Current execution contract — full roadmap, RGB-D next
 
-The active delivery is **complete replay of the user-supplied
-`go2-ar-nyboesgade-1.rrd`**, using the six complete features and acceptance gates in
-[§9 M2](#m2--robotics-data-and-layout-complete-go2-replay-first). This execution order
-takes precedence over older incremental checkpoint notes and broad prerequisite
-lists. Keep the architecture and full product catalog below; deliver the source's
-actual camera, costmap, spatial data, plots, layout and playback first.
+The active delivery is **calibrated RGB-D replay**, after Go2 replay acceptance at
+`0a5af10` and M3 presentation software verification. Preserve the supplied Go2
+recording as the regression baseline. M3 source-density, panel/lifecycle, portable,
+Unity and signed Android package evidence is recorded in [PROGRESS.md](PROGRESS.md).
+Hardware gates remain open. Complete the remaining M2 catalogue and authentic demos,
+then continue M4–M7 and earlier open software dependencies; no complete hardware
+milestone exit is implied by the software acceptance.
 
 - Develop, commit and push on **`main`**. Do not create/switch branches or worktrees.
+- The user authorizes continuing through the **entire plan, all milestones**, with
+  validated feature commits and pushes between deliveries. Close remaining M2
+  software dependencies and proceed through the full roadmap. Do not stop
+  for another scope-selection discussion. Name external/hardware blockers and keep
+  progressing on independent software; publishing or physical-device execution is
+  not inferred from a software build.
 - A **feature checkpoint** includes the full recorded-source → server → wire → client
   → Unity → controls → verification path. Individual decoders/readers, payloads,
   fixtures, refactors and builds are tasks within a feature, not checkpoint exits.
-- Complete the current feature on the actual Go2 recording, then continue to the next
+- Complete each feature against its required authentic recording, then continue to the next
   without another scope-selection discussion. Keep implementation tests focused and
   do broad build/regression runs at feature/integration boundaries.
 - Video formats, voxel grids, RGB-D, ROS lenses and general recorded blueprints remain
@@ -1474,17 +1481,35 @@ picking/write-back/viewer synchronization and M7 release remain outside this
 Go2-first effort except for the dependencies explicitly named above.
 
 ### M3 — Presentation quality
-- **Panels:**
-  - Rerun title rows, tab containers, icons and data wells;
-  - selection and hover states.
-- **Timeline bar:** density graph from `timeline_density`.
-- **Map base:** line grid and hairline edge.
-- **Motion:**
-  - spring tuning on device for appear, disappear, grab, scale, rotate and panel facing;
-  - interruption, reduced motion, loading and error states.
-- **Exit:**
-  - appear, disappear and every manipulation hold display refresh with the DimOS Go2 recording loaded;
-  - a capture is reviewed side by side with the desktop Rerun viewer for type and colour, and with visionOS window motion for feel.
+
+Deliver the complete presentation layer in §6.9 on top of the accepted Go2 replay.
+Develop on main and parallelize independent owners. Helpers, fonts, shaders, wire
+readers and individual captures are implementation tasks, not feature checkpoints.
+
+| Complete feature | Required implementation and acceptance |
+| --- | --- |
+| Rerun panel workspace | Central theme tokens; packaged Inter and JetBrains Mono fonts, pinned upstream icons and notices; rounded surfaces, title rows, data wells, metadata/reduction chips, functional tabs, hover and linked source-selection states. Camera, plots, entity browser and timeline share the system. Panel placement follows the 1.1 m arc, faces the user upright and preserves independent visibility and pooled resources. Pointer routing chooses the nearest visible panel and retains drag capture. Verify with actual Go2 panels, layout/tab controls and linked 3D selection rim. General scene picking remains M6. |
+| Recorded timeline density | Extract bounded histograms from actual nonstatic source row indices for every timeline; distinct RowIds at equal timestamps remain distinct, projected copies do not double-count. Preserve exact i64 boundaries and cache by recording/timeline/generation. Negotiate `timeline_density`, validate atomically in the portable client and render one recycled graph with blue selected-range/gray outside segments and a white authoritative cursor. Retain camera activity markers and all replay controls. Verify independent source counts, empty bins, malformed ranges, source changes and actual Go2 graph geometry. |
+| Physical workspace and lifecycle | Thin translucent map disc, line grid, hairline edge, hover/grab states, loading-edge shimmer and small in-world error chip. Show the base alone until the initial visible scene is uploaded. Use one motion owner per animated anchor, interruptible critical springs, panel/timeline sequencing, fades-only reduced motion and deterministic hidden/open/closed states. Implement filtered near/ray grabs, midpoint scale/upright rotation, soft scale limits, retained scale, title-row movement along the arc, wrist button/gate and controller fallback. Reduced motion is a persistent visible setting. Verify loading, errors, interrupted transitions, hide/reopen/cache retention and source reopening. |
+
+**Integrated software acceptance:** extend the authentic Go2 Unity runner with an
+M3 entry point; keep all Go2 assertions, captures and sustained playback checks.
+Add presentation captures for the complete workspace, selection, reduced motion,
+loading and error states, plus deterministic motion/gate and pointer/tab tests.
+Verify bounded geometry, queues, caches, UI object counts and resource disposal.
+Run portable tests, formatting, strict Clippy, the relevant Unity regressions and a
+fresh development-signed Android ARM64 IL2CPP package with shader/plugin/font/icon
+and license inclusion checks. Keep source checksum, tested commit, captures,
+reports and package on the SSD. Preserve unrelated work in the shared checkout.
+
+**Hardware exit gates remain explicit:** tune springs and legibility on PICO;
+appear, disappear and all manipulations must hold actual display refresh with Go2
+loaded. Review stereo/passthrough, controller and hand ergonomics, OS gesture
+conflicts, thermal behavior and sustained resource use. Review captures against
+the pinned desktop Rerun viewer for type/color and device motion against the
+intended window behavior. Editor captures and a signed APK establish software
+behavior, not hardware refresh or comfort. Report software and hardware status
+separately; do not claim the full M3 exit without physical-device evidence.
 
 ### M4 — Live, temporal, scale
 - **Live:** follow-live, dirty-set updates at wall-clock caps, live ring.

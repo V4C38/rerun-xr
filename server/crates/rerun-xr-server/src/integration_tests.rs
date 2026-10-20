@@ -213,3 +213,126 @@ async fn plot_window_does_not_cross_sequence_and_temporal_domains() -> Result<()
     task.abort();
     Ok(())
 }
+
+#[test]
+fn density_is_opt_in_cached_and_independent_of_hidden_views() -> Result<()> {
+    let (mut hub, ids) = sources(1)?;
+    let mut legacy = ClientSession::default();
+    let initial = legacy.activate(&hub, ids[0].clone())?;
+    assert!(initial.iter().all(|f| f["type"] != "timeline_density"));
+    let mut client = ClientSession {
+        timeline_density: true,
+        ..Default::default()
+    };
+    let initial = client.activate(&hub, ids[0].clone())?;
+    let densities: Vec<_> = initial
+        .iter()
+        .filter(|f| f["type"] == "timeline_density")
+        .collect();
+    assert_eq!(densities.len(), hub.timeline_info(&ids[0])?.len());
+    let frame = densities.iter().find(|f| f["timeline"] == "frame").unwrap();
+    assert_eq!(
+        frame["bins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|b| b["count"].as_u64().unwrap())
+            .sum::<u64>(),
+        6
+    );
+    assert!(
+        client.density_frames(&hub)?.is_empty(),
+        "Unchanged source resent histogram"
+    );
+    client.visible = false;
+    client.time = 10;
+    assert_eq!(
+        client
+            .scene(&mut hub)?
+            .iter()
+            .map(|f| f["type"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec!["time"]
+    );
+    client.visible = true;
+    client.time = 20;
+    assert!(
+        client
+            .scene(&mut hub)?
+            .iter()
+            .all(|f| f["type"] != "timeline_density")
+    );
+    Ok(())
+}
+
+#[test]
+fn scene_reports_authoritative_class_caps_after_success_and_failed_budget() -> Result<()> {
+    let (mut hub, ids) = sources(1)?;
+    let mut client = ClientSession::default();
+    client.activate(&hub, ids[0].clone())?;
+    client.budget(Some(json!({"points":9})), None)?;
+    let frames = client.scene(&mut hub)?;
+    let scene = frames.iter().find(|f| f["type"] == "scene").unwrap();
+    assert_eq!(
+        scene["class_rates"],
+        json!({"points":9,"images":10,"depth":5,"meshes":2})
+    );
+    assert_eq!(scene["min_rate"], 1.0);
+    assert!(
+        client
+            .budget(Some(json!({"points":4,"images":11})), None)
+            .is_err()
+    );
+    let frames = client.scene(&mut hub)?;
+    let scene = frames.iter().find(|f| f["type"] == "scene").unwrap();
+    assert_eq!(scene["class_rates"]["points"], 9);
+    assert_eq!(scene["class_rates"]["images"], 10);
+    Ok(())
+}
+
+#[tokio::test]
+async fn density_extension_is_json_compatible_with_minor_zero_and_not_resent_per_seek() -> Result<()>
+{
+    let (hub, _) = sources(1)?;
+    let (uri, task) = start(hub).await?;
+    let (mut socket, _) = connect_async(uri).await?;
+    send(&mut socket,json!({"type":"hello_request","protocol":PROTOCOL,"token":TOKEN,"max_minor":0,"extensions":["timeline_density"],"ts_client":1})).await?;
+    let hello = receive(&mut socket, "hello").await?;
+    assert_eq!(hello["minor"], 0);
+    assert!(
+        hello["extensions"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("timeline_density"))
+    );
+    let recording = receive(&mut socket, "recording").await?;
+    for _ in recording["timelines"].as_array().unwrap() {
+        let density = receive(&mut socket, "timeline_density").await?;
+        assert!(
+            density["bins"].as_array().unwrap().len() <= rerun_xr_ingest::density::DEFAULT_BINS
+        );
+        assert_eq!(
+            density["bins"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|bin| bin["count"].as_u64().unwrap())
+                .sum::<u64>(),
+            6
+        );
+    }
+    receive(&mut socket, "scene").await?;
+    send(&mut socket, json!({"type":"time_request","t":10})).await?;
+    for expected in ["blueprint", "time", "scene"] {
+        let frame = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await?
+            .unwrap()?;
+        let message: Value = serde_json::from_str(frame.to_text()?)?;
+        assert_eq!(
+            message["type"], expected,
+            "Unchanged density was resent during cursor-only update"
+        );
+    }
+    task.abort();
+    Ok(())
+}

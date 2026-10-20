@@ -270,6 +270,8 @@ struct ClientSession {
     visible: bool,
     entity_attachments: bool,
     wire_minor: u16,
+    timeline_density: bool,
+    last_density: HashMap<String, Arc<rerun_xr_ingest::density::TimelineDensity>>,
     multi_view: bool,
     layout: Option<views::Layout>,
     subscribed: HashSet<u32>,
@@ -299,6 +301,8 @@ impl Default for ClientSession {
             visible: true,
             entity_attachments: false,
             wire_minor: 0,
+            timeline_density: false,
+            last_density: HashMap::new(),
             multi_view: false,
             layout: None,
             subscribed: HashSet::new(),
@@ -422,6 +426,26 @@ impl ClientSession {
         self.budget = budget;
         Ok(())
     }
+    fn density_frames(&mut self, hub: &StoreHub) -> Result<Vec<Value>> {
+        if !self.timeline_density {
+            return Ok(Vec::new());
+        }
+        let store = self.store.as_ref().context("No active recording")?;
+        let mut frames = Vec::new();
+        for info in hub.timeline_info(store)? {
+            let density =
+                hub.timeline_density(store, &info.name, rerun_xr_ingest::density::DEFAULT_BINS)?;
+            if self
+                .last_density
+                .get(&info.name)
+                .is_none_or(|previous| !Arc::ptr_eq(previous, &density))
+            {
+                frames.push(json!({"type":"timeline_density","timeline":density.timeline,"bins":density.bins}));
+                self.last_density.insert(info.name, density);
+            }
+        }
+        Ok(frames)
+    }
     fn activate(&mut self, hub: &StoreHub, store: String) -> Result<Vec<Value>> {
         ensure!(
             hub.catalog()
@@ -461,18 +485,23 @@ impl ClientSession {
         self.blob_recency.clear();
         self.blobs = Arc::new(HashMap::new());
         self.entities.clear();
-        Ok(vec![
+        self.last_density.clear();
+        let mut frames = vec![
             json!({"type":"recording", "store_id":store, "timelines":timelines, "history_truncated":false,"image_activity_timeline":self.timeline,"image_activity":hub.image_activity(&store,&self.timeline)?,
             "entities":hub.catalog().into_iter().find(|r| r.store_id == store).unwrap().entities.into_iter().enumerate().map(|(i, path)| json!({"path":path,"entity_idx":i,"source":"recording"})).collect::<Vec<_>>()}),
-        ])
+        ];
+        frames.extend(self.density_frames(hub)?);
+        Ok(frames)
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
+        let mut density_frames = self.density_frames(hub)?;
         let store = self.store.as_ref().context("No active recording")?;
         if !self.visible {
             // Hidden views retain their last scene/blob set and only receive cursor facts.
-            return Ok(vec![
+            density_frames.push(
                 json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            ]);
+            );
+            return Ok(density_frames);
         }
         let spatial_visible = self.layout.is_none() || self.subscribed.contains(&0);
         let (coordinates, extracted) = if spatial_visible {
@@ -1065,11 +1094,12 @@ impl ClientSession {
             .layout
             .as_ref()
             .map(|layout| layout.blueprint(json!(coordinates), &entities));
-        Ok(vec![
+        density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[]}),
-        ])
+            json!({"type":"scene","entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap},"min_rate":self.min_rate}),
+        ]);
+        Ok(density_frames)
     }
 }
 /// Preserve source identity while allowing independent compatible renderers.
@@ -1204,6 +1234,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "multi_view"));
+    client.timeline_density = extensions
+        .as_ref()
+        .is_some_and(|values| values.iter().any(|value| value == "timeline_density"));
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
         ensure!(
@@ -1219,8 +1252,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["entity_attachments","multi_view"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)","DepthImage (U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
     let catalog = {

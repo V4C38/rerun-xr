@@ -1,0 +1,139 @@
+using System;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
+namespace RerunXR.Presentation
+{
+    /// <summary>Source-independent, bounded map pedestal and in-world replay feedback.</summary>
+    public sealed class MapBaseRenderer : MonoBehaviour
+    {
+        MotionSystem workspace,anchor,statusMotion;
+        RerunTheme theme;
+        Mesh mesh;
+        Material material;
+        MeshRenderer surface;
+        MaterialPropertyBlock properties;
+        GameObject chip;
+        Canvas chipCanvas;
+        CanvasGroup chipGroup;
+        Text label;
+        Graphic dot;
+        Vector3 center,workspaceCenter;
+        float workspaceRadius=.3f;
+        bool haveWorkspacePresentation;
+        float radius=.3f,boundsRadius=-1;
+        bool hovered,grabbed;
+        string status;
+        public bool Loading {get;private set;}
+        public string Error {get;private set;}
+        public bool BaseVisible=>surface!=null && surface.enabled;
+        public float WorldRadius=>radius*(anchor!=null?anchor.transform.lossyScale.x:1);
+        public MotionSystem Motion=>anchor;
+        public int VertexCount=>mesh!=null?mesh.vertexCount:0;
+        public void Configure(MotionSystem value,RerunTheme colors)
+        {
+            workspace=value;theme=colors;
+            if(anchor==null)anchor=gameObject.AddComponent<MotionSystem>();
+            anchor.theme=theme;anchor.ConfigureChoreography(MotionRole.Workspace);
+            if(mesh!=null)return;
+            properties=new MaterialPropertyBlock();
+            mesh=new Mesh {name="Rerun map base"};
+            var filter=gameObject.AddComponent<MeshFilter>();filter.sharedMesh=mesh;
+            surface=gameObject.AddComponent<MeshRenderer>();surface.shadowCastingMode=ShadowCastingMode.Off;surface.receiveShadows=false;
+            var shader=Shader.Find("RerunXR/MapBase");
+            if(shader==null)throw new InvalidOperationException("RerunXR/MapBase shader is missing");
+            material=new Material(shader);surface.sharedMaterial=material;
+            chip=new GameObject("Replay status chip",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
+            chipCanvas=chip.GetComponent<Canvas>();chipCanvas.renderMode=RenderMode.WorldSpace;chipGroup=chip.GetComponent<CanvasGroup>();
+            chip.GetComponent<RectTransform>().sizeDelta=new Vector2(320,28);
+            RerunPanelChrome.Surface(chip.transform,"Status surface",new Rect(-160,-14,320,28),theme.title,theme.radiusChip);
+            dot=RerunPanelChrome.Surface(chip.transform,"State dot",new Rect(-150.5f,-2.5f,5,5),theme.success,2.5f);
+            var text=new GameObject("Status",typeof(RectTransform),typeof(Text));text.transform.SetParent(chip.transform,false);
+            label=text.GetComponent<Text>();label.font=theme.BodyFont;label.fontSize=Mathf.CeilToInt(theme.smallSize);label.alignment=TextAnchor.MiddleLeft;label.raycastTarget=false;label.supportRichText=false;
+            label.rectTransform.sizeDelta=new Vector2(286,24);label.rectTransform.anchoredPosition=new Vector2(7,0);
+            statusMotion=chip.AddComponent<MotionSystem>();statusMotion.theme=theme;statusMotion.ConfigureChoreography(MotionRole.Panel);
+            Rebuild();
+        }
+        public void SetPresentation(Vector3 worldCenter,float worldRadius,bool loading,string error,string message=null)
+        {
+            center=worldCenter;radius=Mathf.Clamp(worldRadius,.01f,1000f);Loading=loading;Error=error;status=message;
+            if(workspace!=null)
+            {
+                var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x));
+                var yaw=Quaternion.Euler(0,workspace.transform.eulerAngles.y,0);
+                workspaceCenter=Quaternion.Inverse(yaw)*(center-workspace.transform.position)/scale;
+                workspaceRadius=radius/scale;haveWorkspacePresentation=true;
+            }
+        }
+        public void SetInteraction(bool hover,bool grab) {hovered=hover;grabbed=grab;}
+        public bool Contains(Vector3 point,float margin=.025f)
+        {
+            if(!BaseVisible)return false;
+            var p=transform.InverseTransformPoint(point);
+            return Mathf.Abs(p.y)<=margin && new Vector2(p.x,p.z).magnitude<=radius+margin;
+        }
+        public bool Raycast(Ray ray,out float distance)
+        {
+            distance=0;
+            if(!BaseVisible || !new Plane(transform.up,transform.position).Raycast(ray,out distance) || distance<0 || distance>5)return false;
+            var p=transform.InverseTransformPoint(ray.GetPoint(distance));return new Vector2(p.x,p.z).magnitude<=radius;
+        }
+        void OnEnable(){Application.onBeforeRender+=BeforeRender;}
+        void OnDisable(){Application.onBeforeRender-=BeforeRender;}
+        [BeforeRenderOrder(200)]
+        void BeforeRender()
+        {
+            if(workspace==null || anchor==null || !haveWorkspacePresentation)return;
+            var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x));
+            var yaw=Quaternion.Euler(0,workspace.transform.eulerAngles.y,0);
+            center=workspace.transform.position+yaw*(workspaceCenter*scale);
+            radius=Mathf.Clamp(workspaceRadius*scale,.01f,1000f);
+            anchor.manipulating=workspace.manipulating;
+            anchor.SetTargetPose(center,yaw.eulerAngles.y,1);
+            var now=Time.realtimeSinceStartupAsDouble;
+            anchor.EvaluateAt(now);
+            if(statusMotion!=null)
+            {
+                statusMotion.manipulating=workspace.manipulating;
+                statusMotion.SetTargetPose(center+yaw*new Vector3(0,.035f,-radius*.82f),yaw.eulerAngles.y,.000625f*theme.xrScale);
+                statusMotion.EvaluateAt(now);
+            }
+            // Radius is shader geometry, so update it after the final filtered grab pose too.
+            if(surface!=null){properties.SetFloat("_Radius",radius);surface.SetPropertyBlock(properties);}
+            if(mesh!=null && !Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
+        }
+        void LateUpdate()
+        {
+            if(theme==null || workspace==null)return;
+            anchor.SetReducedMotion(workspace.reducedMotion);anchor.manipulating=workspace.manipulating;anchor.requested=workspace.requested;
+            anchor.SetTargetPose(center,workspace.targetYaw,1);
+            if(!Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
+            surface.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;
+            properties.SetColor("_BaseColor",theme.panel.linear);properties.SetColor("_GridColor",theme.stroke.linear);properties.SetColor("_HoverColor",theme.text.linear);properties.SetColor("_SelectionColor",theme.selection.linear);
+            properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);
+            properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity);properties.SetFloat("_Hovered",hovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
+            properties.SetFloat("_Loading",Loading && !workspace.reducedMotion?theme.loadingEdgeAmplitude:0);properties.SetFloat("_Phase",(float)(Time.realtimeSinceStartupAsDouble*theme.loadingEdgeSpeed));surface.SetPropertyBlock(properties);
+            var message=!string.IsNullOrEmpty(Error)?Error:Loading?"Loading recording…":status;
+            if(message!=null && message.Length>100)message=message.Substring(0,97)+"…";
+            label.text=message??"";label.color=!string.IsNullOrEmpty(Error)?theme.error:theme.text;dot.color=!string.IsNullOrEmpty(Error)?theme.error:Loading?theme.warning:theme.success;
+            statusMotion.SetReducedMotion(workspace.reducedMotion);statusMotion.manipulating=workspace.manipulating;statusMotion.requested=workspace.requested && !string.IsNullOrEmpty(message);
+            statusMotion.SetTargetPose(center+Quaternion.Euler(0,workspace.targetYaw,0)*new Vector3(0,.035f,-radius*.82f),workspace.targetYaw,.000625f*theme.xrScale);
+            chipCanvas.enabled=statusMotion.Visibility!=WorkspaceVisibility.Hidden;chipGroup.alpha=statusMotion.Opacity;
+        }
+        void Rebuild()
+        {
+            if(mesh==null)return;
+            const int segments=96;
+            var vertices=new Vector3[2+segments*2];var triangles=new int[segments*12];
+            vertices[0]=Vector3.zero;vertices[1]=Vector3.down;
+            for(var i=0;i<segments;i++)
+            {
+                var angle=i*Mathf.PI*2/segments;vertices[2+i]=new Vector3(Mathf.Cos(angle),0,Mathf.Sin(angle));vertices[2+segments+i]=vertices[2+i]+Vector3.down;
+                var next=(i+1)%segments;var a=2+i;var b=2+next;var c=a+segments;var d=b+segments;var at=i*12;
+                var face=new[]{0,b,a,1,c,d,a,b,c,b,d,c};Array.Copy(face,0,triangles,at,12);
+            }
+            mesh.Clear();mesh.vertices=vertices;mesh.triangles=triangles;mesh.RecalculateBounds();mesh.RecalculateNormals();
+        }
+        void OnDestroy(){if(chip!=null)Destroy(chip);if(mesh!=null)Destroy(mesh);if(material!=null)Destroy(material);}
+    }
+}

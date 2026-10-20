@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+namespace RerunXR.Presentation
+{
+    public static class PanelMotion
+    {
+        public static string PersistenceScope="default";
+        static readonly List<PanelGrabAnchor> visibleAnchors=new List<PanelGrabAnchor>();
+        static MotionSystem sortingWorkspace;
+        static float DistanceFromCenter(PanelGrabAnchor anchor)
+        {
+            var facing=Quaternion.Euler(0,sortingWorkspace.targetYaw,0);
+            var origin=sortingWorkspace.transform.position-facing*Vector3.forward*sortingWorkspace.theme.mapDistance;
+            var offset=anchor.SourcePosition-origin;
+            return Mathf.Abs(Mathf.Atan2(Vector3.Dot(offset,facing*Vector3.right),Vector3.Dot(offset,facing*Vector3.forward)));
+        }
+        static int CompareAnchors(PanelGrabAnchor a,PanelGrabAnchor b)
+        {
+            var distance=Mathf.RoundToInt(DistanceFromCenter(a)*10000).CompareTo(Mathf.RoundToInt(DistanceFromCenter(b)*10000));
+            if(distance!=0)return distance;
+            var key=StringComparer.Ordinal.Compare(a.PersistenceKey,b.PersistenceKey);
+            return key!=0?key:a.ExplicitOrder.CompareTo(b.ExplicitOrder);
+        }
+        static void Rank(MotionSystem workspace)
+        {
+            visibleAnchors.Clear();
+            foreach(var anchor in PanelGrabAnchor.Active)
+                if(anchor!=null && anchor.Workspace==workspace && anchor.TargetVisible && anchor.GetComponent<RerunPanelChrome>()!=null)visibleAnchors.Add(anchor);
+            sortingWorkspace=workspace;visibleAnchors.Sort(CompareAnchors);
+            for(var i=0;i<visibleAnchors.Count;i++)visibleAnchors[i].Driver.ConfigureChoreography(MotionRole.Panel,i);
+        }
+        public static int ActivePanelCount(MotionSystem workspace){Rank(workspace);return visibleAnchors.Count;}
+        public static void ResolveSlot(MotionSystem workspace,Vector3 offset,out Vector3 position,out Quaternion rotation)
+        {
+            var facing=Quaternion.Euler(0,workspace.targetYaw,0);
+            var radius=Mathf.Max(.1f,workspace.theme.panelArcRadius);
+            var origin=workspace.transform.position-facing*Vector3.forward*workspace.theme.mapDistance;
+            var angle=offset.x/radius*Mathf.Rad2Deg;
+            position=origin+Quaternion.Euler(0,angle,0)*(facing*Vector3.forward*radius)+Vector3.up*offset.y;
+            var head=Camera.main;
+            var direction=position-(head!=null?head.transform.position:origin);
+            rotation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):facing;
+        }
+
+        public static void SetPersistenceKey(Transform panel,string key){var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();anchor.SetPersistenceKey(PersistenceScope+":"+key);}
+        public static bool TryTitleHit(Ray ray,out PanelGrabAnchor panel,out float distance)
+        {
+            panel=null;distance=float.PositiveInfinity;
+            foreach(var anchor in PanelGrabAnchor.Active)if(anchor!=null && anchor.TitleHit(ray,out var hit) && hit<distance){panel=anchor;distance=hit;}
+            return panel!=null;
+        }
+        /// <summary>Register a panel anchor once; only its MotionSystem subsequently writes its pose.</summary>
+        public static MotionSystem Apply(Transform panel,MotionSystem workspace,Vector3 target,Quaternion rotation,float scale,bool visible,int order=0)
+        {
+            var motion=panel.GetComponent<MotionSystem>();
+            var fresh=motion==null;
+            if(fresh)motion=panel.gameObject.AddComponent<MotionSystem>();
+            motion.theme=workspace.theme;motion.SetReducedMotion(workspace.reducedMotion);motion.manipulating=workspace.manipulating || (panel.GetComponent<PanelGrabAnchor>()?.Grabbed??false);
+            motion.ConfigureChoreography(MotionRole.Panel,order);
+            motion.SetFullPose(target,rotation,scale);
+            if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
+            motion.requested=visible && workspace.ContentReady && workspace.requested;
+            var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
+            anchor.Configure(workspace,motion);anchor.SetSlot(target,rotation);anchor.TargetVisible=motion.requested;anchor.ExplicitOrder=order;
+            Rank(workspace);
+            return motion;
+        }
+    }
+}

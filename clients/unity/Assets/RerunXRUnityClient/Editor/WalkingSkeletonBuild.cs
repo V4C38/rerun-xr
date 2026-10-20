@@ -17,6 +17,7 @@ namespace RerunXR.Spikes.Editor
         public static void Configure()
         {
             PrepareDecoderPlugins();
+            RerunXR.Presentation.Editor.PresentationAssetImporter.Prepare();
             PlatformProbeBuild.Configure();
             var camera = Camera.main;
             camera.fieldOfView = 90;
@@ -31,6 +32,9 @@ namespace RerunXR.Spikes.Editor
             renderer.lod = AssetDatabase.LoadAssetAtPath<ComputeShader>(Root + "Shaders/PointLod.compute");
             if (renderer.lod == null) throw new InvalidOperationException("Point LOD compute shader is missing");
             var presenter = new GameObject("RerunXRUnityClient").AddComponent<WorkspacePresenter>();
+            var selectionMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Selection.mat");
+            if (selectionMaterial == null) { selectionMaterial = new Material(Shader.Find("Sprites/Default")); AssetDatabase.CreateAsset(selectionMaterial, Root + "Settings/Selection.mat"); }
+            presenter.selection = presenter.gameObject.AddComponent<SelectionBoundsRenderer>(); presenter.selection.material = selectionMaterial;
             var instanceMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Instances.mat");
             if (instanceMaterial == null) { instanceMaterial = new Material(Shader.Find("RerunXR/Instances")); AssetDatabase.CreateAsset(instanceMaterial, Root + "Settings/Instances.mat"); }
             instanceMaterial.enableInstancing = true; EditorUtility.SetDirty(instanceMaterial);
@@ -38,7 +42,14 @@ namespace RerunXR.Spikes.Editor
             var stripping = graphics.FindProperty("m_InstancingStripping");
             var keepAll = Array.FindIndex(stripping.enumNames, name => name.Replace(" ", "").Equals("KeepAll", StringComparison.OrdinalIgnoreCase));
             if(keepAll < 0) throw new InvalidOperationException("Could not retain runtime instancing shader variants");
-            stripping.enumValueIndex = keepAll; graphics.ApplyModifiedPropertiesWithoutUndo();
+            stripping.enumValueIndex = keepAll;
+            var retainedShaders = graphics.FindProperty("m_AlwaysIncludedShaders");
+            var baseShader = Shader.Find("RerunXR/MapBase");
+            if (baseShader == null) throw new InvalidOperationException("Map base shader is missing");
+            var foundBase = false;
+            for (var i = 0; i < retainedShaders.arraySize; i++) foundBase |= retainedShaders.GetArrayElementAtIndex(i).objectReferenceValue == baseShader;
+            if (!foundBase) { var index = retainedShaders.arraySize; retainedShaders.InsertArrayElementAtIndex(index); retainedShaders.GetArrayElementAtIndex(index).objectReferenceValue = baseShader; }
+            graphics.ApplyModifiedPropertiesWithoutUndo();
             var instanceRenderer = workspace.AddComponent<InstanceRenderer>(); instanceRenderer.material = instanceMaterial; instanceRenderer.points = renderer; instanceRenderer.motion = motion; presenter.instances = instanceRenderer;
             var lineMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Lines.mat");
             if (lineMaterial == null) { lineMaterial = new Material(Shader.Find("RerunXR/Lines")); AssetDatabase.CreateAsset(lineMaterial, Root + "Settings/Lines.mat"); }
@@ -99,6 +110,7 @@ namespace RerunXR.Spikes.Editor
         [MenuItem("Rerun XR/M2/Build Android RGB-D replay")]
         public static void RgbdAndroid() { Build("rgbd"); }
         public static void Go2Android() { Build("go2"); }
+        public static void PresentationAndroid() { Build("m3"); }
         static void Build(string milestone)
         {
             Configure();

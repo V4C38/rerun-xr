@@ -11,7 +11,7 @@ namespace RerunXR.Presentation
     public sealed class SeriesPanelRenderer : MonoBehaviour
     {
         public bool Captured { get; private set; }
-        public bool Interactive => isActiveAndEnabled && gameObject.activeInHierarchy;
+        public bool Interactive => isActiveAndEnabled&&gameObject.activeInHierarchy&&GetComponent<Canvas>().enabled&&GetComponent<CanvasGroup>().alpha>.8f;
         public PlotWindow Window { get; private set; }
         public uint ViewId { get; private set; }
         public int SampleCount { get { int count=0; if(tile!=null) foreach(var s in tile.Series)count+=s.Times.Length;return count; } }
@@ -21,6 +21,14 @@ namespace RerunXR.Presentation
         readonly Dictionary<uint, string> names = new Dictionary<uint, string>();
         readonly List<PlotGraphic> traces = new List<PlotGraphic>();
         SeriesTile tile;
+        RerunPanelChrome chrome;
+        bool hovered;
+        readonly List<RoundedPanelGraphic> controls=new List<RoundedPanelGraphic>();
+        PresentationKey? selected;
+        public event Action<PresentationKey> SelectionRequested;
+        public void SetSelected(PresentationKey? key){selected=key;RefreshChrome();}
+        void RefreshChrome(){chrome?.SetState(hovered,selected.HasValue&&(selected.Value.ViewId==ViewId||names.ContainsKey(selected.Value.EntityIndex)));}
+        public RerunPanelChrome Chrome=>chrome;
         RerunTheme theme;
         Font font;
         Text titleLabel, boundsLabel, lowerBoundsLabel, timeLabel;
@@ -33,16 +41,23 @@ namespace RerunXR.Presentation
         public void Initialize(uint viewId, string title, string units, RerunTheme colors, long start, long end, Action<long,long> onWindow)
         {
             ViewId=viewId; theme=colors; Window=new PlotWindow(start,end); requestWindow=onWindow;
-            font=Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font=theme.BodyFont;
             GetComponent<RectTransform>().sizeDelta=new Vector2(640,280);
-            Surface("Plot background",new Rect(-320,-140,640,280),theme.panel);
-            titleLabel=Label(title+(string.IsNullOrEmpty(units)?"":" ["+units+"]"),new Rect(-306,82,610,52),13);
-            boundsLabel=Label("",new Rect(-310,-90,70,175),11);
-            lowerBoundsLabel=Label("",new Rect(-310,-90,70,77),11);lowerBoundsLabel.gameObject.SetActive(false);
-            timeLabel=Label("",new Rect(-235,-116,535,24),11);
+            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Plot,title,new Vector2(640,280));chrome.Metadata.text=units;
+            titleLabel=Label("",new Rect(-306,84,610,28),theme.Size(theme.smallSize));
+            boundsLabel=Label("",new Rect(-310,-90,70,175),theme.Size(theme.smallSize));
+            boundsLabel.font=theme.MonoFont;
+            lowerBoundsLabel=Label("",new Rect(-310,-90,70,77),theme.Size(theme.smallSize));lowerBoundsLabel.gameObject.SetActive(false);
+            lowerBoundsLabel.font=theme.MonoFont;
+            timeLabel=Label("",new Rect(-235,-116,535,24),theme.Size(theme.smallSize));
+            timeLabel.font=theme.MonoFont;timeLabel.color=theme.textSubdued;
             Surface("X axis",new Rect(Left,Bottom,Right-Left,1),theme.stroke);
             Surface("Y axis",new Rect(Left,Bottom,1,Top-Bottom),theme.stroke);
-            Label("< pan      > pan       + zoom       - zoom",new Rect(-240,-140,540,24),12);
+            foreach(var x in new[]{-240f,-110f,0f,130f})controls.Add(RerunPanelChrome.Surface(transform,"Plot navigation control",new Rect(x,-140,(x==-240f||x==0f)?126:106,24),theme.title,theme.radiusChip));
+            RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(-210,-136,14,14),theme.text);
+            RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(-100,-136,14,14),theme.text).rectTransform.localRotation=Quaternion.Euler(0,0,180);
+            RerunPanelChrome.Icon(transform,PanelIcon.ZoomIn,new Rect(24,-136,14,14),theme.text);
+            RerunPanelChrome.Icon(transform,PanelIcon.ZoomOut,new Rect(156,-136,14,14),theme.text);
             cursor=Surface("Replay cursor",new Rect(Left,Bottom,1,Top-Bottom),theme.text).rectTransform;
         }
         public void SetSeriesName(uint id, string value) { names[id]=value; }
@@ -98,22 +113,30 @@ namespace RerunXR.Presentation
                 if(legend.Length>0)legend.Append("   ");legend.Append(names.TryGetValue(s.SeriesIndex,out var name)?ShortName(name):s.SeriesIndex.ToString());legend.Append(" (").Append(s.Times.Length).Append(" buckets)");
             }
             for(int i=tile.Series.Length;i<traces.Count;i++)traces[i].gameObject.SetActive(false);
-            titleLabel.text=titleLabel.text.Split('\n')[0]+"\n"+legend;
+            titleLabel.text=legend.ToString();
             UpdateCursor();
         }
-        public bool NearSurface(Vector3 worldPoint) => Interactive && Mathf.Abs(Vector3.Dot(worldPoint-transform.position,transform.forward))<=.012f && new Rect(-320,-140,640,280).Contains((Vector2)transform.InverseTransformPoint(worldPoint));
+        public bool RaycastDistance(Ray ray,out float distance)
+        {
+            distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&new Rect(-320,-140,640,280).Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
+        }
+        public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance)
+        {
+            distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);
+            return Interactive&&distance<=.012f&&new Rect(-320,-140,640,280).Contains((Vector2)transform.InverseTransformPoint(tip));
+        }
+        public bool NearSurface(Vector3 worldPoint) => Interactive&&Mathf.Abs(Vector3.Dot(worldPoint-transform.position,transform.forward))<=.012f&&new Rect(-320,-140,640,280).Contains((Vector2)transform.InverseTransformPoint(worldPoint));
         public void Pointer(Ray ray,bool pressed,bool held)
         {
-            if(!Interactive){Release();return;}
-            var plane=new Plane(transform.forward,transform.position);
-            var hit=plane.Raycast(ray,out var distance)&&distance>=0&&distance<=5;
-            var p=hit?(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)):Vector2.zero;
-            if(!held){Captured=false;return;}
-            if(!pressed||!hit||!new Rect(-320,-140,640,280).Contains(p))return;
-            Captured=true;
-            if(p.y < -116) { if(p.x < -110)Window.Pan(-.5);else if(p.x<0)Window.Pan(.5);else if(p.x<130)Window.Zoom(.5);else Window.Zoom(2); requestWindow?.Invoke(Window.Start,Window.End);Redraw(); }
+            var hit=RaycastDistance(ray,out var distance);hovered=hit;RefreshChrome();
+            var local=hit?(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)):new Vector2(float.MaxValue,float.MaxValue);
+            foreach(var control in controls)control.color=new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(local)?theme.hover:theme.title;
+            if(!held){Captured=false;return;}if(!pressed||!hit)return;
+            var p=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));Captured=true;
+            if(p.y < -116){if(!controls.Exists(control=>new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(p)))return;if(p.x < -110)Window.Pan(-.5);else if(p.x<0)Window.Pan(.5);else if(p.x<130)Window.Zoom(.5);else Window.Zoom(2);requestWindow?.Invoke(Window.Start,Window.End);Redraw();}
+            else if(tile!=null&&tile.Series.Length>0)SelectionRequested?.Invoke(new PresentationKey(ViewId,tile.Series[0].SeriesIndex));
         }
-        public void Release(){Captured=false;}
+        public void Release(){Captured=false;hovered=false;foreach(var control in controls)control.color=theme.title;RefreshChrome();}
         Image Surface(string name,Rect rect,Color color) {var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(transform,false);var im=go.GetComponent<Image>();im.color=color;im.raycastTarget=false;im.rectTransform.anchoredPosition=rect.center;im.rectTransform.sizeDelta=rect.size;return im;}
         Text Label(string text,Rect rect,int size){var go=new GameObject("Plot label",typeof(RectTransform),typeof(Text));go.transform.SetParent(transform,false);var t=go.GetComponent<Text>();t.font=font;t.fontSize=size;t.color=theme.text;t.text=text;t.raycastTarget=false;t.supportRichText=false;t.rectTransform.anchoredPosition=rect.center;t.rectTransform.sizeDelta=rect.size;return t;}
         void OnDisable(){Release();}

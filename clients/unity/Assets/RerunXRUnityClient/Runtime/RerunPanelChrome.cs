@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace RerunXR.Presentation
+{
+    public enum PanelIcon { Spatial, Image, Plot, Entities, Tabs, Play, Pause, Visible, Hidden, Filter, Close, Chevron, Reset, ZoomIn, ZoomOut }
+    public static class RerunPanelIcons
+    {
+        static readonly Dictionary<PanelIcon,Sprite> icons=new Dictionary<PanelIcon,Sprite>();
+        static readonly string[] names={"view_3d","view_2d","view_timeseries","view_text","container_tabs","play","pause","visible","invisible","filter","chrome_close","chevron","reset","zoom_in","zoom_out"};
+        public static Sprite Get(PanelIcon icon)
+        {
+            if(icons.TryGetValue(icon,out var cached)&&cached!=null)return cached;
+            var texture=Resources.Load<Texture2D>("RerunXR/Icons/"+names[(int)icon]);
+            if(texture==null)return null;
+            var sprite=Sprite.Create(texture,new Rect(0,0,texture.width,texture.height),new Vector2(.5f,.5f),100,0,SpriteMeshType.FullRect);
+            sprite.name="Pinned Rerun "+names[(int)icon];icons[icon]=sprite;return sprite;
+        }
+    }
+    /// <summary>Code-native rounded geometry; no per-panel bitmap allocation.</summary>
+    public sealed class RoundedPanelGraphic : MaskableGraphic
+    {
+        public float Radius=6;
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();var rect=rectTransform.rect;var radius=Mathf.Min(Radius,Mathf.Min(rect.width,rect.height)*.5f);
+            if(rect.width<=0||rect.height<=0)return;
+            mesh.AddVert(rect.center,color,Vector2.zero);
+            for(int corner=0;corner<4;corner++) {
+                var center=new Vector2(corner==0||corner==3?rect.xMax-radius:rect.xMin+radius,corner<2?rect.yMax-radius:rect.yMin+radius);
+                for(int step=0;step<=8;step++) {var angle=(corner*90+step*90f/8)*Mathf.Deg2Rad;mesh.AddVert(center+new Vector2(Mathf.Cos(angle),Mathf.Sin(angle))*radius,color,Vector2.zero);}
+            }
+            for(int i=0;i<36;i++)mesh.AddTriangle(0,i+1,(i+1)%36+1);
+        }
+    }
+    /// <summary>Shared title row, icon, hairline, rounded surface and black content well.</summary>
+    public sealed class RerunPanelChrome : MonoBehaviour
+    {
+        RerunTheme theme;
+        RoundedPanelGraphic rim,titleSurface;
+        public Text Title {get;private set;}
+        public Text Metadata {get;private set;}
+        public Rect ContentRect {get;private set;}
+        public Rect TitleRect {get;private set;}
+        public int ChromeNodeCount=>7;
+        public bool Hovered {get;private set;}
+        public bool Selected {get;private set;}
+        public void Initialize(RerunTheme colors,PanelIcon icon,string title,Vector2 size)
+        {
+            theme=colors;GetComponent<RectTransform>().sizeDelta=size;
+            var rect=new Rect(-size.x/2,-size.y/2,size.x,size.y);
+            rim=Surface(transform,"Panel hairline",rect,theme.stroke,theme.radiusPanel);
+            Surface(transform,"Panel surface",Inset(rect,theme.hairline),theme.panel,theme.radiusPanel-theme.hairline);
+            TitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);
+            titleSurface=Surface(transform,"Title row",TitleRect,theme.title,theme.radiusPanel-1);
+            Icon(transform,icon,new Rect(rect.x+theme.viewPadding,TitleRect.center.y-7,14,14),theme.text);
+            Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,theme.eyebrowSize);
+            Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
+            ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
+            Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
+        }
+        public void SetState(bool hover,bool selected)
+        {
+            Hovered=hover;Selected=selected;
+            if(rim!=null)rim.color=selected?theme.selection:hover?theme.focus:theme.stroke;
+            if(titleSurface!=null)titleSurface.color=hover?theme.hover:theme.title;
+        }
+        public static Rect Inset(Rect rect,float amount)=>new Rect(rect.x+amount,rect.y+amount,rect.width-2*amount,rect.height-2*amount);
+        public static RoundedPanelGraphic Surface(Transform parent,string name,Rect rect,Color color,float radius=0)
+        {
+            var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RoundedPanelGraphic));go.transform.SetParent(parent,false);
+            var graphic=go.GetComponent<RoundedPanelGraphic>();graphic.Radius=radius;graphic.color=color;graphic.raycastTarget=false;graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;return graphic;
+        }
+        public static Text Label(Transform parent,string value,Rect rect,RerunTheme theme,float size,bool mono=false)
+        {
+            var go=new GameObject("Rerun label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);
+            var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
+            text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;return text;
+        }
+        public static Image Icon(Transform parent,PanelIcon icon,Rect rect,Color color)
+        {
+            var go=new GameObject("Rerun "+icon+" icon",typeof(RectTransform),typeof(Image));go.transform.SetParent(parent,false);
+            var image=go.GetComponent<Image>();image.sprite=RerunPanelIcons.Get(icon);image.color=color;image.raycastTarget=false;image.preserveAspect=true;image.rectTransform.anchoredPosition=rect.center;image.rectTransform.sizeDelta=rect.size;return image;
+        }
+    }
+}

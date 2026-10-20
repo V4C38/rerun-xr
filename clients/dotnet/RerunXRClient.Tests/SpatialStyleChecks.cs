@@ -5,6 +5,7 @@ static class SpatialStyleChecks
 {
     public static void Run()
     {
+        PresentationChecks.Run();
         var fixtures=JObject.Parse(File.ReadAllText("tests/fixtures/spatial-style-wire.json"));
         byte[] Frame(string key)=>Convert.FromHexString((string)fixtures[key]!);
         void Check(bool condition){if(!condition)throw new Exception("Spatial wire style assertion");}

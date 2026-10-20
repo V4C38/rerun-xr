@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Globalization;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -45,15 +46,28 @@ namespace RerunXR.Client
         public string type = "scene"; public SceneEntity[] entities = Array.Empty<SceneEntity>();
         public ulong[] prefetch = Array.Empty<ulong>(); public uint[] decimated = Array.Empty<uint>();
         public JArray pinholes = new JArray();
+        public JObject class_rates = new JObject();
+        public double min_rate = 1;
     }
     public sealed class SceneState
     {
         public IReadOnlyDictionary<PresentationKey, SceneEntity> Entities => entities;
         public JArray Pinholes { get; private set; } = new JArray();
+        public IReadOnlyDictionary<string,int> ClassRates { get; private set; } = new Dictionary<string,int>();
+        public double MinimumRate { get; private set; } = 1;
         public IReadOnlyList<SceneEntity> Representations { get; private set; } = Array.Empty<SceneEntity>();
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
         public void Apply(SceneSnapshot snapshot)
         {
+            var caps = new Dictionary<string,int>();
+            if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
+            foreach (var name in new[] { "points", "images", "depth", "meshes" })
+            {
+                var value = snapshot.class_rates[name]; if (value == null) continue;
+                var maximum = name == "meshes" ? 2 : name == "depth" ? 5 : 10;
+                if (value.Type != JTokenType.Integer || !int.TryParse(value.ToString(Formatting.None), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) || cap < snapshot.min_rate || cap > maximum) throw new InvalidDataException("Invalid scene class rate");
+                caps[name] = cap;
+            }
             var replacement = new Dictionary<PresentationKey, SceneEntity>();
             var representations = new List<SceneEntity>();
             foreach (var source in snapshot.entities)
@@ -99,6 +113,7 @@ namespace RerunXR.Client
             entities = replacement;
             Representations = representations;
             Pinholes = snapshot.pinholes;
+            ClassRates = caps; MinimumRate = snapshot.min_rate;
         }
     }
     public sealed class BlobCache

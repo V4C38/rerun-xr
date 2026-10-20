@@ -34,6 +34,7 @@ namespace RerunXR.Presentation
             public CanvasGroup Group;
             public RawImage Image;
             public Text Caption;
+            public RerunPanelChrome Chrome;
             public SceneEntity Entity;
             public SceneEntity PresentedEntity;
             public ulong PresentedId;
@@ -46,20 +47,36 @@ namespace RerunXR.Presentation
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
         readonly Dictionary<uint, Rect> viewRects = new Dictionary<uint, Rect>();
         public event Action<PresentationKey> FocusRequested;
+        public event Action<PresentationKey> SelectionRequested;
+        public event Action<PresentationKey?> HoverChanged;
+        PresentationKey? selected, hovered;
+        public void SetSelected(PresentationKey? key){selected=key;RefreshChrome();}
+        void RefreshChrome(){foreach(var panel in panels.Values)panel.Chrome?.SetState(hovered.HasValue&&hovered.Value.Equals(panel.Entity.Key),selected.HasValue&&selected.Value.EntityIndex==panel.Entity.entity_idx);}
         public bool Captured { get; private set; }
-        public bool NearSurface(Vector3 point) => panels.Values.Any(panel => panel.Canvas.enabled && Mathf.Abs(Vector3.Dot(point-panel.Root.transform.position,panel.Root.transform.forward))<.012f && new Rect(-320,-240,640,480).Contains((Vector2)panel.Root.transform.InverseTransformPoint(point)));
+        bool Hit(Panel panel,Ray ray,out float distance)
+        {
+            distance=0;if(!panel.Canvas.enabled||panel.Group.alpha<.8f||!panel.Root.activeInHierarchy)return false;
+            return new Plane(panel.Root.transform.forward,panel.Root.transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&new Rect(-320,-240,640,480).Contains((Vector2)panel.Root.transform.InverseTransformPoint(ray.GetPoint(distance)));
+        }
+        public bool RaycastDistance(Ray ray,out float distance){distance=float.PositiveInfinity;foreach(var panel in panels.Values)if(Hit(panel,ray,out var hit)&&hit<distance)distance=hit;return !float.IsPositiveInfinity(distance);}
+        public RerunPanelChrome PanelChrome(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.Chrome:null;
+        public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance)
+        {
+            ray=default;distance=float.PositiveInfinity;
+            foreach(var panel in panels.Values){if(!panel.Canvas.enabled||panel.Group.alpha<.8f)continue;var surface=panel.Root.transform;var delta=Mathf.Abs(Vector3.Dot(tip-surface.position,surface.forward));if(delta>.012f||delta>=distance||!new Rect(-320,-240,640,480).Contains((Vector2)surface.InverseTransformPoint(tip)))continue;distance=delta;ray=new Ray(tip-surface.forward*.1f,surface.forward);}
+            return !float.IsPositiveInfinity(distance);
+        }
+        public bool NearSurface(Vector3 point) => panels.Values.Any(panel=>panel.Canvas.enabled&&panel.Group.alpha>.8f&&Mathf.Abs(Vector3.Dot(point-panel.Root.transform.position,panel.Root.transform.forward))<.012f&&new Rect(-320,-240,640,480).Contains((Vector2)panel.Root.transform.InverseTransformPoint(point)));
         public void Pointer(Ray ray,bool pressed,bool held)
         {
-            if(!held){Release();return;}if(!pressed)return;
-            foreach(var panel in panels.Values) {
-                if(!panel.Canvas.enabled)continue;
-                var plane=new Plane(panel.Root.transform.forward,panel.Root.transform.position);
-                if(!plane.Raycast(ray,out var distance)||distance<0||distance>5)continue;
-                if(!new Rect(-320,-240,640,480).Contains((Vector2)panel.Root.transform.InverseTransformPoint(ray.GetPoint(distance))))continue;
-                Captured=true;FocusRequested?.Invoke(panel.Entity.Key);return;
-            }
+            Panel target=null;float nearest=float.PositiveInfinity;
+            foreach(var panel in panels.Values)if(Hit(panel,ray,out var distance)&&distance<nearest){nearest=distance;target=panel;}
+            var key=target==null?(PresentationKey?)null:target.Entity.Key;
+            if(!Nullable.Equals(hovered,key)){hovered=key;RefreshChrome();HoverChanged?.Invoke(key);}
+            if(!held){Captured=false;return;}if(!pressed||target==null)return;
+            Captured=true;SelectionRequested?.Invoke(target.Entity.Key);FocusRequested?.Invoke(target.Entity.Key);
         }
-        public void Release(){Captured=false;}
+        public void Release(){Captured=false;hovered=null;RefreshChrome();HoverChanged?.Invoke(null);}
         public bool PanelVisible(PresentationKey key) => panels.TryGetValue(key,out var panel) && panel.Canvas.enabled;
         public Vector3[] PanelWorldCorners(PresentationKey key)
         {
@@ -170,15 +187,11 @@ namespace RerunXR.Presentation
                     root.transform.localScale = Vector3.one * .000625f * theme.xrScale;
                     root.GetComponent<RectTransform>().sizeDelta = new Vector2(640, 480);
                     var canvas = root.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
-                    var surface = new GameObject("Surface", typeof(RectTransform), typeof(Image)); surface.transform.SetParent(root.transform, false);
-                    surface.GetComponent<RectTransform>().sizeDelta = new Vector2(640,480); surface.GetComponent<Image>().color = theme.panel; surface.GetComponent<Image>().raycastTarget = false;
+                    var chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,(string)entity.Parameters["entity_path"],new Vector2(640,480));
                     var image = new GameObject("Pixels", typeof(RectTransform), typeof(RawImage)); image.transform.SetParent(root.transform, false);
-                    // Wire rows start at the top; GPU texture row zero is the bottom.
-                    var raw = image.GetComponent<RawImage>(); raw.uvRect = new Rect(0,1,1,-1); raw.raycastTarget = false;
-                    var title = new GameObject("Caption", typeof(RectTransform), typeof(Text)); title.transform.SetParent(root.transform,false);
-                    var caption = title.GetComponent<Text>(); caption.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf"); caption.fontSize = 16; caption.color = theme.text; caption.alignment = TextAnchor.MiddleLeft; caption.raycastTarget = false;
-                    title.GetComponent<RectTransform>().sizeDelta = new Vector2(616,40); title.GetComponent<RectTransform>().anchoredPosition = new Vector2(0,216);
-                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption}; panels.Add(entity.Key,panel);
+                    var raw=image.GetComponent<RawImage>();raw.uvRect=new Rect(0,1,1,-1);raw.raycastTarget=false;
+                    var caption=chrome.Metadata;
+                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption,Chrome=chrome}; panels.Add(entity.Key,panel);
                 }
                 panel.Entity = entity;
                 if(Playing && pendingBySource.TryGetValue(entity.entity_idx,out var previousPending) && Settled(previousPending))pendingBySource.Remove(entity.entity_idx);
@@ -188,9 +201,10 @@ namespace RerunXR.Presentation
                     pendingBySource[entity.entity_idx]=entity.blob_ids[0];
                 if(!snapshots.ContainsKey((entity.Key,entity.blob_ids[0])))snapshots[(entity.Key,entity.blob_ids[0])]=entity;
                 if(!Playing)panel.Canvas.enabled = false;
-                panel.Caption.text = (string)entity.Parameters["entity_path"] + $"  ·  {entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
+                panel.Caption.text=$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
+                panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
             }
-            Revision = revision;
+            Revision = revision;RefreshChrome();
         }
         public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
@@ -289,8 +303,7 @@ namespace RerunXR.Presentation
                 if(r==null&&Playing&&completedBySource.TryGetValue(panel.Entity.entity_idx,out var completed)){id=completed;r=Get(id);}
                 panel.PresentedId=r==null?0:id;
                 panel.PresentedEntity=id==panel.Entity.blob_ids[0]?panel.Entity:snapshots.TryGetValue((panel.Entity.Key,id),out var shown)?shown:panel.Entity;
-                panel.Canvas.enabled = r != null && motion.Visibility != WorkspaceVisibility.Hidden && panel.Entity.Parameters["panel_visible"]?.Value<bool>() != false;
-                panel.Group.alpha = motion.Opacity;
+                panel.Canvas.enabled = false;
                 if (r == null)
                 {
                     if (panel.PlaneRenderer != null) { panel.PlaneRenderer.enabled = false; panel.PlaneTexture = null; }
@@ -299,17 +312,21 @@ namespace RerunXR.Presentation
                 // Two columns above the geometry; panels retain their own readable world size.
                 var columns=Math.Min(2,ordered.Length);
                 var position = new Vector3((i%2-(columns-1)*.5f)*.66f*theme.xrScale/1.6f,.62f+(i/2)*.50f*theme.xrScale/1.6f,0);
+                var panelScale=.000625f*theme.xrScale;var layoutVisible=true;
                 if (viewRects.TryGetValue(panel.Entity.view_id, out var rectangle))
                 {
                     position = new Vector3((rectangle.center.x-.5f)*1.6f,.35f+(.5f-rectangle.center.y)*.9f,0);
-                    panel.Root.transform.localScale = Vector3.one * Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);
-                    if (rectangle.width <= 0 || rectangle.height <= 0) panel.Canvas.enabled = false;
+                    panelScale=Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);
+                    layoutVisible=rectangle.width>0&&rectangle.height>0;
                 }
-                panel.Root.transform.SetPositionAndRotation(motion.transform.position + motion.transform.rotation * position,motion.transform.rotation);
-                var fit=Mathf.Min(616f/r.Tile.Width,404f/r.Tile.Height);
-                panel.Image.rectTransform.sizeDelta = new Vector2(r.Tile.Width*fit,r.Tile.Height*fit); panel.Image.rectTransform.anchoredPosition = new Vector2(0,-18);
+                PanelMotion.SetPersistenceKey(panel.Root.transform,"image:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
+                PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
+                var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
+                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;panel.Group.alpha=animated.Opacity;
+                var fit=Mathf.Min(panel.Chrome.ContentRect.width/r.Tile.Width,panel.Chrome.ContentRect.height/r.Tile.Height);
+                panel.Image.rectTransform.sizeDelta = new Vector2(r.Tile.Width*fit,r.Tile.Height*fit); panel.Image.rectTransform.anchoredPosition = panel.Chrome.ContentRect.center;
                 panel.Image.texture = r.Texture; panel.Image.color = new Color(1,1,1,(float)panel.PresentedEntity.Parameters["opacity"]);
-                if(Playing)panel.Caption.text=(string)panel.Entity.Parameters["entity_path"]+" · displayed sample "+((string)panel.PresentedEntity.Parameters["sample_time"]??"static")+(id==panel.Entity.blob_ids[0]?"":" · uploading newer frame");
+                if(Playing)panel.Caption.text=id==panel.Entity.blob_ids[0]?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame";
                 DrawPlane(panel, r);
             }
         }
@@ -329,7 +346,7 @@ namespace RerunXR.Presentation
                 if (panel.PlaneRenderer != null) { panel.PlaneRenderer.enabled = false; panel.PlaneTexture = null; }
                 return;
             }
-            var visible = resource != null && points != null && motion.Visibility != WorkspaceVisibility.Hidden && panel.Entity.Parameters["plane_visible"]?.Value<bool>() != false;
+            var visible = resource != null && points != null && motion.ContentReady && motion.Visibility != WorkspaceVisibility.Hidden && panel.Entity.Parameters["plane_visible"]?.Value<bool>() != false;
             if (panel.Plane == null)
             {
                 panel.Plane = new GameObject("Image plane", typeof(MeshFilter), typeof(MeshRenderer));

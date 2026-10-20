@@ -10,13 +10,15 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views }
         public static readonly Rect PreviousRect = new Rect(-310, -71, 40, 32);
         public static readonly Rect NextRect = new Rect(-264, -71, 40, 32);
         public static readonly Rect RailRect = new Rect(-210, -66, 474, 22);
         public static readonly Rect TimelineRect = new Rect(-310, 16, 210, 28);
         public static readonly Rect PlayRect = new Rect(-310, -28, 82, 30);
         public static readonly Rect SpeedRect = new Rect(-220, -28, 76, 30);
+        public static readonly Rect ReducedRect = new Rect(-88, 16, 144, 28);
+        public static readonly Rect ViewsRect = new Rect(234, 44, 32, 26);
         public static readonly Rect HideRect = new Rect(274, 44, 38, 26);
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
@@ -25,31 +27,42 @@ namespace RerunXR.Presentation
         RerunTheme theme;
         CanvasGroup opacity;
         Text timeline, time, status;
-        Image previous, next, selector, hide, fill, thumb, cursor, play, speed;
-        Text playText, speedText;
+        Graphic previous, next, selector, hide, fill, thumb, cursor, play, speed, reduced;
+        Image playIcon;
+        RerunPanelChrome chrome;
+        TimelineDensityGraphic densityGraph;
+        Graphic viewsButton;
+        string highlightTimeline;
+        TimelineRange? densityHighlight;
+        public TimelineDensityGraphic DensityGraph => densityGraph;
+        Text playText, speedText, reducedText;
         Control active, hover;
         Font font;
-        readonly List<Image> activityBands = new List<Image>();
+        readonly List<Graphic> activityBands = new List<Graphic>();
 
         public void Initialize(WorkspacePresenter presenter, CanvasGroup group)
         {
             owner = presenter; theme = presenter.theme; opacity = group;
-            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            font = theme.BodyFont;
             GetComponent<RectTransform>().sizeDelta = new Vector2(660, 160);
-            Surface("Panel", new Rect(-330, -80, 660, 160), theme.panel);
-            Surface("Title", new Rect(-330, 42, 660, 38), theme.title);
-            Label("Title text", "RERUN XR  /  REPLAY", new Rect(-310, 46, 560, 24), 13);
+            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",new Vector2(660,160));
             previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 18, TextAnchor.MiddleCenter);
             next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 18, TextAnchor.MiddleCenter);
             selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 13);
+            viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,ViewsRect,theme.text);
             hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "x", HideRect, 16, TextAnchor.MiddleCenter);
-            time = Label("Time", "", new Rect(-84, 16, 348, 28), 13, TextAnchor.MiddleRight);
-            play = Surface("Play pause", PlayRect, theme.title); playText = Label("Play text", "Play", PlayRect, 13, TextAnchor.MiddleCenter);
+            reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
+            time = Label("Time", "", new Rect(80, 16, 230, 28), theme.Size(theme.bodySize), TextAnchor.MiddleRight);
+            timeline.font=theme.MonoFont;time.font=theme.MonoFont;
+            play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+8,PlayRect.y+7,16,16),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+24,PlayRect.y,PlayRect.width-26,PlayRect.height), theme.Size(theme.bodySize), TextAnchor.MiddleCenter);
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 13, TextAnchor.MiddleCenter);
             status = Label("Status", "", new Rect(-132, -28, 442, 30), 11);
             Surface("Rail", new Rect(RailRect.x, -58, RailRect.width, 6), theme.stroke);
             fill = Surface("Delivered position", new Rect(RailRect.x, -58, 0, 6), theme.selection);
-            thumb = Surface("Authoritative cursor", new Rect(RailRect.x - 1, -65, 2, 20), theme.text);
+            var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
+            var densityRect=densityObject.GetComponent<RectTransform>();densityRect.anchorMin=Vector2.zero;densityRect.anchorMax=Vector2.one;densityRect.offsetMin=Vector2.zero;densityRect.offsetMax=Vector2.zero;
+            densityGraph=densityObject.GetComponent<TimelineDensityGraphic>();
+            thumb = Surface("Authoritative cursor", new Rect(RailRect.x - .5f, -67, 1, 26), theme.cursor);
             cursor = Surface("Pointer", new Rect(-3, -3, 6, 6), theme.selection); cursor.gameObject.SetActive(false);
         }
         public void Refresh()
@@ -62,13 +75,32 @@ namespace RerunXR.Presentation
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
             status.text = owner.Status;
             playText.text = owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
+            playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
+            reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
+            reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
+            chrome.SetState(hover!=Control.None,Captured);
             speedText.text = (owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             var fraction = definition == null ? 0 : (float)definition.Bounds.Fraction(owner.Session.Timeline.Current.t);
             SetRect(fill.rectTransform, new Rect(RailRect.x, -58, RailRect.width * fraction, 6));
-            SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - 1, -65, 2, 20));
+            SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - .5f, -67, 1, 26));
+            RefreshDensity(definition);
             RefreshActivity(definition);
+            if(viewsButton!=null)viewsButton.color=Tint(Control.Views);
             previous.color = Tint(Control.Previous); next.color = Tint(Control.Next); selector.color = Tint(Control.Timeline); hide.color = Tint(Control.Hide);
+        }
+        /// <summary>Visual range highlighting; this does not create a server playback loop.</summary>
+        public void SetDensityHighlight(long start,long end) {densityHighlight=new TimelineRange(start,end);highlightTimeline=owner.Session?.ActiveTimeline?.name;}
+        public void ClearDensityHighlight() {densityHighlight=null;highlightTimeline=null;}
+        void RefreshDensity(TimelineDefinition definition)
+        {
+            var available=definition!=null&&owner.Session.Densities.TryGetValue(definition.name,out var _);
+            densityGraph.gameObject.SetActive(available);fill.gameObject.SetActive(!available);
+            if(!available){chrome.Metadata.text="";return;}
+            var data=owner.Session.Densities[definition.name];
+            var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:definition.Bounds;
+            densityGraph.Configure(data,selected,new Rect(RailRect.x,-66,RailRect.width,22),theme);
+            chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+" rows";
         }
         void RefreshActivity(TimelineDefinition definition)
         {
@@ -98,9 +130,11 @@ namespace RerunXR.Presentation
             for(var i=used;i<activityBands.Count;i++)activityBands[i].gameObject.SetActive(false);
         }
         void Update() { Refresh(); }
-        Color Tint(Control control) => active == control || hover == control ? theme.selection : theme.title;
+        Color Tint(Control control) => active == control ? theme.selection : hover == control ? theme.hover : theme.title;
         static Control Hit(Vector2 p)
         {
+            if (ViewsRect.Contains(p)) return Control.Views;
+            if (ReducedRect.Contains(p)) return Control.Reduced;
             if (PlayRect.Contains(p)) return Control.Play;
             if (SpeedRect.Contains(p)) return Control.Speed;
             if (PreviousRect.Contains(p)) return Control.Previous;
@@ -129,6 +163,8 @@ namespace RerunXR.Presentation
                 active = Hit(local); Captured = active != Control.None;
                 switch (active)
                 {
+                    case Control.Views: owner.RestoreViews(); break;
+                    case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
                     case Control.Play: owner.TogglePlayback(); break;
                     case Control.Speed: owner.ChangePlaybackSpeed(); break;
                     case Control.Previous: owner.Scrub(-1); break;
@@ -150,11 +186,7 @@ namespace RerunXR.Presentation
             var target = transform.TransformPoint(new Vector3(localPoint.x, localPoint.y, 0));
             return new Ray(target - transform.forward * .3f, transform.forward);
         }
-        Image Surface(string name, Rect rect, Color color)
-        {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image)); go.transform.SetParent(transform, false);
-            var image = go.GetComponent<Image>(); image.color = color; image.raycastTarget = false; SetRect(image.rectTransform, rect); return image;
-        }
+        Graphic Surface(string name, Rect rect, Color color) => RerunPanelChrome.Surface(transform,name,rect,color,theme.radiusChip);
         Text Label(string name, string value, Rect rect, int size, TextAnchor alignment = TextAnchor.MiddleLeft)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Text)); go.transform.SetParent(transform, false);

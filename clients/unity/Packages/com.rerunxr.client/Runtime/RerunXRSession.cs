@@ -23,6 +23,9 @@ namespace RerunXR.Client
         readonly HashSet<ulong> outstandingBlobs = new HashSet<ulong>();
         ulong[] prefetch = Array.Empty<ulong>();
         readonly double epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+        readonly Dictionary<string,TimelineDensity> densities = new Dictionary<string,TimelineDensity>();
+        public IReadOnlyDictionary<string,TimelineDensity> Densities => densities;
+        public long DensityRevision { get; private set; }
         public SceneState Scene { get; } = new SceneState();
         public BlobCache Blobs { get; }
         public TimelineView Timeline { get; } = new TimelineView();
@@ -44,7 +47,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view" }, rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "timeline_density" }, rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -116,11 +119,21 @@ namespace RerunXR.Client
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
                     outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
+                    densities.Clear(); DensityRevision++;
                     Recording = message; Timelines = timelines; break;
                 case "subscription":
                     var views = message["views"]?.ToObject<uint[]>() ?? throw new InvalidDataException("Missing subscription views");
                     if (views.Distinct().Count() != views.Length || views.Any(v => (Blueprint?["views"] as JArray)?.Any(view => (uint?)view["view_id"] == v) != true)) throw new InvalidDataException("Unknown subscription view");
                     SubscribedViews = views; break;
+                case "timeline_density":
+                    if((Hello?["extensions"] as JArray)?.Values<string>().Contains("timeline_density")!=true)throw new InvalidDataException("Timeline density was not negotiated");
+                    var densityName=(string?)message["timeline"];
+                    var densityDefinition=Timelines.FirstOrDefault(value=>value.name==densityName) ?? throw new InvalidDataException("Unknown density timeline");
+                    var density=TimelineDensity.Read(message,densityDefinition);
+                    densities[density.Timeline]=density;
+                    densityDefinition.range=new[]{density.Bounds.Start,density.Bounds.End};
+                    DensityRevision++;
+                    break;
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":

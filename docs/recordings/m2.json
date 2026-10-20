@@ -9,7 +9,7 @@
       "sha256": "af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864",
       "bytes": 195454016,
       "license": "User provided; redistribution license not supplied",
-      "status": "catalog inventoried; demo not run",
+      "status": "Go2 replay software accepted; physical headset gates pending",
       "streams": [
         "/plots/cmd_vel/angular_z",
         "/plots/cmd_vel/linear_x",
@@ -23,7 +23,12 @@
         "/world/path",
         "/world/tf/world/**"
       ],
-      "provenance_note": "cmd_vel paths are recorded scalar channels; never replace with differentiated odometry. Producer/source instrumentation has not been independently audited."
+      "provenance_note": "cmd_vel paths are recorded scalar channels; never replace with differentiated odometry. Producer/source instrumentation has not been independently audited.",
+      "software_acceptance": {
+        "commit": "0a5af101de12e4c3700052977b63c7d8814e9358",
+        "evidence": "RERUN_XR_BUILDS/go2/delivery-manifest.json",
+        "hardware_verified": false
+      }
     },
     {
       "file": "go2_short.db",

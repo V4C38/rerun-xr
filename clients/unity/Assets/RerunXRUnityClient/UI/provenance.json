@@ -1,0 +1,140 @@
+{
+  "notices": [
+    {
+      "resource": "RerunXR/Licenses/Inter-OFL",
+      "sha256": "5cfd4b1a4302f0828b4d2756b7927f37008767a0f1ec2c30f1238cbc9c43fdea"
+    },
+    {
+      "resource": "RerunXR/Licenses/JetBrainsMono-OFL",
+      "sha256": "30f0c136e3c88e422d0791acd97238870f9054a9729bc34cf2ff0d4ed8cac4ad"
+    },
+    {
+      "resource": "RerunXR/Licenses/Rerun-LICENSE-APACHE",
+      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+    },
+    {
+      "resource": "RerunXR/Licenses/Rerun-LICENSE-MIT",
+      "sha256": "7d3db59468f92d70f176170deacf8ac6858b6d78010a30ae01eba42bac302940"
+    }
+  ],
+  "rerun_revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "icon_conversion": "macOS sips SVG rasterizer, 56x56 RGBA; source SVGs retained unmodified",
+  "icons": [
+    {
+      "asset": "view_2d",
+      "source": "crates/viewer_support/re_ui/data/icons/view_2d.svg",
+      "sha256": "f079f809a82964e7ba51685819c558b468c455cc5493d28f067ec127dd7a7eaf",
+      "texture_sha256": "b2a118c87093fdf767fe3ac5508c2f5ade866d830127882ffdfd1d1dc6b7c34b"
+    },
+    {
+      "asset": "view_3d",
+      "source": "crates/viewer_support/re_ui/data/icons/view_3d.svg",
+      "sha256": "1b110f8ef70258dd452fd7d73eced443fe1d8c83191b09a076601c1e075e5392",
+      "texture_sha256": "158f7812d716599fc6b1e749575d1345a74f20a83757c56a9b9df0d1022ed7da"
+    },
+    {
+      "asset": "view_timeseries",
+      "source": "crates/viewer_support/re_ui/data/icons/view_timeseries.svg",
+      "sha256": "df1bf7713aa5f39c42a3923e035000501b7191dcecb1272519b549984fd9ccf6",
+      "texture_sha256": "522c8b5425e73e86048ab2bbf78db1050a8aabc12cf77aa7c2f2bb01ed631b37"
+    },
+    {
+      "asset": "view_text",
+      "source": "crates/viewer_support/re_ui/data/icons/view_text.svg",
+      "sha256": "17bd0fd960f4654a95bcfd4671f6172864c31d8432fc31b157df2f8af7857385",
+      "texture_sha256": "4603ea84e5af8634b111c8587719e850698930debf4ca4a1886ff82b3605d524"
+    },
+    {
+      "asset": "container_tabs",
+      "source": "crates/viewer_support/re_ui/data/icons/container_tabs.svg",
+      "sha256": "9167689ce179caa2385126772634142c3ed357464680d32078da3815782332b4",
+      "texture_sha256": "f7a086899a4d2ed4200d2deb5430e4df8524ca931172d652a7184837e045ad3a"
+    },
+    {
+      "asset": "play",
+      "source": "crates/viewer_support/re_ui/data/icons/play.svg",
+      "sha256": "f75882af5ab444d6b2cf34ce23e10429155fa557613cec2ca641f5b7fd2af1bc",
+      "texture_sha256": "1621dde5d336f77d19dc27221e2c712cfc639267fc62f737f2d86a487237eaed"
+    },
+    {
+      "asset": "pause",
+      "source": "crates/viewer_support/re_ui/data/icons/pause.svg",
+      "sha256": "1c6291db4e012b9e7e22dc0841130f70cffbfc430b836a1b3a7b3ebd6b1db072",
+      "texture_sha256": "002cb5d47ca5c9dfd73ebd3d406d081b3009429c40a8098c76087f476d9a127d"
+    },
+    {
+      "asset": "visible",
+      "source": "crates/viewer_support/re_ui/data/icons/visible.svg",
+      "sha256": "82b97cd005c4b4a5c66d86676d19c94ba654fdf50b21ff6d0a546b8875823dd8",
+      "texture_sha256": "10111c8a79e70beeadaa182a5af68c44ff985a075fafea13deb0594bca7df359"
+    },
+    {
+      "asset": "invisible",
+      "source": "crates/viewer_support/re_ui/data/icons/invisible.svg",
+      "sha256": "881b60e1a94815eb3a03441a9e0bfcf2cf2b591386031d7701b8b5483526f868",
+      "texture_sha256": "04aa7e3f2d6aef1768151d02140ae2b42f72e963a22bd617111a3fb3f5667ca7"
+    },
+    {
+      "asset": "filter",
+      "source": "crates/viewer_support/re_ui/data/icons/filter.svg",
+      "sha256": "2f056461f11897c08bc138adb66183eea3ec979b99b9fdf24d6d5158fc08850e",
+      "texture_sha256": "257c9568a3f0348520ec56dca672c20091b844a549d532a1220287d02a8e2d7c"
+    },
+    {
+      "asset": "chrome_close",
+      "source": "crates/viewer_support/re_ui/data/icons/chrome_close.svg",
+      "sha256": "9d79db9de6ce8b679fdef8627da919c9a16eb58e292921eccafdf60160d12cbb",
+      "texture_sha256": "c25548a3faf8aec2befd367a8852725cda0c604dad2e5d10ff8d911d0bd7fd59"
+    },
+    {
+      "asset": "chevron",
+      "source": "crates/viewer_support/re_ui/data/icons/chevron.svg",
+      "sha256": "0913325a1992a2070c210f8a3e861f47e0ebd5f094de7941e0df7137591c91f6",
+      "texture_sha256": "23d2191b9e394b69b70a7c81bedc3dc8c565a4a938ddbb1e98c2219204b887d2"
+    },
+    {
+      "asset": "folder",
+      "source": "crates/viewer_support/re_ui/data/icons/folder.svg",
+      "sha256": "b5c2fc031ae73ce07eb1326747f58fe7577c150abc7d8c4cc40649e2c2e277df",
+      "texture_sha256": "fe5221a750f58cc0433f9bcd0e33b8231323d4ba07f8e61d2c0a5d8bc9a7f154"
+    },
+    {
+      "asset": "error",
+      "source": "crates/viewer_support/re_ui/data/icons/error.svg",
+      "sha256": "fe9dcf2fc0eb07ceebd845ce12ba2a1b7e2ed336a83c0e5d1d3758dc7f1cb98b",
+      "texture_sha256": "ea6e7d82c70fc89f0b83925a64c864fad8c9549a5fbff6c14c42c48215db8b92"
+    },
+    {
+      "asset": "reset",
+      "source": "crates/viewer_support/re_ui/data/icons/reset.svg",
+      "sha256": "be62ea86ca979035d3a765e05610fd0105e6c4a5819ad94e45074cdd50a71126",
+      "texture_sha256": "dcdcbcfa00ed6e34b8398ed98e2c430522630f9f5b98aadba52d631c71db25b1"
+    },
+    {
+      "asset": "zoom_in",
+      "source": "crates/viewer_support/re_ui/data/icons/add.svg",
+      "sha256": "fa4ace6b76228a583a85fa6a7fd370c8fd293361c09061be866ce5cf8aed00ae",
+      "texture_sha256": "9d0b6e16bee6799e44586573b0826962ed4be435681fc693fca6dea410119157"
+    },
+    {
+      "asset": "zoom_out",
+      "source": "crates/viewer_support/re_ui/data/icons/remove.svg",
+      "sha256": "6cc4ffafe8c70296aac0f7022d4c4f1d7cdd0fd8f1fb75811ffe76a07f7cefa4",
+      "texture_sha256": "6114afdd12b589ea921f44634ac5044fbac904fd0ce71f0f3d51d193d7717867"
+    }
+  ],
+  "fonts": [
+    {
+      "asset": "Inter-Medium.otf",
+      "source": "https://github.com/rerun-io/rerun/blob/da3164fcb09437b5b32375460a8626cd3f960ddd/crates/viewer_support/re_ui/data/Inter-Medium.otf",
+      "sha256": "99dab2bdcb613c4c8264000a94351d1227f74dc95a86d1249493aeee0c0179c4",
+      "license": "UI/Licenses/Inter-OFL.txt"
+    },
+    {
+      "asset": "JetBrainsMono-Regular.ttf",
+      "source": "https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf",
+      "sha256": "a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f",
+      "license": "UI/Licenses/JetBrainsMono-OFL.txt"
+    }
+  ]
+}

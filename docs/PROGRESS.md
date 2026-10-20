@@ -4,11 +4,11 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: complete replay of `go2-ar-nyboesgade-1.rrd`.** Follow the six
-end-to-end feature checkpoints and integrated acceptance gate in
-[the brief](IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first)
-and [active feature table](M2_CHECKLIST.md#active-go2-feature-queue). Develop on main.
-No Go2 feature is accepted merely because a wire reader, helper or fixture passes.
+**Current delivery: calibrated RGB-D replay**, following accepted Go2 and M3
+presentation software. Complete the source, typed depth protocol, panels, calibrated
+cloud/color rendering and authentic TUM demo as one feature. Continue through the
+remaining roadmap on main; helpers and individual builds are not feature exits. Go2 G1–G6 software acceptance remains
+recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
 The broader M2 catalog remains planned after Go2 replay acceptance. Video, voxel
 grids, RGB-D, ROS lenses and general recorded blueprint support are not prerequisites
@@ -19,22 +19,60 @@ for replaying this recording. No complete M0–M7 exit gate has passed.
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
 | M2 — Robotics data/layout | Go2 source/transport/Unity features verified: camera, textured costmap, source spatial styles/frames/arrows, four plots, workspace and playback; earlier image/depth formats retained | PICO hardware gates, broader M2 catalog and real RGB-D/ROS demos |
-| M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
+| M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, general playback/scale orchestration, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active work is G1 camera → G2 textured costmap → G3 complete spatial scene →
-G4 recorded plots → G5 workspace/entity controls → G6 playback. Full definitions,
-dependencies, real-source checks and finish conditions live in the brief. The
-source inventory and previously verified low-level work are inputs to these features;
-they are not substitutes for feature completion. Earlier M0/M1 and hardware gates
-remain open. No calendar ETA or total completion percentage is established here.
+M3 software is accepted; the remaining M2 catalogue is active before continuing
+M4–M7. Earlier M0/M1 and M3 hardware gates stay open. No calendar ETA or total completion percentage is
+established here.
 
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## M3 presentation software verification (20 October)
+
+The authentic Go2 presentation runner passes the shared panel workspace, recorded
+source density and physical workspace/lifecycle checks. The panels use pinned Inter
+and JetBrains Mono fonts, upstream icons and four packaged license notices. Camera,
+plots, browser and timeline share chrome, source-linked selection and nearest-surface
+pointer capture. Tabs, restore-views and authoritative class-rate controls are tested.
+
+Both source timelines contain 35,216 unique nonstatic rows. The negotiated histogram
+preserves distinct row IDs at equal timestamps, deduplicates projected chunks and
+uses exact integer bin boundaries. Portable tests cover malformed replacements,
+source isolation, live growth and class-cap rollback.
+
+The workspace includes a bounded map disc, loading/error chip, selection bounds,
+interruptible motion, a persistent reduced-motion control and filtered grab/scale,
+panel-title and wrist/controller paths. Before-render anchors follow the workspace
+pose while floating panels retain room-space size. The runner asserts all initial
+panels are inside the capture frustum and do not overlap, then exercises loading,
+connection errors and reconnection through real local connections.
+
+Evidence is on the SSD: `Builds/m3/verification.json`, `Builds/m3/*.png`,
+`Builds/m3-unity-replay.log` and `Builds/m3-portable.log`. The final Editor run
+includes a 30-second authentic Go2 replay with 136 scene revisions and 19 completed
+camera images within bounded blob, texture, decode and instance residency. The
+portable suite passes 82 Rust tests (five corpus tests ignored in the generic run),
+14 Python tests and ten Rust-to-C# fixture sessions; formatting and strict Clippy pass.
+Hardware refresh, stereo, ergonomics, thermal behavior and native decoder execution
+remain explicit device gates.
+
+The fresh development-signed ARM64 IL2CPP APK passes decoder/signature/ABI validation,
+font and shader build inclusion, packaged notice/provenance hashes, application ID,
+Internet permission and PICO project validation (zero required errors). Package:
+`Builds/m3/rerun-xr-replay.apk`, 94,081,064 bytes; SHA-256
+`3c87f4fa2cd4d6fa4cea98704bff9d42572b17ed5491403e3962b6a70076d6c7`.
+Reports: `Builds/m3/package-verification.json`,
+`Builds/m3/presentation-package-verification.json`, and `Builds/m3/delivery-manifest.json`.
+Build log: `Builds/m3-android-build.log`.
+
+**M3 software complete; hardware gates pending.** Continue with calibrated RGB-D,
+then the remaining complete M2 features and full M4–M7 roadmap.
 
 ## Complete Go2 replay feature delivery (20 October)
 

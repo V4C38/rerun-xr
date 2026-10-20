@@ -9,6 +9,8 @@ ImageQueueChecks.Run();
 M2WireChecks.Run();
 MeshMaterialChecks.Run();
 PlotChecks.Run();
+DensityChecks.Run();
+ClassRateChecks.Run();
 var fixture = JObject.Parse(File.ReadAllText("tests/fixtures/points.json"));
 var bytes = Convert.FromHexString((string)fixture["frame_hex"]!);
 var tile = new PointTile(bytes);

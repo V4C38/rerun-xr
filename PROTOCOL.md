@@ -43,6 +43,29 @@ Positions are in Rerun root coordinates, including resolved hierarchical transfo
 
 The managed client assembles WebSocket fragments off its owner context and applies completed messages on the owner. It deduplicates at most 256 outstanding blob pulls, prioritizing images and series. A stale unavailable image cancels its pending upload reservation without removing the last completed texture; current-scene misses remain errors. During playback, one selected image per source finishes before the newest available frame is selected, dropping intermediate frames. Pause/seek cancels obsolete work.
 
+## Presentation metadata
+
+Clients may opt into `timeline_density` in hello extensions. For every active
+recording timeline the server sends `timeline_density {timeline,bins:[{t0,t1,count}]}`.
+Bin endpoints are inclusive exact i64 values, ordered, contiguous and disjoint;
+counts are unsigned row counts. Count distinct nonstatic source RowIds across all
+entities, including multiple rows at equal timestamps; overlapping component
+projections of one RowId count once. Source static rows do not contribute. Default
+512 bins, maximum 2048; snapshots cache by store/timeline/source generation and
+reemit on activation or generation change, including while views are hidden.
+Legacy clients do not receive this message. The client replaces a histogram only
+after validation and clears it when the active recording changes. The current
+source-side deduplication guard admits at most two million unique rows; larger
+histories need M4 density indexing. Go2 has 35,216 rows per source timeline.
+
+Scenes add optional `class_rates` with effective `points`, `images`, `depth` and
+`meshes` integer caps and `min_rate`. These are authoritative global class limits;
+point caps also govern current line/instance extraction. Legacy scenes omit these
+fields. Typed clients validate known caps and the 1–2 Hz minimum transactionally
+with entity replacement. M3 selection details report source/delivered rate and
+density; explicitly labeled CLASS steppers send existing `budget_request` messages
+and show the confirmed scene cap. They do not claim per-entity overrides.
+
 ## Binary blobs
 
 | Offset | Bytes | Field |

@@ -1,71 +1,137 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.XR.Hands;
-
 namespace RerunXR.Presentation
 {
-    /// <summary>Local controller and hand manipulation. Tracking loss releases immediately.</summary>
+    /// <summary>Filtered near/ray grabs, midpoint scale/yaw, and immediate release on tracking loss.</summary>
     public sealed class WorkspaceManipulator : MonoBehaviour
     {
         public WorkspacePresenter presenter;
         public MotionSystem motion;
         public Camera view;
-        readonly List<XRHandSubsystem> hands = new List<XRHandSubsystem>();
-        bool wasToggle, one, two;
-        Vector3 anchor, rootStart, pairStart;
-        float scaleStart, yawStart;
-        void Update()
+        public MapBaseRenderer mapBase;
+        public WristTogglePresentation wrist;
+        public bool dominantRight=true;
+        public bool Hovered {get;private set;}
+        public bool Grabbed=>motion!=null && motion.manipulating;
+        public event Action Released;
+        readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
+        readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
+        bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched,hasBounds;
+        bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
+        Vector3 anchor,rootStart,pairStart;
+        float scaleStart,yawStart,minScale=-1,maxScale=-1;
+        Bounds grabBounds;
+        PanelGrabAnchor grabbedPanel;
+        bool panelLeft;
+        public void SetGrabBounds(Bounds bounds){grabBounds=bounds;hasBounds=true;}
+        public void SetScaleLimits(float minimum,float maximum){minScale=Mathf.Max(.000001f,minimum);maxScale=Mathf.Max(minScale,maximum);}
+        public void SetDominantHand(bool right){dominantRight=right;}
+        void OnEnable(){Application.onBeforeRender+=BeforeRender;}
+        void OnDisable(){Application.onBeforeRender-=BeforeRender;Release();}
+        void Update(){Poll(true);}
+        [BeforeRenderOrder(-100)]
+        void BeforeRender(){Poll(false);}
+        bool Captured=>presenter!=null && ((presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured));
+        void Poll(bool actions)
         {
-            var left = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand); var right = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            left.TryGetFeatureValue(CommonUsages.primaryButton, out var toggle);
-            left.TryGetFeatureValue(CommonUsages.gripButton, out var gripL); right.TryGetFeatureValue(CommonUsages.gripButton, out var gripR);
-            var trackedL = left.TryGetFeatureValue(CommonUsages.devicePosition, out var l);
-            var trackedR = right.TryGetFeatureValue(CommonUsages.devicePosition, out var r);
-            right.TryGetFeatureValue(CommonUsages.primary2DAxis, out var stick);
-            if (Mathf.Abs(stick.x) > .7f) presenter.Scrub(stick.x > 0 ? 1 : -1);
-            SubsystemManager.GetSubsystems(hands);
-            var subsystem = hands.Find(h => h.running);
-            if (subsystem != null)
+            if(presenter==null || motion==null || view==null || motion.theme==null)return;
+            var left=InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);var right=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+            var toggleController=dominantRight?left:right;
+            toggleController.TryGetFeatureValue(CommonUsages.primaryButton,out var toggle);
+            left.TryGetFeatureValue(CommonUsages.gripButton,out var gripL);right.TryGetFeatureValue(CommonUsages.gripButton,out var gripR);
+            var trackedL=left.TryGetFeatureValue(CommonUsages.isTracked,out var tl) && tl && left.TryGetFeatureValue(CommonUsages.devicePosition,out var l);
+            var trackedR=right.TryGetFeatureValue(CommonUsages.isTracked,out var tr) && tr && right.TryGetFeatureValue(CommonUsages.devicePosition,out var r);
+            // Explicit initialization keeps controller-less/editor paths definite.
+            l=trackedL?DevicePosition(left):Vector3.zero;r=trackedR?DevicePosition(right):Vector3.zero;
+            left.TryGetFeatureValue(CommonUsages.deviceRotation,out var ql);right.TryGetFeatureValue(CommonUsages.deviceRotation,out var qr);
+            var rayL=new Ray(ToWorld(l),Direction(ql*Vector3.forward));var rayR=new Ray(ToWorld(r),Direction(qr*Vector3.forward));
+            if(actions && right.TryGetFeatureValue(CommonUsages.primary2DAxis,out var stick) && Mathf.Abs(stick.x)>.7f)presenter.Scrub(stick.x>0?1:-1);
+            SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(h=>h.running);
+            var fromHandL=false;var fromHandR=false;
+            if(subsystem!=null)
             {
-                if (Pinch(subsystem.leftHand, out var p, out var pinch)) { l = p; trackedL = true; gripL = pinch && Vector3.Distance(ToWorld(p), motion.targetPosition) < .65f; }
-                if (Pinch(subsystem.rightHand, out p, out pinch)) { r = p; trackedR = true; gripR = pinch && Vector3.Distance(ToWorld(p), motion.targetPosition) < .65f; }
-                if (subsystem.leftHand.isTracked && subsystem.rightHand.isTracked &&
-                    subsystem.leftHand.GetJoint(XRHandJointID.Wrist).TryGetPose(out var wrist) &&
-                    subsystem.leftHand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm) &&
-                    subsystem.rightHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var tip))
-                {
-                    var facing = Vector3.Dot(ToWorld(wrist.position) - view.transform.position, view.transform.parent.TransformDirection(palm.rotation * Vector3.up)) < -.1f;
-                    toggle |= facing && Vector3.Distance(wrist.position, tip.position) < .03f;
-                }
+                if(Hand(subsystem.leftHand,ref leftPinched,out var p,out var handRay)){l=p;trackedL=true;gripL=leftPinched;rayL=handRay;fromHandL=true;}
+                else if(!trackedL)leftPinched=false;
+                if(Hand(subsystem.rightHand,ref rightPinched,out p,out handRay)){r=p;trackedR=true;gripR=rightPinched;rayR=handRay;fromHandR=true;}
+                else if(!trackedR)rightPinched=false;
             }
-            if (toggle && !wasToggle) presenter.Toggle(); wasToggle = toggle;
-            gripL &= trackedL; gripR &= trackedR;
-            var both = gripL && gripR;
-            var grabbed = (gripL || gripR) && presenter.Ready && motion.requested && !(presenter.Timeline?.Captured ?? false) && !(presenter.WorkspacePanels?.Captured ?? false) && !(presenter.images?.Captured ?? false) && !System.Linq.Enumerable.Any(presenter.PlotPanels, p => p.Captured);
-            if (!grabbed) { one = two = motion.manipulating = false; return; }
-            l = ToWorld(l); r = ToWorld(r); var center = both ? (l + r) * .5f : (gripL ? l : r);
-            if (!one || two != both)
+            if(sourceInitialized)
             {
-                anchor = center; rootStart = motion.targetPosition; pairStart = r - l; scaleStart = motion.targetScale; yawStart = motion.targetYaw;
+                var lostL=handSourceL!=fromHandL || !trackedL;var lostR=handSourceR!=fromHandR || !trackedR;
+                if((activeLeft || (grabbedPanel!=null && panelLeft)) && lostL){blockedL=true;Release();}
+                if((activeRight || (grabbedPanel!=null && !panelLeft)) && lostR){blockedR=true;Release();}
             }
-            motion.targetPosition = rootStart + center - anchor;
-            if (both && pairStart.magnitude > .05f)
+            sourceInitialized=true;handSourceL=fromHandL;handSourceR=fromHandR;
+            if(trackedL && !gripL)blockedL=false;if(trackedR && !gripR)blockedR=false;
+            gripL&=!blockedL;gripR&=!blockedR;
+            if(wrist!=null){var press=wrist.UpdateTracking(subsystem,left,right,view,dominantRight,motion.requested,motion.reducedMotion,actions);if(actions)toggle|=press;}
+            if(actions){if(toggle && !wasToggle)presenter.Toggle();wasToggle=toggle;}
+            var theme=motion.theme;var now=Time.realtimeSinceStartupAsDouble;
+            var rawL=ToWorld(l);var rawR=ToWorld(r);
+            if(trackedL)l=leftFilter.Filter(ToWorld(l),now,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);else leftFilter.Reset();
+            if(trackedR)r=rightFilter.Filter(ToWorld(r),now,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);else rightFilter.Reset();
+            if(trackedL)rayL.origin+=l-rawL;if(trackedR)rayR.origin+=r-rawR;
+            if(grabbedPanel!=null)
             {
-                var ratio = Vector3.Distance(l, r) / pairStart.magnitude;
-                motion.targetScale = Mathf.Clamp(scaleStart * ratio, .005f, 1);
-                var yaw = Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart, Vector3.up), Vector3.ProjectOnPlane(r - l, Vector3.up), Vector3.up);
-                motion.targetYaw = yawStart + yaw;
-                motion.targetPosition = center + Quaternion.Euler(0, yaw, 0) * (rootStart - anchor) * (motion.targetScale / scaleStart);
+                if(Captured || !motion.requested || !(panelLeft?trackedL&&gripL:trackedR&&gripR)){grabbedPanel.EndGrab();grabbedPanel=null;motion.manipulating=false;}
+                else {grabbedPanel.UpdateGrab(panelLeft?rayL:rayR);mapBase?.SetInteraction(false,false);return;}
             }
-            one = true; two = both; motion.manipulating = true;
+            if(!one && motion.ContentReady && motion.requested && !Captured)
+            {
+                PanelGrabAnchor panel=null;float distance=0;bool useLeft=false;
+                if(trackedL && gripL && PanelMotion.TryTitleHit(rayL,out panel,out distance))useLeft=true;
+                else if(trackedR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
+                if(panel!=null){Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab((useLeft?rayL:rayR).GetPoint(distance));mapBase?.SetInteraction(false,false);return;}
+            }
+            var hitL=trackedL && (Near(l)||RayHit(rayL));var hitR=trackedR && (Near(r)||RayHit(rayR));
+            Hovered=motion.requested && !Captured && (hitL||hitR);
+            gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
+            if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
+            var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
+            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;}
+            motion.targetPosition=rootStart+center-anchor;
+            if(both && pairStart.magnitude>.05f)
+            {
+                var minimum=minScale>0?minScale:Mathf.Min(theme.grabMinScale,scaleStart*.2f);var maximum=maxScale>0?maxScale:theme.grabMaxScale;
+                motion.targetScale=SoftLimit(scaleStart*Vector3.Distance(l,r)/pairStart.magnitude,minimum,maximum,theme.grabResistance);
+                var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
+                motion.targetYaw=yawStart+yaw;
+                motion.targetPosition=center+Quaternion.Euler(0,yaw,0)*(rootStart-anchor)*(motion.targetScale/Mathf.Max(.000001f,scaleStart));
+            }
+            one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);
         }
-        Vector3 ToWorld(Vector3 p) => view.transform.parent.TransformPoint(p);
-        static bool Pinch(XRHand hand, out Vector3 position, out bool pinched)
+        public static float SoftLimit(float value,float min,float max,float resistance)
         {
-            position = default; pinched = false;
-            if (!hand.isTracked || !hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) || !hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb)) return false;
-            position = (index.position + thumb.position) * .5f; pinched = Vector3.Distance(index.position, thumb.position) < .025f; return true;
+            return (float)RerunXR.Client.GrabMath.SoftLimit(value,min,max,resistance);
         }
+        public void Release()
+        {
+            if(motion==null)return;
+            if(grabbedPanel!=null){grabbedPanel.EndGrab();grabbedPanel=null;}
+            var grabbed=one;
+            if(grabbed)
+            {
+                var minimum=minScale>0?minScale:Mathf.Min(motion.theme.grabMinScale,scaleStart*.2f);var maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;
+                motion.targetScale=Mathf.Clamp(motion.targetScale,minimum,maximum);
+            }
+            one=two=activeLeft=activeRight=motion.manipulating=false;
+            if(grabbed)Released?.Invoke();
+        }
+        bool Near(Vector3 p){var bounds=grabBounds;if(hasBounds){bounds.Expand(motion.theme.grabNearMargin*2);if(bounds.Contains(p))return true;}return mapBase!=null && mapBase.Contains(p,motion.theme.grabNearMargin);}
+        bool RayHit(Ray ray){if(mapBase!=null && mapBase.Raycast(ray,out var d) && d<=motion.theme.grabRayDistance)return true;return hasBounds && grabBounds.IntersectRay(ray,out d) && d>=0 && d<=motion.theme.grabRayDistance;}
+        bool Hand(XRHand hand,ref bool pinched,out Vector3 p,out Ray ray)
+        {
+            p=default;ray=default;
+            if(!hand.isTracked || !hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) || !hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb) || !hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm))return false;
+            p=(index.position+thumb.position)*.5f;var distance=Vector3.Distance(index.position,thumb.position);pinched=distance<(pinched ? .035f : .025f);
+            var direction=Direction(index.position-palm.position).normalized;ray=new Ray(ToWorld(index.position),direction);return true;
+        }
+        static Vector3 DevicePosition(InputDevice device){device.TryGetFeatureValue(CommonUsages.devicePosition,out var p);return p;}
+        Vector3 ToWorld(Vector3 p)=>view.transform.parent!=null?view.transform.parent.TransformPoint(p):p;
+        Vector3 Direction(Vector3 p)=>view.transform.parent!=null?view.transform.parent.TransformDirection(p):p;
     }
 }

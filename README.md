@@ -2,11 +2,10 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active target: fully replay the supplied `go2-ar-nyboesgade-1.rrd`.** Follow the
-[Go2 feature delivery plan](docs/IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first)
-and [feature status table](docs/M2_CHECKLIST.md#active-go2-feature-queue). Each checkpoint
-is a complete feature from recorded data through visible, verified Unity output.
-All development stays on **main**. Broader M2 formats/sources follow Go2 acceptance.
+**Active feature: calibrated RGB-D replay**, following accepted Go2 and M3
+presentation software. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
+and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
+through verification. Develop on **main**. The broader M2 catalogue remains tracked.
 
 External SSD setup precedes M0. See the [accepted setup plan](docs/EXTERNAL_SSD_PLAN.md), [workspace guide](docs/EXTERNAL_WORKSPACE.md), and [verification record](docs/SETUP_VERIFICATION.md).
 
@@ -56,3 +55,9 @@ The real-recording Unity acceptance runner is
 `RerunXR.Spikes.Editor.Go2ReplayVerification.Run`; it requires the running source
 server and its `RERUN_XR_TOKEN`. Reports, captures and Android packages stay under
 the external `RERUN_XR_BUILDS` directory.
+
+M3 presentation acceptance uses
+`RerunXR.Spikes.Editor.Go2ReplayVerification.RunPresentation` with the same authentic
+source server/token. It retains the complete Go2 checks and adds panel assets,
+density, tabs, selection, class-cap controls, reduced motion, loading/error and
+source-reopen checks. Reports/captures go to external `Builds/m3`.

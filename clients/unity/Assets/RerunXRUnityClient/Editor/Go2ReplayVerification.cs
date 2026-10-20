@@ -16,21 +16,28 @@ namespace RerunXR.Spikes.Editor
     [InitializeOnLoad]
     public static class Go2ReplayVerification
     {
-        const string Active="rerunxr.go2.verify", Deadline="rerunxr.go2.deadline";
+        const string Active="rerunxr.go2.verify", Deadline="rerunxr.go2.deadline", Presentation="rerunxr.presentation.verify";
         static int stage, stable;
         static bool requesting;
         static long target, requestedRevision;
         static ulong[] original;
         static readonly long[] offsets={2000000000,1000000000,2000000000};
         static Go2ReplayVerification(){EditorApplication.update+=Update;}
+        public static void RunPresentation()
+        {
+            Run(); SessionState.SetBool(Presentation,true);
+            var directory=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"m3"); Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory,"verification.json"),"{\"result\":\"running\",\"hardware_verified\":false}");
+        }
         public static void Run()
         {
+            SessionState.SetBool(Presentation,false);
             if(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("RERUN_XR_TOKEN")))throw new InvalidOperationException("RERUN_XR_TOKEN required");
             var resultPath=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"go2/verification.json");
             Directory.CreateDirectory(Path.GetDirectoryName(resultPath));
             File.WriteAllText(resultPath,"{\"result\":\"running\",\"hardware_verified\":false}");
             EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
-            SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString());
+            SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(8).Ticks.ToString());
             EditorApplication.isPlaying=true;
         }
         static async void Update()
@@ -40,6 +47,7 @@ namespace RerunXR.Spikes.Editor
                 if(DateTime.UtcNow.Ticks>long.Parse(SessionState.GetString(Deadline,"0")))throw new TimeoutException("Real Go2 Unity replay timed out");
                 if(!EditorApplication.isPlaying)return;
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();
+                if(stage==8 && p!=null) {if(PresentationVerification.Advance(p))Finish(p);return;}
                 if(p!=null && (p.Status.Contains("closed")||p.Status.Contains("Invalid")))throw new InvalidOperationException(p.Status);
                 if(p==null||!p.Ready||p.Session?.ActiveTimeline==null)return;
                 var info=p.Session.ActiveTimeline;
@@ -47,7 +55,7 @@ namespace RerunXR.Spikes.Editor
                     if(!RerunXR.Presentation.Editor.Go2InteractionVerification.Advance(p))return;
                     stage=7;return;
                 }
-                if(stage==7) { if(Go2PlaybackVerification.Advance(p))Finish(p);return; }
+                if(stage==7) { if(Go2PlaybackVerification.Advance(p)) {if(SessionState.GetBool(Presentation,false))stage=8;else Finish(p);}return; }
                 if(stage==0 || stage==2 || stage==4){
                     target=info.range[1]-offsets[stage/2];requestedRevision=p.Session.SceneRevision;requesting=true;
                     await p.Session.SendAsync(new {type="time_request",timeline="log_time",t=target,mode="paused"},CancellationToken.None);
@@ -81,7 +89,7 @@ namespace RerunXR.Spikes.Editor
                 Capture(p,Path.Combine(directory,"recorded-replay-"+stage+".png"));
                 if(stage==5){ stage=6;return; }
                 stage++;
-            } catch(Exception error){requesting=false;SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"go2/verification.json"),JsonConvert.SerializeObject(new {result="failed",error=error.Message,hardware_verified=false}));Debug.LogException(error);EditorApplication.Exit(1);}
+            } catch(Exception error){PresentationVerification.Cleanup();if(SessionState.GetBool(Presentation,false))File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"m3/verification.json"),JsonConvert.SerializeObject(new {result="failed",error=error.Message,hardware_verified=false}));requesting=false;SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"go2/verification.json"),JsonConvert.SerializeObject(new {result="failed",error=error.Message,hardware_verified=false}));Debug.LogException(error);EditorApplication.Exit(1);}
         }
         static void Finish(WorkspacePresenter p)
         {

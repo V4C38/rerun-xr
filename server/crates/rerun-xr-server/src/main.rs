@@ -479,7 +479,7 @@ impl ClientSession {
                 decimated.push(entity_idx);
             }
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"points","blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                "params":{"entity_path":entity.path,"sample_time":entity.sample_time},
+                "params":{"entity_path":entity.path,"sample_time":entity.sample_time,"reason":entity.reason,"radius_fallback_m":0.01},
                 "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
         }
         for entity in cameras {

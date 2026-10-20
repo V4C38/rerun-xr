@@ -22,6 +22,7 @@ pub struct PointEntity {
     pub source_hz: f64,
     pub delivered_hz: f64,
     pub sample_time: i64,
+    pub reason: Option<String>,
 }
 
 impl StoreHub {
@@ -146,12 +147,47 @@ impl StoreHub {
                     Point { position, rgba }
                 })
                 .collect();
+            let unsupported = [
+                (archetypes::Points3D::descriptor_radii().component, "radii"),
+                (
+                    archetypes::Points3D::descriptor_labels().component,
+                    "labels",
+                ),
+                (
+                    archetypes::Points3D::descriptor_class_ids().component,
+                    "class_ids",
+                ),
+                (
+                    archetypes::Points3D::descriptor_keypoint_ids().component,
+                    "keypoint_ids",
+                ),
+                (
+                    archetypes::Points3D::descriptor_show_labels().component,
+                    "show_labels",
+                ),
+            ];
+            let ignored: Vec<_> = unsupported
+                .iter()
+                .filter_map(|(component, field)| {
+                    recording
+                        .db
+                        .latest_at(&query, path, [*component])
+                        .component_batch_raw(*component)
+                        .filter(|values| !values.is_empty())
+                        .map(|_| *field)
+                })
+                .collect();
+            let reason = (!ignored.is_empty()).then(|| format!(
+                "Ignored unsupported Points3D fields: {}. PNTS uses fallback world-space radius 0.01 m; valid positions and colors retained",
+                ignored.join(", ")
+            ));
             entities.push(PointEntity {
                 path: path.to_string(),
                 points,
                 source_hz: sample.source_hz,
                 delivered_hz: sample.delivered_hz,
                 sample_time,
+                reason,
             });
         }
         Ok((root_coordinates, entities))
@@ -161,6 +197,34 @@ impl StoreHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unsupported_point_fields_are_diagnosed_without_losing_points() -> Result<()> {
+        let (rec, storage) = re_sdk::RecordingStreamBuilder::new("point_fields").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "cloud",
+            &archetypes::Points3D::new([[0., 0., 1.], [1., 0., 1.]])
+                .with_colors([[255, 0, 0], [0, 255, 0]])
+                .with_radii([0.25, -5.0])
+                .with_labels(["a", "b"])
+                .with_class_ids([1, 2])
+                .with_keypoint_ids([3, 4]),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub.catalog()[0].store_id.clone();
+        let (_, points) = hub.points_at(&id, "frame", 0, 10)?;
+        assert_eq!(points[0].points.len(), 2);
+        assert_eq!(points[0].points[0].rgba, [255, 0, 0, 255]);
+        let reason = points[0].reason.as_ref().unwrap();
+        for field in ["radii", "labels", "class_ids", "keypoint_ids", "0.01 m"] {
+            assert!(reason.contains(field), "{reason}");
+        }
+        Ok(())
+    }
     fn cleared_fixture(clear_path: &str, recursive: bool) -> Result<(StoreHub, String)> {
         let (stream, storage) = re_sdk::RecordingStreamBuilder::new("clear_rate_grid").memory()?;
         stream.log_static(

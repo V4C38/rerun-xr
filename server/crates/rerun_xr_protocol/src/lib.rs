@@ -6,6 +6,7 @@ pub mod images;
 pub mod instances;
 pub mod lines;
 pub mod meshes;
+pub mod point_style;
 pub mod series;
 pub mod video;
 
@@ -34,7 +35,7 @@ impl Header {
             entity_idx: u32::from_le_bytes(frame[16..20].try_into()?),
             payload_len: u32::from_le_bytes(frame[20..24].try_into()?),
         };
-        ensure!(header.minor == 0, "Unsupported protocol minor");
+        ensure!(header.minor <= 1, "Unsupported protocol minor");
         ensure!(
             header.flags == 0,
             "Compressed or flagged frames are not supported by this checkpoint"
@@ -50,6 +51,10 @@ impl Header {
         Ok(header)
     }
     pub fn encode(self, payload: &[u8]) -> Result<Vec<u8>> {
+        ensure!(
+            self.minor <= 1 && self.flags == 0,
+            "Unsupported binary version or flags"
+        );
         ensure!(
             payload.len() <= MAX_PAYLOAD && payload.len() == self.payload_len as usize,
             "Invalid payload length"

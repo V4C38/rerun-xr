@@ -1,0 +1,50 @@
+#nullable enable
+using System;
+using System.IO;
+namespace RerunXR.Client
+{
+    /// <summary>Validated immutable INST wire view. Validation allocates no per-instance objects.</summary>
+    public sealed class InstanceWire
+    {
+        public byte[] Frame { get; }
+        public BinaryHeader Header { get; }
+        public Primitive Primitive { get; }
+        public bool ScreenSpace { get; }
+        public int Count { get; }
+        public const int RecordSize=44, RecordsOffset=BinaryHeader.Size+8;
+        public InstanceWire(byte[] frame)
+        {
+            Header=BinaryHeader.Read(frame); Frame=frame;
+            if(Header.FourCC!="INST" || Header.PayloadLength<8)throw new InvalidDataException("Expected INST payload");
+            var primitive=frame[24];var flags=frame[25];
+            if(primitive>4 || flags>1 || (Header.Minor==0 && flags!=0) || frame[26]!=0 || frame[27]!=0)throw new InvalidDataException("Invalid INST primitive or flags");
+            Primitive=(Primitive)primitive;ScreenSpace=flags==1;
+            if(ScreenSpace && Primitive!=Primitive.Cylinder && Primitive!=Primitive.Cone)throw new InvalidDataException("Invalid screen-arrow primitive");
+            var count=BitConverter.ToUInt32(frame,28);
+            if(8L+count*44L!=Header.PayloadLength)throw new InvalidDataException("Invalid INST count");
+            Count=(int)count;
+            for(var index=0;index<Count;index++)
+            {
+                double norm=0;
+                for(var field=0;field<10;field++)
+                {
+                    var value=Float(index,field);
+                    if(float.IsNaN(value)||float.IsInfinity(value))throw new InvalidDataException("Nonfinite INST value");
+                    if(field>=3 && field<7)norm+=(double)value*value;
+                }
+                if(Math.Abs(norm-1)>.001)throw new InvalidDataException("Invalid INST quaternion");
+                if(ScreenSpace && (Float(index,7)<=0 || Float(index,7)!=Float(index,8) || Float(index,9)<0))throw new InvalidDataException("Invalid screen-arrow dimensions");
+            }
+        }
+        public float Float(int index,int field)
+        {
+            if((uint)index>=(uint)Count || (uint)field>=10)throw new ArgumentOutOfRangeException();
+            return BitConverter.ToSingle(Frame,RecordsOffset+index*RecordSize+field*4);
+        }
+        public uint Color(int index)
+        {
+            if((uint)index>=(uint)Count)throw new ArgumentOutOfRangeException(nameof(index));
+            return BitConverter.ToUInt32(Frame,RecordsOffset+index*RecordSize+40);
+        }
+    }
+}

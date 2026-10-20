@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
     /// <summary>Fixed PNTS slots; copies wire payloads once, without decoding point records.</summary>
     public sealed class GpuResidency : IDisposable
     {
-        public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 12;
+        public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
         readonly Dictionary<ulong, int> resident = new Dictionary<ulong, int>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();

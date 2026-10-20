@@ -1159,7 +1159,10 @@ catalog and its Go2, RGB-D and ROS acceptance gates; do not conflate these statu
   Timelines: `log_time` and `log_tick`. The observed `log_time` extent is
   `[1792330119422336000, 1792351402732557000]` ns, about 5 h 55 min. Treat this as
   recorded time with potentially sparse intervals, not a continuous short clip
-  or an assumed 30 Hz frame sequence. Inspect per-entity temporal availability.
+  or an assumed 30 Hz frame sequence. Inspect per-entity temporal availability. The camera
+  contains 2,078 recorded frames within the first approximately 149 seconds;
+  later cursors hold its last image. Exercise sustained camera delivery inside
+  those recorded activity ranges and expose the ranges on the timeline.
 - The current inventory contains a recording store and no blueprint store.
   Deliver the Go2 auto layout first; arbitrary recorded blueprint support is in
   the remaining backlog. Reinspect if the source checksum changes.

@@ -5,6 +5,7 @@ use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
 use re_sdk_types::{archetypes as a, components as c};
 use re_tf::{TransformForest, TransformFrameIdHash};
+use rerun_xr_protocol::instances::{Instance, Instances, Pose, Primitive};
 use rerun_xr_protocol::lines::LineTile;
 use std::collections::BTreeSet;
 
@@ -13,6 +14,7 @@ pub struct AuxiliaryEntity {
     pub archetypes: Vec<String>,
     pub lines: Option<LineTile>,
     pub mesh: Option<rerun_xr_protocol::meshes::MeshTile>,
+    pub instances: Vec<Instances>,
     pub reason: Option<String>,
     pub sample_time: i64,
     pub source_hz: f64,
@@ -144,6 +146,8 @@ impl StoreHub {
                             | "rerun.archetypes.ViewCoordinates"
                             | "rerun.archetypes.Clear"
                             | "rerun.archetypes.RecordingInfo"
+                            | "rerun.archetypes.AnnotationContext"
+                            | "rerun.archetypes.CoordinateFrame"
                     )
                 })
                 .collect();
@@ -159,6 +163,7 @@ impl StoreHub {
                         archetypes: archetypes.into_iter().collect(),
                         lines: None,
                         mesh: None,
+                        instances: Vec::new(),
                         reason: Some(reason),
                         sample_time: time,
                         source_hz: 0.,
@@ -174,6 +179,8 @@ impl StoreHub {
                 Some((a::Mesh3D::descriptor_vertex_positions().component, mesh_cap))
             } else if archetypes.contains("rerun.archetypes.LineStrips3D") {
                 Some((a::LineStrips3D::descriptor_strips().component, geometry_cap))
+            } else if archetypes.contains("rerun.archetypes.Arrows3D") {
+                Some((a::Arrows3D::descriptor_vectors().component, geometry_cap))
             } else if archetypes.contains("rerun.archetypes.Boxes3D") {
                 Some((a::Boxes3D::descriptor_half_sizes().component, geometry_cap))
             } else {
@@ -205,7 +212,7 @@ impl StoreHub {
                     let (_, resolved) = forest
                         .transform_from_to(
                             TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                            std::iter::once(TransformFrameIdHash::from_entity_path(path)),
+                            std::iter::once(source_frame(&recording.db, &query, path)),
                             &|_| 1.,
                         )
                         .next()
@@ -227,6 +234,7 @@ impl StoreHub {
                     archetypes: archetypes.into_iter().collect(),
                     lines: None,
                     mesh,
+                    instances: Vec::new(),
                     reason,
                     sample_time: sampled.time,
                     source_hz: sampled.source_hz,
@@ -234,16 +242,46 @@ impl StoreHub {
                 });
                 continue;
             }
+            if archetypes.contains("rerun.archetypes.Arrows3D") {
+                let extracted = (|| -> Result<Vec<Instances>> {
+                    let (_, resolved) = forest
+                        .transform_from_to(
+                            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                            std::iter::once(source_frame(&recording.db, &query, path)),
+                            &|_| 1.,
+                        )
+                        .next()
+                        .context("Missing arrow transform")?;
+                    extract_arrows(
+                        &recording.db,
+                        &query,
+                        path,
+                        &resolved?.target_from_source.to_cols_array(),
+                    )
+                })();
+                let (instances, reason) = match extracted {
+                    Ok(v) => (v, None),
+                    Err(e) => (Vec::new(), Some(e.to_string())),
+                };
+                output.push(AuxiliaryEntity {
+                    path: path.to_string(),
+                    archetypes: archetypes.into_iter().collect(),
+                    lines: None,
+                    mesh: None,
+                    instances,
+                    reason,
+                    sample_time: sampled.time,
+                    source_hz: sampled.source_hz,
+                    delivered_hz: sampled.delivered_hz,
+                });
+                continue;
+            }
+            let mut fill_mesh = rerun_xr_protocol::meshes::MeshTile::default();
             let extract = (|| -> Result<Option<LineTile>> {
-                ensure!(
-                    archetypes.len() == 1,
-                    "Multiple archetypes on one entity are not implemented: {}",
-                    archetypes.iter().cloned().collect::<Vec<_>>().join(", ")
-                );
                 let (_, resolved) = forest
                     .transform_from_to(
                         TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                        std::iter::once(TransformFrameIdHash::from_entity_path(path)),
+                        std::iter::once(source_frame(&recording.db, &query, path)),
                         &|_| 1.,
                     )
                     .next()
@@ -268,14 +306,23 @@ impl StoreHub {
                     let radii = latest
                         .component_batch::<c::Radius>(radii)
                         .unwrap_or_default();
-                    let (radius, screen_space) = uniform_radius(&radii)?;
+                    let (mut radius, screen_space) = uniform_radius(&radii)?;
+                    if !screen_space {
+                        radius *= radius_scale(&matrix);
+                    }
                     let tile = LineTile {
                         strips: values
                             .iter()
                             .map(|s| s.0.iter().map(|p| transform(&matrix, p.0)).collect())
                             .collect(),
                         colours: (0..values.len())
-                            .map(|i| colour(&colours, i, values.len()))
+                            .map(|i| {
+                                if colours.is_empty() {
+                                    Ok(crate::annotations::entity_color(path))
+                                } else {
+                                    colour(&colours, i, values.len())
+                                }
+                            })
                             .collect::<Result<_>>()?,
                         radius,
                         screen_space,
@@ -320,20 +367,21 @@ impl StoreHub {
                     let fills = latest
                         .component_batch::<c::FillMode>(fill)
                         .unwrap_or_default();
-                    ensure!(
-                        fills.iter().all(|f| matches!(
-                            f,
-                            c::FillMode::MajorWireframe | c::FillMode::DenseWireframe
-                        )),
-                        "Solid and transparent box fills are not implemented"
-                    );
+                    let fill_mode = fills.first().copied().unwrap_or_default();
                     for len in [centers.len(), rotations.len(), axes.len()] {
                         ensure!(
                             len == 0 || len == 1 || len == sizes.len(),
                             "Box component cardinality mismatch"
                         );
                     }
-                    let (radius, screen_space) = uniform_radius(&radii)?;
+                    let (mut radius, screen_space) = if radii.is_empty() {
+                        (0.5, true)
+                    } else {
+                        uniform_radius(&radii)?
+                    };
+                    if !screen_space {
+                        radius *= radius_scale(&matrix);
+                    }
                     let mut tile = LineTile {
                         strips: Vec::new(),
                         colours: Vec::new(),
@@ -381,15 +429,52 @@ impl StoreHub {
                             *p =
                                 transform(&matrix, std::array::from_fn(|a| rotated[a] + center[a]));
                         }
+                        let rgba = if colours.is_empty() {
+                            crate::annotations::entity_color(path)
+                        } else {
+                            colour(&colours, i, sizes.len())?
+                        };
+                        if fill_mode.has_solid() {
+                            let offset = fill_mesh.positions.len() as u32;
+                            fill_mesh.positions.extend(corners);
+                            let mut color = rgba;
+                            if fill_mode == c::FillMode::TransparentFillMajorWireframe {
+                                color[3] /= 4;
+                            }
+                            fill_mesh.colours.extend([color; 8]);
+                            for face in [
+                                [0, 2, 3, 1],
+                                [4, 5, 7, 6],
+                                [0, 1, 5, 4],
+                                [2, 6, 7, 3],
+                                [0, 4, 6, 2],
+                                [1, 3, 7, 5],
+                            ] {
+                                fill_mesh.indices.extend([
+                                    face[0] + offset,
+                                    face[1] + offset,
+                                    face[2] + offset,
+                                    face[0] + offset,
+                                    face[2] + offset,
+                                    face[3] + offset,
+                                ]);
+                            }
+                        }
+                        if !fill_mode.has_wireframe() {
+                            continue;
+                        }
                         for corner in 0..8 {
                             for axis in 0..3 {
                                 let other = corner ^ (1 << axis);
                                 if corner < other {
                                     tile.strips.push(vec![corners[corner], corners[other]]);
-                                    tile.colours.push(colour(&colours, i, sizes.len())?);
+                                    tile.colours.push(rgba);
                                 }
                             }
                         }
+                    }
+                    if tile.strips.is_empty() {
+                        return Ok(None);
                     }
                     tile.encode()?;
                     return Ok(Some(tile));
@@ -401,14 +486,31 @@ impl StoreHub {
             })();
             let (lines, reason) = match extract {
                 Ok(Some(tile)) => (Some(tile), None),
-                Ok(None) => continue,
+                Ok(None) => (None, None),
                 Err(error) => (None, Some(error.to_string())),
             };
+            if !fill_mesh.indices.is_empty() {
+                output.push(AuxiliaryEntity {
+                    path: path.to_string(),
+                    archetypes: vec!["rerun.archetypes.Boxes3D".into()],
+                    lines: None,
+                    mesh: Some(fill_mesh),
+                    instances: Vec::new(),
+                    reason: None,
+                    sample_time: sampled.time,
+                    source_hz: sampled.source_hz,
+                    delivered_hz: sampled.delivered_hz,
+                });
+            }
+            if lines.is_none() && reason.is_none() {
+                continue;
+            }
             output.push(AuxiliaryEntity {
                 path: path.to_string(),
                 archetypes: archetypes.into_iter().collect(),
                 lines,
                 mesh: None,
+                instances: Vec::new(),
                 reason,
                 sample_time: sampled.time,
                 source_hz: sampled.source_hz,
@@ -459,6 +561,148 @@ pub fn fixture() -> Result<Vec<re_log_msg::LogMsg>> {
     }
     recording.flush_blocking()?;
     Ok(storage.take())
+}
+
+/// Pinned Rerun uses the geometric mean of affine-axis lengths for scene radii.
+pub(crate) fn radius_scale(matrix: &[f64; 12]) -> f32 {
+    let product = (0..3)
+        .map(|axis| {
+            (0..3)
+                .map(|row| matrix[axis * 3 + row].powi(2))
+                .sum::<f64>()
+                .sqrt() as f32
+        })
+        .product::<f32>();
+    product.powf(0.3333)
+}
+
+/// CoordinateFrame changes an entity's reference frame, independently of hierarchy.
+pub(crate) fn source_frame(
+    db: &re_entity_db::EntityDb,
+    query: &LatestAtQuery,
+    path: &EntityPath,
+) -> TransformFrameIdHash {
+    let component = a::CoordinateFrame::descriptor_frame().component;
+    db.latest_at(query, path, [component])
+        .component_batch::<c::TransformFrameId>(component)
+        .and_then(|v| v.first().map(TransformFrameIdHash::new))
+        .unwrap_or_else(|| TransformFrameIdHash::from_entity_path(path))
+}
+
+fn extract_arrows(
+    db: &re_entity_db::EntityDb,
+    query: &LatestAtQuery,
+    path: &EntityPath,
+    matrix: &[f64; 12],
+) -> Result<Vec<Instances>> {
+    let vectors = a::Arrows3D::descriptor_vectors().component;
+    let origins = a::Arrows3D::descriptor_origins().component;
+    let colors = a::Arrows3D::descriptor_colors().component;
+    let radii = a::Arrows3D::descriptor_radii().component;
+    let latest = db.latest_at(query, path, [vectors, origins, colors, radii]);
+    let vectors = latest
+        .component_batch::<c::Vector3D>(vectors)
+        .unwrap_or_default();
+    let origins = latest
+        .component_batch::<c::Position3D>(origins)
+        .unwrap_or_default();
+    let colors = latest
+        .component_batch::<c::Color>(colors)
+        .unwrap_or_default();
+    let radii = latest
+        .component_batch::<c::Radius>(radii)
+        .unwrap_or_default();
+    for len in [origins.len(), colors.len(), radii.len()] {
+        ensure!(
+            len == 0 || len == 1 || len == vectors.len(),
+            "Arrow component cardinality mismatch"
+        );
+    }
+    let mut shafts = Instances {
+        primitive: Primitive::Cylinder,
+        screen_space: false,
+        instances: Vec::new(),
+    };
+    let mut heads = Instances {
+        primitive: Primitive::Cone,
+        screen_space: false,
+        instances: Vec::new(),
+    };
+    for (index, vector) in vectors.iter().enumerate() {
+        let origin = origins
+            .get(index)
+            .or_else(|| origins.first())
+            .map(|v| v.0.0)
+            .unwrap_or([0.; 3]);
+        let end = transform(matrix, std::array::from_fn(|i| origin[i] + vector.0.0[i]));
+        let origin = transform(matrix, origin);
+        let vector: [f32; 3] = std::array::from_fn(|i| end[i] - origin[i]);
+        let length = vector.iter().map(|v| v * v).sum::<f32>().sqrt();
+        ensure!(length.is_finite(), "Invalid arrow vector");
+        if length == 0. {
+            continue;
+        }
+        let direction = vector.map(|v| v / length);
+        // Unit cylinder and cone are aligned along +Z, with base at Z=0.
+        let quaternion = if direction[2] < -0.999999 {
+            [1., 0., 0., 0.]
+        } else {
+            let q = [-direction[1], direction[0], 0., 1. + direction[2]];
+            let norm = q.iter().map(|v| v * v).sum::<f32>().sqrt();
+            q.map(|v| v / norm)
+        };
+        let radius = radii.get(index).or_else(|| radii.first());
+        let screen_space = radius.is_none_or(|r| r.scene_units().is_none());
+        let radius = radius
+            .map(|r| r.scene_units().or_else(|| r.ui_points()).unwrap_or(1.5))
+            .unwrap_or(1.5);
+        ensure!(radius.is_finite() && radius > 0., "Invalid arrow radius");
+        ensure!(
+            index == 0 || shafts.screen_space == screen_space,
+            "Mixed arrow radius spaces require separate batches"
+        );
+        shafts.screen_space = screen_space;
+        heads.screen_space = screen_space;
+        if screen_space {
+            let instance = Instance {
+                pose: Pose {
+                    position: origin,
+                    quaternion,
+                    scale: [radius, radius, length],
+                },
+                rgba: colour(&colors, index, vectors.len())?,
+            };
+            shafts.instances.push(instance.clone());
+            heads.instances.push(instance);
+            continue;
+        }
+        let scale = radius_scale(matrix);
+        let radius = radius * scale;
+        let head_length = (radius * 4.).min(length * 0.75);
+        let shaft_length = length - head_length;
+        let rgba = colour(&colors, index, vectors.len())?;
+        if shaft_length > 0. {
+            shafts.instances.push(Instance {
+                pose: Pose {
+                    position: origin,
+                    quaternion,
+                    scale: [radius, radius, shaft_length],
+                },
+                rgba,
+            });
+        }
+        heads.instances.push(Instance {
+            pose: Pose {
+                position: std::array::from_fn(|i| origin[i] + direction[i] * shaft_length),
+                quaternion,
+                scale: [head_length * 0.5, head_length * 0.5, head_length],
+            },
+            rgba,
+        });
+    }
+    shafts.encode()?;
+    heads.encode()?;
+    Ok(vec![shafts, heads])
 }
 
 #[cfg(test)]
@@ -563,10 +807,10 @@ mod tests {
             0,
             &points.iter().map(|p| p.path.clone()).collect(),
         )?;
-        assert_eq!(aux.len(), 3);
+        assert_eq!(aux.len(), 4);
         let box_tile = aux
             .iter()
-            .find(|e| e.path == "/world/box")
+            .find(|e| e.path == "/world/box" && e.lines.is_some())
             .unwrap()
             .lines
             .as_ref()

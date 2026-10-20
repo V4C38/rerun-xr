@@ -1,3 +1,7 @@
+#[cfg(test)]
+mod integration_tests;
+mod playback;
+mod views;
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
     Router,
@@ -62,6 +66,7 @@ struct Args {
 struct App {
     hub: Arc<Mutex<StoreHub>>,
     token: Arc<String>,
+    auto_layout: bool,
 }
 fn now() -> f64 {
     SystemTime::now()
@@ -77,6 +82,7 @@ async fn main() -> Result<()> {
         args.bind.ip().is_loopback(),
         "This local checkpoint accepts loopback binding only; remote pairing/TLS remains pending"
     );
+    let auto_layout = args.file.is_some() || args.connect.is_some();
     let hub = tokio::task::spawn_blocking(move || -> Result<_> {
         if let Some(path) = args.file {
             rerun_xr_ingest::open_rrd(&path)
@@ -147,6 +153,7 @@ async fn main() -> Result<()> {
         .with_state(App {
             hub: Arc::new(Mutex::new(hub)),
             token: Arc::new(token.clone()),
+            auto_layout,
         });
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!("RerunXRServer ws://{}/ws", listener.local_addr()?);
@@ -159,8 +166,7 @@ async fn main() -> Result<()> {
     Ok(())
 }
 async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
-    let max_frame =
-        rerun_xr_protocol::images::MAX_CONTAINER_BYTES + rerun_xr_protocol::HEADER_SIZE + 8;
+    let max_frame = rerun_xr_protocol::MAX_PAYLOAD + rerun_xr_protocol::HEADER_SIZE;
     ws.max_message_size(max_frame)
         .max_frame_size(max_frame)
         .on_upgrade(move |socket| async move {
@@ -196,6 +202,7 @@ enum Request {
         budgets: Option<Value>,
         min_rates: Option<f64>,
         extensions: Option<Vec<String>>,
+        max_minor: Option<u16>,
     },
     #[serde(rename = "recording_request")]
     Recording { store_id: String },
@@ -205,6 +212,15 @@ enum Request {
         t: Option<i64>,
         mode: Option<String>,
         speed: Option<f64>,
+    },
+    #[serde(rename = "step_request")]
+    Step { direction: i32 },
+    #[serde(rename = "plot_window_request")]
+    PlotWindow {
+        view_id: u32,
+        start: i64,
+        end: i64,
+        pixels: u32,
     },
     #[serde(rename = "blob_request")]
     Blob { blob_ids: Vec<u64> },
@@ -240,6 +256,7 @@ struct ClientSession {
     cap: u32,
     budget: usize,
     triangle_budget: usize,
+    instance_budget: usize,
     mesh_cap: u32,
     image_cap: u32,
     image_pixels: usize,
@@ -249,8 +266,15 @@ struct ClientSession {
     min_rate: f64,
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
+    blob_recency: Vec<u64>,
     visible: bool,
     entity_attachments: bool,
+    wire_minor: u16,
+    multi_view: bool,
+    layout: Option<views::Layout>,
+    subscribed: HashSet<u32>,
+    plot_windows: HashMap<u32, ([i64; 2], u32)>,
+    playback: Option<playback::PlaybackClock>,
 }
 impl Default for ClientSession {
     fn default() -> Self {
@@ -261,6 +285,7 @@ impl Default for ClientSession {
             cap: 10,
             budget: 8_000_000,
             triangle_budget: 2_000_000,
+            instance_budget: 32_768,
             mesh_cap: 2,
             image_cap: 10,
             image_pixels: 921_600,
@@ -270,13 +295,34 @@ impl Default for ClientSession {
             min_rate: 1.0,
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
+            blob_recency: Vec::new(),
             visible: true,
             entity_attachments: false,
+            wire_minor: 0,
+            multi_view: false,
+            layout: None,
+            subscribed: HashSet::new(),
+            plot_windows: HashMap::new(),
+            playback: None,
         }
     }
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let mut instance_budget = self.instance_budget;
+        if let Some(value) = budgets
+            .as_ref()
+            .and_then(|value| value.get("max_instances"))
+        {
+            instance_budget = value
+                .as_u64()
+                .context("max_instances must be an unsigned integer")?
+                .try_into()?;
+            ensure!(
+                (1..=32_768).contains(&instance_budget),
+                "max_instances must be 1..=32768 for this client residency budget"
+            );
+        }
         let mut mesh_cap = self.mesh_cap;
         if let Some(value) = rates.as_ref().and_then(|v| v.get("meshes")) {
             let hz = value.as_f64().context("meshes rate must be numeric")?;
@@ -364,6 +410,7 @@ impl ClientSession {
             mesh_cap as f64 >= self.min_rate,
             "Mesh cap is below min_rates"
         );
+        self.instance_budget = instance_budget;
         self.mesh_cap = mesh_cap;
         self.image_cap = image_cap;
         self.image_pixels = image_pixels;
@@ -386,16 +433,36 @@ impl ClientSession {
         let timeline = timelines
             .iter()
             .find(|t| t.name == "frame")
-            .or_else(|| timelines.iter().find(|t| t.name != "log_time"))
+            .or_else(|| timelines.iter().find(|t| t.name == "log_time"))
+            .or_else(|| timelines.iter().find(|t| t.time_type == "temporal"))
             .or_else(|| timelines.first())
             .context("Recording has no temporal data")?;
         self.timeline = timeline.name.clone();
         self.time = timeline.range[0];
+        self.playback = Some(playback::PlaybackClock::new(
+            timeline.range,
+            self.time,
+            timeline.time_type == "temporal",
+            std::time::Instant::now(),
+        )?);
+        self.layout = if self.multi_view {
+            Some(views::Layout::from_hub(hub, &store)?)
+        } else {
+            None
+        };
+        self.subscribed = self
+            .layout
+            .as_ref()
+            .map(|layout| layout.known_views().into_iter().collect())
+            .unwrap_or_else(|| HashSet::from([0]));
+        self.plot_windows.clear();
         self.store = Some(store.clone());
+        self.visible = true;
+        self.blob_recency.clear();
         self.blobs = Arc::new(HashMap::new());
         self.entities.clear();
         Ok(vec![
-            json!({"type":"recording", "store_id":store, "timelines":timelines, "history_truncated":false,
+            json!({"type":"recording", "store_id":store, "timelines":timelines, "history_truncated":false,"image_activity_timeline":self.timeline,"image_activity":hub.image_activity(&store,&self.timeline)?,
             "entities":hub.catalog().into_iter().find(|r| r.store_id == store).unwrap().entities.into_iter().enumerate().map(|(i, path)| json!({"path":path,"entity_idx":i,"source":"recording"})).collect::<Vec<_>>()}),
         ])
     }
@@ -404,25 +471,37 @@ impl ClientSession {
         if !self.visible {
             // Hidden views retain their last scene/blob set and only receive cursor facts.
             return Ok(vec![
-                json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":"paused","speed":1,"ts_server":now()}),
+                json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
             ]);
         }
-        let (coordinates, extracted) = hub.points_at(store, &self.timeline, self.time, self.cap)?;
+        let spatial_visible = self.layout.is_none() || self.subscribed.contains(&0);
+        let (coordinates, extracted) = if spatial_visible {
+            hub.points_at(store, &self.timeline, self.time, self.cap)?
+        } else {
+            (
+                hub.view_coordinates(store, &self.timeline, self.time)?,
+                Vec::new(),
+            )
+        };
         let point_paths = extracted.iter().map(|e| e.path.clone()).collect();
-        let cameras = hub.cameras_at(
-            store,
-            &self.timeline,
-            self.time,
-            self.depth_cap,
-            self.depth_pixels,
-            &point_paths,
-        )?;
+        let cameras = if spatial_visible {
+            hub.cameras_at(
+                store,
+                &self.timeline,
+                self.time,
+                self.depth_cap,
+                self.depth_pixels,
+                &point_paths,
+            )?
+        } else {
+            Vec::new()
+        };
         ensure!(
             cameras.iter().filter(|e| e.depth.is_some()).count() <= 32,
             "More than 32 visible depth images exceed the local replay limit"
         );
         let camera_paths: HashSet<_> = cameras.iter().map(|e| e.path.clone()).collect();
-        let image_excluded = point_paths
+        let mut image_excluded: std::collections::BTreeSet<String> = point_paths
             .iter()
             .cloned()
             .chain(
@@ -432,6 +511,13 @@ impl ClientSession {
                     .map(|e| e.path.clone()),
             )
             .collect();
+        if !spatial_visible && let Some(layout) = &self.layout {
+            for (view, path) in &layout.image_views {
+                if !self.subscribed.contains(view) {
+                    image_excluded.insert(path.clone());
+                }
+            }
+        }
         let images = hub.images_at(
             store,
             &self.timeline,
@@ -454,8 +540,8 @@ impl ClientSession {
             "Visible images exceed max_texture_px; reduce max_image_px"
         );
         let image_paths: HashSet<_> = images.iter().map(|e| e.path.clone()).collect();
-        let auxiliary = hub
-            .auxiliary_at_with_caps(
+        let auxiliary = if spatial_visible {
+            hub.auxiliary_at_with_caps(
                 store,
                 &self.timeline,
                 self.time,
@@ -465,7 +551,33 @@ impl ClientSession {
             )?
             .into_iter()
             .filter(|e| !camera_paths.contains(&e.path) && !image_paths.contains(&e.path))
-            .collect::<Vec<_>>();
+            .filter(|e| {
+                self.layout.as_ref().is_none_or(|layout| {
+                    !layout
+                        .plot_views
+                        .iter()
+                        .any(|view| view.paths.contains(&e.path))
+                })
+            })
+            .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let image_texture_pixels: usize = images
+            .iter()
+            .filter_map(|entity| entity.tile.as_ref())
+            .map(|tile| tile.width as usize * tile.height as usize)
+            .sum();
+        let mesh_texture_pixels: usize = auxiliary
+            .iter()
+            .filter_map(|entity| entity.mesh.as_ref())
+            .filter_map(|mesh| mesh.texture.as_ref())
+            .map(|tile| tile.width as usize * tile.height as usize)
+            .sum();
+        ensure!(
+            image_texture_pixels + mesh_texture_pixels <= self.texture_pixels,
+            "Camera images and mesh textures exceed max_texture_px; reduce image resolution or increase texture budget"
+        );
         let quotas = rerun_xr_scene::density_quotas(
             &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
             self.budget,
@@ -477,6 +589,21 @@ impl ClientSession {
                 .collect::<Vec<_>>(),
             self.triangle_budget,
         )?;
+        let mut instance_quotas = rerun_xr_scene::density_quotas(
+            &auxiliary
+                .iter()
+                .filter(|entity| !entity.instances.is_empty())
+                .map(|entity| {
+                    entity
+                        .instances
+                        .iter()
+                        .map(|tile| tile.instances.len())
+                        .sum()
+                })
+                .collect::<Vec<_>>(),
+            self.instance_budget,
+        )?
+        .into_iter();
         let mut mesh_quotas = mesh_quotas.into_iter();
         let mut entities = Vec::new();
         let mut decimated = Vec::new();
@@ -497,14 +624,20 @@ impl ClientSession {
             }
             let entity_idx = self.entities[&entity.path];
             let source = entity.points.len();
-            let points = rerun_xr_scene::reduce_points(&entity.points, quota);
+            let tiles = if self.wire_minor >= 1 {
+                entity.encoded_tiles(quota)?
+            } else {
+                rerun_xr_scene::point_tiles(&rerun_xr_scene::reduce_points(&entity.points, quota))?
+                    .iter()
+                    .map(|tile| Ok((0, PointTile::encode(tile, 0.01)?)))
+                    .collect::<Result<Vec<_>>>()?
+            };
             let mut ids = Vec::new();
-            for tile in rerun_xr_scene::point_tiles(&points)? {
-                let payload = PointTile::encode(&tile, 0.01)?;
+            for (minor, payload) in tiles {
                 let id = blob_id(*b"PNTS", &payload);
                 let frame = Header {
                     fourcc: *b"PNTS",
-                    minor: 0,
+                    minor: minor as u16,
                     flags: 0,
                     blob_id: id,
                     entity_idx,
@@ -518,7 +651,7 @@ impl ClientSession {
                 decimated.push(entity_idx);
             }
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"points","blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                "params":{"entity_path":entity.path,"sample_time":entity.sample_time,"reason":entity.reason,"radius_fallback_m":0.01},
+                "params":{"entity_path":entity.path,"sample_time":entity.sample_time,"reason":entity.reason,"radius_fallback_m":if self.wire_minor==0 {Some(0.01)} else {None},"radius_semantics":if self.wire_minor>=1 {"recorded or Rerun default; signed world/UI radii"} else {"legacy uniform world radius"}},
                 "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
         }
         for entity in cameras {
@@ -640,7 +773,7 @@ impl ClientSession {
                 decimated.push(entity_idx);
             }
             let mut params = json!({"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,"resolution":resolution,"source_resolution":entity.source_resolution,"opacity":entity.opacity,"filter":entity.filter,
-                "presentation":"standalone panel; camera registration and overlays pending","density_method":entity.density_method});
+                "presentation":"standalone image panel","density_method":entity.density_method});
             if let (Some(camera_path), Some(plane)) = (entity.camera_path, entity.image_plane) {
                 params["camera_path"] = json!(camera_path);
                 params["image_plane"] = json!(plane);
@@ -680,18 +813,11 @@ impl ClientSession {
         if self.visible {
             for entity in auxiliary {
                 let entity_idx = self.entities[&entity.path];
-                if let Some(existing) = entities
-                    .iter_mut()
-                    .find(|e| e["entity_idx"].as_u64() == Some(entity_idx as u64))
-                {
-                    existing["params"]["reason"] = json!(entity.reason);
-                    existing["params"]["unsupported_archetypes"] = json!(entity.archetypes);
-                    continue;
-                }
                 if entity.delivered_hz < entity.source_hz && !decimated.contains(&entity_idx) {
                     decimated.push(entity_idx);
                 }
                 let mut ids = Vec::new();
+                let mut resources = Vec::new();
                 let mut count = 0;
                 let mut source = 0;
                 let mut unit = "vertices";
@@ -719,11 +845,40 @@ impl ClientSession {
                     if count < source && !decimated.contains(&entity_idx) {
                         decimated.push(entity_idx);
                     }
-                    let payload = tile.reduced(count).encode()?;
+                    ensure!(
+                        tile.texture.is_none() || count == source,
+                        "Textured surface requires all source triangles; increase max_triangles"
+                    );
+                    let tile = tile.reduced(count);
+                    let mut texture_id = 0;
+                    if self.wire_minor >= 1
+                        && let Some(texture) = &tile.texture
+                    {
+                        let payload = texture.encode_texture()?;
+                        texture_id = blob_id(*b"IMG ", &payload);
+                        resources.push(texture_id);
+                        blobs.insert(
+                            texture_id,
+                            Header {
+                                fourcc: *b"IMG ",
+                                minor: 1,
+                                flags: 0,
+                                blob_id: texture_id,
+                                entity_idx,
+                                payload_len: payload.len() as u32,
+                            }
+                            .encode(&payload)?,
+                        );
+                    }
+                    let payload = if self.wire_minor >= 1 {
+                        tile.encode_minor1(texture_id)?
+                    } else {
+                        tile.encode()?
+                    };
                     let id = blob_id(*b"MESH", &payload);
                     let frame = Header {
                         fourcc: *b"MESH",
-                        minor: 0,
+                        minor: self.wire_minor,
                         flags: 0,
                         blob_id: id,
                         entity_idx,
@@ -733,23 +888,186 @@ impl ClientSession {
                     ids.push(id);
                     blobs.insert(id, frame);
                     "mesh"
+                } else if !entity.instances.is_empty() {
+                    let quota = instance_quotas.next().context("Missing instance quota")?;
+                    let source_instances: usize = entity
+                        .instances
+                        .iter()
+                        .map(|tile| tile.instances.len())
+                        .sum();
+                    let parts = entity
+                        .instances
+                        .iter()
+                        .filter(|tile| !tile.instances.is_empty())
+                        .count();
+                    ensure!(
+                        quota >= parts,
+                        "Instance budget cannot retain every primitive part"
+                    );
+                    for tile in &entity.instances {
+                        if tile.screen_space && self.wire_minor == 0 {
+                            continue;
+                        }
+                        let keep = (quota * tile.instances.len() / source_instances.max(1))
+                            .max(usize::from(!tile.instances.is_empty()))
+                            .min(tile.instances.len());
+                        let reduced = rerun_xr_protocol::instances::Instances {
+                            primitive: tile.primitive,
+                            screen_space: tile.screen_space,
+                            instances: (0..keep)
+                                .map(|index| {
+                                    tile.instances[index * tile.instances.len() / keep].clone()
+                                })
+                                .collect(),
+                        };
+                        let payload = reduced.encode()?;
+                        count += keep;
+                        let id = blob_id(*b"INST", &payload);
+                        ids.push(id);
+                        blobs.insert(
+                            id,
+                            Header {
+                                fourcc: *b"INST",
+                                minor: u16::from(tile.screen_space),
+                                flags: 0,
+                                blob_id: id,
+                                entity_idx,
+                                payload_len: payload.len() as u32,
+                            }
+                            .encode(&payload)?,
+                        );
+                    }
+                    source = source_instances;
+                    if count < source && !decimated.contains(&entity_idx) {
+                        decimated.push(entity_idx);
+                    }
+                    unit = "instances";
+                    if ids.is_empty() {
+                        "unsupported"
+                    } else {
+                        "instances"
+                    }
                 } else {
                     "unsupported"
                 };
-                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"sample_t":entity.sample_time,"rate_reason":"recording-time rate grid; geometry sampled independently from cursor transforms",
-                        "rendering":if kind == "mesh" { Some("unlit, double-sided; normals unused") } else { None },
+                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"resource_blob_ids":resources,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
+                    "params":{"entity_path":entity.path,"archetypes":entity.archetypes,"reason":if kind == "unsupported" && !entity.instances.is_empty() {Some("Screen-space arrows require protocol minor 1".to_owned())} else {entity.reason},"sample_t":entity.sample_time,"rate_reason":"recording-time rate grid; geometry sampled independently from cursor transforms",
+                        "rendering":if kind == "mesh" { Some("source face mode, vertex colors and albedo texture; unlit") } else { None },
                         "density_method":if kind == "mesh" { Some("deterministic triangle subsampling; topology is not preserved") } else { None }},
                     "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
+            }
+        }
+        if let Some(layout) = &self.layout {
+            let mut panels = Vec::new();
+            for entity in &mut entities {
+                if entity["kind"] == "image" {
+                    entity["params"]["panel_visible"] = json!(false);
+                    for (view_id, path) in &layout.image_views {
+                        if entity["params"]["entity_path"].as_str() == Some(path.as_str())
+                            && self.subscribed.contains(view_id)
+                        {
+                            let mut panel = entity.clone();
+                            panel["view_id"] = json!(view_id);
+                            panel["params"]["panel_visible"] = json!(true);
+                            panel["params"]["plane_visible"] = json!(false);
+                            panels.push(panel);
+                        }
+                    }
+                }
+            }
+            if !self.subscribed.contains(&0) {
+                entities.clear();
+            }
+            entities.extend(panels);
+            for view in &layout.plot_views {
+                if !self.subscribed.contains(&view.view_id) {
+                    continue;
+                }
+                let info = hub
+                    .timeline_info(store)?
+                    .into_iter()
+                    .find(|info| info.name == self.timeline)
+                    .context("Missing plot timeline")?;
+                let paths: Vec<_> = view
+                    .paths
+                    .iter()
+                    .map(|path| (self.entities[path], path.clone()))
+                    .collect();
+                let source_range = hub
+                    .series_time_range(store, &self.timeline, &paths)?
+                    .unwrap_or(info.range);
+                let duration = if info.time_type == "temporal" {
+                    30_000_000_000i64
+                } else {
+                    900i64
+                };
+                let default_window = [
+                    source_range[0].max(source_range[1].saturating_sub(duration)),
+                    source_range[1],
+                ];
+                let (window, pixels) = self
+                    .plot_windows
+                    .get(&view.view_id)
+                    .copied()
+                    .unwrap_or((default_window, 640));
+                let tile =
+                    hub.series_window(store, &self.timeline, &paths, window, pixels, view.view_id)?;
+                let payload = if self.wire_minor >= 1 {
+                    tile.encode()?
+                } else {
+                    tile.encode_legacy()?
+                };
+                let id = blob_id(*b"SERS", &payload);
+                let entity_idx = paths.first().context("Empty plot group")?.0;
+                blobs.insert(
+                    id,
+                    Header {
+                        fourcc: *b"SERS",
+                        minor: self.wire_minor,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?,
+                );
+                entities.push(json!({"entity_idx":entity_idx,"view_id":view.view_id,"kind":"series","blob_ids":[id],"params":{"entity_path":view.name,"name":view.name,"units":view.units,"time_type":info.time_type,"window":window,"series":paths.iter().map(|(idx,path)|json!({"entity_idx":idx,"name":path})).collect::<Vec<_>>()},"density":{"source":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"delivered":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"unit":"buckets"}}));
             }
         }
         let entities = coalesce_entities(entities, self.entity_attachments)?;
         decimated.sort_unstable();
         decimated.dedup();
+        // Retain previous frames while requests for the preceding scene are in flight.
+        let current_bytes: usize = blobs.values().map(Vec::len).sum();
+        ensure!(
+            current_bytes <= 256 * 1024 * 1024,
+            "Visible scene exceeds server blob budget"
+        );
+        let mut retained_bytes = current_bytes;
+        let mut recency: Vec<_> = blobs.keys().copied().collect();
+        recency.sort_unstable();
+        for id in &self.blob_recency {
+            if blobs.contains_key(id) {
+                continue;
+            }
+            if let Some(frame) = self.blobs.get(id) {
+                if retained_bytes + frame.len() > 256 * 1024 * 1024 {
+                    continue;
+                }
+                retained_bytes += frame.len();
+                blobs.insert(*id, frame.clone());
+                recency.push(*id);
+            }
+        }
+        self.blob_recency = recency;
         self.blobs = Arc::new(blobs);
+        let blueprint = self
+            .layout
+            .as_ref()
+            .map(|layout| layout.blueprint(json!(coordinates), &entities));
         Ok(vec![
-            json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]}),
-            json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":"paused","speed":1,"ts_server":now()}),
+            blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
+            json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
             json!({"type":"scene","entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[]}),
         ])
     }
@@ -837,7 +1155,7 @@ fn coalesce_entities(entities: Vec<Value>, attachments_enabled: bool) -> Result<
 }
 
 async fn session(mut socket: WebSocket, app: App) -> Result<()> {
-    let first = tokio::time::timeout(Duration::from_secs(10), socket.recv())
+    let first = tokio::time::timeout(Duration::from_secs(60), socket.recv())
         .await?
         .context("Closed before hello")??;
     let request = parse(first)?;
@@ -850,6 +1168,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         budgets,
         min_rates,
         extensions,
+        max_minor,
     } = request
     else {
         failure(
@@ -876,9 +1195,15 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         socket.close().await?;
         return Ok(());
     }
+    client.wire_minor = max_minor.unwrap_or(0).min(1);
     client.entity_attachments = extensions
         .as_ref()
         .is_some_and(|values| values.iter().any(|v| v == "entity_attachments"));
+    client.multi_view = client.wire_minor >= 1
+        && app.auto_layout
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "multi_view"));
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
         ensure!(
@@ -894,10 +1219,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "extensions":if client.entity_attachments {vec!["entity_attachments"]} else {vec![]},
-        "capabilities":{"extensions":["entity_attachments"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["entity_attachments","multi_view"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (wireframe)","Mesh3D (unlit vertex colors)","DepthImage (U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)","DepthImage (U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
     let catalog = {
         app.hub
             .lock()
@@ -923,8 +1248,30 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             send(&mut socket, frame).await?;
         }
     }
-    while let Some(message) = socket.recv().await {
-        let message = message?;
+    let mut tick = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        let message = tokio::select! {
+            message = socket.recv() => { let Some(message) = message else { break; }; message? },
+            _ = tick.tick(), if client.playback.as_ref().is_some_and(|clock|clock.playing()) => {
+                let now = std::time::Instant::now();
+                let mut candidate = client.clone();
+                let time = candidate.playback.as_mut().unwrap().cursor(now);
+                if time != client.time {
+                    candidate.time = time;
+                    let result = { let mut hub = app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?; candidate.scene(&mut hub) };
+                    match result {
+                        Ok(frames) => { client = candidate; for frame in frames { send(&mut socket,frame).await?; } },
+                        Err(error) => {
+                            let clock=client.playback.as_mut().unwrap();clock.set_playing(false,now);clock.seek(client.time,now);
+                            failure(&mut socket,"playback_paused",error).await?;
+                            send(&mut socket,json!({"type":"time","timeline":client.timeline,"t":client.time,"mode":"paused","speed":clock.speed(),"ts_server":self::now()})).await?;
+                        }
+                    }
+                }
+                continue;
+            }
+        };
         match message {
             Message::Close(_) => break,
             Message::Ping(data) => {
@@ -959,12 +1306,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 if let Some(bytes) = client.blobs.get(&id) {
                     socket.send(Message::Binary(bytes.clone().into())).await?;
                 } else {
-                    failure(
-                        &mut socket,
-                        "blob_unavailable",
-                        format!("Blob {id} is absent from the current scene"),
-                    )
-                    .await?;
+                    send(&mut socket, json!({"type":"error","code":"blob_unavailable","blob_id":id,"message":format!("Blob {id} is outside the retained scene history")})).await?;
                 }
             }
             continue;
@@ -987,9 +1329,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     speed,
                 } => {
                     ensure!(
-                        mode.as_deref().is_none_or(|m| m == "paused")
-                            && speed.is_none_or(|s| s == 1.0),
-                        "This checkpoint supports paused scrubbing only"
+                        mode.as_deref()
+                            .is_none_or(|mode| mode == "paused" || mode == "playing"),
+                        "Unknown playback mode"
                     );
                     let timelines = hub
                         .timeline_info(candidate.store.as_ref().context("No active recording")?)?;
@@ -998,21 +1340,86 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         .iter()
                         .find(|i| i.name == selected)
                         .context("Unknown timeline")?;
-                    let time = t.unwrap_or(candidate.time);
+                    let current = candidate
+                        .playback
+                        .as_mut()
+                        .map(|clock| clock.cursor(std::time::Instant::now()))
+                        .unwrap_or(candidate.time);
+                    let time = t.unwrap_or(current);
                     ensure!(
                         (info.range[0]..=info.range[1]).contains(&time),
                         "Cursor is outside recording range"
                     );
+                    let now = std::time::Instant::now();
+                    if selected != candidate.timeline {
+                        candidate.plot_windows.clear();
+                        candidate.playback = Some(playback::PlaybackClock::new(
+                            info.range,
+                            time,
+                            info.time_type == "temporal",
+                            now,
+                        )?);
+                    }
+                    let clock = candidate
+                        .playback
+                        .as_mut()
+                        .context("Playback is inactive")?;
+                    clock.seek(time, now);
+                    if let Some(speed) = speed {
+                        clock.set_speed(speed, now)?;
+                    }
+                    if let Some(mode) = mode {
+                        clock.set_playing(mode == "playing", now);
+                    }
                     candidate.timeline = selected;
                     candidate.time = time;
+                }
+                Request::Step { direction } => {
+                    let store = candidate.store.as_ref().context("No recording")?;
+                    if let Some(time) =
+                        hub.step_recorded(store, &candidate.timeline, candidate.time, direction)?
+                    {
+                        candidate.time = time;
+                        if let Some(clock) = &mut candidate.playback {
+                            clock.seek(time, std::time::Instant::now());
+                            clock.set_playing(false, std::time::Instant::now());
+                        }
+                    }
+                }
+                Request::PlotWindow {
+                    view_id,
+                    start,
+                    end,
+                    pixels,
+                } => {
+                    ensure!(
+                        candidate.layout.as_ref().is_some_and(|layout| layout
+                            .plot_views
+                            .iter()
+                            .any(|view| view.view_id == view_id)),
+                        "Unknown plot view"
+                    );
+                    ensure!(
+                        start < end && (1..=4096).contains(&pixels),
+                        "Invalid plot window"
+                    );
+                    candidate
+                        .plot_windows
+                        .insert(view_id, ([start, end], pixels));
                 }
                 Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
                 Request::Subscribe { views } => {
                     ensure!(
-                        views.len() <= 1 && views.iter().all(|v| *v == 0),
-                        "Only view 0 exists; each view must be listed once"
+                        views.iter().collect::<HashSet<_>>().len() == views.len()
+                            && views.iter().all(|view| candidate
+                                .layout
+                                .as_ref()
+                                .map(|layout| layout.known_views().contains(view))
+                                .unwrap_or(*view == 0)),
+                        "Unknown or duplicate view subscription"
                     );
                     candidate.visible = !views.is_empty();
+                    candidate.subscribed = views.iter().copied().collect();
                     frames.push(json!({"type":"subscription","views":views}));
                 }
                 Request::Hello { .. } => bail!("Session is already authenticated"),
@@ -1049,6 +1456,7 @@ mod tests {
         }
         let app = Router::new().route("/ws", get(upgrade)).with_state(App {
             hub: Arc::new(Mutex::new(hub)),
+            auto_layout: false,
             token: Arc::new("test-token-with-at-least-24-chars".into()),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

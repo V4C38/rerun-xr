@@ -31,6 +31,15 @@ namespace RerunXR.Spikes.Editor
             renderer.lod = AssetDatabase.LoadAssetAtPath<ComputeShader>(Root + "Shaders/PointLod.compute");
             if (renderer.lod == null) throw new InvalidOperationException("Point LOD compute shader is missing");
             var presenter = new GameObject("RerunXRUnityClient").AddComponent<WorkspacePresenter>();
+            var instanceMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Instances.mat");
+            if (instanceMaterial == null) { instanceMaterial = new Material(Shader.Find("RerunXR/Instances")); AssetDatabase.CreateAsset(instanceMaterial, Root + "Settings/Instances.mat"); }
+            instanceMaterial.enableInstancing = true; EditorUtility.SetDirty(instanceMaterial);
+            var graphics = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
+            var stripping = graphics.FindProperty("m_InstancingStripping");
+            var keepAll = Array.FindIndex(stripping.enumNames, name => name.Replace(" ", "").Equals("KeepAll", StringComparison.OrdinalIgnoreCase));
+            if(keepAll < 0) throw new InvalidOperationException("Could not retain runtime instancing shader variants");
+            stripping.enumValueIndex = keepAll; graphics.ApplyModifiedPropertiesWithoutUndo();
+            var instanceRenderer = workspace.AddComponent<InstanceRenderer>(); instanceRenderer.material = instanceMaterial; instanceRenderer.points = renderer; instanceRenderer.motion = motion; presenter.instances = instanceRenderer;
             var lineMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Lines.mat");
             if (lineMaterial == null) { lineMaterial = new Material(Shader.Find("RerunXR/Lines")); AssetDatabase.CreateAsset(lineMaterial, Root + "Settings/Lines.mat"); }
             var lines = workspace.AddComponent<RoboticsLineRenderer>(); lines.points = renderer; lines.motion = motion; lines.material = lineMaterial;
@@ -89,6 +98,7 @@ namespace RerunXR.Spikes.Editor
         public static void CameraImageAndroid() { Build("camera-images"); }
         [MenuItem("Rerun XR/M2/Build Android RGB-D replay")]
         public static void RgbdAndroid() { Build("rgbd"); }
+        public static void Go2Android() { Build("go2"); }
         static void Build(string milestone)
         {
             Configure();

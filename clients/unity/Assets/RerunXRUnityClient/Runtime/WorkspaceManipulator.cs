@@ -42,7 +42,7 @@ namespace RerunXR.Presentation
             if (toggle && !wasToggle) presenter.Toggle(); wasToggle = toggle;
             gripL &= trackedL; gripR &= trackedR;
             var both = gripL && gripR;
-            var grabbed = (gripL || gripR) && presenter.Ready && motion.requested && !(presenter.Timeline?.Captured ?? false);
+            var grabbed = (gripL || gripR) && presenter.Ready && motion.requested && !(presenter.Timeline?.Captured ?? false) && !(presenter.WorkspacePanels?.Captured ?? false) && !(presenter.images?.Captured ?? false) && !System.Linq.Enumerable.Any(presenter.PlotPanels, p => p.Captured);
             if (!grabbed) { one = two = motion.manipulating = false; return; }
             l = ToWorld(l); r = ToWorld(r); var center = both ? (l + r) * .5f : (gripL ? l : r);
             if (!one || two != both)

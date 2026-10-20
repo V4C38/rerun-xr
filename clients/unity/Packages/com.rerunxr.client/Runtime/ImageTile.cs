@@ -24,7 +24,7 @@ namespace RerunXR.Client
             Width = reader.ReadUInt16(); Height = reader.ReadUInt16(); Format = reader.ReadByte();
             var colorspace = reader.ReadByte(); var reserved = reader.ReadUInt16();
             var body = Header.PayloadLength - 8;
-            if (Width == 0 || Height == 0 || Width > 4096 || Height > 4096 || Pixels > 921600 || colorspace != 1 || reserved != 0)
+            if (Width == 0 || Height == 0 || Width > 4096 || Height > 4096 || Pixels > (Header.Minor == 1 ? 16777216 : 921600) || colorspace != 1 || reserved != 0)
                 throw new InvalidDataException("Invalid IMG dimensions, format, colorspace or layout");
             if (Format == Rgba8)
             {

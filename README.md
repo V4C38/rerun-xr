@@ -26,9 +26,9 @@ See [development progress](docs/PROGRESS.md) for implemented local checkpoints, 
 
 Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --robotics-fixture`. Open the Unity `Replay` scene, press Play and enter the server's printed token. The fixture shows points, a wireframe box, a trajectory and an unsupported-data diagnostic. Space toggles the workspace and arrow keys scrub. The [protocol](PROTOCOL.md) describes this implemented subset. Run `scripts/dev run -- python3 scripts/verify-local.py` for portable verification.
 
-The floating timeline also accepts pointer input: drag its rail, use the step buttons, or click the timeline name to switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
+The floating timeline accepts pointer input: drag its rail, step between actual recorded updates, play/pause, select 0.5×/1×/2× speed, or switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 
-Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support unlit vertex colors and triangle-budget previews; textures and the remaining M2 data/layout work are pending. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
+Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support UV/albedo textures, vertex colors, face modes and bounded triangle previews. The real Go2 costmap uses the shared texture cache. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
 
 Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; `--depth-formats-fixture` exercises raw U8/U16/F32 and PNG/TIFF/RVL depth with valid-block median reduction. The authentic RGB-D demo remains pending.
 
@@ -36,8 +36,23 @@ Use `--image-fixture` for color and luminance image panels alongside points. Raw
 
 Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside points. In-budget containers pass through; oversized images are box-reduced and re-encoded.
 
-Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains.
+Use `--camera-same-entity-fixture` for a JPEG and pinhole on one source entity, including clear/restart coverage. Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains.
 
 Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. PNG/TIFF/RVL depth formats are implemented; other colormaps remain pending.
 
-The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay and full M2 remain incomplete. A missing ROS 2 scan/marker recording is a later M2 acceptance blocker, not a blocker for Go2 replay.
+The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay software is complete against the supplied recording; hardware gates and the broader M2 catalogue remain. A missing ROS 2 scan/marker recording is a later M2 acceptance blocker, not a blocker for Go2 replay.
+
+Replay the supplied recording with:
+
+```sh
+scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --file /Volumes/M2_EXT_1/Development/Datasets/m2/go2-ar-nyboesgade-1.rrd
+```
+
+The client negotiates camera panel/plane/frustum composition, textured costmaps,
+map/lidar styles, frame arrows, odometry and recorded command-velocity plots, and an
+entity browser. Plots use source-specific windows because this recording contains
+long gaps. Camera, plots and spatial views have independent visibility controls.
+The real-recording Unity acceptance runner is
+`RerunXR.Spikes.Editor.Go2ReplayVerification.Run`; it requires the running source
+server and its `RERUN_XR_TOKEN`. Reports, captures and Android packages stay under
+the external `RERUN_XR_BUILDS` directory.

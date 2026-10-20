@@ -20,10 +20,14 @@ namespace RerunXR.Client
         readonly ClientWebSocket socket = new ClientWebSocket();
         readonly SemaphoreSlim sender = new SemaphoreSlim(1, 1);
         readonly Stopwatch clock = Stopwatch.StartNew();
+        readonly HashSet<ulong> outstandingBlobs = new HashSet<ulong>();
+        ulong[] prefetch = Array.Empty<ulong>();
         readonly double epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
         public SceneState Scene { get; } = new SceneState();
         public BlobCache Blobs { get; }
         public TimelineView Timeline { get; } = new TimelineView();
+        public event Action<ulong>? BlobUnavailable;
+        public string? PlaybackDiagnostic { get; private set; }
         public JObject? Hello { get; private set; }
         public JObject? Recording { get; private set; }
         public JObject? Blueprint { get; private set; }
@@ -38,9 +42,9 @@ namespace RerunXR.Client
         {
             if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
             await socket.ConnectAsync(endpoint, cancellation);
-            await SendAsync(new { type = "hello_request", protocol = Protocol, token, ts_client = Now,
+            await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments" }, rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view" }, rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -49,31 +53,39 @@ namespace RerunXR.Client
             try { await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellation); }
             finally { sender.Release(); }
         }
-        public async Task<string> ReceiveAsync(CancellationToken cancellation)
+        // Assemble transport fragments off the presentation context. Only the completed
+        // frame returns to the owner, so a large blob never costs one Unity frame per read.
+        async Task<(WebSocketMessageType Kind, byte[] Bytes)> ReadFrameAsync(CancellationToken cancellation)
         {
             using var stream = new MemoryStream();
             var buffer = new byte[16 * 1024]; WebSocketReceiveResult received;
             WebSocketMessageType? kind = null;
             do
             {
-                received = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation);
+                received = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation).ConfigureAwait(false);
                 if (received.MessageType == WebSocketMessageType.Close) throw new EndOfStreamException("Server closed the session");
                 if (kind.HasValue && kind.Value != received.MessageType) throw new InvalidDataException("Mixed WebSocket message types");
                 kind = received.MessageType;
                 if (stream.Length + received.Count > BinaryHeader.Size + BinaryHeader.MaxPayload) throw new InvalidDataException("Message exceeds session limit");
                 stream.Write(buffer, 0, received.Count);
             } while (!received.EndOfMessage);
-            var bytes = stream.ToArray();
-            if (kind == WebSocketMessageType.Binary)
+            return (kind!.Value, stream.ToArray());
+        }
+        public async Task<string> ReceiveAsync(CancellationToken cancellation)
+        {
+            var frame = await ReadFrameAsync(cancellation);
+            var bytes = frame.Bytes;
+            if (frame.Kind == WebSocketMessageType.Binary)
             {
                 var header = BinaryHeader.Read(bytes);
+                if (header.Minor > ((int?)Hello?["minor"] ?? 0)) throw new InvalidDataException("Unnegotiated binary minor");
                 switch (header.FourCC)
                 {
                     case "PNTS": _ = new PointTile(bytes); break;
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
                     case "DPTH": _ = new DepthTile(bytes); break;
-                    case "INST": _ = new InstanceTile(bytes); break;
+                    case "INST": _ = new InstanceWire(bytes); break;
                     case "POSE": _ = new PoseTile(bytes); break;
                     case "SERS": _ = new SeriesTile(bytes); break;
                     case "VSMP": _ = new VideoSample(bytes); break;
@@ -82,7 +94,10 @@ namespace RerunXR.Client
                 }
                 if (header.FourCC == "VSMP")
                     throw new InvalidDataException("Video delivery requires an active decoder session");
-                Blobs.Add(header.BlobId, bytes); return header.FourCC;
+                outstandingBlobs.Remove(header.BlobId);
+                Blobs.Add(header.BlobId, bytes);
+                await RequestMissingAsync(cancellation);
+                return header.FourCC;
             }
             if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Control frame exceeds session limit");
             var text = new UTF8Encoding(false, true).GetString(bytes);
@@ -100,10 +115,11 @@ namespace RerunXR.Client
                     if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
+                    outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
                     Recording = message; Timelines = timelines; break;
                 case "subscription":
                     var views = message["views"]?.ToObject<uint[]>() ?? throw new InvalidDataException("Missing subscription views");
-                    if (views.Length > 1 || views.Any(v => v != 0)) throw new InvalidDataException("Unknown subscription view");
+                    if (views.Distinct().Count() != views.Length || views.Any(v => (Blueprint?["views"] as JArray)?.Any(view => (uint?)view["view_id"] == v) != true)) throw new InvalidDataException("Unknown subscription view");
                     SubscribedViews = views; break;
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
@@ -114,14 +130,33 @@ namespace RerunXR.Client
                         throw new InvalidDataException("Entity attachments were not negotiated");
                     Scene.Apply(snapshot);
                     SceneRevision++;
-                    Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids));
-                    var missing = Scene.Representations.SelectMany(e => e.blob_ids).Concat(snapshot.prefetch).Distinct().Where(id => Blobs.Get(id) == null).ToArray();
-                    for (var start = 0; start < missing.Length; start += 256)
-                        await SendAsync(new { type = "blob_request", blob_ids = missing.Skip(start).Take(256).ToArray() }, cancellation);
+                    Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)));
+                    prefetch = snapshot.prefetch;
+                    await RequestMissingAsync(cancellation);
                     break;
-                case "error": throw new InvalidDataException((string?)message["code"] + ": " + (string?)message["message"]);
+                case "error":
+                    if (message["blob_id"]?.Type == JTokenType.Integer) {
+                        var unavailable = message["blob_id"]!.Value<ulong>();
+                        outstandingBlobs.Remove(unavailable);
+                        if((string?)message["code"]=="blob_unavailable") BlobUnavailable?.Invoke(unavailable);
+                    }
+                    if ((string?)message["code"] == "playback_paused") { PlaybackDiagnostic = (string?)message["message"]; break; }
+                    if ((string?)message["code"] == "blob_unavailable" && message["blob_id"]?.Type == JTokenType.Integer &&
+                        !Scene.Representations.SelectMany(entity => entity.blob_ids.Concat(entity.resource_blob_ids)).Contains(message["blob_id"]!.Value<ulong>())) { await RequestMissingAsync(cancellation); break; }
+                    throw new InvalidDataException((string?)message["code"] + ": " + (string?)message["message"]);
             }
             return type;
+        }
+        async Task RequestMissingAsync(CancellationToken cancellation)
+        {
+            var available = 256 - outstandingBlobs.Count;
+            if (available <= 0 || (outstandingBlobs.Count > 0 && available < 16)) return;
+            var missing = Scene.Representations.OrderBy(entity => entity.kind == "image" ? 0 : entity.kind == "series" ? 1 : 2)
+                .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(prefetch).Distinct()
+                .Where(id => !outstandingBlobs.Contains(id) && Blobs.Get(id) == null).Take(available).ToArray();
+            if (missing.Length == 0) return;
+            outstandingBlobs.UnionWith(missing);
+            await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
         public void Dispose() { socket.Dispose(); sender.Dispose(); }
     }

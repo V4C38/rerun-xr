@@ -28,18 +28,29 @@ Shader "RerunXR/Points"
                 InitIndirectDrawArgs(0);
                 uint vertex = GetIndirectVertexID_Base(input.vertex);
                 uint slot = vertex / (16384 * 6), pointIndex = vertex / 6 % 16384, corner = vertex % 6;
-                uint b = slot * 196656, rec = b + 48 + pointIndex * 8;
+                uint b = slot * 262192, rec = b + 48 + pointIndex * 8;
                 uint2 packed = _Arena.Load2(rec);
                 float3 q = float3(packed.x & 65535, packed.x >> 16, packed.y & 65535);
                 float3 p = asfloat(_Arena.Load3(b)) + q * asfloat(_Arena.Load3(b + 24));
                 float3 world = mul(_Scene, float4(p, 1)).xyz;
                 float2 corners[6] = {float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1)};
                 o.uv = corners[corner];
-                float radius = asfloat(_Arena.Load(b + 44)) * length(_Scene[0].xyz);
+                uint count = _Arena.Load(b + 36), flags = _Arena.Load(b + 40);
+                float radius = asfloat(_Arena.Load(b + 44));
+                if ((flags & 4) != 0) radius = asfloat(_Arena.Load(b + 48 + count * 12 + pointIndex * 4));
+                else if ((flags & 2) != 0) radius = -radius;
                 float3 right = float3(UNITY_MATRIX_I_V._m00, UNITY_MATRIX_I_V._m10, UNITY_MATRIX_I_V._m20);
                 float3 up = float3(UNITY_MATRIX_I_V._m01, UNITY_MATRIX_I_V._m11, UNITY_MATRIX_I_V._m21);
-                world += (right * o.uv.x + up * o.uv.y) * radius;
-                o.position = TransformWorldToHClip(world);
+                if (radius < 0)
+                {
+                    o.position = TransformWorldToHClip(world);
+                    o.position.xy += o.uv * (-radius) * 2 / _ScaledScreenParams.xy * o.position.w;
+                }
+                else
+                {
+                    world += (right * o.uv.x + up * o.uv.y) * radius * length(_Scene[0].xyz);
+                    o.position = TransformWorldToHClip(world);
+                }
                 uint rgba = _Arena.Load(b + 48 + _Arena.Load(b + 36) * 8 + pointIndex * 4);
                 o.color = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255.0;
                 o.color.rgb = SRGBToLinear(o.color.rgb);

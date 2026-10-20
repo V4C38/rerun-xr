@@ -23,6 +23,7 @@ namespace RerunXR.Client
     public class ScenePart
     {
         public string kind = "points";
+        public ulong[] resource_blob_ids = Array.Empty<ulong>();
         public ulong[] blob_ids = Array.Empty<ulong>(); public float[] pos = new float[3];
         public float[] quat = new float[] { 0, 0, 0, 1 }; public float[] scale = new float[] { 1, 1, 1 };
         public Rate rate = new Rate(); public Density density = new Density();
@@ -36,7 +37,7 @@ namespace RerunXR.Client
         public ScenePart[] attachments = Array.Empty<ScenePart>();
         internal SceneEntity WithPart(ScenePart part) => new SceneEntity {
             entity_idx = entity_idx, view_id = view_id, kind = part.kind,
-            blob_ids = part.blob_ids, pos = part.pos, quat = part.quat, scale = part.scale,
+            blob_ids = part.blob_ids, resource_blob_ids = part.resource_blob_ids, pos = part.pos, quat = part.quat, scale = part.scale,
             rate = part.rate, density = part.density, Parameters = part.Parameters };
     }
     public sealed class SceneSnapshot
@@ -63,7 +64,7 @@ namespace RerunXR.Client
                 var parts = new[] { source }.Concat(source.attachments.Select(part => part == null ? throw new InvalidDataException("Null attachment") : source.WithPart(part)));
                 foreach (var entity in parts)
                 {
-                    if (string.IsNullOrEmpty(entity.kind) || !kinds.Add(entity.kind) || entity.blob_ids == null || entity.Parameters == null ||
+                    if (string.IsNullOrEmpty(entity.kind) || !kinds.Add(entity.kind) || entity.blob_ids == null || entity.resource_blob_ids == null || entity.Parameters == null ||
                         entity.pos == null || entity.quat == null || entity.scale == null || entity.rate == null || entity.density == null ||
                         entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 ||
                         entity.pos.Concat(entity.quat).Concat(entity.scale).Any(value => float.IsNaN(value) || float.IsInfinity(value)))

@@ -18,6 +18,10 @@ namespace RerunXR.Presentation
         public PointRenderer points;
         public RoboticsLineRenderer lines;
         public RoboticsMeshRenderer meshes;
+        public InstanceRenderer instances;
+        public ReplayWorkspacePanels WorkspacePanels { get; private set; }
+        public IEnumerable<SeriesPanelRenderer> PlotPanels => plotPanels.Values;
+        readonly Dictionary<uint, SeriesPanelRenderer> plotPanels = new Dictionary<uint, SeriesPanelRenderer>();
         public DepthCloudRenderer depths;
         public ImagePanelRenderer images;
         public MotionSystem motion;
@@ -33,8 +37,8 @@ namespace RerunXR.Presentation
         CanvasGroup panel;
         Canvas panelCanvas;
         MotionSystem panelMotion;
-        float sceneHalfHeight;
-        bool dirty, fitted;
+        float sceneHalfHeight, fittedExtent;
+        bool dirty, fitted, hasFittedGeometry;
         float lastScrub;
         float nextTimeRequest;
         long? pendingTime;
@@ -60,16 +64,19 @@ namespace RerunXR.Presentation
                 token = intent.Call<string>("getStringExtra", "rerun_xr_token") ?? token;
             }
 #endif
+            if (instances == null) instances = points.gameObject.AddComponent<InstanceRenderer>();
+            instances.points = points; instances.motion = motion;
             BuildPanel();
+            images.FocusRequested += FocusEntity;
             if (!string.IsNullOrWhiteSpace(token)) Connect();
         }
         public async void Connect()
         {
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
-            var session = new RerunXRSession(); Session = session; Ready = fitted = false;
+            var session = new RerunXRSession(); session.BlobUnavailable += images.CancelUnavailable; Session = session; Ready = fitted = hasFittedGeometry = false;
             depths.ResetScene(); images.ResetScene();
-            pendingTime = null; subscriptionRequested = true; sceneHalfHeight = 0;
+            pendingTime = null; subscriptionRequested = true; sceneHalfHeight = fittedExtent = 0;
             appliedSceneRevision = 0;
             motion.requested = false; panelMotion.requested = true;
             try
@@ -81,6 +88,7 @@ namespace RerunXR.Presentation
                 while (!cancellation.IsCancellationRequested)
                 {
                     var type = await session.ReceiveAsync(cancellation);
+                    if (type == "error" && session.PlaybackDiagnostic != null) Status = "Playback paused: " + session.PlaybackDiagnostic;
                     if (type == "blueprint")
                     {
                         var coordinates = (string)session.Blueprint["views"]?[0]?["view_coordinates"];
@@ -88,10 +96,10 @@ namespace RerunXR.Presentation
                     }
                     if (type == "recording")
                     {
-                        Ready = fitted = false; sceneHalfHeight = 0; pendingTime = null;
+                        Ready = fitted = hasFittedGeometry = false; sceneHalfHeight = fittedExtent = 0; pendingTime = null;
                         images.ResetScene(); depths.ResetScene();
                     }
-                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ") dirty = true;
+                    if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG " || type == "INST" || type == "SERS") dirty = true;
                     if (type == "scene" && !Ready)
                     {
                         Ready = true;
@@ -123,6 +131,7 @@ namespace RerunXR.Presentation
             if (Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
             if (Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
             FlushTimeRequest();
+            if(Session!=null) images.Playing = Session.Timeline.Current.mode == "playing";
             if (Ready && fitted)
             {
                 if (motion.requested && !subscriptionRequested) SetSubscription(true);
@@ -130,28 +139,41 @@ namespace RerunXR.Presentation
             }
             if (Session != null && Ready && Loading)
             {
-                var ids = Session.Scene.Representations.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var lineIds = Session.Scene.Representations.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var meshIds = Session.Scene.Representations.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var depthEntities = Session.Scene.Representations.Where(e => e.kind == "depth").ToArray();
+                WorkspacePanels?.Apply(Session.Blueprint, Session.Recording, Session.Scene.Representations);
+                if (Session.Blueprint?["views"] is JArray layoutViews && WorkspacePanels != null)
+                    foreach (var layoutView in layoutViews.OfType<JObject>())
+                        if (WorkspacePanels.TryGetViewRect(layoutView["view_id"].Value<uint>(), out var layoutRect)) images.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
+                var representations = Session.Scene.Representations.Where(e => WorkspacePanels == null || WorkspacePanels.SourceVisible(e.entity_idx)).ToArray();
+                var ids = representations.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var lineIds = representations.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var meshIds = representations.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var depthEntities = representations.Where(e => e.kind == "depth").ToArray();
                 var depthIds = depthEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var imageEntities = Session.Scene.Representations.Where(e => e.kind == "image").ToArray();
-                var imageIds = imageEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
-                var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).ToArray();
+                var imageEntities = representations.Where(e => e.kind == "image").ToArray();
+                var imageIds = imageEntities.SelectMany(e => e.blob_ids).Concat(Session.Scene.Representations.SelectMany(e => e.resource_blob_ids)).Distinct().ToArray();
+                var instanceIds = representations.Where(e => e.kind == "instances").SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).Concat(instanceIds).ToArray();
                 try
                 {
-                    var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 192 * 1024 + 48 : 1024 * 1024);
-                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 8 * 1024 : 256 * 1024);
-                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 8 * 1024 : 256 * 1024);
-                    var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, motion.manipulating ? 16 * 1024 - 48 : 256 * 1024);
-                    var imagesReady = images.Apply(imageIds, Session.Blobs, motion.manipulating ? 32 * 1024 : 256 * 1024);
+                    // Aggregate normal allowance is 6 MiB; manipulation stays below 2 MiB.
+                    // The point allowance also fits a maximum minor-1 radius tile atomically.
+                    var pointsReady = points.Apply(ids, Session.Blobs, motion.manipulating ? 512 * 1024 : 1024 * 1024);
+                    var instancesReady = instances.Apply(instanceIds, Session.Blobs, motion.manipulating ? 64 * 1024 : 256 * 1024);
+                    instances.Visible.Clear(); instances.Visible.AddRange(instanceIds);
+                    var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, motion.manipulating ? 64 * 1024 : 256 * 1024);
+                    var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, motion.manipulating ? 64 * 1024 : 256 * 1024);
+                    var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, motion.manipulating ? 128 * 1024 : 256 * 1024);
+                    var imagesReady = images.Apply(imageIds, Session.Blobs, motion.manipulating ? 1024 * 1024 : 4 * 1024 * 1024);
                     if (images.Revision != Session.SceneRevision) images.SetScene(imageEntities, Session.SceneRevision);
                     if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
                     depths.ApplyColor(Session.Scene.Representations, images);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
-                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady;
+                    meshes.SetScene(Session.Scene.Representations, images);
+                    meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady || !instancesReady;
+                    var plotsReady = ApplyPlots(representations);
+                    dirty |= !plotsReady;
                     if (!dirty) appliedSceneRevision = Session.SceneRevision;
-                    if (!fitted && geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
+                    if (geometry.Length > 0 && geometry.All(id => Session.Blobs.Get(id) != null))
                     {
                         var bounds = new Bounds(); var first = true;
                         void Include(float[] min, float[] max)
@@ -168,6 +190,7 @@ namespace RerunXR.Presentation
                             else { var tile = new MeshTile(bytes); min = tile.Min; max = tile.Max; }
                             Include(min, max);
                         }
+                        foreach (var id in instanceIds) if (instances.TryBounds(id, out var instanceMin, out var instanceMax)) Include(new[] { instanceMin.x, instanceMin.y, instanceMin.z }, new[] { instanceMax.x, instanceMax.y, instanceMax.z });
                         foreach (var cloud in depths.Visible) Include(cloud.Projection.bounds_min, cloud.Projection.bounds_max);
                         foreach (var entity in imageEntities)
                         {
@@ -179,9 +202,15 @@ namespace RerunXR.Presentation
                                 Include(point, point);
                             }
                         }
-                        points.recordingCenter = bounds.center;
-                        sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
-                        motion.SetInitialScale(Mathf.Min(1, .6f / Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z))))); fitted = true; Show();
+                        var extent = Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y,bounds.size.z)));
+                        // Calibration/markers can precede the map. Expand the initial fit when
+                        // substantial spatial data arrives, without resetting ordinary updates.
+                        if (!hasFittedGeometry || (!motion.manipulating && extent > fittedExtent * 1.5f)) {
+                            points.recordingCenter = bounds.center;
+                            sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
+                            motion.SetInitialScale(Mathf.Min(1, .6f / extent));
+                            fittedExtent = extent; fitted = hasFittedGeometry = true; Show();
+                        }
                     }
                     if (!fitted && geometry.Length == 0) { fitted = true; Show(); }
                     var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
@@ -192,6 +221,21 @@ namespace RerunXR.Presentation
                 }
                 catch (Exception error) { Status = error.Message; dirty = false; }
             }
+            if (Session != null) foreach (var plot in plotPanels.Values)
+            {
+                plot.SetCursor(Session.Timeline.Current.t);
+                plot.GetComponent<Canvas>().enabled = motion.Visibility != WorkspaceVisibility.Hidden && (WorkspacePanels == null || WorkspacePanels.VisibleViews.Contains(plot.ViewId));
+                plot.GetComponent<CanvasGroup>().alpha = motion.Opacity;
+                var index = plotPanels.Keys.OrderBy(v => v).ToList().IndexOf(plot.ViewId);
+                var position = new Vector3(.6f, .25f + index * .32f, 0);
+                if (WorkspacePanels != null && WorkspacePanels.TryGetViewRect(plot.ViewId, out var rectangle))
+                {
+                    position = new Vector3((rectangle.center.x-.5f)*1.6f, .35f+(.5f-rectangle.center.y)*.9f, 0);
+                    plot.transform.localScale = Vector3.one * Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/280)*.94f;
+                }
+                plot.transform.SetPositionAndRotation(motion.transform.position + motion.transform.rotation * position, motion.transform.rotation);
+            }
+            if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive(motion.Visibility != WorkspaceVisibility.Hidden || !Ready);
             if (panel != null)
             {
                 if (Ready && fitted)
@@ -216,7 +260,28 @@ namespace RerunXR.Presentation
             if (!Ready || Session == null || Time.unscaledTime - lastScrub < .1f) return;
             lastScrub = Time.unscaledTime;
             var definition = Session.ActiveTimeline; if (definition == null) return;
-            QueueTime(definition.name, definition.Bounds.Step(Session.Timeline.Current.t, direction));
+            SendReplayControl(new { type = "step_request", direction = direction < 0 ? -1 : 1 });
+        }
+        public void TogglePlayback()
+        {
+            if (!Ready || Session == null) return;
+            var current = Session.Timeline.Current;
+            SendReplayControl(new { type = "time_request", mode = current.mode == "playing" ? "paused" : "playing" });
+        }
+        public void ChangePlaybackSpeed()
+        {
+            if (!Ready || Session == null) return;
+            var current = Session.Timeline.Current;
+            var next = current.speed < .75 ? 1.0 : current.speed < 1.5 ? 2.0 : .5;
+            SendReplayControl(new { type = "time_request", speed = next });
+        }
+        async void SendReplayControl(object request)
+        {
+            if (Session == null || lifetime == null) return;
+            var session = Session; var cancellation = lifetime.Token;
+            try { await session.SendAsync(request, cancellation); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
         }
         public void SeekFraction(double fraction)
         {
@@ -243,9 +308,75 @@ namespace RerunXR.Presentation
         async void SetSubscription(bool visible)
         {
             var session = Session; var cancellation = lifetime.Token; subscriptionRequested = visible;
-            try { await session.SendAsync(new { type = "subscribe_request", views = visible ? new uint[] { 0 } : Array.Empty<uint>() }, cancellation); }
+            try { await session.SendAsync(new { type = "subscribe_request", views = visible ? (WorkspacePanels?.VisibleViews ?? new uint[] { 0 }) : Array.Empty<uint>() }, cancellation); }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
+        }
+        bool ApplyPlots(IEnumerable<SceneEntity> entities)
+        {
+            var series = entities.Where(e => e.kind == "series").ToArray();
+            var keep = new HashSet<uint>(series.Select(e => e.view_id));
+            foreach (var id in plotPanels.Keys.Where(id => !keep.Contains(id)).ToArray()) { Destroy(plotPanels[id].gameObject); plotPanels.Remove(id); }
+            var ready = true;
+            foreach (var entity in series)
+            {
+                if (entity.Parameters["window"] is not JArray window || window.Count != 2) continue;
+                var start = window[0].Value<long>(); var end = window[1].Value<long>();
+                if (!plotPanels.TryGetValue(entity.view_id, out var plot))
+                {
+                    var root = new GameObject("Recorded scalar plot", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(transform, false);
+                    root.transform.localScale = Vector3.one * .000625f * theme.xrScale;
+                    root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
+                    plot = root.AddComponent<SeriesPanelRenderer>();
+                    var viewId = entity.view_id;
+                    plot.Initialize(viewId, (string)entity.Parameters["name"] ?? "Recorded scalars", (string)entity.Parameters["units"] ?? "", theme, start, end, (lo, hi) => RequestPlotWindow(viewId,lo,hi));
+                    plotPanels.Add(entity.view_id,plot);
+                }
+                plot.SetTemporal((string)entity.Parameters["time_type"] != "sequence");
+                plot.SetWindow(start,end);
+                if (entity.Parameters["series"] is JArray names) foreach (var name in names.OfType<JObject>()) plot.SetSeriesName(name["entity_idx"].Value<uint>(), (string)name["name"]);
+                foreach (var id in entity.blob_ids)
+                {
+                    var bytes = Session.Blobs.Get(id); if (bytes == null) {ready = false; continue;}
+                    plot.Apply(new SeriesTile(bytes));
+                }
+            }
+            return ready;
+        }
+        async void RequestPlotWindow(uint viewId,long start,long end)
+        {
+            if (Session == null || lifetime == null) return;
+            try { await Session.SendAsync(new { type="plot_window_request",view_id=viewId,start,end,pixels=640 },lifetime.Token); }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { Status=error.Message; }
+        }
+        public void FocusEntity(PresentationKey key)
+        {
+            var entity = Session?.Scene.Representations.FirstOrDefault(e => e.Key.Equals(key));
+            if (entity == null) return;
+            var first=true; var bounds=new Bounds();
+            void Include(Vector3 value) { if(first){bounds=new Bounds(value,Vector3.zero);first=false;}else bounds.Encapsulate(value); }
+            foreach(var rep in Session.Scene.Representations.Where(e=>e.entity_idx==entity.entity_idx))
+            {
+                if(rep.Parameters["image_plane"] is JArray plane) foreach(var corner in plane.OfType<JArray>()) Include(new Vector3(corner[0].Value<float>(),corner[1].Value<float>(),corner[2].Value<float>()));
+                if(rep.Parameters["bounds_min"] is JArray min && rep.Parameters["bounds_max"] is JArray max) {Include(new Vector3(min[0].Value<float>(),min[1].Value<float>(),min[2].Value<float>()));Include(new Vector3(max[0].Value<float>(),max[1].Value<float>(),max[2].Value<float>()));}
+                foreach(var id in rep.blob_ids)
+                {
+                    var bytes=Session.Blobs.Get(id);if(bytes==null)continue;
+                    var header=BinaryHeader.Read(bytes);float[] lo=null,hi=null;
+                    if(header.FourCC=="PNTS"){var tile=new PointTile(bytes);lo=tile.Min;hi=tile.Max;}
+                    else if(header.FourCC=="LINE"){var tile=new LineTile(bytes);lo=tile.Min;hi=tile.Max;}
+                    else if(header.FourCC=="MESH"){var tile=new MeshTile(bytes);lo=tile.Min;hi=tile.Max;}
+                    else if(header.FourCC=="INST" && instances.TryBounds(id,out var a,out var b)){Include(a);Include(b);}
+                    if(lo!=null){Include(new Vector3(lo[0],lo[1],lo[2]));Include(new Vector3(hi[0],hi[1],hi[2]));}
+                }
+            }
+            if(first)return;
+            points.recordingCenter=bounds.center;
+            var extent=Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
+            if(extent>.001f)motion.SetInitialScale(Mathf.Min(1,.6f/extent));
+            sceneHalfHeight=Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y)*.5f;
+            Show();
         }
         void OnGUI()
         {
@@ -268,7 +399,7 @@ namespace RerunXR.Presentation
         public async void SelectRecording(string store)
         {
             if (Session == null || lifetime == null) return;
-            try { Ready = fitted = false; await Session.SendAsync(new { type = "recording_request", store_id = store }, lifetime.Token); }
+            try { Ready = fitted = hasFittedGeometry = false; await Session.SendAsync(new { type = "recording_request", store_id = store }, lifetime.Token); }
             catch (Exception error) { Status = error.Message; }
         }
         void BuildPanel()
@@ -284,6 +415,10 @@ namespace RerunXR.Presentation
             panelCanvas = canvas;
             panel = root.GetComponent<CanvasGroup>();
             Timeline = root.AddComponent<TimelinePanel>(); Timeline.Initialize(this, panel);
+            var workspaceRoot = new GameObject("Workspace browser"); workspaceRoot.transform.SetParent(anchor.transform, false);
+            WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);
+            WorkspacePanels.VisibilityChanged += () => { dirty = true; if (Ready) SetSubscription(motion.requested); };
+            WorkspacePanels.FocusRequested += FocusEntity;
             var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
         void OnDestroy() { lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }

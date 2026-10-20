@@ -9,7 +9,7 @@ float4x4 _Scene, _LeftVP, _RightVP;
 float3 _Camera;
 float _Pixels, _TargetPixels;
 uint _Count, _MaxVisible, _EyeInstances;
-#define SLOT_BYTES 196656
+#define SLOT_BYTES 262192
 bool InFrustum(float3 p, float radius, float4x4 vp)
 {
     float4 q = mul(vp, float4(p, 1));
@@ -24,7 +24,11 @@ bool InFrustum(float3 p, float radius, float4x4 vp)
     uint b = _Slots[id.x] * SLOT_BYTES;
     float3 lo = asfloat(_Arena.Load3(b)), hi = asfloat(_Arena.Load3(b + 12));
     float3 center = mul(_Scene, float4((lo + hi) * .5, 1)).xyz;
-    float radius = max(length(mul((float3x3)_Scene, hi - lo) * .5), asfloat(_Arena.Load(b + 44)) * length(_Scene[0].xyz));
+    float sourceRadius = asfloat(_Arena.Load(b + 44));
+    uint flags = _Arena.Load(b + 40);
+    if ((flags & 2) != 0) sourceRadius *= max(.01, distance(center, _Camera)) / max(1., _Pixels);
+    else sourceRadius *= length(_Scene[0].xyz);
+    float radius = length(mul((float3x3)_Scene, hi - lo) * .5) + sourceRadius;
     float projected = radius * _Pixels / max(.01, distance(center, _Camera) - radius);
     uint wanted = min(_Arena.Load(b + 36), max(1, (uint)(projected * projected / max(1, _TargetPixels))));
     if (!InFrustum(center, radius, _LeftVP) && !InFrustum(center, radius, _RightVP)) wanted = 0;

@@ -5,6 +5,7 @@ static class M2WireChecks
 {
     public static void Run()
     {
+        SpatialStyleChecks.Run();
         var fixtures = JObject.Parse(File.ReadAllText("tests/fixtures/m2-wire.json"));
         byte[] Frame(string kind) => Convert.FromHexString((string)fixtures[kind]!);
         void Read(string kind, byte[] bytes)

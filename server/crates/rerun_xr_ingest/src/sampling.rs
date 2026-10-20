@@ -119,6 +119,27 @@ pub(crate) fn sample(
             sample_time = first_after_clear;
         }
     }
+    if sample_time < time
+        && recording
+            .db
+            .latest_at(&LatestAtQuery::new(name, sample_time), path, [component])
+            .component_batch_raw(component)
+            .is_none_or(|values| values.is_empty())
+    {
+        // A clear can precede the grid boundary while its restart follows it.
+        // Actual-cursor presence is already known; start this lifetime at its first
+        // available component row instead of querying an empty grid cell.
+        let Some(&first_visible) = times.range(sample_time..=time).find(|&&candidate| {
+            recording
+                .db
+                .latest_at(&LatestAtQuery::new(name, candidate), path, [component])
+                .component_batch_raw(component)
+                .is_some_and(|values| !values.is_empty())
+        }) else {
+            return Ok(None);
+        };
+        sample_time = first_visible;
+    }
     Ok(Some(Sample {
         time: sample_time,
         source_hz,

@@ -16,13 +16,20 @@ pub struct ImageTile {
 }
 impl ImageTile {
     pub fn encode(&self) -> Result<Vec<u8>> {
+        self.encode_with_pixel_limit(MAX_IMAGE_PIXELS)
+    }
+    /// Minor-1 material texture, sharing the IMG layout with a separately negotiated cap.
+    pub fn encode_texture(&self) -> Result<Vec<u8>> {
+        self.encode_with_pixel_limit(MAX_TEXTURE_PIXELS)
+    }
+    fn encode_with_pixel_limit(&self, limit: usize) -> Result<Vec<u8>> {
         let count = self.width as usize * self.height as usize;
         ensure!(
             self.width > 0
                 && self.height > 0
                 && self.width <= 4096
                 && self.height <= 4096
-                && count <= MAX_IMAGE_PIXELS,
+                && count <= limit,
             "Invalid IMG dimensions or pixels"
         );
         match self.format {
@@ -51,6 +58,10 @@ impl ImageTile {
             }
             _ => bail!("Unsupported IMG format"),
         }
+        ensure!(
+            8 + self.body.len() <= crate::MAX_PAYLOAD,
+            "IMG exceeds payload limit"
+        );
         let mut bytes = Vec::with_capacity(8 + self.body.len());
         bytes.extend(self.width.to_le_bytes());
         bytes.extend(self.height.to_le_bytes());
@@ -59,6 +70,12 @@ impl ImageTile {
         Ok(bytes)
     }
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_with_pixel_limit(bytes, MAX_IMAGE_PIXELS)
+    }
+    pub fn decode_texture(bytes: &[u8]) -> Result<Self> {
+        Self::decode_with_pixel_limit(bytes, MAX_TEXTURE_PIXELS)
+    }
+    fn decode_with_pixel_limit(bytes: &[u8], limit: usize) -> Result<Self> {
         ensure!(bytes.len() >= 8, "Truncated IMG");
         let width = u16::from_le_bytes(bytes[..2].try_into()?);
         let height = u16::from_le_bytes(bytes[2..4].try_into()?);
@@ -72,7 +89,7 @@ impl ImageTile {
             format: bytes[4],
             body: bytes[8..].to_vec(),
         };
-        tile.encode()?;
+        tile.encode_with_pixel_limit(limit)?;
         Ok(tile)
     }
 }

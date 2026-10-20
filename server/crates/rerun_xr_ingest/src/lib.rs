@@ -1,4 +1,5 @@
 //! M0 read-path experiments using the pinned upstream Rerun store and transforms.
+mod annotations;
 pub mod depth;
 mod depth_decode;
 pub mod geometry;
@@ -7,7 +8,9 @@ pub mod lazy;
 pub mod meshes;
 pub mod robotics;
 mod sampling;
+pub mod series;
 pub mod source;
+pub mod temporal;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};

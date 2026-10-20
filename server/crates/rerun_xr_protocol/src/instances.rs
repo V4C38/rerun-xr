@@ -79,6 +79,8 @@ pub struct Instance {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Instances {
     pub primitive: Primitive,
+    /// Minor-1 screen-arrow extension: X/Y scales are UI radii, Z is full arrow length.
+    pub screen_space: bool,
     pub instances: Vec<Instance>,
 }
 impl Instances {
@@ -87,7 +89,19 @@ impl Instances {
             self.instances.len() <= (MAX_PAYLOAD - 8) / 44,
             "INST exceeds payload limit"
         );
-        let mut bytes = vec![self.primitive as u8, 0, 0, 0];
+        ensure!(
+            !self.screen_space || matches!(self.primitive, Primitive::Cylinder | Primitive::Cone),
+            "Screen-arrow INST primitive must be cylinder or cone"
+        );
+        if self.screen_space {
+            ensure!(
+                self.instances.iter().all(|i| i.pose.scale[0] > 0.
+                    && i.pose.scale[0] == i.pose.scale[1]
+                    && i.pose.scale[2] >= 0.),
+                "Invalid screen-arrow dimensions"
+            );
+        }
+        let mut bytes = vec![self.primitive as u8, u8::from(self.screen_space), 0, 0];
         bytes.extend((self.instances.len() as u32).to_le_bytes());
         for instance in &self.instances {
             instance.pose.write(&mut bytes)?;
@@ -96,18 +110,38 @@ impl Instances {
         Ok(bytes)
     }
     pub fn decode(bytes: &[u8]) -> Result<Self> {
+        Self::decode_minor(bytes, 0)
+    }
+    pub fn decode_minor(bytes: &[u8], minor: u16) -> Result<Self> {
+        ensure!(minor <= 1, "Unknown INST minor");
         ensure!((8..=MAX_PAYLOAD).contains(&bytes.len()), "Truncated INST");
         let primitive = Primitive::try_from(bytes[0])?;
-        ensure!(bytes[1..4] == [0; 3], "Nonzero INST padding");
+        ensure!(
+            bytes[1] <= 1 && (minor == 1 || bytes[1] == 0) && bytes[2..4] == [0; 2],
+            "Unknown INST flags or padding"
+        );
+        ensure!(
+            bytes[1] == 0 || matches!(primitive, Primitive::Cylinder | Primitive::Cone),
+            "Invalid screen-arrow primitive"
+        );
         let n = u32::from_le_bytes(bytes[4..8].try_into()?) as u64;
         ensure!(8 + n * 44 == bytes.len() as u64, "Invalid INST count");
         Ok(Self {
             primitive,
+            screen_space: bytes[1] != 0,
             instances: bytes[8..]
                 .chunks_exact(44)
                 .map(|b| {
+                    let pose = Pose::read(&b[..40])?;
+                    ensure!(
+                        bytes[1] == 0
+                            || (pose.scale[0] > 0.
+                                && pose.scale[0] == pose.scale[1]
+                                && pose.scale[2] >= 0.),
+                        "Invalid screen-arrow dimensions"
+                    );
                     Ok(Instance {
-                        pose: Pose::read(&b[..40])?,
+                        pose,
                         rgba: b[40..44].try_into()?,
                     })
                 })

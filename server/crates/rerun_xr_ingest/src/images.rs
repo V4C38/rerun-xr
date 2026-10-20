@@ -876,7 +876,7 @@ mod tests {
                     recording.log(path, &a::Clear::flat())?;
                 }
             }
-            if frame < 5 || frame >= 7 {
+            if !(5..7).contains(&frame) {
                 recording.log(
                     "raw",
                     &a::Image::from_rgb24(vec![frame as u8; 64 * 48 * 3], [64, 48]),
@@ -909,7 +909,13 @@ mod tests {
             }
             assert_eq!(images.len(), 2);
             for image in images {
-                assert!(image.reason.is_none(), "{:?}", image.reason);
+                assert!(
+                    image.reason.is_none(),
+                    "cursor={cursor}, path={}, sample={}: {:?}",
+                    image.path,
+                    image.sample_time,
+                    image.reason
+                );
                 assert!(image.tile.is_some());
                 assert_eq!(image.camera_path.as_deref(), Some(image.path.as_str()));
                 let camera = cameras

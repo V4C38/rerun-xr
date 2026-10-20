@@ -17,10 +17,10 @@ for replaying this recording. No complete M0–M7 exit gate has passed.
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
-| M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Partial implementation: points, lines, wireframe boxes, colored meshes, raw and PNG/TIFF/RVL depth clouds, pinhole frustums, raw color and JPEG/PNG image panels, camera image planes, RGB-D registration, auto 3D layout and diagnostics | Active: actual Go2 camera, textured costmap, spatial styling/frames, four plots, layout and playback; broader M2 feature catalog follows Go2 acceptance |
+| M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
+| M2 — Robotics data/layout | Go2 source/transport/Unity features verified: camera, textured costmap, source spatial styles/frames/arrows, four plots, workspace and playback; earlier image/depth formats retained | PICO hardware gates, broader M2 catalog and real RGB-D/ROS demos |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
-| M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
+| M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, general playback/scale orchestration, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
@@ -35,6 +35,71 @@ remain open. No calendar ETA or total completion percentage is established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Complete Go2 replay feature delivery (20 October)
+
+Implemented G1–G6 together on `main`, with source extraction, negotiated wire formats,
+portable readers, Unity rendering and pointer controls. The shared recording is used
+unchanged; no generated sensor or command data replaces its streams.
+
+- Camera: same-source JPEG panel, plane and frustum; calibrated focus, clear/restart,
+  reverse seeks and immutable texture sharing across independent views.
+- Costmap/spatial: real mesh UV texture, material/face semantics and GPU pixel checks;
+  annotation palettes, signed/per-point radii, named coordinate frames, robot fill and
+  wires, and solid instanced arrows with source/default sizing.
+- Plots/workspace: four recorded scalar channels, indexed visible windows and min/max
+  buckets, gap handling, separate command units, cursor markers, pan/zoom, blueprint
+  container layout and a filtered, recycled 18-row entity browser.
+- Playback: server clock, pause/play/speeds, indexed actual-update steps, sparse source
+  activity markers, transactional budgets and generation-ordered blob history.
+- Delivery: transport fragments assemble off the Unity context; completed frames apply
+  on the owner. Pulls deduplicate with at most 256 outstanding blobs. Images finish one
+  selected frame per source before selecting the newest, retaining the last completed
+  texture and associated calibration. Pauses/seeks cancel obsolete work.
+
+The full portable run passed 75 Rust tests (plus four separately executed authentic
+recording tests), 14 Python tests and all ten Rust-to-C# fixture sessions. Managed
+checks include an actual delayed-fragment WebSocket test proving bounded context
+posts and owner-only scene/cache mutation. Formatting and strict Clippy pass.
+
+Authentic transport checks cover 26 timestamps across the entire sparse extent,
+repeated/reverse seeks, per-view visibility, actual-update steps, 0.5×/1×/2× playback,
+instance reduction and transactional budget failure. Unity verifies actual source
+textures, visible per-series traces, camera/browser visibility, map source controls,
+plot pan/zoom and pointer focus. The final active-camera 30-second run completed 166 scene
+revisions and 13 presented camera images within bounded residency. Throughput on a
+physical PICO remains unverified.
+
+The camera's 2,078 rows occupy only the first approximately 149 seconds. Later source
+timestamps hold the last image; testing active camera updates uses the recorded early
+interval, rather than assuming the final six-hour timeline segment contains frames.
+All datasets, captures, reports and packages remain on the external SSD.
+
+Current evidence: `Builds/go2/verification.json`, `Builds/go2/*.png`,
+`Builds/go2-feature-transport-full-range-final.json`, `Builds/go2-portable-final.log`
+and `Builds/go2-unity-replay-final.log`, plus a complete cold-server repeat in
+`Builds/go2-unity-replay-cold.log`. The acceptance runner waits for a fresh
+scene revision after each seek, including cold source startup.
+
+The fresh development-signed Android ARM64 IL2CPP build passes package validation:
+81,159,604 bytes; SHA-256
+`061cc93445b9507f02af229e32d48716a7755df530425226c6770903a0af9a72`.
+`Builds/go2/package-verification.json` verifies signature, ARM64-only libraries,
+decoder exports/system dependencies, notices and generated IL2CPP call sites.
+PICO/XR validation reports zero required errors and one API-selection recommendation.
+Build log: `Builds/go2-android-build-final.log`; package:
+`Builds/go2/rerun-xr-replay.apk`. Physical load/execution is unverified.
+
+**Go2 replay software complete; hardware gates pending.** This closes the supplied
+recording’s G1–G6 software delivery, not the full M2 catalogue or its RGB-D/ROS demos.
+Historical upload-budget notes below are superseded: current aggregate allowance is
+6 MiB/frame normally and below 2 MiB while manipulating; the image time guard remains.
+
+Expansion limits outside the supplied recording remain: minor-1 encoded textures
+above the decoder’s 16 MiB staging capacity need explicit admission/reduction, and
+the fixed point arena can exhaust tile slots before the advertised 8M-point cap
+on highly fragmented sources. Cover these in broader M2 texture admission and M4
+scale/residency work; the Go2 camera, costmap and point set fit the measured limits.
 
 ## M0 local checkpoint
 

@@ -56,6 +56,7 @@ namespace RerunXR.Client
     {
         public BinaryHeader Header { get; }
         public Primitive Primitive { get; }
+        public bool ScreenSpace { get; }
         public PrimitiveInstance[] Instances { get; }
         public const int RecordsOffset = BinaryHeader.Size + 8;
         public const int RecordSize = 44;
@@ -63,13 +64,24 @@ namespace RerunXR.Client
         {
             using var reader = PayloadReader.Open(frame, "INST", 8, out var header); Header = header;
             var primitive = reader.ReadByte();
-            if (primitive > 4 || reader.ReadByte() != 0 || reader.ReadByte() != 0 || reader.ReadByte() != 0)
+            var flags = reader.ReadByte();
+            ScreenSpace = flags == 1;
+            if (primitive > 4 || flags > 1 || (Header.Minor == 0 && flags != 0) || reader.ReadByte() != 0 || reader.ReadByte() != 0)
                 throw new InvalidDataException("Invalid INST primitive or padding");
             Primitive = (Primitive)primitive;
+            if (ScreenSpace && Primitive != Primitive.Cylinder && Primitive != Primitive.Cone) throw new InvalidDataException("Invalid screen-arrow primitive");
             var count = reader.ReadUInt32();
             if (8L + count * 44L != Header.PayloadLength) throw new InvalidDataException("Invalid INST count");
+            // The typed convenience reader owns objects/arrays per record. Reject oversized
+            // materialization before allocating; render/network paths use InstanceWire.
+            if (8L + count * (44L + 512L) > 32L * 1024 * 1024) throw new InvalidDataException("INST typed materialization exceeds 32 MiB");
             Instances = new PrimitiveInstance[(int)count];
-            for (var i = 0; i < Instances.Length; i++) Instances[i] = new PrimitiveInstance(reader);
+            for (var i = 0; i < Instances.Length; i++)
+            {
+                Instances[i] = new PrimitiveInstance(reader);
+                var scale=Instances[i].Pose.Scale;
+                if(ScreenSpace && (scale[0]<=0 || scale[0]!=scale[1] || scale[2]<0)) throw new InvalidDataException("Invalid screen-arrow dimensions");
+            }
         }
     }
     public sealed class PoseTile
@@ -95,6 +107,7 @@ namespace RerunXR.Client
         public float[] Max { get; internal set; } = Array.Empty<float>();
         public float[]? BandLow { get; internal set; }
         public float[]? BandHigh { get; internal set; }
+        public bool[]? Breaks { get; internal set; }
     }
     public sealed class SeriesTile
     {
@@ -115,7 +128,7 @@ namespace RerunXR.Client
             {
                 if (reader.BaseStream.Length - reader.BaseStream.Position < 12) throw new InvalidDataException("Truncated SERS series header");
                 var id = reader.ReadUInt32(); var n = reader.ReadUInt32(); var flags = reader.ReadUInt32();
-                if (flags > 1 || !ids.Add(id) || n * (flags == 1 ? 24L : 16L) > reader.BaseStream.Length - reader.BaseStream.Position)
+                if (flags > 3 || (header.Minor == 0 && (flags & 2) != 0) || !ids.Add(id) || n * (((flags & 1) != 0 ? 24L : 16L) + ((flags & 2) != 0 ? 1L : 0L)) > reader.BaseStream.Length - reader.BaseStream.Position)
                     throw new InvalidDataException("Invalid SERS flags, id or sample count");
                 var s = new SeriesData { SeriesIndex = id, Times = new long[(int)n] };
                 for (var j = 0; j < s.Times.Length; j++)
@@ -124,10 +137,11 @@ namespace RerunXR.Client
                     if (j > 0 && s.Times[j] < s.Times[j-1]) throw new InvalidDataException("Unordered SERS times");
                 }
                 s.Min = PayloadReader.Floats(reader, (int)n); s.Max = PayloadReader.Floats(reader, (int)n); Bounds(s.Min, s.Max);
-                if (flags == 1)
+                if ((flags & 1) != 0)
                 {
                     s.BandLow = PayloadReader.Floats(reader, (int)n); s.BandHigh = PayloadReader.Floats(reader, (int)n); Bounds(s.BandLow, s.BandHigh);
                 }
+                if ((flags & 2) != 0) { s.Breaks = new bool[(int)n]; for (var j = 0; j < (int)n; j++) { var b = reader.ReadByte(); if (b > 1) throw new InvalidDataException("Invalid SERS break flag"); s.Breaks[j] = b != 0; } }
                 Series[i] = s;
             }
             if (reader.BaseStream.Position != reader.BaseStream.Length) throw new InvalidDataException("Trailing SERS bytes");

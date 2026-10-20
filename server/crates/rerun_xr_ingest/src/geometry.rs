@@ -19,13 +19,85 @@ pub struct TimelineInfo {
 pub struct PointEntity {
     pub path: String,
     pub points: Vec<Point>,
+    pub radii: Vec<f32>,
+    pub labels: Vec<Option<String>>,
     pub source_hz: f64,
     pub delivered_hz: f64,
     pub sample_time: i64,
     pub reason: Option<String>,
 }
 
+impl PointEntity {
+    /// Legacy viewers retain all colors and positions; callers display the capability fallback.
+    pub fn encoded_tiles_legacy(&self, quota: usize) -> Result<Vec<(u8, Vec<u8>)>> {
+        self.encoded_tiles(quota)?
+            .into_iter()
+            .map(|(minor, bytes)| {
+                if minor == 0 {
+                    Ok((0, bytes))
+                } else {
+                    let (tile, _) = rerun_xr_protocol::point_style::decode(&bytes, minor)?;
+                    Ok((0, rerun_xr_protocol::PointTile::encode(&tile.points, 0.01)?))
+                }
+            })
+            .collect()
+    }
+    /// Preserve paired styles through deterministic reduction and octree shuffling.
+    pub fn encoded_tiles(&self, quota: usize) -> Result<Vec<(u8, Vec<u8>)>> {
+        let count = quota.min(self.points.len());
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let indices: Vec<_> = (0..count)
+            .map(|i| {
+                let index = i * self.points.len() / count;
+                Point {
+                    position: self.points[index].position,
+                    rgba: (index as u32).to_le_bytes(),
+                }
+            })
+            .collect();
+        rerun_xr_scene::point_tiles(&indices)?
+            .into_iter()
+            .map(|tile| {
+                let indices: Vec<_> = tile
+                    .iter()
+                    .map(|v| u32::from_le_bytes(v.rgba) as usize)
+                    .collect();
+                let points: Vec<_> = indices.iter().map(|&i| self.points[i]).collect();
+                let radii: Vec<_> = indices.iter().map(|&i| self.radii[i]).collect();
+                rerun_xr_protocol::point_style::encode(&points, &radii)
+            })
+            .collect()
+    }
+}
+
 impl StoreHub {
+    pub fn view_coordinates(&self, store: &str, timeline: &str, time: i64) -> Result<String> {
+        let (_, recording) = self
+            .recordings
+            .iter()
+            .find(|(id, _)| id.to_string() == store)
+            .context("Unknown recording")?;
+        let name = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|name| name.as_str() == timeline)
+            .context("Unknown timeline")?;
+        let component = archetypes::ViewCoordinates::descriptor_xyz().component;
+        Ok(recording
+            .db
+            .latest_at(
+                &LatestAtQuery::new(name, time),
+                &EntityPath::root(),
+                [component],
+            )
+            .component_batch::<components::ViewCoordinates>(component)
+            .and_then(|values| values.first().copied())
+            .unwrap_or_default()
+            .describe_short())
+    }
     pub fn timeline_info(&self, store: &str) -> Result<Vec<TimelineInfo>> {
         let (_, recording) = self
             .recordings
@@ -101,7 +173,22 @@ impl StoreHub {
             };
             let sample_time = sample.time;
             let query = LatestAtQuery::new(name, sample_time);
-            let latest = recording.db.latest_at(&query, path, [positions, colours]);
+            let radius_component = archetypes::Points3D::descriptor_radii().component;
+            let class_component = archetypes::Points3D::descriptor_class_ids().component;
+            let keypoint_component = archetypes::Points3D::descriptor_keypoint_ids().component;
+            let label_component = archetypes::Points3D::descriptor_labels().component;
+            let latest = recording.db.latest_at(
+                &query,
+                path,
+                [
+                    positions,
+                    colours,
+                    radius_component,
+                    class_component,
+                    keypoint_component,
+                    label_component,
+                ],
+            );
             let Some(values) = latest.component_batch::<components::Position3D>(positions) else {
                 continue;
             };
@@ -115,11 +202,79 @@ impl StoreHub {
                 colours.is_empty() || colours.len() == 1 || colours.len() == values.len(),
                 "Unsupported colour cardinality for {path}"
             );
-            let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+            let radius_values = latest
+                .component_batch::<components::Radius>(radius_component)
+                .unwrap_or_default();
+            let classes = latest
+                .component_batch::<components::ClassId>(class_component)
+                .unwrap_or_default();
+            let keypoints = latest
+                .component_batch::<components::KeypointId>(keypoint_component)
+                .unwrap_or_default();
+            let label_values = latest
+                .component_batch::<components::Text>(label_component)
+                .unwrap_or_default();
+            for len in [
+                radius_values.len(),
+                classes.len(),
+                keypoints.len(),
+                label_values.len(),
+            ] {
+                ensure!(
+                    len == 0 || len == 1 || len == values.len(),
+                    "Points3D component cardinality mismatch for {path}"
+                );
+            }
+            let cursor_query = LatestAtQuery::new(name, time);
+            let context = crate::annotations::inherited(&recording.db, &cursor_query, path);
+            let infos: Vec<_> = (0..values.len())
+                .map(|i| {
+                    let class = classes.get(i).or_else(|| classes.first()).map(|c| c.0.0)?;
+                    let keypoint = keypoints
+                        .get(i)
+                        .or_else(|| keypoints.first())
+                        .map(|k| k.0.0);
+                    crate::annotations::info(context.as_ref(), class, keypoint)
+                })
+                .collect();
+            let mut radii: Vec<f32> = (0..values.len())
+                .map(|i| {
+                    let radius = radius_values.get(i).or_else(|| radius_values.first());
+                    let signed = radius
+                        .map(|r| {
+                            r.scene_units()
+                                .unwrap_or_else(|| -r.ui_points().unwrap_or(1.5))
+                        })
+                        .unwrap_or(-1.5);
+                    ensure!(
+                        signed.is_finite() && signed != 0.,
+                        "Invalid point radius for {path}"
+                    );
+                    Ok(signed)
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let labels = (0..values.len())
+                .map(|i| {
+                    label_values
+                        .get(i)
+                        .or_else(|| label_values.first())
+                        .map(|v| v.0.to_string())
+                        .or_else(|| {
+                            infos[i]
+                                .and_then(|v| v.label.as_ref())
+                                .map(|v| v.as_str().to_owned())
+                        })
+                })
+                .collect();
+            let forest = TransformForest::new(&recording.db, &recording.transforms, &cursor_query);
             let (_, transform) = forest
                 .transform_from_to(
                     TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                    std::iter::once(TransformFrameIdHash::from_entity_path(path)),
+                    std::iter::once(crate::robotics::source_frame(
+                        &recording.db,
+                        &cursor_query,
+                        path,
+                    )),
                     &|_| 1.0,
                 )
                 .next()
@@ -128,6 +283,12 @@ impl StoreHub {
                 .with_context(|| format!("Cannot resolve {path} into root frame"))?
                 .target_from_source
                 .to_cols_array();
+            let radius_scale = crate::robotics::radius_scale(&matrix);
+            for radius in &mut radii {
+                if *radius > 0. {
+                    *radius *= radius_scale;
+                }
+            }
             let points = values
                 .iter()
                 .enumerate()
@@ -143,47 +304,28 @@ impl StoreHub {
                         .get(index)
                         .or_else(|| colours.first())
                         .map(|c| c.0.0.to_be_bytes())
-                        .unwrap_or([180, 210, 255, 255]);
+                        .or_else(|| {
+                            infos[index]
+                                .and_then(|v| v.color)
+                                .map(|v| v.0.to_be_bytes())
+                        })
+                        .or_else(|| infos[index].map(|v| crate::annotations::auto_color(v.id)))
+                        .or_else(|| {
+                            classes
+                                .get(index)
+                                .or_else(|| classes.first())
+                                .map(|v| crate::annotations::auto_color(v.0.0))
+                        })
+                        .unwrap_or_else(|| crate::annotations::entity_color(path));
                     Point { position, rgba }
                 })
                 .collect();
-            let unsupported = [
-                (archetypes::Points3D::descriptor_radii().component, "radii"),
-                (
-                    archetypes::Points3D::descriptor_labels().component,
-                    "labels",
-                ),
-                (
-                    archetypes::Points3D::descriptor_class_ids().component,
-                    "class_ids",
-                ),
-                (
-                    archetypes::Points3D::descriptor_keypoint_ids().component,
-                    "keypoint_ids",
-                ),
-                (
-                    archetypes::Points3D::descriptor_show_labels().component,
-                    "show_labels",
-                ),
-            ];
-            let ignored: Vec<_> = unsupported
-                .iter()
-                .filter_map(|(component, field)| {
-                    recording
-                        .db
-                        .latest_at(&query, path, [*component])
-                        .component_batch_raw(*component)
-                        .filter(|values| !values.is_empty())
-                        .map(|_| *field)
-                })
-                .collect();
-            let reason = (!ignored.is_empty()).then(|| format!(
-                "Ignored unsupported Points3D fields: {}. PNTS uses fallback world-space radius 0.01 m; valid positions and colors retained",
-                ignored.join(", ")
-            ));
+            let reason = None;
             entities.push(PointEntity {
                 path: path.to_string(),
                 points,
+                radii,
+                labels,
                 source_hz: sample.source_hz,
                 delivered_hz: sample.delivered_hz,
                 sample_time,
@@ -198,7 +340,172 @@ impl StoreHub {
 mod tests {
     use super::*;
     #[test]
-    fn unsupported_point_fields_are_diagnosed_without_losing_points() -> Result<()> {
+    fn annotation_inheritance_time_and_explicit_colors_follow_rerun() -> Result<()> {
+        let (rec, storage) = re_sdk::RecordingStreamBuilder::new("annotations").memory()?;
+        rec.log_static(
+            "/",
+            &archetypes::AnnotationContext::new([(
+                1,
+                "root",
+                re_sdk_types::encodings::Rgba32::from_rgb(10, 20, 30),
+            )]),
+        )?;
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "scene/cloud",
+            &archetypes::Points3D::new([[0., 0., 0.]]).with_class_ids([1]),
+        )?;
+        rec.set_time_sequence("frame", 1);
+        rec.log(
+            "scene",
+            &archetypes::AnnotationContext::new([(
+                1,
+                "near",
+                re_sdk_types::encodings::Rgba32::from_rgb(50, 60, 70),
+            )]),
+        )?;
+        rec.set_time_sequence("frame", 2);
+        rec.log(
+            "scene/cloud",
+            &archetypes::Points3D::new([[0., 0., 0.]]).with_class_ids([1]),
+        )?;
+        rec.set_time_sequence("frame", 3);
+        rec.log(
+            "scene/cloud",
+            &archetypes::Points3D::new([[0., 0., 0.]])
+                .with_class_ids([1])
+                .with_colors([[90, 100, 110]]),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|e| e.recording)
+            .unwrap()
+            .store_id;
+        for (time, color, label) in [
+            (0, [10, 20, 30, 255], "root"),
+            (2, [50, 60, 70, 255], "near"),
+            (3, [90, 100, 110, 255], "near"),
+            (0, [10, 20, 30, 255], "root"),
+        ] {
+            let points = hub.points_at(&id, "frame", time, 10)?.1;
+            assert_eq!(points[0].points[0].rgba, color);
+            assert_eq!(points[0].labels[0].as_deref(), Some(label));
+        }
+        Ok(())
+    }
+    #[test]
+    fn coordinate_frame_uses_named_links_instead_of_entity_hierarchy() -> Result<()> {
+        let (rec, storage) = re_sdk::RecordingStreamBuilder::new("named_frames").memory()?;
+        rec.log_static(
+            "tf_links/base",
+            &archetypes::Transform3D::from_translation([10., 20., 30.])
+                .with_parent_frame("tf#/")
+                .with_child_frame("base"),
+        )?;
+        rec.log_static("cloud", &archetypes::CoordinateFrame::new("base"))?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("cloud", &archetypes::Points3D::new([[1., 2., 3.]]))?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|e| e.recording)
+            .unwrap()
+            .store_id;
+        assert_eq!(
+            hub.points_at(&id, "frame", 0, 10)?.1[0].points[0].position,
+            [11., 22., 33.]
+        );
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires the authentic external-SSD Go2 recording"]
+    fn authentic_go2_spatial_scene_source_styles() -> Result<()> {
+        let path = std::env::var("RERUN_XR_GO2_RECORDING").unwrap_or_else(|_| {
+            "/Volumes/M2_EXT_1/Development/Datasets/m2/go2-ar-nyboesgade-1.rrd".into()
+        });
+        let mut hub = crate::open_rrd(std::path::Path::new(&path))?;
+        let entry = hub.catalog().into_iter().find(|e| e.recording).unwrap();
+        for timeline in &entry.timelines {
+            let (_, points) = hub.points_at(&entry.store_id, timeline, i64::MAX, 10)?;
+            eprintln!("Go2 timeline {timeline}: {} point entities", points.len());
+            for point in &points {
+                eprintln!(
+                    "{}: {} points colors {:?} radii {:?}",
+                    point.path,
+                    point.points.len(),
+                    point
+                        .points
+                        .iter()
+                        .take(3)
+                        .map(|v| v.rgba)
+                        .collect::<Vec<_>>(),
+                    &point.radii[..point.radii.len().min(3)]
+                );
+                assert!(point.reason.is_none());
+                assert_eq!(point.points.len(), point.radii.len());
+                assert!(
+                    point
+                        .points
+                        .iter()
+                        .all(|p| p.position.iter().all(|v| v.is_finite()))
+                );
+            }
+            let aux = hub.auxiliary_at(
+                &entry.store_id,
+                timeline,
+                i64::MAX,
+                &points.iter().map(|p| p.path.clone()).collect(),
+            )?;
+            for entity in &aux {
+                eprintln!(
+                    "{} {:?}: lines={} meshes={} instances={} reason={:?}",
+                    entity.path,
+                    entity.archetypes,
+                    entity.lines.is_some(),
+                    entity.mesh.is_some(),
+                    entity
+                        .instances
+                        .iter()
+                        .map(|v| v.instances.len())
+                        .sum::<usize>(),
+                    entity.reason
+                );
+            }
+            if !points.is_empty() {
+                assert!(points.iter().any(|p| p.path == "/world/global_map"));
+                assert!(points.iter().any(|p| p.path == "/world/lidar"));
+                for entity in aux.iter().filter(|e| {
+                    e.archetypes.iter().any(|a| {
+                        a.ends_with("Arrows3D")
+                            || a.ends_with("Boxes3D")
+                            || a.ends_with("LineStrips3D")
+                    })
+                }) {
+                    assert!(
+                        entity.reason.is_none(),
+                        "{} {:?}",
+                        entity.path,
+                        entity.reason
+                    );
+                }
+                return Ok(());
+            }
+        }
+        anyhow::bail!("No Go2 spatial samples found")
+    }
+    #[test]
+    fn point_fields_are_preserved_without_losing_points() -> Result<()> {
         let (rec, storage) = re_sdk::RecordingStreamBuilder::new("point_fields").memory()?;
         rec.set_time_sequence("frame", 0);
         rec.log(
@@ -219,10 +526,13 @@ mod tests {
         let (_, points) = hub.points_at(&id, "frame", 0, 10)?;
         assert_eq!(points[0].points.len(), 2);
         assert_eq!(points[0].points[0].rgba, [255, 0, 0, 255]);
-        let reason = points[0].reason.as_ref().unwrap();
-        for field in ["radii", "labels", "class_ids", "keypoint_ids", "0.01 m"] {
-            assert!(reason.contains(field), "{reason}");
-        }
+        assert_eq!(points[0].radii, [0.25, -5.]);
+        assert_eq!(points[0].labels, [Some("a".into()), Some("b".into())]);
+        assert!(points[0].reason.is_none());
+        let tiles = points[0].encoded_tiles(2)?;
+        let (_, radii) = rerun_xr_protocol::point_style::decode(&tiles[0].1, tiles[0].0)?;
+        assert_eq!(radii.len(), 2);
+        assert!(radii.contains(&0.25) && radii.contains(&-5.));
         Ok(())
     }
     fn cleared_fixture(clear_path: &str, recursive: bool) -> Result<(StoreHub, String)> {

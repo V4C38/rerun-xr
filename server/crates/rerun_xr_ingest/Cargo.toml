@@ -9,6 +9,7 @@ publish.workspace = true
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }
 rerun_xr_scene = { path = "../rerun_xr_scene" }
 anyhow.workspace = true
+ecolor = "=0.36.2"
 re_entity_db.workspace = true
 re_log_msg.workspace = true
 re_log_types.workspace = true

@@ -10,6 +10,7 @@ namespace RerunXR.Client
         public const int Size = 24;
         public const int MaxPayload = 64 * 1024 * 1024;
         public string FourCC { get; private set; } = "";
+        public ushort Minor { get; private set; }
         public ulong BlobId { get; private set; }
         public uint EntityIndex { get; private set; }
         public int PayloadLength { get; private set; }
@@ -18,11 +19,12 @@ namespace RerunXR.Client
             if (frame.Length < Size) throw new InvalidDataException("Truncated binary header");
             using var reader = new BinaryReader(new MemoryStream(frame, false));
             var fourcc = Encoding.ASCII.GetString(reader.ReadBytes(4));
-            if (reader.ReadUInt16() != 0) throw new InvalidDataException("Unsupported protocol minor");
+            var minor = reader.ReadUInt16();
+            if (minor > 1) throw new InvalidDataException("Unsupported protocol minor");
             if (reader.ReadUInt16() != 0) throw new InvalidDataException("Compressed or flagged frames are unavailable");
             var id = reader.ReadUInt64(); var entity = reader.ReadUInt32(); var length = reader.ReadUInt32();
             if (length > MaxPayload || (long)length + Size != frame.Length) throw new InvalidDataException("Binary payload length mismatch");
-            return new BinaryHeader { FourCC = fourcc, BlobId = id, EntityIndex = entity, PayloadLength = (int)length };
+            return new BinaryHeader { FourCC = fourcc, Minor = minor, BlobId = id, EntityIndex = entity, PayloadLength = (int)length };
         }
     }
 
@@ -35,6 +37,9 @@ namespace RerunXR.Client
         public float[] Scale { get; } = new float[3];
         public int Count { get; }
         public float Radius { get; }
+        public uint Flags { get; }
+        public bool ScreenSpace => (Flags & 2) != 0;
+        public bool PerPointRadii => (Flags & 4) != 0;
         public int RecordsOffset => BinaryHeader.Size + 48;
         public int ColoursOffset => RecordsOffset + Count * 8;
         static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
@@ -48,13 +53,25 @@ namespace RerunXR.Client
             for (var axis = 0; axis < 3; axis++) Max[axis] = reader.ReadSingle();
             for (var axis = 0; axis < 3; axis++) Scale[axis] = reader.ReadSingle();
             var count = reader.ReadUInt32(); var flags = reader.ReadUInt32(); Radius = reader.ReadSingle();
-            if (count == 0 || count > 16384 || flags != 1 || Header.PayloadLength != 48 + count * 12)
+            Flags = flags;
+            if (count == 0 || count > 16384 || (flags != 1 && flags != 3 && flags != 5) || (Header.Minor == 0 && flags != 1) || Header.PayloadLength != 48 + count * ((flags & 4) != 0 ? 16 : 12))
                 throw new InvalidDataException("Unsupported or malformed PNTS layout");
             if (!Finite(Radius) || Radius <= 0) throw new InvalidDataException("Invalid PNTS radius");
             for (var axis = 0; axis < 3; axis++)
                 if (!Finite(Min[axis]) || !Finite(Max[axis]) || !Finite(Scale[axis]) || Min[axis] > Max[axis] || Scale[axis] < 0)
                     throw new InvalidDataException("Invalid PNTS bounds");
             Count = (int)count; Frame = frame;
+            if (PerPointRadii) for (var index = 0; index < Count; index++)
+            {
+                var value = RadiusAt(index);
+                if (!Finite(value) || value == 0) throw new InvalidDataException("Invalid per-point radius");
+            }
+        }
+        /// <summary>Signed Rerun radius: positive world units, negative UI points.</summary>
+        public float RadiusAt(int index)
+        {
+            if (index < 0 || index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
+            return PerPointRadii ? BitConverter.ToSingle(Frame, BinaryHeader.Size + 48 + Count * 12 + index * 4) : ScreenSpace ? -Radius : Radius;
         }
         public float Coordinate(int index, int axis)
         {

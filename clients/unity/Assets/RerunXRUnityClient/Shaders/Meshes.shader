@@ -1,12 +1,19 @@
 Shader "RerunXR/Meshes"
 {
+    Properties
+    {
+        _MeshFactor ("Albedo factor", Color) = (1,1,1,1)
+        _MeshFaceMode ("Faces", Float) = 1
+        _MeshTexture ("Albedo texture", 2D) = "white" {}
+    }
     SubShader
     {
-        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        Tags { "RenderType"="Transparent" "Queue"="Transparent" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
             Cull Off
-            AlphaToMask On
+            Blend SrcAlpha OneMinusSrcAlpha
+            ZWrite Off
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex Vert
@@ -17,8 +24,11 @@ Shader "RerunXR/Meshes"
             ByteAddressBuffer _Mesh;
             float4x4 _Scene;
             float _Opacity;
+            uint _MeshFlags, _MeshUvOffset, _MeshFaceMode;
+            float4 _MeshFactor;
+            TEXTURE2D(_MeshTexture); SAMPLER(sampler_MeshTexture);
             struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Output { float4 position : SV_POSITION; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float4 color : COLOR0; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -30,9 +40,21 @@ Shader "RerunXR/Meshes"
                 uint rgba = _Mesh.Load(8 + count * 12 + index * 4);
                 o.color = float4(rgba & 255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.;
                 o.color.rgb = SRGBToLinear(o.color.rgb);
+                o.uv = (_MeshFlags & 1) != 0 ? asfloat(_Mesh.Load2(_MeshUvOffset + index * 8)) : float2(0,0);
                 return o;
             }
-            float4 Frag(Output input) : SV_Target { UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); return float4(input.color.rgb,input.color.a*_Opacity); }
+            float4 Frag(Output input, bool front : SV_IsFrontFace) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                // _Scene includes Rerun-to-Unity handedness conversion: restore source CCW.
+                bool sourceFront = determinant((float3x3)_Scene) < 0 ? !front : front;
+                if ((_MeshFaceMode == 2 && !sourceFront) || (_MeshFaceMode == 3 && sourceFront)) discard;
+                float4 texel = (_MeshFlags & 4) != 0 ? SAMPLE_TEXTURE2D(_MeshTexture, sampler_MeshTexture, input.uv) : float4(1,1,1,1);
+                float4 color = input.color * _MeshFactor * texel;
+                color.a *= _Opacity;
+                clip(color.a - 0.0001);
+                return color;
+            }
             ENDHLSL
         }
     }

@@ -19,8 +19,11 @@ Shader "RerunXR/Depth"
             #include "DepthProjection.hlsl"
             float4x4 _Scene;
             float4 _DepthRange;
-            float _Opacity, _Fill;
+            float _Opacity, _Fill, _Registered;
+            float4 _Sample, _SourceSize;
             uint _Colormap, _Samples;
+            TEXTURE2D(_Color);
+            SAMPLER(sampler_Color);
             // Google Turbo polynomial, Apache-2.0, Copyright 2019 Google LLC.
             // Anton Mikhailov / Ruofei Du; coefficients match pinned Rerun colormap.wgsl.
             float3 Turbo(float t)
@@ -31,7 +34,7 @@ Shader "RerunXR/Depth"
                     dot(v,float4(.10667330,12.64194608,-60.58204836,110.36276771))+dot(v2,float2(-89.90310912,27.34824973))));
             }
             struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float2 colorUv : TEXCOORD1; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -49,13 +52,23 @@ Shader "RerunXR/Depth"
                 float radius=_Fill*z/_Intrinsics.y * length(_Scene[0].xyz) * length(_CameraToRoot[0].xyz);
                 o.position=TransformWorldToHClip(world+(right*o.uv.x+up*o.uv.y)*radius);
                 float t=saturate((z-_DepthRange.x)/(_DepthRange.y-_DepthRange.x));
+                float2 xy = float2(pixel % DepthWidth(), pixel / DepthWidth());
+                float2 source = _Sample.xy + xy * _Sample.z;
+                o.colorUv = _SourceSize.x > 0 ? (source + 0.5) / _SourceSize.xy : 0;
                 o.color=float4(SRGBToLinear(_Colormap == 1 ? t.xxx : Turbo(t)),1);
                 return o;
             }
             float4 Frag(Output input) : SV_Target
             {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); float r2=dot(input.uv,input.uv); clip(1-r2); clip(input.color.a-.5);
-                return float4(input.color.rgb*(.65+.35*sqrt(saturate(1-r2))),_Opacity);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); float r2=dot(input.uv,input.uv); clip(1-r2);
+                float4 color = input.color;
+                if (_Registered > 0.5)
+                {
+                    float4 texel = SAMPLE_TEXTURE2D(_Color, sampler_Color, input.colorUv);
+                    color = float4(texel.rgb, texel.a);
+                }
+                clip(color.a-.5);
+                return float4(color.rgb*(.65+.35*sqrt(saturate(1-r2))),_Opacity);
             }
             ENDHLSL
         }

@@ -146,6 +146,7 @@ namespace RerunXR.Presentation
                     var imagesReady = images.Apply(imageIds, Session.Blobs, motion.manipulating ? 32 * 1024 : 256 * 1024);
                     if (images.Revision != Session.SceneRevision) images.SetScene(imageEntities, Session.SceneRevision);
                     if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
+                    depths.ApplyColor(Session.Scene.Entities, images);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
                     meshes.Visible.Clear(); meshes.Visible.AddRange(meshIds); dirty = !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady;
                     if (!dirty) appliedSceneRevision = Session.SceneRevision;

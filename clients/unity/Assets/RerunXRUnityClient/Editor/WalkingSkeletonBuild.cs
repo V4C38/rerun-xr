@@ -70,6 +70,8 @@ namespace RerunXR.Spikes.Editor
         public static void EncodedImageAndroid() { Build("encoded-images"); }
         [MenuItem("Rerun XR/M2/Build Android camera image replay")]
         public static void CameraImageAndroid() { Build("camera-images"); }
+        [MenuItem("Rerun XR/M2/Build Android RGB-D replay")]
+        public static void RgbdAndroid() { Build("rgbd"); }
         static void Build(string milestone)
         {
             Configure();

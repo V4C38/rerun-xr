@@ -52,6 +52,14 @@ namespace RerunXR.Presentation
         public Resource Get(ulong id) => resources.TryGetValue(id, out var r) && r.Complete ? r : null;
         public bool PlaneVisible(SceneEntity entity) => panels.TryGetValue(entity.entity_idx, out var panel) && panel.PlaneRenderer != null && panel.PlaneRenderer.enabled && panel.PlaneTexture != null && panel.Image.texture == panel.PlaneTexture;
         public void HidePanels() { foreach (var panel in panels.Values) panel.Canvas.enabled = false; }
+        public void HidePresentation()
+        {
+            foreach (var panel in panels.Values)
+            {
+                panel.Canvas.enabled = false;
+                if (panel.PlaneRenderer != null) panel.PlaneRenderer.enabled = false;
+            }
+        }
         public void ResetScene()
         {
             foreach (var panel in panels.Values) { Destroy(panel.Root); if (panel.Plane != null) Destroy(panel.Plane); }

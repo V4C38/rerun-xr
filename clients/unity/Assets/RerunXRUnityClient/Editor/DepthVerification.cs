@@ -66,5 +66,44 @@ namespace RerunXR.Spikes.Editor
             }
             finally { presenter.points.maxVisiblePoints = priorBudget; presenter.depths.SendMessage("LateUpdate"); presenter.points.SendMessage("LateUpdate"); }
         }
+        public static string RgbBlockedReason(WorkspacePresenter presenter)
+        {
+            if (!Ready(presenter)) return "depth cloud or frustum is not resident";
+            if (presenter.Loading) return "workspace is still loading";
+            if (presenter.Session.Scene.Entities.Count != 6) return "scene has " + presenter.Session.Scene.Entities.Count + " entities";
+            if (presenter.images.VisibleCount != 1) return "image panels: " + presenter.images.VisibleCount;
+            var depth = presenter.Session.Scene.Entities.Values.Single(e => e.kind == "depth");
+            var image = presenter.Session.Scene.Entities.Values.Single(e => e.kind == "image");
+            var link = depth.Parameters["color_entity_idx"];
+            if (link == null || link.Type == JTokenType.Null) return "depth has no color_entity_idx";
+            if (link.Value<uint>() != image.entity_idx) return "color_entity_idx " + link + " does not match image " + image.entity_idx;
+            var resource = presenter.images.Get(image.blob_ids[0]);
+            if (resource == null) return "color image texture is incomplete";
+            if (presenter.depths.Visible.Single().ColorTexture != resource.Texture) return "depth cloud is not sampling the image texture";
+            return null;
+        }
+        public static bool RgbReady(WorkspacePresenter presenter) => RgbBlockedReason(presenter) == null;
+        public static void RgbVerify(WorkspacePresenter presenter, bool interaction)
+        {
+            if (!RgbReady(presenter)) throw new InvalidOperationException("RGB-D color registration is incomplete");
+            var depth = presenter.Session.Scene.Entities.Values.Single(e => e.kind == "depth");
+            var image = presenter.Session.Scene.Entities.Values.Single(e => e.kind == "image");
+            if ((string)depth.Parameters["camera_path"] != "/world/camera" || (string)image.Parameters["camera_path"] != "/world/camera")
+                throw new InvalidOperationException("RGB-D entities do not share the pinhole");
+            if ((int)depth.Parameters["sample_stride"] != 1 || (int)depth.Parameters["source_resolution"][0] != 64)
+                throw new InvalidOperationException("RGB-D source sample mapping is missing");
+            if (presenter.images.Get(image.blob_ids[0]).Tile.Format != ImageTile.Rgba8)
+                throw new InvalidOperationException("RGB-D color image was re-encoded");
+            if (interaction && ((long)depth.Parameters["sample_time"] != 18 || presenter.Session.Timeline.Current.t != 20))
+                throw new InvalidOperationException("RGB-D timeline did not keep the depth sample");
+        }
+        public static void RgbCaptureCheck(Texture2D image)
+        {
+            var pixels = image.GetPixels32();
+            var red = pixels.Count(c => c.r > 180 && c.g < 80 && c.b < 80);
+            var green = pixels.Count(c => c.g > 180 && c.r < 80 && c.b < 80);
+            var blue = pixels.Count(c => c.b > 180 && c.r < 80 && c.g < 80);
+            if (red < 40 || green < 40 || blue < 40) throw new InvalidOperationException("RGB-D capture did not show registered image colors");
+        }
     }
 }

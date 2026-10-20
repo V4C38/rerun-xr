@@ -15,6 +15,9 @@ namespace RerunXR.Client
         public float[] depth_range = Array.Empty<float>();
         public float point_fill_ratio;
         public int colormap;
+        public int sample_stride;
+        public int[] sample_origin = Array.Empty<int>();
+        public int[] source_resolution = Array.Empty<int>();
         public static DepthProjection Read(JObject parameters)
         {
             var value = parameters.ToObject<DepthProjection>() ?? throw new InvalidDataException("Missing depth projection");

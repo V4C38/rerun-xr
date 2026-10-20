@@ -28,9 +28,24 @@ pub struct Projection {
     /// Logged distance of the frustum rectangle. Zero means this projection is not a frustum.
     #[serde(skip_serializing_if = "zero_distance")]
     pub image_plane_distance: f32,
+    /// Source depth size before integer-stride reduction. Zero on a frustum.
+    #[serde(skip_serializing_if = "zero_uvec2")]
+    pub source_resolution: [u32; 2],
+    /// First kept source pixel. Omitted when the grid starts at (0,0).
+    #[serde(skip_serializing_if = "zero_uvec2")]
+    pub sample_origin: [u32; 2],
+    /// Source pixels between delivered samples. Zero on a frustum.
+    #[serde(skip_serializing_if = "zero_u32")]
+    pub sample_stride: u32,
 }
 fn zero_distance(distance: &f32) -> bool {
     *distance == 0.
+}
+fn zero_u32(value: &u32) -> bool {
+    *value == 0
+}
+fn zero_uvec2(value: &[u32; 2]) -> bool {
+    *value == [0, 0]
 }
 pub struct ImagePlane {
     pub camera_path: String,
@@ -146,6 +161,9 @@ pub(crate) fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> R
             .map(|v| v.0.0)
             .unwrap_or([0.; 2]),
         image_plane_distance: 0.,
+        source_resolution: [0, 0],
+        sample_origin: [0, 0],
+        sample_stride: 0,
     })
 }
 pub(crate) fn world(projection: &Projection, x: f32, y: f32, depth: f32) -> [f32; 3] {
@@ -376,6 +394,9 @@ fn extract(
         (projection.intrinsics[2] - ox as f32) / stride as f32,
         (projection.intrinsics[3] - oy as f32) / stride as f32,
     ];
+    projection.source_resolution = [width as u32, height as u32];
+    projection.sample_origin = [ox as u32, oy as u32];
+    projection.sample_stride = stride as u32;
     let colors = latest
         .component_batch::<c::Colormap>(colormap)
         .unwrap_or_default();
@@ -452,6 +473,74 @@ pub fn fixture() -> Result<Vec<re_log_msg::LogMsg>> {
         "world/camera",
         &a::Pinhole::from_focal_length_and_resolution([48., 48.], [64., 48.])
             .with_image_plane_distance(0.4),
+    )?;
+    for frame in 0..=20_i64 {
+        recording.set_time_sequence("frame", frame);
+        if frame % 10 == 0 {
+            for (i, name) in ["a", "b", "c"].iter().enumerate() {
+                recording.log(
+                    format!("world/{name}"),
+                    &a::Points3D::new(
+                        (0..(i + 1) * (frame as usize / 10 + 1)).map(|p| [p as f32, i as f32, 0.]),
+                    ),
+                )?;
+            }
+        }
+        let values = (0..64 * 48)
+            .map(|i| {
+                if i % 7 == 0 {
+                    0_u16
+                } else {
+                    1000 + frame as u16 * 20 + (i % 64) as u16 * 10
+                }
+            })
+            .flat_map(u16::to_le_bytes)
+            .collect::<Vec<_>>();
+        recording.log(
+            "world/camera/depth",
+            &a::DepthImage::from_gray16(values, [64, 48])
+                .with_meter(1000.)
+                .with_depth_range([0., 2500.]),
+        )?;
+    }
+    recording.set_time_sequence("frame", 4);
+    recording.log("world/camera/depth", &a::Clear::flat())?;
+    recording.flush_blocking()?;
+    Ok(storage.take())
+}
+
+pub fn rgbd_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
+    let (recording, storage) =
+        re_sdk::RecordingStreamBuilder::new("rerun_xr_rgbd_fixture").memory()?;
+    recording.log_static("/", &a::ViewCoordinates::RDF())?;
+    recording.log_static("world", &a::Transform3D::from_translation([10., 20., 30.]))?;
+    recording.log_static(
+        "world/camera",
+        &a::Transform3D::from_translation([0., 0., 1.]),
+    )?;
+    recording.log_static(
+        "world/camera",
+        &a::Pinhole::from_focal_length_and_resolution([48., 48.], [64., 48.])
+            .with_image_plane_distance(0.4),
+    )?;
+    let color = (0..64 * 48)
+        .flat_map(|i| {
+            if i < 64 * 24 {
+                if i % 64 < 32 {
+                    [255, 0, 0, 255]
+                } else {
+                    [0, 255, 0, 255]
+                }
+            } else if i % 64 < 32 {
+                [0, 0, 255, 255]
+            } else {
+                [255, 255, 255, 255]
+            }
+        })
+        .collect::<Vec<_>>();
+    recording.log_static(
+        "world/camera/color",
+        &a::Image::from_rgba32(color, [64, 48]),
     )?;
     for frame in 0..=20_i64 {
         recording.set_time_sequence("frame", frame);
@@ -791,6 +880,15 @@ mod tests {
         let reduced = reduced.iter().find_map(|e| e.depth.as_ref()).unwrap();
         assert_eq!((reduced.tile.width, reduced.tile.height), (32, 24));
         assert_eq!(reduced.projection.intrinsics, [24., 24., 16., 12.]);
+        assert_eq!(cloud.projection.sample_stride, 1);
+        assert_eq!(cloud.projection.source_resolution, [64, 48]);
+        assert_eq!(reduced.projection.sample_stride, 2);
+        assert_eq!(reduced.projection.sample_origin, [0, 0]);
+        assert_eq!(reduced.projection.source_resolution, [64, 48]);
+        assert_eq!(
+            reduced.projection.sample_origin[0] + reduced.projection.sample_stride,
+            2
+        );
         assert_eq!(
             world(
                 &reduced.projection,
@@ -837,6 +935,49 @@ mod tests {
             assert_eq!(cloud.source_hz, 30.);
             assert_eq!(cloud.delivered_hz, 5.);
         }
+        Ok(())
+    }
+    #[test]
+    fn rgbd_color_uses_the_depth_source_pixel() -> Result<()> {
+        let mut hub = StoreHub::default();
+        for message in rgbd_fixture()? {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|entry| entry.recording)
+            .unwrap()
+            .store_id;
+        let cameras = hub.cameras_at(&id, "frame", 0, 5, 76_800, &Default::default())?;
+        let depth = cameras
+            .iter()
+            .find_map(|entity| entity.depth.as_ref())
+            .unwrap();
+        assert_eq!(depth.projection.camera_path, "/world/camera");
+        assert_eq!(depth.projection.sample_stride, 1);
+        assert_eq!(depth.projection.sample_origin, [0, 0]);
+        assert_eq!(depth.projection.source_resolution, [64, 48]);
+        let images = hub.images_at(&id, "frame", 0, 10, 921_600, &Default::default())?;
+        let color = images
+            .iter()
+            .find(|entity| entity.path == "/world/camera/color")
+            .unwrap();
+        assert!(
+            color.tile.is_some() && color.reason.is_none(),
+            "{:?}",
+            color.reason
+        );
+        assert_eq!(color.camera_path.as_deref(), Some("/world/camera"));
+        assert!(color.image_plane.is_some());
+        let cleared = hub.cameras_at(&id, "frame", 4, 5, 76_800, &Default::default())?;
+        assert!(cleared.iter().all(|entity| entity.depth.is_none()));
+        let still = hub.images_at(&id, "frame", 4, 10, 921_600, &Default::default())?;
+        assert!(
+            still
+                .iter()
+                .any(|entity| entity.path == "/world/camera/color" && entity.tile.is_some())
+        );
         Ok(())
     }
 }

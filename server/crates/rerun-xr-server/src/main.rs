@@ -29,24 +29,26 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     connect: Option<String>,
-    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     fixture: bool,
-    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     robotics_fixture: bool,
-    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     mesh_fixture: bool,
-    #[arg(long, conflicts_with_all = ["image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     depth_fixture: bool,
-    #[arg(long, conflicts_with_all = ["encoded_image_fixture", "camera_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     image_fixture: bool,
-    #[arg(long, conflicts_with = "camera_image_fixture")]
+    #[arg(long, conflicts_with_all = ["camera_image_fixture", "rgbd_fixture"])]
     encoded_image_fixture: bool,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "rgbd_fixture")]
     camera_image_fixture: bool,
+    #[arg(long)]
+    rgbd_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -85,9 +87,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture || args.rgbd_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.camera_image_fixture {
+            let messages = if args.rgbd_fixture {
+                rerun_xr_ingest::depth::rgbd_fixture()?
+            } else if args.camera_image_fixture {
                 rerun_xr_ingest::images::camera_fixture()?
             } else if args.encoded_image_fixture {
                 rerun_xr_ingest::images::encoded_fixture()?
@@ -107,7 +111,7 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, --encoded-image-fixture, or --camera-image-fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, --encoded-image-fixture, --camera-image-fixture, or --rgbd-fixture");
         }
     })
     .await??;
@@ -596,13 +600,12 @@ impl ClientSession {
             if let (Some(camera_path), Some(plane)) = (entity.camera_path, entity.image_plane) {
                 params["camera_path"] = json!(camera_path);
                 params["image_plane"] = json!(plane);
-                params["presentation"] =
-                    json!("panel plus pinhole image plane; depth color registration pending");
+                params["presentation"] = json!("panel plus pinhole image plane");
             }
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
                 "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"pixels"}}));
         }
-        for (camera_path, image_idx) in image_links {
+        for (camera_path, image_idx) in &image_links {
             if let Some(record) = pinholes
                 .iter_mut()
                 .find(|record| record["entity_path"].as_str() == Some(camera_path.as_str()))
@@ -614,7 +617,20 @@ impl ClientSession {
                     .or_insert_with(|| json!([]))
                     .as_array_mut()
                     .unwrap()
-                    .push(json!(image_idx));
+                    .push(json!(*image_idx));
+            }
+        }
+        for entity in entities.iter_mut() {
+            if entity["kind"] != "depth" {
+                continue;
+            }
+            let Some(camera) = entity["params"]["camera_path"].as_str() else {
+                continue;
+            };
+            if let Some((_, image_idx)) = image_links.iter().find(|(path, _)| path == camera) {
+                entity["params"]["color_entity_idx"] = json!(image_idx);
+                entity["params"]["color_registration"] =
+                    json!("nearest camera-image sample at the depth pixel's source coordinate");
             }
         }
         if self.visible {

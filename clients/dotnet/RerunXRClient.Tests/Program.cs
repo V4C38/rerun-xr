@@ -94,6 +94,7 @@ if (args.Length >= 2)
     var images = args.Length >= 3 && args[2] == "images";
     var encodedImages = args.Length >= 3 && args[2] == "encoded";
     var cameraImages = args.Length >= 3 && args[2] == "camera";
+    var rgbd = args.Length >= 3 && args[2] == "rgbd";
     var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
@@ -103,7 +104,7 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics ? 6 : encodedImages ? 7 : meshes || depth || images || cameraImages ? 5 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics || rgbd ? 6 : encodedImages ? 7 : meshes || depth || images || cameraImages ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
             Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
@@ -116,6 +117,7 @@ if (args.Length >= 2)
             if (meshes) Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
             if (depth) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Pinholes.Count == 1, "depth/pinhole presence");
             if (cameraImages) Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 1 && session.Scene.Entities.Values.Count(e => e.kind == "lines") == 1 && session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "camera image plane presence");
+            if (rgbd) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Entities.Values.Count(e => e.kind == "image") == 1 && session.Scene.Pinholes.Count == 1, "rgbd presence");
         }
         if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ")
         {
@@ -217,6 +219,20 @@ if (args.Length >= 2)
         Check(linked.Count == 1 && (uint)linked[0]! == image.entity_idx, "pinhole image index");
         Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && new ImageTile(session.Blobs.Get(image.blob_ids[0])!).Format == ImageTile.Jpeg, "camera image fixture shape");
         Console.WriteLine("PASS: camera image plane corners, camera path and pinhole image index");
+    }
+    if (rgbd)
+    {
+        var depthEntity = session.Scene.Entities.Values.Single(e => e.kind == "depth");
+        var image = session.Scene.Entities.Values.Single(e => e.kind == "image");
+        Check((string?)depthEntity.Parameters["camera_path"] == "/world/camera" && (string?)image.Parameters["camera_path"] == "/world/camera", "rgbd camera path");
+        Check((uint)depthEntity.Parameters["color_entity_idx"]! == image.entity_idx, "rgbd color index");
+        var plane = (JArray)image.Parameters["image_plane"]!;
+        Check(plane.Count == 4, "rgbd image plane corners");
+        Check((int)depthEntity.Parameters["sample_stride"]! == 1 && (int)depthEntity.Parameters["source_resolution"]![0]! == 64, "rgbd source mapping");
+        await session.SendAsync(new { type = "time_request", t = 4 }, deadline.Token);
+        while (await session.ReceiveAsync(deadline.Token) != "scene") { }
+        Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Entities.Values.Count(e => e.kind == "image") == 1, "cleared depth removed the cloud and kept the color image");
+        Console.WriteLine("PASS: RGB-D color index, source-pixel mapping and clear");
     }
     if (depth)
     {

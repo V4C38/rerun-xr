@@ -30,4 +30,6 @@ Use `--image-fixture` for color and luminance image panels alongside points. Raw
 
 Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside points. In-budget containers pass through; oversized images are box-reduced and re-encoded.
 
-Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains. RGB-D color registration remains the next image step.
+Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains.
+
+Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. Encoded depth and other colormaps remain pending.

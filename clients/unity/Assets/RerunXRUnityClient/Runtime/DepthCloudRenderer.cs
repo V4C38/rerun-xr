@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -20,12 +21,19 @@ namespace RerunXR.Presentation
             public uint Entity;
             public ulong Blob;
             public DepthProjection Projection;
+            public Texture ColorTexture;
             public MaterialPropertyBlock Properties = new MaterialPropertyBlock();
         }
         public readonly List<Cloud> Visible = new List<Cloud>();
         public long Revision { get; private set; } = -1;
         public int DrawnPixels { get; private set; }
-        void Awake() { material = Instantiate(material); material.enableInstancing = true; }
+        Texture2D unbound;
+        void Awake()
+        {
+            material = Instantiate(material); material.enableInstancing = true;
+            unbound = new Texture2D(1, 1, TextureFormat.RGBA32, false, false) { name = "Unbound depth color", filterMode = FilterMode.Point };
+            unbound.SetPixel(0, 0, Color.black); unbound.Apply(false, true);
+        }
         public void ResetScene() { Revision = -1; Visible.Clear(); points.ReservedDepthPoints = 0; }
         public static Matrix4x4 Matrix(float[] affine)
         {
@@ -45,9 +53,25 @@ namespace RerunXR.Presentation
                 cloud.Properties.SetVector("_Intrinsics", new Vector4(p.intrinsics[0], p.intrinsics[1], p.intrinsics[2], p.intrinsics[3]));
                 cloud.Properties.SetVector("_DepthRange", new Vector4(p.depth_range[0], p.depth_range[1], 0, 0));
                 cloud.Properties.SetFloat("_Fill", p.point_fill_ratio); cloud.Properties.SetInt("_Colormap", p.colormap);
+                var origin = p.sample_origin != null && p.sample_origin.Length == 2 ? p.sample_origin : new[] { 0, 0 };
+                var source = p.source_resolution != null && p.source_resolution.Length == 2 ? p.source_resolution : new[] { 0, 0 };
+                cloud.Properties.SetVector("_Sample", new Vector4(origin[0], origin[1], p.sample_stride, 0));
+                cloud.Properties.SetVector("_SourceSize", new Vector4(source[0], source[1], 0, 0));
                 Visible.Add(cloud);
             }
-            points.Residency.KeepDepthDraws(Visible.Select(c => c.Entity)); Revision = revision;
+            points.Residency.KeepDepthDraws(Visible.Select(c => c.Entity));             Revision = revision;
+        }
+        public void ApplyColor(IReadOnlyDictionary<uint, SceneEntity> entities, ImagePanelRenderer images)
+        {
+            foreach (var cloud in Visible)
+            {
+                cloud.ColorTexture = null;
+                if (!entities.TryGetValue(cloud.Entity, out var entity)) continue;
+                var link = entity.Parameters["color_entity_idx"];
+                if (link == null || link.Type == JTokenType.Null) continue;
+                if (!entities.TryGetValue(link.Value<uint>(), out var image) || image.blob_ids.Length != 1) continue;
+                cloud.ColorTexture = images.Get(image.blob_ids[0])?.Texture;
+            }
         }
         void LateUpdate()
         {
@@ -68,6 +92,9 @@ namespace RerunXR.Presentation
             {
                 var cloud = active[i]; var resource = points.Residency.Depth(cloud.Blob); var quota = quotas[i];
                 cloud.Properties.SetBuffer("_Depth", resource.Buffer); cloud.Properties.SetInt("_Samples", quota);
+                var registered = cloud.ColorTexture != null && cloud.Projection.sample_stride >= 1 && cloud.Projection.source_resolution != null && cloud.Projection.source_resolution.Length == 2 && cloud.Projection.source_resolution[0] > 0;
+                cloud.Properties.SetFloat("_Registered", registered ? 1 : 0);
+                cloud.Properties.SetTexture("_Color", registered ? cloud.ColorTexture : unbound);
                 var args = points.Residency.DepthDraw(cloud.Entity);
                 var eyeInstances = points.view.stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2u : 1u;
                 args.SetData(new uint[] { (uint)quota * 6, eyeInstances, 0, 0 });
@@ -77,6 +104,6 @@ namespace RerunXR.Presentation
             }
             points.ReservedDepthPoints = DrawnPixels;
         }
-        void OnDestroy() { Destroy(material); }
+        void OnDestroy() { Destroy(material); if (unbound != null) Destroy(unbound); }
     }
 }

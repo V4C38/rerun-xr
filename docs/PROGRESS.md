@@ -10,14 +10,14 @@ As of 20 October 2026, the project has a working local replay foundation and is 
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, JPEG/PNG encoded image panels, camera image planes, auto 3D layout and diagnostics | RGB-D registration, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, JPEG/PNG encoded image panels, camera image planes, RGB-D color registration, auto 3D layout and diagnostics | Encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels, JPEG/PNG encoded image panels and camera image planes are implemented. RGB-D registration is the next dependent slice toward the RGB-D demo. Earlier M0/M1 gaps remain open.
+The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels, JPEG/PNG encoded image panels, camera image planes and RGB-D color registration are implemented. Encoded depth and the remaining RGB-D demo gates are still open. Earlier M0/M1 gaps remain open.
 
 ## M0 local checkpoint
 
@@ -275,3 +275,24 @@ scripts/dev run -- python3 scripts/verify-local.py
 ```
 
 Start `--camera-image-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_CAMERA_IMAGES=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using `--burst-disable-compilation`. `WalkingSkeletonBuild.CameraImageAndroid` is the Android build entry and writes into `Builds/camera-images`. This checkpoint did not build that APK. The temporary fixture server was stopped. These are local results, without headset or robot validation.
+
+## M2 RGB-D color registration checkpoint
+
+A depth cloud whose `camera_path` matches a camera-child image now samples that image on the GPU. The link is `params.color_entity_idx` on the depth entity, the first image in sorted entity-path order that shares the camera. There is no new blob. A delivered depth pixel `(x,y)` is source pixel `sample_origin + (x,y) * sample_stride`, stored on the existing projection as `source_resolution`, `sample_origin` and `sample_stride`. The headset samples the image texture at the center of that source pixel with nearest filtering. The depth sample stays on its 5 Hz grid and the image stays on its 10 Hz grid. A cleared image, or a texture that is not ready, leaves the cloud on Turbo or Grayscale. A cleared depth hides the cloud and leaves the image. The floating panel and the image plane both remain.
+
+`--rgbd-fixture` conflicts with `--file`, `--connect` and every other fixture flag. It uses the depth fixture layout plus a static RGBA quadrant image at `world/camera/color`. At the initial cursor the scene has 6 entities. Frame 4 clears the depth and keeps the color image.
+
+Verification:
+
+- 43 Rust tests and nine storage-guard tests; formatting and Clippy with warnings denied. The new assertion checks full-resolution and stride-2 source pixels, and that clearing the depth leaves the color image.
+- Portable C# checks cover the shared camera path, color index, source stride and resolution, the image-plane corners, and the frame-4 clear. `scripts/verify-local.py` now runs eight Rust→WebSocket→C# fixtures.
+- Unity batch verification with `RERUN_XR_VERIFY_RGBD=1` and `RERUN_XR_VERIFY_TIMELINE=1` expects 6 entities, does not call `ImageVerification.Ready`, and writes `Builds/rgbd/verification.json` and `Builds/rgbd/local-replay.png`. The capture hides the panel and the image plane, then checks red, green and blue on the depth cloud. The cloud and the panel share one texture. Log: `Builds/rgbd-unity-verification.log`.
+
+Reproduce:
+
+```sh
+scripts/dev run -- cargo test --manifest-path server/Cargo.toml -j 2
+scripts/dev run -- python3 scripts/verify-local.py
+```
+
+Start `--rgbd-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_RGBD=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using `--burst-disable-compilation`. `WalkingSkeletonBuild.RgbdAndroid` is the Android build entry and writes into `Builds/rgbd`. This checkpoint did not build that APK. The temporary fixture server was stopped. These are local results, without headset or robot validation. Encoded depth, other colormaps, look-through cameras and same-entity `Pinhole` plus image remain pending.

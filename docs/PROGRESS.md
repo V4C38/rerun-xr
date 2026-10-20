@@ -105,3 +105,11 @@ scripts/dev build unity --burst-disable-compilation -executeMethod RerunXR.Spike
 The updated APK is external `Builds/interaction/rerun-xr-replay.apk`. Hardware validation, playback, QR scanning, prefetch and the other M2 data classes remain open. The original M0–M7 exit criteria remain unchanged.
 
 Verified at this checkpoint: 20 Rust tests, 9 storage tests and both portable C# integration fixtures pass; Clippy with warnings denied passes. The Unity interaction/GPU check passes, including a disabled hidden canvas and retained buffers. The final 91.3 MB ARM64 IL2CPP APK builds with zero required PICO/XR validation errors and one API-selection recommendation. Build log: external `Builds/interaction-unity-android.log`.
+
+## Rate-grid replay correctness
+
+A regression reproduced stale points after a recursive clear between sampling boundaries. Rerun's query cache already handles clears; the older sample query bypassed a clear at the actual cursor. Point extraction now checks actual-cursor visibility before sampling. When data restarts after a clear, the first post-clear row starts a deterministic sample lifetime until the next regular grid boundary. New entities also appear from their first row rather than waiting for a complete grid cell. Static points retain Rerun's precedence over temporal data and clears and keep a zero source update rate.
+
+Regression coverage includes flat versus recursive clears, clearing a parent or its child, post-clear data, reverse scrubbing, temporal sampling, repeated queries in one grid cell, first appearance, static data and re-logging later at the same timestamp as a clear. The wire layout and Unity client are unchanged by this host-side fix; it works with the interaction APK above. This closes the sampled Points3D Clear-archetype gap; lines and boxes already query the actual cursor. It does not add live ingest or the remaining archetypes.
+
+Verified: all 26 Rust tests pass, including six new replay regressions. Formatting and Clippy with warnings denied pass. The full local verifier also passed both Rust-to-C# fixture integrations and the nine storage tests after the extraction change.

@@ -1,0 +1,16 @@
+#pragma kernel Verify
+#include "../Shaders/DepthProjection.hlsl"
+StructuredBuffer<uint> _Pixels;
+Texture2D<float4> _Color;
+SamplerState sampler_Color;
+RWStructuredBuffer<float4> _Positions;
+RWStructuredBuffer<float4> _Colors;
+uint _Count;
+[numthreads(64,1,1)]
+void Verify(uint3 id:SV_DispatchThreadID)
+{
+    if(id.x>=_Count)return;
+    uint pixel=_Pixels[id.x];float z=DepthValue(pixel);
+    _Positions[id.x]=z>0&&isfinite(z)?float4(BackprojectDepth(pixel,z),1):0;
+    _Colors[id.x]=_Color.SampleLevel(sampler_Color,(DepthSourcePixel(pixel)+.5)/_SourceSize.xy,0);
+}

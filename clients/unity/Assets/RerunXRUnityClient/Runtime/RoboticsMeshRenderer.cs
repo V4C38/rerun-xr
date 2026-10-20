@@ -30,15 +30,20 @@ namespace RerunXR.Presentation
                 var tile = resource.Tile;
                 var texture = tile.TextureBlobId == 0 ? null : images?.Get(tile.TextureBlobId)?.Texture;
                 if (tile.TextureBlobId != 0 && texture == null) continue;
-                resource.Properties.SetInt("_MeshFlags", (int)tile.OptionalFlags);
-                resource.Properties.SetInt("_MeshUvOffset", tile.TexcoordsOffset);
-                resource.Properties.SetInt("_MeshFaceMode", tile.FaceMode);
-                var factor = tile.AlbedoFactor;
-                resource.Properties.SetColor("_MeshFactor", new Color(factor[0]/255f,factor[1]/255f,factor[2]/255f,factor[3]/255f).linear);
-                resource.Properties.SetTexture("_MeshTexture", texture == null ? Texture2D.whiteTexture : (Texture)texture);
+                BindMaterial(resource.Properties,tile,texture);
                 var parameters = new RenderParams(material) { matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, resource.Tile.Indices);
             }
+        }
+        /// <summary>Production mesh bindings; true integer setters match uint shader uniforms.</summary>
+        public static void BindMaterial(MaterialPropertyBlock properties,MeshTile tile,Texture texture)
+        {
+            properties.SetInteger("_MeshFlags",(int)tile.OptionalFlags);
+            properties.SetInteger("_MeshUvOffset",tile.TexcoordsOffset);
+            properties.SetInteger("_MeshFaceMode",tile.FaceMode);
+            var factor=tile.AlbedoFactor;
+            properties.SetColor("_MeshFactor",new Color(factor[0]/255f,factor[1]/255f,factor[2]/255f,factor[3]/255f).linear);
+            properties.SetTexture("_MeshTexture",texture==null?Texture2D.whiteTexture:texture);
         }
         void OnDestroy() { Destroy(material); }
     }

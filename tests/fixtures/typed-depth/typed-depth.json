@@ -1,0 +1,1043 @@
+{
+  "description": "Independent stdlib struct-packed DPTH minor1 format2 original scalar depth, all11 pinned SDK datatypes; exact integer values encoded as decimal strings",
+  "abi": "ABI.md",
+  "producer": "produce.py",
+  "valid": [
+    {
+      "name": "all_types_u8",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "payload_hex": "0300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "payload_bytes": 32,
+      "frame_sha256": "99610214b7a1ab1dae399dfb49af98f102a3a7ce9bbc62ee1589869490f5e758",
+      "datatype": "u8",
+      "datatype_code": 6,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "0",
+        "127",
+        "255"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 20
+    },
+    {
+      "name": "all_types_i8",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002070100000000000088b34080007f000a0000000d0000000e000000",
+      "payload_hex": "0300010002070100000000000088b34080007f000a0000000d0000000e000000",
+      "payload_bytes": 32,
+      "frame_sha256": "099be2a3a9d03902bf9b6a789973702fdbb5684d6c6c1616e3ef3dc9b14d893b",
+      "datatype": "i8",
+      "datatype_code": 7,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "-128",
+        "0",
+        "127"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 20
+    },
+    {
+      "name": "all_types_u16",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000240000000300010002080100000000000088b34000008813ffff00000a0000000d0000000e000000",
+      "payload_hex": "0300010002080100000000000088b34000008813ffff00000a0000000d0000000e000000",
+      "payload_bytes": 36,
+      "frame_sha256": "72d66046137645068602f44c97d8865f4c3b607e9cf884bc8907928260882164",
+      "datatype": "u16",
+      "datatype_code": 8,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "0",
+        "5000",
+        "65535"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 24
+    },
+    {
+      "name": "all_types_i16",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000240000000300010002090100000000000088b34000800000ff7f00000a0000000d0000000e000000",
+      "payload_hex": "0300010002090100000000000088b34000800000ff7f00000a0000000d0000000e000000",
+      "payload_bytes": 36,
+      "frame_sha256": "216d34bfe0d2b5448cc9d1bd78e203c576e7ee5c025441d2f8f280fe6e957455",
+      "datatype": "i16",
+      "datatype_code": 9,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "-32768",
+        "0",
+        "32767"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 24
+    },
+    {
+      "name": "all_types_u32",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000002800000003000100020a0100000000000088b3400000000000000080ffffffff0a0000000d0000000e000000",
+      "payload_hex": "03000100020a0100000000000088b3400000000000000080ffffffff0a0000000d0000000e000000",
+      "payload_bytes": 40,
+      "frame_sha256": "3e38dfbdc4c1475a8ca1d3f8d00ad22ac13857d11c984d4133ab12b5f820a44c",
+      "datatype": "u32",
+      "datatype_code": 10,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "0",
+        "2147483648",
+        "4294967295"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 28
+    },
+    {
+      "name": "all_types_i32",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000002800000003000100020b0100000000000088b3400000008000000000ffffff7f0a0000000d0000000e000000",
+      "payload_hex": "03000100020b0100000000000088b3400000008000000000ffffff7f0a0000000d0000000e000000",
+      "payload_bytes": 40,
+      "frame_sha256": "5d12a5e236542e8472250876df588bd776058a8a38e851d28c05368d9c572317",
+      "datatype": "i32",
+      "datatype_code": 11,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "-2147483648",
+        "0",
+        "2147483647"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 28
+    },
+    {
+      "name": "all_types_u64",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000003400000003000100020c0100000000000088b3400000000000000000feffffffffffffffffffffffffffffff0a0000000d0000000e000000",
+      "payload_hex": "03000100020c0100000000000088b3400000000000000000feffffffffffffffffffffffffffffff0a0000000d0000000e000000",
+      "payload_bytes": 52,
+      "frame_sha256": "f639608fcf533b65639df90b7e2351fbc8c51b9fcf1c7e62b7a9a7c15d8c39c9",
+      "datatype": "u64",
+      "datatype_code": 12,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "0",
+        "18446744073709551614",
+        "18446744073709551615"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 40
+    },
+    {
+      "name": "all_types_i64",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000003400000003000100020d0100000000000088b34000000000000000800000000000000000ffffffffffffff7f0a0000000d0000000e000000",
+      "payload_hex": "03000100020d0100000000000088b34000000000000000800000000000000000ffffffffffffff7f0a0000000d0000000e000000",
+      "payload_bytes": 52,
+      "frame_sha256": "72e44a5a057c143976cca1d8cf998520a97d953810a323e8f0308646854c5637",
+      "datatype": "i64",
+      "datatype_code": 13,
+      "width": 3,
+      "height": 1,
+      "meter": 5000.0,
+      "expected_values": [
+        "-9223372036854775808",
+        "0",
+        "9223372036854775807"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 40
+    },
+    {
+      "name": "all_types_f16",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000240000000300010002210100000000000000f03f00c00000003e00000a0000000d0000000e000000",
+      "payload_hex": "0300010002210100000000000000f03f00c00000003e00000a0000000d0000000e000000",
+      "payload_bytes": 36,
+      "frame_sha256": "0dce9c03efa14110da3d8c217dfee5b0f499076b5b9cc1eba82e4164a359eb05",
+      "datatype": "f16",
+      "datatype_code": 33,
+      "width": 3,
+      "height": 1,
+      "meter": 1.0,
+      "expected_values": [
+        "-2.0",
+        "0.0",
+        "1.5"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 24
+    },
+    {
+      "name": "all_types_f32",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000280000000300010002220100000000000000f03f000000c0acc527370050c3470a0000000d0000000e000000",
+      "payload_hex": "0300010002220100000000000000f03f000000c0acc527370050c3470a0000000d0000000e000000",
+      "payload_bytes": 40,
+      "frame_sha256": "01f30d162706d5fa4e9a27331a85475b5f59abcca90bca585604fa0d1dcd439f",
+      "datatype": "f32",
+      "datatype_code": 34,
+      "width": 3,
+      "height": 1,
+      "meter": 1.0,
+      "expected_values": [
+        "-2.0",
+        "9.999999747378752e-06",
+        "100000.0"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 28
+    },
+    {
+      "name": "all_types_f64",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000340000000300010002230100000000000000f03f9c7500883ce437fe59f3f8c21f6ea5019c7500883ce4377e0a0000000d0000000e000000",
+      "payload_hex": "0300010002230100000000000000f03f9c7500883ce437fe59f3f8c21f6ea5019c7500883ce4377e0a0000000d0000000e000000",
+      "payload_bytes": 52,
+      "frame_sha256": "f24c9620a1f5aab7616bb5ea682c0f859c9d849b0c4a0edeb8ce38df5570e83a",
+      "datatype": "f64",
+      "datatype_code": 35,
+      "width": 3,
+      "height": 1,
+      "meter": 1.0,
+      "expected_values": [
+        "-1e+300",
+        "1e-300",
+        "1e+300"
+      ],
+      "source_indices": [
+        10,
+        13,
+        14
+      ],
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "values_offset": 16,
+      "indices_offset": 40
+    },
+    {
+      "name": "u16_no_optional_indices",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001800000003000100020800000000000000408f400000e803c4090000",
+      "payload_hex": "03000100020800000000000000408f400000e803c4090000",
+      "payload_bytes": 24,
+      "frame_sha256": "eb2f572922738cf8366b623fc7f7463d2ae131896cd280f09b052a8556fbc1ae",
+      "datatype": "u16",
+      "datatype_code": 8,
+      "width": 3,
+      "height": 1,
+      "meter": 1000,
+      "expected_values": [
+        "0",
+        "1000",
+        "2500"
+      ],
+      "source_resolution": [
+        3,
+        1
+      ],
+      "sample_origin": [
+        0,
+        0
+      ],
+      "sample_stride": 1
+    },
+    {
+      "name": "nonfinite_f16",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000700010002210000000000000000f03f00fc00b800800000003e007c007e0000",
+      "payload_hex": "0700010002210000000000000000f03f00fc00b800800000003e007c007e0000",
+      "payload_bytes": 32,
+      "frame_sha256": "b4ddef616aba839ee66efce68c75422737705934494eb98d23c11d4f7209606f",
+      "datatype": "f16",
+      "datatype_code": 33,
+      "width": 7,
+      "height": 1,
+      "meter": 1,
+      "expected_values": [
+        "-inf",
+        "-0.5",
+        "-0.0",
+        "0.0",
+        "1.5",
+        "inf",
+        "nan"
+      ],
+      "expected_finite": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false
+      ],
+      "expected_cloud_valid": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false
+      ],
+      "source_resolution": [
+        7,
+        1
+      ],
+      "sample_origin": [
+        0,
+        0
+      ],
+      "sample_stride": 1
+    },
+    {
+      "name": "nonfinite_f32",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000002c0000000700010002220000000000000000f03f000080ff000000bf00000080000000000000c03f0000807f0000c07f",
+      "payload_hex": "0700010002220000000000000000f03f000080ff000000bf00000080000000000000c03f0000807f0000c07f",
+      "payload_bytes": 44,
+      "frame_sha256": "f2b647c22d7aac04684c0bd6920f678c4d5e12c4a263ebcfa1d4e979fa25ebfa",
+      "datatype": "f32",
+      "datatype_code": 34,
+      "width": 7,
+      "height": 1,
+      "meter": 1,
+      "expected_values": [
+        "-inf",
+        "-0.5",
+        "-0.0",
+        "0.0",
+        "1.5",
+        "inf",
+        "nan"
+      ],
+      "expected_finite": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false
+      ],
+      "expected_cloud_valid": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false
+      ],
+      "source_resolution": [
+        7,
+        1
+      ],
+      "sample_origin": [
+        0,
+        0
+      ],
+      "sample_stride": 1
+    },
+    {
+      "name": "nonfinite_f64",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000480000000700010002230000000000000000f03f000000000000f0ff000000000000e0bf00000000000000800000000000000000000000000000f83f000000000000f07f000000000000f87f",
+      "payload_hex": "0700010002230000000000000000f03f000000000000f0ff000000000000e0bf00000000000000800000000000000000000000000000f83f000000000000f07f000000000000f87f",
+      "payload_bytes": 72,
+      "frame_sha256": "99226aeaa9dda430325a0cd3ff483576fd456a071850628e39b844b06922b4f3",
+      "datatype": "f64",
+      "datatype_code": 35,
+      "width": 7,
+      "height": 1,
+      "meter": 1,
+      "expected_values": [
+        "-inf",
+        "-0.5",
+        "-0.0",
+        "0.0",
+        "1.5",
+        "inf",
+        "nan"
+      ],
+      "expected_finite": [
+        false,
+        true,
+        true,
+        true,
+        true,
+        false,
+        false
+      ],
+      "expected_cloud_valid": [
+        false,
+        false,
+        false,
+        false,
+        true,
+        false,
+        false
+      ],
+      "source_resolution": [
+        7,
+        1
+      ],
+      "sample_origin": [
+        0,
+        0
+      ],
+      "sample_stride": 1
+    },
+    {
+      "name": "smallest_positive_meter_is_wire_valid",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000140000000100010002080000010000000000000001000000",
+      "payload_hex": "0100010002080000010000000000000001000000",
+      "payload_bytes": 20,
+      "frame_sha256": "b949fadfb3c7527d8f050115504e5d01cbe02f44f4c229b23f3be8ff9940387b",
+      "datatype": "u16",
+      "datatype_code": 8,
+      "width": 1,
+      "height": 1,
+      "meter_text": "4.9406564584124654e-324",
+      "expected_values": [
+        "1"
+      ],
+      "note": "Wire preserves finite positive meter; renderer must handle nonfinite metric projection separately rather than corrupting scalar panel."
+    },
+    {
+      "name": "selected_source_pixel_nonzero_origin_stride",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000300000000200020002220100000000000000f03f000000400000004000000040000000400a0000000d0000001b00000024000000",
+      "payload_hex": "0200020002220100000000000000f03f000000400000004000000040000000400a0000000d0000001b00000024000000",
+      "payload_bytes": 48,
+      "frame_sha256": "2fdcc5a4c90db313b1b1bb62afe2195046ab90c03ddd0e28f86f5a9c72112695",
+      "datatype": "f32",
+      "datatype_code": 34,
+      "width": 2,
+      "height": 2,
+      "meter": 1,
+      "source_indices": [
+        10,
+        13,
+        27,
+        36
+      ],
+      "source_resolution": [
+        8,
+        6
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "intrinsics": [
+        4,
+        8,
+        1,
+        0.5
+      ],
+      "root_from_rdf": [
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        0
+      ],
+      "expected_source_xy": [
+        [
+          2,
+          1
+        ],
+        [
+          5,
+          1
+        ],
+        [
+          3,
+          3
+        ],
+        [
+          4,
+          4
+        ]
+      ],
+      "expected_delivered_xy": [
+        [
+          0,
+          0
+        ],
+        [
+          1.5,
+          0
+        ],
+        [
+          0.5,
+          1
+        ],
+        [
+          1,
+          1.5
+        ]
+      ],
+      "expected_root_points": [
+        [
+          -0.5,
+          -0.125,
+          2
+        ],
+        [
+          0.25,
+          -0.125,
+          2
+        ],
+        [
+          -0.25,
+          0.125,
+          2
+        ],
+        [
+          0,
+          0.25,
+          2
+        ]
+      ],
+      "expected_rgb_uv": [
+        [
+          0.3125,
+          0.25
+        ],
+        [
+          0.6875,
+          0.25
+        ],
+        [
+          0.4375,
+          0.5833333333333334
+        ],
+        [
+          0.5625,
+          0.75
+        ]
+      ]
+    }
+  ],
+  "legacy": {
+    "name": "legacy_minor0_u16",
+    "frame_hex": "4450544800000000ebffffffffffffff0c00000014000000030001000100000000007a440000e803c4090000",
+    "payload_hex": "030001000100000000007a440000e803c4090000",
+    "expected_values": [
+      "0",
+      "1000",
+      "2500"
+    ],
+    "width": 3,
+    "height": 1,
+    "meter": 1000
+  },
+  "invalid_wire": [
+    {
+      "name": "zero_width",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000000010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "dimensions"
+    },
+    {
+      "name": "zero_height",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300000002060100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "dimensions"
+    },
+    {
+      "name": "width_over4096",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000110010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "dimensions"
+    },
+    {
+      "name": "unsupported_format",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010003060100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "format"
+    },
+    {
+      "name": "unknown_datatype",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002ff0100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "datatype"
+    },
+    {
+      "name": "unknown_optional_flag",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060200000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "flags"
+    },
+    {
+      "name": "zero_meter",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000002000000003000100020601000000000000000000007fff000a0000000d0000000e000000",
+      "expected_error": "meter"
+    },
+    {
+      "name": "negative_meter",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000000f0bf007fff000a0000000d0000000e000000",
+      "expected_error": "meter"
+    },
+    {
+      "name": "nan_meter",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000000f87f007fff000a0000000d0000000e000000",
+      "expected_error": "meter"
+    },
+    {
+      "name": "infinite_meter",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000000f07f007fff000a0000000d0000000e000000",
+      "expected_error": "meter"
+    },
+    {
+      "name": "nonzero_value_padding",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff010a0000000d0000000e000000",
+      "expected_error": "padding"
+    },
+    {
+      "name": "pixel_count_over76800",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000004001f10002060100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "pixel_budget"
+    },
+    {
+      "name": "format2_without_minor1",
+      "frame_hex": "4450544800000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "expected_error": "requires_minor1"
+    },
+    {
+      "name": "missing_source_index",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001c0000000300010002060100000000000088b340007fff000a0000000d000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "extra_source_index",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000240000000300010002060100000000000088b340007fff000a0000000d0000000e00000000000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "truncated_sample_and_padding",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000120000000300010002060100000000000088b340007f",
+      "expected_error": "length"
+    },
+    {
+      "name": "one_trailing_byte",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000210000000300010002060100000000000088b340007fff000a0000000d0000000e00000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_0",
+      "frame_hex": "4450544801000000ebffffffffffffff0c00000000000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_1",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000100000003",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_2",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000020000000300",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_3",
+      "frame_hex": "4450544801000000ebffffffffffffff0c00000003000000030001",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_4",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000400000003000100",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_5",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000050000000300010002",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_6",
+      "frame_hex": "4450544801000000ebffffffffffffff0c00000006000000030001000206",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_7",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000700000003000100020601",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_8",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000080000000300010002060100",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_9",
+      "frame_hex": "4450544801000000ebffffffffffffff0c00000009000000030001000206010000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_10",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000a00000003000100020601000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_11",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000b0000000300010002060100000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_12",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000c000000030001000206010000000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_13",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000d00000003000100020601000000000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_14",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000e0000000300010002060100000000000088",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_15",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000000f0000000300010002060100000000000088b3",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_16",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000100000000300010002060100000000000088b340",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_17",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000110000000300010002060100000000000088b34000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_18",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000120000000300010002060100000000000088b340007f",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_19",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000130000000300010002060100000000000088b340007fff",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_20",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000140000000300010002060100000000000088b340007fff00",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_21",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000150000000300010002060100000000000088b340007fff000a",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_22",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000160000000300010002060100000000000088b340007fff000a00",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_23",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000170000000300010002060100000000000088b340007fff000a0000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_24",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000180000000300010002060100000000000088b340007fff000a000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_25",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000190000000300010002060100000000000088b340007fff000a0000000d",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_26",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001a0000000300010002060100000000000088b340007fff000a0000000d00",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_27",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001b0000000300010002060100000000000088b340007fff000a0000000d0000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_28",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001c0000000300010002060100000000000088b340007fff000a0000000d000000",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_29",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001d0000000300010002060100000000000088b340007fff000a0000000d0000000e",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_30",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001e0000000300010002060100000000000088b340007fff000a0000000d0000000e00",
+      "expected_error": "length"
+    },
+    {
+      "name": "payload_truncated_at_31",
+      "frame_hex": "4450544801000000ebffffffffffffff0c0000001f0000000300010002060100000000000088b340007fff000a0000000d0000000e0000",
+      "expected_error": "length"
+    }
+  ],
+  "invalid_projection": [
+    {
+      "name": "source_index_out_of_bounds",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff00100000000d0000000e000000",
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    },
+    {
+      "name": "source_index_wrong_reduction_block",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000e0000000d0000000e000000",
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    },
+    {
+      "name": "missing_source_resolution",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "source_resolution": null,
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    },
+    {
+      "name": "zero_source_dimension",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "source_resolution": [
+        0,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 2,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    },
+    {
+      "name": "negative_origin",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        -1,
+        1
+      ],
+      "sample_stride": 2,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    },
+    {
+      "name": "origin_outside_source",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        8,
+        1
+      ],
+      "sample_stride": 2,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    },
+    {
+      "name": "zero_stride",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000000300010002060100000000000088b340007fff000a0000000d0000000e000000",
+      "source_resolution": [
+        8,
+        2
+      ],
+      "sample_origin": [
+        2,
+        1
+      ],
+      "sample_stride": 0,
+      "expected_error": "projection_metadata",
+      "wire_must_accept": true
+    }
+  ]
+}

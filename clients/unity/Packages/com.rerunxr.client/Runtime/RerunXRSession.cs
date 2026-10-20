@@ -18,6 +18,13 @@ namespace RerunXR.Client
     {
         public const string Protocol = "rerun-xr/1";
         readonly ClientWebSocket socket = new ClientWebSocket();
+        bool enableTypedDepth=true;
+        /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>
+        public bool EnableTypedDepth
+        {
+            get => enableTypedDepth;
+            set { if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Set depth negotiation before connecting");enableTypedDepth=value; }
+        }
         readonly SemaphoreSlim sender = new SemaphoreSlim(1, 1);
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly HashSet<ulong> outstandingBlobs = new HashSet<ulong>();
@@ -47,7 +54,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "timeline_density" }, rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "timeline_density" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000 }, decoders = Array.Empty<string>() }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -87,7 +94,15 @@ namespace RerunXR.Client
                     case "PNTS": _ = new PointTile(bytes); break;
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
-                    case "DPTH": _ = new DepthTile(bytes); break;
+                    case "DPTH":
+                        var depthTile = new DepthTile(bytes);
+                        if(depthTile.Format==2 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true)throw new InvalidDataException("Typed depth was not negotiated");
+                        foreach(var presentation in Scene.Representations.Where(e=>e.blob_ids.Contains(header.BlobId)))
+                        {
+                            if(presentation.kind=="depth")DepthProjection.Read(presentation.Parameters).Validate(depthTile);
+                            else if(presentation.kind=="depth_panel")DepthPanelParameters.Read(presentation.Parameters).Validate(depthTile);
+                        }
+                        break;
                     case "INST": _ = new InstanceWire(bytes); break;
                     case "POSE": _ = new PoseTile(bytes); break;
                     case "SERS": _ = new SeriesTile(bytes); break;
@@ -138,10 +153,13 @@ namespace RerunXR.Client
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
                     var snapshot = message.ToObject<SceneSnapshot>() ?? throw new InvalidDataException("Invalid scene");
+                    if(snapshot.entities==null || snapshot.entities.Any(entity=>entity==null))throw new InvalidDataException("Invalid scene entities");
                     if (snapshot.entities.Any(e => e.attachments != null && e.attachments.Length > 0) &&
                         (Hello?["extensions"] as JArray)?.Values<string>().Contains("entity_attachments") != true)
                         throw new InvalidDataException("Entity attachments were not negotiated");
-                    Scene.Apply(snapshot);
+                    if(snapshot.entities.Any(entity=>entity!=null&&(entity.kind=="depth_panel"||entity.attachments?.Any(part=>part!=null&&part.kind=="depth_panel")==true)) &&
+                        ((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true))throw new InvalidDataException("Depth panels were not negotiated");
+                    Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)));
                     prefetch = snapshot.prefetch;
@@ -149,13 +167,13 @@ namespace RerunXR.Client
                     break;
                 case "error":
                     if (message["blob_id"]?.Type == JTokenType.Integer) {
-                        var unavailable = message["blob_id"]!.Value<ulong>();
+                        var unavailable = StrictJson.Unsigned64(message["blob_id"]);
                         outstandingBlobs.Remove(unavailable);
                         if((string?)message["code"]=="blob_unavailable") BlobUnavailable?.Invoke(unavailable);
                     }
                     if ((string?)message["code"] == "playback_paused") { PlaybackDiagnostic = (string?)message["message"]; break; }
                     if ((string?)message["code"] == "blob_unavailable" && message["blob_id"]?.Type == JTokenType.Integer &&
-                        !Scene.Representations.SelectMany(entity => entity.blob_ids.Concat(entity.resource_blob_ids)).Contains(message["blob_id"]!.Value<ulong>())) { await RequestMissingAsync(cancellation); break; }
+                        !Scene.Representations.SelectMany(entity => entity.blob_ids.Concat(entity.resource_blob_ids)).Contains(StrictJson.Unsigned64(message["blob_id"]))) { await RequestMissingAsync(cancellation); break; }
                     throw new InvalidDataException((string?)message["code"] + ": " + (string?)message["message"]);
             }
             return type;

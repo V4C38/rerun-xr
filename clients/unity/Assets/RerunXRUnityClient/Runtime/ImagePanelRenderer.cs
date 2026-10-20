@@ -45,6 +45,25 @@ namespace RerunXR.Presentation
         }
         readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
+        readonly Dictionary<object,HashSet<ulong>> priorities=new Dictionary<object,HashSet<ulong>>();
+        public void SetPriorityReferences(object owner,IEnumerable<ulong> references)
+        {
+            if(!priorities.TryGetValue(owner,out var ids))priorities[owner]=ids=new HashSet<ulong>();ids.Clear();ids.UnionWith(references);if(ids.Count==0)priorities.Remove(owner);
+        }
+        readonly Dictionary<object,HashSet<ulong>> borrowers=new Dictionary<object,HashSet<ulong>>();
+        /// <summary>Borrow an immutable completed texture until the owner releases its frame.</summary>
+        public Resource Borrow(object owner,ulong id)
+        {
+            var resource=Get(id);if(resource==null)return null;
+            if(!borrowers.TryGetValue(owner,out var ids))borrowers[owner]=ids=new HashSet<ulong>();ids.Add(id);return resource;
+        }
+        public void ReleaseBorrowed(object owner)=>borrowers.Remove(owner);
+        public bool TryPresented(PresentationKey key,out ulong id,out Resource resource,out SceneEntity snapshot)
+        {
+            id=0;resource=null;snapshot=null;if(!panels.TryGetValue(key,out var panel)||panel.PresentedId==0)return false;
+            id=panel.PresentedId;resource=Get(id);snapshot=panel.PresentedId==panel.Entity.blob_ids[0]?panel.Entity:panel.PresentedEntity;return resource!=null&&snapshot!=null;
+        }
+
         readonly Dictionary<uint, Rect> viewRects = new Dictionary<uint, Rect>();
         public event Action<PresentationKey> FocusRequested;
         public event Action<PresentationKey> SelectionRequested;
@@ -172,7 +191,7 @@ namespace RerunXR.Presentation
             foreach (var id in resources.Keys.ToArray()) RemoveResource(id);
             decodeQueue?.Reset(); failures.Clear();
             foreach(var texture in stagingPool.Values)Destroy(texture);stagingPool.Clear();staging=null;
-            panels.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
+            panels.Clear(); borrowers.Clear();priorities.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
         }
         public void SetScene(IEnumerable<SceneEntity> entities, long revision)
         {
@@ -210,7 +229,7 @@ namespace RerunXR.Presentation
         {
             var timer = Stopwatch.StartNew(); LastUploadBytes = 0;
             var required = new HashSet<ulong>(references);
-            var sources=new HashSet<uint>(panels.Values.Select(panel=>panel.Entity.entity_idx));var work=new HashSet<ulong>();
+            var sources=new HashSet<uint>(panels.Values.Select(panel=>panel.Entity.entity_idx));var priorityIds=new HashSet<ulong>(priorities.Values.SelectMany(ids=>ids));var work=new HashSet<ulong>(priorityIds);
             if(Playing)foreach(var entry in pendingBySource)if(sources.Contains(entry.Key))work.Add(entry.Value);
             foreach(var id in required) {
                 var bytes=cache.Get(id);var existing=resources.TryGetValue(id,out var found)?found:null;
@@ -222,6 +241,7 @@ namespace RerunXR.Presentation
             foreach(var source in pendingBySource.Keys.Where(source=>!sources.Contains(source)).ToArray())pendingBySource.Remove(source);
             foreach(var source in completedBySource.Keys.Where(source=>!sources.Contains(source)).ToArray())completedBySource.Remove(source);
             var protectedIds=new HashSet<ulong>(required.Concat(work));
+            foreach(var borrowed in borrowers.Values)protectedIds.UnionWith(borrowed);
             if(Playing)protectedIds.UnionWith(completedBySource.Values);
             decoder.SetRequired(work);
             foreach(var id in pendingInputs.Keys.Where(id=>!work.Contains(id)).ToArray())pendingInputs.Remove(id);
@@ -229,7 +249,7 @@ namespace RerunXR.Presentation
             foreach(var key in snapshots.Keys.Where(key=>!protectedIds.Contains(key.Item2)).ToArray())snapshots.Remove(key);
             try
             {
-                foreach (var id in work.OrderBy(id=>resources.TryGetValue(id,out var resource)&&!resource.Complete?0:1))
+                foreach (var id in work.OrderBy(id=>priorityIds.Contains(id)?0:resources.TryGetValue(id,out var resource)&&!resource.Complete?1:2))
                 {
                     if (Failure(id) != null) continue;
                     Resource r = null;
@@ -242,7 +262,7 @@ namespace RerunXR.Presentation
                             var job = decoder.Get(id);
                             if (tile.Format != ImageTile.Rgba8)
                             {
-                                if (job == null) { if(decoder.Enqueue(id, tile)&&Playing){pendingBySource[tile.Header.EntityIndex]=id;pendingInputs[id]=tile;} continue; }
+                                if (job == null) { if(decoder.Enqueue(id, tile)&&Playing){if(!priorityIds.Contains(id))pendingBySource[tile.Header.EntityIndex]=id;pendingInputs[id]=tile;} continue; }
                                 if (job.State == ImageDecodeQueue.Phase.Failed) { failures[id] = job.Error; continue; }
                                 if (job.State != ImageDecodeQueue.Phase.Uploading) continue;
                             }
@@ -261,7 +281,7 @@ namespace RerunXR.Presentation
                                 if (!texture.Create()) throw new InvalidOperationException("Could not allocate image texture");
                                 r = new Resource {Tile=tile,Texture=texture,Decoded=job?.Output};
                                 resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
-                                if(Playing)pendingBySource[tile.Header.EntityIndex]=id;
+                                if(Playing&&!priorityIds.Contains(id))pendingBySource[tile.Header.EntityIndex]=id;
                             }
                             catch { texture.Release(); Destroy(texture); throw; }
                         }
@@ -281,7 +301,7 @@ namespace RerunXR.Presentation
                             r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
                         }
                         if (r.Complete) { if(!wasComplete)CompletedUploadCount++;r.Decoded=null; r.Tile.ReleaseEncodedInput(); decoder.Release(id);pendingInputs.Remove(id);
-                            if(Playing){completedBySource[r.Tile.Header.EntityIndex]=id;if(pendingBySource.TryGetValue(r.Tile.Header.EntityIndex,out var pending)&&pending==id)pendingBySource.Remove(r.Tile.Header.EntityIndex);}
+                            if(Playing){var primary=pendingBySource.TryGetValue(r.Tile.Header.EntityIndex,out var pending)&&pending==id;if(!priorityIds.Contains(id)||primary||panels.Values.Any(panel=>panel.Entity.blob_ids[0]==id))completedBySource[r.Tile.Header.EntityIndex]=id;if(primary)pendingBySource.Remove(r.Tile.Header.EntityIndex);}
                         }
                     }
                     catch (Exception error)

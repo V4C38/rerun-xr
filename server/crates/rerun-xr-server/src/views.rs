@@ -1,4 +1,4 @@
-//! Stable, source-derived Go2 workspace. Membership is independent of cursor time.
+//! Stable, source-derived replay workspace. Membership is independent of cursor time.
 use anyhow::{Context, Result};
 use rerun_xr_ingest::StoreHub;
 use serde_json::{Value, json};
@@ -14,6 +14,7 @@ pub struct PlotView {
 #[derive(Clone, Debug)]
 pub struct Layout {
     pub image_views: Vec<(u32, String)>,
+    pub depth_views: Vec<(u32, String)>,
     pub plot_views: Vec<PlotView>,
     pub tree_view: u32,
 }
@@ -30,6 +31,7 @@ impl Layout {
             .as_object()
             .context("Missing source inventory entities")?;
         let mut images = BTreeSet::new();
+        let mut depths = BTreeSet::new();
         let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
         for (path, descriptors) in entities {
             let descriptors = descriptors
@@ -40,6 +42,12 @@ impl Layout {
                     || d.starts_with("rerun.archetypes.EncodedImage:")
             }) {
                 images.insert(path.clone());
+            }
+            if descriptors.iter().filter_map(Value::as_str).any(|d| {
+                d.starts_with("rerun.archetypes.DepthImage:")
+                    || d.starts_with("rerun.archetypes.EncodedDepthImage:")
+            }) {
+                depths.insert(path.clone());
             }
             if descriptors
                 .iter()
@@ -59,6 +67,14 @@ impl Layout {
         }
         let mut next = 1;
         let image_views = images
+            .into_iter()
+            .map(|path| {
+                let id = next;
+                next += 1;
+                (id, path)
+            })
+            .collect();
+        let depth_views = depths
             .into_iter()
             .map(|path| {
                 let id = next;
@@ -89,6 +105,7 @@ impl Layout {
             .collect();
         Ok(Self {
             image_views,
+            depth_views,
             plot_views,
             tree_view: next,
         })
@@ -98,11 +115,15 @@ impl Layout {
     }
     pub fn blueprint(&self, coordinates: Value, entities: &[Value]) -> Value {
         let mut views = vec![
-            json!({"view_id":0,"class":"Spatial3D","name":"Go2 spatial scene","space_origin":"/world","view_coordinates":coordinates,"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(0)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}),
+            json!({"view_id":0,"class":"Spatial3D","name":"Spatial scene","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(0)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}),
         ];
         let mut panels = Vec::new();
         for (id, path) in &self.image_views {
             views.push(json!({"view_id":id,"class":"Spatial2D","name":path,"space_origin":path,"filter":[path],"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(*id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
+            panels.push(json!({"view_id":id,"share":1}));
+        }
+        for (id, path) in &self.depth_views {
+            views.push(json!({"view_id":id,"class":"Spatial2D","name":path,"space_origin":path,"filter":[path],"presentation":"depth_panel","entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(*id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
             panels.push(json!({"view_id":id,"share":1}));
         }
         for plot in &self.plot_views {

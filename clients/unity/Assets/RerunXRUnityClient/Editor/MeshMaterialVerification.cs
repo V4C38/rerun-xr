@@ -55,11 +55,21 @@ namespace RerunXR.Presentation.Editor
             for(var i=0;i<12;i++)words[2+i]=Bits(positions[i]);
             for(var i=14;i<18;i++)words[i]=0xffffffff;
             var indices=new uint[]{0,1,2,0,2,3};Array.Copy(indices,0,words,18,6);
+            words[24]=5;words[25]=1;words[27]=0xffffffff;words[28]=1;
+            MeshTile Tile(int faceMode) {
+                words[28]=(uint)faceMode;
+                using var stream=new MemoryStream();using var writer=new BinaryWriter(stream);
+                writer.Write(new byte[]{(byte)'M',(byte)'E',(byte)'S',(byte)'H'});writer.Write((ushort)1);writer.Write((ushort)0);writer.Write(1UL);writer.Write(1U);writer.Write((uint)(words.Length*4));
+                foreach(var word in words)writer.Write(word);writer.Flush();return new MeshTile(stream.ToArray());
+            }
             var uv=new[]{0f,0,1,0,1,1,0,1};for(var i=0;i<8;i++)words[29+i]=Bits(uv[i]);
             using var buffer=new GraphicsBuffer(GraphicsBuffer.Target.Raw,words.Length,4);buffer.SetData(words);
             material.SetBuffer("_Mesh",buffer);material.SetMatrix("_Scene",Matrix4x4.identity);material.SetFloat("_Opacity",1);
-            material.SetInt("_MeshFlags",5);material.SetInt("_MeshUvOffset",116);material.SetInt("_MeshFaceMode",1);material.SetColor("_MeshFactor",Color.white);material.SetTexture("_MeshTexture",texture);
-            var parameters=new RenderParams(material){camera=camera,layer=30,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
+            // Deliberately wrong material defaults: the actual production MPB binding
+            // must supply flags, byte offset and face mode to the graphics shader.
+            material.SetInteger("_MeshFlags",0);material.SetInteger("_MeshUvOffset",0);material.SetInteger("_MeshFaceMode",3);
+            var properties=new MaterialPropertyBlock();RoboticsMeshRenderer.BindMaterial(properties,Tile(1),texture);
+            var parameters=new RenderParams(material){camera=camera,layer=30,matProps=properties,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
             var previous=RenderTexture.active;
             try {
                 Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,6);camera.Render();RenderTexture.active=target;
@@ -68,11 +78,27 @@ namespace RerunXR.Presentation.Editor
                 if(red.r<.8f||red.g>.2f||blue.b<.8f||blue.r>.2f||yellow.r<.8f||yellow.g<.8f)throw new InvalidOperationException($"Mesh UV source corners disagree: {red}/{blue}/{yellow}");
                 if(clear.r>.2f||clear.g<.8f||clear.b<.8f)throw new InvalidOperationException("Transparent texel occluded background");
                 Directory.CreateDirectory(Path.GetDirectoryName(output));File.WriteAllBytes(output,read.EncodeToPNG());
-                material.SetColor("_MeshFactor",new Color(.25f,1,1,1));
+                properties.SetColor("_MeshFactor",new Color(.25f,1,1,1));
                 Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,6);camera.Render();RenderTexture.active=target;
                 read.ReadPixels(new Rect(0,0,128,128),0,0);read.Apply();
                 var factored=read.GetPixel(32,32);
                 if(factored.r<=.1f||factored.r>=.9f||factored.g>.1f)throw new InvalidOperationException("Material color factor was not multiplied in mesh shader");
+                var faceHasRed=new bool[2];
+                for(var face=2;face<=3;face++) {
+                    RoboticsMeshRenderer.BindMaterial(properties,Tile(face),texture);
+                    // Isolate each face draw from frame-scoped RenderPrimitives submissions.
+                    var commands=new CommandBuffer {name="Production mesh integer face proof"};
+                    try {
+                        commands.SetRenderTarget(target);commands.ClearRenderTarget(true,true,Color.cyan);
+                        commands.SetViewProjectionMatrices(camera.worldToCameraMatrix,GL.GetGPUProjectionMatrix(camera.projectionMatrix,true));
+                        commands.DrawProcedural(Matrix4x4.identity,material,0,MeshTopology.Triangles,6,1,properties);
+                        Graphics.ExecuteCommandBuffer(commands);
+                    } finally {commands.Release();}
+                    RenderTexture.active=target;read.ReadPixels(new Rect(0,0,128,128),0,0);read.Apply();
+                    faceHasRed[face-2]=read.GetPixels().Any(color=>color.r>.8f&&color.g<.2f);
+                }
+                if(faceHasRed[0]==faceHasRed[1])throw new InvalidOperationException($"Production integer face modes did not select opposite faces: {faceHasRed[0]}/{faceHasRed[1]}");
+                Debug.Log("PASS production mesh MPB integer flags, UV byte offset and opposing face modes in graphics draw/readback");
             } finally {
                 RenderTexture.active=previous;camera.targetTexture=null;target.Release();
                 foreach(var item in new UnityEngine.Object[]{root,target,read,texture,material})UnityEngine.Object.DestroyImmediate(item);

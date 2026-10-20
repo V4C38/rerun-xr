@@ -3,7 +3,7 @@ Shader "RerunXR/Meshes"
     Properties
     {
         _MeshFactor ("Albedo factor", Color) = (1,1,1,1)
-        _MeshFaceMode ("Faces", Float) = 1
+        _MeshFaceMode ("Faces", Integer) = 1
         _MeshTexture ("Albedo texture", 2D) = "white" {}
     }
     SubShader

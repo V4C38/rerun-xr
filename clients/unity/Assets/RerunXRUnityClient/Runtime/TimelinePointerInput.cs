@@ -40,6 +40,7 @@ namespace RerunXR.Presentation
                 foreach (var plot in presenter.PlotPanels)
                     if (plot.TryNearSurface(tip,out var ray,out var distance) && distance<nearest) {nearest=distance;nearRay=ray;}
                 if (presenter.images != null && presenter.images.TryNearSurface(tip,out var imageRay,out var imageDistance) && imageDistance<nearest) {nearest=imageDistance;nearRay=imageRay;}
+                if (presenter.depthPanels != null && presenter.depthPanels.TryNearSurface(tip,out var depthRay,out var depthDistance) && depthDistance<nearest) {nearest=depthDistance;nearRay=depthRay;}
                 if (presenter.WorkspacePanels != null && presenter.WorkspacePanels.TryNearSurface(tip,out var treeRay,out var treeDistance) && treeDistance<nearest) {nearest=treeDistance;nearRay=treeRay;}
                 if (!float.IsPositiveInfinity(nearest)) Submit(panel, nearRay, true, 2);
                 else
@@ -55,7 +56,7 @@ namespace RerunXR.Presentation
             }
             ReleaseAll(); previousHeld = false;
         }
-        void ReleaseAll() { presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); }
+        void ReleaseAll() { presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
         public void SubmitRay(Ray ray, bool held, int source = 4)
@@ -66,7 +67,7 @@ namespace RerunXR.Presentation
         {
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
-            var captured = panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
+            var captured = (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
             foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;
             if (held && !captured && (source == 2 || source == 3) && PanelMotion.TryTitleHit(ray,out var title,out var titleDistance))
             { ReleaseAll(); previousHeld=held; return; }
@@ -78,6 +79,7 @@ namespace RerunXR.Presentation
                 foreach (var plot in presenter.PlotPanels) if (plot.Captured) {kind=2;targetPlot=plot;break;}
                 if (presenter.WorkspacePanels?.Captured ?? false) kind=3;
                 if (presenter.images?.Captured ?? false) kind=4;
+                if (presenter.depthPanels?.Captured ?? false) kind=5;
             }
             if (kind==0)
             {
@@ -86,15 +88,18 @@ namespace RerunXR.Presentation
                     if (plot.RaycastDistance(ray,out var hit) && hit<nearest) {kind=2;targetPlot=plot;nearest=hit;}
                 if (presenter.WorkspacePanels!=null && presenter.WorkspacePanels.RaycastDistance(ray,out var treeHit) && treeHit<nearest) {kind=3;nearest=treeHit;}
                 if (presenter.images!=null && presenter.images.RaycastDistance(ray,out var imageHit) && imageHit<nearest) {kind=4;nearest=imageHit;}
+                if (presenter.depthPanels!=null && presenter.depthPanels.RaycastDistance(ray,out var depthHit) && depthHit<nearest) {kind=5;nearest=depthHit;}
             }
             if (kind!=1) panel.Release();
             foreach(var plot in presenter.PlotPanels) if(kind!=2 || plot!=targetPlot) plot.Release();
             if(kind!=3)presenter.WorkspacePanels?.Release();
             if(kind!=4)presenter.images?.Release();
+            if(kind!=5)presenter.depthPanels?.Release();
             if(kind==1)panel.Pointer(ray,pressed,held);
             else if(kind==2)targetPlot.Pointer(ray,pressed,held);
             else if(kind==3)presenter.WorkspacePanels.Pointer(ray,pressed,held);
             else if(kind==4)presenter.images.Pointer(ray,pressed,held);
+            else if(kind==5)presenter.depthPanels.Pointer(ray,pressed,held);
             previousHeld = held;
         }
     }

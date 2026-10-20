@@ -29,7 +29,7 @@ The floating timeline accepts pointer input: drag its rail, step between actual 
 
 Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support UV/albedo textures, vertex colors, face modes and bounded triangle previews. The real Go2 costmap uses the shared texture cache. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
 
-Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; `--depth-formats-fixture` exercises raw U8/U16/F32 and PNG/TIFF/RVL depth with valid-block median reduction. The authentic RGB-D demo remains pending.
+Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside points. Depth samples on a 5 Hz grid with calibrated GPU back-projection, adjustable pixel budgets and clear-aware replay. Raw image panels use `--image-fixture`; `--depth-formats-fixture` exercises raw U8/U16/F32 and PNG/TIFF/RVL depth with valid-block median reduction. The authentic TUM RGB-D source, transport and Unity demo pass; see the complete-feature evidence below.
 
 Use `--image-fixture` for color and luminance image panels alongside points. Raw U8 L/RGB/RGBA images support 10 Hz sampling, pixel budgets, alpha, clears and cached hide/reopen.
 
@@ -37,9 +37,9 @@ Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside p
 
 Use `--camera-same-entity-fixture` for a JPEG and pinhole on one source entity, including clear/restart coverage. Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains.
 
-Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. PNG/TIFF/RVL depth formats are implemented; other colormaps remain pending.
+Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. The app negotiates original scalar depth, all 12 pinned colormaps, registered color and independent depth panels. Legacy fixtures retain their U16 wire layout.
 
-The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay software is complete against the supplied recording; hardware gates and the broader M2 catalogue remain. A missing ROS 2 scan/marker recording is a later M2 acceptance blocker, not a blocker for Go2 replay.
+The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay software is complete against the supplied recording; hardware gates and the broader M2 catalogue remain. Authentic scan and marker/video recordings are acquired for the remaining features; finite marker lifetime/DELETEALL and a missing scan extrinsic remain named acceptance inputs.
 
 Replay the supplied recording with:
 
@@ -61,3 +61,13 @@ M3 presentation acceptance uses
 source server/token. It retains the complete Go2 checks and adds panel assets,
 density, tabs, selection, class-cap controls, reduced motion, loading/error and
 source-reopen checks. Reports/captures go to external `Builds/m3`.
+
+Calibrated RGB-D replay uses the authentic `tum-fr3-sitting-xyz-rdf.rrd` conversion.
+Run the source server with that file, then `scripts/verify-rgbd-replay.py` against
+the original TUM PNG directory and the Unity entry point
+`RerunXR.Spikes.Editor.RgbdReplayVerification.Run`. The portable suite covers all
+11 scalar types, independent malformed wire fixtures, exact source indices and
+legacy compatibility. The actual Unity checks cover original source pixels, GPU
+backprojection and registered colors, all 12 colormaps, independent cloud/panel
+visibility, reverse seeks and bounded playback. Evidence stays in external
+`Builds/rgbd`; stereo, headset throughput and physical interaction remain open.

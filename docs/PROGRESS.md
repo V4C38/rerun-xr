@@ -4,21 +4,22 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: calibrated RGB-D replay**, following accepted Go2 and M3
-presentation software. Complete the source, typed depth protocol, panels, calibrated
-cloud/color rendering and authentic TUM demo as one feature. Continue through the
-remaining roadmap on main; helpers and individual builds are not feature exits. Go2 G1–G6 software acceptance remains
+**Current delivery: end-to-end video replay**, following Go2, M3 presentation and
+calibrated RGB-D software acceptance. Video extraction/demux, source-PTS delivery,
+bounded seek/cancellation, Editor/native Android decoding and JPEG fallback form
+one feature. Continue through the remaining complete M2 features and M4–M7 on main.
+Go2 G1–G6 software acceptance remains
 recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
 The broader M2 catalog remains planned after Go2 replay acceptance. Video, voxel
-grids, RGB-D, ROS lenses and general recorded blueprint support are not prerequisites
+grids, ROS lenses and general recorded blueprint support are not prerequisites
 for replaying this recording. No complete M0–M7 exit gate has passed.
 
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Go2 source/transport/Unity features verified: camera, textured costmap, source spatial styles/frames/arrows, four plots, workspace and playback; earlier image/depth formats retained | PICO hardware gates, broader M2 catalog and real RGB-D/ROS demos |
+| M2 — Robotics data/layout | Go2 source/transport/Unity features verified: camera, textured costmap, source spatial styles/frames/arrows, four plots, workspace and playback; earlier image/depth formats retained | PICO hardware gates, broader M2 catalog and authentic ROS lifecycle acceptance |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, general playback/scale orchestration, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
@@ -32,6 +33,50 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Calibrated RGB-D replay software (20 October)
+
+The authentic TUM fr3 sitting recording retains all 1,261 original RGB frames,
+1,231 raw U16 depth frames and timestamps. The canonical conversion explicitly logs
+RDF camera-local axes, published undistorted calibration and meter 5000; it omits
+the trajectory. Source SHA-256: `dc1dbe7809823e5510effc0aba757c67d2843169a62b5ab0c67f067c257d43ed`.
+All 2,492 source image hashes match the earlier retained conversion.
+
+Negotiated minor-1 typed depth preserves original numeric bytes and selected source
+pixels for all 11 SDK scalar types. Minor-0 encoders and fixtures remain unchanged.
+Clouds and independent affine depth panels share immutable buffers; valid-block lower
+medians preserve exact representative pixels. Current-cursor transforms/calibration
+remain independent of source-sample RGB registration. Nearest original RGB within
+34 ms colors each cloud using an explicit immutable image dependency. Cloud rates
+follow both depth and image caps; panels retain 5 Hz. Four bounded snapshots per
+source, pooled image resources and explicit seek cancellation prevent stale pairs.
+
+All 12 pinned colormaps use the same shaders for panels/clouds. The independent
+GPU oracle executes original upstream WGSL on Metal (98,880 palette components and
+144 normalization cases). Production uGUI and indirect cloud pixel checks exercise
+actual integer material bindings, opacity, legacy depth and typed source indices.
+The mesh pixel test also checks production property-block overrides.
+
+The public transport proof compares every delivered median/index with original PNGs
+at 15 forward/repeated/reverse cursors across 42.56 seconds. Unity validates exact
+GPU payloads, backprojection, original RGB pixels and actual cloud raster colors,
+independent panel/3D visibility, hide/reopen and bounded 15-second playback: 88 scene
+updates and 61 completed depth frames. Go2/M3 regression also passes (30 seconds,
+123 scene revisions, 20 completed camera images).
+
+The portable baseline passes 98 Rust tests (six corpus tests separately gated),
+14 Python checks, ten Rust-to-C# fixture sessions and typed managed loopbacks. The
+additional default-timeline regression passes: sensor `recording` takes precedence
+over conversion `log_time`. Formatting and strict workspace Clippy pass. Evidence:
+`Builds/rgbd/{transport-verification,verification}.json`, `Builds/rgbd/*.png`,
+`Builds/rgbd-portable-final.log`, `Builds/rgbd-clippy-final.log`,
+`Builds/rgbd-unity-real.log` and `Builds/rgbd-go2-regression.log`.
+
+The feature delivery includes the fresh development-signed ARM64 IL2CPP APK
+(94,137,350 bytes; SHA-256 `d4987f2ceebc4ef9a7c73074d72355a5d993a874c2d19a8c95ea14b0a16c8719`) and
+shader/plugin/font/notice validation in `Builds/rgbd`, bound to the delivery tree
+by its external `delivery-manifest.json`. Physical decoding, stereo and device
+performance remain unverified. Broader M2 remains open; video is active next.
 
 ## M3 presentation software verification (20 October)
 

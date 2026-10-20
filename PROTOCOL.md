@@ -119,11 +119,11 @@ Triangle allocation retains at least one triangle per nonempty untextured mesh. 
 
 Unity uploads MESH payloads unchanged into a separate 64 MiB GPU LRU, owned by GpuResidency; the shader reads uint32 indices and vertex attributes directly. This local renderer differs from the brief's planned MeshData path: colliders/picking and POSE draws are still open. Partial uploads stay hidden. Geometry participates in the shared 6 MiB normal-frame allowance and below-2 MiB manipulation allowance described below. The GPU byte budget is independent of triangle count; an oversized visible set reports an error. These limits are provisional until device measurements.
 
-`DPTH` payload: uint16 width, height; uint8 format (1 = raw U16), three zero bytes; float32 meter; row-major uint16 depth[width*height]; zero padding to a four-byte boundary. Pixel count is 1–76,800, each dimension is 1–4,096, and exact length is `align4(12 + 2*width*height)`. Zero depth is invalid. `meter` is finite and positive and means depth units per world unit, following Rerun: `z = raw_depth / meter`. Unknown formats, nonzero padding, invalid counts and unsafe meters are rejected. Shared fixture: [tests/fixtures/depth.json](tests/fixtures/depth.json).
+Legacy `DPTH` format 1 (peers without `typed_depth`): uint16 width, height; uint8 format (1 = raw U16), three zero bytes; float32 meter; row-major uint16 depth[width*height]; zero padding to a four-byte boundary. Pixel count is 1–76,800, each dimension is 1–4,096, and exact length is `align4(12 + 2*width*height)`. Zero depth is invalid. `meter` is finite and positive and means depth units per world unit, following Rerun: `z = raw_depth / meter`. Unknown formats, nonzero padding, invalid counts and unsafe meters are rejected. Shared fixture: [tests/fixtures/depth.json](tests/fixtures/depth.json).
 
-Raw grayscale U8/U16/F32 `DepthImage` and PNG/TIFF/RVL `EncodedDepthImage` use `kind:"depth"`, exactly one DPTH blob, and `density.unit:"pixels"` (including invalid zero pixels). Its params contain `intrinsics:[fx,fy,cx,cy]`, `resolution:[w,h]` of the delivered grid, `source_resolution:[w,h]`, `sample_stride`, optional `sample_origin:[x,y]` (zero/omitted for block reduction), `root_from_rdf` (12 floats, column-major affine 3×4), `bounds_min/max`, `depth_range` in world units, `colormap` (1 Grayscale or 5 Turbo), `point_fill_ratio`, `camera_path`, and `sample_time`. Logged Rerun depth ranges in source units are divided by `source_meter`. A delivered pixel `(x,y)` is source pixel `sample_origin + (x,y) * sample_stride`. When a camera-child image shares `camera_path`, the depth params also contain `color_entity_idx`. The headset samples that image with nearest filtering at the source pixel. The depth sample and the image sample stay on their own rate grids. A cleared image leaves the cloud on its colormap. Other colormaps and numeric types remain pending. Source metadata includes `source_format`, `source_meter`, `output_quantization_step` (world units), `invalid_sample_count` (full source), and `reduction_method:"lower-median-valid-block"`.
+The legacy extraction path converts raw grayscale U8/U16/F32 `DepthImage` and PNG/TIFF/RVL `EncodedDepthImage` use `kind:"depth"`, exactly one DPTH blob, and `density.unit:"pixels"` (including invalid zero pixels). Its params contain `intrinsics:[fx,fy,cx,cy]`, `resolution:[w,h]` of the delivered grid, `source_resolution:[w,h]`, `sample_stride`, optional `sample_origin:[x,y]` (zero/omitted for block reduction), `root_from_rdf` (12 floats, column-major affine 3×4), `bounds_min/max`, `depth_range` in world units, `colormap` (1 Grayscale or 5 Turbo), `point_fill_ratio`, `camera_path`, and `sample_time`. Logged Rerun depth ranges in source units are divided by `source_meter`. A delivered pixel `(x,y)` is source pixel `sample_origin + (x,y) * sample_stride`. When a camera-child image shares `camera_path`, the depth params also contain `color_entity_idx`. The headset samples that image with nearest filtering at the source pixel. The depth sample and the image sample stay on their own rate grids. A cleared image leaves the cloud on its colormap. Other colormaps and numeric types remain pending. Source metadata includes `source_format`, `source_meter`, `output_quantization_step` (world units), `invalid_sample_count` (full source), and `reduction_method:"lower-median-valid-block"`.
 
-Depth decodes on the server and retains DPTH format 1 and its existing byte layout and Unity upload path. Encoded depth accepts grayscale PNG U8/U16, one grayscale BlackIsZero TIFF image with U8/U16/F32 samples and top-left orientation, and ROS compressedDepth RVL. PNG/TIFF signatures are sniffed when media type is absent; RVL requires explicit `application/rvl`. Conflicting signatures/media types, raw plus encoded depth on one entity, malformed containers, multiple TIFF images and other layouts/types produce entity diagnostics. Encoded/raw buffers and decoded source/normalized buffers are bounded to 64 MiB, with codec allocation limits and dimensions checked before pixel allocation (each dimension at most 16384).
+Legacy depth decodes on the server and retains DPTH format 1 and its existing byte layout and Unity upload path. Encoded depth accepts grayscale PNG U8/U16, one grayscale BlackIsZero TIFF image with U8/U16/F32 samples and top-left orientation, and ROS compressedDepth RVL. PNG/TIFF signatures are sniffed when media type is absent; RVL requires explicit `application/rvl`. Conflicting signatures/media types, raw plus encoded depth on one entity, malformed containers, multiple TIFF images and other layouts/types produce entity diagnostics. Encoded/raw buffers and decoded source/normalized buffers are bounded to 64 MiB, with codec allocation limits and dimensions checked before pixel allocation (each dimension at most 16384).
 
 Integer samples preserve their values and logged meter (default 1000). F32 and inverse-depth RVL apply the source meter before conversion to U16 millimeters (`meter:1000`, 0.001 world-unit quantization). Nonfinite and nonpositive samples become invalid zero. Positive depths whose rounded millimeter value is outside 1–65535 are rejected with a diagnostic, without clamping. Logged color ranges use the source meter. Quantization error is at most half a millimeter for representable floating inputs. RVL uses the pinned Rerun decoder; PNG and TIFF codecs are pinned in Cargo.lock.
 
@@ -134,6 +134,77 @@ Depth uses the shared deterministic rate grid, including first appearance, stati
 Pinholes produce LINE frustums with `params.role:"pinhole_frustum"`, respecting image-plane distance, color and uniform line radius. `scene.pinholes` retains `{entity_idx,entity_path,projection}` records. `projection.image_plane_distance` is the logged distance used for that rectangle, or the 0.3 default when the component is absent. A child image attached to that camera adds `image_entity_idx`, an array of image entity indices. Frustum updates query the exact paused cursor; their own rate estimation/caps remain pending. Same-entity `Pinhole` plus `Image`/`EncodedImage` is supported through composite representations. Camera panels, planes and frustum records retain linked source identities for focus. General look-through camera controls remain outside the current path.
 
 GpuResidency owns a separate 16 MiB packed-depth LRU and the per-entity indirect draw arguments. DPTH bytes upload incrementally and incomplete buffers stay hidden. The shader back-projects packed U16 samples directly and emits an indirect quad draw per cloud, skipping zeros. This initial packed-buffer path precedes the planned R16 texture path. Depth and PNTS share `maxVisiblePoints`; when point tiles are visible, depth reserves at most half of that budget. The remaining point LOD pass uses the balance. Combined PNTS/INST/LINE/MESH/DPTH/IMG uploads stay within 6 MiB per frame and below 2 MiB while manipulating. Device throughput and stereo correctness remain unverified.
+
+Negotiated `typed_depth` requires minor 1. Its `DPTH` format 2 preserves original
+scalar bytes rather than quantizing them to U16. The payload prefix is uint16 width,
+height; uint8 format=2; uint8 datatype; uint16 optional-field flags; float64 meter.
+Then come `width*height` little-endian scalar values, zero padding to a four-byte
+boundary, and optionally `width*height` uint32 original source-pixel indices (flag 1).
+Unknown flags/types, bad padding/length/counts and nonpositive/nonfinite meters are
+rejected. Limits remain 4,096 per delivered dimension and 76,800 delivered pixels.
+Datatype codes follow the pinned SDK: U8/I8/U16/I16/U32/I32/U64/I64=6–13 and
+F16/F32/F64=33–35. Format 1 bytes and readers remain unchanged. Independent wire and
+malformed-input goldens: [typed-depth fixtures](tests/fixtures/typed-depth/ABI.md).
+
+The same typed blob serves `kind:"depth"` and `kind:"depth_panel"` presentations,
+with stable source IDs and independent view IDs. Panels require `source_resolution`,
+`source_range` (raw scalar units), `source_meter` (matching the wire meter), `colormap`,
+`image_from_pixel` (six column-major 2D affine coefficients), `sample_origin`,
+`sample_stride`, `filter` and optional `opacity`/`draw_order`. Finite equal and
+descending ranges retain upstream normalization semantics. `finite_range` records
+source statistics. Scalar panels remain available without valid cloud calibration;
+`cloud_reason` explains the missing cloud and `reason` reports invalid presentation
+transforms. Filters are nearest=1, bilinear=2 and pinned Catmull–Rom bicubic=3,
+with bilinear minification. Numeric values are filtered before colormapping.
+
+Clouds add the calibrated projection metadata above, with `depth_range` in world
+units and optional positive `point_radius_scale` for camera/source resolution
+mismatch. Cloud samples require finite positive world depth; panels retain signed,
+zero and nonfinite source samples and use pinned normalization/colormap behavior.
+All eleven raw SDK channel datatypes and supported grayscale PNG/TIFF/RVL depth
+containers are decoded without introducing a millimeter quantization. Default meter
+follows the pinned SDK: raw floating depth 1, raw integer depth 1000; quantized RVL
+1 and other encoded depth 1000. GPU display narrows scalar values and range endpoints
+to float32 as upstream does; exact 64-bit source precision remains in the wire and
+portable CPU readers.
+
+Reduction selects the lower median of positive finite source samples, resolving
+identical medians to the smallest original source index. Empty blocks retain an
+original sample rather than inventing a numeric value. Flag 1 identifies the actual
+selected source coordinate for both backprojection and RGB lookup. An index must
+fall within its own clipped reduction block, checked atomically with scene metadata
+before publishing blobs. In delivered-grid intrinsics, the projected coordinate is
+`(source_pixel - sample_origin) / sample_stride`; no half-pixel offset is added to
+backprojection. RGB texture lookup samples the center of that original source pixel.
+
+Typed calibration supports same-entity Pinhole/DepthImage composition, named frames,
+and differing camera/source resolutions. Cloud rays deliberately ignore image-space
+transforms below a pinhole, following pinned Rerun; 2D panels and image-plane corners
+apply their own supported affine transforms. Invalid/nested calibration reports a
+specific diagnostic rather than silently substituting an identity camera.
+Calibration and inherited transforms follow the current cursor even within a depth
+delivery interval. RGB registration instead resolves the camera and image affine at
+the original depth sample, so moving calibration cannot pair unrelated source frames.
+For converted recordings, the default timeline preference is `frame`, `recording`,
+`log_time`, then another temporal timeline; explicit timeline requests override it.
+
+Registered color uses an immutable `IMG ` dependency in `resource_blob_ids`, with
+`color_blob_id`, `color_sample_time`, `color_depth_sample_time`, `color_max_delta_ns`
+and `color_entity_path`. It requires an unambiguous matching resolved pinhole,
+source dimensions and image affine. The server selects the nearest original RGB row
+to the chosen depth row within 34 ms (earlier wins ties); the independently sampled
+camera panel is not the registration clock. Missing registration produces
+`color_registration_reason` and the cloud uses its colormap. During playback Unity
+keeps one completed depth/color/calibration snapshot plus one bounded pending pair
+per presentation, promoting only when both GPU resources are complete. Explicit
+seeks discard obsolete work. The 16 MiB depth arena reserves room for panel, requested, in-flight and completed resources;
+source reductions remain visible. Registered clouds follow the lower of the depth and image class caps; scalar panels keep the depth cap. Color resources share the image texture cache.
+
+All 12 pinned colormaps share one cloud/panel shader implementation: Grayscale,
+Inferno, Magma, Plasma, Turbo, Viridis, CyanToYellow, Spectral, Twilight, RvizMap,
+RvizCostmap and Costmap (IDs 1–12). Palette alpha and pinned sRGB-to-linear transfer
+are preserved without artificial lighting. GPU goldens execute the original pinned
+WGSL on Metal; fixtures and provenance are in `tests/fixtures/colormaps`.
 
 `IMG ` payload: uint16 width, height; uint8 format, uint8 colorspace (1 = sRGB), two zero reserved bytes, then the body. Dimensions are 1–4,096 and pixels are 1–921,600. Format 4 is straight-alpha RGBA8, row-major from the top left, with exact length `8 + 4*width*height`. Format 1 is a JPEG container and format 2 is a PNG container; the body is the container, length `8 + container`, at most 4 MiB, and the JPEG SOF or PNG IHDR dimensions must match the header. Format 3 (R8) and every other format stay rejected, as do other color spaces and nonzero reserved bytes. `blob_id` still hashes the FourCC plus this whole payload, prefix included. Shared fixtures: [tests/fixtures/images.json](tests/fixtures/images.json) and [tests/fixtures/encoded-images.json](tests/fixtures/encoded-images.json).
 

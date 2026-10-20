@@ -57,8 +57,9 @@ namespace RerunXR.Client
         public double MinimumRate { get; private set; } = 1;
         public IReadOnlyList<SceneEntity> Representations { get; private set; } = Array.Empty<SceneEntity>();
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
-        public void Apply(SceneSnapshot snapshot)
+        public void Apply(SceneSnapshot snapshot, BlobCache? blobs = null)
         {
+            if(snapshot.entities==null || snapshot.pinholes==null)throw new InvalidDataException("Invalid scene collections");
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
             foreach (var name in new[] { "points", "images", "depth", "meshes" })
@@ -83,7 +84,19 @@ namespace RerunXR.Client
                         entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 ||
                         entity.pos.Concat(entity.quat).Concat(entity.scale).Any(value => float.IsNaN(value) || float.IsInfinity(value)))
                         throw new InvalidDataException("Invalid scene representation");
-                if (entity.kind == "depth") _ = DepthProjection.Read(entity.Parameters);
+                if (entity.kind == "depth" || entity.kind == "depth_panel")
+                {
+                    if(entity.blob_ids.Length!=1)throw new InvalidDataException("Depth presentation needs one DPTH blob");
+                    var depth=entity.kind=="depth"?DepthProjection.Read(entity.Parameters):null;
+                    if(entity.Parameters["color_blob_id"] is JToken reference && reference.Type!=JTokenType.Null)
+                    {
+                        var colorId=StrictJson.Unsigned64(reference);
+                        if(!entity.resource_blob_ids.Contains(colorId))throw new InvalidDataException("Registered color blob is not a declared resource");
+                    }
+                    var panel=entity.kind=="depth_panel"?DepthPanelParameters.Read(entity.Parameters):null;
+                    var bytes=blobs?.Get(entity.blob_ids[0]);
+                    if(bytes!=null) {var tile=new DepthTile(bytes);depth?.Validate(tile);panel?.Validate(tile);}
+                }
                 if (entity.kind == "image")
                 {
                     var resolution = entity.Parameters["resolution"] as JArray;

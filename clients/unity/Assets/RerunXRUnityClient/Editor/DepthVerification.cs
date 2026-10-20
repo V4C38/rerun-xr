@@ -34,7 +34,7 @@ namespace RerunXR.Spikes.Editor
                 {
                     using (var output = new GraphicsBuffer(GraphicsBuffer.Target.Structured,3,16))
                     {
-                        shader.SetBuffer(0,"_Depth",resource.Buffer); shader.SetBuffer(0,"_Output",output);
+                        DepthGpu.Bind(shader,0,resource); shader.SetBuffer(0,"_Output",output);
                         shader.SetVector("_Intrinsics",new Vector4(2,4,1,0)); shader.SetMatrix("_CameraToRoot",Matrix4x4.Translate(new Vector3(10,20,30)));
                         shader.Dispatch(0,3,1,1); var values = new Vector4[3]; output.GetData(values);
                         if (values[0] != Vector4.zero || (values[1]-new Vector4(10,20,31,1)).sqrMagnitude > .000001f || (values[2]-new Vector4(11.25f,20,32.5f,1)).sqrMagnitude > .000001f)

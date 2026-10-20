@@ -1,0 +1,13 @@
+#pragma kernel Verify
+#include "../Shaders/DepthProjection.hlsl"
+RWStructuredBuffer<float4> _Scalars;
+RWStructuredBuffer<float4> _Positions;
+uint _Count;
+[numthreads(64,1,1)]
+void Verify(uint3 thread:SV_DispatchThreadID)
+{
+    uint pixel=thread.x;if(pixel>=_Count)return;
+    float scalar=DepthScalar(pixel);float2 xy=DepthSourcePixel(pixel);float z=DepthValue(pixel);
+    _Scalars[pixel]=float4(scalar,xy,z);
+    _Positions[pixel]=float4(BackprojectDepth(pixel,z),1);
+}

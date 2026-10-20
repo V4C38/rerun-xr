@@ -1,0 +1,23 @@
+#pragma kernel Verify
+#pragma kernel VerifyNormalization
+#include "../Shaders/PinnedColormaps.hlsl"
+StructuredBuffer<float> _Inputs;
+RWStructuredBuffer<float4> _Outputs;
+uint _Count;
+[numthreads(64,1,1)]
+void Verify(uint3 thread:SV_DispatchThreadID)
+{
+    uint index=thread.x;if(index>=_Count*12u)return;
+    uint which=index/_Count+1u;float t=_Inputs[index%_Count];
+    _Outputs[index*2u]=colormap_srgba(which,t);
+    _Outputs[index*2u+1u]=colormap_linear(which,t);
+}
+
+StructuredBuffer<float4> _Cases;
+[numthreads(64,1,1)]
+void VerifyNormalization(uint3 thread:SV_DispatchThreadID)
+{
+    uint index=thread.x;if(index>=_Count)return;
+    float4 raw=_Cases[index];float n=(raw.x-raw.y)/(raw.z-raw.y);float g=pow(n,1.0);
+    _Outputs[index*2u]=float4(n,g,0,0);_Outputs[index*2u+1u]=colormap_linear(uint(raw.w),g);
+}

@@ -130,7 +130,7 @@ namespace RerunXR.Spikes.Editor
             }
             return stage>9;
         }
-        static void VerifyPanelSeparation(WorkspacePresenter p)
+        public static void VerifyPanelSeparation(WorkspacePresenter p)
         {
             var panels=new System.Collections.Generic.List<(string Name,Vector2[] Corners)>();
             var projection=Matrix4x4.Perspective(p.view.fieldOfView,4f/3,p.view.nearClipPlane,p.view.farClipPlane)*p.view.worldToCameraMatrix;
@@ -141,6 +141,7 @@ namespace RerunXR.Spikes.Editor
                 panels.Add((name,screen));
             }
             foreach(var image in p.Session.Scene.Representations.Where(e=>e.kind=="image"&&p.images.PanelVisible(e.Key)))Add("camera "+image.Key,p.images.PanelWorldCorners(image.Key));
+            foreach(var depth in p.Session.Scene.Representations.Where(e=>e.kind=="depth_panel"&&p.depthPanels!=null&&p.depthPanels.PanelVisible(e.Key)))Add("depth "+depth.Key,p.depthPanels.PanelWorldCorners(depth.Key));
             foreach(var plot in p.PlotPanels){var corners=new Vector3[4];plot.GetComponent<RectTransform>().GetWorldCorners(corners);Add("plot "+plot.ViewId,corners);}
             Add("browser",p.WorkspacePanels.BrowserWorldCorners);
             var timelineCorners=new Vector3[4];p.Timeline.GetComponent<RectTransform>().GetWorldCorners(timelineCorners);Add("timeline",timelineCorners);

@@ -30,6 +30,7 @@ namespace RerunXR.Presentation
         public IEnumerable<SeriesPanelRenderer> PlotPanels => plotPanels.Values;
         readonly Dictionary<uint, SeriesPanelRenderer> plotPanels = new Dictionary<uint, SeriesPanelRenderer>();
         public DepthCloudRenderer depths;
+        public DepthPanelRenderer depthPanels;
         public ImagePanelRenderer images;
         public MotionSystem motion;
         public RerunTheme theme;
@@ -77,6 +78,9 @@ namespace RerunXR.Presentation
 #endif
             if (instances == null) instances = points.gameObject.AddComponent<InstanceRenderer>();
             instances.points = points; instances.motion = motion;
+            if (depthPanels == null) depthPanels = gameObject.AddComponent<DepthPanelRenderer>();
+            depthPanels.points = points; depthPanels.motion = motion; depthPanels.theme = theme;
+            depthPanels.FocusRequested += FocusEntity; depthPanels.SelectionRequested += key => SetSelection(key);
             BuildPanel();
             var baseRoot = new GameObject("Map base"); baseRoot.transform.SetParent(transform, false);
             MapBase = baseRoot.AddComponent<MapBaseRenderer>(); MapBase.Configure(motion, theme);
@@ -95,8 +99,8 @@ namespace RerunXR.Presentation
         {
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
-            var session = new RerunXRSession(); session.BlobUnavailable += images.CancelUnavailable; Session = session; Ready = fitted = hasFittedGeometry = false;
-            depths.ResetScene(); images.ResetScene();
+            var session = new RerunXRSession(); session.BlobUnavailable += images.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; Session = session; Ready = fitted = hasFittedGeometry = false;
+            depths.ResetScene(); depthPanels.ResetScene(); images.ResetScene();
             SetSelection(null); haveSourceBounds = haveWorkspaceBounds = false; PresentationError = null;
             pendingTime = null; subscriptionRequested = true; sceneHalfHeight = fittedExtent = 0;
             appliedSceneRevision = 0;
@@ -122,7 +126,7 @@ namespace RerunXR.Presentation
                         haveSourceBounds = haveWorkspaceBounds = false; SetSelection(null); PresentationError = null; motion.ContentReady = false;
                         PanelMotion.PersistenceScope = (string)session.Recording?["application_id"] ?? (string)session.Recording?["store_id"] ?? "rerun-xr";
                         foreach (var oldPlot in plotPanels.Values) Destroy(oldPlot.gameObject); plotPanels.Clear();
-                        images.ResetScene(); depths.ResetScene();
+                        images.ResetScene(); depths.ResetScene(); depthPanels.ResetScene();
                     }
                     if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG " || type == "INST" || type == "SERS") dirty = true;
                     if (type == "scene" && !Ready)
@@ -157,7 +161,7 @@ namespace RerunXR.Presentation
             if (Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
             if (Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
             FlushTimeRequest();
-            if(Session!=null) images.Playing = Session.Timeline.Current.mode == "playing";
+            if(Session!=null) { images.Playing = Session.Timeline.Current.mode == "playing"; depths.Playing = Session.Timeline.Current.mode == "playing"; }
             if (Ready && fitted)
             {
                 if (motion.requested && !subscriptionRequested) SetSubscription(true);
@@ -168,15 +172,19 @@ namespace RerunXR.Presentation
                 WorkspacePanels?.Apply(Session.Blueprint, Session.Recording, Session.Scene.Representations);
                 if (Session.Blueprint?["views"] is JArray layoutViews && WorkspacePanels != null)
                     foreach (var layoutView in layoutViews.OfType<JObject>())
-                        if (WorkspacePanels.TryGetViewRect(layoutView["view_id"].Value<uint>(), out var layoutRect)) images.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
+                        if (WorkspacePanels.TryGetViewRect(layoutView["view_id"].Value<uint>(), out var layoutRect)) {
+                            images.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
+                            depthPanels.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
+                        }
                 var representations = Session.Scene.Representations.Where(e => WorkspacePanels == null || WorkspacePanels.SourceVisible(e.entity_idx)).ToArray();
                 var ids = representations.Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var lineIds = representations.Where(e => e.kind == "lines").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var meshIds = representations.Where(e => e.kind == "mesh").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var depthEntities = representations.Where(e => e.kind == "depth").ToArray();
-                var depthIds = depthEntities.SelectMany(e => e.blob_ids).Distinct().ToArray();
+                var depthPanelEntities = representations.Where(e => e.kind == "depth_panel").ToArray();
+                var depthIds = depthEntities.Concat(depthPanelEntities).SelectMany(e => e.blob_ids).Concat(depths.PendingDepthBlobIds).Concat(depths.RetainedDepthBlobIds).Distinct().ToArray();
                 var imageEntities = representations.Where(e => e.kind == "image").ToArray();
-                var imageIds = imageEntities.SelectMany(e => e.blob_ids).Concat(Session.Scene.Representations.SelectMany(e => e.resource_blob_ids)).Distinct().ToArray();
+                var imageIds = imageEntities.SelectMany(e => e.blob_ids).Concat(Session.Scene.Representations.SelectMany(e => e.resource_blob_ids)).Concat(depths.RetainedColorBlobIds).Distinct().ToArray();
                 var instanceIds = representations.Where(e => e.kind == "instances").SelectMany(e => e.blob_ids).Distinct().ToArray();
                 var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).Concat(instanceIds).ToArray();
                 try
@@ -192,6 +200,7 @@ namespace RerunXR.Presentation
                     var imagesReady = images.Apply(imageIds, Session.Blobs, motion.manipulating ? 1024 * 1024 : 4 * 1024 * 1024);
                     if (images.Revision != Session.SceneRevision) images.SetScene(imageEntities, Session.SceneRevision);
                     if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
+                    if (depthPanels.Revision != Session.SceneRevision) depthPanels.SetScene(depthPanelEntities, Session.SceneRevision);
                     depths.ApplyColor(Session.Scene.Representations, images);
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
                     meshes.SetScene(Session.Scene.Representations, images);
@@ -227,6 +236,7 @@ namespace RerunXR.Presentation
                                 Include(point, point);
                             }
                         }
+                        if (!first) {
                         sourceBounds = bounds; haveSourceBounds = true;
                         var extent = Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y,bounds.size.z)));
                         // Calibration/markers can precede the map. Expand the initial fit when
@@ -238,8 +248,9 @@ namespace RerunXR.Presentation
                             motion.SetInitialScale(PlayerPrefs.GetFloat("rerunxr.workspaceScale", Mathf.Min(1, .6f / extent)));
                             fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
                         }
+                        }
                     }
-                    if (!fitted && geometry.Length == 0) { fitted = true; Show(); }
+                    if (!fitted && (geometry.Length == 0 || !haveSourceBounds)) { fitted = true; Show(); }
                     if (!dirty) { appliedSceneRevision = Session.SceneRevision; motion.ContentReady = true; }
                     var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
@@ -293,6 +304,7 @@ namespace RerunXR.Presentation
             if (!Ready || Session == null || Time.unscaledTime - lastScrub < .1f) return;
             lastScrub = Time.unscaledTime;
             var definition = Session.ActiveTimeline; if (definition == null) return;
+            depths.CancelObsoletePlayback();
             SendReplayControl(new { type = "step_request", direction = direction < 0 ? -1 : 1 });
         }
         public void TogglePlayback()
@@ -328,7 +340,7 @@ namespace RerunXR.Presentation
             var next = Session.Timelines[(index + 1) % Session.Timelines.Count];
             QueueTime(next.name, next.Bounds.Start);
         }
-        void QueueTime(string timeline, long time) { pendingTimeline = timeline; pendingTime = time; }
+        void QueueTime(string timeline, long time) { depths.CancelObsoletePlayback(); pendingTimeline = timeline; pendingTime = time; }
         async void FlushTimeRequest()
         {
             if (!pendingTime.HasValue || Time.unscaledTime < nextTimeRequest || Session == null || lifetime == null) return;
@@ -424,7 +436,7 @@ namespace RerunXR.Presentation
         public void SetSelection(PresentationKey? key)
         {
             SelectedEntity = key; selectionRevision = selectionDetailsRevision = -1;
-            WorkspacePanels?.SetSelected(key); images?.SetSelected(key);
+            WorkspacePanels?.SetSelected(key); images?.SetSelected(key); depthPanels?.SetSelected(key);
             foreach (var plot in plotPanels.Values) plot.SetSelected(key);
             if (!key.HasValue) selection?.Clear();
         }
@@ -432,7 +444,7 @@ namespace RerunXR.Presentation
         {
             if (Session == null || !SelectedEntity.HasValue) return null;
             var rep = Session.Scene.Representations.FirstOrDefault(e => e.entity_idx == SelectedEntity.Value.EntityIndex && e.kind != "unsupported");
-            return rep?.kind == "image" ? "images" : rep?.kind == "mesh" ? "meshes" : rep?.kind == "depth" ? "depth" : rep?.kind == "points" || rep?.kind == "lines" || rep?.kind == "instances" ? "points" : null;
+            return rep?.kind == "image" ? "images" : rep?.kind == "mesh" ? "meshes" : (rep?.kind == "depth" || rep?.kind == "depth_panel") ? "depth" : rep?.kind == "points" || rep?.kind == "lines" || rep?.kind == "instances" ? "points" : null;
         }
         public void RestoreViews() => WorkspacePanels?.RestoreViews();
         public void ChangeSelectedClassRate(int direction)

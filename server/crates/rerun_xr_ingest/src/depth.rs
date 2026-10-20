@@ -1,4 +1,5 @@
 //! Numeric and encoded depth/pinhole replay. The 3D pose is resolved before the pinhole projection.
+mod typed;
 use crate::{
     Recording, StoreHub,
     sampling::{Sample, SamplingQuery, sample},
@@ -11,6 +12,8 @@ use re_tf::{TransformForest, TransformFrameIdHash};
 use rerun_xr_protocol::{depth::DepthTile, lines::LineTile};
 use serde::Serialize;
 use std::collections::BTreeSet;
+pub use typed::{DepthPanel, TypedCameraEntity, typed_rate_fixture};
+pub(crate) use typed::{camera_path as typed_camera_path, image_affine};
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Projection {
@@ -23,6 +26,7 @@ pub struct Projection {
     pub depth_range: [f32; 2],
     pub colormap: u8,
     pub point_fill_ratio: f32,
+    pub point_radius_scale: f32,
     pub camera_path: String,
     pub resolution: [f32; 2],
     /// Logged distance of the frustum rectangle. Zero means this projection is not a frustum.
@@ -78,23 +82,16 @@ pub(crate) fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> R
     let info = forest
         .pinhole_tree_root_info(from_frame.root)
         .context("Depth image needs an ancestor Pinhole")?;
-    ensure!(
-        from_frame.target_from_source.to_cols_array()
-            == [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.],
-        "2D transforms below a pinhole are not implemented"
-    );
     let k = &info.pinhole_projection.image_from_camera;
     let coefficients = k.0.0;
     ensure!(
         coefficients.iter().all(|v| v.is_finite())
             && coefficients[0] > 0.
             && coefficients[4] > 0.
-            && coefficients[1] == 0.
             && coefficients[2] == 0.
-            && coefficients[3] == 0.
             && coefficients[5] == 0.
             && coefficients[8] == 1.,
-        "Skewed or invalid pinhole intrinsics are not implemented"
+        "Invalid pinhole intrinsics"
     );
     let (_, resolved) = forest
         .transform_from_to(
@@ -157,6 +154,7 @@ pub(crate) fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> R
         depth_range: [0., 10.],
         colormap: 5,
         point_fill_ratio: 1.,
+        point_radius_scale: 1.,
         camera_path: String::new(),
         resolution: info
             .pinhole_projection
@@ -217,20 +215,28 @@ fn plane_size(
     );
     Ok((width, height, distance))
 }
-/// Corners of a child image on its ancestor pinhole, at the exact cursor query.
-/// No ancestor is `Ok(None)`. Skew, nesting and 2D transforms below the camera are errors.
+/// Corners of an image on its associated pinhole, including supported image-space affine transforms.
 pub fn image_plane(
     recording: &mut Recording,
     name: TimelineName,
     path: &EntityPath,
     cursor: i64,
 ) -> Result<Option<ImagePlane>> {
+    image_plane_with_size(recording, name, path, cursor, None)
+}
+pub fn image_plane_with_size(
+    recording: &mut Recording,
+    name: TimelineName,
+    path: &EntityPath,
+    cursor: i64,
+    source_size: Option<[usize; 2]>,
+) -> Result<Option<ImagePlane>> {
     recording
         .transforms
         .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
     let query = LatestAtQuery::new(name, cursor);
     let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
-    let frame = TransformFrameIdHash::from_entity_path(path);
+    let frame = crate::robotics::source_frame(&recording.db, &query, path);
     let Some(from_frame) = forest.root_from_frame(frame) else {
         return Ok(None);
     };
@@ -238,26 +244,24 @@ pub fn image_plane(
         return Ok(None);
     }
     let projection = camera(&forest, frame)?;
-    let intrinsics = a::Pinhole::descriptor_image_from_camera().component;
-    let mut ancestor = Some(path.clone());
-    let mut camera_path = None;
-    while let Some(current) = ancestor {
-        if recording
-            .db
-            .latest_at(&query, &current, [intrinsics])
-            .component_batch_raw(intrinsics)
-            .is_some_and(|values| !values.is_empty())
-        {
-            camera_path = Some(current);
-            break;
-        }
-        ancestor = current.parent();
-    }
-    let camera_path = camera_path.context("Image needs an ancestor Pinhole")?;
-    let (width, height, distance) = plane_size(recording, &query, &camera_path)?;
+    let camera_path = typed::camera_path(recording, &query, &forest, frame)
+        .context("Image pinhole source entity is unresolved")?;
+    let (camera_width, camera_height, distance) = plane_size(recording, &query, &camera_path)?;
+    let [width, height] = source_size
+        .map(|s| [s[0] as f32, s[1] as f32])
+        .unwrap_or([camera_width, camera_height]);
+    let m = typed::image_affine(&forest, frame)?;
+    let corners = [[0., 0.], [width, 0.], [width, height], [0., height]].map(|[x, y]| {
+        world(
+            &projection,
+            m[0] * x + m[2] * y + m[4],
+            m[1] * x + m[3] * y + m[5],
+            distance,
+        )
+    });
     Ok(Some(ImagePlane {
         camera_path: camera_path.to_string(),
-        corners: rectangle(&projection, width, height, distance),
+        corners,
     }))
 }
 fn bounds(projection: &mut Projection, positions: impl Iterator<Item = [f32; 3]>) -> Result<()> {

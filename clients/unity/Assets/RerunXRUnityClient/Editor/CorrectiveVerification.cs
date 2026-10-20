@@ -170,8 +170,9 @@ namespace RerunXR.Spikes.Editor
                         words=new uint[]{0x10001,2,Bits(1000),2000};
                         geometry.SetMatrix("_CameraToRoot",Matrix4x4.identity);
                         geometry.SetVector("_Intrinsics",new Vector4(1,1,0,0)); geometry.SetFloat("_Fill",.25f);
-                        geometry.SetInt("_Samples",1); geometry.SetFloat("_Registered",1); geometry.SetTexture("_Color",green);
-                        geometry.SetVector("_SourceSize",new Vector4(1,1,0,0)); geometry.SetVector("_Sample",Vector4.zero);
+                        geometry.SetInteger("_Samples",1); geometry.SetFloat("_Registered",1); geometry.SetTexture("_Color",green);
+                        geometry.SetInteger("_DepthFormat",1); geometry.SetInteger("_DepthDataType",8); geometry.SetInteger("_DepthValuesOffset",12); geometry.SetInteger("_DepthIndicesOffset",-1); geometry.SetInteger("_ScalarExponent",0); geometry.SetFloat("_DepthMeter",1000);
+                        geometry.SetVector("_SourceSize",new Vector4(1,1,0,0)); geometry.SetVector("_Sample",new Vector4(0,0,1,0));
                         geometry.SetVector("_DepthRange",new Vector4(0,4,0,0));
                     }
                     using var buffer=new GraphicsBuffer(GraphicsBuffer.Target.Raw,words.Length,4); buffer.SetData(words);

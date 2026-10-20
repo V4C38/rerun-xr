@@ -336,3 +336,381 @@ async fn density_extension_is_json_compatible_with_minor_zero_and_not_resent_per
     task.abort();
     Ok(())
 }
+
+fn typed_sources() -> Result<(StoreHub, String)> {
+    let mut hub = StoreHub::default();
+    for message in rerun_xr_ingest::depth::typed_rate_fixture()? {
+        hub.ingest(&message)?;
+    }
+    let id = hub
+        .catalog()
+        .into_iter()
+        .find(|entry| entry.recording)
+        .unwrap()
+        .store_id;
+    Ok((hub, id))
+}
+#[test]
+fn sensor_recording_timeline_takes_precedence_over_conversion_log_time() -> Result<()> {
+    let (hub, id) = typed_sources()?;
+    let timelines = hub.timeline_info(&id)?;
+    assert!(timelines.iter().any(|timeline| timeline.name == "log_time"));
+    let mut client = ClientSession::default();
+    client.activate(&hub, id)?;
+    assert_eq!(client.timeline, "recording");
+    assert_eq!(client.time, 1_700_000_000_000_000_001);
+    Ok(())
+}
+fn typed_client(hub: &StoreHub, id: &str) -> Result<ClientSession> {
+    let mut client = ClientSession {
+        wire_minor: 1,
+        typed_depth: true,
+        multi_view: true,
+        entity_attachments: true,
+        ..Default::default()
+    };
+    client.activate(hub, id.to_owned())?;
+    client.timeline = "recording".into();
+    Ok(client)
+}
+fn at_scene(client: &mut ClientSession, hub: &mut StoreHub, time: i64) -> Result<Value> {
+    client.time = time;
+    client
+        .scene(hub)?
+        .into_iter()
+        .find(|frame| frame["type"] == "scene")
+        .context("Missing scene")
+}
+fn flattened(scene: &Value) -> Vec<Value> {
+    let mut output = Vec::new();
+    for parent in scene["entities"].as_array().unwrap() {
+        output.push(parent.clone());
+        if let Some(parts) = parent["attachments"].as_array() {
+            for part in parts {
+                let mut entity = part.clone();
+                entity["entity_idx"] = parent["entity_idx"].clone();
+                entity["view_id"] = parent["view_id"].clone();
+                output.push(entity);
+            }
+        }
+    }
+    output
+}
+fn kind<'a>(entities: &'a [Value], name: &str) -> &'a Value {
+    entities
+        .iter()
+        .find(|entity| entity["kind"] == name)
+        .unwrap_or_else(|| panic!("Missing {name}: {entities:?}"))
+}
+
+#[tokio::test]
+async fn typed_depth_requires_minor_one_and_explicit_extension_on_actual_wire() -> Result<()> {
+    for (minor, requested, expected) in [(0, true, false), (1, false, false), (1, true, true)] {
+        let (hub, _) = typed_sources()?;
+        let (uri, task) = start(hub).await?;
+        let (mut socket, _) = connect_async(uri).await?;
+        let mut extensions = vec!["multi_view", "entity_attachments"];
+        if requested {
+            extensions.push("typed_depth");
+        }
+        send(&mut socket,json!({"type":"hello_request","protocol":PROTOCOL,"token":TOKEN,"max_minor":minor,"extensions":extensions,"ts_client":1})).await?;
+        let hello = receive(&mut socket, "hello").await?;
+        assert_eq!(
+            hello["extensions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("typed_depth")),
+            expected
+        );
+        let scene = receive(&mut socket, "scene").await?;
+        let entities = flattened(&scene);
+        let cloud = kind(&entities, "depth");
+        assert_eq!(
+            entities
+                .iter()
+                .any(|entity| entity["kind"] == "depth_panel"),
+            expected
+        );
+        let id = cloud["blob_ids"][0].as_u64().unwrap();
+        send(&mut socket, json!({"type":"blob_request","blob_ids":[id]})).await?;
+        let response = tokio::time::timeout(Duration::from_secs(10), socket.next())
+            .await?
+            .context("Missing blob")??;
+        let frame = response.into_data();
+        let header = Header::decode(&frame)?;
+        assert_eq!(header.blob_id, id);
+        assert_eq!(header.minor, if expected { 1 } else { 0 });
+        if expected {
+            rerun_xr_protocol::depth::ScalarDepthTile::decode(&frame[24..], header.minor)?;
+        } else {
+            rerun_xr_protocol::depth::DepthTile::decode(&frame[24..])?;
+        }
+        task.abort();
+    }
+    Ok(())
+}
+
+#[test]
+fn typed_depth_shared_identity_panel_only_views_and_reverse_seek_are_independent() -> Result<()> {
+    const BASE: i64 = 1_700_000_000_000_000_001;
+    let (mut hub, id) = typed_sources()?;
+    let mut client = typed_client(&hub, &id)?;
+    let first = at_scene(&mut client, &mut hub, BASE + 350_000_000)?;
+    let first_entities = flattened(&first);
+    let cloud = kind(&first_entities, "depth");
+    let panel = kind(&first_entities, "depth_panel");
+    assert_eq!(cloud["entity_idx"], panel["entity_idx"]);
+    assert_ne!(cloud["view_id"], panel["view_id"]);
+    assert_eq!(
+        cloud["blob_ids"], panel["blob_ids"],
+        "Default caps must share one immutable source depth tile"
+    );
+    assert_eq!(cloud["rate"]["delivered_hz"], 5.0);
+    assert_eq!(panel["rate"]["delivered_hz"], 5.0);
+    let index = panel["entity_idx"].as_u64().unwrap();
+    let first_id = panel["blob_ids"][0].as_u64().unwrap();
+    let panel_view = panel["view_id"].as_u64().unwrap() as u32;
+    at_scene(&mut client, &mut hub, BASE + 1_350_000_000)?;
+    let again = at_scene(&mut client, &mut hub, BASE + 350_000_000)?;
+    assert_eq!(
+        kind(&flattened(&again), "depth_panel")["blob_ids"][0],
+        first_id
+    );
+    client.subscribed = HashSet::from([panel_view]);
+    let panel_only = at_scene(&mut client, &mut hub, BASE + 750_000_000)?;
+    let presentations = flattened(&panel_only);
+    assert!(!presentations.is_empty());
+    assert!(
+        presentations
+            .iter()
+            .all(|entity| entity["kind"] == "depth_panel")
+    );
+    assert_eq!(kind(&presentations, "depth_panel")["entity_idx"], index);
+    assert!(panel_only["pinholes"].as_array().unwrap().is_empty());
+    let source = hub.cameras_at_typed_for_views(
+        &id,
+        "recording",
+        BASE + 750_000_000,
+        5,
+        76800,
+        &Default::default(),
+        false,
+    )?;
+    assert!(
+        source
+            .iter()
+            .all(|entity| entity.frustum.is_none() && entity.pinhole.is_none())
+    );
+    assert!(
+        source
+            .iter()
+            .filter_map(|entity| entity.panel.as_ref())
+            .all(|panel| panel.projection.is_none()),
+        "Panel-only extraction calculated hidden cloud bounds"
+    );
+    client.subscribed.clear();
+    let hidden = at_scene(&mut client, &mut hub, BASE + 950_000_000)?;
+    assert!(hidden["entities"].as_array().unwrap().is_empty());
+    Ok(())
+}
+
+#[test]
+fn registered_cloud_obeys_image_rate_while_scalar_panel_keeps_five_hz() -> Result<()> {
+    const BASE: i64 = 1_700_000_000_000_000_001;
+    let (mut hub, id) = typed_sources()?;
+    let mut client = typed_client(&hub, &id)?;
+    client.budget(Some(json!({"images":1})), None)?;
+    let rgb_path = client.layout.as_ref().unwrap().image_views[0].1.clone();
+    let rows = hub.image_timestamps(&id, "recording", &rgb_path)?;
+    assert_eq!(rows.len(), 61);
+    assert_eq!(rows[0], BASE);
+    assert_eq!(rows[60], BASE + 60 * 33_333_333);
+    let sampled = |cursor: i64, rate: i64| {
+        let period = 1_000_000_000 / rate;
+        let boundary = cursor.div_euclid(period) * period;
+        *rows
+            .iter()
+            .rev()
+            .find(|&&t| t <= boundary)
+            .unwrap_or(&rows[0])
+    };
+    let mut rgb_by_cloud = std::collections::BTreeMap::new();
+    let mut panel_times = std::collections::BTreeSet::new();
+    let mut previous = None;
+    let mut independent = false;
+    for tick in 0..=39 {
+        let cursor = BASE + tick * 50_000_000;
+        let scene = at_scene(&mut client, &mut hub, cursor)?;
+        let entities = flattened(&scene);
+        let cloud = kind(&entities, "depth");
+        let panel = kind(&entities, "depth_panel");
+        assert_eq!(scene["class_rates"]["images"], 1);
+        assert_eq!(scene["class_rates"]["depth"], 5);
+        assert_eq!(cloud["rate"]["delivered_hz"], 1.0);
+        assert_eq!(panel["rate"]["delivered_hz"], 5.0);
+        let cloud_time = cloud["params"]["sample_time"].as_i64().unwrap();
+        let panel_time = panel["params"]["sample_time"].as_i64().unwrap();
+        assert_eq!(cloud_time, sampled(cursor, 1));
+        assert_eq!(panel_time, sampled(cursor, 5));
+        assert_eq!(cloud["params"]["color_sample_time"], cloud_time);
+        assert_eq!(cloud["params"]["registration_rate_cap"], 1);
+        assert_eq!(cloud["entity_idx"], panel["entity_idx"]);
+        let rgb = cloud["params"]["color_blob_id"]
+            .as_u64()
+            .context("Missing fixture registration")?;
+        assert!(
+            cloud["resource_blob_ids"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(rgb))
+        );
+        if let Some(previous_rgb) = rgb_by_cloud.insert(cloud_time, rgb) {
+            assert_eq!(
+                previous_rgb, rgb,
+                "One registration grid cell delivered multiple RGB resources"
+            );
+        }
+        panel_times.insert(panel_time);
+        if let Some((old_cloud, old_panel)) = previous {
+            independent |= old_cloud == cloud_time && old_panel != panel_time;
+        }
+        previous = Some((cloud_time, panel_time));
+    }
+    assert_eq!(rgb_by_cloud.len(), 2);
+    assert!(panel_times.len() >= 9);
+    assert!(
+        independent,
+        "Scalar panel was accidentally slowed with registered clouds"
+    );
+    let unique_rgb: HashSet<_> = rgb_by_cloud.values().collect();
+    assert_eq!(
+        unique_rgb.len(),
+        2,
+        "Temporal fixture must actually change RGB bytes across1Hz cells"
+    );
+    Ok(())
+}
+
+#[test]
+fn typed_depth_budget_transactions_preserve_scene_and_selected_median_coordinates() -> Result<()> {
+    const BASE: i64 = 1_700_000_000_000_000_001;
+    let (mut hub, id) = typed_sources()?;
+    let mut client = typed_client(&hub, &id)?;
+    let before = at_scene(&mut client, &mut hub, BASE + 350_000_000)?;
+    let before_blobs = Arc::clone(&client.blobs);
+    for (rates, budgets) in [
+        (Some(json!({"images":1,"depth":6})), None),
+        (None, Some(json!({"max_depth_px":0}))),
+        (None, Some(json!({"max_depth_px":76801}))),
+        (None, Some(json!({"max_texture_px":0}))),
+    ] {
+        assert!(client.budget(rates, budgets).is_err());
+        assert_eq!(client.depth_cap, 5);
+        assert_eq!(client.image_cap, 10);
+        assert_eq!(client.depth_pixels, 76800);
+        assert!(Arc::ptr_eq(&client.blobs, &before_blobs));
+    }
+    let after = at_scene(&mut client, &mut hub, BASE + 350_000_000)?;
+    assert_eq!(before, after);
+    client.budget(None, Some(json!({"max_depth_px":1})))?;
+    let scene = at_scene(&mut client, &mut hub, BASE + 350_000_000)?;
+    let entities = flattened(&scene);
+    let panel = kind(&entities, "depth_panel");
+    let cloud = kind(&entities, "depth");
+    assert_eq!(panel["blob_ids"], cloud["blob_ids"]);
+    assert_eq!(panel["density"]["delivered"], 1);
+    assert_eq!(panel["density"]["source"], 4);
+    let id = panel["blob_ids"][0].as_u64().unwrap();
+    let frame = &client.blobs[&id];
+    let tile = rerun_xr_protocol::depth::ScalarDepthTile::decode(&frame[24..], 1)?;
+    assert_eq!(tile.pixels(), 1);
+    assert_eq!(
+        tile.source_indices,
+        Some(vec![1]),
+        "Median must retain its original physical source pixel"
+    );
+    let source_frame = (panel["params"]["sample_time"].as_i64().unwrap() - BASE) / 33_333_333;
+    assert_eq!(
+        u16::from_le_bytes(tile.values[..2].try_into()?),
+        2000 + source_frame as u16
+    );
+    assert_eq!(panel["params"]["sample_stride"], 2);
+    assert_eq!(panel["params"]["source_resolution"], json!([2, 2]));
+    // Derived resources count once even when their scalar blob is referenced from two views.
+    let current: HashSet<_> = entities
+        .iter()
+        .flat_map(|entity| {
+            entity["blob_ids"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .chain(entity["resource_blob_ids"].as_array().into_iter().flatten())
+        })
+        .filter_map(Value::as_u64)
+        .collect();
+    let depth_bytes: usize = current
+        .iter()
+        .filter_map(|id| client.blobs.get(id))
+        .filter(|frame| frame.starts_with(b"DPTH"))
+        .map(|frame| frame.len() - 24)
+        .sum();
+    assert!(depth_bytes <= 16 * 1024 * 1024);
+    Ok(())
+}
+
+#[tokio::test]
+async fn typed_depth_failed_scene_budget_rolls_back_rates_and_keeps_published_blobs() -> Result<()>
+{
+    const TIME: i64 = 1_700_000_000_350_000_001;
+    let (hub, _) = typed_sources()?;
+    let (uri, task) = start(hub).await?;
+    let (mut socket, _) = connect_async(uri).await?;
+    send(&mut socket,json!({"type":"hello_request","protocol":PROTOCOL,"token":TOKEN,"max_minor":1,"extensions":["multi_view","entity_attachments","typed_depth"],"ts_client":1})).await?;
+    receive(&mut socket, "scene").await?;
+    send(
+        &mut socket,
+        json!({"type":"time_request","timeline":"recording","t":TIME}),
+    )
+    .await?;
+    let before = receive(&mut socket, "scene").await?;
+    let before_entities = flattened(&before);
+    let published = kind(&before_entities, "depth")["blob_ids"][0]
+        .as_u64()
+        .unwrap();
+    // Every individual setting is legal, but a four-pixel required RGB texture cannot fit one pixel.
+    send(
+        &mut socket,
+        json!({"type":"budget_request","rates":{"images":1},"budgets":{"max_texture_px":1}}),
+    )
+    .await?;
+    let reply = tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await?
+        .context("No budget error")??;
+    let error: Value = serde_json::from_str(reply.to_text()?)?;
+    assert_eq!(error["type"], "error");
+    assert_eq!(error["code"], "request_failed");
+    send(
+        &mut socket,
+        json!({"type":"time_request","timeline":"recording","t":TIME}),
+    )
+    .await?;
+    let after = receive(&mut socket, "scene").await?;
+    assert_eq!(
+        before, after,
+        "A failed extracted-scene budget changed authoritative rates or identities"
+    );
+    send(
+        &mut socket,
+        json!({"type":"blob_request","blob_ids":[published]}),
+    )
+    .await?;
+    let frame = tokio::time::timeout(Duration::from_secs(10), socket.next())
+        .await?
+        .context("Published depth evicted by failed budget")??;
+    let bytes = frame.into_data();
+    assert_eq!(Header::decode(&bytes)?.blob_id, published);
+    rerun_xr_protocol::depth::ScalarDepthTile::decode(&bytes[24..], 1)?;
+    socket.close(None).await?;
+    task.abort();
+    Ok(())
+}

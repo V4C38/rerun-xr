@@ -263,6 +263,7 @@ struct ClientSession {
     texture_pixels: usize,
     depth_cap: u32,
     depth_pixels: usize,
+    depth_sources: usize,
     min_rate: f64,
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
@@ -271,6 +272,7 @@ struct ClientSession {
     entity_attachments: bool,
     wire_minor: u16,
     timeline_density: bool,
+    typed_depth: bool,
     last_density: HashMap<String, Arc<rerun_xr_ingest::density::TimelineDensity>>,
     multi_view: bool,
     layout: Option<views::Layout>,
@@ -294,6 +296,7 @@ impl Default for ClientSession {
             texture_pixels: 16_777_216,
             depth_cap: 5,
             depth_pixels: 76_800,
+            depth_sources: 0,
             min_rate: 1.0,
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
@@ -302,6 +305,7 @@ impl Default for ClientSession {
             entity_attachments: false,
             wire_minor: 0,
             timeline_density: false,
+            typed_depth: false,
             last_density: HashMap::new(),
             multi_view: false,
             layout: None,
@@ -457,6 +461,7 @@ impl ClientSession {
         let timeline = timelines
             .iter()
             .find(|t| t.name == "frame")
+            .or_else(|| timelines.iter().find(|t| t.name == "recording"))
             .or_else(|| timelines.iter().find(|t| t.name == "log_time"))
             .or_else(|| timelines.iter().find(|t| t.time_type == "temporal"))
             .or_else(|| timelines.first())
@@ -469,11 +474,9 @@ impl ClientSession {
             timeline.time_type == "temporal",
             std::time::Instant::now(),
         )?);
-        self.layout = if self.multi_view {
-            Some(views::Layout::from_hub(hub, &store)?)
-        } else {
-            None
-        };
+        let layout = views::Layout::from_hub(hub, &store)?;
+        self.depth_sources = layout.depth_views.len();
+        self.layout = if self.multi_view { Some(layout) } else { None };
         self.subscribed = self
             .layout
             .as_ref()
@@ -513,7 +516,7 @@ impl ClientSession {
             )
         };
         let point_paths = extracted.iter().map(|e| e.path.clone()).collect();
-        let cameras = if spatial_visible {
+        let cameras = if spatial_visible && !self.typed_depth {
             hub.cameras_at(
                 store,
                 &self.timeline,
@@ -525,11 +528,81 @@ impl ClientSession {
         } else {
             Vec::new()
         };
+        // Bound panel, requested, in-flight and completed snapshots in the same 16 MiB arena.
+        let depth_sources = self
+            .layout
+            .as_ref()
+            .map(|layout| {
+                layout
+                    .depth_views
+                    .iter()
+                    .filter(|(view, _)| spatial_visible || self.subscribed.contains(view))
+                    .count()
+            })
+            .unwrap_or(self.depth_sources)
+            .max(1);
+        let typed_pixels = self.depth_pixels.min(
+            (4 * 1024 * 1024 / depth_sources / 12)
+                .saturating_sub(16)
+                .max(1),
+        );
+        let typed_cameras = if self.typed_depth
+            && (spatial_visible
+                || self.layout.as_ref().is_some_and(|layout| {
+                    layout
+                        .depth_views
+                        .iter()
+                        .any(|(view, _)| self.subscribed.contains(view))
+                })) {
+            let mut excluded = std::collections::BTreeSet::new();
+            if !spatial_visible && let Some(layout) = &self.layout {
+                for (view, path) in &layout.depth_views {
+                    if !self.subscribed.contains(view) {
+                        excluded.insert(path.clone());
+                    }
+                }
+            }
+            hub.cameras_at_typed_for_views(
+                store,
+                &self.timeline,
+                self.time,
+                self.depth_cap,
+                typed_pixels,
+                &excluded,
+                spatial_visible,
+            )?
+        } else {
+            Vec::new()
+        };
+        let mut slow_clouds: HashMap<_, _> =
+            if self.typed_depth && spatial_visible && self.image_cap < self.depth_cap {
+                hub.cameras_at_typed(
+                    store,
+                    &self.timeline,
+                    self.time,
+                    self.image_cap,
+                    typed_pixels,
+                    &std::collections::BTreeSet::new(),
+                )?
+                .into_iter()
+                .filter_map(|entity| entity.panel.map(|panel| (entity.path, panel)))
+                .collect()
+            } else {
+                HashMap::new()
+            };
+        ensure!(
+            typed_cameras.iter().filter(|e| e.panel.is_some()).count() <= 32,
+            "More than 32 visible depth images exceed the replay limit"
+        );
         ensure!(
             cameras.iter().filter(|e| e.depth.is_some()).count() <= 32,
             "More than 32 visible depth images exceed the local replay limit"
         );
-        let camera_paths: HashSet<_> = cameras.iter().map(|e| e.path.clone()).collect();
+        let camera_paths: HashSet<_> = cameras
+            .iter()
+            .map(|e| e.path.clone())
+            .chain(typed_cameras.iter().map(|e| e.path.clone()))
+            .collect();
         let mut image_excluded: std::collections::BTreeSet<String> = point_paths
             .iter()
             .cloned()
@@ -683,6 +756,126 @@ impl ClientSession {
                 "params":{"entity_path":entity.path,"sample_time":entity.sample_time,"reason":entity.reason,"radius_fallback_m":if self.wire_minor==0 {Some(0.01)} else {None},"radius_semantics":if self.wire_minor>=1 {"recorded or Rerun default; signed world/UI radii"} else {"legacy uniform world radius"}},
                 "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
         }
+        let color_temporal = hub
+            .timeline_info(store)?
+            .iter()
+            .any(|timeline| timeline.name == self.timeline && timeline.time_type == "temporal");
+        let color_tolerance = if color_temporal { 34_000_000 } else { 0 };
+        for entity in typed_cameras {
+            let entity_idx = self.entities[&entity.path];
+            if let Some(projection) = &entity.pinhole {
+                pinholes.push(json!({"entity_idx":entity_idx,"entity_path":entity.path,"projection":projection}));
+            }
+            if spatial_visible && let Some(tile) = entity.frustum {
+                let payload = tile.encode()?;
+                let id = blob_id(*b"LINE", &payload);
+                blobs.insert(
+                    id,
+                    Header {
+                        fourcc: *b"LINE",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len() as u32,
+                    }
+                    .encode(&payload)?,
+                );
+                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"lines","blob_ids":[id],"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
+                    "params":{"entity_path":entity.path,"role":"pinhole_frustum"},"rate":{"source_hz":0.,"delivered_hz":0.},"density":{"source":16,"delivered":16,"unit":"vertices"}}));
+            }
+            if let Some(panel) = entity.panel {
+                let base = scalar_record(
+                    &entity.path,
+                    entity_idx,
+                    &panel,
+                    self.layout.is_none(),
+                    &mut blobs,
+                )?;
+                if panel.delivered_hz < panel.source_hz || panel.tile.pixels() < panel.source_pixels
+                {
+                    decimated.push(entity_idx);
+                }
+                if spatial_visible {
+                    let cloud_panel = slow_clouds.remove(&entity.path);
+                    let sample = cloud_panel.as_ref().unwrap_or(&panel);
+                    if let Some(projection) = &sample.projection {
+                        let mut cloud =
+                            scalar_record(&entity.path, entity_idx, sample, false, &mut blobs)?;
+                        cloud["kind"] = json!("depth");
+                        cloud["params"].as_object_mut().unwrap().extend(
+                            serde_json::to_value(projection)?
+                                .as_object()
+                                .unwrap()
+                                .clone(),
+                        );
+                        let color = if let Some(camera_path) = &sample.registration_camera_path {
+                            hub.registered_color_at(
+                                store,
+                                &self.timeline,
+                                sample.sample_time,
+                                camera_path,
+                                sample.source_resolution,
+                                sample.registration_image_from_pixel,
+                                self.image_pixels,
+                                color_tolerance,
+                            )?
+                        } else {
+                            None
+                        };
+                        if let Some(image) = color
+                            && let Some(tile) = image.tile
+                        {
+                            let payload = tile.encode()?;
+                            let color_id = blob_id(*b"IMG ", &payload);
+                            blobs.insert(
+                                color_id,
+                                Header {
+                                    fourcc: *b"IMG ",
+                                    minor: 0,
+                                    flags: 0,
+                                    blob_id: color_id,
+                                    entity_idx,
+                                    payload_len: payload.len() as u32,
+                                }
+                                .encode(&payload)?,
+                            );
+                            cloud["resource_blob_ids"] = json!([color_id]);
+                            cloud["params"]["color_blob_id"] = json!(color_id);
+                            cloud["params"]["color_sample_time"] = json!(image.sample_time);
+                            cloud["params"]["color_depth_sample_time"] = json!(sample.sample_time);
+                            cloud["params"]["color_max_delta_ns"] = if color_temporal {
+                                json!(color_tolerance)
+                            } else {
+                                Value::Null
+                            };
+                            cloud["params"]["color_max_delta_source"] = json!(color_tolerance);
+                            cloud["params"]["color_entity_path"] = json!(image.path);
+                            cloud["params"]["color_registration"] = json!(
+                                "matching source pinhole, dimensions and image affine; nearest original RGB row within 34 ms, earlier wins ties; selected median's source pixel"
+                            );
+                        } else {
+                            cloud["params"]["color_registration_reason"] = json!(
+                                "No unambiguous, calibrated same-pixel RGB sample within 34 ms of the selected depth row"
+                            );
+                        }
+                        cloud["params"]["registration_rate_cap"] =
+                            json!(self.image_cap.min(self.depth_cap));
+                        cloud["params"]["invalid_sample_count"] = json!(sample.invalid_samples);
+                        cloud["params"]["reduction_method"] =
+                            json!("lower-median-positive-finite-source-pixel");
+                        entities.push(cloud);
+                    } else if self.layout.is_some() {
+                        entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":entity.path,"reason":sample.cloud_reason}}));
+                    }
+                }
+                entities.push(base);
+            } else if let Some(reason) = entity.reason
+                && spatial_visible
+            {
+                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":entity.path,"reason":reason}}));
+            }
+        }
         for entity in cameras {
             let entity_idx = self.entities[&entity.path];
             let mut ids = Vec::new();
@@ -827,7 +1020,7 @@ impl ClientSession {
             }
         }
         for entity in entities.iter_mut() {
-            if entity["kind"] != "depth" {
+            if self.typed_depth || entity["kind"] != "depth" {
                 continue;
             }
             let Some(camera) = entity["params"]["camera_path"].as_str() else {
@@ -989,6 +1182,18 @@ impl ClientSession {
         if let Some(layout) = &self.layout {
             let mut panels = Vec::new();
             for entity in &mut entities {
+                if entity["kind"] == "depth_panel" {
+                    for (view_id, path) in &layout.depth_views {
+                        if entity["params"]["entity_path"].as_str() == Some(path.as_str())
+                            && self.subscribed.contains(view_id)
+                        {
+                            let mut panel = entity.clone();
+                            panel["view_id"] = json!(view_id);
+                            panel["params"]["panel_visible"] = json!(true);
+                            panels.push(panel);
+                        }
+                    }
+                }
                 if entity["kind"] == "image" {
                     entity["params"]["panel_visible"] = json!(false);
                     for (view_id, path) in &layout.image_views {
@@ -1006,6 +1211,8 @@ impl ClientSession {
             }
             if !self.subscribed.contains(&0) {
                 entities.clear();
+            } else {
+                entities.retain(|entity| entity["kind"] != "depth_panel");
             }
             entities.extend(panels);
             for view in &layout.plot_views {
@@ -1063,6 +1270,27 @@ impl ClientSession {
                 entities.push(json!({"entity_idx":entity_idx,"view_id":view.view_id,"kind":"series","blob_ids":[id],"params":{"entity_path":view.name,"name":view.name,"units":view.units,"time_type":info.time_type,"window":window,"series":paths.iter().map(|(idx,path)|json!({"entity_idx":idx,"name":path})).collect::<Vec<_>>()},"density":{"source":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"delivered":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"unit":"buckets"}}));
             }
         }
+        let texture_pixels: usize = blobs
+            .values()
+            .filter(|frame| frame.starts_with(b"IMG "))
+            .map(|frame| {
+                usize::from(u16::from_le_bytes([frame[24], frame[25]]))
+                    * usize::from(u16::from_le_bytes([frame[26], frame[27]]))
+            })
+            .sum();
+        ensure!(
+            texture_pixels <= self.texture_pixels,
+            "Visible camera, registration and material textures exceed max_texture_px; lower image resolution"
+        );
+        let depth_bytes: usize = blobs
+            .values()
+            .filter(|frame| frame.starts_with(b"DPTH"))
+            .map(|frame| frame.len() - 24)
+            .sum();
+        ensure!(
+            depth_bytes <= 16 * 1024 * 1024,
+            "Visible scalar depth resources exceed the shared 16 MiB GPU budget"
+        );
         let entities = coalesce_entities(entities, self.entity_attachments)?;
         decimated.sort_unstable();
         decimated.dedup();
@@ -1101,6 +1329,37 @@ impl ClientSession {
         ]);
         Ok(density_frames)
     }
+}
+/// One immutable scalar resource may back independent cloud and panel instances.
+fn scalar_record(
+    path: &str,
+    entity_idx: u32,
+    panel: &rerun_xr_ingest::depth::DepthPanel,
+    panel_visible: bool,
+    blobs: &mut HashMap<u64, Vec<u8>>,
+) -> Result<Value> {
+    let payload = panel.tile.encode()?;
+    let id = blob_id(*b"DPTH", &payload);
+    blobs.insert(
+        id,
+        Header {
+            fourcc: *b"DPTH",
+            minor: 1,
+            flags: 0,
+            blob_id: id,
+            entity_idx,
+            payload_len: payload.len() as u32,
+        }
+        .encode(&payload)?,
+    );
+    Ok(
+        json!({"entity_idx":entity_idx,"view_id":0,"kind":"depth_panel","blob_ids":[id],"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
+        "params":{"entity_path":path,"source_format":panel.source_format,"source_meter":panel.source_meter,"source_resolution":panel.source_resolution,
+            "resolution":[panel.tile.width,panel.tile.height],"source_range":panel.source_range,"colormap":panel.colormap,"image_from_pixel":panel.image_from_pixel,
+            "sample_time":panel.sample_time,"camera_path":panel.camera_path,"cloud_reason":panel.cloud_reason,"reason":panel.presentation_reason,"panel_visible":panel_visible,"finite_range":panel.finite_range,
+            "sample_stride":panel.sample_stride,"sample_origin":panel.sample_origin,"filter":panel.filter,"opacity":panel.opacity,"draw_order":panel.draw_order},
+        "rate":{"source_hz":panel.source_hz,"delivered_hz":panel.delivered_hz},"density":{"source":panel.source_pixels,"delivered":panel.tile.pixels(),"unit":"pixels"}}),
+    )
 }
 /// Preserve source identity while allowing independent compatible renderers.
 fn coalesce_entities(entities: Vec<Value>, attachments_enabled: bool) -> Result<Vec<Value>> {
@@ -1234,6 +1493,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "multi_view"));
+    client.typed_depth = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "typed_depth"));
     client.timeline_density = extensions
         .as_ref()
         .is_some_and(|values| values.iter().any(|value| value == "timeline_density"));
@@ -1252,10 +1515,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density","typed_depth"],"live":unavailable("bounded source snapshots only"),"video":unavailable("not implemented"),"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)","DepthImage (U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)","Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
     let catalog = {
         app.hub
             .lock()

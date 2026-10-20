@@ -58,7 +58,7 @@ static class TransportContextChecks
             await sceneGate.Task;
             await Fragment(socket,snapshot,WebSocketMessageType.Text,timeout.Token);sceneSent.SetResult();
             var request=JObject.Parse(Encoding.UTF8.GetString(await Read(socket,timeout.Token)));
-            Check((string?)request["type"]=="blob_request"&&request["blob_ids"]!.Values<ulong>().SequenceEqual(new ulong[]{44}),"scene did not request its missing image");
+            Check((string?)request["type"]=="blob_request"&&request["blob_ids"]!.Select(value=>StrictJson.Unsigned64(value)).SequenceEqual(new ulong[]{44}),"scene did not request its missing image");
             await blobGate.Task;
             await Fragment(socket,image,WebSocketMessageType.Binary,timeout.Token);blobSent.SetResult();
         },timeout.Token);
@@ -90,6 +90,7 @@ static class TransportContextChecks
         var port=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
         using var listener=new HttpListener();listener.Prefixes.Add($"http://127.0.0.1:{port}/");listener.Start();
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        const ulong MissingId=ulong.MaxValue, FollowingId=ulong.MaxValue-1;
         byte[] Snapshot(ulong id)=>Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new {
             type="scene",entities=new[]{new {entity_idx=7,view_id=0,kind="image",blob_ids=new[]{id},@params=new {resolution=new[]{256,256},opacity=1,filter=1}}}})+"\n");
         var server=Task.Run(async ()=>
@@ -101,17 +102,17 @@ static class TransportContextChecks
             async Task Request(ulong id)
             {
                 var request=JObject.Parse(Encoding.UTF8.GetString(await Read(socket,timeout.Token)));
-                Check((string?)request["type"]=="blob_request" && request["blob_ids"]!.Values<ulong>().SequenceEqual(new[]{id}),
+                Check((string?)request["type"]=="blob_request" && request["blob_ids"]!.Select(value=>StrictJson.Unsigned64(value)).SequenceEqual(new[]{id}),
                     "duplicate or incorrectly renewed outstanding blob request: "+request);
             }
             async Task Missing(ulong id)=>await socket.SendAsync(Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new {
                 type="error",code="blob_unavailable",blob_id=id,message="Frame left server history"})+"\n"),WebSocketMessageType.Text,true,timeout.Token);
-            await Scene(44);await Request(44);
-            await Scene(44); // Same in-flight ID must not create another request.
-            await Scene(45);await Request(45); // The next actual request must be for 45.
-            await Missing(44); // Obsolete to the current scene, but must notify its pinned renderer.
-            await Scene(44);await Request(44); // Terminal response must release the dedup entry.
-            await Missing(44); // Still-required failure must remain an actionable error.
+            await Scene(MissingId);await Request(MissingId);
+            await Scene(MissingId); // Same in-flight ID must not create another request.
+            await Scene(FollowingId);await Request(FollowingId); // The next actual request must be for 45.
+            await Missing(MissingId); // Obsolete to the current scene, but must notify its pinned renderer.
+            await Scene(MissingId);await Request(MissingId); // Terminal response must release the dedup entry.
+            await Missing(MissingId); // Still-required failure must remain an actionable error.
         },timeout.Token);
         var previous=SynchronizationContext.Current;var owner=new OwnerContext();var ownerThread=Environment.CurrentManagedThreadId;
         SynchronizationContext.SetSynchronizationContext(owner);
@@ -127,14 +128,14 @@ static class TransportContextChecks
             owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"terminal-blob-test-token",timeout.Token));
             void Receive(string kind){var task=session.ReceiveAsync(timeout.Token);owner.Complete(task);Check(task.Result==kind,"Unexpected session reply "+task.Result);}
             Receive("hello");Receive("scene");Receive("scene");Receive("scene");Receive("error");
-            Check(notifications.SequenceEqual(new ulong[]{44}),"Obsolete missing blob did not notify its pending renderer");
-            Check(session.Scene.Representations.Single().blob_ids.Single()==45,"Stale missing blob changed current scene");
+            Check(notifications.SequenceEqual(new ulong[]{MissingId}),"Obsolete missing blob did not notify its pending renderer");
+            Check(session.Scene.Representations.Single().blob_ids.Single()==FollowingId,"Stale missing blob changed current scene");
             Receive("scene");
             var rejected=false;
             try{owner.Complete(session.ReceiveAsync(timeout.Token));}
             catch(InvalidDataException error){rejected=error.Message.Contains("blob_unavailable");}
             Check(rejected,"A still-required missing blob was silently ignored");
-            Check(notifications.SequenceEqual(new ulong[]{44,44}),"Required missing blob did not notify before failing");
+            Check(notifications.SequenceEqual(new ulong[]{MissingId,MissingId}),"Required missing blob did not notify before failing");
             server.GetAwaiter().GetResult();
             Console.WriteLine("PASS: missing-blob notifications stay on owner, stale failures release dedup entries, repeated scenes do not duplicate requests");
         }

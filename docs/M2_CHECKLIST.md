@@ -43,6 +43,18 @@ G1–G6 and the integrated software gate pass. Full M2 completion additionally
 requires the feature backlog in the brief and its RGB-D/ROS demos. Physical PICO
 execution, stereo, ergonomics and sustained device performance remain explicit gates.
 
+## Calibrated RGB-D complete-feature acceptance
+
+Software verification passes the authentic TUM RGB-D conversion, public wire and
+Unity source/GPU/color checks, independent affine depth panels, all 11 scalar types
+and 12 pinned colormaps, 5 Hz caps, clears, repeated/reverse seeks, hide/reopen and
+bounded playback. The signed ARM64 package and dependency checks accompany the
+feature. See [PROGRESS](PROGRESS.md#calibrated-rgb-d-replay-software-20-october) and
+external `Builds/rgbd/delivery-manifest.json` for source hashes and evidence.
+Physical stereo, decoder/upload throughput and device ergonomics remain open.
+Video replay is the next complete feature; the remainder of M2 and M4–M7 remain
+authorized. Do not interpret a helper, codec reader or build as a feature exit.
+
 ## Supporting requirement coverage and remaining M2 catalog
 
 The following inventory records coverage across the original full M2 scope. Its
@@ -78,9 +90,9 @@ work remains; **verified** applies only to the specific software item named.
 | InstancePoses3D, limits, POSE rendering | open | wire framing verified | extraction and renderer ownership pending | rendering open |
 | Arrows, keypoints, skeletons | partial | instanced shafts/heads, source/default sizing and inherited annotations | actual Go2 frame arrows verified; skeleton rendering remains | device rendering open |
 | Labels, inheritance, world/screen-space radii | partial | signed uniform/per-point radii, annotation palette inheritance and named frame tests | remaining fields pending | nearest-label selection open |
-| Pinhole semantics, same-entity images/depth, 2D transforms | partial | ancestor camera/frustum fixture | actual same-entity camera/frustum verified; remaining image-space transforms pending | stereo open |
-| Depth formats, valid median reduction, units | verified | U8/U16/F32, PNG/TIFF/RVL, clears and reverse seeks | authentic RGB-D acquired; full demo still open | throughput open |
-| Pinned colormaps, depth panels, frustum/panel linking | partial | one depth color path and RGB registration | Go2 camera panel/frustum focus verified; remaining depth colormaps/panels pending | interaction open |
+| Pinhole semantics, same-entity images/depth, 2D transforms | verified | same-entity/named frames, differing resolutions, current-cursor calibration, source-sample registration, supported affine image transforms | actual Go2 camera and authentic TUM registered cloud/panel verified | stereo open |
+| Depth formats, valid median reduction, units | verified | all 11 scalar types, PNG/TIFF/RVL, exact median source pixels, clears/reverse, unchanged legacy layout | authentic TUM source/transport/Unity demo passes | throughput open |
+| Pinned colormaps, depth panels, frustum/panel linking | verified | all 12 pinned GPU palettes, normalization/alpha and production uGUI/indirect pixels; affine panels and source-linked focus | authentic registered TUM RGB-D cloud/panel, reverse seeks and independent views pass | interaction/stereo open |
 | Local ROS mesh resources | open | pending | ROS recording missing | rendering open |
 | All SDK image formats: numeric, YUV, Bayer | partial | raw U8 L/RGB/RGBA and JPEG/PNG | remaining formats pending | rendering open |
 | Segmentation annotations, opacity/order/filtering | partial | ordinary image alpha/filter path | segmentation conversion and draw order pending | rendering open |
@@ -90,14 +102,14 @@ work remains; **verified** applies only to the specific software item named.
 | Recycled logs/entity tree, severity/filter/provenance | partial | bounded 18-row entity browser, filters, source visibility and focus | actual Go2 Unity interaction checks pass; text-log severity/list path pending | headset input open |
 | Unconverted-channel cards | partial | unsupported archetype diagnostics exist | MCAP channel inventory/card path pending | — |
 | Functional uGUI/TextMeshPro panels and pointer input | partial | timeline/image/plot/tree pointer and layout checks | Go2 workspace verified; text-log panel remains | input/ergonomics open |
-| VideoStream and AssetVideo/FrameReference ingest | open | wire framing only | authentic video sample required | — |
+| VideoStream and AssetVideo/FrameReference ingest | open | wire framing only | authentic four-stream EgoViz H.264 acquired; complete feature in progress | — |
 | Upstream demux/GOP index/codec negotiation/source PTS | open | wire source PTS only | seeks/delivery pending | decoding open |
 | Video seek cancellation and drop-to-cursor | open | pending | repeated/reverse seeks pending | throughput open |
 | Android MediaCodec AAR, bounded pools and stride/color conversion | open | pending | native implementation/package checks pending | device decode open |
 | JPEG fallback at default 5 Hz and decoder limit | open | pending | pending | throughput open |
 | Editor/software video decoder and playback plumbing | open | pending | pending | — |
-| ROS LaserScan custom lens plus upstream lenses | open | pending | authentic ROS 2 recording missing | — |
-| Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | open | pending | authentic lifecycle recording missing | — |
+| ROS LaserScan custom lens plus upstream lenses | open | pending | authentic scan source acquired; laser static extrinsic missing | — |
+| Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | open | pending | authentic ADD/DELETE acquired; finite TTL and DELETEALL missing | — |
 | BlueprintReader containers/classes/filters/origins/shares/tabs/settings | open | source inventory can see blueprint stores | recorded blueprint parsing pending | — |
 | Horizontal/Vertical/Grid/Tabs PanelLayout | partial | client container layouts implemented; Go2 Horizontal/Vertical integration verified | arbitrary recorded containers and Grid/Tabs acceptance remain | ergonomics open |
 | Per-view subscriptions, visibility and independent membership | partial | independent view subscriptions, hidden extraction suppression and source toggles | actual Go2 image/spatial hide/reopen verified | — |

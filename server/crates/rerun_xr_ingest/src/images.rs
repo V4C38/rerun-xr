@@ -24,6 +24,9 @@ const RAW_ARCHETYPES: &[&str] = &[
     "rerun.archetypes.Transform3D",
     "rerun.archetypes.ViewCoordinates",
     "rerun.archetypes.Clear",
+    "rerun.archetypes.CoordinateFrame",
+    "rerun.archetypes.DepthImage",
+    "rerun.archetypes.EncodedDepthImage",
 ];
 const ENCODED_ARCHETYPES: &[&str] = &[
     "rerun.archetypes.EncodedImage",
@@ -31,6 +34,9 @@ const ENCODED_ARCHETYPES: &[&str] = &[
     "rerun.archetypes.Transform3D",
     "rerun.archetypes.ViewCoordinates",
     "rerun.archetypes.Clear",
+    "rerun.archetypes.CoordinateFrame",
+    "rerun.archetypes.DepthImage",
+    "rerun.archetypes.EncodedDepthImage",
 ];
 
 pub struct ImageEntity {
@@ -285,7 +291,13 @@ impl StoreHub {
                 entity.tile = None;
                 entity.reason = Some(error.to_string());
             } else if entity.tile.is_some() {
-                match crate::depth::image_plane(recording, name, path, time) {
+                match crate::depth::image_plane_with_size(
+                    recording,
+                    name,
+                    path,
+                    time,
+                    Some(entity.source_resolution),
+                ) {
                     Ok(Some(plane)) => {
                         entity.camera_path = Some(plane.camera_path);
                         entity.image_plane = Some(plane.corners);
@@ -632,6 +644,187 @@ fn quadrant_jpeg(frame: u8) -> Result<Vec<u8>> {
         .collect::<Vec<_>>();
     encode_jpeg(64, 48, &pixels)
 }
+fn crosses_color_clear(
+    recording: &Recording,
+    name: TimelineName,
+    path: &EntityPath,
+    a: i64,
+    b: i64,
+) -> bool {
+    let component = a::Clear::descriptor_is_recursive().component;
+    let query = LatestAtQuery::new(name, a.max(b));
+    let mut ancestor = Some(path.clone());
+    while let Some(current) = ancestor {
+        let latest = recording.db.latest_at(&query, &current, [component]);
+        let recursive = latest
+            .component_batch::<re_types_core::components::ClearIsRecursive>(component)
+            .is_some_and(|values| {
+                values
+                    .first()
+                    .is_some_and(|v| *v == re_types_core::components::ClearIsRecursive(true.into()))
+            });
+        if (current == *path || recursive)
+            && latest
+                .get(component)
+                .and_then(|chunk| chunk.index(Some(&name)))
+                .is_some_and(|(t, _)| {
+                    t != re_log_types::TimeInt::STATIC
+                        && t.as_i64() > a.min(b)
+                        && t.as_i64() <= a.max(b)
+                })
+        {
+            return true;
+        }
+        ancestor = current.parent();
+    }
+    false
+}
+impl StoreHub {
+    /// Exact-depth-time association for already registered RGB-D. Sharing an ancestor
+    /// alone is insufficient: camera, original pixel dimensions and image affine must
+    /// match, and ambiguous color sources are refused.
+    #[allow(clippy::too_many_arguments)] // Explicit calibration and timestamp admission inputs.
+    pub fn registered_color_at(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        depth_time: i64,
+        camera_path: &str,
+        source_resolution: [u32; 2],
+        depth_image_from_pixel: [f32; 6],
+        max_pixels: usize,
+        max_delta_ns: i64,
+    ) -> Result<Option<ImageEntity>> {
+        ensure!(
+            (1..=MAX_IMAGE_PIXELS).contains(&max_pixels) && max_delta_ns >= 0,
+            "Invalid registered image budget or time tolerance"
+        );
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .context("Unknown recording")?;
+        let timelines = recording.db.timelines();
+        let (&name, definition) = timelines
+            .iter()
+            .find(|(n, _)| n.as_str() == timeline)
+            .context("Unknown timeline")?;
+        ensure!(
+            definition.typ().is_temporal(),
+            "Registered RGB-D pairing requires temporal source timestamps"
+        );
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let raw = a::Image::descriptor_buffer().component;
+        let blob = a::EncodedImage::descriptor_blob().component;
+        let mut result = None;
+        for path in recording.db.sorted_entity_paths() {
+            let mut candidates = Vec::new();
+            for (component, encoded) in [(raw, false), (blob, true)] {
+                let times: BTreeSet<i64> = recording
+                    .db
+                    .storage_engine()
+                    .store()
+                    .physical_chunks()
+                    .filter(|c| c.entity_path() == path)
+                    .flat_map(|c| c.iter_component_indices(name, component).map(|(t, _)| t))
+                    .filter(|t| *t != re_log_types::TimeInt::STATIC)
+                    .map(|t| t.as_i64())
+                    .collect();
+                if let Some(&t) = times.range(..=depth_time).next_back() {
+                    candidates.push((t, encoded, component));
+                }
+                if let Some(&t) = times.range(depth_time..).next() {
+                    candidates.push((t, encoded, component));
+                }
+            }
+            candidates
+                .sort_by_key(|(t, _, _)| ((i128::from(*t) - i128::from(depth_time)).abs(), *t));
+            candidates.dedup();
+            for (t, encoded, component) in candidates {
+                if (i128::from(t) - i128::from(depth_time)).abs() > i128::from(max_delta_ns) {
+                    continue;
+                }
+                if crosses_color_clear(recording, name, path, t, depth_time) {
+                    continue;
+                }
+                let query = LatestAtQuery::new(name, t);
+                let presence = recording.db.latest_at(&query, path, [raw, blob]);
+                if presence
+                    .component_batch_raw(raw)
+                    .is_some_and(|v| !v.is_empty())
+                    && presence
+                        .component_batch_raw(blob)
+                        .is_some_and(|v| !v.is_empty())
+                {
+                    return Ok(None);
+                }
+                if recording
+                    .db
+                    .latest_at(&query, path, [component])
+                    .component_batch_raw(component)
+                    .is_none_or(|v| v.is_empty())
+                {
+                    continue;
+                }
+                let forest =
+                    re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+                let frame = crate::robotics::source_frame(&recording.db, &query, path);
+                if crate::depth::typed_camera_path(recording, &query, &forest, frame)
+                    .as_ref()
+                    .map(ToString::to_string)
+                    .as_deref()
+                    != Some(camera_path)
+                {
+                    continue;
+                }
+                let affine = crate::depth::image_affine(&forest, frame)?;
+                if !affine
+                    .iter()
+                    .zip(depth_image_from_pixel)
+                    .all(|(a, b)| (*a - b).abs() <= 1e-5)
+                {
+                    continue;
+                }
+                let mut entity = ImageEntity {
+                    path: path.to_string(),
+                    tile: None,
+                    source_resolution: [0, 0],
+                    sample_time: t,
+                    source_hz: 0.,
+                    delivered_hz: 0.,
+                    opacity: 1.,
+                    filter: 1,
+                    density_method: BOX_DENSITY.into(),
+                    camera_path: Some(camera_path.into()),
+                    image_plane: None,
+                    reason: None,
+                };
+                let sample = Sample {
+                    time: t,
+                    source_hz: 0.,
+                    delivered_hz: 0.,
+                };
+                if encoded {
+                    extract_encoded(recording, name, path, sample, max_pixels, &mut entity)?;
+                } else {
+                    extract(recording, name, path, sample, max_pixels, &mut entity)?;
+                }
+                if entity.source_resolution != source_resolution.map(|v| v as usize) {
+                    continue;
+                }
+                if result.is_some() {
+                    return Ok(None);
+                }
+                result = Some(entity);
+                break;
+            }
+        }
+        Ok(result)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -984,7 +1177,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn skewed_ancestor_keeps_the_panel_without_a_plane() -> Result<()> {
+    fn pinned_pinhole_uses_focal_components_and_actual_image_extent() -> Result<()> {
         let (recording, storage) =
             re_sdk::RecordingStreamBuilder::new("rerun_xr_skewed_image").memory()?;
         recording.log_static(
@@ -1012,11 +1205,19 @@ mod tests {
             .find(|entity| entity.path == "/camera/image")
             .unwrap();
         assert!(skewed.tile.is_some());
-        assert!(skewed.image_plane.is_none() && skewed.camera_path.is_none());
-        assert!(
-            skewed.reason.as_ref().unwrap().contains("Skewed"),
-            "{:?}",
-            skewed.reason
+        assert_eq!(skewed.camera_path.as_deref(), Some("/camera"));
+        assert!(skewed.reason.is_none());
+        // Pinned transform_forest::pinhole3d_from_image_plane uses fx/fy/cx/cy,
+        // irrespective of off-diagonal skew, and the image's own 2x2 extent.
+        let corners = skewed.image_plane.unwrap();
+        assert_eq!(
+            corners,
+            [
+                [-0.15, -0.15, 0.3],
+                [0., -0.15, 0.3],
+                [0., 0., 0.3],
+                [-0.15, 0., 0.3]
+            ]
         );
         let plain = images
             .iter()
@@ -1043,7 +1244,7 @@ mod tests {
             .unwrap();
         assert_eq!(projection.resolution, [8., 4.]);
         let corners = wide.image_plane.unwrap();
-        for (index, pixel) in [[0., 0.], [8., 0.], [8., 4.], [0., 4.]]
+        for (index, pixel) in [[0., 0.], [2., 0.], [2., 2.], [0., 2.]]
             .into_iter()
             .enumerate()
         {
@@ -1052,6 +1253,132 @@ mod tests {
                 crate::depth::world(projection, pixel[0], pixel[1], 1.)
             );
         }
+        Ok(())
+    }
+    #[test]
+    fn registered_color_pairs_original_nearest_rows_and_checks_affine_size_and_clears() -> Result<()>
+    {
+        let (rec, storage) = re_sdk::RecordingStreamBuilder::new("registered-pairing").memory()?;
+        rec.log_static(
+            "camera",
+            &a::Pinhole::from_focal_length_and_resolution([2., 2.], [2., 2.]),
+        )?;
+        rec.set_time("sensor", std::time::Duration::from_millis(90));
+        rec.log(
+            "camera/rgb",
+            &a::Image::from_rgba32([255, 0, 0, 255].repeat(4), [2, 2]),
+        )?;
+        rec.set_time("sensor", std::time::Duration::from_millis(110));
+        rec.log(
+            "camera/rgb",
+            &a::Image::from_rgba32([0, 255, 0, 255].repeat(4), [2, 2]),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for msg in storage.take() {
+            hub.ingest(&msg)?;
+        }
+        let id = hub
+            .catalog()
+            .iter()
+            .find(|c| c.recording)
+            .unwrap()
+            .store_id
+            .clone();
+        let affine = [1., 0., 0., 1., 0., 0.];
+        let paired = hub
+            .registered_color_at(
+                &id,
+                "sensor",
+                100_000_000,
+                "/camera",
+                [2, 2],
+                affine,
+                4,
+                34_000_000,
+            )?
+            .unwrap();
+        assert_eq!(paired.sample_time, 90_000_000);
+        assert!(
+            hub.registered_color_at(
+                &id,
+                "sensor",
+                100_000_000,
+                "/camera",
+                [3, 2],
+                affine,
+                4,
+                34_000_000
+            )?
+            .is_none()
+        );
+        assert!(
+            hub.registered_color_at(
+                &id,
+                "sensor",
+                100_000_000,
+                "/camera",
+                [2, 2],
+                [1., 0., 0., 1., 1., 0.],
+                4,
+                34_000_000
+            )?
+            .is_none()
+        );
+        assert!(
+            hub.registered_color_at(
+                &id,
+                "sensor",
+                200_000_000,
+                "/camera",
+                [2, 2],
+                affine,
+                4,
+                34_000_000
+            )?
+            .is_none()
+        );
+        rec.set_time("sensor", std::time::Duration::from_millis(95));
+        rec.log("camera/rgb", &a::Clear::flat())?;
+        rec.flush_blocking()?;
+        for msg in storage.take() {
+            hub.ingest(&msg)?;
+        }
+        let paired = hub
+            .registered_color_at(
+                &id,
+                "sensor",
+                100_000_000,
+                "/camera",
+                [2, 2],
+                affine,
+                4,
+                34_000_000,
+            )?
+            .unwrap();
+        assert_eq!(paired.sample_time, 110_000_000);
+        rec.set_time("sensor", std::time::Duration::from_millis(100));
+        rec.log(
+            "camera/second_rgb",
+            &a::Image::from_rgba32([0, 0, 255, 255].repeat(4), [2, 2]),
+        )?;
+        rec.flush_blocking()?;
+        for msg in storage.take() {
+            hub.ingest(&msg)?;
+        }
+        assert!(
+            hub.registered_color_at(
+                &id,
+                "sensor",
+                100_000_000,
+                "/camera",
+                [2, 2],
+                affine,
+                4,
+                34_000_000
+            )?
+            .is_none()
+        );
         Ok(())
     }
 }

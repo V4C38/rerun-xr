@@ -181,7 +181,7 @@
       "sha256": "18ca253101143f82d36e223505a2b9a2f4ae9284b4038798286c9774caa43c39",
       "bytes": 826143273,
       "license": "CC-BY-4.0",
-      "status": "converted; demo not run",
+      "status": "superseded conversion with implicit root axes; retained unchanged for provenance",
       "streams": {
         "rgb": {
           "count": 1261,
@@ -218,9 +218,104 @@
         "https://cvg.cit.tum.de/data/datasets/rgbd-dataset",
         "https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats"
       ]
+    },
+    {
+      "file": "tum-fr3-sitting-xyz-rdf.rrd",
+      "source": "Derived with scripts/convert-tum-rgbd.py from authentic TUM images",
+      "sha256": "dc1dbe7809823e5510effc0aba757c67d2843169a62b5ab0c67f067c257d43ed",
+      "bytes": 826119332,
+      "license": "CC-BY-4.0",
+      "status": "calibrated RGB-D software accepted; physical headset gates pending",
+      "streams": {
+        "rgb": {
+          "count": 1261,
+          "first_timestamp": "1341845820.751833",
+          "last_timestamp": "1341845863.315718"
+        },
+        "depth": {
+          "count": 1231,
+          "first_timestamp": "1341845820.751874",
+          "last_timestamp": "1341845863.316245"
+        }
+      },
+      "calibration": {
+        "fx": 535.4,
+        "fy": 539.2,
+        "cx": 320.1,
+        "cy": 247.6,
+        "meter": 5000,
+        "resolution": [
+          640,
+          480
+        ],
+        "registered": true,
+        "distortion": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ],
+        "camera_local_axes": "RDF"
+      },
+      "attribution": "J. Sturm, N. Engelhard, F. Endres, W. Burgard, D. Cremers. A Benchmark for the Evaluation of RGB-D SLAM Systems. IROS 2012.",
+      "references": [
+        "https://cvg.cit.tum.de/data/datasets/rgbd-dataset",
+        "https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats"
+      ],
+      "provenance": "RERUN_XR_DATASETS/m2/tum-fr3-sitting-xyz-rdf.provenance.json",
+      "conversion_note": "All 2492 original PNG hashes and source timestamps match the earlier conversion. Explicit RDF camera-local root axes; trajectory omitted.",
+      "software_acceptance": {
+        "evidence": "RERUN_XR_BUILDS/rgbd/delivery-manifest.json",
+        "hardware_verified": false
+      }
+    },
+    {
+      "file": "egoviz-120/77e637de67a572c9a635cdf2273cdf59.mcap",
+      "source": "https://huggingface.co/buckets/humaidtech/EgoViz-120/resolve/data/preparing_cleaning_supplies/77e637de67a572c9a635cdf2273cdf59/77e637de67a572c9a635cdf2273cdf59.mcap",
+      "sha256": "9855f15293e6d4f12c792ee275d2ebfe07d63c628946cc002006480a0c3d871a",
+      "bytes": 177063645,
+      "license": "CC-BY-4.0",
+      "attribution": "Humaid Tech Inc., EgoViz-120: 120 Hours of Synchronized Real-World Egocentric Data, 2026",
+      "status": "acquired and inventoried; video/ROS software acceptance pending",
+      "streams": {
+        "MarkerArray_messages": 900,
+        "markers_add": 1332,
+        "markers_delete": 468,
+        "TF": 450,
+        "TF_static": 44,
+        "h264_streams": 4,
+        "h264_frames_per_stream": 450
+      },
+      "gaps": [
+        "No LaserScan",
+        "No finite marker lifetimes",
+        "No DELETEALL"
+      ],
+      "provenance": "RERUN_XR_BUILDS/m2/egoviz-120-source-inventory.json"
+    },
+    {
+      "file": "ros2-localization-tutorial/sensor-data-real.mcap",
+      "source": "https://github.com/christiaantheunisse/localization-with-ROS at 40a8a3da2813b5e3185f5d67f146fbca1b954614",
+      "sha256": "a68faf0125fdfda087bc2eb28fac35e056c0f04b3cdcef1fcb74c44f5f6a926f",
+      "bytes": 11725941,
+      "license": "Repository and package LICENSE both MIT; preserve notices; no separate dataset-specific license found",
+      "status": "authentic CDR-preserving conversion verified; ROS software acceptance pending",
+      "streams": {
+        "LaserScan": 662,
+        "TF": 4611,
+        "IMU": 4559,
+        "all_messages": 14443
+      },
+      "gaps": [
+        "No Marker/MarkerArray",
+        "No recorded laser-to-base static extrinsic"
+      ],
+      "provenance": "RERUN_XR_BUILDS/m2/ros2-public-source-inventory.json"
     }
   ],
   "missing_inputs": [
-    "Authentic ROS 2 MCAP with LaserScan, Marker/MarkerArray, transforms and marker deletion/lifetime events"
+    "Authentic finite marker lifetime and DELETEALL events (public EgoViz markers cover ADD/DELETE only)",
+    "Recorded laser-to-base static extrinsic for the localization-with-ROS LaserScan bag; render its native laser frame with an explicit diagnostic until supplied"
   ]
 }

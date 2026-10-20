@@ -29,7 +29,10 @@ The TUM `freiburg3_sitting_xyz` recording was downloaded from the
 It has 1261 RGB frames and 1231 depth frames. Conversion retains all timestamps,
 original RGB PNG containers and raw U16 depth, with meter 5000 and fr3's published
 undistorted calibration (fx/fy 535.4/539.2, cx/cy 320.1/247.6). Rendering is in the
-camera frame; ground-truth trajectory is omitted. Registration, units and camera
+camera frame with explicit RDF root axes; ground-truth trajectory is omitted.
+The canonical conversion is `tum-fr3-sitting-xyz-rdf.rrd`; the earlier implicit-axis
+conversion is retained unchanged for provenance. All original image hashes and
+timestamps match across both conversions. Registration, units and camera
 parameters follow the [official format documentation](https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats).
 The dataset is [CC BY 4.0](https://cvg.cit.tum.de/data/datasets/rgbd-dataset).
 Attribution: J. Sturm, N. Engelhard, F. Endres, W. Burgard, D. Cremers,
@@ -67,7 +70,20 @@ scripts/dev run -- ../dimos/.venv/bin/python scripts/verify-recording-transport.
   --report /Volumes/M2_EXT_1/Development/Builds/m2-real-rgbd-transport.json
 ```
 
-An authentic ROS 2 MCAP with LaserScan, Marker/MarkerArray, transforms and marker
-lifecycle events remains missing. Public source searches did not establish a
-suitable recording. The specific input has been requested from the user. Generated
-ROS messages may support regression tests but cannot close this recording gate.
+Two authentic ROS recordings are available for the remaining ROS/video feature:
+
+- `ros2-localization-tutorial/sensor-data-real.mcap` retains all 14,443 original
+  CDR payloads and recorder timestamps from the MIT localization-with-ROS source,
+  including 662 LaserScans and odom/base transforms. It has no markers or recorded
+  laser-to-base static extrinsic. Show scans in their native laser frame and report
+  the absent calibration; do not invent it.
+- EgoViz-120's `77e637de67a572c9a635cdf2273cdf59.mcap` is a CC BY 4.0 real
+  head/wrist capture with four 450-frame H.264 streams, depth, 900 MarkerArray
+  messages (1,332 ADD and 468 DELETE markers) and complete relevant head/hand TF.
+  It has no LaserScan, finite marker lifetime or DELETEALL. Attribution: Humaid
+  Tech Inc., *EgoViz-120: 120 Hours of Synchronized Real-World Egocentric Data*, 2026.
+
+The source links, hashes, licenses and inventories are in the manifest and referenced
+SSD provenance reports. Do not combine independent captures and describe them as one
+bag. Authentic finite-lifetime/DELETEALL events and the missing laser extrinsic remain
+named acceptance inputs. Synthetic messages supplement software regression coverage.

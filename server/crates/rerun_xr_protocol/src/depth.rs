@@ -70,6 +70,154 @@ impl DepthTile {
         })
     }
 }
+/// Original numeric channel representation; codes are part of this minor-1 ABI.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ScalarDatatype {
+    U8 = 6,
+    I8 = 7,
+    U16 = 8,
+    I16 = 9,
+    U32 = 10,
+    I32 = 11,
+    U64 = 12,
+    I64 = 13,
+    F16 = 33,
+    F32 = 34,
+    F64 = 35,
+}
+impl ScalarDatatype {
+    pub fn from_code(code: u8) -> Result<Self> {
+        Ok(match code {
+            6 => Self::U8,
+            7 => Self::I8,
+            8 => Self::U16,
+            9 => Self::I16,
+            10 => Self::U32,
+            11 => Self::I32,
+            12 => Self::U64,
+            13 => Self::I64,
+            33 => Self::F16,
+            34 => Self::F32,
+            35 => Self::F64,
+            _ => anyhow::bail!("Unknown scalar depth datatype"),
+        })
+    }
+    pub fn byte_width(self) -> usize {
+        match self {
+            Self::U8 | Self::I8 => 1,
+            Self::U16 | Self::I16 | Self::F16 => 2,
+            Self::U32 | Self::I32 | Self::F32 => 4,
+            Self::U64 | Self::I64 | Self::F64 => 8,
+        }
+    }
+}
+/// Minor-1 DPTH format 2. Original scalar bytes are preserved, including nonfinite floats.
+/// Optional source indices reference original image pixels, bounded against scene metadata.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScalarDepthTile {
+    pub width: u16,
+    pub height: u16,
+    pub datatype: ScalarDatatype,
+    pub meter: f64,
+    pub values: Vec<u8>,
+    pub source_indices: Option<Vec<u32>>,
+}
+impl ScalarDepthTile {
+    pub fn pixels(&self) -> usize {
+        self.width as usize * self.height as usize
+    }
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        let count = self.width as usize * self.height as usize;
+        ensure!(
+            self.width > 0
+                && self.height > 0
+                && self.width <= 4096
+                && self.height <= 4096
+                && count <= MAX_DEPTH_PIXELS,
+            "Invalid scalar DPTH dimensions"
+        );
+        ensure!(
+            self.meter.is_finite() && self.meter > 0.,
+            "Invalid scalar DPTH meter"
+        );
+        ensure!(
+            self.values.len() == count * self.datatype.byte_width(),
+            "Invalid scalar DPTH sample count"
+        );
+        ensure!(
+            self.source_indices
+                .as_ref()
+                .is_none_or(|indices| indices.len() == count),
+            "Invalid scalar DPTH source index count"
+        );
+        let mut bytes = Vec::with_capacity(
+            (16 + self.values.len()).next_multiple_of(4)
+                + self
+                    .source_indices
+                    .as_ref()
+                    .map_or(0, |indices| indices.len() * 4),
+        );
+        bytes.extend(self.width.to_le_bytes());
+        bytes.extend(self.height.to_le_bytes());
+        bytes.push(2);
+        bytes.push(self.datatype as u8);
+        bytes.extend(u16::from(self.source_indices.is_some()).to_le_bytes());
+        bytes.extend(self.meter.to_le_bytes());
+        bytes.extend(&self.values);
+        bytes.resize(bytes.len().next_multiple_of(4), 0);
+        if let Some(indices) = &self.source_indices {
+            for value in indices {
+                bytes.extend(value.to_le_bytes());
+            }
+        }
+        Ok(bytes)
+    }
+    pub fn decode(bytes: &[u8], minor: u16) -> Result<Self> {
+        ensure!(minor == 1, "Scalar DPTH requires minor 1");
+        ensure!(bytes.len() >= 16, "Truncated scalar DPTH");
+        let width = u16::from_le_bytes(bytes[0..2].try_into()?);
+        let height = u16::from_le_bytes(bytes[2..4].try_into()?);
+        let count = width as usize * height as usize;
+        ensure!(
+            width > 0 && height > 0 && width <= 4096 && height <= 4096 && count <= MAX_DEPTH_PIXELS,
+            "Invalid scalar DPTH dimensions"
+        );
+        ensure!(bytes[4] == 2, "Invalid scalar DPTH format");
+        let datatype = ScalarDatatype::from_code(bytes[5])?;
+        let flags = u16::from_le_bytes(bytes[6..8].try_into()?);
+        ensure!(flags & !1 == 0, "Unknown scalar DPTH flags");
+        let meter = f64::from_le_bytes(bytes[8..16].try_into()?);
+        ensure!(meter.is_finite() && meter > 0., "Invalid scalar DPTH meter");
+        let values_end = 16 + count * datatype.byte_width();
+        let indices_at = values_end.next_multiple_of(4);
+        ensure!(
+            bytes.len() == indices_at + if flags & 1 != 0 { count * 4 } else { 0 },
+            "Invalid scalar DPTH length"
+        );
+        ensure!(
+            bytes[values_end..indices_at].iter().all(|v| *v == 0),
+            "Nonzero scalar DPTH padding"
+        );
+        Ok(Self {
+            width,
+            height,
+            datatype,
+            meter,
+            values: bytes[16..values_end].to_vec(),
+            source_indices: if flags & 1 != 0 {
+                Some(
+                    bytes[indices_at..]
+                        .chunks_exact(4)
+                        .map(|v| u32::from_le_bytes(v.try_into().unwrap()))
+                        .collect(),
+                )
+            } else {
+                None
+            },
+        })
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -99,6 +247,53 @@ mod tests {
         bad = frame[24..].to_vec();
         bad[4] = 2;
         assert!(DepthTile::decode(&bad).is_err());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod scalar_tests {
+    use super::*;
+    fn bytes(value: &serde_json::Value) -> Vec<u8> {
+        let s = value["frame_hex"].as_str().unwrap();
+        (0..s.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+            .collect()
+    }
+    #[test]
+    fn independent_original_scalar_goldens_and_malformed_inputs() -> Result<()> {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/typed-depth/typed-depth.json"
+        ))?;
+        for valid in fixture["valid"].as_array().unwrap() {
+            let frame = bytes(valid);
+            let header = crate::Header::decode(&frame)?;
+            let tile = ScalarDepthTile::decode(&frame[24..], header.minor)?;
+            assert_eq!(tile.encode()?, frame[24..], "{}", valid["name"]);
+            assert_eq!(
+                tile.datatype as u8,
+                valid["datatype_code"].as_u64().unwrap() as u8
+            );
+            assert_eq!(tile.width, valid["width"].as_u64().unwrap() as u16);
+            assert!(DepthTile::decode(&frame[24..]).is_err());
+            assert!(ScalarDepthTile::decode(&frame[24..], 0).is_err());
+        }
+        for invalid in fixture["invalid_wire"].as_array().unwrap() {
+            let frame = bytes(invalid);
+            let header = crate::Header::decode(&frame)?;
+            assert!(
+                ScalarDepthTile::decode(&frame[24..], header.minor).is_err(),
+                "{}",
+                invalid["name"]
+            );
+        }
+        for value in fixture["invalid_projection"].as_array().unwrap() {
+            let frame = bytes(value);
+            assert!(ScalarDepthTile::decode(&frame[24..], 1).is_ok());
+        }
+        let legacy = bytes(&fixture["legacy"]);
+        assert_eq!(DepthTile::decode(&legacy[24..])?.encode()?, legacy[24..]);
         Ok(())
     }
 }

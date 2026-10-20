@@ -41,6 +41,9 @@ def main():
     from PIL import Image
     rr.init("rerun-xr-tum-fr3-recording", spawn=False)
     rr.save(str(output))
+    # TUM optical-camera coordinates are right/down/forward. Declare that root frame
+    # explicitly instead of inheriting the viewer's unrelated scene-axis fallback.
+    rr.log("/", rr.ViewCoordinates.RDF, static=True)
     rr.log("/camera", rr.Pinhole(focal_length=[535.4,539.2], principal_point=[320.1,247.6],
                                  resolution=[640,480], image_plane_distance=.5), static=True)
     streams, files = {}, []
@@ -61,7 +64,7 @@ def main():
     report = dict(source=str(source), source_archive_sha256=sha256(source.with_suffix('.tgz')),
                   output_sha256=sha256(output), rerun_sdk=rr.__version__, streams=streams,
                   calibration=dict(fx=535.4, fy=539.2, cx=320.1, cy=247.6, meter=5000,
-                                   resolution=[640,480], registered=True, distortion=[0,0,0,0,0]),
+                                   resolution=[640,480], registered=True, distortion=[0,0,0,0,0], camera_local_axes="RDF"),
                   calibration_source="https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats",
                   license="CC-BY-4.0", attribution="Sturm, Engelhard, Endres, Burgard, Cremers. A Benchmark for the Evaluation of RGB-D SLAM Systems. IROS 2012.",
                   files=files, acceptance="not_run", trajectory="omitted; camera-local rendering")

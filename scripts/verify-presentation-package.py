@@ -15,6 +15,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', type=Path, default=builds / 'm3/rerun-xr-replay.apk')
     parser.add_argument('--build-log', type=Path, default=builds / 'm3-android-build.log')
+    parser.add_argument('--require-shader', action='append', default=[])
     args = parser.parse_args()
     apk = args.apk.resolve()
     if not apk.is_relative_to(builds):
@@ -40,9 +41,12 @@ def main():
         path = font['file'] if 'file' in font else font.get('asset', '')
         assert path and Path(path).name in log, 'Font missing from build resource evidence: ' + str(font)
     assert 'MapBase.shader' in log, 'Map-base shader missing from build evidence'
+    for shader in args.require_shader:
+        assert shader in log, 'Required shader missing from build evidence: ' + shader
     result = dict(result='passed', apk=str(apk), apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
                   packaged_notices=len(manifest['notices']), provenance_matches=True,
                   fonts_in_build_report=True, map_base_shader_in_build_report=True,
+                  additional_shaders=args.require_shader,
                   application_id='com.rerunxr.client', internet_permission=True,
                   hardware_verified=False)
     (apk.parent / 'presentation-package-verification.json').write_text(json.dumps(result, indent=2) + '\n')

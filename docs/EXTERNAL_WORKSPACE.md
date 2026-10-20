@@ -37,6 +37,7 @@ All paths below are relative to the local configuration's `development_root`.
 | .NET CLI, NuGet packages / HTTP / plugins | `Caches/dotnet`, `Caches/NuGet`, `DOTNET_CLI_HOME` and `NUGET_*` |
 | .NET intermediates and binaries | `Builds/dotnet`, `UseArtifactsOutput=true`, `ArtifactsPath`, and build wrapper `--artifacts-path` |
 | Gradle | `Caches/gradle`, `GRADLE_USER_HOME` |
+| Unity GI cache | `Caches/UnityGI`; the wrapper passes `-giCustomCacheLocation` before Editor startup |
 | Python downloads and bytecode | `Caches/pip`, `Caches/uv`, `Caches/python`, `PIP_CACHE_DIR`, `UV_CACHE_DIR`, `PYTHONPYCACHEPREFIX` |
 | Python environments | `.venv` in the external checkout; create via the wrapper |
 | Standalone Android SDK | `SDKs/Android`, `ANDROID_HOME` and `ANDROID_SDK_ROOT` |

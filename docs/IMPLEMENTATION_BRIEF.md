@@ -11,12 +11,12 @@
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
 
-## 0. Current execution contract — full roadmap, RGB-D next
+## 0. Current execution contract — full roadmap, video active
 
-The active delivery is **calibrated RGB-D replay**, after Go2 replay acceptance at
+The active delivery is **end-to-end video replay**, after calibrated RGB-D, Go2 replay acceptance at
 `0a5af10` and M3 presentation software verification. Preserve the supplied Go2
 recording as the regression baseline. M3 source-density, panel/lifecycle, portable,
-Unity and signed Android package evidence is recorded in [PROGRESS.md](PROGRESS.md).
+Unity, calibrated RGB-D source/rendering and signed Android package evidence is recorded in [PROGRESS.md](PROGRESS.md).
 Hardware gates remain open. Complete the remaining M2 catalogue and authentic demos,
 then continue M4–M7 and earlier open software dependencies; no complete hardware
 milestone exit is implied by the software acceptance.

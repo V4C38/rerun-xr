@@ -11,6 +11,7 @@ MeshMaterialChecks.Run();
 PlotChecks.Run();
 DensityChecks.Run();
 ClassRateChecks.Run();
+TypedDepthChecks.Run();
 var fixture = JObject.Parse(File.ReadAllText("tests/fixtures/points.json"));
 var bytes = Convert.FromHexString((string)fixture["frame_hex"]!);
 var tile = new PointTile(bytes);
@@ -122,7 +123,7 @@ if (args.Length >= 2)
     var rgbd = depthFormats || args.Length >= 3 && args[2] == "rgbd";
     var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-    using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
+    using var session = new RerunXRSession { EnableTypedDepth = !(depth || rgbd) }; await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
     int points = 0; int lines = 0; bool frame20 = false;
     for (int received = 0; received < 100; received++)
     {

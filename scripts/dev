@@ -89,6 +89,7 @@ def environment(root, mount, unity_version=None):
         "UNITY_ASSET_STORE_CACHE_PATH": root / "Caches/UnityAssetStore",
         "ASSETSTORE_CACHE_PATH": root / "Caches/UnityAssetStore",
         "BEE_CACHE_DIRECTORY": root / "Caches/UnityBee",
+        "RERUN_XR_GI_CACHE": root / "Caches/UnityGI",
         "PIP_CACHE_DIR": root / "Caches/pip",
         "UV_CACHE_DIR": root / "Caches/uv",
         "UV_PYTHON_INSTALL_DIR": root / "Toolchains/python",
@@ -183,7 +184,17 @@ def main():
         if not project.is_dir() and "-createProject" not in extra:
             raise SetupError("clients/unity does not exist yet. Product implementation begins at M0 in the brief.")
         log_args = [] if "-logFile" in extra else ["-logFile", root / "Builds/unity-editor.log"]
-        execute([editor, "-projectPath", project] + log_args + extra, env, repo)
+        # Unity creates GI cache hashes at startup, including for unlit verification scenes.
+        # https://docs.unity3d.com/6000.3/Documentation/Manual/EditorCommandLineArguments.html
+        if "-giCustomCacheLocation" in extra:
+            index = extra.index("-giCustomCacheLocation") + 1
+            if index >= len(extra):
+                raise SetupError("-giCustomCacheLocation requires an external SSD path")
+            extra[index] = str(require_external(Path(extra[index]), mount))
+            gi_args = []
+        else:
+            gi_args = ["-giCustomCacheLocation", env["RERUN_XR_GI_CACHE"]]
+        execute([editor, "-projectPath", project] + log_args + gi_args + extra, env, repo)
     elif args.action == "pico":
         executable = config.get("pico_executable")
         if not executable or not require_external(Path(executable), mount).is_file():

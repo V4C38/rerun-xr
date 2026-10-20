@@ -1,6 +1,8 @@
 //! Bounded server-side depth decoding. DPTH remains integer-only.
+mod scalar;
 use anyhow::{Context, Result, bail, ensure};
 use re_sdk_types::encodings::{ChannelDatatype, ColorModel};
+pub use scalar::{ScalarDecoded, encoded_scalar, raw_scalar};
 use std::io::Cursor;
 
 const LIMIT: usize = rerun_xr_protocol::MAX_PAYLOAD;

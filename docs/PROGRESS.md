@@ -10,14 +10,14 @@ As of 20 October 2026, the project has a working local replay foundation and is 
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, MCAP/lenses, mock robot adapter, S2–S6 device measurements |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, solid boxes, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, JPEG/PNG encoded image panels, auto 3D layout and diagnostics | Camera image planes, RGB-D registration, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
+| M2 — Robotics data/layout | Early implementation: points, lines, wireframe boxes, colored meshes, raw depth clouds, pinhole frustums, raw color image panels, JPEG/PNG encoded image panels, camera image planes, auto 3D layout and diagnostics | RGB-D registration, encoded/other depth formats, textured costmaps, voxel/grid maps, instances/poses, video/plots/logs, MCAP and recorded blueprints |
 | M3 — Presentation | Some theme, spring, panel and pointer foundations | Full panel system, density graph, selection, map base and device tuning/review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, playback, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels and JPEG/PNG encoded image panels are implemented. Camera image planes and RGB-D registration are the next dependent slices toward the RGB-D demo. Earlier M0/M1 gaps remain open.
+The active milestone is M2. Raw depth, pinhole replay, standalone raw image panels, JPEG/PNG encoded image panels and camera image planes are implemented. RGB-D registration is the next dependent slice toward the RGB-D demo. Earlier M0/M1 gaps remain open.
 
 ## M0 local checkpoint
 
@@ -250,3 +250,28 @@ scripts/dev run -- python3 scripts/verify-local.py
 ```
 
 Start `--encoded-image-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_ENCODED_IMAGES=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using `--burst-disable-compilation`. `WalkingSkeletonBuild.EncodedImageAndroid` is the Android build entry and writes into `Builds/encoded-images`. This checkpoint did not build that APK. The temporary fixture server was stopped. These are local results, without headset or robot validation.
+
+## M2 camera image plane checkpoint
+
+A child image under a usable pinhole now keeps its floating panel and also draws on that camera's image-plane rectangle. The corners are the four frustum corners already produced by `world()`: pixels `(0,0)`, `(w,0)`, `(w,h)`, `(0,h)` at the ancestor pinhole's logged resolution and image-plane distance. They use the exact paused cursor. The texture keeps the image's 10 Hz sample. Scene JSON adds `params.camera_path` and `params.image_plane` on the image, and `image_entity_idx` on that pinhole record. `projection.image_plane_distance` is stored when the frustum is built. There is no new blob.
+
+An image with no ancestor pinhole stays a standalone panel. `--image-fixture` and `--encoded-image-fixture` are unchanged. Skew, nested pinholes and a 2D transform below the camera keep the panel, set `params.reason`, and do not invent a plane. `Pinhole` together with `Image` or `EncodedImage` on one entity stays the existing diagnostic. The supported shape is a child, such as `camera/image`.
+
+Unity draws one unlit double-sided quad from the panel texture once the upload is complete. The top image row lies on the `(0,0)–(w,0)` edge. Nearest filtering is unchanged. Quad opacity is the logged image opacity times the workspace fade. The four corners join the workspace fit. The floating panel still exists. Registration of depth color is still pending, and headset placement is unmeasured.
+
+`--camera-image-fixture` conflicts with `--file`, `--connect` and every other fixture flag. It keeps the three point entities, adds one pinhole and one child quadrant JPEG, and has no depth cloud. At the initial cursor the scene has 5 entities.
+
+Verification:
+
+- 42 Rust tests and nine storage-guard tests; formatting and Clippy with warnings denied. Rust assertions match the four corners to `world()` and to the frustum strips, keep a camera-less image without a plane, and keep a skewed ancestor's panel without inventing a plane. A 2×2 image under an 8×4 pinhole uses the pinhole rectangle.
+- Portable C# checks cover `camera_path`, the four corners and the pinhole image index. `scripts/verify-local.py` now runs seven Rust→WebSocket→C# fixtures.
+- Unity batch verification with `RERUN_XR_VERIFY_CAMERA_IMAGES=1` and `RERUN_XR_VERIFY_TIMELINE=1` expects 5 entities, does not call `ImageVerification.Ready`, and writes `Builds/camera-images/verification.json` and `Builds/camera-images/local-replay.png`. The capture hides the panel and checks quadrant orientation on the plane. The panel and the plane share one texture. Log: `Builds/camera-images-unity-verification.log`.
+
+Reproduce:
+
+```sh
+scripts/dev run -- cargo test --manifest-path server/Cargo.toml -j 2
+scripts/dev run -- python3 scripts/verify-local.py
+```
+
+Start `--camera-image-fixture` with a test token, then run Editor verification with `RERUN_XR_VERIFY_CAMERA_IMAGES=1 RERUN_XR_VERIFY_TIMELINE=1` and `-executeMethod RerunXR.Spikes.Editor.ReplayVerification.Run`, using `--burst-disable-compilation`. `WalkingSkeletonBuild.CameraImageAndroid` is the Android build entry and writes into `Builds/camera-images`. This checkpoint did not build that APK. The temporary fixture server was stopped. These are local results, without headset or robot validation.

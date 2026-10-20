@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace RerunXR.Presentation
@@ -14,6 +16,8 @@ namespace RerunXR.Presentation
     {
         public MotionSystem motion;
         public RerunTheme theme;
+        public PointRenderer points;
+        public Material material;
         public sealed class Resource
         {
             public ImageTile Tile;
@@ -30,26 +34,33 @@ namespace RerunXR.Presentation
             public RawImage Image;
             public Text Caption;
             public SceneEntity Entity;
+            public GameObject Plane;
+            public Mesh PlaneMesh;
+            public MeshRenderer PlaneRenderer;
+            public Texture PlaneTexture;
         }
         readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
         readonly Dictionary<uint, Panel> panels = new Dictionary<uint, Panel>();
         Texture2D staging;
+        Material ownedMaterial;
         long pixels;
         public long Revision { get; private set; } = -1;
         public int VisibleCount => panels.Count;
         public int LastUploadBytes { get; private set; }
         public long ResidentPixels => pixels;
         public Resource Get(ulong id) => resources.TryGetValue(id, out var r) && r.Complete ? r : null;
+        public bool PlaneVisible(SceneEntity entity) => panels.TryGetValue(entity.entity_idx, out var panel) && panel.PlaneRenderer != null && panel.PlaneRenderer.enabled && panel.PlaneTexture != null && panel.Image.texture == panel.PlaneTexture;
+        public void HidePanels() { foreach (var panel in panels.Values) panel.Canvas.enabled = false; }
         public void ResetScene()
         {
-            foreach (var panel in panels.Values) Destroy(panel.Root);
+            foreach (var panel in panels.Values) { Destroy(panel.Root); if (panel.Plane != null) Destroy(panel.Plane); }
             panels.Clear(); Revision = -1;
         }
         public void SetScene(IEnumerable<SceneEntity> entities, long revision)
         {
             var visible = entities.ToArray(); var keep = new HashSet<uint>(visible.Select(e => e.entity_idx));
-            foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { Destroy(panels[key].Root); panels.Remove(key); }
+            foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { Destroy(panels[key].Root); if (panels[key].Plane != null) Destroy(panels[key].Plane); panels.Remove(key); }
             foreach (var entity in visible)
             {
                 if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Image panel needs exactly one IMG blob");
@@ -147,19 +158,75 @@ namespace RerunXR.Presentation
                 var panel=ordered[i]; var r=Get(panel.Entity.blob_ids[0]);
                 panel.Canvas.enabled = r != null && motion.Visibility != WorkspaceVisibility.Hidden;
                 panel.Group.alpha = motion.Opacity;
-                if (r == null) continue;
+                if (r == null)
+                {
+                    if (panel.PlaneRenderer != null) { panel.PlaneRenderer.enabled = false; panel.PlaneTexture = null; }
+                    continue;
+                }
                 // Two columns above the geometry; panels retain their own readable world size.
                 var columns=Math.Min(2,ordered.Length);
                 panel.Root.transform.SetPositionAndRotation(motion.transform.position + motion.transform.rotation * new Vector3((i%2-(columns-1)*.5f)*.66f*theme.xrScale/1.6f,.62f+(i/2)*.50f*theme.xrScale/1.6f,0),motion.transform.rotation);
                 var fit=Mathf.Min(616f/r.Tile.Width,404f/r.Tile.Height);
                 panel.Image.rectTransform.sizeDelta = new Vector2(r.Tile.Width*fit,r.Tile.Height*fit); panel.Image.rectTransform.anchoredPosition = new Vector2(0,-18);
                 panel.Image.texture = r.Texture; panel.Image.color = new Color(1,1,1,(float)panel.Entity.Parameters["opacity"]);
-
+                DrawPlane(panel, r);
             }
+        }
+        void DrawPlane(Panel panel, Resource resource)
+        {
+            if (points == null) points = FindFirstObjectByType<PointRenderer>();
+            if (material == null)
+            {
+                var shader = Shader.Find("RerunXR/ImagePlane");
+                if (shader == null) throw new InvalidOperationException("RerunXR/ImagePlane shader is missing");
+                ownedMaterial = material = new Material(shader) { name = "RerunXR image plane" };
+            }
+            var corners = panel.Entity.Parameters["image_plane"] as JArray;
+            if (corners == null || corners.Count != 4)
+            {
+                if (panel.PlaneRenderer != null) { panel.PlaneRenderer.enabled = false; panel.PlaneTexture = null; }
+                return;
+            }
+            var visible = resource != null && points != null && motion.Visibility != WorkspaceVisibility.Hidden;
+            if (panel.Plane == null)
+            {
+                panel.Plane = new GameObject("Image plane", typeof(MeshFilter), typeof(MeshRenderer));
+                panel.PlaneMesh = new Mesh { name = "Image plane" };
+                panel.PlaneMesh.MarkDynamic();
+                panel.Plane.GetComponent<MeshFilter>().sharedMesh = panel.PlaneMesh;
+                panel.PlaneRenderer = panel.Plane.GetComponent<MeshRenderer>();
+                panel.PlaneRenderer.sharedMaterial = material;
+                panel.PlaneRenderer.shadowCastingMode = ShadowCastingMode.Off;
+                panel.PlaneRenderer.receiveShadows = false;
+            }
+            panel.PlaneRenderer.enabled = visible;
+            panel.PlaneTexture = visible ? resource.Texture : null;
+            if (!visible) return;
+            panel.Plane.transform.SetParent(points.transform, false);
+            panel.Plane.transform.localPosition = Vector3.zero;
+            panel.Plane.transform.localRotation = Quaternion.identity;
+            panel.Plane.transform.localScale = Vector3.one;
+            var local = points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter);
+            var vertices = new Vector3[4];
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var xyz = (JArray)corners[corner];
+                vertices[corner] = local.MultiplyPoint3x4(new Vector3(xyz[0].Value<float>(), xyz[1].Value<float>(), xyz[2].Value<float>()));
+            }
+            // Texture row zero is the top image row. UV v=0 sits on pixel (0,0)–(w,0).
+            panel.PlaneMesh.Clear();
+            panel.PlaneMesh.vertices = vertices;
+            panel.PlaneMesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
+            panel.PlaneMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+            panel.PlaneMesh.RecalculateBounds();
+            var block = new MaterialPropertyBlock();
+            block.SetTexture("_MainTex", resource.Texture);
+            block.SetFloat("_Opacity", (float)panel.Entity.Parameters["opacity"] * motion.Opacity);
+            panel.PlaneRenderer.SetPropertyBlock(block);
         }
         void OnDestroy()
         {
-            ResetScene(); if (staging != null) Destroy(staging);
+            ResetScene(); if (staging != null) Destroy(staging); if (ownedMaterial != null) Destroy(ownedMaterial);
             foreach(var r in resources.Values) {r.Texture.Release(); Destroy(r.Texture);} resources.Clear(); lru.Clear(); pixels=0;
         }
     }

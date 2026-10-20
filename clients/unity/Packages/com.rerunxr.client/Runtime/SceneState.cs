@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -47,6 +48,17 @@ namespace RerunXR.Client
                         resolution[0].Value<long>() * resolution[1].Value<long>() > 921600 || opacity == null || (opacity.Type != JTokenType.Float && opacity.Type != JTokenType.Integer) ||
                         double.IsNaN(opacity.Value<double>()) || opacity.Value<double>() < 0 || opacity.Value<double>() > 1 || (int?)entity.Parameters["filter"] != 1)
                         throw new InvalidDataException("Invalid image panel parameters");
+                    var plane = entity.Parameters["image_plane"];
+                    if (plane != null && plane.Type != JTokenType.Null)
+                    {
+                        if (plane is not JArray corners || corners.Count != 4 || entity.Parameters["camera_path"]?.Type != JTokenType.String)
+                            throw new InvalidDataException("Invalid camera image plane");
+                        foreach (var corner in corners)
+                        {
+                            if (corner is not JArray xyz || xyz.Count != 3 || xyz.Any(value => (value.Type != JTokenType.Float && value.Type != JTokenType.Integer) || double.IsNaN(value.Value<double>()) || double.IsInfinity(value.Value<double>())))
+                                throw new InvalidDataException("Invalid camera image plane");
+                        }
+                    }
                 }
                 replacement.Add(entity.entity_idx, entity);
             }

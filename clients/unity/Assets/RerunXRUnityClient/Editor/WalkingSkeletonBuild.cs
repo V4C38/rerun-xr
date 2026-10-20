@@ -42,7 +42,9 @@ namespace RerunXR.Spikes.Editor
             if (depthMaterial == null) { depthMaterial = new Material(Shader.Find("RerunXR/Depth")); AssetDatabase.CreateAsset(depthMaterial, Root + "Settings/Depth.mat"); }
             var depths = workspace.AddComponent<DepthCloudRenderer>(); depths.points = renderer; depths.motion = motion; depths.material = depthMaterial;
             presenter.depths = depths;
-            var images = presenter.gameObject.AddComponent<ImagePanelRenderer>(); images.motion = motion; images.theme = theme; presenter.images = images;
+            var planeMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/ImagePlane.mat");
+            if (planeMaterial == null) { planeMaterial = new Material(Shader.Find("RerunXR/ImagePlane")); AssetDatabase.CreateAsset(planeMaterial, Root + "Settings/ImagePlane.mat"); }
+            var images = presenter.gameObject.AddComponent<ImagePanelRenderer>(); images.motion = motion; images.theme = theme; images.points = renderer; images.material = planeMaterial; presenter.images = images;
             presenter.view = camera; presenter.points = renderer; presenter.motion = motion; presenter.theme = theme;
             var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
             PlayerSettings.productName = "Rerun XR";
@@ -66,6 +68,8 @@ namespace RerunXR.Spikes.Editor
         public static void ImageAndroid() { Build("images"); }
         [MenuItem("Rerun XR/M2/Build Android encoded image replay")]
         public static void EncodedImageAndroid() { Build("encoded-images"); }
+        [MenuItem("Rerun XR/M2/Build Android camera image replay")]
+        public static void CameraImageAndroid() { Build("camera-images"); }
         static void Build(string milestone)
         {
             Configure();

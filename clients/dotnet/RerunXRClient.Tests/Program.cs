@@ -93,6 +93,7 @@ if (args.Length >= 2)
     var meshes = args.Length >= 3 && args[2] == "meshes";
     var images = args.Length >= 3 && args[2] == "images";
     var encodedImages = args.Length >= 3 && args[2] == "encoded";
+    var cameraImages = args.Length >= 3 && args[2] == "camera";
     var depth = args.Length >= 3 && args[2] == "depth";
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(30));
     using var session = new RerunXRSession(); await session.ConnectAsync(new Uri(args[0]), args[1], deadline.Token);
@@ -102,7 +103,7 @@ if (args.Length >= 2)
         var type = await session.ReceiveAsync(deadline.Token);
         if (type == "scene")
         {
-            Check(session.Scene.Entities.Count == (robotics ? 6 : encodedImages ? 7 : meshes || depth || images ? 5 : 3), "fixture entity presence");
+            Check(session.Scene.Entities.Count == (robotics ? 6 : encodedImages ? 7 : meshes || depth || images || cameraImages ? 5 : 3), "fixture entity presence");
             var expected = frame20 ? 18 : 6;
             Check(session.Scene.Entities.Values.Where(e => e.kind == "points").Sum(e => e.density.source) == expected, "latest-at fixture scene count");
             if (robotics)
@@ -114,6 +115,7 @@ if (args.Length >= 2)
             }
             if (meshes) Check(session.Scene.Entities.Values.Count(e => e.kind == "mesh") == 2, "mesh entity presence");
             if (depth) Check(session.Scene.Entities.Values.Count(e => e.kind == "depth") == 1 && session.Scene.Pinholes.Count == 1, "depth/pinhole presence");
+            if (cameraImages) Check(session.Scene.Entities.Values.Count(e => e.kind == "image") == 1 && session.Scene.Entities.Values.Count(e => e.kind == "lines") == 1 && session.Scene.Entities.Values.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "camera image plane presence");
         }
         if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ")
         {
@@ -204,6 +206,17 @@ if (args.Length >= 2)
         await EncodedScene(new { type = "subscribe_request", views = new uint[] { 0 } });
         Check((long)Jpeg().Parameters["sample_time"]! == 0, "show encoded image did not refresh cursor");
         Console.WriteLine("PASS: JPEG/PNG pass-through, 10 Hz sampling, re-encode, clear/restart, transactional budgets and hide/reopen cache");
+    }
+    if (cameraImages)
+    {
+        var image = session.Scene.Entities.Values.Single(e => e.kind == "image");
+        Check((string?)image.Parameters["camera_path"] == "/world/camera", "camera path");
+        var plane = (JArray)image.Parameters["image_plane"]!;
+        Check(plane.Count == 4 && plane.All(corner => corner is JArray xyz && xyz.Count == 3), "four image-plane corners");
+        var linked = (JArray)session.Scene.Pinholes[0]!["image_entity_idx"]!;
+        Check(linked.Count == 1 && (uint)linked[0]! == image.entity_idx, "pinhole image index");
+        Check(session.Scene.Entities.Values.All(e => e.kind != "depth") && new ImageTile(session.Blobs.Get(image.blob_ids[0])!).Format == ImageTile.Jpeg, "camera image fixture shape");
+        Console.WriteLine("PASS: camera image plane corners, camera path and pinhole image index");
     }
     if (depth)
     {

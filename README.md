@@ -28,4 +28,6 @@ Use `--depth-fixture` for a raw U16 depth cloud and pinhole frustum alongside po
 
 Use `--image-fixture` for color and luminance image panels alongside points. Raw U8 L/RGB/RGBA images support 10 Hz sampling, pixel budgets, alpha, clears and cached hide/reopen.
 
-Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside points. In-budget containers pass through; oversized images are box-reduced and re-encoded. Camera image planes and RGB-D color registration remain the next image steps.
+Use `--encoded-image-fixture` for JPEG and PNG `EncodedImage` panels alongside points. In-budget containers pass through; oversized images are box-reduced and re-encoded.
+
+Use `--camera-image-fixture` for one child JPEG on a pinhole image plane, alongside the same three point entities and the frustum. The floating panel remains. RGB-D color registration remains the next image step.

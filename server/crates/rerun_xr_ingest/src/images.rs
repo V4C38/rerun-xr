@@ -41,6 +41,8 @@ pub struct ImageEntity {
     pub opacity: f32,
     pub filter: u8,
     pub density_method: String,
+    pub camera_path: Option<String>,
+    pub image_plane: Option<[[f32; 3]; 4]>,
     pub reason: Option<String>,
 }
 fn extract(
@@ -181,7 +183,7 @@ fn box_reduce(source: &[u8], channels: usize, w: usize, h: usize, dw: usize, dh:
 }
 impl StoreHub {
     pub fn images_at(
-        &self,
+        &mut self,
         store: &str,
         timeline: &str,
         time: i64,
@@ -195,7 +197,7 @@ impl StoreHub {
         );
         let (_, recording) = self
             .recordings
-            .iter()
+            .iter_mut()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
         let timelines = recording.db.timelines();
@@ -213,7 +215,8 @@ impl StoreHub {
         let blob = a::EncodedImage::descriptor_blob().component;
         let query = LatestAtQuery::new(name, time);
         let mut entities = Vec::new();
-        for path in recording.db.sorted_entity_paths() {
+        let paths: Vec<EntityPath> = recording.db.sorted_entity_paths().cloned().collect();
+        for path in &paths {
             if excluded.contains(&path.to_string()) {
                 continue;
             }
@@ -235,6 +238,8 @@ impl StoreHub {
                 opacity: 1.,
                 filter: 1,
                 density_method: BOX_DENSITY.into(),
+                camera_path: None,
+                image_plane: None,
                 reason: None,
             };
             let result = (|| -> Result<()> {
@@ -277,6 +282,22 @@ impl StoreHub {
             if let Err(error) = result {
                 entity.tile = None;
                 entity.reason = Some(error.to_string());
+            } else if entity.tile.is_some() {
+                match crate::depth::image_plane(recording, name, path, time) {
+                    Ok(Some(plane)) => {
+                        entity.camera_path = Some(plane.camera_path);
+                        entity.image_plane = Some(plane.corners);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        entity.camera_path = None;
+                        entity.image_plane = None;
+                        entity.reason = Some(match entity.reason.take() {
+                            Some(prior) => format!("{prior}; {error}"),
+                            None => error.to_string(),
+                        });
+                    }
+                }
             }
             entities.push(entity);
         }
@@ -530,6 +551,41 @@ pub fn encoded_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
     recording.flush_blocking()?;
     Ok(storage.take())
 }
+pub fn camera_fixture() -> Result<Vec<re_log_msg::LogMsg>> {
+    let (recording, storage) =
+        re_sdk::RecordingStreamBuilder::new("rerun_xr_camera_images_fixture").memory()?;
+    recording.log_static("/", &a::ViewCoordinates::RDF())?;
+    recording.log_static("world", &a::Transform3D::from_translation([10., 20., 30.]))?;
+    recording.log_static(
+        "world/camera",
+        &a::Transform3D::from_translation([0., 0., 1.]),
+    )?;
+    recording.log_static(
+        "world/camera",
+        &a::Pinhole::from_focal_length_and_resolution([48., 48.], [64., 48.])
+            .with_image_plane_distance(4.),
+    )?;
+    recording.log_static(
+        "world/camera/image",
+        &a::EncodedImage::new(quadrant_jpeg(0)?).with_media_type(c::MediaType::jpeg()),
+    )?;
+    for frame in 0..=20_i64 {
+        recording.set_time_sequence("frame", frame);
+        if frame % 10 == 0 {
+            for (i, name) in ["a", "b", "c"].iter().enumerate() {
+                recording.log(
+                    format!("world/{name}"),
+                    &a::Points3D::new(
+                        (0..(i + 1) * (frame as usize / 10 + 1))
+                            .map(|point| [point as f32, i as f32, 0.]),
+                    ),
+                )?;
+            }
+        }
+    }
+    recording.flush_blocking()?;
+    Ok(storage.take())
+}
 fn alpha_png() -> Result<Vec<u8>> {
     encode_png(
         2,
@@ -577,11 +633,12 @@ mod tests {
     }
     #[test]
     fn sampling_clear_reverse_static_and_budgets() -> Result<()> {
-        let (h, id) = hub()?;
+        let (mut h, id) = hub()?;
         for time in [20, 0, 4, 5, 20, 4, 5] {
             let images = h.images_at(&id, "frame", time, 10, 768, &BTreeSet::new())?;
             assert_eq!(images.len(), if time == 4 { 1 } else { 2 });
             let gray = images.iter().find(|e| e.path == "/images/gray").unwrap();
+            assert!(gray.image_plane.is_none() && gray.camera_path.is_none());
             assert_eq!(gray.source_hz, 0.);
             assert_eq!(gray.tile.as_ref().unwrap().body[0..4], [32, 32, 32, 255]);
             if time != 4 {
@@ -652,7 +709,7 @@ mod tests {
     }
     #[test]
     fn encoded_passthrough_clear_and_reencode() -> Result<()> {
-        let (h, id) = encoded_hub()?;
+        let (mut h, id) = encoded_hub()?;
         for time in [20, 0, 4, 5, 20] {
             let images = h.images_at(&id, "frame", time, 10, 921_600, &BTreeSet::new())?;
             assert_eq!(images.len(), if time == 4 { 3 } else { 4 });
@@ -661,6 +718,7 @@ mod tests {
             assert_eq!(png.tile.as_ref().unwrap().body, alpha_png()?);
             assert_eq!(png.tile.as_ref().unwrap().format, FORMAT_PNG);
             let wide = images.iter().find(|e| e.path == "/images/wide").unwrap();
+            assert!(wide.image_plane.is_none() && wide.camera_path.is_none());
             assert_eq!(wide.tile.as_ref().unwrap().body, quadrant_jpeg(0)?);
             assert!(images.iter().any(|e| {
                 e.path == "/images/bad"
@@ -784,6 +842,123 @@ mod tests {
         );
         let decoded = image::load_from_memory(&soft.tile.as_ref().unwrap().body)?.into_rgba8();
         assert!(decoded.pixels().any(|pixel| pixel[3] > 0 && pixel[3] < 255));
+        Ok(())
+    }
+    #[test]
+    fn camera_child_plane_matches_pinhole_corners() -> Result<()> {
+        let mut hub = StoreHub::default();
+        for message in camera_fixture()? {
+            hub.ingest(&message)?;
+        }
+        let id = hub.catalog()[0].store_id.clone();
+        let images = hub.images_at(&id, "frame", 0, 10, 921_600, &BTreeSet::new())?;
+        let image = images
+            .iter()
+            .find(|entity| entity.path == "/world/camera/image")
+            .unwrap();
+        assert!(image.reason.is_none(), "{:?}", image.reason);
+        assert!(image.tile.is_some());
+        assert_eq!(image.camera_path.as_deref(), Some("/world/camera"));
+        let cameras = hub.cameras_at(&id, "frame", 0, 5, 76_800, &BTreeSet::new())?;
+        assert!(cameras.iter().all(|entity| entity.depth.is_none()));
+        let pinhole = cameras
+            .iter()
+            .find(|entity| entity.path == "/world/camera")
+            .unwrap();
+        let projection = pinhole.pinhole.as_ref().unwrap();
+        assert_eq!(projection.image_plane_distance, 4.);
+        assert_eq!(projection.resolution, [64., 48.]);
+        let corners = image.image_plane.unwrap();
+        for (index, pixel) in [[0., 0.], [64., 0.], [64., 48.], [0., 48.]]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                corners[index],
+                crate::depth::world(
+                    projection,
+                    pixel[0],
+                    pixel[1],
+                    projection.image_plane_distance
+                )
+            );
+        }
+        let strips = &pinhole.frustum.as_ref().unwrap().strips;
+        assert_eq!(strips[1][0], corners[0]);
+        assert_eq!(strips[3][0], corners[1]);
+        assert_eq!(strips[5][0], corners[2]);
+        assert_eq!(strips[7][0], corners[3]);
+        Ok(())
+    }
+    #[test]
+    fn skewed_ancestor_keeps_the_panel_without_a_plane() -> Result<()> {
+        let (recording, storage) =
+            re_sdk::RecordingStreamBuilder::new("rerun_xr_skewed_image").memory()?;
+        recording.log_static(
+            "camera",
+            &a::Pinhole::new([[4., 0.5, 0.], [0., 4., 0.], [2., 2., 1.]]).with_resolution([8., 4.]),
+        )?;
+        recording.log_static("camera/image", &a::Image::from_l8(vec![9, 8, 7, 6], [2, 2]))?;
+        recording.log_static(
+            "wide",
+            &a::Pinhole::from_focal_length_and_resolution([8., 8.], [8., 4.])
+                .with_image_plane_distance(1.),
+        )?;
+        recording.log_static("wide/image", &a::Image::from_l8(vec![1, 2, 3, 4], [2, 2]))?;
+        recording.set_time_sequence("frame", 0);
+        recording.log("plain", &a::Image::from_l8(vec![3], [1, 1]))?;
+        recording.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub.catalog()[0].store_id.clone();
+        let images = hub.images_at(&id, "frame", 0, 10, 921_600, &BTreeSet::new())?;
+        let skewed = images
+            .iter()
+            .find(|entity| entity.path == "/camera/image")
+            .unwrap();
+        assert!(skewed.tile.is_some());
+        assert!(skewed.image_plane.is_none() && skewed.camera_path.is_none());
+        assert!(
+            skewed.reason.as_ref().unwrap().contains("Skewed"),
+            "{:?}",
+            skewed.reason
+        );
+        let plain = images
+            .iter()
+            .find(|entity| entity.path == "/plain")
+            .unwrap();
+        assert!(plain.tile.is_some() && plain.image_plane.is_none() && plain.reason.is_none());
+        let wide = images
+            .iter()
+            .find(|entity| entity.path == "/wide/image")
+            .unwrap();
+        assert!(
+            wide.tile.is_some() && wide.reason.is_none(),
+            "{:?}",
+            wide.reason
+        );
+        assert_eq!(wide.source_resolution, [2, 2]);
+        let cameras = hub.cameras_at(&id, "frame", 0, 5, 76_800, &BTreeSet::new())?;
+        let projection = cameras
+            .iter()
+            .find(|entity| entity.path == "/wide")
+            .unwrap()
+            .pinhole
+            .as_ref()
+            .unwrap();
+        assert_eq!(projection.resolution, [8., 4.]);
+        let corners = wide.image_plane.unwrap();
+        for (index, pixel) in [[0., 0.], [8., 0.], [8., 4.], [0., 4.]]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(
+                corners[index],
+                crate::depth::world(projection, pixel[0], pixel[1], 1.)
+            );
+        }
         Ok(())
     }
 }

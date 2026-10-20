@@ -29,22 +29,24 @@ use std::{
     about = "Local rerun-xr/1 point replay checkpoint"
 )]
 struct Args {
-    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
     file: Option<PathBuf>,
-    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
     connect: Option<String>,
-    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
     fixture: bool,
-    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
     robotics_fixture: bool,
-    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture", "encoded_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
     mesh_fixture: bool,
-    #[arg(long, conflicts_with_all = ["image_fixture", "encoded_image_fixture"])]
+    #[arg(long, conflicts_with_all = ["image_fixture", "encoded_image_fixture", "camera_image_fixture"])]
     depth_fixture: bool,
-    #[arg(long, conflicts_with = "encoded_image_fixture")]
+    #[arg(long, conflicts_with_all = ["encoded_image_fixture", "camera_image_fixture"])]
     image_fixture: bool,
-    #[arg(long)]
+    #[arg(long, conflicts_with = "camera_image_fixture")]
     encoded_image_fixture: bool,
+    #[arg(long)]
+    camera_image_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
     #[arg(long, default_value_t = 3)]
@@ -83,9 +85,11 @@ async fn main() -> Result<()> {
                 serde_json::to_string(&report)?
             );
             Ok(hub)
-        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture {
+        } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture {
             let mut hub = StoreHub::default();
-            let messages = if args.encoded_image_fixture {
+            let messages = if args.camera_image_fixture {
+                rerun_xr_ingest::images::camera_fixture()?
+            } else if args.encoded_image_fixture {
                 rerun_xr_ingest::images::encoded_fixture()?
             } else if args.image_fixture {
                 rerun_xr_ingest::images::fixture()?
@@ -103,7 +107,7 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, or --encoded-image-fixture");
+            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, --encoded-image-fixture, or --camera-image-fixture");
         }
     })
     .await??;
@@ -547,6 +551,15 @@ impl ClientSession {
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
                 "rate":{"source_hz":source_hz,"delivered_hz":delivered_hz},"density":{"source":source,"delivered":delivered,"unit":unit}}));
         }
+        let image_links: Vec<(String, u32)> = images
+            .iter()
+            .filter_map(|image| {
+                image
+                    .camera_path
+                    .clone()
+                    .map(|path| (path, self.entities[&image.path]))
+            })
+            .collect();
         for entity in images {
             let entity_idx = self.entities[&entity.path];
             let mut ids = Vec::new();
@@ -578,10 +591,31 @@ impl ClientSession {
             if delivered < source || entity.delivered_hz < entity.source_hz {
                 decimated.push(entity_idx);
             }
-            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                "params":{"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,"resolution":resolution,"source_resolution":entity.source_resolution,"opacity":entity.opacity,"filter":entity.filter,
-                    "presentation":"standalone panel; camera registration and overlays pending","density_method":entity.density_method},
+            let mut params = json!({"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,"resolution":resolution,"source_resolution":entity.source_resolution,"opacity":entity.opacity,"filter":entity.filter,
+                "presentation":"standalone panel; camera registration and overlays pending","density_method":entity.density_method});
+            if let (Some(camera_path), Some(plane)) = (entity.camera_path, entity.image_plane) {
+                params["camera_path"] = json!(camera_path);
+                params["image_plane"] = json!(plane);
+                params["presentation"] =
+                    json!("panel plus pinhole image plane; depth color registration pending");
+            }
+            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
                 "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"pixels"}}));
+        }
+        for (camera_path, image_idx) in image_links {
+            if let Some(record) = pinholes
+                .iter_mut()
+                .find(|record| record["entity_path"].as_str() == Some(camera_path.as_str()))
+            {
+                record
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("image_entity_idx")
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(image_idx));
+            }
         }
         if self.visible {
             for entity in auxiliary {

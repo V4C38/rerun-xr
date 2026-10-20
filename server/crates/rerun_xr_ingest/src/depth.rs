@@ -25,6 +25,16 @@ pub struct Projection {
     pub point_fill_ratio: f32,
     pub camera_path: String,
     pub resolution: [f32; 2],
+    /// Logged distance of the frustum rectangle. Zero means this projection is not a frustum.
+    #[serde(skip_serializing_if = "zero_distance")]
+    pub image_plane_distance: f32,
+}
+fn zero_distance(distance: &f32) -> bool {
+    *distance == 0.
+}
+pub struct ImagePlane {
+    pub camera_path: String,
+    pub corners: [[f32; 3]; 4],
 }
 pub struct DepthCloud {
     pub tile: DepthTile,
@@ -43,7 +53,7 @@ pub struct CameraEntity {
     pub reason: Option<String>,
 }
 
-fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> Result<Projection> {
+pub(crate) fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> Result<Projection> {
     let from_frame = forest
         .root_from_frame(frame)
         .context("Depth image has no transform frame")?;
@@ -135,9 +145,10 @@ fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> Result<Proje
             .resolution
             .map(|v| v.0.0)
             .unwrap_or([0.; 2]),
+        image_plane_distance: 0.,
     })
 }
-fn world(projection: &Projection, x: f32, y: f32, depth: f32) -> [f32; 3] {
+pub(crate) fn world(projection: &Projection, x: f32, y: f32, depth: f32) -> [f32; 3] {
     let [fx, fy, cx, cy] = projection.intrinsics;
     let p = [(x - cx) * depth / fx, (y - cy) * depth / fy, depth];
     std::array::from_fn(|a| {
@@ -146,6 +157,87 @@ fn world(projection: &Projection, x: f32, y: f32, depth: f32) -> [f32; 3] {
             + projection.root_from_rdf[6 + a] * p[2]
             + projection.root_from_rdf[9 + a]
     })
+}
+fn rectangle(projection: &Projection, width: f32, height: f32, distance: f32) -> [[f32; 3]; 4] {
+    [[0., 0.], [width, 0.], [width, height], [0., height]]
+        .map(|pixel| world(projection, pixel[0], pixel[1], distance))
+}
+fn plane_size(
+    recording: &Recording,
+    query: &LatestAtQuery,
+    path: &EntityPath,
+) -> Result<(f32, f32, f32)> {
+    let resolution = a::Pinhole::descriptor_resolution().component;
+    let distance = a::Pinhole::descriptor_image_plane_distance().component;
+    let settings = recording.db.latest_at(query, path, [resolution, distance]);
+    let resolutions = settings
+        .component_batch::<c::Resolution>(resolution)
+        .context("Pinhole frustum needs resolution")?;
+    ensure!(
+        resolutions.len() == 1,
+        "Pinhole resolution must be singular"
+    );
+    let [width, height] = resolutions[0].0.0;
+    ensure!(
+        width.is_finite() && height.is_finite() && width > 0. && height > 0.,
+        "Invalid pinhole resolution"
+    );
+    let distances = settings
+        .component_batch::<c::ImagePlaneDistance>(distance)
+        .unwrap_or_default();
+    ensure!(
+        distances.len() <= 1,
+        "Image plane distance must be singular"
+    );
+    let distance = distances.first().map(|value| value.0.0).unwrap_or(0.3);
+    ensure!(
+        distance.is_finite() && distance > 0.,
+        "Invalid image plane distance"
+    );
+    Ok((width, height, distance))
+}
+/// Corners of a child image on its ancestor pinhole, at the exact cursor query.
+/// No ancestor is `Ok(None)`. Skew, nesting and 2D transforms below the camera are errors.
+pub fn image_plane(
+    recording: &mut Recording,
+    name: TimelineName,
+    path: &EntityPath,
+    cursor: i64,
+) -> Result<Option<ImagePlane>> {
+    recording
+        .transforms
+        .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+    let query = LatestAtQuery::new(name, cursor);
+    let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+    let frame = TransformFrameIdHash::from_entity_path(path);
+    let Some(from_frame) = forest.root_from_frame(frame) else {
+        return Ok(None);
+    };
+    if forest.pinhole_tree_root_info(from_frame.root).is_none() {
+        return Ok(None);
+    }
+    let projection = camera(&forest, frame)?;
+    let intrinsics = a::Pinhole::descriptor_image_from_camera().component;
+    let mut ancestor = Some(path.clone());
+    let mut camera_path = None;
+    while let Some(current) = ancestor {
+        if recording
+            .db
+            .latest_at(&query, &current, [intrinsics])
+            .component_batch_raw(intrinsics)
+            .is_some_and(|values| !values.is_empty())
+        {
+            camera_path = Some(current);
+            break;
+        }
+        ancestor = current.parent();
+    }
+    let camera_path = camera_path.context("Image needs an ancestor Pinhole")?;
+    let (width, height, distance) = plane_size(recording, &query, &camera_path)?;
+    Ok(Some(ImagePlane {
+        camera_path: camera_path.to_string(),
+        corners: rectangle(&projection, width, height, distance),
+    }))
 }
 fn bounds(projection: &mut Projection, positions: impl Iterator<Item = [f32; 3]>) -> Result<()> {
     let mut min = [f32::INFINITY; 3];
@@ -507,38 +599,14 @@ impl StoreHub {
                     let mut projection =
                         camera(&forest, TransformFrameIdHash::from_entity_path(path))?;
                     projection.camera_path = path.to_string();
-                    let resolution = a::Pinhole::descriptor_resolution().component;
-                    let distance = a::Pinhole::descriptor_image_plane_distance().component;
+                    let (w, h, d) = plane_size(recording, &query, path)?;
+                    projection.resolution = [w, h];
+                    projection.image_plane_distance = d;
                     let color = a::Pinhole::descriptor_color().component;
                     let radius = a::Pinhole::descriptor_line_width().component;
-                    let settings =
-                        recording
-                            .db
-                            .latest_at(&query, path, [resolution, distance, color, radius]);
-                    let resolutions = settings
-                        .component_batch::<c::Resolution>(resolution)
-                        .context("Pinhole frustum needs resolution")?;
-                    ensure!(
-                        resolutions.len() == 1,
-                        "Pinhole resolution must be singular"
-                    );
-                    let [w, h] = resolutions[0].0.0;
-                    ensure!(
-                        w.is_finite() && h.is_finite() && w > 0. && h > 0.,
-                        "Invalid pinhole resolution"
-                    );
-                    let distances = settings
-                        .component_batch::<c::ImagePlaneDistance>(distance)
-                        .unwrap_or_default();
-                    ensure!(
-                        distances.len() <= 1,
-                        "Image plane distance must be singular"
-                    );
-                    let d = distances.first().map(|v| v.0.0).unwrap_or(0.3);
-                    ensure!(d.is_finite() && d > 0., "Invalid image plane distance");
+                    let settings = recording.db.latest_at(&query, path, [color, radius]);
                     let origin = projection.root_from_rdf[9..].try_into()?;
-                    let corners = [[0., 0.], [w, 0.], [w, h], [0., h]]
-                        .map(|p| world(&projection, p[0], p[1], d));
+                    let corners = rectangle(&projection, w, h, d);
                     let strips = (0..4)
                         .flat_map(|i| {
                             [

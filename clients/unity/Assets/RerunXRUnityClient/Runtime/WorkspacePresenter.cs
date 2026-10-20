@@ -167,6 +167,16 @@ namespace RerunXR.Presentation
                             Include(min, max);
                         }
                         foreach (var cloud in depths.Visible) Include(cloud.Projection.bounds_min, cloud.Projection.bounds_max);
+                        foreach (var entity in imageEntities)
+                        {
+                            if (entity.Parameters["image_plane"] is not JArray corners) continue;
+                            foreach (var corner in corners)
+                            {
+                                var xyz = (JArray)corner;
+                                var point = new[] { xyz[0].Value<float>(), xyz[1].Value<float>(), xyz[2].Value<float>() };
+                                Include(point, point);
+                            }
+                        }
                         points.recordingCenter = bounds.center;
                         sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
                         motion.SetInitialScale(Mathf.Min(1, .6f / Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z))))); fitted = true; Show();

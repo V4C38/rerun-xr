@@ -141,5 +141,42 @@ namespace RerunXR.Spikes.Editor
             }
             if (best > 0) { min = bestMin; max = bestMax; }
         }
+        public static bool CameraReady(WorkspacePresenter presenter) => !presenter.Loading && presenter.Session.Scene.Entities.Count==5 && presenter.images.VisibleCount==1 && presenter.Session.Scene.Pinholes.Count==1 && presenter.Session.Scene.Entities.Values.Count(e=>e.kind=="image")==1 && presenter.Session.Scene.Entities.Values.Count(e=>e.kind=="lines")==1 && presenter.Session.Scene.Entities.Values.All(e=>e.kind!="depth") && presenter.Session.Scene.Entities.Values.Where(e=>e.kind=="image").All(e=>presenter.images.Get(e.blob_ids[0])!=null && presenter.images.PlaneVisible(e));
+        public static void CameraVerify(WorkspacePresenter presenter, bool interaction)
+        {
+            Require(CameraReady(presenter),"Camera image plane is incomplete");
+            var entity=presenter.Session.Scene.Entities.Values.Single(e=>e.kind=="image");
+            Require((string)entity.Parameters["camera_path"]=="/world/camera" && (string)entity.Parameters["entity_path"]=="/world/camera/image","Camera path mismatch");
+            var plane=(JArray)entity.Parameters["image_plane"];
+            Require(plane.Count==4 && plane.All(corner=>corner is JArray xyz && xyz.Count==3),"Image plane is not four corners");
+            Require(presenter.images.PlaneVisible(entity),"Panel and plane do not share one texture");
+            var linked=(JArray)presenter.Session.Scene.Pinholes[0]["image_entity_idx"];
+            Require(linked.Count==1 && (uint)linked[0]==entity.entity_idx,"Pinhole image index mismatch");
+            Require(presenter.Session.Scene.Entities.Values.Count(e=>e.kind=="points")==3,"Camera image fixture lost its point entities");
+            if (interaction) Require(presenter.Session.Timeline.Current.t==20,"Camera image timeline did not stay at frame 20");
+        }
+        public static void CameraCaptureCheck(Texture2D image)
+        {
+            var pixels=image.GetPixels32(); var width=image.width;
+            var white=pixels.Select((c,i)=>(c,i)).Where(p=>p.c.r>200 && p.c.g>200 && p.c.b>200).Select(p=>p.i).ToArray();
+            Require(white.Length>80,"Capture lacks the image-plane white quadrant");
+            var columns=new int[width]; var rows=new int[image.height];
+            foreach (var i in white) columns[i%width]++;
+            DenseSpan(columns, 12, out var minX, out var maxX);
+            foreach (var i in white) if (i%width>=minX && i%width<=maxX) rows[i/width]++;
+            DenseSpan(rows, 12, out var minY, out var maxY);
+            Require(minX>=0 && minY>=0,"Image-plane white quadrant is not a solid block");
+            var qw=maxX-minX; var qh=maxY-minY;
+            Require(qw>24 && qh>24,"Image-plane white quadrant is clipped");
+            var left=minX-qw; var right=maxX; var bottom=minY; var top=maxY+qh;
+            Require(left>4 && top<image.height-4 && right<width-4,"Image plane is outside the capture");
+            bool Inside(int i){var x=i%width; var y=i/width; return x>=left && x<=right && y>=bottom && y<=top;}
+            var red=pixels.Select((c,i)=>(c,i)).Where(p=>Inside(p.i) && p.c.r>180 && p.c.g<90 && p.c.b<90).Select(p=>p.i).ToArray();
+            var green=pixels.Select((c,i)=>(c,i)).Where(p=>Inside(p.i) && p.c.g>180 && p.c.r<90 && p.c.b<90).Select(p=>p.i).ToArray();
+            var blue=pixels.Select((c,i)=>(c,i)).Where(p=>Inside(p.i) && p.c.b>180 && p.c.r<90 && p.c.g<90).Select(p=>p.i).ToArray();
+            Require(red.Length>40 && green.Length>40 && blue.Length>40,"Capture lacks expected image-plane quadrants");
+            Require((double)green.Length/red.Length > .5 && (double)green.Length/red.Length < 2,"Image plane clips a quadrant");
+            Require(red.Average(i=>i/width)>blue.Average(i=>i/width) && red.Average(i=>i%width)<green.Average(i=>i%width),"Image plane is flipped or mirrored");
+        }
     }
 }

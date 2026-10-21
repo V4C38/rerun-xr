@@ -15,7 +15,7 @@ using Newtonsoft.Json.Linq;
 namespace RerunXR.Client
 {
     /// <summary>Single-reader session. Receive on the owning synchronization context before reading Scene/Blobs.</summary>
-    public sealed class RerunXRSession : IDisposable
+    public sealed partial class RerunXRSession : IDisposable
     {
         public const string Protocol = "rerun-xr/1";
         public GeoPanels Maps{get;}=new GeoPanels();
@@ -206,6 +206,7 @@ namespace RerunXR.Client
             if(endpoint.UserInfo.Length!=0||endpoint.Query.Length!=0||endpoint.Fragment.Length!=0)throw new ArgumentException("WebSocket credentials must be sent in the authenticated hello");
             if(endpoint.Scheme=="ws"&&!endpoint.IsLoopback)throw new ArgumentException("Remote hosts require secure pairing or a verified QR code");
             if(verifiedConnection!=null&&(endpoint!=verifiedConnection.Endpoint||!Connectivity.ConnectionCredentials.ConstantEqual(token,verifiedConnection.Token)))throw new ArgumentException("Connection does not match the paired host");
+            cacheOrigin = endpoint.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
             BeforeConnection();connectionStarted=true;
             using var connecting=CancellationTokenSource.CreateLinkedTokenSource(cancellation,connectionLifetime.Token);
             if(verifiedConnection!=null){socket.Dispose();socket=await Connectivity.PinnedWebSocket.ConnectAsync(verifiedConnection,connecting.Token);}
@@ -262,80 +263,23 @@ namespace RerunXR.Client
         }
         public async Task<string> ReceiveAsync(CancellationToken cancellation)
         {
-            var frame=await ReadTransportAsync(cancellation);
+            var cached = await ReadResourceOrTransportAsync(cancellation);
+            if (cached != null) return cached;
+            var frame = TakeResourceTransport();
             var bytes = frame.Bytes;
             if (frame.Kind == WebSocketMessageType.Binary)
             {
                 var header = BinaryHeader.Read(bytes);
-                if (header.Minor > ((int?)Hello?["minor"] ?? 0)) throw new InvalidDataException("Unnegotiated binary minor");
-                switch (header.FourCC)
-                {
-                    case "PCM ":
-                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("PCM was not negotiated");
-                        var pcm=new PcmTile(bytes);
-                        foreach(var representation in Scene.Representations.Where(v=>v.kind=="audio"&&v.blob_ids.Contains(header.BlobId))){var source=new RecordedAudio(representation.view_id,representation.entity_idx,representation.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));var part=source.Chunks.Single(c=>c.BlobId==header.BlobId);if(pcm.FrameCount!=part.Frames)throw new InvalidDataException("PCM frame count differs from source");_=new PcmChunk(part.Index,source.StartNs,pcm);}
-                        break;
-                    case "PNTS": _ = new PointTile(bytes); break;
-                    case "LINE": var lineTile = new LineTile(bytes); if(lineTile.VariableRadii&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("line_radii")!=true)throw new InvalidDataException("Varying LINE radii were not negotiated"); break;
-                    case "MESH": _ = new MeshTile(bytes); break;
-                    case "SPLT":
-                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("SPLT was not negotiated");
-                        var splatTile=new SplatTile(bytes);
-                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="splats"&&e.blob_ids.Contains(header.BlobId))){var p=SplatParameters.Read(presentation.Parameters);if(splatTile.Degree!=p.delivered_degree||splatTile.Count>p.delivered_splats)throw new InvalidDataException("SPLT resource disagrees with scene admission");if(presentation.blob_ids.All(id=>id==header.BlobId||Blobs.Get(id)!=null)){long count=0;foreach(var id in presentation.blob_ids){var partBytes=id==header.BlobId?bytes:Blobs.Get(id)!;if(partBytes.Length<80||partBytes[0]!='S'||partBytes[1]!='P'||partBytes[2]!='L'||partBytes[3]!='T'||BitConverter.ToUInt32(partBytes,72)!=p.delivered_degree)throw new InvalidDataException("SPLT directory contains an incompatible resource");count+=BitConverter.ToUInt32(partBytes,60);}if(count!=p.delivered_splats)throw new InvalidDataException("Complete SPLT directory exceeds admitted source count");}}
-                        break;
-                    case "VOLM":
-                        var volumeTile=new VolumeTile(bytes);
-                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true || (volumeTile.Format==VolumeTile.F16 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("volume_f16")!=true))throw new InvalidDataException("Volume layout was not negotiated");
-                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="volume"&&e.blob_ids.Contains(header.BlobId)))VolumeParameters.Read(presentation.Parameters).Validate(volumeTile);
-                        break;
-                    case "DPTH":
-                        var depthTile = new DepthTile(bytes);
-                        if(depthTile.Format==2 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true)throw new InvalidDataException("Typed depth was not negotiated");
-                        foreach(var presentation in Scene.Representations.Where(e=>e.blob_ids.Contains(header.BlobId)))
-                        {
-                            if(presentation.kind=="depth")DepthProjection.Read(presentation.Parameters).Validate(depthTile);
-                            else if(presentation.kind=="depth_panel")DepthPanelParameters.Read(presentation.Parameters).Validate(depthTile);
-                        }
-                        break;
-                    case "INST":
-                        var instWire = new InstanceWire(bytes);if(instWire.WorldArrow&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("arrow_radii")!=true)throw new InvalidDataException("World arrow radii were not negotiated");
-                        if ((bytes[BinaryHeader.Size+1]&2)!=0 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("capsule_dimensions")!=true)throw new InvalidDataException("Capsule dimensions were not negotiated");
-                        break;
-                    case "POSE":
-                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true)throw new InvalidDataException("Instance poses were not negotiated");
-                        _ = new PoseTile(bytes); break;
-                    case "SERS":
-                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId&&bytes.Length>24+20+640*16)throw new InvalidDataException("Audio waveform exceeds640buckets");}
-                        var seriesTile=new SeriesTile(bytes);
-                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId)a.ValidateWaveform(seriesTile);}
-                        if(seriesTile.Series.Any(series=>series.Values!=null)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich series layout was not negotiated");
-                        foreach(var plot in Scene.Representations.Where(entity=>entity.kind=="series"&&entity.blob_ids.Contains(header.BlobId)))
-                            if(plot.Parameters["channels"] is JArray channelMetadata) {
-                                var channels=PlotChannelStyle.Read(channelMetadata);
-                                if(seriesTile.ViewId!=plot.view_id||!seriesTile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("SERS source metadata differs");
-                            }
-                        break;
-                    case "VSMP":
+                if (header.FourCC == "VSMP") {
                         RequireVideoNegotiation();
                         if(bytes.Length>VideoPlayback.WindowBytes)throw new InvalidDataException("Video sample exceeds negotiated input window");
                         var videoSample=new VideoSample(bytes);
                         if(Videos.Receive(videoSample))VideoSampleAvailable?.Invoke(videoSample.StreamId);
                         return "VSMP";
-                    case "IMG ":
-                        if(bytes.Length>BinaryHeader.Size+4 && bytes[BinaryHeader.Size+4]==ScalarImageTile.Format) {
-                            if((Hello?["extensions"] as JArray)?.Values<string>().Contains("tensor_slices")!=true)throw new InvalidDataException("Scalar tensors were not negotiated");
-                            var scalar=new ScalarImageTile(bytes);
-                            foreach(var entity in Scene.Representations.Where(e=>e.kind=="tensor_panel"&&e.blob_ids.Contains(header.BlobId)))new TensorParameters(entity.Parameters).Validate(scalar);
-                        } else _ = new ImageTile(bytes);
-                        break;
-                    default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }
-                var wasRequested=outstandingBlobs.Remove(header.BlobId);
-                var requiredNow=Scene.Representations.Any(entity=>entity.blob_ids.Contains(header.BlobId)||entity.resource_blob_ids.Contains(header.BlobId))||presentationResources.Contains(header.BlobId)||Maps.RequiredBlobIds.Contains(header.BlobId);
-                var speculative=boundedPrefetch.IsSpeculative(header.BlobId);
-                if(boundedPrefetch.Complete(header.BlobId,bytes.Length,requiredNow)&&(wasRequested||requiredNow)){
-                    if(speculative&&!requiredNow)Blobs.TryAddPrefetch(header.BlobId,bytes);else Blobs.Add(header.BlobId,bytes);
-                }
+                ValidateResourceFrame(header, bytes);
+                PublishResourceFrame(header, bytes);
+                RememberResource(header, bytes);
                 await RequestMissingAsync(cancellation);
                 return header.FourCC;
             }
@@ -415,6 +359,7 @@ namespace RerunXR.Client
                     densities.Clear(); DensityRevision++; logRequests.Clear(); tableRequests.Clear();
                     StopVideos();StopAudio();
                     Scene.Reset();Blobs.SetRequired(Array.Empty<ulong>());Blueprint=null;Layout=null;BlueprintRevision++;SubscribedViews=Array.Empty<uint>();SceneRevision++;
+                    ResetResourceLookups(message);
                     Recording = message; Timelines = timelines; LiveRecordingRevision=0; RecordingBrowser.ObserveRecording((string?)message["store_id"]??throw new InvalidDataException("Missing recording identity"));break;
                 case "source_state":
                     if(!LiveSourceCatalog.Negotiated(Hello))throw new InvalidDataException("Live source state was not negotiated");
@@ -582,6 +527,75 @@ namespace RerunXR.Client
             Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
         }
         public void ReleasePresentationResources(string owner) => RetainPresentationResources(owner, Array.Empty<ulong>());
+        void ValidateResourceFrame(BinaryHeader header, byte[] bytes)
+        {
+                if (header.Minor > ((int?)Hello?["minor"] ?? 0)) throw new InvalidDataException("Unnegotiated binary minor");
+                switch (header.FourCC)
+                {
+                    case "PCM ":
+                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("PCM was not negotiated");
+                        var pcm=new PcmTile(bytes);
+                        foreach(var representation in Scene.Representations.Where(v=>v.kind=="audio"&&v.blob_ids.Contains(header.BlobId))){var source=new RecordedAudio(representation.view_id,representation.entity_idx,representation.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));var part=source.Chunks.Single(c=>c.BlobId==header.BlobId);if(pcm.FrameCount!=part.Frames)throw new InvalidDataException("PCM frame count differs from source");_=new PcmChunk(part.Index,source.StartNs,pcm);}
+                        break;
+                    case "PNTS": _ = new PointTile(bytes); break;
+                    case "LINE": var lineTile = new LineTile(bytes); if(lineTile.VariableRadii&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("line_radii")!=true)throw new InvalidDataException("Varying LINE radii were not negotiated"); break;
+                    case "MESH": _ = new MeshTile(bytes); break;
+                    case "SPLT":
+                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("SPLT was not negotiated");
+                        var splatTile=new SplatTile(bytes);
+                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="splats"&&e.blob_ids.Contains(header.BlobId))){var p=SplatParameters.Read(presentation.Parameters);if(splatTile.Degree!=p.delivered_degree||splatTile.Count>p.delivered_splats)throw new InvalidDataException("SPLT resource disagrees with scene admission");if(presentation.blob_ids.All(id=>id==header.BlobId||Blobs.Get(id)!=null)){long count=0;foreach(var id in presentation.blob_ids){var partBytes=id==header.BlobId?bytes:Blobs.Get(id)!;if(partBytes.Length<80||partBytes[0]!='S'||partBytes[1]!='P'||partBytes[2]!='L'||partBytes[3]!='T'||BitConverter.ToUInt32(partBytes,72)!=p.delivered_degree)throw new InvalidDataException("SPLT directory contains an incompatible resource");count+=BitConverter.ToUInt32(partBytes,60);}if(count!=p.delivered_splats)throw new InvalidDataException("Complete SPLT directory exceeds admitted source count");}}
+                        break;
+                    case "VOLM":
+                        var volumeTile=new VolumeTile(bytes);
+                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true || (volumeTile.Format==VolumeTile.F16 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("volume_f16")!=true))throw new InvalidDataException("Volume layout was not negotiated");
+                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="volume"&&e.blob_ids.Contains(header.BlobId)))VolumeParameters.Read(presentation.Parameters).Validate(volumeTile);
+                        break;
+                    case "DPTH":
+                        var depthTile = new DepthTile(bytes);
+                        if(depthTile.Format==2 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true)throw new InvalidDataException("Typed depth was not negotiated");
+                        foreach(var presentation in Scene.Representations.Where(e=>e.blob_ids.Contains(header.BlobId)))
+                        {
+                            if(presentation.kind=="depth")DepthProjection.Read(presentation.Parameters).Validate(depthTile);
+                            else if(presentation.kind=="depth_panel")DepthPanelParameters.Read(presentation.Parameters).Validate(depthTile);
+                        }
+                        break;
+                    case "INST":
+                        var instWire = new InstanceWire(bytes);if(instWire.WorldArrow&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("arrow_radii")!=true)throw new InvalidDataException("World arrow radii were not negotiated");
+                        if ((bytes[BinaryHeader.Size+1]&2)!=0 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("capsule_dimensions")!=true)throw new InvalidDataException("Capsule dimensions were not negotiated");
+                        break;
+                    case "POSE":
+                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true)throw new InvalidDataException("Instance poses were not negotiated");
+                        _ = new PoseTile(bytes); break;
+                    case "SERS":
+                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId&&bytes.Length>24+20+640*16)throw new InvalidDataException("Audio waveform exceeds640buckets");}
+                        var seriesTile=new SeriesTile(bytes);
+                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId)a.ValidateWaveform(seriesTile);}
+                        if(seriesTile.Series.Any(series=>series.Values!=null)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich series layout was not negotiated");
+                        foreach(var plot in Scene.Representations.Where(entity=>entity.kind=="series"&&entity.blob_ids.Contains(header.BlobId)))
+                            if(plot.Parameters["channels"] is JArray channelMetadata) {
+                                var channels=PlotChannelStyle.Read(channelMetadata);
+                                if(seriesTile.ViewId!=plot.view_id||!seriesTile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("SERS source metadata differs");
+                            }
+                        break;
+                    case "IMG ":
+                        if(bytes.Length>BinaryHeader.Size+4 && bytes[BinaryHeader.Size+4]==ScalarImageTile.Format) {
+                            if((Hello?["extensions"] as JArray)?.Values<string>().Contains("tensor_slices")!=true)throw new InvalidDataException("Scalar tensors were not negotiated");
+                            var scalar=new ScalarImageTile(bytes);
+                            foreach(var entity in Scene.Representations.Where(e=>e.kind=="tensor_panel"&&e.blob_ids.Contains(header.BlobId)))new TensorParameters(entity.Parameters).Validate(scalar);
+                        } else _ = new ImageTile(bytes);
+                        break;
+                    default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
+                }
+        }
+        void PublishResourceFrame(BinaryHeader header, byte[] bytes)
+        {
+                var wasRequested=outstandingBlobs.Remove(header.BlobId);
+                var requiredNow=Scene.Representations.Any(entity=>entity.blob_ids.Contains(header.BlobId)||entity.resource_blob_ids.Contains(header.BlobId))||presentationResources.Contains(header.BlobId)||Maps.RequiredBlobIds.Contains(header.BlobId);
+                var speculative=boundedPrefetch.IsSpeculative(header.BlobId);
+                if(boundedPrefetch.Complete(header.BlobId,bytes.Length,requiredNow)&&(wasRequested||requiredNow)){
+                    if(speculative&&!requiredNow)Blobs.TryAddPrefetch(header.BlobId,bytes);else Blobs.Add(header.BlobId,bytes);
+                }
+        }
         async Task RequestMissingAsync(CancellationToken cancellation)
         {
             var available = 256 - outstandingBlobs.Count;
@@ -592,10 +606,11 @@ namespace RerunXR.Client
                 .Where(id => !outstandingBlobs.Contains(id) && !deferredBlobs.ContainsKey(id) && Blobs.Get(id) == null).Take(available).ToArray();
             if(missing.Length==0)missing=boundedPrefetch.Take(required,outstandingBlobs,id=>Blobs.Get(id)!=null,available);
             if (missing.Length == 0) return;
+            missing = QueueResourceLookups(missing);
             outstandingBlobs.UnionWith(missing);
-            await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
+            if (missing.Length != 0) await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
-        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;connectionLifetime.Cancel();Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); socket.Dispose(); sender.Dispose();connectionLifetime.Dispose(); }
+        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;connectionLifetime.Cancel();ResetResourceLookups(null);Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); socket.Dispose(); sender.Dispose();connectionLifetime.Dispose(); }
         public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)
         {
             if(!EnableSplats)throw new InvalidOperationException("Splats are disabled");if(viewFromRoot.Length!=16||focal.Length!=2||tanHalfFov.Length!=2)throw new ArgumentException("Invalid splat view dimensions");return SendAsync(new{type="splat_view_request",view_from_root=viewFromRoot,focal=focal,tan_half_fov=tanHalfFov},cancellation);

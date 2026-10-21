@@ -34,6 +34,7 @@ namespace RerunXR.Presentation
         }
         void ConfigureSettingsWizard()
         {
+            ConfigureResourceCacheWizard();
             ConnectionWizard.ConfigureSettings(()=>ReducedMotion,SetReducedMotion,()=>DominantRight,value=>{EndSettingsGrabs();SetDominantHand(value);},ResetCurrentApplicationSettings,ResetAllApplicationSettings,()=>SettingsContext);
         }
         public void SaveMapPresentationScale(){if(Session?.Recording!=null)presentationPreferences?.SaveMapScale(motion.targetScale);}

@@ -69,10 +69,11 @@ namespace RerunXR.Presentation.Connectivity
                 DrawHosts();var hasRecordings=recordingBrowser?.Invoke()?.HasCatalog==true;Button("preferences","Workspace settings",new Rect(-300,-208,hasRecordings?290:600,30),()=>Show("settings"));if(hasRecordings)Button("recordings","Recordings",new Rect(10,-208,290,30),ShowRecordings);
             }
             else if(target=="recordings")DrawRecordings();
+            else if(target=="resource-cache")DrawResourceCache();
             else if(target=="settings")
             {
                 var preferences=UnityWorkspacePreferences.Current;
-                SetMessage((settingsContext?.Invoke()??"No recording open")+"\nOnly panel placement, scale, selected playback speed and host origins are saved. Pairing credentials are never saved. Retains 16 apps, 128 panel moves per app and 8 origins."+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
+                SetMessage((settingsContext?.Invoke()??"No recording open")+"\nWorkspace settings and host origins are saved. Optional resource caching also stores immutable recording data locally. Pairing credentials are never saved. Retains 16 apps, 128 panel moves per app and 8 origins."+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
                 Button("reduced-motion","Reduced motion: "+((reducedMotion?.Invoke()??false)?"On":"Off"),new Rect(-300,134,290,32),()=>{setReducedMotion?.Invoke(!(reducedMotion?.Invoke()??false));Show("settings");});
                 Button("dominant-hand","Dominant hand: "+((dominantRight?.Invoke()??true)?"Right":"Left"),new Rect(10,134,290,32),()=>{setDominantRight?.Invoke(!(dominantRight?.Invoke()??true));Show("settings");});
                 Button("reset-current","Reset this app's settings",new Rect(-300,88,290,34),()=>{resetCurrent?.Invoke();Show("settings");});
@@ -80,6 +81,7 @@ namespace RerunXR.Presentation.Connectivity
                 Label("Recent host origins · pairing required",new Rect(-300,43,600,30));ReloadRecent();int start=Math.Min(recentPage*4,Math.Max(0,recent.Count-1));
                 for(int i=0;i<4&&start+i<recent.Count;i++){var origin=recent[start+i];Label(origin.Authority,new Rect(-300,-i*40,460,30),true);Button("forget-"+i,"Forget",new Rect(170,-i*40,130,30),()=>{preferences.ForgetHost(origin.AbsoluteUri);ReloadRecent();Show("settings");});}
                 if(recent.Count==0)Label("No saved hosts. Tokens, PINs and certificates remain session-only.",new Rect(-300,-40,600,56));
+                Button("resource-cache","Resource cache",new Rect(-300,-160,600,30),()=>Show("resource-cache"));
                 if(recent.Count>4)Button("recent-page","Next recent hosts",new Rect(-300,-200,290,30),()=>{recentPage=(recentPage+1)%((recent.Count+3)/4);Show("settings");});
                 Button("forget-all","Forget all recent hosts",new Rect(10,-200,290,30),()=>{preferences.ForgetHosts();ReloadRecent();recentPage=0;Show("settings");});
                 Button("back","Back",new Rect(-300,-248,600,38),()=>Show("home"));

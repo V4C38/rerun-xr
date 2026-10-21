@@ -156,7 +156,7 @@ namespace RerunXR.Presentation
             PanelMotion.SetPreferenceViews(null);presentationPreferences=null;restoreSavedPlaybackSpeed=false;
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
-            var session = new RerunXRSession();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
+            var session = new RerunXRSession();session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
             ConfigureSplats(session);
             ConfigurePicking(session);
             session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session;ConfigureTeleop(session);ConfigureLinks(session); ConfigureRecordedTextPanels(session); ConfigureTables(session); ConfigureAudio(session); Ready = fitted = hasFittedGeometry = false;
@@ -830,6 +830,6 @@ namespace RerunXR.Presentation
             WorkspacePanels.RateStepRequested += ChangeSelectedClassRate;
             var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
-        void OnDestroy() { StopTeleop(); PanelMotion.SetPreferenceViews(null); DisposeConnectivity();connectionCompletion?.TrySetCanceled(); if(ConnectionWizard!=null)Destroy(ConnectionWizard.gameObject); ResetAudio(); ResetMaps(); ResetPicking(); ResetCategories(); ResetTables(); ResetGraphs(); ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
+        void OnDestroy() { StopTeleop(); PanelMotion.SetPreferenceViews(null); DisposeConnectivity();connectionCompletion?.TrySetCanceled(); if(ConnectionWizard!=null)Destroy(ConnectionWizard.gameObject); ResetAudio(); ResetMaps(); ResetPicking(); ResetCategories(); ResetTables(); ResetGraphs(); ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); diskResources?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
     }
 }

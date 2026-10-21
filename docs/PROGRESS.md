@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: XR recording selection, line/arrow styling, mixed archetypes, asset formats, live GC/reconnect qualification and distribution**, following Go2, M3
+**Current delivery: remaining spatial parity, compressed transport, client connection recovery and distribution**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -21,7 +21,7 @@ gates are tracked separately.
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Transform axes, round line caps/joins and primitive style parity, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring and GC/query-cache reconnect fix verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring and GC/query-cache reconnect fix verified; contiguous local 30-minute soak passes | Client hello timeout/retry/resume, 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
 | M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
@@ -42,8 +42,31 @@ acceptance passes:
 
 - Transform-axis presentation, round line caps/joins and native primitive style parity.
 - DAE and PLY import is accepted below; retain its original-asset regression.
-- Negotiated zstd transport and persistent immutable-resource disk caching.
-- Producer SDK file/gRPC compatibility matrix and final distribution qualification.
+- Negotiated zstd transport. Persistent resource caching passes the complete software feature gate below.
+- Client transport recovery: hello deadline, bounded trusted-host retry/backoff and source-bound replay-state restoration, with explicit retry/cancel controls. The audit found that existing reconnect checks exercised manual reconnects rather than automatic socket recovery.
+- SDK file/gRPC compatibility passes on macOS ARM64 and Linux x86_64; final distribution qualification remains.
+
+## Persistent resource caching (software accepted)
+
+The client now reuses immutable recording mesh/material/pose/volume resources
+through a bounded, atomic, checksum-validated disk cache. It preserves canonical
+minor-0/1 bytes and content IDs, scopes entries to the verified host and original
+recording/catalog/reader context, and runs the full typed validator before normal
+memory/GPU admission. Camera/video/audio/point/plot samples are excluded.
+Workspace settings exposes enable/disable, quota, clear and status.
+
+The full managed suite passes, including 52 independent BLAKE3 goldens and actual
+WebSocket restart/corruption/isolation/typed-invalid/cancellation cases. Original
+Go2 Unity replay passes two resource-cache hits, three exact GPU comparisons and
+seven pointer actions; its settings capture was visually reviewed. This integrated
+Go2 run also caught and fixed the earlier arrowhead-radius metadata validator
+mismatch, with strict malformed/atomic regression checks. The fresh signed Android
+ARM64 IL2CPP APK passes every prior package guard and cache-code retention:
+`339fc17dcb88bf9f74e73e14b2ca9c0668320aff51f25e0ec68fcde028ba77cd`.
+Evidence: `Builds/resource-cache-next/root-unity-capture` and `android-build/audio`.
+See [PERSISTENT_RESOURCE_CACHE.md](PERSISTENT_RESOURCE_CACHE.md). Physical storage
+behavior and headset performance remain hardware gates. The offline store privacy
+refresh discloses the optional default-enabled 512MiB cache; nothing was published.
 
 ## DAE and PLY asset replay (software accepted)
 
@@ -80,7 +103,7 @@ using the merged host, not the earlier repacked supplement. Evidence:
 fixture is synthetic; authentic Go2 regression acceptance remains separate.
 See [CONCATENATED_RRD.md](CONCATENATED_RRD.md).
 
-## SDK producer matrix (local software accepted)
+## SDK producer matrix (macOS and Linux software accepted)
 
 Actual SDK 0.32.0, 0.36.0, 0.38.0 and pinned 0.39.0 producers each pass
 file and gRPC ingestion against the same merged host: eight cases, 216 public-wire
@@ -88,8 +111,9 @@ checks and 56 exact-clock seeks. Original StoreIDs, source IDs, parent transform
 image texels, points/colors, documents, recursive Clear and reverse/repeat seeks
 are checked. The fixtures are synthetic, explicitly separate from authentic demo
 acceptance. The portable runner preserves failures and reaps every owned host.
-See [SDK_COMPATIBILITY.md](SDK_COMPATIBILITY.md). Linux CI execution remains open;
-the checked-in manual workflow is a repeatable recipe, not a claimed run.
+The same eight cases pass in actual [Linux x86_64 CI](https://github.com/V4C38/pico-rerun-integration/actions/runs/39691128976) at `ec35d34`; downloaded logs/recordings/receipts remain on the SSD.
+See [SDK_COMPATIBILITY.md](SDK_COMPATIBILITY.md). Optimized distribution install
+routes and Linux ARM64 qualification are separate.
 
 ## Recording and spatial workflows (software accepted)
 

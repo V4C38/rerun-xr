@@ -2,7 +2,7 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: remaining spatial parity, asset formats, persistent caching, compressed transport, compatibility and distribution.** Go2,
+**Active work: remaining spatial parity, compressed transport, client connection recovery and distribution.** Go2,
 M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay, dataframe tables, state timelines, bar charts and geographic maps pass their
 software gates. See [Geo source provenance](docs/recordings/geo.json) and [Geo protocol](docs/PROTOCOL-GEO.md).
 See [state/bar source semantics and limits](docs/STATE_TIMELINE_BAR_CHART.md).
@@ -124,7 +124,7 @@ connect the producer to `rerun+http://127.0.0.1:9876/proxy`. `--live-memory-mib`
 sets the shared retention/cache limit (default 2048). The timeline's explicit
 Live control follows new source data; scrubbing or pausing leaves follow-live.
 Source growth updates recording metadata without resetting resource identities.
-Remote SDK ingress, pairing and TLS remain release work.
+Remote SDK ingress, pairing and TLS pass software verification; physical-network and headset release qualification remain open.
 
 Recorded rich panels support multi-column Scalars, SeriesLines, SeriesPoints and
 Measurements with source styles and uncertainty bands; logs have severity/text

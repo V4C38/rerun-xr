@@ -168,7 +168,7 @@ namespace RerunXR.Client
                         }
                     }
                 }
-                    if(entity.Parameters["radius_scale"] is JToken radiusScale){if(entity.kind!="lines"&&entity.kind!="skeleton"||radiusScale.Type!=JTokenType.Float&&radiusScale.Type!=JTokenType.Integer||double.IsNaN(radiusScale.Value<double>())||double.IsInfinity(radiusScale.Value<double>())||radiusScale.Value<double>()<0||radiusScale.Value<double>()>float.MaxValue)throw new InvalidDataException("Invalid LINE source radius scale");}
+                    if(entity.Parameters["radius_scale"] is JToken radiusScale){if(entity.kind!="lines"&&entity.kind!="skeleton"&&!(entity.kind=="instances"&&entity.Parameters["arrow_radii"]?.Type==JTokenType.Boolean&&entity.Parameters["arrow_radii"]!.Value<bool>())||radiusScale.Type!=JTokenType.Float&&radiusScale.Type!=JTokenType.Integer||double.IsNaN(radiusScale.Value<double>())||double.IsInfinity(radiusScale.Value<double>())||radiusScale.Value<double>()<0||radiusScale.Value<double>()>float.MaxValue)throw new InvalidDataException("Invalid LINE source radius scale");}
                     if(entity.Parameters["entity_rate"]is JObject entityRate){var declared=new EntityRate(entityRate);if(!caps.TryGetValue(declared.Class,out var classCap)||classCap!=declared.ClassCap)throw new InvalidDataException("Entity override class cap differs from scene acknowledgement");}
                     representations.Add(entity);
                 }

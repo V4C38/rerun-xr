@@ -1,0 +1,18 @@
+{
+  "command": [
+    "/Volumes/M2_EXT_1/Development/Toolchains/rustup/toolchains/1.96.0-aarch64-apple-darwin/bin/rustc",
+    "--edition=2024",
+    "/Volumes/M2_EXT_1/Development/Builds/resource-cache-next/oracle/content-id.rs",
+    "--extern",
+    "blake3=/Volumes/M2_EXT_1/Development/Builds/paging-next/cargo/debug/deps/libblake3-b4f11659f55c28be.rlib",
+    "-L",
+    "dependency=/Volumes/M2_EXT_1/Development/Builds/paging-next/cargo/debug/deps",
+    "-o",
+    "/Volumes/M2_EXT_1/Development/Builds/resource-cache-next/oracle/content-id-oracle"
+  ],
+  "official_blake3_rlib": "/Volumes/M2_EXT_1/Development/Builds/paging-next/cargo/debug/deps/libblake3-b4f11659f55c28be.rlib",
+  "rlib_sha256": "cc9c3cfab060bcc7db921f4969829ae5bccc24f8e1de414a227d0d77cae06e1d",
+  "producer_sha256": "f092f6b03868fe6b5ebe62ac8c839b45054f61e0d890c0c0b6d56232bc145b20",
+  "goldens_sha256": "fd63537abc101401e1f84378e35e619482fa1dbd133e0747b4863b2b0378b578",
+  "cargo_target_mutated": false
+}

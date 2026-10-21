@@ -160,7 +160,7 @@ namespace RerunXR.Spikes.Editor
         static void Build(string milestone)
         {
             Configure();
-            var root = Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");
+            var root = Environment.GetEnvironmentVariable("RERUN_XR_BUILD_OUTPUT") ?? Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");
             if (string.IsNullOrEmpty(root)) throw new InvalidOperationException("Run through scripts/dev build unity");
             var oldKey = PlayerSettings.Android.keystoreName; var oldAlias = PlayerSettings.Android.keyaliasName;
             var oldKeyPass = PlayerSettings.Android.keystorePass; var oldAliasPass = PlayerSettings.Android.keyaliasPass;

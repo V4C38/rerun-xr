@@ -70,6 +70,12 @@ pub(crate) struct VideoCache {
     streams: BTreeMap<String, Arc<StreamIndex>>,
     stream_bytes: usize,
 }
+impl VideoCache {
+    pub(crate) fn resident_bytes(&self) -> usize {
+        self.bytes.saturating_add(self.stream_bytes)
+    }
+}
+
 struct StreamIndex {
     rows: Arc<Vec<StreamRow>>,
     details: re_video::VideoEncodingDetails,
@@ -349,6 +355,127 @@ fn clear_bounds(
     }
     Ok((low, high))
 }
+/// GC must retain the most recent complete interframe dependency chain, not only the newest sample.
+/// All clocks are considered; physical chunks are retained once even when samples carry multiple.
+pub(crate) fn latest_gop_chunks(
+    db: &re_entity_db::EntityDb,
+) -> Result<std::collections::HashSet<re_chunk::ChunkId>> {
+    let sample = a::VideoStream::descriptor_sample().component;
+    let codec_component = a::VideoStream::descriptor_codec().component;
+    let key = a::VideoStream::descriptor_is_keyframe().component;
+    let mut paths = std::collections::BTreeSet::new();
+    for chunk in db.storage_engine().store().physical_chunks() {
+        if chunk
+            .component_descriptors()
+            .any(|descriptor| descriptor.component == sample)
+        {
+            paths.insert(chunk.entity_path().clone());
+        }
+    }
+    ensure!(
+        paths.len() <= 256,
+        "Live video protection exceeds256source paths"
+    );
+    let mut protected = std::collections::HashSet::new();
+    for path in paths {
+        for name in db.timelines().into_keys() {
+            let mut indices = std::collections::BTreeMap::<i64, Vec<re_chunk::ChunkId>>::new();
+            for chunk in db
+                .storage_engine()
+                .store()
+                .physical_chunks()
+                .filter(|chunk| chunk.entity_path() == &path)
+            {
+                for (time, _) in chunk
+                    .iter_component_indices(name, sample)
+                    .filter(|(time, _)| !time.is_static())
+                {
+                    indices.entry(time.as_i64()).or_default().push(chunk.id());
+                    ensure!(
+                        indices.len() <= MAX_INDEX_SAMPLES,
+                        "Live video protection index exceeds source limit"
+                    );
+                }
+            }
+            let Some((&newest, _)) = indices.last_key_value() else {
+                continue;
+            };
+            let current_time = db
+                .time_range_for(&name)
+                .map_or(newest, |range| range.max().as_i64());
+            let current_query = LatestAtQuery::new(name, current_time);
+            if db
+                .latest_at(&current_query, &path, [sample])
+                .component_batch_raw(sample)
+                .is_none_or(|samples| samples.is_empty())
+            {
+                continue;
+            }
+            let clear = a::Clear::descriptor_is_recursive().component;
+            let mut ancestor = Some(path.clone());
+            let mut lifetime_start = i64::MIN;
+            while let Some(parent) = ancestor {
+                let value = db.latest_at(&current_query, &parent, [clear]);
+                let recursive = value
+                    .component_batch::<re_types_core::components::ClearIsRecursive>(clear)
+                    .is_some_and(|values| values.first().is_some_and(|value| bool::from(value.0)));
+                if (parent == path || recursive)
+                    && let Some((time, _)) =
+                        value.get(clear).and_then(|chunk| chunk.index(Some(&name)))
+                    && !time.is_static()
+                {
+                    lifetime_start = lifetime_start.max(time.as_i64());
+                }
+                ancestor = parent.parent();
+            }
+            let present = db.latest_at(
+                &LatestAtQuery::new(name, newest),
+                &path,
+                [sample, codec_component],
+            );
+            let Some(codec) = present
+                .component_batch::<c::VideoCodec>(codec_component)
+                .and_then(|codes| codes.first().copied())
+                .map(source_codec)
+            else {
+                continue;
+            };
+            let mut bytes = 0usize;
+            let mut pending = std::collections::HashSet::new();
+            for (&time, chunks) in indices.iter().rev() {
+                if time < lifetime_start {
+                    break;
+                }
+                let value = db.latest_at(&LatestAtQuery::new(name, time), &path, [sample, key]);
+                let Some(samples) = value
+                    .component_batch::<c::VideoSample>(sample)
+                    .filter(|v| !v.is_empty())
+                else {
+                    break;
+                };
+                let data = &samples[0].0;
+                bytes = bytes.saturating_add(data.len());
+                // A GOP beyond the negotiated VSMP window cannot be delivered as a seek anyway.
+                // Keep the newest sample protected normally, and wait for a new usable keyframe.
+                if bytes > MAX_BATCH_BYTES {
+                    break;
+                }
+                pending.extend(chunks.iter().copied());
+                let detected = re_video::detect_gop_start(data, codec.clone())
+                    .is_ok_and(|gop| gop.is_start_of_gop());
+                let declared = value
+                    .component_batch::<c::IsKeyframe>(key)
+                    .is_some_and(|keys| keys.first().is_some_and(|key| key.0.0));
+                if declared || detected {
+                    protected.extend(pending);
+                    break;
+                }
+            }
+        }
+    }
+    Ok(protected)
+}
+
 fn index(
     recording: &mut Recording,
     name: TimelineName,
@@ -966,6 +1093,56 @@ mod tests {
             .store_id
             .clone();
         Ok((hub, id))
+    }
+    #[test]
+    fn live_gc_retains_latest_complete_video_gop_and_explicit_stream_epoch() -> Result<()> {
+        let (rec, memory) = re_sdk::RecordingStreamBuilder::new("live_gc_video_gop").memory()?;
+        rec.log_static("video", &a::VideoStream::new(c::VideoCodec::AV1))?;
+        let mut h = StoreHub::default();
+        for frame in 0..12 {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "video",
+                &a::VideoStream::update_fields()
+                    .with_sample(if frame % 4 == 0 {
+                        re_video::AV1_TEST_KEYFRAME.to_vec()
+                    } else {
+                        re_video::AV1_TEST_INTER_FRAME.to_vec()
+                    })
+                    .with_is_keyframe(frame % 4 == 0),
+            )?;
+            rec.flush_blocking()?;
+            for message in memory.take() {
+                h.ingest(&message)?;
+            }
+        }
+        let id = h
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let before = h.video_seek(&id, "frame", "/video", 11, 32, 1024 * 1024)?;
+        let recording = h.recordings.values_mut().next().unwrap();
+        let protected = latest_gop_chunks(&recording.db)?;
+        assert!(!protected.is_empty());
+        let events = recording.db.gc(&re_chunk_store::GarbageCollectionOptions {
+            target: re_chunk_store::GarbageCollectionTarget::DropAtLeastBytes(u64::MAX),
+            protect_latest: 1,
+            protected_chunks: protected.into_iter().collect(),
+            ..re_chunk_store::GarbageCollectionOptions::gc_everything()
+        });
+        recording.transforms.process_store_events(events.iter());
+        drop(events);
+        recording.video_cache = VideoCache::default();
+        let after = h.video_seek(&id, "frame", "/video", 11, 32, 1024 * 1024)?;
+        assert_eq!(after.target_pts, before.target_pts);
+        assert!(after.samples[0].keyframe);
+        assert_eq!(
+            after.samples.iter().map(|s| s.pts).collect::<Vec<_>>(),
+            before.samples.iter().map(|s| s.pts).collect::<Vec<_>>()
+        );
+        Ok(())
     }
     #[test]
     fn stream_source_pts_keyframes_clear_reverse_and_bounded_continuations() -> Result<()> {

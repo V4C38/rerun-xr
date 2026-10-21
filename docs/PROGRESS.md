@@ -4,7 +4,7 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: general geometry/poses and complete image composition**, following Go2, M3
+**Current delivery: live replay and rich recorded panels**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -21,8 +21,8 @@ gates are tracked separately.
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
 | M2 — Robotics data/layout | Go2, calibrated RGB-D, video, grid/voxel, general geometry/poses and image composition software verified; authentic ROS source/Unity gates pass | Rich plots/logs, recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, general playback/scale orchestration, prefetch, integrated paging, reconnects and 30-minute stress run |
-| M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
+| M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, load governor and 30-minute stress run |
+| M5 — Remaining views | Volume feature staged; text/Markdown and CJK/emoji integrated with recorded panels | Unity/package acceptance, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
@@ -33,6 +33,36 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Recorded panels and live integration (21 October, acceptance in progress)
+
+Ordinary SDK-recorded rich panels now pass source/wire/managed and actual Unity
+checks: five multi-column scalar/measurement signals, variance bands, dynamic
+styles, exact i64 visible windows, filtered/paged logs, fourteen recycled text rows,
+plain/Markdown documents, clear/reverse/repeated seeks, hidden-view suppression and
+CJK/emoji fallback. Independent GPU pixels distinguish the aggregate trace from the
+envelope midpoint and verify the uncertainty band. The authentic Go2 regression
+also passes, including thirty seconds of bounded sustained replay. Evidence is in
+external `Builds/panels/verification.json`, `source-panels.png`,
+`uncertainty-trace-gpu.png` and `Builds/panels-next/root-go2-rich-aggregation.log`.
+A fresh development-signed Android ARM64 IL2CPP package passes plugin, font,
+shader and license checks (SHA256 `d05c4afb9c33096635b13b4d709657775c3feaf4b7886cb529bf1d2f314a0335`).
+All nine recorded renderer cases pass: panels, Go2, images, poses, RGB-D, grids,
+ROS scans, ROS markers and video. Portable loopbacks, 275 Rust tests (12 ignored),
+14 Python tests, managed tests, formatting and strict Clippy pass. Final focused
+server tests also pass after the follow-live pause and canonical mesh metadata fixes.
+
+The live SDK source owner, loopback serve endpoint, follow/pause/scrub semantics,
+source catalog updates, per-view/class dirty delivery, global source/cache admission
+and fixed GPU point ring are integrated. Actual SDK→gRPC→WebSocket tests pass;
+Unity's production ring passes 128 updates and 522 exact GPU payload checks, preserving
+static slots and queued-draw pins in the same fixed arena. Live video GC preserves
+the latest complete GOP even after reconstructible caches are discarded. Independent
+transform scheduling, paging/prefetch, load adaptation and sustained hardware/stress
+acceptance remain open M4 work. The actual SDK→gRPC→WebSocket→Unity functional check also passes: 80 source frames,
+follow/pause/scrub/resume, new entities with stable IDs, clear/reverse/repeated seeks
+and bounded residency. Pausing preserves the last delivered cursor rather than the
+older replay-clock anchor. Its report is `Builds/m4-next/live-replay/verification.json`.
 
 ## General geometry, poses and image composition (21 October)
 

@@ -4,6 +4,7 @@ using System.Linq;
 using RerunXR.Client;
 using Unity.Collections;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace RerunXR.Presentation
 {
@@ -13,14 +14,43 @@ namespace RerunXR.Presentation
         public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
         readonly Dictionary<ulong, Bounds> pointBounds=new Dictionary<ulong,Bounds>();
-        public IEnumerable<ulong> PointIds => resident.Keys;
+        public IEnumerable<ulong> PointIds => pointPolicy.ResidentIds;
         readonly List<ulong> activePoints=new List<ulong>();
         public IReadOnlyList<ulong> ActivePointIds=>activePoints;
-        public bool TryPointSlot(ulong id,out uint slot){if(resident.TryGetValue(id,out var value)){slot=(uint)value;return true;}slot=0;return false;}
+        public bool TryPointSlot(ulong id,out uint slot){if(pointPolicy.TrySlot(id,out var value)){slot=(uint)value;return true;}slot=0;return false;}
         public bool TryPointBounds(ulong id,out Vector3 min,out Vector3 max){if(pointBounds.TryGetValue(id,out var bounds)){min=bounds.min;max=bounds.max;return true;}min=max=default;return false;}
-        readonly Dictionary<ulong, int> resident = new Dictionary<ulong, int>();
-        readonly LinkedList<ulong> lru = new LinkedList<ulong>();
-        readonly Stack<int> free = new Stack<int>();
+        readonly PointSlotPolicy pointPolicy;
+        readonly Dictionary<int,GraphicsFence> pointReads=new Dictionary<int,GraphicsFence>();
+        readonly HashSet<int> protectedPointSlots=new HashSet<int>();
+        readonly HashSet<int> queuedPointReads=new HashSet<int>();
+        readonly List<int> completedPointReads=new List<int>();
+        public int PointCapacity=>capacity;
+        public int LivePointSlotCount=>pointPolicy.LiveSlots;
+        public int PointResidentCount=>pointPolicy.ResidentCount;
+        public int PointPendingGpuSlots{get{int count=pointReads.Count;foreach(var slot in queuedPointReads)if(!pointReads.ContainsKey(slot))count++;return count;}}
+        public bool HasQueuedPointDraws=>queuedPointReads.Count!=0;
+        public long PointEvictions=>pointPolicy.Evictions;
+        public int ConfiguredLivePointSlots{get;private set;}=32;
+        public void ConfigureLivePointSlots(int slots){if(slots<1||slots>capacity)throw new ArgumentOutOfRangeException(nameof(slots));ConfiguredLivePointSlots=slots;}
+        // RenderPrimitivesIndirect schedules camera work. Protect immediately,
+        // then insert its fence only after that camera has actually rendered.
+        public void QueuePointDraws(){if(!SystemInfo.supportsGraphicsFence)return;foreach(var id in activePoints)if(pointPolicy.TrySlot(id,out var slot))queuedPointReads.Add(slot);}
+        public void CompletePointDraws()
+        {
+            if(queuedPointReads.Count==0||!SystemInfo.supportsGraphicsFence)return;
+            var fence=Graphics.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);
+            CompletePointDraws(fence);
+        }
+        public void CompletePointDraws(GraphicsFence fence)
+        {
+            foreach(var slot in queuedPointReads)pointReads[slot]=fence;queuedPointReads.Clear();
+        }
+        void CollectPointReads()
+        {
+            protectedPointSlots.Clear();protectedPointSlots.UnionWith(queuedPointReads);completedPointReads.Clear();
+            foreach(var entry in pointReads){if(entry.Value.passed)completedPointReads.Add(entry.Key);else protectedPointSlots.Add(entry.Key);}
+            foreach(var slot in completedPointReads)pointReads.Remove(slot);
+        }
         public sealed class LineResource
         {
             public GraphicsBuffer Buffer;
@@ -61,37 +91,44 @@ namespace RerunXR.Presentation
             if (capacity < 1) throw new ArgumentOutOfRangeException(nameof(maxBytes));
             Arena = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, capacity * SlotBytes / 4, 4);
             Slots = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 4);
-            for (var i = capacity - 1; i >= 0; i--) free.Push(i);
+            pointPolicy=new PointSlotPolicy(capacity);ConfiguredLivePointSlots=Math.Min(32,capacity);
         }
-        public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
+        public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)=>ApplyPoints(references,Array.Empty<ulong>(),cache,uploadBytes);
+        public bool ApplyPoints(IEnumerable<ulong> references,IEnumerable<ulong> liveReferences,BlobCache cache,int uploadBytes)
         {
-            var required = new HashSet<ulong>(references); var slots = new List<uint>();activePoints.Clear();
-            if (required.Count > capacity) throw new InvalidOperationException("Visible tiles exceed GPU budget; lower the server point budget");
-            foreach (var id in required)
+            if(uploadBytes<0)throw new ArgumentOutOfRangeException(nameof(uploadBytes));
+            var required=new HashSet<ulong>(references);var live=new HashSet<ulong>(liveReferences);
+            if(live.Count!=0&&!SystemInfo.supportsGraphicsFence)throw new InvalidOperationException("Live point slot reuse requires GPU fences on this graphics device");
+            // Begin atomically validates the complete visible partition. No slot
+            // writes occur when an impossible visible accumulation is requested.
+            pointPolicy.Begin(required,live,ConfiguredLivePointSlots);CollectPointReads();
+            var slots=new List<uint>();activePoints.Clear();
+            foreach(var id in required)
             {
-                if (!resident.TryGetValue(id, out var slot))
+                if(!pointPolicy.TrySlot(id,out var slot))
                 {
-                    var bytes = cache.Get(id); if (bytes == null) continue;
-                    var tile = new PointTile(bytes);
-                    if (uploadBytes < tile.Header.PayloadLength) continue;
-                    if (free.Count == 0)
-                    {
-                        var victim = lru.First;
-                        while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
-                        if (victim == null) throw new InvalidOperationException("No evictable GPU slot");
-                        free.Push(resident[victim.Value]); resident.Remove(victim.Value);pointBounds.Remove(victim.Value); lru.Remove(victim);
+                    var bytes=cache.Get(id);if(bytes==null)continue;
+                    var tile=new PointTile(bytes);
+                    if(tile.Header.PayloadLength>SlotBytes)throw new InvalidOperationException("PNTS tile exceeds fixed GPU slot capacity");
+                    if(uploadBytes<tile.Header.PayloadLength)continue;
+                    if(!pointPolicy.TryReserve(id,protectedPointSlots,out var reservation))continue;
+                    if(reservation.EvictedId.HasValue)pointBounds.Remove(reservation.EvictedId.Value);
+                    bool locked=false;
+                    try{
+                        var mapped=Arena.LockBufferForWrite<uint>(reservation.Slot*SlotBytes/4,tile.Header.PayloadLength/4);locked=true;
+                        NativeArray<byte>.Copy(bytes,BinaryHeader.Size,mapped.Reinterpret<byte>(4),0,tile.Header.PayloadLength);
+                        Arena.UnlockBufferAfterWrite<uint>(tile.Header.PayloadLength/4);locked=false;
+                        var bounds=new Bounds();bounds.SetMinMax(new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]),new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]));
+                        pointBounds[id]=bounds;pointPolicy.Complete(reservation);slot=reservation.Slot;uploadBytes-=tile.Header.PayloadLength;
+                    }catch{
+                        if(locked)Arena.UnlockBufferAfterWrite<uint>(0);
+                        pointPolicy.Abort(reservation);throw;
                     }
-                    slot = free.Pop();
-                    var mapped = Arena.LockBufferForWrite<uint>(slot * SlotBytes / 4, tile.Header.PayloadLength / 4);
-                    NativeArray<byte>.Copy(bytes, BinaryHeader.Size, mapped.Reinterpret<byte>(4), 0, tile.Header.PayloadLength);
-                    Arena.UnlockBufferAfterWrite<uint>(tile.Header.PayloadLength / 4);
-                    var min=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var max=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);var bounds=new Bounds();bounds.SetMinMax(min,max);pointBounds.Add(id,bounds);
-                    resident.Add(id, slot); uploadBytes -= tile.Header.PayloadLength;
                 }
-                lru.Remove(id); lru.AddLast(id); slots.Add((uint)slot);activePoints.Add(id);
+                slots.Add((uint)slot);activePoints.Add(id);
             }
-            if (slots.Count != 0) Slots.SetData(slots.ToArray()); Count = slots.Count;
-            return Count == required.Count;
+            if(slots.Count!=0)Slots.SetData(slots.ToArray());Count=slots.Count;
+            return Count==required.Count;
         }
         public LineResource Line(ulong id) => lines.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
         public bool ApplyLines(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)

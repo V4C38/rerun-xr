@@ -9,6 +9,7 @@ import argparse,hashlib,json,os,secrets,socket,subprocess,time,urllib.request
 from pathlib import Path
 b=Path(os.environ['RERUN_XR_BUILDS']);d=Path(os.environ['RERUN_XR_DATASETS'])
 cases=[
+ ('panels',b/'panels-next/source/panels.rrd','RecordedPanelsReplayVerification',{'RERUN_XR_PANEL_REFERENCE':str(b/'panels-next/source-reference.json')}),
  ('images',b/'image-formats/source/images.rrd','ImageReplayVerification',{}),
  ('poses',b/'poses/source/pose.rrd','PoseReplayVerification',{}),
  ('go2',d/'m2/go2-ar-nyboesgade-1.rrd','Go2ReplayVerification',{}),
@@ -38,7 +39,7 @@ for name,source,entry,extra in cases:
    else:raise TimeoutError(name+' source readiness')
    result=subprocess.run(['scripts/dev','unity','-batchmode','-buildTarget','Android','-burst-disable-compilation','-executeMethod',f'RerunXR.Spikes.Editor.{entry}.Run','-logFile',str(unity_log),'--rerun-xr-url',f'ws://127.0.0.1:{port}/ws']+(['--rerun-xr-max-video-px','2304000'] if name=='video' else []),env=env,timeout=900)
    with source.open('rb') as original:source_sha256=hashlib.file_digest(original,'sha256').hexdigest()
-   row=dict(name=name,source=str(source),source_sha256=source_sha256,synthetic=name in ('images','poses'),hardware_verified=False,exit=result.returncode,seconds=round(time.monotonic()-started,2),unity_log=str(unity_log));results=[prior for prior in results if prior['name']!=name];results.append(row)
+   row=dict(name=name,source=str(source),source_sha256=source_sha256,synthetic=name in ('images','poses','panels'),hardware_verified=False,exit=result.returncode,seconds=round(time.monotonic()-started,2),unity_log=str(unity_log));results=[prior for prior in results if prior['name']!=name];results.append(row)
    (b/'m2/geometry-images-renderer-regressions.json').write_text(json.dumps(results,indent=2)+'\n')
    print('PASS' if result.returncode==0 else 'FAIL',name,flush=True)
    if result.returncode:raise SystemExit(result.returncode)

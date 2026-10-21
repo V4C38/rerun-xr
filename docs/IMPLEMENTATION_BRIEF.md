@@ -11,15 +11,16 @@
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
 
-## 0. Current execution contract — full roadmap, video active
+## 0. Current execution contract — full roadmap, live replay and recorded panels active
 
-The active delivery is **end-to-end video replay**, after calibrated RGB-D, Go2 replay acceptance at
-`0a5af10` and M3 presentation software verification. Preserve the supplied Go2
-recording as the regression baseline. M3 source-density, panel/lifecycle, portable,
-Unity, calibrated RGB-D source/rendering and signed Android package evidence is recorded in [PROGRESS.md](PROGRESS.md).
-Hardware gates remain open. Complete the remaining M2 catalogue and authentic demos,
-then continue M4–M7 and earlier open software dependencies; no complete hardware
-milestone exit is implied by the software acceptance.
+The active delivery is **end-to-end live replay and rich recorded panels**, following
+accepted Go2, calibrated RGB-D, video, grid/voxel, affine geometry and image-composition
+features. Preserve the supplied Go2 recording as the regression baseline. Recorded
+blueprints, volume rendering and large-recording paging are being implemented in
+parallel. Implementation does not count as acceptance until ordinary-source, wire,
+Unity and package checks pass. Evidence is recorded in [PROGRESS.md](PROGRESS.md).
+Complete remaining M2 software dependencies and continue through M4–M7. M3 software
+is accepted; all physical-device gates remain open.
 
 - Develop, commit and push on **`main`**. Do not create/switch branches or worktrees.
 - The user authorizes continuing through the **entire plan, all milestones**, with
@@ -1570,18 +1571,29 @@ behavior, not hardware refresh or comfort. Report software and hardware status
 separately; do not claim the full M3 exit without physical-device evidence.
 
 ### M4 — Live, temporal, scale
-- **Live:** follow-live, dirty-set updates at wall-clock caps, live ring.
-- **Temporal:**
-  - visible time ranges sampled on the grid;
-  - prefetch while playing and around a paused cursor;
-  - playback at recording rate.
-- **Scale:**
-  - 8M resident points, GPU eviction, server blob LRU;
-  - `LazyStore` paging for large `.rrd` files;
-  - serve mode, multiple recordings.
-- **Load:** `BudgetGovernor` lowering and restoring caps, with warning badges.
-- **Robustness:** reconnects, memory limit with `history_truncated`.
-- **Exit:** a 30-minute live Go2 session and the synthetic stress recording meet the targets in §7.3.
+
+Continue in complete user-visible features. Source adapters, scheduling policies,
+readers and caches are implementation tasks inside these deliveries. Preserve all
+accepted Go2/M2/M3 regressions and negotiate changes without breaking minor0.
+
+| Complete feature | Implementation and acceptance boundary |
+| --- | --- |
+| Continuous live replay | Own the continuous upstream connection and loopback SDK serve endpoint for the server lifetime. Keep source identity, recording catalogs, bounds, transport/reconnect facts and history completeness separate from activation. Explicit follow-live uses newest exact source rows; pause freezes the last delivered cursor and manual scrubbing leaves follow mode. Maintain per-session/view/class dirty queues with transactional delivery, source/clear dependencies, wall-clock caps, current transforms and static precedence. Reconnect deduplicates ChunkIds; loss of history is explicit. Protect complete video GOPs during source GC. Use one bounded point arena with disjoint live ring/static LRU, full-visible-window admission, upload/draw pins and GPU completion fences. Verify actual SDK→gRPC→WebSocket→production Unity controls, growth, clears, multiple consumers, cancellation and retained replay after disconnect. |
+| Recorded temporal workspace | Honor recorded visible-time windows independently per view, with deterministic exact source samples, current-cursor transforms/annotations, clear lifetimes and stable presentation identity. Bound full history admission before encoding. Prefetch genuine neighboring source samples during playback and around paused cursors; share immutable IDs/resources with normal extraction, prioritize current required data, cancel obsolete generations and account speculative residency. Verify repeated/reverse seeks, sparse six-hour Go2 gaps, identical timestamps/RowIds, view hiding and independently styled copies. |
+| Large-recording replay | Integrate pinned LazyStore into real sessions. Keep complete manifest-backed schema/entity/timeline metadata and exact full-source time indices while loading only required dependency chunks. Persist checksum/version-bound indices on SSD with bounded construction/sorting, readiness/progress and source-change detection. Query snapshots hold charged leases; cancelled work cannot publish stale data or retain pages. Count source chunks, indices, decoded caches, pending/old snapshots and encoding staging against the shared server limit; paging eviction is not history truncation. Verify real Go2 against eager results plus a footer-indexed stress recording larger than the memory limit. |
+| Residency, upload and load adaptation | Admit actual unique encoded resources, including PNTS slot count, rather than deriving GPU capacity only from point count. Preserve every visible entity while lowering update rates before density; retain minimum rates and static priority. Enforce joint current/pending/retired epochs for points, meshes, instances, images, depth, volumes and video; bound queues, uploads, cancellation and disposal. BudgetGovernor uses valid measured pressure, lowers caps with a visible reason and restores toward user-requested caps after sustained headroom. Do not invent timing data when telemetry is unavailable. Test server/client rollback and pressure/recovery against actual scene requests and GPU residency. |
+
+**Integrated software gate:** source/wire/managed/Unity tests, portable regressions,
+formatting/strict Clippy and a fresh signed ARM64 IL2CPP package must pass. Exercise
+serve mode, multiple recordings, reconnects, hidden views and resource pressure.
+The synthetic stress source in §8 contains 10M static points, 200k-point scans at 20 Hz,
+two RGB-D streams at 30 Hz and four video streams; it is supplemental evidence.
+
+**Hardware exit:** a real 30-minute live Go2 session and the stress recording meet
+§7.3 on Space Pro. A recorded loop, synthetic producer, Editor capture or signed
+APK does not satisfy the physical live/refresh/stereo/thermal gate. Keep named
+software gaps distinct from hardware-only gates and continue independent roadmap
+features while hardware is unavailable.
 
 ### M5 — Volumes, splats and remaining views
 - **3D:** `Volume3D` ray marching (static and 4D), `GaussianSplats3D` with `SplatSortPass`.

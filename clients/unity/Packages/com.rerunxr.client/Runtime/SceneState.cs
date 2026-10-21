@@ -69,7 +69,7 @@ namespace RerunXR.Client
             if ((snapshot.timeline == null) != !snapshot.t.HasValue || snapshot.timeline != null && string.IsNullOrWhiteSpace(snapshot.timeline)) throw new InvalidDataException("Invalid scene cursor identity");
             if(snapshot.entities==null || snapshot.pinholes==null)throw new InvalidDataException("Invalid scene collections");
             if(snapshot.max_labels<1 || snapshot.max_labels>200)throw new InvalidDataException("Invalid visible label budget");
-            var labelCount=0; var labelBytes=0;
+            var labelCount=0; var labelBytes=0;var documentBytes=0;
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
             foreach (var name in new[] { "points", "images", "depth", "meshes", "transforms", "video_transcoded" })
@@ -97,6 +97,9 @@ namespace RerunXR.Client
                 if(entity.labels==null)throw new InvalidDataException("Invalid label collection");
                 foreach(var label in entity.labels){if(label==null)throw new InvalidDataException("Null label");labelBytes+=label.Validate();labelCount++;}
                 if(labelCount>4096||labelBytes>1024*1024)throw new InvalidDataException("Label candidates exceed scene residency limit");
+                if(entity.kind=="panel_diagnostic")PanelJson.Text(entity.Parameters["reason"],4096);
+                if(entity.kind=="text_document" && entity.Parameters["document"]?.Type!=JTokenType.Null && entity.Parameters["document"]!=null) {var doc=RecordedDocument.Read(entity.Parameters["document"]!);if(doc.EntityIndex!=entity.entity_idx)throw new InvalidDataException("Document source identity differs");documentBytes+=System.Text.Encoding.UTF8.GetByteCount(doc.Text);if(documentBytes>1024*1024)throw new InvalidDataException("Visible documents exceed1MiB");}
+                if(entity.kind=="series" && entity.Parameters["channels"]?.Type!=JTokenType.Null && entity.Parameters["channels"]!=null){var channels=PlotChannelStyle.Read(entity.Parameters["channels"]!);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null){var tile=new SeriesTile(bytes);if(tile.ViewId!=entity.view_id||!tile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("Plot source metadata does not match SERS resource");}}}
                 if (entity.kind == "voxel_grid") VoxelParameters.Read(entity.Parameters).ValidateReferences(entity.blob_ids);
                 if (entity.kind == "grid_map") GridParameters.Read(entity.Parameters, entity.blob_ids);
                 if(entity.kind=="mesh") {var draws=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null)draws.ValidateTile(id,new MeshTile(bytes), poseId => { var poseBytes=blobs?.Get(poseId);return poseBytes==null?null:new PoseWire(poseBytes); });}}
@@ -186,10 +189,10 @@ namespace RerunXR.Client
         public TimeSnapshot Current { get; private set; } = new TimeSnapshot();
         public double ServerOffset { get; private set; }
         public void Synchronize(double echoedClient, double server, double receivedClient) => ServerOffset = server - (echoedClient + receivedClient) * 0.5;
-        public void Apply(TimeSnapshot snapshot) { if ((double.IsNaN(snapshot.speed) || double.IsInfinity(snapshot.speed))) throw new InvalidDataException("Invalid playback speed"); Current = snapshot; }
+        public void Apply(TimeSnapshot snapshot) { if (snapshot==null || (snapshot.mode!="paused" && snapshot.mode!="playing" && snapshot.mode!="follow_live") || double.IsNaN(snapshot.speed) || double.IsInfinity(snapshot.speed) || snapshot.speed<=0 || double.IsNaN(snapshot.ts_server) || double.IsInfinity(snapshot.ts_server)) throw new InvalidDataException("Invalid authoritative time"); Current = snapshot; }
         public long Cursor(double nowClient, bool temporal, double playbackRate = 30)
         {
-            if (Current.mode == "paused") return Current.t;
+            if (Current.mode != "playing") return Current.t;
             var delta = (nowClient + ServerOffset - Current.ts_server) * Current.speed * (temporal ? 1e9 : playbackRate);
             return checked(Current.t + (long)delta);
         }

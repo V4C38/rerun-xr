@@ -24,6 +24,18 @@ impl PlaybackClock {
             speed_halves: 2,
         })
     }
+    /// Source growth preserves the exact cursor, speed and active playback. GC clamps to retained data.
+    pub fn update_bounds(&mut self, bounds: [i64; 2], now: Instant) -> Result<()> {
+        ensure!(bounds[0] <= bounds[1], "Reversed playback bounds");
+        let cursor = self.cursor(now);
+        self.bounds = bounds;
+        self.anchor_time = cursor.clamp(bounds[0], bounds[1]);
+        self.anchor = now;
+        if self.anchor_time == bounds[1] {
+            self.playing = false;
+        }
+        Ok(())
+    }
     pub fn playing(&self) -> bool {
         self.playing
     }
@@ -106,6 +118,25 @@ mod tests {
         clock.set_playing(true, now);
         assert_eq!(clock.cursor(now + Duration::from_secs(1)), 160);
         assert!(clock.set_speed(f64::NAN, now).is_err());
+        Ok(())
+    }
+    #[test]
+    fn source_growth_and_gc_preserve_exact_playback_state() -> Result<()> {
+        let now = Instant::now();
+        let mut clock =
+            PlaybackClock::new([i64::MAX - 100, i64::MAX - 50], i64::MAX - 99, true, now)?;
+        clock.set_speed(0.5, now)?;
+        clock.set_playing(true, now);
+        clock.update_bounds([i64::MAX - 100, i64::MAX], now + Duration::from_nanos(4))?;
+        assert!(clock.playing());
+        assert_eq!(clock.speed(), 0.5);
+        assert_eq!(clock.cursor(now + Duration::from_nanos(8)), i64::MAX - 95);
+        clock.set_playing(false, now + Duration::from_nanos(8));
+        clock.update_bounds([i64::MAX - 90, i64::MAX], now + Duration::from_secs(1))?;
+        assert_eq!(clock.cursor(now + Duration::from_secs(2)), i64::MAX - 90);
+        assert!(!clock.playing());
+        assert!(clock.update_bounds([1, 0], now).is_err());
+        assert_eq!(clock.cursor(now), i64::MAX - 90);
         Ok(())
     }
     #[test]

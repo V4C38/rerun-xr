@@ -6,6 +6,9 @@ pub const IDENTITY: Affine = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.];
 #[derive(Clone, Debug)]
 pub struct GeometryOptions {
     pub canonical_meshes: bool,
+    /// Optional class-specific memberships on entities combining Mesh3D with procedural parts.
+    pub mesh_paths: Option<std::collections::BTreeSet<String>>,
+    pub primitive_paths: Option<std::collections::BTreeSet<String>>,
     pub visible_paths: Option<std::collections::BTreeSet<String>>,
     pub capsule_dimensions: bool,
     pub poses: BTreeMap<String, Vec<Affine>>,
@@ -17,6 +20,8 @@ impl Default for GeometryOptions {
         Self {
             canonical_meshes: false,
             visible_paths: None,
+            mesh_paths: None,
+            primitive_paths: None,
             capsule_dimensions: false,
             poses: BTreeMap::new(),
             max_instances: 32768,

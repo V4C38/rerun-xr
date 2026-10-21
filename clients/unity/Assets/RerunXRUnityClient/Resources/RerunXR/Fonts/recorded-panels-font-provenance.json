@@ -1,0 +1,34 @@
+{
+  "schema": 1,
+  "license": "SIL OFL1.1; original font files unmodified",
+  "files": [
+    {
+      "file": "Fonts/NotoSansCJKsc-Regular.otf",
+      "source": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+      "commit": "f8d157532fbfaeda587e826d4cd5b21a49186f7c",
+      "bytes": 16437364,
+      "sha256": "2c76254f6fc379fddfce0a7e84fb5385bb135d3e399294f6eeb6680d0365b74b"
+    },
+    {
+      "file": "Licenses/NotoSansCJK-OFL.txt",
+      "source": "https://raw.githubusercontent.com/notofonts/noto-cjk/f8d157532fbfaeda587e826d4cd5b21a49186f7c/Sans/LICENSE",
+      "commit": "f8d157532fbfaeda587e826d4cd5b21a49186f7c",
+      "bytes": 4301,
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    },
+    {
+      "file": "Fonts/NotoColorEmoji.ttf",
+      "source": "https://raw.githubusercontent.com/googlefonts/noto-emoji/e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e/2D/fonts/NotoColorEmoji.ttf",
+      "commit": "e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e",
+      "bytes": 10730124,
+      "sha256": "15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44"
+    },
+    {
+      "file": "Licenses/NotoColorEmoji-OFL.txt",
+      "source": "https://raw.githubusercontent.com/googlefonts/noto-emoji/e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e/2D/fonts/LICENSE",
+      "commit": "e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e",
+      "bytes": 4301,
+      "sha256": "6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2"
+    }
+  ]
+}

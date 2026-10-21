@@ -32,6 +32,21 @@ struct Cached {
 #[derive(Default)]
 pub(crate) struct DensityCache(Mutex<HashMap<TimelineName, Cached>>);
 
+impl DensityCache {
+    pub(crate) fn resident_bytes(&self) -> usize {
+        self.0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .values()
+            .map(|cached| {
+                cached.value.bins.capacity() * std::mem::size_of::<DensityBin>()
+                    + cached.value.timeline.capacity()
+                    + 128
+            })
+            .sum()
+    }
+}
+
 fn empty_bins(range: [i64; 2], requested: usize) -> Result<Vec<DensityBin>> {
     ensure!(
         (1..=MAX_BINS).contains(&requested),

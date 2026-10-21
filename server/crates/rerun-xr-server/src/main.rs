@@ -3,9 +3,14 @@ mod image_admission;
 mod image_session;
 #[cfg(test)]
 mod integration_tests;
+mod live_session;
+#[cfg(test)]
+mod panels_integration_tests;
+mod panels_session;
 mod playback;
 mod pose_session;
 mod primitive_counts;
+mod scene_parts;
 mod spatial_session;
 mod video_delivery;
 mod video_session;
@@ -21,7 +26,7 @@ use axum::{
     response::Response,
     routing::get,
 };
-use clap::Parser;
+use clap::{ArgGroup, Parser};
 use futures::SinkExt;
 use rerun_xr_ingest::StoreHub;
 use rerun_xr_protocol::{Header, PROTOCOL, PointTile, blob_id};
@@ -39,7 +44,8 @@ use std::{
 #[derive(Parser)]
 #[command(
     name = "RerunXRServer",
-    about = "Local rerun-xr/1 point replay checkpoint"
+    about = "Rerun XR recording replay and live source server",
+    group(ArgGroup::new("source").required(true).args(["file", "connect", "serve", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture", "depth_formats_fixture", "camera_same_entity_fixture"]))
 )]
 struct Args {
     #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
@@ -68,8 +74,12 @@ struct Args {
     camera_same_entity_fixture: bool,
     #[arg(long, default_value = "127.0.0.1:8787")]
     bind: SocketAddr,
-    #[arg(long, default_value_t = 3)]
-    snapshot_seconds: u64,
+    /// Receive a continuous SDK stream on a local Rerun gRPC endpoint.
+    #[arg(long)]
+    serve: Option<SocketAddr>,
+    /// Total live source memory budget, including queue, decoder and app reservations.
+    #[arg(long, default_value_t = 2048)]
+    live_memory_mib: u64,
     /// Local root for recorded ROS package/file mesh resources. No network fetching.
     #[arg(long)]
     ros_resource_root: Option<PathBuf>,
@@ -79,6 +89,7 @@ struct App {
     hub: Arc<Mutex<StoreHub>>,
     token: Arc<String>,
     auto_layout: bool,
+    live: Option<rerun_xr_ingest::live::owner::LiveSourceHandle>,
 }
 fn now() -> f64 {
     SystemTime::now()
@@ -89,12 +100,31 @@ fn now() -> f64 {
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<()> {
-    let args = Args::parse();
+    let mut args = Args::parse();
     ensure!(
         args.bind.ip().is_loopback(),
         "This local checkpoint accepts loopback binding only; remote pairing/TLS remains pending"
     );
-    let auto_layout = args.file.is_some() || args.connect.is_some();
+    let connect = args.connect.take();
+    let serve = args.serve;
+    if let Some(address) = serve {
+        ensure!(
+            address.ip().is_loopback(),
+            "SDK ingress requires a loopback address until authenticated remote ingress is available"
+        );
+    }
+    let live_input = connect.is_some() || serve.is_some();
+    let auto_layout = args.file.is_some() || live_input;
+    let live_options = rerun_xr_ingest::live::store::LiveOptions {
+        memory_limit: args
+            .live_memory_mib
+            .checked_mul(1024 * 1024)
+            .context("Live memory limit overflow")?,
+        ..Default::default()
+    };
+    if live_input {
+        live_options.validate()?;
+    }
     let hub = tokio::task::spawn_blocking(move || -> Result<_> {
         if let Some(path) = args.file {
             if path.extension().is_some_and(|extension|extension.eq_ignore_ascii_case("mcap")) {
@@ -102,18 +132,8 @@ async fn main() -> Result<()> {
                 eprintln!("Imported source: {}",serde_json::to_string(&report)?);
                 Ok(hub)
             } else {rerun_xr_ingest::open_rrd(&path)}
-        } else if let Some(uri) = args.connect {
-            let (hub, report) = rerun_xr_ingest::source::load_with_resources(
-                &uri,
-                Duration::from_secs(args.snapshot_seconds),
-                true,
-                args.ros_resource_root.clone(),
-            )?;
-            eprintln!(
-                "Captured source snapshot: {}",
-                serde_json::to_string(&report)?
-            );
-            Ok(hub)
+        } else if live_input {
+            Ok(StoreHub::default())
         } else if args.fixture || args.robotics_fixture || args.mesh_fixture || args.depth_fixture || args.image_fixture || args.encoded_image_fixture || args.camera_image_fixture || args.rgbd_fixture || args.depth_formats_fixture || args.camera_same_entity_fixture {
             let mut hub = StoreHub::default();
             let messages = if args.camera_same_entity_fixture {
@@ -142,10 +162,27 @@ async fn main() -> Result<()> {
             }
             Ok(hub)
         } else {
-            bail!("Choose --file, --connect (bounded snapshot), --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, --encoded-image-fixture, --camera-image-fixture, or --rgbd-fixture");
+            bail!("Choose --file, --connect, --serve, --fixture, --robotics-fixture, --mesh-fixture, --depth-fixture, --image-fixture, --encoded-image-fixture, --camera-image-fixture, or --rgbd-fixture");
         }
     })
     .await??;
+    let hub = Arc::new(Mutex::new(hub));
+    // Keep the owner alive until the WebSocket server has shut down. Handles never own its worker.
+    let mut live_owner = if let Some(uri) = connect {
+        Some(rerun_xr_ingest::live::owner::LiveSource::connect(
+            uri,
+            hub.clone(),
+            live_options,
+        )?)
+    } else if let Some(address) = serve {
+        let (owner, bound) =
+            rerun_xr_ingest::live::owner::LiveSource::serve(address, hub.clone(), live_options)?;
+        println!("SDK ingress: rerun+http://{bound}/proxy");
+        Some(owner)
+    } else {
+        None
+    };
+    let live = live_owner.as_ref().map(|owner| owner.handle());
     let token = match std::env::var("RERUN_XR_TOKEN") {
         Ok(value) => {
             ensure!(
@@ -168,9 +205,10 @@ async fn main() -> Result<()> {
             get(|| async { "RerunXRServer local checkpoint\n" }),
         )
         .with_state(App {
-            hub: Arc::new(Mutex::new(hub)),
+            hub,
             token: Arc::new(token.clone()),
             auto_layout,
+            live,
         });
     let listener = tokio::net::TcpListener::bind(address).await?;
     println!("RerunXRServer ws://{}/ws", listener.local_addr()?);
@@ -180,6 +218,9 @@ async fn main() -> Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+    if let Some(owner) = live_owner.as_mut() {
+        owner.close()?;
+    }
     Ok(())
 }
 async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
@@ -241,6 +282,8 @@ enum Request {
         end: i64,
         pixels: u32,
     },
+    #[serde(rename = "textlog_request")]
+    TextLog(panels_session::TextLogRequest),
     #[serde(rename = "video_failed")]
     VideoFailed {
         stream_id: u32,
@@ -298,6 +341,8 @@ struct ClientSession {
     visible: bool,
     entity_attachments: bool,
     wire_minor: u16,
+    rich_series: bool,
+    series_registry: rerun_xr_ingest::rich_series::SeriesRegistry,
     timeline_density: bool,
     typed_depth: bool,
     video_streams: bool,
@@ -327,6 +372,12 @@ struct ClientSession {
     subscribed: HashSet<u32>,
     plot_windows: HashMap<u32, ([i64; 2], u32)>,
     playback: Option<playback::PlaybackClock>,
+    live_source: Option<rerun_xr_ingest::live::owner::LiveSourceHandle>,
+    scene_parts: Arc<scene_parts::SceneParts>,
+    scene_pinholes: Arc<Vec<Value>>,
+    extraction_scope: Option<scene_parts::ExtractionScope>,
+    live_negotiated: bool,
+    follow_live: bool,
 }
 impl Default for ClientSession {
     fn default() -> Self {
@@ -352,6 +403,8 @@ impl Default for ClientSession {
             visible: true,
             entity_attachments: false,
             wire_minor: 0,
+            rich_series: false,
+            series_registry: Default::default(),
             timeline_density: false,
             typed_depth: false,
             video_streams: false,
@@ -380,6 +433,12 @@ impl Default for ClientSession {
             subscribed: HashSet::new(),
             plot_windows: HashMap::new(),
             playback: None,
+            live_source: None,
+            scene_parts: Arc::new(scene_parts::SceneParts::default()),
+            scene_pinholes: Arc::new(Vec::new()),
+            extraction_scope: None,
+            live_negotiated: false,
+            follow_live: false,
         }
     }
 }
@@ -633,21 +692,20 @@ impl ClientSession {
             .map(|layout| layout.known_views().into_iter().collect())
             .unwrap_or_else(|| HashSet::from([0]));
         self.plot_windows.clear();
+        self.series_registry = Default::default();
         self.store = Some(store.clone());
         self.visible = true;
         self.blob_recency.clear();
         self.blobs = Arc::new(HashMap::new());
         self.entities.clear();
+        self.scene_parts = Arc::new(scene_parts::SceneParts::default());
+        self.scene_pinholes = Arc::new(Vec::new());
+        self.extraction_scope = None;
+        self.follow_live = false;
         self.image_epochs.clear();
         self.grid_cache = Arc::new(Mutex::new(rerun_xr_ingest::grids::GridCache::default()));
         self.last_density.clear();
-        let inventory = hub.inventory();
-        let source_entities = inventory
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|entry| entry["store_id"].as_str() == Some(store.as_str()))
-            .and_then(|entry| entry["entities"].as_object());
+        let source_entities = self.entity_catalog(hub, &store)?;
         let application_id = hub
             .recordings()
             .find(|(id, _)| id.to_string() == store)
@@ -657,7 +715,9 @@ impl ClientSession {
             .to_string();
         let mut frames = vec![
             json!({"type":"recording", "store_id":store,"application_id":application_id, "timelines":timelines, "history_truncated":false,"image_activity_timeline":self.timeline,"image_activity":hub.image_activity(&store,&self.timeline)?,
-            "entities":hub.catalog().into_iter().find(|r| r.store_id == store).unwrap().entities.into_iter().enumerate().map(|(i, path)| {let generated=source_entities.and_then(|entities|entities.get(&path)).and_then(Value::as_array).is_some_and(|descriptors|descriptors.iter().filter_map(Value::as_str).any(|name|name.ends_with(":rerunxr.ros_source")||name.ends_with(":rerunxr.ros_marker")||name.ends_with(":rerunxr.ros_label")));json!({"path":path,"entity_idx":i,"source":if generated{"rerun-xr-lens"}else{"recording"}})}).collect::<Vec<_>>()}),
+            "source_id":if self.live_source.is_some() {Some("live")} else {None},
+            "upstream_history_complete":if self.live_source.is_some() {None} else {Some(true)},
+            "entities":source_entities}),
         ];
         frames.extend(self.density_frames(hub)?);
         Ok(frames)
@@ -669,12 +729,28 @@ impl ClientSession {
         self.video_texture_reservation = 0;
         self.grid_texture_overlap = 0;
         self.image_texture_overlap = 0;
-        self.native_videos.clear();
-        self.fallback_videos.clear();
+        if let Some(scope) = &self.extraction_scope {
+            self.native_videos
+                .retain(|video| !scope.allows(scene_parts::Class::Video, &video.source.path));
+            self.fallback_videos
+                .retain(|video| !scope.allows(scene_parts::Class::Video, &video.source.path));
+            self.video_texture_reservation = self
+                .native_videos
+                .iter()
+                .map(|video| {
+                    let width = usize::from(video.source.width);
+                    let height = usize::from(video.source.height);
+                    width * height + width.div_ceil(2) * height.div_ceil(2)
+                })
+                .sum();
+        } else {
+            self.native_videos.clear();
+            self.fallback_videos.clear();
+        }
         if !self.visible {
             // Hidden views retain their last scene/blob set and only receive cursor facts.
             density_frames.push(
-                json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
+                json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
             );
             return Ok(density_frames);
         }
@@ -686,14 +762,56 @@ impl ClientSession {
             .find(|recording| recording.store_id == *store)
             .context("Unknown active recording")?
             .entities;
-        for path in &all_paths {
-            let next = u32::try_from(self.entities.len())?;
-            self.entities.entry(path.clone()).or_insert(next);
-        }
+        self.refresh_entity_ids(hub, store, &all_paths)?;
+        let retained = if let Some(scope) = &self.extraction_scope {
+            self.scene_parts
+                .retained_footprint(&scope.due, &self.blobs)?
+        } else {
+            scene_parts::Footprint::default()
+        };
+        let point_available = self
+            .budget
+            .checked_sub(retained.points)
+            .context("Retained point views exceed budget")?;
+        let triangle_available = self
+            .triangle_budget
+            .checked_sub(retained.triangles)
+            .context("Retained mesh views exceed budget")?;
+        let instance_available = self
+            .instance_budget
+            .checked_sub(retained.instances)
+            .context("Retained primitive views exceed budget")?;
         let poses = pose_session::prepare(self, hub, spatial_visible, &all_paths, &mut blobs)?;
+        let scope = self.extraction_scope.clone();
+        let options_for = |classes: &[scene_parts::Class]| {
+            scope.as_ref().map_or_else(
+                || poses.options.clone(),
+                |scope| scope.geometry_options(&poses.options, classes),
+            )
+        };
+        let points_options = options_for(&[scene_parts::Class::Points]);
+        let meshes_options = options_for(&[scene_parts::Class::Meshes]);
+        let mut auxiliary_options =
+            options_for(&[scene_parts::Class::Points, scene_parts::Class::Meshes]);
+        if let Some(scope) = &scope {
+            auxiliary_options.mesh_paths = Some(
+                scope
+                    .paths_by_class
+                    .get(&scene_parts::Class::Meshes)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+            auxiliary_options.primitive_paths = Some(
+                scope
+                    .paths_by_class
+                    .get(&scene_parts::Class::Points)
+                    .cloned()
+                    .unwrap_or_default(),
+            );
+        }
         let video_entities = video_session::scene_videos(self, hub, &mut blobs)?;
         let (coordinates, extracted) = if spatial_visible {
-            hub.points_at_with_options(store, &self.timeline, self.time, self.cap, &poses.options)?
+            hub.points_at_with_options(store, &self.timeline, self.time, self.cap, &points_options)?
         } else {
             (
                 hub.view_coordinates(store, &self.timeline, self.time)?,
@@ -746,6 +864,14 @@ impl ClientSession {
                         excluded.insert(path.clone());
                     }
                 }
+            }
+            if let Some(scope) = &scope {
+                excluded.extend(
+                    all_paths
+                        .iter()
+                        .filter(|path| !scope.allows(scene_parts::Class::Depth, path))
+                        .cloned(),
+                );
             }
             hub.cameras_at_typed_for_views(
                 store,
@@ -800,6 +926,14 @@ impl ClientSession {
                 }
             }
         }
+        if let Some(scope) = &scope {
+            image_excluded.extend(
+                all_paths
+                    .iter()
+                    .filter(|path| !scope.allows(scene_parts::Class::Images, path))
+                    .cloned(),
+            );
+        }
         let image_candidates = hub.image_candidates_at(
             store,
             &self.timeline,
@@ -819,15 +953,42 @@ impl ClientSession {
                     .collect()
             })
             .unwrap_or_default();
+        let converted_panels = if self.rich_series {
+            self.layout
+                .as_ref()
+                .map(|layout| {
+                    layout
+                        .document_views
+                        .iter()
+                        .map(|(_, path)| path.clone())
+                        .chain(
+                            layout
+                                .text_log_views
+                                .iter()
+                                .flat_map(|(_, paths)| paths.iter().cloned()),
+                        )
+                        .chain(
+                            layout
+                                .plot_views
+                                .iter()
+                                .flat_map(|view| view.paths.iter().cloned()),
+                        )
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            std::collections::BTreeSet::new()
+        };
         let mut auxiliary = if spatial_visible {
-            hub.auxiliary_at_with_options(
+            hub.auxiliary_at_with_panel_paths(
                 store,
                 &self.timeline,
                 self.time,
                 &point_paths,
                 self.cap,
                 self.mesh_cap,
-                &poses.options,
+                Some(&auxiliary_options),
+                &converted_panels,
             )?
             .into_iter()
             .filter(|e| {
@@ -866,14 +1027,14 @@ impl ClientSession {
                 .iter()
                 .map(|e| e.points.len().saturating_mul(poses.copies(&e.path)))
                 .collect::<Vec<_>>(),
-            self.budget,
+            point_available,
         )?;
         let assets = if spatial_visible {
             hub.assets_at_with_frame(
                 store,
                 &self.timeline,
                 self.time,
-                poses.options.visible_paths.as_ref(),
+                meshes_options.visible_paths.as_ref(),
                 self.mesh_cap,
                 2_000_000,
                 poses.options.canonical_meshes,
@@ -902,10 +1063,15 @@ impl ClientSession {
             .sum();
         let texture_available = self
             .texture_pixels
-            .checked_sub(material_texture_pixels + video_pixels + self.video_texture_reservation)
+            .checked_sub(
+                material_texture_pixels
+                    + video_pixels
+                    + self.video_texture_reservation
+                    + retained.texture_pixels,
+            )
             .context("Material and video textures exceed max_texture_px")?;
         let grid_candidates =
-            grid_session::raster_candidates(self, hub, spatial_visible, &poses.options)?;
+            grid_session::raster_candidates(self, hub, spatial_visible, &meshes_options)?;
         let (images, grid_quotas, grid_pixels) = image_admission::admit(
             self,
             hub,
@@ -913,14 +1079,14 @@ impl ClientSession {
             &grid_candidates,
             texture_available,
             &image_excluded,
-            &poses.options,
+            &meshes_options,
         )?;
         let grid_plan = grid_session::prepare(
             self,
             hub,
             spatial_visible,
             grid_pixels,
-            &poses.options,
+            &meshes_options,
             Some(&grid_quotas),
         )?;
         auxiliary.retain(|entity| !grid_plan.replaces(entity));
@@ -928,7 +1094,7 @@ impl ClientSession {
             &grid_plan,
             &auxiliary,
             &assets,
-            self.triangle_budget,
+            triangle_available,
             &poses,
         )?;
         let mut instance_quotas = rerun_xr_scene::density_quotas(
@@ -944,7 +1110,7 @@ impl ClientSession {
                         + entity.capsules.as_ref().map_or(0, |c| c.0.len())
                 })
                 .collect::<Vec<_>>(),
-            self.instance_budget,
+            instance_available,
         )?
         .into_iter();
         let mut mesh_quotas = mesh_quotas.into_iter();
@@ -1034,7 +1200,7 @@ impl ClientSession {
                     .encode(&payload)?,
                 );
                 entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"lines","blob_ids":[id],"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                    "params":{"entity_path":entity.path,"role":"pinhole_frustum"},"rate":{"source_hz":0.,"delivered_hz":0.},"density":{"source":16,"delivered":16,"unit":"vertices"}}));
+                    "params":{"entity_path":entity.path,"role":"pinhole_frustum","rate_class":"depth"},"rate":{"source_hz":0.,"delivered_hz":0.},"density":{"source":16,"delivered":16,"unit":"vertices"}}));
             }
             if let Some(panel) = entity.panel {
                 let base = scalar_record(
@@ -1118,20 +1284,20 @@ impl ClientSession {
                             json!("lower-median-positive-finite-source-pixel");
                         entities.push(cloud);
                     } else if self.layout.is_some() {
-                        entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":entity.path,"reason":sample.cloud_reason}}));
+                        entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":entity.path,"reason":sample.cloud_reason,"rate_class":"depth"}}));
                     }
                 }
                 entities.push(base);
             } else if let Some(reason) = entity.reason
                 && spatial_visible
             {
-                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":entity.path,"reason":reason}}));
+                entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":entity.path,"reason":reason,"rate_class":"depth"}}));
             }
         }
         for entity in cameras {
             let entity_idx = self.entities[&entity.path];
             let mut ids = Vec::new();
-            let mut params = json!({"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason});
+            let mut params = json!({"entity_path":entity.path,"archetypes":entity.archetypes,"reason":entity.reason,"rate_class":"depth"});
             let (kind, source, delivered, unit, source_hz, delivered_hz) = if let Some(cloud) =
                 entity.depth
             {
@@ -1498,7 +1664,7 @@ impl ClientSession {
                     part["density"]["delivered"] = json!(count * copies);
                     let mut draw_resources = Vec::new();
                     let draws = ids.iter().map(|id| {
-                        let mut draw = json!({"blob_id":id,"root_from_mesh":root,"rate_class":entity.rate_class});
+                        let mut draw = json!({"blob_id":id,"root_from_mesh":root,"source_root_from_geometry":root,"source_geometry_from_mesh":rerun_xr_ingest::pose_options::IDENTITY,"rate_class":entity.rate_class});
                         if poses.resources.contains_key(&entity.path) {
                             draw["root_from_geometry"] = json!(root);
                             draw["geometry_from_mesh"] = json!(rerun_xr_ingest::pose_options::IDENTITY);
@@ -1518,7 +1684,7 @@ impl ClientSession {
             self,
             hub,
             grid_plan,
-            &poses.options,
+            &meshes_options,
             &voxel_quotas,
             &mut blobs,
             &mut decimated,
@@ -1535,7 +1701,7 @@ impl ClientSession {
             spatial_session::annotations(
                 self,
                 hub,
-                &poses.options,
+                &points_options,
                 &mut entities,
                 &mut blobs,
                 &mut decimated,
@@ -1598,9 +1764,17 @@ impl ClientSession {
                     .iter()
                     .map(|path| (self.entities[path], path.clone()))
                     .collect();
-                let source_range = hub
-                    .series_time_range(store, &self.timeline, &paths)?
-                    .unwrap_or(info.range);
+                let rich_sources = if self.rich_series {
+                    hub.rich_plot_sources(store, &paths)?
+                } else {
+                    vec![]
+                };
+                let source_range = if self.rich_series {
+                    hub.rich_series_time_range(store, &self.timeline, &rich_sources)?
+                } else {
+                    hub.series_time_range(store, &self.timeline, &paths)?
+                }
+                .unwrap_or(info.range);
                 let duration = if info.time_type == "temporal" {
                     30_000_000_000i64
                 } else {
@@ -1615,8 +1789,57 @@ impl ClientSession {
                     .get(&view.view_id)
                     .copied()
                     .unwrap_or((default_window, 640));
-                let tile =
-                    hub.series_window(store, &self.timeline, &paths, window, pixels, view.view_id)?;
+                if let Some(scope) = &scope {
+                    let owner = paths.first().context("Empty plot group")?.0;
+                    if !scope
+                        .due
+                        .contains(&rerun_xr_ingest::live::caps::DeliveryKey {
+                            view_id: view.view_id,
+                            entity_idx: owner,
+                            class: scene_parts::Class::Series as u16,
+                        })
+                    {
+                        continue;
+                    }
+                }
+                let rich = if self.rich_series {
+                    match hub.rich_series_window(
+                        store,
+                        &self.timeline,
+                        &rich_sources,
+                        window,
+                        pixels,
+                        view.view_id,
+                        &mut self.series_registry,
+                    ) {
+                        Ok(value) => Some(value),
+                        Err(error) => {
+                            entities.push(panels_session::diagnostic(
+                                paths.first().context("Empty plot group")?.0,
+                                view.view_id,
+                                &view.name,
+                                "series",
+                                error,
+                            ));
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+                let channels = rich.as_ref().map(|rich| json!(rich.channels));
+                let diagnostics = rich.as_ref().map(|rich| json!(rich.diagnostics));
+                let source_count = rich.as_ref().map(|rich| {
+                    rich.channels
+                        .iter()
+                        .map(|channel| channel.source_count)
+                        .sum::<usize>()
+                });
+                let tile = if let Some(rich) = rich {
+                    rich.tile
+                } else {
+                    hub.series_window(store, &self.timeline, &paths, window, pixels, view.view_id)?
+                };
                 let payload = if self.wire_minor >= 1 {
                     tile.encode()?
                 } else {
@@ -1636,9 +1859,92 @@ impl ClientSession {
                     }
                     .encode(&payload)?,
                 );
-                entities.push(json!({"entity_idx":entity_idx,"view_id":view.view_id,"kind":"series","blob_ids":[id],"params":{"entity_path":view.name,"name":view.name,"units":view.units,"time_type":info.time_type,"window":window,"series":paths.iter().map(|(idx,path)|json!({"entity_idx":idx,"name":path})).collect::<Vec<_>>()},"density":{"source":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"delivered":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"unit":"buckets"}}));
+                entities.push(json!({"entity_idx":entity_idx,"view_id":view.view_id,"kind":"series","blob_ids":[id],"params":{"rate_class":"series","entity_path":view.name,"name":view.name,"units":view.units,"time_type":info.time_type,"window":window,"channels":channels,"diagnostics":diagnostics,"series":paths.iter().map(|(idx,path)|json!({"entity_idx":idx,"name":path})).collect::<Vec<_>>()},"density":{"source":source_count.unwrap_or_else(||tile.series.iter().map(|series|series.times.len()).sum::<usize>()),"delivered":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"unit":"samples"}}));
             }
         }
+        if self.rich_series
+            && let Some(layout) = &self.layout
+        {
+            let mut documents = Vec::new();
+            for (view_id, path) in &layout.document_views {
+                if !self.subscribed.contains(view_id)
+                    || scope.as_ref().is_some_and(|scope| {
+                        !scope
+                            .due
+                            .contains(&rerun_xr_ingest::live::caps::DeliveryKey {
+                                view_id: *view_id,
+                                entity_idx: self.entities[path],
+                                class: scene_parts::Class::Logs as u16,
+                            })
+                    })
+                {
+                    continue;
+                }
+                let paths = [(self.entities[path], path.clone())];
+                match hub.text_documents_at(store, &self.timeline, self.time, &paths) {
+                    Ok(values) => documents.push((*view_id, path, values.into_iter().next())),
+                    Err(error) => entities.push(panels_session::diagnostic(
+                        self.entities[path],
+                        *view_id,
+                        path,
+                        "logs",
+                        error,
+                    )),
+                }
+            }
+            documents.sort_by_key(|(_, path, doc)| {
+                (
+                    doc.as_ref().is_some_and(|doc| doc.sample_time.is_some()),
+                    *path,
+                )
+            });
+            let mut document_bytes = 0usize;
+            for (view_id, path, document) in documents {
+                let bytes = document.as_ref().map_or(0, |document| document.text.len());
+                if document_bytes + bytes > 1024 * 1024 {
+                    entities.push(panels_session::diagnostic(
+                        self.entities[path],
+                        view_id,
+                        path,
+                        "logs",
+                        "Visible document budget1MiB exceeded; hide another document",
+                    ));
+                    continue;
+                }
+                document_bytes += bytes;
+                entities.push(json!({"entity_idx":self.entities[path],"view_id":view_id,"kind":"text_document","blob_ids":[],"params":{"rate_class":"logs","entity_path":path,"document":document}}));
+            }
+            for (view_id, paths) in &layout.text_log_views {
+                if !self.subscribed.contains(view_id) {
+                    continue;
+                }
+                if let Some(path) = paths.first() {
+                    entities.push(json!({"entity_idx":self.entities[path],"view_id":view_id,"kind":"text_log","blob_ids":[],"params":{"rate_class":"logs","entity_path":path,"paths":paths,"name":"Recorded logs"}}));
+                }
+            }
+        }
+        if let Some(scope) = &scope {
+            entities.retain(|part| {
+                scene_parts::SceneParts::key(part).is_ok_and(|key| scope.due.contains(&key))
+            });
+        }
+        if let Some(scope) = &scope {
+            for pinhole in self.scene_pinholes.iter() {
+                let path = pinhole["entity_path"].as_str().unwrap_or_default();
+                if !scope.allows(scene_parts::Class::Depth, path)
+                    && !pinholes
+                        .iter()
+                        .any(|p| p["entity_idx"] == pinhole["entity_idx"])
+                {
+                    pinholes.push(pinhole.clone());
+                }
+            }
+        }
+        let parts = self
+            .scene_parts
+            .prepare(entities, scope.as_ref().map(|scope| &scope.due))?;
+        parts.retain_resources(&mut blobs, &self.blobs)?;
+        let entities = parts.values();
         let texture_pixels: usize = blobs
             .values()
             .filter(|frame| frame.starts_with(b"IMG "))
@@ -1682,6 +1988,38 @@ impl ClientSession {
             depth_bytes <= 16 * 1024 * 1024,
             "Visible scalar depth resources exceed the shared 16 MiB GPU budget"
         );
+        let aggregate = parts.retained_footprint(&std::collections::BTreeSet::new(), &blobs)?;
+        ensure!(
+            aggregate.points <= self.budget,
+            "Merged live point presentations exceed max_points"
+        );
+        ensure!(
+            aggregate.triangles <= self.triangle_budget,
+            "Merged live mesh presentations exceed max_triangles"
+        );
+        ensure!(
+            aggregate.instances <= self.instance_budget,
+            "Merged live primitives exceed max_instances"
+        );
+        let pose_bytes: usize = blobs
+            .values()
+            .filter(|frame| frame.starts_with(b"POSE"))
+            .map(|frame| frame.len() - 24)
+            .sum();
+        ensure!(
+            pose_bytes <= 2 * 1024 * 1024,
+            "Merged live poses exceed shared 2 MiB GPU budget"
+        );
+        let document_bytes: usize = entities
+            .iter()
+            .filter(|part| part["kind"] == "text_document")
+            .filter_map(|part| part["params"]["document"]["text"].as_str())
+            .map(str::len)
+            .sum();
+        ensure!(
+            document_bytes <= 1024 * 1024,
+            "Merged visible documents exceed shared1MiB budget"
+        );
         let entities = coalesce_entities(entities, self.entity_attachments)?;
         ensure!(
             serde_json::to_vec(&entities)?.len() + serde_json::to_vec(&pinholes)?.len()
@@ -1712,6 +2050,8 @@ impl ClientSession {
                 recency.push(*id);
             }
         }
+        self.scene_pinholes = Arc::new(pinholes.clone());
+        self.scene_parts = Arc::new(parts);
         self.blob_recency = recency;
         self.blobs = Arc::new(blobs);
         let blueprint = self
@@ -1720,7 +2060,7 @@ impl ClientSession {
             .map(|layout| layout.blueprint(json!(coordinates), &entities));
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
-            json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
+            json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
             json!({"type":"scene","max_labels":self.label_budget,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
@@ -1926,7 +2266,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         .await?
         .context("Closed before hello")??;
     let request = parse(first)?;
-    let mut client = ClientSession::default();
+    let mut client = ClientSession {
+        live_source: app.live.clone(),
+        ..Default::default()
+    };
     let Request::Hello {
         protocol,
         token,
@@ -1963,6 +2306,11 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         socket.close().await?;
         return Ok(());
     }
+    let mut live_reservation = app
+        .live
+        .as_ref()
+        .map(|source| source.reserve_application(128 * 1024 * 1024))
+        .transpose()?;
     client.wire_minor = max_minor.unwrap_or(0).min(1);
     client.entity_attachments = extensions
         .as_ref()
@@ -1987,10 +2335,20 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|v| v == "instance_poses"));
+    client.rich_series = client.wire_minor >= 1
+        && client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "rich_series"));
     client.capsule_dimensions = client.wire_minor >= 1
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|v| v == "capsule_dimensions"));
+    client.live_negotiated = client.wire_minor >= 1
+        && app.live.is_some()
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "live"));
     client.video_codecs = decoders.unwrap_or_default().into_iter().collect();
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
@@ -2015,10 +2373,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions"],"live":unavailable("bounded source snapshots only"),"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
-            "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
     let mut transcodes = video_transcode::VideoTranscodes::default();
     let catalog = {
@@ -2027,52 +2385,115 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?
             .catalog()
     };
-    send(&mut socket, json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":"snapshot","state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
+    send(&mut socket, json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":if app.live.is_some() {"live"} else {"snapshot"},"state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
     if let Some(store) = catalog
         .iter()
         .find(|r| r.recording)
         .filter(|_| catalog.iter().filter(|r| r.recording).count() == 1)
     {
-        let frames = {
-            let mut hub = app
-                .hub
-                .lock()
-                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
-            let mut frames = client.activate(&hub, store.store_id.clone())?;
-            frames.extend(client.scene(&mut hub)?);
-            frames
-        };
-        for frame in frames {
-            send(&mut socket, frame).await?;
-        }
-        let video_frames = {
-            let mut hub = app
-                .hub
-                .lock()
-                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
-            videos.synchronize(&mut hub, &client, false)?
-        };
-        video_session::send_frames(&mut socket, video_frames).await?;
-        {
-            let mut hub = app
-                .hub
-                .lock()
-                .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
-            transcodes.synchronize(&mut hub, &client, false)?;
+        let ready = !app
+            .hub
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?
+            .timeline_info(&store.store_id)?
+            .is_empty();
+        if ready {
+            let frames = {
+                let mut hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                let mut frames = client.activate(&hub, store.store_id.clone())?;
+                frames.extend(client.scene(&mut hub)?);
+                frames
+            };
+            if let Some(reservation) = live_reservation.as_mut() {
+                reservation.update(client.live_memory_reservation()?)?;
+            }
+            for frame in frames {
+                send(&mut socket, frame).await?;
+            }
+            let video_frames = {
+                let mut hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                videos.synchronize(&mut hub, &client, false)?
+            };
+            video_session::send_frames(&mut socket, video_frames).await?;
+            {
+                let mut hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                transcodes.synchronize(&mut hub, &client, false)?;
+            }
         }
     }
+    let mut live_client = live_session::LiveClient::new()?;
+    let mut source_version = (u64::MAX, u64::MAX);
+    let mut source_poll = tokio::time::interval(Duration::from_millis(33));
+    source_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tick = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let message = tokio::select! {
             message = socket.recv() => { let Some(message) = message else { break; }; message? },
+            _ = source_poll.tick(), if app.live.is_some() => {
+                let source = app.live.as_ref().unwrap();
+                let status = source.status();
+                let version = (status.revision, status.log_messages);
+                if version != source_version {
+                    let snapshot = source.snapshot_since(&live_client.revisions)?;
+                    let mut candidate = client.clone();
+                    let frames = live_session::metadata(&app, &mut candidate, &snapshot)?;
+                    if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;}
+                    for frame in frames { send(&mut socket, frame).await?; }
+                    client = candidate;
+                    {let hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;live_client.offer(snapshot,&client,&hub)?;}
+                    source_version = version;
+                }
+                if client.follow_live
+                    && let Some((prepared,scope))=live_client.prepare(&client)? {
+                        let mut candidate=client.clone();
+                        candidate.time=prepared.target;
+                        candidate.extraction_scope=Some(scope);
+                        let result={let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;rerun_xr_ingest::live::with_latest_samples(||candidate.scene(&mut hub))};
+                        match result {
+                            Ok(frames)=>{
+                                if let Some(reservation)=live_reservation.as_mut()
+                                    && let Err(error)=reservation.update(candidate.live_memory_reservation()?) {failure(&mut socket,"live_memory_pending",error).await?;continue;}
+                                for frame in frames {send(&mut socket,frame).await?;}
+                                ensure!(live_client.commit(&prepared)?,"Live transaction invalidated before commit");
+                                candidate.extraction_scope=None;
+                                client=candidate;
+                                let video_frames={let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;videos.synchronize(&mut hub,&client,false)?};
+                                video_session::send_frames(&mut socket,video_frames).await?;
+                                {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
+                            },
+                            Err(error)=>failure(&mut socket,"live_delivery_pending",error).await?,
+                        }
+                    }
+                continue;
+            },
             completion = transcodes.rx.recv() => {
                 if let Some(completion)=completion {
                     transcodes.complete(completion);
                     let mut candidate=client.clone();candidate.video_frames=transcodes.snapshot();
+                    if candidate.follow_live {
+                        let mut scope=scene_parts::ExtractionScope::default();
+                        for part in candidate.scene_parts.values().into_iter().filter(|part|scene_parts::Class::of(part)==scene_parts::Class::Video) {
+                            let key=scene_parts::SceneParts::key(&part)?;
+                            if candidate.fallback_videos.iter().any(|video|video.entity_idx==key.entity_idx) {
+                                scope.due.insert(key);
+                                if let Some(path)=part["params"]["entity_path"].as_str(){scope.paths_by_class.entry(scene_parts::Class::Video).or_default().insert(path.to_owned());}
+                            }
+                        }
+                        candidate.extraction_scope=Some(scope);
+                    }
                     let result={let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;candidate.scene(&mut hub)};
                     match result {
-                        Ok(frames)=>{client=candidate;for frame in frames {send(&mut socket,frame).await?;}},
+                        Ok(frames)=>{if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;} for frame in frames {send(&mut socket,frame).await?;} candidate.extraction_scope=None;client=candidate;},
                         Err(error)=>failure(&mut socket,"transcode_scene_failed",error).await?,
                     }
                     {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
@@ -2088,6 +2509,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     let result = { let mut hub = app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?; candidate.scene(&mut hub) };
                     match result {
                         Ok(frames) => {
+                            if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;}
                             client = candidate; for frame in frames { send(&mut socket,frame).await?; }
                             let video_frames = { let mut hub = app.hub.lock().map_err(|_| anyhow::anyhow!("Store lock poisoned"))?; videos.synchronize(&mut hub,&client,false)? };
                             video_session::send_frames(&mut socket,video_frames).await?;
@@ -2119,6 +2541,20 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 continue;
             }
         };
+        if let Request::TextLog(request) = request {
+            let result = {
+                let hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                client.textlog(&hub, &request)
+            };
+            match result {
+                Ok(frame) => send(&mut socket, frame).await?,
+                Err(error) => failure(&mut socket, "textlog_request_failed", error).await?,
+            }
+            continue;
+        }
         if let Request::VideoAck {
             stream_id,
             sample_id,
@@ -2165,6 +2601,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             continue;
         }
         let mut candidate = client.clone();
+        candidate.extraction_scope = None;
         if video_reset {
             candidate.video_frames = Arc::new(video_transcode::Snapshot {
                 frames: candidate.video_frames.frames.clone(),
@@ -2189,10 +2626,18 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     speed,
                 } => {
                     ensure!(
-                        mode.as_deref()
-                            .is_none_or(|mode| mode == "paused" || mode == "playing"),
+                        mode.as_deref().is_none_or(|mode| mode == "paused"
+                            || mode == "playing"
+                            || mode == "follow_live"),
                         "Unknown playback mode"
                     );
+                    let follow = mode.as_deref() == Some("follow_live");
+                    ensure!(
+                        !follow || (candidate.live_negotiated && t.is_none() && timeline.is_none()),
+                        "Follow-live requires negotiated live input and cannot include a manual seek"
+                    );
+                    let was_following = candidate.follow_live;
+                    candidate.follow_live = follow;
                     let timelines = hub
                         .timeline_info(candidate.store.as_ref().context("No active recording")?)?;
                     let selected = timeline.unwrap_or_else(|| candidate.timeline.clone());
@@ -2200,12 +2645,20 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         .iter()
                         .find(|i| i.name == selected)
                         .context("Unknown timeline")?;
-                    let current = candidate
-                        .playback
-                        .as_mut()
-                        .map(|clock| clock.cursor(std::time::Instant::now()))
-                        .unwrap_or(candidate.time);
-                    let time = t.unwrap_or(current);
+                    let current = if was_following {
+                        candidate.time
+                    } else {
+                        candidate
+                            .playback
+                            .as_mut()
+                            .map(|clock| clock.cursor(std::time::Instant::now()))
+                            .unwrap_or(candidate.time)
+                    };
+                    let time = if follow {
+                        info.range[1]
+                    } else {
+                        t.unwrap_or(current)
+                    };
                     ensure!(
                         (info.range[0]..=info.range[1]).contains(&time),
                         "Cursor is outside recording range"
@@ -2235,6 +2688,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.time = time;
                 }
                 Request::Step { direction } => {
+                    candidate.follow_live = false;
                     let store = candidate.store.as_ref().context("No recording")?;
                     if let Some(time) =
                         hub.step_recorded(store, &candidate.timeline, candidate.time, direction)?
@@ -2267,6 +2721,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         .plot_windows
                         .insert(view_id, ([start, end], pixels));
                 }
+                Request::TextLog(_) => unreachable!(),
                 Request::VideoFailed {
                     stream_id,
                     entity_idx,
@@ -2300,14 +2755,33 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 Request::Hello { .. } => bail!("Session is already authenticated"),
                 Request::Blob { .. } | Request::VideoAck { .. } => unreachable!(),
             }
-            frames.extend(candidate.scene(&mut hub)?);
+            if candidate.follow_live {
+                frames.extend(rerun_xr_ingest::live::with_latest_samples(|| {
+                    candidate.scene(&mut hub)
+                })?);
+            } else {
+                frames.extend(candidate.scene(&mut hub)?);
+            }
             Ok(frames)
         })();
         match result {
             Ok(frames) => {
-                client = candidate;
+                if let Some(reservation) = live_reservation.as_mut()
+                    && let Err(error) = reservation.update(candidate.live_memory_reservation()?)
+                {
+                    failure(&mut socket, "application_memory_limit", error).await?;
+                    continue;
+                }
                 for frame in frames {
                     send(&mut socket, frame).await?;
+                }
+                client = candidate;
+                {
+                    let hub = app
+                        .hub
+                        .lock()
+                        .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                    live_client.refresh(&client, &hub)?;
                 }
                 let video_frames = {
                     let mut hub = app
@@ -2347,6 +2821,7 @@ mod tests {
         let app = Router::new().route("/ws", get(upgrade)).with_state(App {
             hub: Arc::new(Mutex::new(hub)),
             auto_layout: false,
+            live: None,
             token: Arc::new("test-token-with-at-least-24-chars".into()),
         });
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;

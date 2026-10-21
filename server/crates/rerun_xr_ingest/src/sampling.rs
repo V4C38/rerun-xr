@@ -7,6 +7,62 @@ use re_sdk_types::archetypes;
 use re_types_core::ComponentIdentifier;
 use std::collections::BTreeSet;
 
+thread_local! {static LIVE_LATEST:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};}
+/// Synchronous only. An RAII guard restores recorded sampling on success, error and panic.
+pub(crate) fn with_latest<T>(operation: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LIVE_LATEST.set(self.0);
+        }
+    }
+    let _restore = Restore(LIVE_LATEST.replace(true));
+    operation()
+}
+
+/// Shared by data/style-driven image and per-instance pose samplers too.
+pub(crate) fn is_latest() -> bool {
+    LIVE_LATEST.get()
+}
+pub(crate) fn sample_time(cursor: i64, cap: u32, source_hz: f64, temporal: bool) -> Result<i64> {
+    anyhow::ensure!((1..=30).contains(&cap), "Sampling cap must be1..30Hz");
+    if is_latest() {
+        Ok(cursor)
+    } else if temporal {
+        rerun_xr_scene::temporal_sample(cursor, cap, source_hz)
+    } else if source_hz > cap as f64 {
+        rerun_xr_scene::sequence_sample(cursor, cap, 30)
+    } else {
+        Ok(cursor)
+    }
+}
+
+/// Recorded diagnostics describe the full source; live diagnostics use the trailing two seconds.
+pub(crate) fn source_rate(
+    times: &BTreeSet<i64>,
+    cursor: i64,
+    temporal: bool,
+    static_data: bool,
+) -> f64 {
+    if static_data {
+        return 0.0;
+    }
+    let window = if temporal { 2_000_000_000 } else { 60 };
+    let recent = if is_latest() {
+        times
+            .range(cursor.saturating_sub(window)..=cursor)
+            .copied()
+            .collect::<Vec<_>>()
+    } else {
+        times.iter().copied().collect::<Vec<_>>()
+    };
+    if recent.len() < 2 {
+        return 0.0;
+    }
+    let duration = (recent[recent.len() - 1] as i128 - recent[0] as i128) as f64;
+    (recent.len() - 1) as f64 / duration * if temporal { 1e9 } else { 30.0 }
+}
+
 pub(crate) struct SamplingQuery {
     pub timeline: TimelineName,
     pub cursor: i64,
@@ -56,19 +112,8 @@ pub(crate) fn sample(
         .filter(|t| *t != TimeInt::STATIC)
         .map(|t| t.as_i64())
         .collect();
-    let source_hz = if static_data || times.len() < 2 {
-        0.0
-    } else {
-        let duration = (*times.last().unwrap() as i128 - *times.first().unwrap() as i128) as f64;
-        (times.len() - 1) as f64 / duration * if temporal { 1e9 } else { 30.0 }
-    };
-    let mut sample_time = if temporal {
-        rerun_xr_scene::temporal_sample(time, cap, source_hz)?
-    } else if source_hz > cap as f64 {
-        rerun_xr_scene::sequence_sample(time, cap, 30)?
-    } else {
-        time
-    };
+    let source_hz = source_rate(&times, time, temporal, static_data);
+    let mut sample_time = sample_time(time, cap, source_hz, temporal)?;
     if let Some(&first) = times
         .first()
         .filter(|&&first| first > sample_time && first <= time)
@@ -145,4 +190,38 @@ pub(crate) fn sample(
         source_hz,
         delivered_hz: source_hz.min(cap as f64),
     }))
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+    #[test]
+    fn live_rate_uses_trailing_two_seconds_and_excludes_future_rows() -> Result<()> {
+        let times = [
+            0,
+            1_000_000_000,
+            8_000_000_000,
+            8_250_000_000,
+            8_500_000_000,
+            8_750_000_000,
+            9_000_000_000,
+            20_000_000_000,
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            with_latest(|| Ok(source_rate(&times, 9_000_000_000, true, false)))?,
+            4.0
+        );
+        assert_eq!(
+            with_latest(|| Ok(source_rate(&times, 19_000_000_000, true, false)))?,
+            0.0
+        );
+        assert_eq!(source_rate(&times, 9_000_000_000, true, false), 0.35);
+        assert_eq!(
+            with_latest(|| Ok(source_rate(&times, 9_000_000_000, true, true)))?,
+            0.0
+        );
+        Ok(())
+    }
 }

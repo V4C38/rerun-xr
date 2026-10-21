@@ -19,10 +19,12 @@ pub mod instance_poses;
 #[cfg(feature = "ros")]
 pub mod labels;
 pub mod lazy;
+pub mod live;
 #[cfg(feature = "ros")]
 mod marker_styles;
 pub mod meshes;
 pub mod palettes;
+mod panel_query;
 #[cfg(feature = "ros")]
 pub mod pose_fixture;
 pub mod pose_options;
@@ -32,6 +34,8 @@ mod posed_solids;
 mod posed_wires;
 #[cfg(feature = "ros")]
 mod primitive_geometry;
+pub mod rich_panels_fixture;
+pub mod rich_series;
 pub mod robotics;
 #[cfg(feature = "ros")]
 pub mod ros;
@@ -41,6 +45,7 @@ pub mod series;
 pub mod skeletons;
 pub mod source;
 pub mod temporal;
+pub mod text_panels;
 pub mod video;
 use std::collections::HashMap;
 
@@ -88,6 +93,14 @@ pub struct StoreHub {
 
 impl StoreHub {
     pub fn ingest(&mut self, message: &LogMsg) -> Result<()> {
+        self.ingest_with_events(message).map(|_| ())
+    }
+
+    /// Authoritative store events, retained only until live dirtiness has consumed them.
+    pub fn ingest_with_events(
+        &mut self,
+        message: &LogMsg,
+    ) -> Result<Vec<re_chunk_store::ChunkStoreEvent>> {
         let store_id = message.store_id().clone();
         if matches!(message, LogMsg::SetStoreInfo(..)) {
             self.recordings.entry(store_id.clone()).or_insert_with(|| {
@@ -109,7 +122,7 @@ impl StoreHub {
             .context("Rerun data arrived before SetStoreInfo")?;
         let events = recording.db.add_log_msg(message)?;
         recording.transforms.process_store_events(events.iter());
-        Ok(())
+        Ok(events)
     }
 
     pub fn recordings(&self) -> impl Iterator<Item = (&StoreId, &Recording)> {
@@ -146,18 +159,27 @@ impl StoreHub {
         for (id, recording) in self.recordings() {
             let mut entities =
                 std::collections::BTreeMap::<String, std::collections::BTreeSet<String>>::new();
-            for chunk in recording.db.storage_engine().store().physical_chunks() {
-                let components = entities.entry(chunk.entity_path().to_string()).or_default();
-                for descriptor in chunk.component_descriptors() {
-                    components.insert(format!(
-                        "{}:{}",
-                        descriptor
-                            .archetype
-                            .as_ref()
-                            .map(ToString::to_string)
-                            .unwrap_or_default(),
-                        descriptor.component
-                    ));
+            let engine = recording.db.storage_engine();
+            let source = engine.store();
+            let schema = source.schema();
+            for path in recording.db.sorted_entity_paths() {
+                let components = entities.entry(path.to_string()).or_default();
+                if let Some(known) = schema.all_components_for_entity(path) {
+                    for &component in known {
+                        if let Some(descriptor) =
+                            schema.entity_component_descriptor(path, component)
+                        {
+                            components.insert(format!(
+                                "{}:{}",
+                                descriptor
+                                    .archetype
+                                    .as_ref()
+                                    .map(ToString::to_string)
+                                    .unwrap_or_default(),
+                                descriptor.component
+                            ));
+                        }
+                    }
                 }
             }
             stores.push(serde_json::json!({"store_id": id.to_string(), "recording": id.is_recording(), "entities": entities}));

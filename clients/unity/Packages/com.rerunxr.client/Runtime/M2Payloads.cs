@@ -112,6 +112,7 @@ namespace RerunXR.Client
         public long[] Times { get; internal set; } = Array.Empty<long>();
         public float[] Min { get; internal set; } = Array.Empty<float>();
         public float[] Max { get; internal set; } = Array.Empty<float>();
+        public float[]? Values { get; internal set; }
         public float[]? BandLow { get; internal set; }
         public float[]? BandHigh { get; internal set; }
         public bool[]? Breaks { get; internal set; }
@@ -135,7 +136,7 @@ namespace RerunXR.Client
             {
                 if (reader.BaseStream.Length - reader.BaseStream.Position < 12) throw new InvalidDataException("Truncated SERS series header");
                 var id = reader.ReadUInt32(); var n = reader.ReadUInt32(); var flags = reader.ReadUInt32();
-                if (flags > 3 || (header.Minor == 0 && (flags & 2) != 0) || !ids.Add(id) || n * (((flags & 1) != 0 ? 24L : 16L) + ((flags & 2) != 0 ? 1L : 0L)) > reader.BaseStream.Length - reader.BaseStream.Position)
+                if (flags > 7 || (header.Minor == 0 && (flags & 6) != 0) || !ids.Add(id) || n * (((flags & 1) != 0 ? 24L : 16L) + ((flags & 2) != 0 ? 1L : 0L) + ((flags & 4) != 0 ? 4L : 0L)) > reader.BaseStream.Length - reader.BaseStream.Position)
                     throw new InvalidDataException("Invalid SERS flags, id or sample count");
                 var s = new SeriesData { SeriesIndex = id, Times = new long[(int)n] };
                 for (var j = 0; j < s.Times.Length; j++)
@@ -148,6 +149,7 @@ namespace RerunXR.Client
                 {
                     s.BandLow = PayloadReader.Floats(reader, (int)n); s.BandHigh = PayloadReader.Floats(reader, (int)n); Bounds(s.BandLow, s.BandHigh);
                 }
+                if ((flags & 4) != 0) s.Values = PayloadReader.Floats(reader, (int)n);
                 if ((flags & 2) != 0) { s.Breaks = new bool[(int)n]; for (var j = 0; j < (int)n; j++) { var b = reader.ReadByte(); if (b > 1) throw new InvalidDataException("Invalid SERS break flag"); s.Breaks[j] = b != 0; } }
                 Series[i] = s;
             }

@@ -1,0 +1,974 @@
+//! Incremental source metadata. Activation and source growth have distinct lifetimes.
+use super::*;
+use rerun_xr_ingest::live::owner::{LiveSnapshot, SourceState};
+
+impl ClientSession {
+    pub(crate) fn textlog(
+        &self,
+        hub: &StoreHub,
+        request: &panels_session::TextLogRequest,
+    ) -> Result<Value> {
+        ensure!(self.rich_series, "Rich panels were not negotiated");
+        let store = self.store.as_ref().context("No active recording")?;
+        let layout = self.layout.as_ref().context("No active layout")?;
+        let paths = layout
+            .text_log_views
+            .iter()
+            .find(|(id, _)| *id == request.view_id)
+            .map(|(_, paths)| paths)
+            .context("Unknown log view")?;
+        let paths = paths
+            .iter()
+            .map(|path| (self.entities[path], path.clone()))
+            .collect::<Vec<_>>();
+        let range = hub
+            .timeline_info(store)?
+            .into_iter()
+            .find(|info| info.name == self.timeline)
+            .context("Unknown log timeline")?
+            .range;
+        panels_session::textlog(
+            hub,
+            request,
+            store,
+            &self.timeline,
+            range,
+            request.view_id,
+            self.subscribed.contains(&request.view_id),
+            &paths,
+        )
+    }
+    pub(crate) fn live_memory_reservation(&self) -> Result<u64> {
+        let blobs = self
+            .blobs
+            .values()
+            .try_fold(0u64, |n, bytes| n.checked_add(bytes.len() as u64))
+            .context("Live blob residency overflow")?;
+        let grid = self
+            .grid_cache
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Grid cache poisoned"))?
+            .resident_bytes() as u64;
+        // Includes resident wire bytes, old/candidate snapshots and geometry encoding staging.
+        // The fixed allowance covers bounded decoder, control, per-view and JPEG working sets.
+        blobs
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(grid))
+            .and_then(|n| n.checked_add(128 * 1024 * 1024))
+            .context("Live application residency overflow")
+    }
+    pub(crate) fn refresh_entity_ids(
+        &mut self,
+        hub: &StoreHub,
+        store: &str,
+        paths: &[String],
+    ) -> Result<()> {
+        if let Some(source) = &self.live_source {
+            let (id, _) = hub
+                .recordings()
+                .find(|(id, _)| id.to_string() == store)
+                .context("Unknown live recording")?;
+            for path in paths {
+                let index = source
+                    .entity_index(id, &path.as_str().into())
+                    .context("Live catalog path has no admitted source identity")?;
+                if let Some(previous) = self.entities.get(path) {
+                    ensure!(*previous == index, "Live source identity changed");
+                }
+                self.entities.insert(path.clone(), index);
+            }
+        } else {
+            for path in paths {
+                let next = u32::try_from(self.entities.len())?;
+                self.entities.entry(path.clone()).or_insert(next);
+            }
+        }
+        Ok(())
+    }
+    pub(crate) fn entity_catalog(&mut self, hub: &StoreHub, store: &str) -> Result<Vec<Value>> {
+        let paths = hub
+            .catalog()
+            .into_iter()
+            .find(|entry| entry.store_id == store)
+            .context("Unknown recording")?
+            .entities;
+        self.refresh_entity_ids(hub, store, &paths)?;
+        let inventory = hub.inventory();
+        let source_entities = inventory
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|entry| entry["store_id"].as_str() == Some(store))
+            .and_then(|entry| entry["entities"].as_object());
+        Ok(paths.into_iter().map(|path| {
+            let generated = source_entities.and_then(|entities| entities.get(&path)).and_then(Value::as_array).is_some_and(|descriptors| descriptors.iter().filter_map(Value::as_str).any(|name| name.ends_with(":rerunxr.ros_source") || name.ends_with(":rerunxr.ros_marker") || name.ends_with(":rerunxr.ros_label")));
+            json!({"entity_idx":self.entities[&path],"path":path,"source":if generated {"rerun-xr-lens"} else {"recording"}})
+        }).collect())
+    }
+}
+
+pub(crate) fn source_frame(snapshot: &LiveSnapshot) -> Value {
+    let status = &snapshot.source;
+    let state = match status.state {
+        SourceState::Connecting => "connecting",
+        SourceState::Streaming => "streaming",
+        SourceState::Reconnecting => "reconnecting",
+        SourceState::Closed => "closed",
+        SourceState::Failed => "failed",
+        SourceState::ResyncRequired => "resync_required",
+    };
+    json!({"type":"source_state","source_id":"live","revision":status.revision,"state":state,"transport_ready":status.transport_ready,"reason":status.error,"upstream_history_complete":status.upstream_history_complete})
+}
+
+/// Poll only when source messages or transport facts change. snapshot() must run before locking hub.
+pub(crate) fn metadata(
+    app: &App,
+    client: &mut ClientSession,
+    snapshot: &LiveSnapshot,
+) -> Result<Vec<Value>> {
+    let mut hub = app
+        .hub
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+    let catalog = hub.catalog();
+    let mut frames = vec![
+        source_frame(snapshot),
+        json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":"live","source_id":"live","state":"ready","reason":null})).collect::<Vec<_>>()}),
+    ];
+    if client.store.is_none() {
+        let recordings = catalog.iter().filter(|r| r.recording).collect::<Vec<_>>();
+        if let [recording] = recordings.as_slice()
+            && !hub.timeline_info(&recording.store_id)?.is_empty()
+        {
+            frames.extend(client.activate(&hub, recording.store_id.clone())?);
+            frames.extend(client.scene(&mut hub)?);
+        }
+    }
+    if let Some(store) = client.store.clone()
+        && let Some(update) = snapshot
+            .recordings
+            .iter()
+            .find(|r| r.store_id.to_string() == store)
+    {
+        let timelines = hub.timeline_info(&store)?;
+        if let Some(info) = timelines.iter().find(|t| t.name == client.timeline)
+            && let Some(clock) = client.playback.as_mut()
+        {
+            clock.update_bounds(info.range, std::time::Instant::now())?;
+        }
+        if let Some(layout) = &client.layout {
+            let known = layout.known_views().into_iter().collect::<HashSet<_>>();
+            let all_visible = known == client.subscribed;
+            let refreshed = layout.refreshed(&hub, &store)?;
+            if all_visible {
+                client.subscribed = refreshed.known_views().into_iter().collect();
+            } else {
+                client
+                    .subscribed
+                    .retain(|id| refreshed.known_views().contains(id));
+            }
+            client.depth_sources = refreshed.depth_views.len();
+            client.image_origins = refreshed
+                .image_views
+                .iter()
+                .map(|(_, path)| path.clone())
+                .collect();
+            client.layout = Some(refreshed);
+        }
+        let entities = client.entity_catalog(&hub, &store)?;
+        frames.push(json!({"type":"recording_update","source_id":"live","store_id":store,"revision":update.dirty.revision,"timelines":timelines,"entities":entities,"history_truncated":update.memory.history_truncated,"upstream_history_complete":snapshot.source.upstream_history_complete}));
+    }
+    if !client.live_negotiated {
+        frames
+            .retain(|frame| frame["type"] != "source_state" && frame["type"] != "recording_update");
+    }
+    Ok(frames)
+}
+
+use rerun_xr_ingest::live::{
+    caps::DeliveryKey,
+    session::{CursorMode, LiveSessionScheduler, Membership, PreparedLive},
+};
+use std::collections::BTreeMap;
+
+/// The pending scheduler belongs to this socket. Source dirty snapshots can be acknowledged only
+/// after their bounded pending membership has been accepted, independently of the socket's speed.
+pub(crate) struct LiveClient {
+    pub revisions: BTreeMap<re_log_types::StoreId, u64>,
+    scheduler: LiveSessionScheduler,
+    source: Option<(String, String)>,
+    latest: Option<LiveSnapshot>,
+    started: std::time::Instant,
+}
+impl LiveClient {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            revisions: BTreeMap::new(),
+            scheduler: LiveSessionScheduler::new(65536)?,
+            source: None,
+            latest: None,
+            started: std::time::Instant::now(),
+        })
+    }
+    fn wall_ns(&self) -> u64 {
+        self.started.elapsed().as_nanos().min(u64::MAX as u128) as u64
+    }
+    pub fn configure(&mut self, client: &ClientSession, hub: &StoreHub) -> Result<()> {
+        let identity = client
+            .store
+            .as_ref()
+            .map(|store| (store.clone(), client.timeline.clone()));
+        if identity != self.source {
+            self.scheduler = LiveSessionScheduler::new(65536)?;
+            self.source = identity;
+        }
+        let mut members = BTreeMap::new();
+        let inventory = hub.inventory();
+        let entities = inventory
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|entry| entry["store_id"].as_str() == client.store.as_deref())
+            .and_then(|entry| entry["entities"].as_object());
+        let mut add =
+            |view_id: u32, path: &str, class: scene_parts::Class, cap_hz: u32, spatial: bool| {
+                if !client.visible || !client.subscribed.contains(&view_id) {
+                    return;
+                }
+                if let Some(&entity_idx) = client.entities.get(path) {
+                    let key = DeliveryKey {
+                        view_id,
+                        entity_idx,
+                        class: class as u16,
+                    };
+                    members.insert(
+                        key,
+                        Membership {
+                            key,
+                            path: path.into(),
+                            spatial,
+                            cap_hz,
+                        },
+                    );
+                }
+            };
+        if let Some(entities) = entities {
+            for (path, fields) in entities {
+                let has = |kind: &str| {
+                    fields.as_array().is_some_and(|fields| {
+                        fields
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .any(|field| field.starts_with(&format!("rerun.archetypes.{kind}:")))
+                    })
+                };
+                if [
+                    "Points3D",
+                    "LineStrips3D",
+                    "Arrows3D",
+                    "Boxes3D",
+                    "Ellipsoids3D",
+                    "Capsules3D",
+                    "Cylinders3D",
+                ]
+                .iter()
+                .any(|kind| has(kind))
+                {
+                    add(0, path, scene_parts::Class::Points, client.cap, true);
+                }
+                if ["Mesh3D", "Asset3D", "GridMap", "VoxelGridMap"]
+                    .iter()
+                    .any(|kind| has(kind))
+                {
+                    add(0, path, scene_parts::Class::Meshes, client.mesh_cap, true);
+                }
+                if ["Image", "EncodedImage", "SegmentationImage"]
+                    .iter()
+                    .any(|kind| has(kind))
+                {
+                    add(0, path, scene_parts::Class::Images, client.image_cap, true);
+                    if let Some(layout) = &client.layout {
+                        for (view, origin) in &layout.image_views {
+                            if path == origin {
+                                add(
+                                    *view,
+                                    path,
+                                    scene_parts::Class::Images,
+                                    client.image_cap,
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+                if ["DepthImage", "EncodedDepthImage", "Pinhole"]
+                    .iter()
+                    .any(|kind| has(kind))
+                {
+                    add(
+                        0,
+                        path,
+                        scene_parts::Class::Depth,
+                        client.depth_cap.min(client.image_cap),
+                        true,
+                    );
+                    if let Some(layout) = &client.layout {
+                        for (view, origin) in &layout.depth_views {
+                            if path == origin {
+                                add(
+                                    *view,
+                                    path,
+                                    scene_parts::Class::Depth,
+                                    client.depth_cap,
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+                if ["VideoStream", "VideoFrameReference"]
+                    .iter()
+                    .any(|kind| has(kind))
+                {
+                    if let Some(layout) = &client.layout {
+                        for (view, origin) in &layout.video_views {
+                            if path == origin {
+                                add(
+                                    *view,
+                                    path,
+                                    scene_parts::Class::Video,
+                                    if client
+                                        .native_videos
+                                        .iter()
+                                        .any(|video| video.source.path == *path)
+                                    {
+                                        30
+                                    } else {
+                                        client.video_transcoded_cap
+                                    },
+                                    true,
+                                );
+                            }
+                        }
+                    } else {
+                        add(
+                            0,
+                            path,
+                            scene_parts::Class::Video,
+                            if client
+                                .native_videos
+                                .iter()
+                                .any(|video| video.source.path == *path)
+                            {
+                                30
+                            } else {
+                                client.video_transcoded_cap
+                            },
+                            true,
+                        );
+                    }
+                }
+                if [
+                    "Points2D",
+                    "Boxes2D",
+                    "LineStrips2D",
+                    "Arrows2D",
+                    "Ellipses2D",
+                ]
+                .iter()
+                .any(|kind| has(kind))
+                {
+                    let within = |path: &str, origin: &str| {
+                        path == origin
+                            || path
+                                .strip_prefix(origin)
+                                .is_some_and(|tail| tail.starts_with('/'))
+                    };
+                    add(0, path, scene_parts::Class::Images, client.image_cap, true);
+                    if let Some(layout) = &client.layout {
+                        for (view, origin) in &layout.image_views {
+                            let camera = entities
+                                .iter()
+                                .filter(|(camera, fields)| {
+                                    within(origin, camera)
+                                        && fields.as_array().is_some_and(|fields| {
+                                            fields.iter().filter_map(Value::as_str).any(|field| {
+                                                field.starts_with("rerun.archetypes.Pinhole:")
+                                            })
+                                        })
+                                })
+                                .max_by_key(|(camera, _)| camera.len())
+                                .map(|(camera, _)| camera.as_str());
+                            if within(path, camera.unwrap_or(origin)) {
+                                add(
+                                    *view,
+                                    path,
+                                    scene_parts::Class::Images,
+                                    client.image_cap,
+                                    true,
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(layout) = &client.layout {
+            for view in &layout.plot_views {
+                if let Some(path) = view.paths.first() {
+                    add(view.view_id, path, scene_parts::Class::Series, 30, false);
+                }
+            }
+        }
+        if let Some(layout) = &client.layout {
+            for (view, path) in &layout.document_views {
+                add(*view, path, scene_parts::Class::Logs, 30, false);
+            }
+            for (view, paths) in &layout.text_log_views {
+                if let Some(owner) = paths.first() {
+                    add(*view, owner, scene_parts::Class::Logs, 30, false);
+                }
+            }
+        }
+        // Include source diagnostic cards and other negotiated parts in the same bounded scheduler.
+        for part in client.scene_parts.values() {
+            let key = scene_parts::SceneParts::key(&part)?;
+            if !members.contains_key(&key)
+                && client.subscribed.contains(&key.view_id)
+                && let Some(path) = part["params"]["entity_path"].as_str()
+            {
+                members.insert(
+                    key,
+                    Membership {
+                        key,
+                        path: path.into(),
+                        spatial: key.view_id == 0,
+                        cap_hz: match scene_parts::Class::of(&part) {
+                            scene_parts::Class::Points => client.cap,
+                            scene_parts::Class::Meshes => client.mesh_cap,
+                            scene_parts::Class::Images => client.image_cap,
+                            scene_parts::Class::Depth => client.depth_cap,
+                            scene_parts::Class::Video
+                                if part["params"]["rate_class"] == "video_transcoded" =>
+                            {
+                                client.video_transcoded_cap
+                            }
+                            _ => 30,
+                        },
+                    },
+                );
+            }
+        }
+        self.scheduler.set_membership(members.into_values())?;
+        self.scheduler.set_mode(if client.follow_live {
+            CursorMode::FollowLive
+        } else if client
+            .playback
+            .as_ref()
+            .is_some_and(|clock| clock.playing())
+        {
+            CursorMode::Playing
+        } else {
+            CursorMode::Paused
+        })?;
+        Ok(())
+    }
+    pub fn offer(
+        &mut self,
+        snapshot: LiveSnapshot,
+        client: &ClientSession,
+        hub: &StoreHub,
+    ) -> Result<()> {
+        self.configure(client, hub)?;
+        for recording in &snapshot.recordings {
+            self.revisions
+                .insert(recording.store_id.clone(), recording.dirty.revision);
+            if Some(recording.store_id.to_string()).as_ref() == client.store.as_ref() {
+                let mut dirty = recording.dirty.clone();
+                if let Some(layout) = &client.layout {
+                    for view in &layout.plot_views {
+                        if view
+                            .paths
+                            .iter()
+                            .any(|path| dirty.contains(&path.as_str().into(), false))
+                            && let Some(owner) = view.paths.first()
+                        {
+                            dirty.entities.insert(owner.as_str().into());
+                        }
+                    }
+                }
+                if let Some(layout) = &client.layout {
+                    for (_, paths) in &layout.text_log_views {
+                        if paths
+                            .iter()
+                            .any(|path| dirty.contains(&path.as_str().into(), false))
+                            && let Some(owner) = paths.first()
+                        {
+                            dirty.entities.insert(owner.as_str().into());
+                        }
+                    }
+                }
+                let changed = dirty.clone();
+                for part in client.scene_parts.values().iter().filter(|part| {
+                    matches!(
+                        scene_parts::Class::of(part),
+                        scene_parts::Class::Images | scene_parts::Class::Video
+                    )
+                }) {
+                    let owner = part["params"]["entity_path"].as_str().unwrap_or_default();
+                    let origin = part["params"]["camera_path"]
+                        .as_str()
+                        .or_else(|| part["params"]["canvas_origin"].as_str())
+                        .unwrap_or(owner);
+                    if changed
+                        .entities
+                        .iter()
+                        .any(|path| path.starts_with(&origin.into()))
+                        || changed.subtrees.iter().any(|path| {
+                            path.starts_with(&origin.into())
+                                || re_log_types::EntityPath::from(origin).starts_with(path)
+                        })
+                    {
+                        dirty.entities.insert(owner.into());
+                    }
+                }
+                let newest = recording
+                    .timelines
+                    .iter()
+                    .find(|t| t.name == client.timeline)
+                    .map(|t| t.range[1]);
+                self.scheduler.offer(&dirty, newest)?;
+            }
+        }
+        self.latest = Some(snapshot);
+        Ok(())
+    }
+    pub fn refresh(&mut self, client: &ClientSession, hub: &StoreHub) -> Result<()> {
+        if let Some(snapshot) = self.latest.take() {
+            self.offer(snapshot, client, hub)
+        } else {
+            self.configure(client, hub)
+        }
+    }
+    pub fn prepare(
+        &mut self,
+        client: &ClientSession,
+    ) -> Result<Option<(PreparedLive, scene_parts::ExtractionScope)>> {
+        let Some(prepared) = self.scheduler.prepare(self.wall_ns(), 65536)? else {
+            return Ok(None);
+        };
+        let reverse = client
+            .entities
+            .iter()
+            .map(|(path, index)| (*index, path))
+            .collect::<HashMap<_, _>>();
+        let mut scope = scene_parts::ExtractionScope::default();
+        for delivery in &prepared.deliveries {
+            scope.due.insert(delivery.key);
+            let class = match delivery.key.class {
+                1 => scene_parts::Class::Points,
+                2 => scene_parts::Class::Meshes,
+                3 => scene_parts::Class::Images,
+                4 => scene_parts::Class::Depth,
+                5 => scene_parts::Class::Video,
+                6 => scene_parts::Class::Series,
+                7 => scene_parts::Class::Logs,
+                8 => scene_parts::Class::Volumes,
+                _ => scene_parts::Class::Transforms,
+            };
+            let path = reverse
+                .get(&delivery.key.entity_idx)
+                .context("Live delivery source identity disappeared")?;
+            scope
+                .paths_by_class
+                .entry(class)
+                .or_default()
+                .insert((*path).clone());
+        }
+        for part in client.scene_parts.values() {
+            if scope.due.contains(&scene_parts::SceneParts::key(&part)?)
+                && let Some(origin) = part["params"]["canvas_origin"].as_str()
+            {
+                scope
+                    .paths_by_class
+                    .entry(scene_parts::Class::Images)
+                    .or_default()
+                    .insert(origin.to_owned());
+            }
+        }
+        Ok(Some((prepared, scope)))
+    }
+    pub fn commit(&mut self, prepared: &PreparedLive) -> Result<bool> {
+        self.scheduler.commit(self.wall_ns(), prepared)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use re_sdk_types::archetypes::Points3D;
+    use rerun_xr_ingest::live::{owner::LiveSource, store::LiveOptions};
+
+    #[test]
+    fn partial_point_delivery_retains_mesh_archetype_and_failed_delivery_does_not_commit()
+    -> Result<()> {
+        let (rec, memory) = re_sdk::RecordingStreamBuilder::new("partial_mixed_app").memory()?;
+        for frame in 0..2 {
+            rec.set_time_sequence("frame", frame);
+            rec.log("world/mixed", &Points3D::new([[frame as f32, 0., 0.]]))?;
+            rec.log(
+                "world/mixed",
+                &re_sdk_types::archetypes::Mesh3D::new([
+                    [frame as f32, 0., 0.],
+                    [1., 0., 0.],
+                    [0., 1., 0.],
+                ])
+                .with_triangle_indices([[0, 1, 2]]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in memory.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        let mut client = ClientSession {
+            entity_attachments: true,
+            wire_minor: 1,
+            instance_poses: true,
+            ..Default::default()
+        };
+        client.activate(&hub, store)?;
+        client.scene(&mut hub)?;
+        let original = client.scene_parts.values();
+        let mesh = original
+            .iter()
+            .find(|p| p["kind"] == "mesh")
+            .unwrap()
+            .clone();
+        let points = original
+            .iter()
+            .find(|p| p["kind"] == "points")
+            .unwrap()
+            .clone();
+        let mut candidate = client.clone();
+        candidate.time = 1;
+        candidate.extraction_scope = Some(scene_parts::ExtractionScope {
+            due: [scene_parts::SceneParts::key(&points)?]
+                .into_iter()
+                .collect(),
+            paths_by_class: [(
+                scene_parts::Class::Points,
+                ["/world/mixed".into()].into_iter().collect(),
+            )]
+            .into_iter()
+            .collect(),
+        });
+        rerun_xr_ingest::live::with_latest_samples(|| candidate.scene(&mut hub))?;
+        let current = candidate.scene_parts.values();
+        assert_eq!(current.iter().find(|p| p["kind"] == "mesh"), Some(&mesh));
+        assert_ne!(
+            current.iter().find(|p| p["kind"] == "points").unwrap()["blob_ids"],
+            points["blob_ids"]
+        );
+        assert_eq!(client.scene_parts.values(), original);
+        assert!(
+            mesh["blob_ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|id| candidate.blobs.contains_key(&id.as_u64().unwrap()))
+        );
+        Ok(())
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn actual_websocket_follow_pause_and_source_close_preserve_replay() -> Result<()> {
+        use futures::StreamExt;
+        use tokio_tungstenite::{connect_async, tungstenite::Message as Wire};
+        let hub = Arc::new(Mutex::new(StoreHub::default()));
+        let (mut source, address) =
+            LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
+        let token = "live-websocket-test-token-long-enough";
+        let app = App {
+            hub,
+            token: Arc::new(token.into()),
+            auto_layout: true,
+            live: Some(source.handle()),
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let uri = format!("ws://{}/ws", listener.local_addr()?);
+        let task = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                Router::new().route("/ws", get(upgrade)).with_state(app),
+            )
+            .await
+            .unwrap();
+        });
+        struct Abort(tokio::task::JoinHandle<()>);
+        impl Drop for Abort {
+            fn drop(&mut self) {
+                self.0.abort();
+            }
+        }
+        let _task = Abort(task);
+        let (mut socket, _) = connect_async(uri).await?;
+        async fn command(
+            socket: &mut tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+            value: Value,
+        ) -> Result<()> {
+            socket
+                .send(Wire::Text((serde_json::to_string(&value)? + "\n").into()))
+                .await?;
+            Ok(())
+        }
+        async fn receive(
+            socket: &mut tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+            kind: &str,
+        ) -> Result<Value> {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    let frame = socket.next().await.context("Live socket closed")??;
+                    if !frame.is_text() {
+                        continue;
+                    }
+                    let value: Value = serde_json::from_str(frame.to_text()?)?;
+                    ensure!(value["type"] != "error", "Live server error: {value}");
+                    if value["type"] == kind {
+                        return Ok(value);
+                    }
+                }
+            })
+            .await?
+        }
+        command(&mut socket,json!({"type":"hello_request","protocol":PROTOCOL,"token":token,"max_minor":1,"extensions":["live","instance_poses","entity_attachments","multi_view"],"ts_client":1})).await?;
+        let hello = receive(&mut socket, "hello").await?;
+        assert!(
+            hello["extensions"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("live"))
+        );
+        let rec = re_sdk::RecordingStreamBuilder::new("live_websocket_app")
+            .connect_grpc_opts(format!("rerun+http://{address}/proxy"))?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("world/points", &Points3D::new([[0., 0., 0.]]))?;
+        rec.flush_blocking()?;
+        receive(&mut socket, "recording").await?;
+        receive(&mut socket, "scene").await?;
+        command(
+            &mut socket,
+            json!({"type":"time_request","mode":"follow_live"}),
+        )
+        .await?;
+        let time = receive(&mut socket, "time").await?;
+        assert_eq!(time["mode"], "follow_live");
+        receive(&mut socket, "scene").await?;
+        for frame in 1..10 {
+            rec.set_time_sequence("frame", frame);
+            rec.log("world/points", &Points3D::new([[frame as f32, 0., 0.]]))?;
+            rec.flush_blocking()?;
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        loop {
+            let scene = receive(&mut socket, "scene").await?;
+            if scene["t"] == 9 {
+                break;
+            }
+        }
+        command(&mut socket, json!({"type":"time_request","mode":"paused"})).await?;
+        let paused = receive(&mut socket, "time").await?;
+        assert_eq!(paused["mode"], "paused");
+        assert_eq!(
+            paused["t"], 9,
+            "Leaving follow-live jumped back to the replay clock anchor"
+        );
+        assert_eq!(receive(&mut socket, "scene").await?["t"], 9);
+        command(&mut socket, json!({"type":"time_request","t":0})).await?;
+        let time = receive(&mut socket, "time").await?;
+        assert_eq!(time["mode"], "paused");
+        let scene = receive(&mut socket, "scene").await?;
+        assert_eq!(scene["t"], 0);
+        rec.set_time_sequence("frame", 12);
+        rec.log("world/points", &Points3D::new([[12., 0., 0.]]))?;
+        rec.flush_blocking()?;
+        let until = tokio::time::Instant::now() + Duration::from_millis(250);
+        while let Ok(Some(frame)) = tokio::time::timeout_at(until, socket.next()).await {
+            let frame = frame?;
+            if !frame.is_text() {
+                continue;
+            }
+            let value: Value = serde_json::from_str(frame.to_text()?)?;
+            assert_ne!(
+                value["type"], "scene",
+                "Paused live recording replaced its complete scene"
+            );
+        }
+        source.close()?;
+        loop {
+            let state = receive(&mut socket, "source_state").await?;
+            if state["state"] == "closed" {
+                assert_eq!(state["transport_ready"], false);
+                break;
+            }
+        }
+        command(&mut socket, json!({"type":"time_request","t":12})).await?;
+        assert_eq!(receive(&mut socket, "scene").await?["t"], 12);
+        socket.close(None).await?;
+        Ok(())
+    }
+    #[test]
+    fn sdk_mixed_archetypes_have_independent_live_wall_clock_caps() -> Result<()> {
+        use rerun_xr_ingest::live::dirty::DirtySnapshot;
+        let (rec, memory) =
+            re_sdk::RecordingStreamBuilder::new("live_independent_caps").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("world/mixed", &Points3D::new([[0., 0., 0.]]))?;
+        rec.log(
+            "world/mixed",
+            &re_sdk_types::archetypes::Mesh3D::new([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]])
+                .with_triangle_indices([[0, 1, 2]]),
+        )?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in memory.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        let mut client = ClientSession {
+            wire_minor: 1,
+            entity_attachments: true,
+            ..Default::default()
+        };
+        client.activate(&hub, store)?;
+        client.scene(&mut hub)?;
+        client.follow_live = true;
+        let mut state = LiveClient::new()?;
+        state.configure(&client, &hub)?;
+        let dirty = DirtySnapshot {
+            revision: 2,
+            full: true,
+            spatial: false,
+            urgent: false,
+            entities: Default::default(),
+            subtrees: Default::default(),
+        };
+        state.scheduler.offer(&dirty, Some(123))?;
+        let first = state.scheduler.prepare(0, 65536)?.unwrap();
+        assert!(state.scheduler.commit(0, &first)?);
+        let dirty = DirtySnapshot {
+            revision: 3,
+            full: false,
+            entities: ["world/mixed".into()].into_iter().collect(),
+            ..dirty
+        };
+        state.scheduler.offer(&dirty, Some(125))?;
+        assert!(state.scheduler.prepare(99_999_999, 65536)?.is_none());
+        let point = state.scheduler.prepare(100_000_000, 65536)?.unwrap();
+        assert_eq!(point.deliveries.len(), 1);
+        assert_eq!(
+            point.deliveries[0].key.class,
+            scene_parts::Class::Points as u16
+        );
+        assert!(state.scheduler.commit(100_000_000, &point)?);
+        assert!(state.scheduler.prepare(499_999_999, 65536)?.is_none());
+        let mesh = state.scheduler.prepare(500_000_000, 65536)?.unwrap();
+        assert_eq!(mesh.deliveries.len(), 1);
+        assert_eq!(
+            mesh.deliveries[0].key.class,
+            scene_parts::Class::Meshes as u16
+        );
+        Ok(())
+    }
+    async fn await_messages(source: &LiveSource, after: u64) -> Result<()> {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while source.status().log_messages <= after {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        Ok(())
+    }
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn growing_sdk_catalog_preserves_source_ids_cursor_and_resources() -> Result<()> {
+        let hub = Arc::new(Mutex::new(StoreHub::default()));
+        let (mut source, address) =
+            LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
+        let app = App {
+            hub,
+            token: Arc::new("live-metadata-test-token-long-enough".into()),
+            auto_layout: true,
+            live: Some(source.handle()),
+        };
+        let rec = re_sdk::RecordingStreamBuilder::new("live_catalog_app_integration")
+            .connect_grpc_opts(format!("rerun+http://{address}/proxy"))?;
+        rec.set_time_sequence("frame", 1);
+        rec.log("world/z", &Points3D::new([[1., 2., 3.]]))?;
+        rec.flush_blocking()?;
+        await_messages(&source, 0).await?;
+        // SetStoreInfo may arrive before the point chunk.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                if source
+                    .snapshot()
+                    .is_ok_and(|s| s.recordings.iter().any(|r| !r.timelines.is_empty()))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        let mut client = ClientSession {
+            live_source: Some(source.handle()),
+            multi_view: true,
+            wire_minor: 1,
+            ..Default::default()
+        };
+        let frames = metadata(&app, &mut client, &source.snapshot()?)?;
+        assert!(frames.iter().any(|f| f["type"] == "recording"));
+        let original = client.entities["/world/z"];
+        let cursor = client.time;
+        let blobs = client.blobs.clone();
+        let cache = client.grid_cache.clone();
+        let previous = source.status().log_messages;
+        rec.set_time_sequence("frame", 9);
+        rec.log("world/a", &Points3D::new([[4., 5., 6.]]))?;
+        rec.flush_blocking()?;
+        await_messages(&source, previous).await?;
+        let frames = metadata(&app, &mut client, &source.snapshot()?)?;
+        assert!(
+            frames
+                .iter()
+                .all(|f| f["type"] != "scene" && f["type"] != "recording")
+        );
+        assert_eq!(client.entities["/world/z"], original);
+        assert_ne!(client.entities["/world/a"], original);
+        assert_eq!(client.time, cursor);
+        assert!(Arc::ptr_eq(&client.blobs, &blobs));
+        assert!(Arc::ptr_eq(&client.grid_cache, &cache));
+        let mut later = ClientSession {
+            live_source: Some(source.handle()),
+            ..Default::default()
+        };
+        let store = client.store.as_ref().unwrap();
+        later.activate(&app.hub.lock().unwrap(), store.clone())?;
+        assert_eq!(later.entities, client.entities);
+        assert!(source.close()? < Duration::from_secs(2));
+        Ok(())
+    }
+}

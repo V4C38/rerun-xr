@@ -10,13 +10,14 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow }
         public static readonly Rect PreviousRect = new Rect(-310, -71, 40, 32);
         public static readonly Rect NextRect = new Rect(-264, -71, 40, 32);
         public static readonly Rect RailRect = new Rect(-210, -66, 474, 22);
         public static readonly Rect TimelineRect = new Rect(-310, 16, 210, 28);
         public static readonly Rect PlayRect = new Rect(-310, -28, 82, 30);
         public static readonly Rect SpeedRect = new Rect(-220, -28, 76, 30);
+        public static readonly Rect FollowRect = new Rect(-132,-28,82,30);
         public static readonly Rect ReducedRect = new Rect(-88, 16, 144, 28);
         public static readonly Rect ViewsRect = new Rect(234, 44, 32, 26);
         public static readonly Rect HideRect = new Rect(274, 44, 38, 26);
@@ -35,7 +36,8 @@ namespace RerunXR.Presentation
         string highlightTimeline;
         TimelineRange? densityHighlight;
         public TimelineDensityGraphic DensityGraph => densityGraph;
-        Text playText, speedText, reducedText;
+        Text playText, speedText, reducedText, followText;
+        Graphic follow;
         Control active, hover;
         Font font;
         readonly List<Graphic> activityBands = new List<Graphic>();
@@ -56,7 +58,8 @@ namespace RerunXR.Presentation
             timeline.font=theme.MonoFont;time.font=theme.MonoFont;
             play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+8,PlayRect.y+7,16,16),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+24,PlayRect.y,PlayRect.width-26,PlayRect.height), theme.Size(theme.bodySize), TextAnchor.MiddleCenter);
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 13, TextAnchor.MiddleCenter);
-            status = Label("Status", "", new Rect(-132, -28, 442, 30), 11);
+            follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text","Live",FollowRect,theme.Size(theme.bodySize),TextAnchor.MiddleCenter);
+            status = Label("Status", "", new Rect(-42, -28, 352, 30), 11);
             Surface("Rail", new Rect(RailRect.x, -58, RailRect.width, 6), theme.stroke);
             fill = Surface("Delivered position", new Rect(RailRect.x, -58, 0, 6), theme.selection);
             var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
@@ -73,13 +76,15 @@ namespace RerunXR.Presentation
             time.text = definition == null ? "" : definition.time_type == "temporal"
                 ? "+" + (((decimal)owner.Session.Timeline.Current.t-definition.range[0])/1_000_000_000m).ToString("0.000", CultureInfo.InvariantCulture) + " s"
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
-            status.text = owner.Status;
+            status.text = owner.LiveStatusText;
             playText.text = owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
             playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
             chrome.SetState(hover!=Control.None,Captured);
             speedText.text = (owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
+            var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
+            followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             var fraction = definition == null ? 0 : (float)definition.Bounds.Fraction(owner.Session.Timeline.Current.t);
             SetRect(fill.rectTransform, new Rect(RailRect.x, -58, RailRect.width * fraction, 6));
@@ -131,10 +136,11 @@ namespace RerunXR.Presentation
         }
         void Update() { Refresh(); }
         Color Tint(Control control) => active == control ? theme.selection : hover == control ? theme.hover : theme.title;
-        static Control Hit(Vector2 p)
+        Control Hit(Vector2 p)
         {
             if (ViewsRect.Contains(p)) return Control.Views;
             if (ReducedRect.Contains(p)) return Control.Reduced;
+            if (FollowRect.Contains(p)&&LiveSourceCatalog.Negotiated(owner?.Session?.Hello)) return Control.Follow;
             if (PlayRect.Contains(p)) return Control.Play;
             if (SpeedRect.Contains(p)) return Control.Speed;
             if (PreviousRect.Contains(p)) return Control.Previous;
@@ -165,6 +171,7 @@ namespace RerunXR.Presentation
                 {
                     case Control.Views: owner.RestoreViews(); break;
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
+                    case Control.Follow: owner.ToggleFollowLive(); break;
                     case Control.Play: owner.TogglePlayback(); break;
                     case Control.Speed: owner.ChangePlaybackSpeed(); break;
                     case Control.Previous: owner.Scrub(-1); break;

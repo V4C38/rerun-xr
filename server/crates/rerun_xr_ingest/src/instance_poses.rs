@@ -104,20 +104,8 @@ impl StoreHub {
                 .filter(|time| !time.is_static())
                 .map(|t| t.as_i64())
                 .collect::<BTreeSet<_>>();
-            let hz = if times.len() < 2 {
-                0.
-            } else {
-                (times.len() - 1) as f64
-                    / (*times.last().unwrap() as i128 - *times.first().unwrap() as i128) as f64
-                    * if temporal { 1e9 } else { 30. }
-            };
-            let mut sampled = if temporal {
-                rerun_xr_scene::temporal_sample(cursor, cap, hz)?
-            } else if hz > cap as f64 {
-                rerun_xr_scene::sequence_sample(cursor, cap, 30)?
-            } else {
-                cursor
-            };
+            let hz = crate::sampling::source_rate(&times, cursor, temporal, times.is_empty());
+            let mut sampled = crate::sampling::sample_time(cursor, cap, hz, temporal)?;
             if let Some(&first) = times.first().filter(|&&t| t > sampled && t <= cursor) {
                 sampled = first;
             }

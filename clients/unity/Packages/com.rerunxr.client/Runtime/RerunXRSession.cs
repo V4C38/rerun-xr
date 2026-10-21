@@ -81,6 +81,21 @@ namespace RerunXR.Client
         public SceneState Scene { get; } = new SceneState();
         public BlobCache Blobs { get; }
         public TimelineView Timeline { get; } = new TimelineView();
+        public LiveSourceCatalog LiveSources {get;}=new LiveSourceCatalog();
+        public ulong LiveRecordingRevision {get;private set;}
+        public Task SetFollowLiveAsync(bool enabled,CancellationToken cancellation)=>SendAsync(LiveSourceCatalog.FollowRequest(Hello,enabled),cancellation);
+        readonly Dictionary<uint,ulong> logRequests=new Dictionary<uint,ulong>();
+        public event Action<RecordedLogPage>? TextLogReceived;
+        public async Task RequestTextLogsAsync(uint viewId,ulong requestId,string severity,string search,JObject? before,JObject? after,CancellationToken cancellation)
+        {
+            if((Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidOperationException("Rich panels were not negotiated");
+            if(before!=null&&after!=null || PanelJson.Utf8Size(search)>256 || PanelJson.Utf8Size(severity)>64)throw new ArgumentException("Invalid log page request");
+            if(!SubscribedViews.Contains(viewId))throw new InvalidOperationException("Log panel is hidden");
+            if(logRequests.TryGetValue(viewId,out var previous)&&requestId<=previous)throw new ArgumentException("Log request IDs must increase");
+            if(logRequests.Count>=64&&!logRequests.ContainsKey(viewId))throw new InvalidOperationException("Too many log views");
+            logRequests[viewId]=requestId;
+            await SendAsync(new{type="textlog_request",view_id=viewId,request_id=requestId,store_id=(string?)Recording?["store_id"],timeline=Timeline.Current.timeline,t=Timeline.Current.t,limit=128,levels=severity=="ALL"?Array.Empty<string>():new[]{severity},filter=search,before,after},cancellation);
+        }
         public event Action<ulong>? BlobUnavailable;
         public string? PlaybackDiagnostic { get; private set; }
         public JObject? Hello { get; private set; }
@@ -99,7 +114,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "timeline_density", "instance_poses", "capsule_dimensions" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -155,7 +170,15 @@ namespace RerunXR.Client
                     case "POSE":
                         if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true)throw new InvalidDataException("Instance poses were not negotiated");
                         _ = new PoseTile(bytes); break;
-                    case "SERS": _ = new SeriesTile(bytes); break;
+                    case "SERS":
+                        var seriesTile=new SeriesTile(bytes);
+                        if(seriesTile.Series.Any(series=>series.Values!=null)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich series layout was not negotiated");
+                        foreach(var plot in Scene.Representations.Where(entity=>entity.kind=="series"&&entity.blob_ids.Contains(header.BlobId)))
+                            if(plot.Parameters["channels"] is JArray channelMetadata) {
+                                var channels=PlotChannelStyle.Read(channelMetadata);
+                                if(seriesTile.ViewId!=plot.view_id||!seriesTile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("SERS source metadata differs");
+                            }
+                        break;
                     case "VSMP":
                         RequireVideoNegotiation();
                         if(bytes.Length>VideoPlayback.WindowBytes)throw new InvalidDataException("Video sample exceeds negotiated input window");
@@ -187,9 +210,22 @@ namespace RerunXR.Client
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
                     outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
-                    densities.Clear(); DensityRevision++;
+                    densities.Clear(); DensityRevision++; logRequests.Clear();
                     StopVideos();
-                    Recording = message; Timelines = timelines; break;
+                    Recording = message; Timelines = timelines; LiveRecordingRevision=0; break;
+                case "source_state":
+                    if(!LiveSourceCatalog.Negotiated(Hello))throw new InvalidDataException("Live source state was not negotiated");
+                    LiveSources.Apply(message);break;
+                case "recording_update":
+                    if(!LiveSourceCatalog.Negotiated(Hello)||Recording==null)throw new InvalidDataException("Live recording update was not negotiated/activated");
+                    var delta=LiveRecordingDelta.Read(Recording,message);
+                    if(delta.Revision<LiveRecordingRevision)break;
+                    if(delta.Revision==LiveRecordingRevision&&LiveRecordingRevision!=0){if(!JToken.DeepEquals(delta.Recording,Recording))throw new InvalidDataException("Conflicting live recording revision");break;}
+                    foreach(var oldDensity in densities.Keys.ToArray()) {
+                        var nextDefinition=delta.Timelines.FirstOrDefault(value=>value.name==oldDensity);
+                        if(nextDefinition==null||densities[oldDensity].Bounds.Start!=nextDefinition.Bounds.Start||densities[oldDensity].Bounds.End!=nextDefinition.Bounds.End){densities.Remove(oldDensity);DensityRevision++;}
+                    }
+                    Recording=delta.Recording;Timelines=delta.Timelines;LiveRecordingRevision=delta.Revision;break;
                 case "subscription":
                     var views = message["views"]?.ToObject<uint[]>() ?? throw new InvalidDataException("Missing subscription views");
                     if (views.Distinct().Count() != views.Length || views.Any(v => (Blueprint?["views"] as JArray)?.Any(view => (uint?)view["view_id"] == v) != true)) throw new InvalidDataException("Unknown subscription view");
@@ -228,11 +264,18 @@ namespace RerunXR.Client
                     var stopped=VideoStreamConfiguration.UInt(message["stream_id"]);
                     if(Videos.Stop(stopped))VideoStopped?.Invoke(stopped);
                     break;
+                case "textlog":
+                    if((Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich panels were not negotiated");
+                    if((string?)message["store_id"]!=(string?)Recording?["store_id"]||(string?)message["timeline"]!=Timeline.Current.timeline)break;
+                    var logPage=RecordedLogPage.Read(message);
+                    if(logRequests.TryGetValue(logPage.ViewId,out var expected)&&expected==logPage.RequestId&&SubscribedViews.Contains(logPage.ViewId))TextLogReceived?.Invoke(logPage);
+                    break;
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
                     foreach(var index in message.SelectTokens("entities[*].labels[*].pose_index").Concat(message.SelectTokens("entities[*].attachments[*].labels[*].pose_index")))
                         if(StrictJson.Unsigned64(index)>uint.MaxValue)throw new InvalidDataException("Label pose index exceeds source range");
+                    if(message.SelectTokens("entities[*].kind").Concat(message.SelectTokens("entities[*].attachments[*].kind")).Any(kind=>(string?)kind=="text_log"||(string?)kind=="text_document"||(string?)kind=="panel_diagnostic")&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich panels were not negotiated");
                     var snapshot = message.ToObject<SceneSnapshot>() ?? throw new InvalidDataException("Invalid scene");
                     if(snapshot.entities==null || snapshot.entities.Any(entity=>entity==null))throw new InvalidDataException("Invalid scene entities");
                     if (snapshot.entities.Any(e => e.attachments != null && e.attachments.Length > 0) &&

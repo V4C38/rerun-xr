@@ -255,6 +255,15 @@ pub fn scene_videos(
             return Ok(Vec::new());
         }
     }
+    if let Some(scope) = &client.extraction_scope {
+        excluded.extend(
+            hub.catalog()
+                .into_iter()
+                .filter(|r| Some(r.store_id.as_str()) == client.store.as_deref())
+                .flat_map(|r| r.entities)
+                .filter(|path| !scope.allows(scene_parts::Class::Video, path)),
+        );
+    }
     let sources = hub.videos_at(store, &client.timeline, client.time, &excluded)?;
     let mut entities = Vec::new();
     // Reserve encoded current/pending snapshots for every visible source. A
@@ -325,6 +334,7 @@ pub fn scene_videos(
                     .playback
                     .as_ref()
                     .is_some_and(|clock| clock.playing())
+                    || client.follow_live
                 {
                     client
                         .video_frames
@@ -382,6 +392,7 @@ pub fn scene_videos(
         }
         for view in views {
             let mut params = json!({"entity_path":source.path,"source_path":source.source_path,"video":true,"transcoded":!native,"decoder_failure":client.failed_video_entities.get(&entity_idx),"codec":codec,"source_identity":source.source_identity,"width":source.width,"height":source.height,"timescale":source.timescale,"target_pts":source.target_pts,"reason":reason,"panel_visible":true,"source_resolution":[source.width,source.height],"opacity":1,"filter":1});
+            params["rate_class"] = json!(if native { "video" } else { "video_transcoded" });
             let delivered = if let Some(frame) = &frame {
                 params["resolution"] = json!([frame.tile.width, frame.tile.height]);
                 params["sample_time"] = json!(frame.sample_time);

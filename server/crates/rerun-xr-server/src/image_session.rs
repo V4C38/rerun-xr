@@ -57,6 +57,13 @@ pub fn overlays(
         .map(|(path, _)| path.as_str())
         .collect::<Vec<_>>();
     for origin in &client.image_origins {
+        if client
+            .extraction_scope
+            .as_ref()
+            .is_some_and(|scope| !scope.allows(scene_parts::Class::Images, origin))
+        {
+            continue;
+        }
         let visible = client.layout.as_ref().is_none_or(|layout| {
             layout
                 .image_views

@@ -39,6 +39,7 @@ namespace RerunXR.Presentation
                 if (panel.NearSurface(tip)) { nearRay = new Ray(tip-panel.transform.forward*.1f,panel.transform.forward); nearest=Mathf.Abs(Vector3.Dot(tip-panel.transform.position,panel.transform.forward)); }
                 foreach (var plot in presenter.PlotPanels)
                     if (plot.TryNearSurface(tip,out var ray,out var distance) && distance<nearest) {nearest=distance;nearRay=ray;}
+                foreach(var text in presenter.TextPanels)if(text.TryNearSurface(tip,out var textRay,out var textDistance)&&textDistance<nearest){nearest=textDistance;nearRay=textRay;}
                 if (presenter.images != null && presenter.images.TryNearSurface(tip,out var imageRay,out var imageDistance) && imageDistance<nearest) {nearest=imageDistance;nearRay=imageRay;}
                 if (presenter.depthPanels != null && presenter.depthPanels.TryNearSurface(tip,out var depthRay,out var depthDistance) && depthDistance<nearest) {nearest=depthDistance;nearRay=depthRay;}
                 if (presenter.videos != null && presenter.videos.TryNearSurface(tip,out var videoRay,out var videoDistance) && videoDistance<nearest) {nearest=videoDistance;nearRay=videoRay;}
@@ -57,7 +58,7 @@ namespace RerunXR.Presentation
             }
             ReleaseAll(); previousHeld = false;
         }
-        void ReleaseAll() { presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); }
+        void ReleaseAll() { presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
         public void SubmitRay(Ray ray, bool held, int source = 4)
@@ -69,10 +70,10 @@ namespace RerunXR.Presentation
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
             var captured = (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
-            foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;
+            foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
             if (held && !captured && (source == 2 || source == 3) && PanelMotion.TryTitleHit(ray,out var title,out var titleDistance))
             { ReleaseAll(); previousHeld=held; return; }
-            var kind=0; SeriesPanelRenderer targetPlot=null; var nearest=float.PositiveInfinity;
+            var kind=0; SeriesPanelRenderer targetPlot=null;RecordedTextPanelRenderer targetText=null; var nearest=float.PositiveInfinity;
             // Keep an active drag captured until release, even when its ray crosses a peer.
             if (held && previousHeld)
             {
@@ -82,12 +83,14 @@ namespace RerunXR.Presentation
                 if (presenter.images?.Captured ?? false) kind=4;
                 if (presenter.depthPanels?.Captured ?? false) kind=5;
                 if (presenter.videos?.Captured ?? false) kind=6;
+                foreach(var text in presenter.TextPanels)if(text.Captured){kind=7;targetText=text;break;}
             }
             if (kind==0)
             {
                 if (panel.Interactive && new Plane(panel.transform.forward,panel.transform.position).Raycast(ray,out var distance) && distance>=0 && distance<=5 && new Rect(-330,-80,660,160).Contains((Vector2)panel.transform.InverseTransformPoint(ray.GetPoint(distance)))) {kind=1;nearest=distance;}
                 foreach (var plot in presenter.PlotPanels)
                     if (plot.RaycastDistance(ray,out var hit) && hit<nearest) {kind=2;targetPlot=plot;nearest=hit;}
+                foreach(var text in presenter.TextPanels)if(text.RaycastDistance(ray,out var textHit)&&textHit<nearest){kind=7;targetText=text;nearest=textHit;}
                 if (presenter.WorkspacePanels!=null && presenter.WorkspacePanels.RaycastDistance(ray,out var treeHit) && treeHit<nearest) {kind=3;nearest=treeHit;}
                 if (presenter.images!=null && presenter.images.RaycastDistance(ray,out var imageHit) && imageHit<nearest) {kind=4;nearest=imageHit;}
                 if (presenter.depthPanels!=null && presenter.depthPanels.RaycastDistance(ray,out var depthHit) && depthHit<nearest) {kind=5;nearest=depthHit;}
@@ -95,6 +98,7 @@ namespace RerunXR.Presentation
             }
             if (kind!=1) panel.Release();
             foreach(var plot in presenter.PlotPanels) if(kind!=2 || plot!=targetPlot) plot.Release();
+            foreach(var text in presenter.TextPanels)if(kind!=7||text!=targetText)text.Release();
             if(kind!=3)presenter.WorkspacePanels?.Release();
             if(kind!=4)presenter.images?.Release();
             if(kind!=5)presenter.depthPanels?.Release();
@@ -105,6 +109,7 @@ namespace RerunXR.Presentation
             else if(kind==4)presenter.images.Pointer(ray,pressed,held);
             else if(kind==5)presenter.depthPanels.Pointer(ray,pressed,held);
             else if(kind==6)presenter.videos.Pointer(ray,pressed,held);
+            else if(kind==7)targetText.Pointer(ray,pressed,held);
             previousHeld = held;
         }
     }

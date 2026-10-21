@@ -1,0 +1,65 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client;
+using UnityEngine;
+namespace RerunXR.Presentation
+{
+    public sealed partial class WorkspacePresenter
+    {
+        readonly Dictionary<uint,RecordedTextPanelRenderer> textPanels=new Dictionary<uint,RecordedTextPanelRenderer>();
+        public IEnumerable<RecordedTextPanelRenderer> TextPanels=>textPanels.Values;
+        readonly Dictionary<uint,long> logCursors=new Dictionary<uint,long>();
+        double nextLogRefresh;
+        void ResetRecordedTextPanels(){foreach(var panel in textPanels.Values)Destroy(panel.gameObject);textPanels.Clear();logCursors.Clear();}
+        void ConfigureRecordedTextPanels(RerunXRSession session)
+        {
+            ResetRecordedTextPanels();session.TextLogReceived+=page=>{if(Session==session&&textPanels.TryGetValue(page.ViewId,out var panel))panel.Apply(page);};
+        }
+        void ApplyRecordedTextPanels(IEnumerable<SceneEntity> entities)
+        {
+            var parts=entities.Where(entity=>entity.kind=="text_log"||entity.kind=="text_document"||entity.kind=="panel_diagnostic").ToArray();var keep=new HashSet<uint>(parts.Select(entity=>entity.view_id));
+            foreach(var id in textPanels.Keys.Where(id=>!keep.Contains(id)).ToArray()){Destroy(textPanels[id].gameObject);textPanels.Remove(id);logCursors.Remove(id);}
+            foreach(var entity in parts) {
+                bool logs=entity.kind=="text_log";
+                if(!textPanels.TryGetValue(entity.view_id,out var panel)) {
+                    var root=new GameObject("Recorded text panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;root.transform.localScale=Vector3.one*.000625f*theme.xrScale;
+                    panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??"Recorded text",logs,theme,labels.font);
+                    panel.SelectionRequested+=key=>SetSelection(key);var viewId=entity.view_id;
+                    panel.PageRequested+=(request,severity,search,token,before)=>RequestRecordedTextPage(viewId,request,severity,search,token,before);
+                    textPanels.Add(viewId,panel);PanelMotion.SetPersistenceKey(panel.transform,"text."+(string)Session.Recording?["store_id"]+"."+viewId);
+                    if(logs){logCursors[viewId]=Session.Timeline.Current.t;panel.Request(null,false);}
+                }
+                if(entity.kind=="panel_diagnostic")panel.ShowDiagnostic((string)entity.Parameters["reason"]??"Source unavailable");
+                else if(!logs){var document=entity.Parameters["document"];if(document==null||document.Type==JTokenType.Null)panel.ClearDocument();else panel.Apply(RecordedDocument.Read(document));}
+            }
+        }
+        async void RequestRecordedTextPage(uint viewId,ulong request,string severity,string search,RecordedLogRow token,bool before)
+        {
+            var session=Session;if(session==null||lifetime==null)return;var cancellation=lifetime.Token;
+            try{await session.RequestTextLogsAsync(viewId,request,severity,search,before?token?.Cursor():null,before?null:token?.Cursor(),cancellation);}
+            catch(OperationCanceledException){}
+            catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
+        }
+        void UpdateRecordedTextPanels()
+        {
+            if(Session==null)return;int index=0;
+            foreach(var panel in textPanels.Values) {
+                bool visible=motion.Visibility!=WorkspaceVisibility.Hidden&&(WorkspacePanels==null||WorkspacePanels.VisibleViews.Contains(panel.ViewId));
+                var canvas=panel.GetComponent<Canvas>();canvas.enabled=visible;
+                var position=new Vector3(.6f,.25f+index*.32f,0);float scale=.000625f*theme.xrScale;
+                if(WorkspacePanels!=null&&WorkspacePanels.TryGetViewRect(panel.ViewId,out var rect)){position=new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0);scale=Mathf.Min(rect.width*1.6f/720,rect.height*.9f/420)*.94f;}
+                PanelMotion.ResolveSlot(motion,position,out var panelPosition,out var panelRotation);
+                var presentation=PanelMotion.Apply(panel.transform,motion,panelPosition,panelRotation,scale,motion.requested&&visible,index++);
+                panel.GetComponent<CanvasGroup>().alpha=presentation.Opacity;canvas.enabled&=presentation.Visibility!=WorkspaceVisibility.Hidden;
+            }
+            // Refresh source-window log pages at most four times per second while
+            // cursor moves. Explicit page/filter navigation remains immediate.
+            if(Time.unscaledTimeAsDouble>=nextLogRefresh){nextLogRefresh=Time.unscaledTimeAsDouble+.25;
+                foreach(var pair in logCursors.ToArray())if(pair.Value!=Session.Timeline.Current.t&&textPanels.TryGetValue(pair.Key,out var panel)&&panel.Interactive){logCursors[pair.Key]=Session.Timeline.Current.t;panel.Request(null,false);}
+            }
+        }
+    }
+}

@@ -185,6 +185,13 @@ pub fn admit(
         }
     }
     client.image_texture_overlap = retained.values().sum();
+    if let Some(scope) = &client.extraction_scope {
+        for (key, epoch) in &client.image_epochs {
+            if !scope.allows(scene_parts::Class::Images, &key.0) {
+                next_epochs.insert(key.clone(), epoch.clone());
+            }
+        }
+    }
     client.image_epochs = next_epochs;
     let grid_quotas = grids
         .iter()

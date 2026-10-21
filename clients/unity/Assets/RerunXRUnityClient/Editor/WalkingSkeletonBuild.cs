@@ -19,6 +19,7 @@ namespace RerunXR.Spikes.Editor
             PrepareDecoderPlugins();
             RerunXR.Presentation.Editor.PresentationAssetImporter.Prepare();
             var labelFontPath=RerunXR.Presentation.Editor.LabelFontAssets.Ensure();
+            RerunXR.Presentation.Editor.RecordedPanelFontAssets.Ensure();
             PlatformProbeBuild.Configure();
             PlayerSettings.allowUnsafeCode = true;
             var camera = Camera.main;
@@ -130,6 +131,7 @@ namespace RerunXR.Spikes.Editor
         public static void VideoAndroid() { Build("video"); }
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }
+        public static void PanelsAndroid() { Build("panels"); }
         static void Build(string milestone)
         {
             Configure();

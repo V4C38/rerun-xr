@@ -107,6 +107,7 @@ impl StoreHub {
             geometry_cap,
             mesh_cap,
             None,
+            &BTreeSet::new(),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -129,6 +130,35 @@ impl StoreHub {
             geometry_cap,
             mesh_cap,
             Some(options),
+            &BTreeSet::new(),
+        )
+    }
+    /// Suppress only ordinary panel parts actually extracted by this negotiated
+    /// client. Legacy clients and source diagnostic cards keep their cards.
+    #[allow(clippy::too_many_arguments)]
+    pub fn auxiliary_at_with_panel_paths(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        point_paths: &BTreeSet<String>,
+        geometry_cap: u32,
+        mesh_cap: u32,
+        options: Option<&crate::pose_options::GeometryOptions>,
+        converted_panels: &BTreeSet<String>,
+    ) -> Result<Vec<AuxiliaryEntity>> {
+        if let Some(options) = options {
+            options.validate()?;
+        }
+        self.auxiliary_at_impl(
+            store,
+            timeline,
+            time,
+            point_paths,
+            geometry_cap,
+            mesh_cap,
+            options,
+            converted_panels,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -141,6 +171,7 @@ impl StoreHub {
         geometry_cap: u32,
         mesh_cap: u32,
         options: Option<&crate::pose_options::GeometryOptions>,
+        converted_panels: &BTreeSet<String>,
     ) -> Result<Vec<AuxiliaryEntity>> {
         ensure!(
             (1..=10).contains(&geometry_cap) && (1..=2).contains(&mesh_cap),
@@ -242,6 +273,18 @@ impl StoreHub {
             ] {
                 archetypes.remove(name);
             }
+            if converted_panels.contains(&path.to_string()) {
+                archetypes.remove("rerun.archetypes.Measurements");
+                archetypes.remove("rerun.archetypes.TextLog");
+                #[cfg(feature = "ros")]
+                let generated_card =
+                    crate::ros::cards::reason(&recording.db, &query, path).is_some();
+                #[cfg(not(feature = "ros"))]
+                let generated_card = false;
+                if !generated_card {
+                    archetypes.remove("rerun.archetypes.TextDocument");
+                }
+            }
             #[cfg(feature = "ros")]
             archetypes.remove("rerun.archetypes.Asset3D");
             #[cfg(feature = "grids")]
@@ -262,7 +305,11 @@ impl StoreHub {
                 .filter(|name| !supported.contains(&name.as_str()))
                 .cloned()
                 .collect::<Vec<_>>();
-            if !unknown.is_empty() {
+            if !unknown.is_empty()
+                && options
+                    .and_then(|o| o.primitive_paths.as_ref())
+                    .is_none_or(|paths| paths.contains(&path.to_string()))
+            {
                 let reason = format!(
                     "Archetype not implemented in local viewer: {}",
                     unknown.join(", ")
@@ -291,6 +338,16 @@ impl StoreHub {
                 .into_iter()
                 .filter(|name| archetypes.contains(*name))
             {
+                let allowed = options.and_then(|options| {
+                    if archetype == "rerun.archetypes.Mesh3D" {
+                        options.mesh_paths.as_ref()
+                    } else {
+                        options.primitive_paths.as_ref()
+                    }
+                });
+                if allowed.is_some_and(|paths| !paths.contains(&path.to_string())) {
+                    continue;
+                }
                 let archetypes = BTreeSet::from([archetype.to_owned()]);
                 let primary = if archetypes.contains("rerun.archetypes.Mesh3D") {
                     Some((a::Mesh3D::descriptor_vertex_positions().component, mesh_cap))

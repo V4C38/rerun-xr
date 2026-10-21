@@ -175,6 +175,7 @@ pub fn reduce(
 ) -> Series {
     let mut out = Series {
         series_idx: id,
+        values: None,
         times: vec![],
         min: vec![],
         max: vec![],

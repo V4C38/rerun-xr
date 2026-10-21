@@ -12,7 +12,7 @@ using UnityEngine.XR;
 
 namespace RerunXR.Presentation
 {
-    public sealed class WorkspacePresenter : MonoBehaviour
+    public sealed partial class WorkspacePresenter : MonoBehaviour
     {
         public Camera view;
         public PointRenderer points;
@@ -81,6 +81,7 @@ namespace RerunXR.Presentation
         long selectionDetailsRevision = -1;
         bool dirty, fitted, hasFittedGeometry;
         float lastScrub;
+        PresentationPreferences presentationPreferences;
         float nextTimeRequest;
         long? pendingTime;
         string pendingTimeline;
@@ -127,7 +128,7 @@ namespace RerunXR.Presentation
             Manipulator = GetComponent<WorkspaceManipulator>(); Manipulator.mapBase = MapBase;
             var wrist = gameObject.AddComponent<WristTogglePresentation>(); wrist.Configure(theme); Manipulator.wrist = wrist;
             SetDominantHand(PlayerPrefs.GetInt("rerunxr.dominantRight", 1) != 0, false);
-            Manipulator.Released += () => PlayerPrefs.SetFloat("rerunxr.workspaceScale", motion.targetScale);
+            Manipulator.Released += () => presentationPreferences?.SaveMapScale(motion.targetScale);
             SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion", 0) != 0, false);
             images.FocusRequested += FocusEntity;
             images.SelectionRequested += key => SetSelection(key);
@@ -139,7 +140,7 @@ namespace RerunXR.Presentation
             videoAckTask=null;
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
-            var session = new RerunXRSession(); session.BlobUnavailable += images.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session; Ready = fitted = hasFittedGeometry = false;
+            var session = new RerunXRSession(); session.BlobUnavailable += images.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session; ConfigureRecordedTextPanels(session); Ready = fitted = hasFittedGeometry = false;
             points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); depths.ResetScene(); depthPanels.ResetScene(); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); videos.ResetScene();failedVideoStreams.Clear();
             session.VideoDecoderCodecs=VideoDecoderCapabilities.GetSupportedCodecs();session.MaxVideoStreams=2;
             var arguments=Environment.GetCommandLineArgs();
@@ -174,7 +175,8 @@ namespace RerunXR.Presentation
                         Ready = fitted = hasFittedGeometry = false; sceneHalfHeight = fittedExtent = 0; pendingTime = null;
                         haveSourceBounds = haveWorkspaceBounds = false; SetSelection(null); PresentationError = null; motion.ContentReady = false;
                         PanelMotion.PersistenceScope = (string)session.Recording?["application_id"] ?? (string)session.Recording?["store_id"] ?? "rerun-xr";
-                        foreach (var oldPlot in plotPanels.Values) Destroy(oldPlot.gameObject); plotPanels.Clear();
+                        presentationPreferences=new PresentationPreferences(new UnityPresentationPreferenceStore(),PanelMotion.PersistenceScope);
+                        foreach (var oldPlot in plotPanels.Values) Destroy(oldPlot.gameObject); plotPanels.Clear(); ResetRecordedTextPanels();
                         points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); depths.ResetScene(); depthPanels.ResetScene(); videos.ResetScene();
                     }
                     if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG " || type == "INST" || type == "SERS") dirty = true;
@@ -260,6 +262,7 @@ namespace RerunXR.Presentation
                     var uploadRemaining=(motion.manipulating?2:6)*1024*1024-LastVideoUploadBytes;
                     int Allow(int requested){var allowance=Math.Min(Math.Max(0,uploadRemaining),requested);uploadRemaining-=allowance;return allowance;}
                     var posesReady = points.PoseResources.Apply(poseIds, Session.Blobs, Allow(motion.manipulating ? 64*1024 : 256*1024));
+                    points.SetLiveMode(Session.Timeline.Current.mode == "follow_live");
                     var pointsReady = points.Apply(ids, Session.Blobs, Allow(motion.manipulating ? 512 * 1024 : 1024 * 1024));
                     var instancesReady = instances.Apply(instanceIds, Session.Blobs, Allow(motion.manipulating ? 64 * 1024 : 256 * 1024));
                     instances.Visible.Clear(); instances.Visible.AddRange(instanceIds);
@@ -320,7 +323,7 @@ namespace RerunXR.Presentation
                             workspaceBounds = bounds; haveWorkspaceBounds = true;
                             points.recordingCenter = bounds.center;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
-                            motion.SetInitialScale(PlayerPrefs.GetFloat("rerunxr.workspaceScale", Mathf.Min(1, .6f / extent)));
+                            motion.SetInitialScale(presentationPreferences?.MapScale(Mathf.Min(1, .6f / extent)) ?? Mathf.Min(1, .6f / extent));
                             fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
                         }
                         }
@@ -353,6 +356,7 @@ namespace RerunXR.Presentation
                 plot.GetComponent<CanvasGroup>().alpha = plotMotion.Opacity;
                 plot.GetComponent<Canvas>().enabled &= plotMotion.Visibility != WorkspaceVisibility.Hidden;
             }
+            UpdateRecordedTextPanels();
             if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive(motion.Visibility != WorkspaceVisibility.Hidden || !Ready);
             if (panel != null)
             {
@@ -408,6 +412,27 @@ namespace RerunXR.Presentation
             videos.Stop(streamId);
             SendReplayControl(new {type="video_failed",stream_id=streamId,entity_idx=entityIdx,reason=reason.Length>512?reason.Substring(0,512):reason});
         }
+        LiveSourceFacts ActiveLiveSource
+        {
+            get {var sourceId=(string)Session?.Recording?["source_id"]??"live";return Session!=null&&Session.LiveSources.Sources.TryGetValue(sourceId,out var source)?source:null;}
+        }
+        string LiveSourceError=>ActiveLiveSource?.Phase==LiveSourcePhase.Failed||ActiveLiveSource?.Phase==LiveSourcePhase.ResyncRequired
+            ?(ActiveLiveSource.Reason??(ActiveLiveSource.Phase==LiveSourcePhase.ResyncRequired?"Source needs resync":"Source failed")):null;
+        public string LiveStatusText
+        {
+            get {
+                var source=ActiveLiveSource;if(source==null)return Status;
+                var status=source.Phase switch {LiveSourcePhase.Connecting=>"Source connecting",LiveSourcePhase.Streaming=>Session.Timeline.Current.mode=="follow_live"?"Live":"Source streaming",LiveSourcePhase.Reconnecting=>"Source reconnecting",LiveSourcePhase.Closed=>"Source closed",LiveSourcePhase.Failed=>"Source failed",_=>"Source needs resync"};
+                return status+((bool?)Session.Recording?["history_truncated"]==true?" · history truncated":source.UpstreamHistoryComplete==null?" · prior history unknown":"");
+            }
+        }
+        public void ToggleFollowLive()
+        {
+            if(!Ready||Session==null||!LiveSourceCatalog.Negotiated(Session.Hello))return;
+            pendingTime=null;
+            depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
+            SendReplayControl(LiveSourceCatalog.FollowRequest(Session.Hello,Session.Timeline.Current.mode!="follow_live"));
+        }
         public void TogglePlayback()
         {
             if (!Ready || Session == null) return;
@@ -460,6 +485,7 @@ namespace RerunXR.Presentation
         }
         bool ApplyPlots(IEnumerable<SceneEntity> entities)
         {
+            ApplyRecordedTextPanels(entities);
             var series = entities.Where(e => e.kind == "series").ToArray();
             var keep = new HashSet<uint>(series.Select(e => e.view_id));
             foreach (var id in plotPanels.Keys.Where(id => !keep.Contains(id)).ToArray()) { Destroy(plotPanels[id].gameObject); plotPanels.Remove(id); }
@@ -481,6 +507,7 @@ namespace RerunXR.Presentation
                     plot.SetSelected(SelectedEntity);
                     plotPanels.Add(entity.view_id,plot);
                 }
+                if(entity.Parameters["channels"] is JArray channels)plot.SetChannels(PlotChannelStyle.Read(channels));
                 plot.SetTemporal((string)entity.Parameters["time_type"] != "sequence");
                 plot.SetWindow(start,end);
                 if (entity.Parameters["series"] is JArray names) foreach (var name in names.OfType<JObject>()) plot.SetSeriesName(name["entity_idx"].Value<uint>(), (string)name["name"]);
@@ -615,7 +642,9 @@ namespace RerunXR.Presentation
             }
             SetTimelineTarget(center);
             points.enabled = lines.enabled = meshes.enabled = depths.enabled = instances.enabled = voxels.enabled = grids.enabled = labels.enabled = motion.ContentReady;
-            MapBase.SetPresentation(center, radius, string.IsNullOrEmpty(PresentationError) && Session != null && (!Ready || !motion.ContentReady), PresentationError);
+            var sourceError=PresentationError??LiveSourceError;
+            var reconnecting=ActiveLiveSource?.Phase==LiveSourcePhase.Connecting||ActiveLiveSource?.Phase==LiveSourcePhase.Reconnecting;
+            MapBase.SetPresentation(center, radius, string.IsNullOrEmpty(sourceError) && Session != null && (!Ready || !motion.ContentReady||reconnecting), sourceError);
             var sourceVisible = SelectedEntity.HasValue && (WorkspacePanels?.SourceVisible(SelectedEntity.Value.EntityIndex) ?? true);
             if (Session != null && SelectedEntity.HasValue && (selectionRevision != Session.SceneRevision || selectedSourceVisible != sourceVisible))
             {

@@ -2,8 +2,8 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: remaining M2 geometry, image, panel and blueprint features.** Go2,
-M3 presentation, calibrated RGB-D, video and native grid/voxel replay pass their
+**Active work: live replay, rich recorded panels and recorded blueprints.** Go2,
+M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry and image composition pass their
 software gates. Authentic ROS scan/marker replay passes source/wire/Unity and
 package checks; real finite-lifetime/DELETEALL evidence remains missing. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
 and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
@@ -86,3 +86,20 @@ legacy compatibility. The actual Unity checks cover original source pixels, GPU
 backprojection and registered colors, all 12 colormaps, independent cloud/panel
 visibility, reverse seeks and bounded playback. Evidence stays in external
 `Builds/rgbd`; stereo, headset throughput and physical interaction remain open.
+
+
+Continuous SDK sources use `--connect rerun+http://127.0.0.1:9876/proxy`.
+For a local SDK endpoint, start the server with `--serve 127.0.0.1:9876`, then
+connect the producer to `rerun+http://127.0.0.1:9876/proxy`. `--live-memory-mib`
+sets the shared retention/cache limit (default 2048). The timeline's explicit
+Live control follows new source data; scrubbing or pausing leaves follow-live.
+Source growth updates recording metadata without resetting resource identities.
+Remote SDK ingress, pairing and TLS remain release work.
+
+Recorded rich panels support multi-column Scalars, SeriesLines, SeriesPoints and
+Measurements with source styles and uncertainty bands; logs have severity/text
+filters and paged recycled rows. Plain/Markdown documents and bounded CJK/emoji
+fallbacks share the existing pointer controls. Ordinary-source Unity regression:
+`scripts/dev run -- python3 scripts/verify-m2-renderers.py --only panels` after
+exporting the SDK fixture and its independent reference. That fixture is synthetic;
+the authentic Go2 recording remains the real robot replay regression.

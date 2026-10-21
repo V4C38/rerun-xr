@@ -46,6 +46,10 @@ fn resident(model: &CpuAsset) -> usize {
         + model.instances.len() * 104
 }
 impl AssetCache {
+    pub(crate) fn resident_bytes(&self) -> usize {
+        self.bytes
+    }
+
     fn get_or_load(
         &mut self,
         key: String,

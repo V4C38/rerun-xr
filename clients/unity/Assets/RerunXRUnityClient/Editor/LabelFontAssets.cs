@@ -81,7 +81,7 @@ namespace RerunXR.Presentation.Editor
         }
         static bool Required(string path)
         {
-            if (path == MobileShaderPath) return true;
+            if (path == MobileShaderPath || path == "Assets/TextMesh Pro/Shaders/TMP_Sprite.shader") return true;
             if (path.StartsWith("Assets/TextMesh Pro/Shaders/", StringComparison.Ordinal) && (path.EndsWith(".cginc", StringComparison.Ordinal) || path.EndsWith(".hlsl", StringComparison.Ordinal))) return true;
             return path == SettingsPath || path == "Assets/TextMesh Pro/Resources/Style Sheets/Default Style Sheet.asset" || path == "Assets/TextMesh Pro/Resources/LineBreaking Following Characters.txt" || path == "Assets/TextMesh Pro/Resources/LineBreaking Leading Characters.txt";
         }

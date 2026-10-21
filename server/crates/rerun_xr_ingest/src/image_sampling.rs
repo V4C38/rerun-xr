@@ -62,19 +62,8 @@ pub(crate) fn sample_driven(
         }
     }
     let static_data = times.is_empty();
-    let source_hz = if static_data || times.len() < 2 {
-        0.0
-    } else {
-        let duration = (*times.last().unwrap() as i128 - *times.first().unwrap() as i128) as f64;
-        (times.len() - 1) as f64 / duration * if temporal { 1e9 } else { 30.0 }
-    };
-    let mut sample_time = if temporal {
-        rerun_xr_scene::temporal_sample(time, cap, source_hz)?
-    } else if source_hz > cap as f64 {
-        rerun_xr_scene::sequence_sample(time, cap, 30)?
-    } else {
-        time
-    };
+    let source_hz = crate::sampling::source_rate(&times, time, temporal, static_data);
+    let mut sample_time = crate::sampling::sample_time(time, cap, source_hz, temporal)?;
     if let Some(&first) = times
         .first()
         .filter(|&&first| first > sample_time && first <= time)
@@ -176,5 +165,71 @@ pub(crate) fn annotation_drivers(
             break;
         }
         ancestor = path.parent();
+    }
+}
+
+#[cfg(test)]
+mod live_sampling_tests {
+    use super::*;
+    #[test]
+    fn live_image_driver_scope_selects_latest_and_restores_replay_grid_with_clears() -> Result<()> {
+        let (rec, mem) = re_sdk::RecordingStreamBuilder::new("live_image_driver").memory()?;
+        for frame in 0..=17 {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "/image",
+                &archetypes::Image::from_rgb24(vec![frame as u8, 20, 30], [1, 1]),
+            )?;
+        }
+        rec.set_time_sequence("frame", 18);
+        rec.log("/image", &archetypes::Clear::recursive())?;
+        rec.flush_blocking()?;
+        let mut hub = crate::StoreHub::default();
+        for message in mem.take() {
+            hub.ingest(&message)?;
+        }
+        let (_, recording) = hub.recordings().find(|(id, _)| id.is_recording()).unwrap();
+        let name = TimelineName::from_static_str("frame");
+        let path = EntityPath::from("/image");
+        let component = archetypes::Image::descriptor_buffer().component;
+        let request = SamplingQuery {
+            timeline: name,
+            cursor: 17,
+            cap: 5,
+            temporal: false,
+        };
+        assert_eq!(
+            sample_driven(recording, &request, &path, component, &[])?
+                .unwrap()
+                .time,
+            12
+        );
+        let latest = crate::live::with_latest_samples(|| {
+            sample_driven(recording, &request, &path, component, &[])
+        })?
+        .unwrap();
+        assert_eq!(latest.time, 17);
+        assert_eq!(latest.delivered_hz, 5.);
+        assert_eq!(
+            sample_driven(recording, &request, &path, component, &[])?
+                .unwrap()
+                .time,
+            12
+        );
+        let cleared = SamplingQuery {
+            cursor: 18,
+            ..request
+        };
+        assert!(
+            crate::live::with_latest_samples(|| sample_driven(
+                recording,
+                &cleared,
+                &path,
+                component,
+                &[]
+            ))?
+            .is_none()
+        );
+        Ok(())
     }
 }

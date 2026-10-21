@@ -60,8 +60,7 @@ Physical MediaCodec performance remains open. Native grid/voxel replay is accept
 through the authentic derived-source demo and signed package. ROS source/wire/Unity
 replay and packaging pass; authentic finite lifetime/DELETEALL evidence remains a
 named acceptance gate. General geometry/poses and image-format/overlay software now pass source, wire,
-Unity and signed-package checks. Rich plots/logs and recorded blueprints remain
-the active M2 software features before M4–M7. Do not interpret a helper, codec reader or build as a feature exit.
+Unity and signed-package checks. Rich recorded panels pass source/wire/managed/Unity, all renderer regressions and signed-package checks. Recorded blueprints remain an active M2 feature alongside M4 live/scale work. Do not interpret a helper, codec reader or build as a feature exit.
 
 ## Supporting requirement coverage and remaining M2 catalog
 
@@ -105,11 +104,11 @@ work remains; **verified** applies only to the specific software item named.
 | All SDK image formats: numeric, YUV, Bayer | verified software | 55 numeric/color models, all 14 packed formats, original GPU pixel/color oracles and I420 edge cases | ordinary SDK RRD through Unity: 69 formats, exact uploaded pixels and reverse seeks; authentic Go2/RGB-D retained as regressions | physical rendering open |
 | Segmentation annotations, opacity/order/filtering | verified software | inherited contexts, transparent unknown classes, per-layer opacity/order/affine and source identity | three cohosted raster layers; actual uGUI alpha/nearest/linear/bicubic pixels verified | physical rendering open |
 | Image-coordinate points/boxes/strips/arrows/ellipses | verified software | all five families, keypoints, clipped geometry, Unicode bounds and weighted multi-canvas admission | actual Unity overlays, independent descendant clears, raster-free canvas, repeated/reverse seeks and hide/reopen | physical rendering open |
-| Scalars/SeriesLines/SeriesPoints/Measurements range queries | partial | indexed Scalar queries, repeated rows, clears, static precedence, exact times and min/max buckets | four recorded Go2 Scalar channels verified; other series archetypes pending | — |
-| Min/max pixel buckets, bands, styles, axes, cursor markers | partial | indexed min/max buckets, gaps, axes and cursor markers; band wire goldens | four Go2 traces visible with independent units; uncertainty-band presentation remains | device rendering open |
-| Recycled logs/entity tree, severity/filter/provenance | partial | bounded 18-row entity browser, filters, source visibility and focus | actual Go2 Unity interaction checks pass; text-log severity/list path pending | headset input open |
+| Scalars/SeriesLines/SeriesPoints/Measurements range queries | verified software | multi-column/variance queries, exact i64 windows, pinned aggregation policies and clears | ordinary source through Unity; authentic Go2 regression retained | physical rendering open |
+| Min/max pixel buckets, bands, styles, axes, cursor markers | verified software | independent optional-field goldens and aggregate/band/extrema checks | actual GPU band/trace pixels, dynamic styles, per-unit axes, ten marker shapes and Go2 plots | device rendering open |
+| Recycled logs/entity tree, severity/filter/provenance | verified software | bounded keyset pages, severity/text filters, source RowIds and malformed input | 14 recycled text rows and 18 entity rows; actual Unity paging/filter/source checks | headset input open |
 | Unconverted-channel cards | partial | unsupported archetype diagnostics exist | MCAP channel inventory/card path pending | — |
-| Functional uGUI/TextMeshPro panels and pointer input | partial | timeline/image/plot/tree pointer and layout checks | Go2 workspace verified; text-log panel remains | input/ergonomics open |
+| Functional uGUI/TextMeshPro panels and pointer input | verified software | timeline/image/plot/tree/log/document pointer and control checks | Go2 workspace and ordinary recorded panels verified; signed package includes CJK/emoji fallbacks | input/ergonomics open |
 | VideoStream and AssetVideo/FrameReference ingest | verified software | upstream source extraction, demuxing and keyframe indexing | authentic four-stream EgoViz replay passes | device decoding open |
 | Upstream demux/GOP index/codec negotiation/source PTS | verified software | exact native integer PTS, GOP credits, codec negotiation and EOF/B-frame tests | authentic source bytes and eight exact-frame seeks pass | decoding open |
 | Video seek cancellation and drop-to-cursor | verified software | epoch cancellation, bounded credits and frame dropping | repeated/reverse seeks and playback pass | throughput open |

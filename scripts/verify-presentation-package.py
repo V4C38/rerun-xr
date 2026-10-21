@@ -17,6 +17,7 @@ def main():
     parser.add_argument('--build-log', type=Path, default=builds / 'm3-android-build.log')
     parser.add_argument('--require-shader', action='append', default=[])
     parser.add_argument('--require-labels', action='store_true', help='Verify the packaged TMP source notice, mobile SDF shader and bounded Inter atlas')
+    parser.add_argument('--require-recorded-panels', action='store_true')
     args = parser.parse_args()
     apk = args.apk.resolve()
     if not apk.is_relative_to(builds):
@@ -50,6 +51,21 @@ def main():
             assert asset in log, 'Label asset missing from build evidence: ' + asset
         font=(ui / 'Fonts/Inter-Medium-SDF.asset').read_text()
         assert 'm_AtlasWidth: 2048' in font and 'm_AtlasHeight: 2048' in font and 'm_IsMultiAtlasTexturesEnabled: 0' in font, 'Unbounded label atlas configuration'
+    if args.require_recorded_panels:
+        font_manifest=json.loads((ui / 'Fonts/recorded-panels-font-provenance.json').read_text())
+        with zipfile.ZipFile(apk) as package:
+            for entry in font_manifest['files']:
+                original=ui / entry['file']
+                assert hashlib.sha256(original.read_bytes()).hexdigest()==entry['sha256'], 'Recorded panel font provenance differs'
+                if entry['file'].startswith('Licenses/'):
+                    assert package.read('assets/rerun-ui-notices/'+original.name)==original.read_bytes(), 'Recorded panel font license missing/different'
+        for name in ('NotoSansCJKsc-SDF.asset','NotoColorEmoji-Color.asset','JetBrainsMono-SDF.asset'):
+            assert name in log, 'Recorded panel font absent from build report: '+name
+            atlas=(ui / 'Fonts' / name).read_text()
+            assert all(setting in atlas for setting in ('m_AtlasWidth: 2048','m_AtlasHeight: 2048','m_IsMultiAtlasTexturesEnabled: 0')), 'Recorded panel atlas is unbounded: '+name
+        assert 'm_Unicode: 128512' in (ui / 'Fonts/NotoColorEmoji-Color.asset').read_text(), 'Original emoji glyph missing'
+        assert 'm_Unicode: 20013' in (ui / 'Fonts/NotoSansCJKsc-SDF.asset').read_text(), 'CJK glyph missing'
+        assert 'TMP_Sprite.shader' in log, 'Color emoji shader absent from build report'
     assert 'MapBase.shader' in log, 'Map-base shader missing from build evidence'
     for shader in args.require_shader:
         assert shader in log, 'Required shader missing from build evidence: ' + shader
@@ -57,6 +73,7 @@ def main():
                   packaged_notices=len(manifest['notices']), provenance_matches=True,
                   fonts_in_build_report=True, map_base_shader_in_build_report=True,
                   additional_shaders=args.require_shader, labels_verified=args.require_labels,
+                  recorded_panels_verified=args.require_recorded_panels,
                   application_id='com.rerunxr.client', internet_permission=True,
                   hardware_verified=False)
     (apk.parent / 'presentation-package-verification.json').write_text(json.dumps(result, indent=2) + '\n')

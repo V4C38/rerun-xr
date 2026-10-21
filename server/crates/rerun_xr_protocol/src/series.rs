@@ -6,6 +6,8 @@ use std::collections::HashSet;
 pub struct Series {
     pub series_idx: u32,
     pub times: Vec<i64>,
+    /// Optional minor-1 aggregate trace; envelope remains source min/max.
+    pub values: Option<Vec<f32>>,
     pub min: Vec<f32>,
     pub max: Vec<f32>,
     pub band: Option<(Vec<f32>, Vec<f32>)>,
@@ -28,6 +30,12 @@ impl Series {
                 .all(|(a, b)| a.is_finite() && b.is_finite() && a <= b)
         };
         ensure!(bounds(&self.min, &self.max), "Invalid SERS envelope");
+        ensure!(
+            self.values
+                .as_ref()
+                .is_none_or(|v| v.len() == self.times.len() && v.iter().all(|n| n.is_finite())),
+            "Invalid SERS trace"
+        );
         if let Some((lo, hi)) = &self.band {
             ensure!(
                 lo.len() == self.times.len() && hi.len() == self.times.len() && bounds(lo, hi),
@@ -52,7 +60,9 @@ impl SeriesTile {
     /// Minor-0 encoding rejects the optional minor-1 break vector.
     pub fn encode_legacy(&self) -> Result<Vec<u8>> {
         ensure!(
-            self.series.iter().all(|s| s.breaks.is_none()),
+            self.series
+                .iter()
+                .all(|s| s.breaks.is_none() && s.values.is_none()),
             "SERS gaps require protocol minor 1"
         );
         self.encode()
@@ -65,7 +75,9 @@ impl SeriesTile {
             ensure!(ids.insert(s.series_idx), "Duplicate SERS series id");
             size += 12
                 + s.times.len() as u64
-                    * (if s.band.is_some() { 24 } else { 16 } + u64::from(s.breaks.is_some()));
+                    * (if s.band.is_some() { 24 } else { 16 }
+                        + u64::from(s.breaks.is_some())
+                        + 4 * u64::from(s.values.is_some()));
             ensure!(size <= MAX_PAYLOAD as u64, "SERS exceeds payload limit");
         }
         let mut bytes = Vec::with_capacity(size as usize);
@@ -75,7 +87,10 @@ impl SeriesTile {
             bytes.extend(s.series_idx.to_le_bytes());
             bytes.extend((s.times.len() as u32).to_le_bytes());
             bytes.extend(
-                (u32::from(s.band.is_some()) | (u32::from(s.breaks.is_some()) << 1)).to_le_bytes(),
+                (u32::from(s.band.is_some())
+                    | (u32::from(s.breaks.is_some()) << 1)
+                    | (u32::from(s.values.is_some()) << 2))
+                    .to_le_bytes(),
             );
             for t in &s.times {
                 bytes.extend(t.to_le_bytes());
@@ -88,6 +103,11 @@ impl SeriesTile {
                     bytes.extend(v.to_le_bytes());
                 }
             }
+            if let Some(values) = &s.values {
+                for value in values {
+                    bytes.extend(value.to_le_bytes());
+                }
+            }
             if let Some(breaks) = &s.breaks {
                 bytes.extend(breaks.iter().map(|b| u8::from(*b)));
             }
@@ -97,7 +117,9 @@ impl SeriesTile {
     pub fn decode_legacy(bytes: &[u8]) -> Result<Self> {
         let tile = Self::decode(bytes)?;
         ensure!(
-            tile.series.iter().all(|s| s.breaks.is_none()),
+            tile.series
+                .iter()
+                .all(|s| s.breaks.is_none() && s.values.is_none()),
             "SERS gaps require protocol minor 1"
         );
         Ok(tile)
@@ -119,12 +141,14 @@ impl SeriesTile {
             let n = uint(offset + 4) as usize;
             let flags = uint(offset + 8);
             ensure!(
-                flags <= 3 && ids.insert(id),
+                flags <= 7 && ids.insert(id),
                 "Invalid SERS flags or duplicate id"
             );
             offset += 12;
-            let size =
-                n as u64 * (if flags & 1 != 0 { 24 } else { 16 } + u64::from(flags & 2 != 0));
+            let size = n as u64
+                * (if flags & 1 != 0 { 24 } else { 16 }
+                    + u64::from(flags & 2 != 0)
+                    + 4 * u64::from(flags & 4 != 0));
             ensure!(
                 size <= (bytes.len() - offset) as u64,
                 "Truncated SERS samples"
@@ -149,6 +173,7 @@ impl SeriesTile {
             } else {
                 None
             };
+            let values = if flags & 4 != 0 { Some(floats()) } else { None };
             let breaks = if flags & 2 != 0 {
                 ensure!(
                     bytes[offset..offset + n].iter().all(|b| *b <= 1),
@@ -162,6 +187,7 @@ impl SeriesTile {
             };
             let s = Series {
                 series_idx: id,
+                values,
                 times,
                 min,
                 max,
@@ -179,6 +205,44 @@ impl SeriesTile {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn independent_rich_series_optional_sections_and_legacy_layouts() -> Result<()> {
+        let golden: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/panels/golden.json"
+        ))?;
+        for value in golden["valid"].as_array().unwrap() {
+            let encoded = value["hex"].as_str().unwrap();
+            let bytes = (0..encoded.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&encoded[i..i + 2], 16).unwrap())
+                .collect::<Vec<_>>();
+            let flags = value["flags"].as_u64().unwrap();
+            let tile = SeriesTile::decode(&bytes)?;
+            assert_eq!(tile.encode()?, bytes);
+            assert_eq!(
+                tile.series[0].times,
+                vec![1_800_000_000_000_000_001, 1_800_000_000_000_000_002]
+            );
+            assert_eq!(tile.series[0].values.is_some(), flags & 4 != 0);
+            if flags & 4 != 0 {
+                assert_eq!(tile.series[0].values, Some(vec![4., 8.]));
+            }
+            assert_eq!(SeriesTile::decode_legacy(&bytes).is_ok(), flags & 6 == 0);
+            for end in 0..bytes.len() {
+                assert!(SeriesTile::decode(&bytes[..end]).is_err());
+            }
+            let mut invalid = bytes.clone();
+            invalid[16..20].copy_from_slice(&8_u32.to_le_bytes());
+            assert!(SeriesTile::decode(&invalid).is_err());
+            if flags & 4 != 0 {
+                let offset = 20 + 2 * 16 + if flags & 1 != 0 { 16 } else { 0 };
+                invalid = bytes.clone();
+                invalid[offset..offset + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+                assert!(SeriesTile::decode(&invalid).is_err());
+            }
+        }
+        Ok(())
+    }
     #[test]
     fn independent_gap_golden_and_legacy() -> Result<()> {
         // view=9, one series id7, two buckets, flag2, times 10/20, lo1/2 hi3/4, breaks1/0.

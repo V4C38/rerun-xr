@@ -49,10 +49,14 @@ pub fn assets(
         let draws = entity.draws.iter().map(|draw| {
             let root_from_mesh = entity.root_from_asset.map_or(draw.root_from_mesh, |root| rerun_xr_ingest::pose_options::compose(&root,&draw.asset_from_mesh));
             let mut value = json!({"blob_id":ids.get(draw.mesh_index).context("Asset draw references absent mesh")?,"root_from_mesh":root_from_mesh,"rate_class":"meshes"});
-            if let Some(root) = entity.root_from_asset && poses.resources.contains_key(&entity.path) {
-                value["root_from_geometry"] = json!(root);
-                value["geometry_from_mesh"] = json!(draw.asset_from_mesh);
-                poses.attach(&entity.path, &mut value, &mut resources);
+            if let Some(root) = entity.root_from_asset {
+                value["source_root_from_geometry"] = json!(root);
+                value["source_geometry_from_mesh"] = json!(draw.asset_from_mesh);
+                if poses.resources.contains_key(&entity.path) {
+                    value["root_from_geometry"] = json!(root);
+                    value["geometry_from_mesh"] = json!(draw.asset_from_mesh);
+                    poses.attach(&entity.path, &mut value, &mut resources);
+                }
             }
             Ok(value)
         }).collect::<Result<Vec<_>>>()?;

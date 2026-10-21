@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections;
 using System.IO;
 using System.Linq;
 using RerunXR.Client;
@@ -48,6 +49,7 @@ namespace RerunXR.Presentation
         Group legacy;
         void Awake()
         {
+            Camera.onPostRender+=AfterBuiltinCamera;RenderPipelineManager.endCameraRendering+=AfterScriptableCamera;RenderPipelineManager.endContextRendering+=AfterScriptableFrame;
             Residency=new GpuResidency(128*1024*1024);PoseResources=new InstancePoseResources();
             args=new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments|GraphicsBuffer.Target.Raw,MaximumDrawPairs,GraphicsBuffer.IndirectDrawArgs.size);
             wanted=new GraphicsBuffer(GraphicsBuffer.Target.Structured,MaximumDrawPairs,4);total=new GraphicsBuffer(GraphicsBuffer.Target.Structured,1,4);
@@ -60,11 +62,28 @@ namespace RerunXR.Presentation
             }
             material.SetBuffer("_Arena",Residency.Arena);
         }
-        public bool Apply(IEnumerable<ulong> ids,BlobCache cache,int bytes)=>Residency.Apply(ids,cache,bytes);
+        static readonly WaitForEndOfFrame EndOfFrame=new WaitForEndOfFrame();
+        Coroutine endFrameRetirement;
+        void OnEnable(){endFrameRetirement=StartCoroutine(RetireCancelledCameraDraws());}
+        void OnDisable(){if(endFrameRetirement!=null){StopCoroutine(endFrameRetirement);endFrameRetirement=null;}}
+        IEnumerator RetireCancelledCameraDraws()
+        {
+            while(true){yield return EndOfFrame;
+                // All camera work for this frame is now submitted (or cancelled
+                // because its camera was disabled). A new fence is ordered after
+                // every submitted draw; existing in-flight reads remain covered.
+                Residency?.CompletePointDraws();
+            }
+        }
+        bool followLive;
+        readonly HashSet<ulong> livePointIds=new HashSet<ulong>();
+        public void SetLiveMode(bool value){if(followLive==value)return;followLive=value;RefreshLivePoints();}
+        void RefreshLivePoints(){livePointIds.Clear();if(sourceScene==null)return;foreach(var id in LivePointClassification.Collect(sourceScene,followLive))livePointIds.Add(id);}
+        public bool Apply(IEnumerable<ulong> ids,BlobCache cache,int bytes)=>Residency.ApplyPoints(ids,livePointIds,cache,bytes);
         public void SetScene(IEnumerable<SceneEntity> entities)
         {
             if(ReferenceEquals(sourceScene,entities))return;
-            sourceScene=entities;hasScene=true;groups.Clear();
+            sourceScene=entities;hasScene=true;groups.Clear();RefreshLivePoints();
             foreach(var entity in entities.Where(entity=>entity.kind=="points"))groups.Add(new Group{Key=entity.Key,Ids=entity.blob_ids,Pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids)});
         }
         IEnumerable<Group> CurrentGroups()
@@ -143,11 +162,21 @@ namespace RerunXR.Presentation
                 var parameters=new RenderParams(material){matProps=properties,camera=view,layer=RenderLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args,group.DrawCount,group.DrawBase);
             }
+            Residency.QueuePointDraws();
+        }
+        void AfterBuiltinCamera(Camera camera){if(camera==view)Residency?.CompletePointDraws();}
+        void AfterScriptableCamera(ScriptableRenderContext context,Camera camera){if(camera==view)RetireScriptablePointDraws(context);}
+        void AfterScriptableFrame(ScriptableRenderContext context,List<Camera> cameras){RetireScriptablePointDraws(context);}
+        void RetireScriptablePointDraws(ScriptableRenderContext context)
+        {
+            if(Residency==null||!Residency.HasQueuedPointDraws||!SystemInfo.supportsGraphicsFence)return;
+            var commands=CommandBufferPool.Get("RerunXR point arena read completion");
+            try{var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);context.ExecuteCommandBuffer(commands);Residency.CompletePointDraws(fence);}finally{CommandBufferPool.Release(commands);}
         }
         void BindLod(Group group,Matrix4x4 presentation,int kernel)
         {
             lod.SetMatrix("_Scene",presentation*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));lod.SetInt("_Count",group.DrawCount);lod.SetInt("_TileCount",group.TileCount);lod.SetInt("_SlotBase",group.SlotBase);lod.SetInt("_BaseIndex",group.DrawBase);InstancePoseResources.Bind(lod,kernel,PoseResources,group.Resource);
         }
-        void OnDestroy(){Residency?.Dispose();PoseResources?.Dispose();args?.Dispose();wanted?.Dispose();total?.Dispose();groupSlots?.Dispose();Destroy(lod);Destroy(material);}
+        void OnDestroy(){Camera.onPostRender-=AfterBuiltinCamera;RenderPipelineManager.endCameraRendering-=AfterScriptableCamera;RenderPipelineManager.endContextRendering-=AfterScriptableFrame;Residency?.Dispose();PoseResources?.Dispose();args?.Dispose();wanted?.Dispose();total?.Dispose();groupSlots?.Dispose();Destroy(lod);Destroy(material);}
     }
 }

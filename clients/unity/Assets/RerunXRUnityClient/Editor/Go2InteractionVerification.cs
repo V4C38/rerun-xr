@@ -85,7 +85,14 @@ namespace RerunXR.Presentation.Editor
                     var data=new SeriesTile(payload);
                     Require(data.ViewId==plot.ViewId&&data.Series.Length>0&&data.Series.Any(s=>s.Times.Length>0),"real plot window contains no recorded buckets");
                     foreach(var s in data.Series) {
-                        Require(s.Times.Length<=128,"plot reduction exceeded requested pixel buckets");
+                        var richChannels=representation.Parameters["channels"] as JArray;
+                        var channel=richChannels?.FirstOrDefault(c=>(uint)c["series_idx"]==s.SeriesIndex);
+                        // Pinned rich aggregation anchors buckets to the timeline,
+                        // so a clipped window may intersect one extra edge bucket.
+                        // MinMax retains both extrema at the same bucket timestamp.
+                        int maxBuckets=channel==null?128:129;
+                        int representatives=(int?)channel?["style"]?["aggregation"]==5?2:1;
+                        Require(s.Times.Distinct().Count()<=maxBuckets&&s.Times.Length<=maxBuckets*representatives,"plot reduction exceeded requested pixel buckets");
                         Require(s.Times.All(t=>t>=start&&t<=end),"plot window delivered out-of-window timestamps");
                         Require(s.Min.Length==s.Times.Length&&s.Max.Length==s.Times.Length,"plot envelope cardinality changed");
                     }

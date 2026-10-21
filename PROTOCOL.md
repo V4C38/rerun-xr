@@ -231,7 +231,7 @@ Unsupported archetypes appear as `kind:"unsupported"`, with no blobs and `params
 ## M2 payload readers
 
 Rust and portable C# implement the following unchanged brief layouts with minor 0
-and envelope flags 0. INST and SERS now support source extraction, delivery and Unity presentation for the Go2 subset; POSE remains a typed reader/encoder without general instanced-mesh source delivery.
+and envelope flags 0. INST and SERS now support source extraction, delivery and Unity presentation for the Go2 subset; POSE supplies shared source-local affine instances for points, meshes, assets and primitives.
 The session caches validated INST, POSE and SERS frames. Negotiated VSMP samples
 enter bounded decoder input queues and are never retained in the immutable blob cache.
 Existing minor-0 PNTS, LINE, MESH, DPTH and IMG bytes/goldens are unchanged. Changed layouts require negotiated minor 1, with explicit optional-field flags described here.
@@ -367,3 +367,49 @@ characters/four explicit lines, and retains full bounded source text. Source
 heights follow recording scale; ordinary annotation chips use a legible room-space
 height. Inherited annotation colors and original source/view/instance identity
 remain attached through seeking, hiding and clear operations.
+
+
+## Live-source and recorded-panel extensions
+
+Minor 1 clients request `live` explicitly. It is acknowledged only for a continuous
+source (`--connect` or loopback `--serve`), and adds `follow_live` to the supported
+time modes. `time_request {mode:"follow_live"}` selects the newest exact source time.
+Manual time/timeline requests, stepping and ordinary playback leave follow-live;
+only an explicit follow request enables it again. Paused clients receive source
+metadata without replacing the displayed scene or decoder configuration.
+
+`source_state` carries `source_id`, monotonic `revision`, `state`
+(`connecting`, `streaming`, `reconnecting`, `closed`, `failed`, `resync_required`),
+`transport_ready`, nullable `reason` and nullable `upstream_history_complete`.
+Transport availability does not imply that upstream historical data is complete.
+`recording_update` carries the active `store_id`, source revision, complete bounded
+`timelines` and `entities` catalogs, sticky `history_truncated`, and history completeness.
+It updates metadata without recording reactivation. Source entity indices are stable
+across appended paths, sessions and views. Presentation identity remains `(view_id,entity_idx)`.
+Dirty delivery is transactional and per presentation/class; failed admission retains
+pending work and previous complete resources. Recorded-file grid sampling is unchanged.
+
+Minor 1 clients may request `rich_series` together with `multi_view`. SERS flag bit 2
+(value 4) adds `f32 values[n]` after optional uncertainty arrays and before optional
+`break_before[n]`. These are source aggregation representatives, independent of the
+min/max envelope. Minor 0 rejects this flag. Scene `channels` metadata identifies
+source entity, column, units and recorded line/point styling. Measurement variance
+is displayed as ±sigma after the recorded aggregation. Queries retain exact i64
+timestamps and bound results by visible-window pixel buckets.
+
+`textlog_request` identifies `store_id`, `timeline`, `view_id`, `request_id`, cursor
+`t`, `limit` (1–256), optional `before`/`after` keyset cursor, severity and text filters.
+Only subscribed recorded log views can be queried. `textlog` echoes source/view/request
+identity and returns `rows`, `has_before`, `has_after`, `source_count`, `truncated_rows`.
+Each row contains `t`, original `row_id`, `entity_idx`, `entity_path`, `text`, `level`,
+nullable `rgba`, `truncated`. Keyset cursors contain only `t`, `row_id`, `entity_idx`.
+Pinned Rerun row identifiers use `row_` followed by 32 hex digits; clients also accept
+the raw 32-digit form. Pages are limited to 256 rows/1 MiB; stale request responses
+cannot replace a newer page. Text documents use bounded source text/media type and
+clear-aware latest queries; Markdown is a safe local presentation subset.
+
+Canonical mesh draw metadata may additionally retain `source_root_from_geometry`
+and `source_geometry_from_mesh` for placement-only refresh without inverting an
+old transform. Ordinary unposed rendering still uses `root_from_mesh`. The existing
+`root_from_geometry`/`geometry_from_mesh` draw pair remains coupled to an explicitly
+declared POSE resource; source decomposition alone does not imply instancing.

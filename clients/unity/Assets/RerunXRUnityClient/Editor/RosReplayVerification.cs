@@ -112,8 +112,8 @@ namespace RerunXR.Spikes.Editor
                             values.Add(new Vector3((float)(world[0]*x+world[3]*y+world[6]*z+world[9]),(float)(world[1]*x+world[4]*y+world[7]*z+world[10]),(float)(world[2]*x+world[5]*y+world[8]*z+world[11])));
                         }
                     }
-                    var slots=(IDictionary)typeof(GpuResidency).GetField("resident",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(p.points.Residency);Need(slots.Contains(id),"PNTS not GPU resident");var slot=(int)slots[id];
-                    var raw=new uint[header.PayloadLength/4];p.points.Residency.Arena.GetData(raw,0,slot*GpuResidency.SlotBytes/4,raw.Length);Bytes(raw,frame);gpuChecks++;
+                    Need(p.points.Residency.TryPointSlot(id,out var slot),"PNTS not GPU resident");
+                    var raw=new uint[header.PayloadLength/4];p.points.Residency.Arena.GetData(raw,0,(int)slot*GpuResidency.SlotBytes/4,raw.Length);Bytes(raw,frame);gpuChecks++;
                 }
                 else if(header.FourCC=="LINE")
                 {

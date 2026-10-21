@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using RerunXR.Client;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -15,9 +16,12 @@ namespace RerunXR.Presentation
         public PlotWindow Window { get; private set; }
         public uint ViewId { get; private set; }
         public int SampleCount { get { int count=0; if(tile!=null) foreach(var s in tile.Series)count+=s.Times.Length;return count; } }
-        public bool AllTracesPopulated { get { foreach(var trace in traces) if(trace.SourceSampleCount>0 && trace.RenderedVertexCount==0)return false;return traces.Count>0; } }
+        public bool AllTracesPopulated { get { bool any=false;foreach(var trace in traces)if(trace.gameObject.activeInHierarchy){any=true;if(trace.SourceSampleCount>0&&trace.RenderedVertexCount==0)return false;}return any;} }
         public string TraceDiagnostics { get { var text=new System.Text.StringBuilder();foreach(var trace in traces)text.Append(trace.Diagnostics).Append("; ");return text.ToString(); } }
-        public int TraceVertexCount { get { int count=0;foreach(var trace in traces)count+=trace.RenderedVertexCount;return count; } }
+        public int TraceVertexCount { get { int count=0;foreach(var trace in traces)if(trace.gameObject.activeInHierarchy)count+=trace.RenderedVertexCount;return count; } }
+        readonly Dictionary<uint, PlotChannelStyle> channelStyles=new Dictionary<uint, PlotChannelStyle>();
+        readonly List<TMP_Text> unitAxes=new List<TMP_Text>();
+        public void SetChannels(PlotChannelStyle[] channels){bool same=channelStyles.Count==channels.Length;foreach(var channel in channels)if(!channelStyles.TryGetValue(channel.SeriesIndex,out var old)||!old.SameAs(channel)){same=false;break;}if(same)return;channelStyles.Clear();foreach(var channel in channels){channelStyles.Add(channel.SeriesIndex,channel);names[channel.SeriesIndex]=channel.EntityPath;}Redraw();}
         readonly Dictionary<uint, string> names = new Dictionary<uint, string>();
         readonly List<PlotGraphic> traces = new List<PlotGraphic>();
         SeriesTile tile;
@@ -30,27 +34,29 @@ namespace RerunXR.Presentation
         void RefreshChrome(){chrome?.SetState(hovered,selected.HasValue&&(selected.Value.ViewId==ViewId||names.ContainsKey(selected.Value.EntityIndex)));}
         public RerunPanelChrome Chrome=>chrome;
         RerunTheme theme;
-        Font font;
-        Text titleLabel, boundsLabel, lowerBoundsLabel, timeLabel;
+        TMP_Text titleLabel, boundsLabel, lowerBoundsLabel, timeLabel;
+        TMP_FontAsset textFont,monoFont;
         RectTransform cursor;
         Action<long,long> requestWindow;
-        long currentTime;
-        bool temporal = true;
-        public void SetTemporal(bool value) { temporal = value; if(Window != null) Redraw(); }
+        long currentTime;int legendOffset;
+        readonly List<string> legendItems=new List<string>();
+        bool temporal = true;string viewUnits;
+        public void SetTemporal(bool value) { if(temporal==value)return;temporal = value; if(Window != null) Redraw(); }
         const float Left=-235, Right=300, Bottom=-90, Top=78;
         public void Initialize(uint viewId, string title, string units, RerunTheme colors, long start, long end, Action<long,long> onWindow)
         {
-            ViewId=viewId; theme=colors; Window=new PlotWindow(start,end); requestWindow=onWindow;
-            font=theme.BodyFont;
+            ViewId=viewId; viewUnits=units;theme=colors; Window=new PlotWindow(start,end); requestWindow=onWindow;
+            textFont=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");monoFont=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/JetBrainsMono-SDF")??textFont;if(textFont==null)throw new InvalidOperationException("Packaged plot font is missing");
             GetComponent<RectTransform>().sizeDelta=new Vector2(640,280);
             chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Plot,title,new Vector2(640,280));chrome.Metadata.text=units;
-            titleLabel=Label("",new Rect(-306,84,610,28),theme.Size(theme.smallSize));
+            titleLabel=Label("",new Rect(-306,84,520,28),theme.Size(theme.smallSize));titleLabel.textWrappingMode=TextWrappingModes.Normal;
+            RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(234,90,16,16),theme.text);RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(278,90,16,16),theme.text).rectTransform.localRotation=Quaternion.Euler(0,0,180);
             boundsLabel=Label("",new Rect(-310,-90,70,175),theme.Size(theme.smallSize));
-            boundsLabel.font=theme.MonoFont;
+            boundsLabel.font=monoFont;
             lowerBoundsLabel=Label("",new Rect(-310,-90,70,77),theme.Size(theme.smallSize));lowerBoundsLabel.gameObject.SetActive(false);
-            lowerBoundsLabel.font=theme.MonoFont;
+            lowerBoundsLabel.font=monoFont;
             timeLabel=Label("",new Rect(-235,-116,535,24),theme.Size(theme.smallSize));
-            timeLabel.font=theme.MonoFont;timeLabel.color=theme.textSubdued;
+            timeLabel.font=monoFont;timeLabel.color=theme.textSubdued;
             Surface("X axis",new Rect(Left,Bottom,Right-Left,1),theme.stroke);
             Surface("Y axis",new Rect(Left,Bottom,1,Top-Bottom),theme.stroke);
             foreach(var x in new[]{-240f,-110f,0f,130f})controls.Add(RerunPanelChrome.Surface(transform,"Plot navigation control",new Rect(x,-140,(x==-240f||x==0f)?126:106,24),theme.title,theme.radiusChip));
@@ -61,9 +67,10 @@ namespace RerunXR.Presentation
             cursor=Surface("Replay cursor",new Rect(Left,Bottom,1,Top-Bottom),theme.text).rectTransform;
         }
         public void SetSeriesName(uint id, string value) { names[id]=value; }
+        string UnitFor(SeriesData source,PlotChannelStyle style){if(!string.IsNullOrEmpty(style?.Unit))return style.Unit;if(viewUnits=="m")return "m";if(viewUnits=="m/s; rad/s"){var path=style?.EntityPath??(names.TryGetValue(source.SeriesIndex,out var name)?name:"");if(path.EndsWith("/angular_z",StringComparison.Ordinal))return "rad/s";if(path.EndsWith("/linear_x",StringComparison.Ordinal))return "m/s";}return "";}
         static string ShortName(string path) { var slash=path.LastIndexOf('/');return slash<0?path:path.Substring(slash+1); }
-        public void SetWindow(long start,long end) { Window.Set(start,end); Redraw(); }
-        public void Apply(SeriesTile value) { if(value.ViewId!=ViewId) return; tile=value; Redraw(); }
+        public void SetWindow(long start,long end) { if(Window.Start==start&&Window.End==end)return;Window.Set(start,end); Redraw(); }
+        public void Apply(SeriesTile value) { if(value.ViewId!=ViewId || tile?.Header.BlobId==value.Header.BlobId) return; tile=value; Redraw(); }
         public void SetCursor(long time) { currentTime=time; UpdateCursor(); }
         void UpdateCursor() {
             if(cursor==null || Window==null)return;
@@ -73,47 +80,52 @@ namespace RerunXR.Presentation
         void Redraw()
         {
             if(tile==null || Window==null)return;
-            float min=float.PositiveInfinity,max=float.NegativeInfinity;
-            foreach(var s in tile.Series) for(int i=0;i<s.Min.Length;i++) { min=Math.Min(min,s.Min[i]); max=Math.Max(max,s.Max[i]); }
-            if(float.IsInfinity(min)){ min=0;max=1; }
-            if(min==max){ min-=.5f;max+=.5f; }
-            var pad=(max-min)*.05f;min-=pad;max+=pad;
-            boundsLabel.text=max.ToString("G4",CultureInfo.InvariantCulture)+"\n\n\n\n"+min.ToString("G4",CultureInfo.InvariantCulture);
+            var groups=new List<string>();var ranges=new Dictionary<string,Vector2>();
+            foreach(var source in tile.Series) {
+                channelStyles.TryGetValue(source.SeriesIndex,out var style);if(style!=null&&!style.Visible)continue;
+                var unit=UnitFor(source,style);
+                if(!ranges.TryGetValue(unit,out var range)){groups.Add(unit);range=new Vector2(float.PositiveInfinity,float.NegativeInfinity);}
+                for(int i=0;i<source.Min.Length;i++){range.x=Math.Min(range.x,source.Min[i]);range.y=Math.Max(range.y,source.Max[i]);if(source.BandLow!=null){range.x=Math.Min(range.x,source.BandLow[i]);range.y=Math.Max(range.y,source.BandHigh[i]);}}
+                ranges[unit]=range;
+            }
+            boundsLabel.gameObject.SetActive(false);lowerBoundsLabel.gameObject.SetActive(false);
             timeLabel.text=temporal ? "0 s  →  "+(((decimal)Window.End-Window.Start)/1_000_000_000m).ToString("0.###",CultureInfo.InvariantCulture)+" s  (visible window)"
                 : Window.Start.ToString(CultureInfo.InvariantCulture)+" → "+Window.End.ToString(CultureInfo.InvariantCulture)+" ticks";
-            var mixedCommandUnits=false;
-            foreach(var s in tile.Series) if(names.TryGetValue(s.SeriesIndex,out var sourceName) && sourceName.EndsWith("/angular_z",StringComparison.Ordinal)) mixedCommandUnits=true;
-            lowerBoundsLabel.gameObject.SetActive(mixedCommandUnits);
-            boundsLabel.rectTransform.anchoredPosition=mixedCommandUnits?new Vector2(-275,39.5f):new Vector2(-275,-2.5f);
-            boundsLabel.rectTransform.sizeDelta=mixedCommandUnits?new Vector2(70,77):new Vector2(70,175);
-            if(mixedCommandUnits) {boundsLabel.text="";lowerBoundsLabel.text="";}
-            var legend=new System.Text.StringBuilder();
-            for(int i=0;i<tile.Series.Length;i++) {
-                while(traces.Count<=i) {
-                    var go=new GameObject("Scalar trace",typeof(RectTransform),typeof(CanvasRenderer),typeof(PlotGraphic));
-                    go.transform.SetParent(transform,false);
-                    var rect=go.GetComponent<RectTransform>();
-                    rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=Vector2.zero;rect.offsetMax=Vector2.zero;
-                    traces.Add(go.GetComponent<PlotGraphic>());
-                }
-                var s=tile.Series[i]; var graphic=traces[i];graphic.gameObject.SetActive(true);
-                graphic.color=Color.HSVToRGB((s.SeriesIndex*.23f+.12f)%1,.65f,1);
-                var traceRect=new Rect(Left,Bottom,Right-Left,Top-Bottom);
-                var traceMin=min;var traceMax=max;
-                if(mixedCommandUnits) {
-                    traceMin=float.PositiveInfinity;traceMax=float.NegativeInfinity;
-                    for(int j=0;j<s.Min.Length;j++){traceMin=Math.Min(traceMin,s.Min[j]);traceMax=Math.Max(traceMax,s.Max[j]);}
-                    if(float.IsInfinity(traceMin)){traceMin=0;traceMax=1;}
-                    if(traceMin==traceMax){traceMin-=.5f;traceMax+=.5f;}
-                    bool angular=names.TryGetValue(s.SeriesIndex,out var path)&&path.EndsWith("/angular_z",StringComparison.Ordinal);
-                    traceRect=new Rect(Left,angular?Bottom:1,Right-Left,77);
-                    (angular?lowerBoundsLabel:boundsLabel).text=(angular?"rad/s ":"m/s ")+traceMax.ToString("G3",CultureInfo.InvariantCulture)+"\n\n\n"+traceMin.ToString("G3",CultureInfo.InvariantCulture);
-                }
-                graphic.Configure(s,Window,traceMin,traceMax,traceRect);
-                if(legend.Length>0)legend.Append("   ");legend.Append(names.TryGetValue(s.SeriesIndex,out var name)?ShortName(name):s.SeriesIndex.ToString());legend.Append(" (").Append(s.Times.Length).Append(" buckets)");
+            // Unlike units use independent axes; no ratio between metres, radians,
+            // pressure, temperatures or other recorded quantities is implied.
+            for(int group=0;group<groups.Count;group++) {
+                var key=groups[group];var range=ranges[key];
+                if(float.IsInfinity(range.x)){range=new Vector2(0,1);}if(range.x==range.y){double padding=Math.Max(.5,Math.Abs((double)range.x)*.05);range.x=(float)Math.Max(-float.MaxValue,(double)range.x-padding);range.y=(float)Math.Min(float.MaxValue,(double)range.y+padding);}
+                double pad=((double)range.y-range.x)*.05;range.x=(float)Math.Max(-float.MaxValue,(double)range.x-pad);range.y=(float)Math.Min(float.MaxValue,(double)range.y+pad);ranges[key]=range;
+                while(unitAxes.Count<=group){var label=Label("",new Rect(-310,0,72,40),theme.Size(theme.smallSize));label.font=monoFont;unitAxes.Add(label);}
+                var axis=unitAxes[group];axis.gameObject.SetActive(true);var h=(Top-Bottom)/Math.Max(1,groups.Count);
+                axis.rectTransform.anchoredPosition=new Vector2(-275,Bottom+(group+.5f)*h);axis.rectTransform.sizeDelta=new Vector2(72,h);
+                axis.text=key+"\n"+range.y.ToString("G3",CultureInfo.InvariantCulture)+"\n"+range.x.ToString("G3",CultureInfo.InvariantCulture);
             }
-            for(int i=tile.Series.Length;i<traces.Count;i++)traces[i].gameObject.SetActive(false);
-            titleLabel.text=legend.ToString();
+            for(int i=groups.Count;i<unitAxes.Count;i++)unitAxes[i].gameObject.SetActive(false);
+            var legend=new System.Text.StringBuilder();int drawn=0;legendItems.Clear();var legendKeys=new HashSet<string>();
+            foreach(var source in tile.Series) {
+                channelStyles.TryGetValue(source.SeriesIndex,out var style);
+                var caption=style?.Name??(names.TryGetValue(source.SeriesIndex,out var sourceName)?ShortName(sourceName):source.SeriesIndex.ToString());var sourceUnit=UnitFor(source,style);
+                var legendKey=style==null?source.SeriesIndex.ToString():style.EntityIndex+":"+style.Column+":"+style.Points+":"+sourceUnit+":"+caption;
+                if(legendKeys.Add(legendKey))legendItems.Add(caption+(sourceUnit.Length==0?"":" ["+sourceUnit+"]")+(style!=null&&!style.Visible?" (hidden)":""));
+                if(style!=null&&!style.Visible)continue;
+                var unit=UnitFor(source,style);
+                int group=groups.IndexOf(unit);var range=ranges[unit];float h=(Top-Bottom)/Math.Max(1,groups.Count);
+                // Each Graphic stays below uGUI's 65k vertex bound. Overlap one
+                // source sample at each chunk edge to preserve the trace/band.
+                for(int first=0;first<source.Times.Length;first+=1023) {
+                    while(traces.Count<=drawn) {
+                        var go=new GameObject("Recorded plot trace",typeof(RectTransform),typeof(CanvasRenderer),typeof(PlotGraphic));go.transform.SetParent(transform,false);
+                        var rect=go.GetComponent<RectTransform>();rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=Vector2.zero;rect.offsetMax=Vector2.zero;traces.Add(go.GetComponent<PlotGraphic>());
+                    }
+                    var graphic=traces[drawn++];graphic.gameObject.SetActive(true);
+                    graphic.color=style==null?Color.HSVToRGB((source.SeriesIndex*.23f+.12f)%1,.65f,1):new Color32(style.Rgba[0],style.Rgba[1],style.Rgba[2],style.Rgba[3]);
+                    graphic.Configure(source,Window,range.x,range.y,new Rect(Left,Bottom+group*h,Right-Left,h-4),style,first,Math.Min(1024,source.Times.Length-first));
+                }
+            }
+            for(int i=drawn;i<traces.Count;i++)traces[i].gameObject.SetActive(false);
+            legendOffset=Math.Min(legendOffset,Math.Max(0,legendItems.Count-4));for(int i=legendOffset;i<Math.Min(legendItems.Count,legendOffset+4);i++){if(i>legendOffset)legend.Append((i-legendOffset)%2==0?"\n":"   ");var value=legendItems[i];legend.Append(value.Length>42?value.Substring(0,41)+"…":value);}titleLabel.text=legend.ToString();
             UpdateCursor();
         }
         public bool RaycastDistance(Ray ray,out float distance)
@@ -133,35 +145,70 @@ namespace RerunXR.Presentation
             foreach(var control in controls)control.color=new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(local)?theme.hover:theme.title;
             if(!held){Captured=false;return;}if(!pressed||!hit)return;
             var p=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));Captured=true;
-            if(p.y < -116){if(!controls.Exists(control=>new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(p)))return;if(p.x < -110)Window.Pan(-.5);else if(p.x<0)Window.Pan(.5);else if(p.x<130)Window.Zoom(.5);else Window.Zoom(2);requestWindow?.Invoke(Window.Start,Window.End);Redraw();}
-            else if(tile!=null&&tile.Series.Length>0)SelectionRequested?.Invoke(new PresentationKey(ViewId,tile.Series[0].SeriesIndex));
+            if(p.y>=84&&p.y<=112&&p.x>220){legendOffset=Mathf.Clamp(legendOffset+(p.x<264?-4:4),0,Math.Max(0,legendItems.Count-4));Redraw();}
+            else if(p.y < -116){if(!controls.Exists(control=>new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(p)))return;if(p.x < -110)Window.Pan(-.5);else if(p.x<0)Window.Pan(.5);else if(p.x<130)Window.Zoom(.5);else Window.Zoom(2);requestWindow?.Invoke(Window.Start,Window.End);Redraw();}
+            else if(tile!=null&&tile.Series.Length>0)SelectionRequested?.Invoke(new PresentationKey(ViewId,channelStyles.TryGetValue(tile.Series[0].SeriesIndex,out var selectedStyle)?selectedStyle.EntityIndex:tile.Series[0].SeriesIndex));
         }
         public void Release(){Captured=false;hovered=false;foreach(var control in controls)control.color=theme.title;RefreshChrome();}
         Image Surface(string name,Rect rect,Color color) {var go=new GameObject(name,typeof(RectTransform),typeof(Image));go.transform.SetParent(transform,false);var im=go.GetComponent<Image>();im.color=color;im.raycastTarget=false;im.rectTransform.anchoredPosition=rect.center;im.rectTransform.sizeDelta=rect.size;return im;}
-        Text Label(string text,Rect rect,int size){var go=new GameObject("Plot label",typeof(RectTransform),typeof(Text));go.transform.SetParent(transform,false);var t=go.GetComponent<Text>();t.font=font;t.fontSize=size;t.color=theme.text;t.text=text;t.raycastTarget=false;t.supportRichText=false;t.rectTransform.anchoredPosition=rect.center;t.rectTransform.sizeDelta=rect.size;return t;}
+        TMP_Text Label(string text,Rect rect,int size){var go=new GameObject("Plot label",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));go.transform.SetParent(transform,false);var t=go.GetComponent<TextMeshProUGUI>();t.font=textFont;t.fontSize=size;t.color=theme.text;t.text=text;t.raycastTarget=false;t.richText=false;t.textWrappingMode=TextWrappingModes.NoWrap;t.overflowMode=TextOverflowModes.Ellipsis;t.rectTransform.anchoredPosition=rect.center;t.rectTransform.sizeDelta=rect.size;return t;}
         void OnDisable(){Release();}
     }
     public sealed class PlotGraphic : MaskableGraphic
     {
-        public int RenderedVertexCount { get; private set; }
-        public int SourceSampleCount => series?.Times.Length ?? 0;
-        public string Diagnostics => "series="+(series?.SeriesIndex.ToString()??"none")+" samples="+SourceSampleCount+" vertices="+RenderedVertexCount+" culled="+canvasRenderer.cull+" rect="+rectTransform.rect+" range="+min+","+max+" plot="+plot;
-        SeriesData series;PlotWindow window;float min,max;Rect plot;
-        public void Configure(SeriesData data,PlotWindow time,float low,float high,Rect rect){series=data;window=time;min=low;max=high;plot=rect;raycastTarget=false;SetVerticesDirty();}
+        public int RenderedVertexCount {get;private set;}
+        public int SourceSampleCount=>count;
+        public string Diagnostics=>"series="+(series?.SeriesIndex.ToString()??"none")+" samples="+count+" vertices="+RenderedVertexCount;
+        SeriesData series;PlotWindow window;float min,max;Rect plot;PlotChannelStyle style;int first,count;
+        public void Configure(SeriesData data,PlotWindow time,float low,float high,Rect rect,PlotChannelStyle channel=null,int start=0,int length=-1){series=data;window=time;min=low;max=high;plot=rect;style=channel;first=start;count=length<0?data.Times.Length:length;raycastTarget=false;SetVerticesDirty();}
+        Vector2 Position(int i,float value)=>new Vector2(plot.x+(float)window.Fraction(series.Times[i])*plot.width,Mathf.Clamp(plot.y+(float)(((double)value-min)/((double)max-min))*plot.height,plot.yMin,plot.yMax));
         protected override void OnPopulateMesh(VertexHelper vh)
         {
-            vh.Clear();RenderedVertexCount=0;if(series==null)return;Vector2 previous=default;bool connected=false;
-            for(int i=0;i<series.Times.Length;i++){
-                var x=plot.x+(float)window.Fraction(series.Times[i])*plot.width;
-                var lo=new Vector2(x,plot.y+(series.Min[i]-min)/(max-min)*plot.height);
-                var hi=new Vector2(x,plot.y+(series.Max[i]-min)/(max-min)*plot.height);
-                var mid=(lo+hi)*.5f;
-                if(x<plot.xMin||x>plot.xMax){connected=false;continue;}
-                if(hi.y-lo.y<3)hi.y=lo.y+3;Line(vh,lo,hi,3f);
-                if(connected && !(series.Breaks!=null && series.Breaks[i]))Line(vh,previous,mid,3f);
-                previous=mid;connected=true;RenderedVertexCount=vh.currentVertCount;
+            vh.Clear();RenderedVertexCount=0;if(series==null)return;Vector2 previous=default,previousLo=default,previousHi=default;bool connected=false;
+            for(int i=first;i<first+count;i++) {
+                var mid=Position(i,series.Values==null?(float)(((double)series.Min[i]+series.Max[i])*.5):series.Values[i]);
+                if(mid.x<plot.xMin||mid.x>plot.xMax){connected=false;continue;}
+                bool join=connected&&!(series.Breaks!=null&&series.Breaks[i]);
+                var bandLo=series.BandLow==null?mid:Position(i,series.BandLow[i]);var bandHi=series.BandHigh==null?mid:Position(i,series.BandHigh[i]);
+                if(series.BandLow!=null&&join&&!(style?.Points??false)) {
+                    var tint=color;tint.a*=.18f;
+                    switch(style?.Interpolation??1) {
+                        case 2:Quad(vh,previousLo,previousHi,new Vector2(bandHi.x,previousHi.y),new Vector2(bandLo.x,previousLo.y),tint);break;
+                        case 3:Quad(vh,new Vector2(previousLo.x,bandLo.y),new Vector2(previousHi.x,bandHi.y),bandHi,bandLo,tint);break;
+                        case 4:var center=(previousLo.x+bandLo.x)*.5f;Quad(vh,previousLo,previousHi,new Vector2(center,previousHi.y),new Vector2(center,previousLo.y),tint);Quad(vh,new Vector2(center,bandLo.y),new Vector2(center,bandHi.y),bandHi,bandLo,tint);break;
+                        default:Quad(vh,previousLo,previousHi,bandHi,bandLo,tint);break;
+                    }
+                }
+                if(style==null||!style.Points) {
+                    var lo=Position(i,series.Min[i]);var hi=Position(i,series.Max[i]);if(hi.y-lo.y<1)hi.y=lo.y+1;if((style?.Width??3)>0)Line(vh,lo,hi,1,color*.6f);
+                    if(join) {
+                        var width=style?.Width??3;switch(style?.Interpolation??1) {
+                            case 2:var after=new Vector2(mid.x,previous.y);Line(vh,previous,after,width,color);Line(vh,after,mid,width,color);break;
+                            case 3:var before=new Vector2(previous.x,mid.y);Line(vh,previous,before,width,color);Line(vh,before,mid,width,color);break;
+                            case 4:var x=(previous.x+mid.x)*.5f;var a=new Vector2(x,previous.y);var b=new Vector2(x,mid.y);Line(vh,previous,a,width,color);Line(vh,a,b,width,color);Line(vh,b,mid,width,color);break;
+                            default:Line(vh,previous,mid,width,color);break;
+                        }
+                    } else Line(vh,mid,mid,style?.Width??3,color);
+                } else Marker(vh,mid,style.MarkerSize,style.Marker);
+                previous=mid;previousLo=bandLo;previousHi=bandHi;connected=true;
+            }
+            RenderedVertexCount=vh.currentVertCount;
+        }
+        void Marker(VertexHelper vh,Vector2 p,float size,int kind) {
+            float r=size*.5f;var tint=color;
+            switch(kind) {
+                case 4:Line(vh,p+new Vector2(-r,-r),p+new Vector2(r,r),1,tint);Line(vh,p+new Vector2(-r,r),p+new Vector2(r,-r),1,tint);return;
+                case 5:Line(vh,p+Vector2.left*r,p+Vector2.right*r,1,tint);Line(vh,p+Vector2.down*r,p+Vector2.up*r,1,tint);return;
+                case 10:for(int n=0;n<3;n++){float a=n*Mathf.PI/3;var d=new Vector2(Mathf.Cos(a),Mathf.Sin(a))*r;Line(vh,p-d,p+d,1,tint);}return;
+                case 2:Quad(vh,p+Vector2.left*r,p+Vector2.up*r,p+Vector2.right*r,p+Vector2.down*r,tint);return;
+                case 3:Quad(vh,p+new Vector2(-r,-r),p+new Vector2(-r,r),p+new Vector2(r,r),p+new Vector2(r,-r),tint);return;
+                case 6:case 7:case 8:case 9:
+                    var direction=kind==6?Vector2.up:kind==7?Vector2.down:kind==8?Vector2.left:Vector2.right;var side=new Vector2(-direction.y,direction.x);Triangle(vh,p+direction*r,p-direction*r+side*r,p-direction*r-side*r,tint);return;
+                default:for(int n=0;n<12;n++){float a=n*Mathf.PI/6,b=(n+1)*Mathf.PI/6;Triangle(vh,p,p+new Vector2(Mathf.Cos(a),Mathf.Sin(a))*r,p+new Vector2(Mathf.Cos(b),Mathf.Sin(b))*r,tint);}return;
             }
         }
-        void Line(VertexHelper vh,Vector2 a,Vector2 b,float width){var d=b-a;if(d.sqrMagnitude<.0001f)d=Vector2.right;var n=new Vector2(-d.y,d.x).normalized*(width*.5f);int at=vh.currentVertCount;vh.AddVert(a-n,color,Vector2.zero);vh.AddVert(a+n,color,Vector2.zero);vh.AddVert(b+n,color,Vector2.zero);vh.AddVert(b-n,color,Vector2.zero);vh.AddTriangle(at,at+1,at+2);vh.AddTriangle(at,at+2,at+3);}
+        static void Triangle(VertexHelper vh,Vector2 a,Vector2 b,Vector2 c,Color tint){int at=vh.currentVertCount;vh.AddVert(a,tint,Vector2.zero);vh.AddVert(b,tint,Vector2.zero);vh.AddVert(c,tint,Vector2.zero);vh.AddTriangle(at,at+1,at+2);}
+        static void Quad(VertexHelper vh,Vector2 a,Vector2 b,Vector2 c,Vector2 d,Color tint){int at=vh.currentVertCount;vh.AddVert(a,tint,Vector2.zero);vh.AddVert(b,tint,Vector2.zero);vh.AddVert(c,tint,Vector2.zero);vh.AddVert(d,tint,Vector2.zero);vh.AddTriangle(at,at+1,at+2);vh.AddTriangle(at,at+2,at+3);}
+        static void Line(VertexHelper vh,Vector2 a,Vector2 b,float width,Color tint){if(width<=0)return;var d=b-a;if(d.sqrMagnitude<.0001f){var half=Vector2.one*(width*.5f);Quad(vh,a-half,a+new Vector2(-half.x,half.y),a+half,a+new Vector2(half.x,-half.y),tint);return;}var n=new Vector2(-d.y,d.x).normalized*(width*.5f);Quad(vh,a-n,a+n,b+n,b-n,tint);}
     }
 }

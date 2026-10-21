@@ -299,7 +299,9 @@ namespace RerunXR.Client
                     if ((string?)message["code"] == "playback_paused") { PlaybackDiagnostic = (string?)message["message"]; break; }
                     if ((string?)message["code"] == "blob_unavailable" && message["blob_id"]?.Type == JTokenType.Integer &&
                         !Scene.Representations.SelectMany(entity => entity.blob_ids.Concat(entity.resource_blob_ids)).Contains(StrictJson.Unsigned64(message["blob_id"]))) { await RequestMissingAsync(cancellation); break; }
-                    throw new InvalidDataException((string?)message["code"] + ": " + (string?)message["message"]);
+                    var errorCode=(string?)message["code"]??"";
+                    if(errorCode=="request_failed"||errorCode=="textlog_request_failed"||errorCode=="application_memory_limit"||errorCode=="live_delivery_pending"||errorCode=="live_memory_pending")throw new ControlRequestException(errorCode,(string?)message["message"]??"");
+                    throw new InvalidDataException(errorCode + ": " + (string?)message["message"]);
             }
             return type;
         }

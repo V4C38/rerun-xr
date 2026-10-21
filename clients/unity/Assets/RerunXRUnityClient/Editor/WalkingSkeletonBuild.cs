@@ -132,6 +132,7 @@ namespace RerunXR.Spikes.Editor
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }
         public static void PanelsAndroid() { Build("panels"); }
+        public static void LoadAndroid() { Build("m4-load"); }
         static void Build(string milestone)
         {
             Configure();

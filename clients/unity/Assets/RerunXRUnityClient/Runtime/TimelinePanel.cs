@@ -76,7 +76,8 @@ namespace RerunXR.Presentation
             time.text = definition == null ? "" : definition.time_type == "temporal"
                 ? "+" + (((decimal)owner.Session.Timeline.Current.t-definition.range[0])/1_000_000_000m).ToString("0.000", CultureInfo.InvariantCulture) + " s"
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
-            status.text = owner.LiveStatusText;
+            status.text = owner.LoadStatusText.Length==0?owner.LiveStatusText:owner.LoadStatusText+"\n"+owner.LiveStatusText;
+            status.color=owner.LoadReduced?theme.warning:theme.text;
             playText.text = owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
             playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";

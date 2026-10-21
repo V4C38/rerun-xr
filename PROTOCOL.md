@@ -413,3 +413,27 @@ and `source_geometry_from_mesh` for placement-only refresh without inverting an
 old transform. Ordinary unposed rendering still uses `root_from_mesh`. The existing
 `root_from_geometry`/`geometry_from_mesh` draw pair remains coupled to an explicitly
 declared POSE resource; source decomposition alone does not imply instancing.
+
+## Client measured-load feedback
+
+The Unity load governor reads fresh CPU work and GPU frame timings against the
+active XR display refresh period while playing/following, visible and settled.
+Present waits are excluded from CPU pressure. Missing, zero, stale or unsupported
+GPU timings never imply headroom. It samples at most twice per second, smooths over
+1.5 seconds, requires two seconds above 108% to lower active dynamic class caps by
+20%, and ten seconds below 70% to restore one Hz toward the user's requested caps.
+Minimum rates and static data retain precedence. Requests are separated by at least
+three seconds, with one transport send outstanding; acknowledgements come only
+from authoritative scene metadata. Rejection/timeout backs off. A reduction places
+a warning on the first visible timeline-status line; recovery clears it.
+
+Known transactional errors (`request_failed`, `textlog_request_failed`,
+`application_memory_limit`, `live_delivery_pending`, `live_memory_pending`) raise
+typed `ControlRequestException` in the portable client. The Unity receive loop
+reports them and continues with its last accepted scene. Malformed payloads and
+unknown protocol errors remain fatal. This does not change binary wire layouts.
+
+The authentic Go2 load-feedback check injects pressure explicitly and verifies real
+control transactions, acknowledgement, warning rendering, recovery, manual caps,
+stable membership/cursor and successful requests following rejection. It establishes
+software behavior; physical XR timing availability and throughput remain unverified.

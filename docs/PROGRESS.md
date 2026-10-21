@@ -19,9 +19,9 @@ gates are tracked separately.
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Go2, calibrated RGB-D, video, grid/voxel, general geometry/poses and image composition software verified; authentic ROS source/Unity gates pass | Rich plots/logs, recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M2 — Robotics data/layout | Go2, calibrated RGB-D, video, grid/voxel, general geometry/poses and image composition software verified; authentic ROS source/Unity gates pass | Recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, load governor and 30-minute stress run |
+| M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
 | M5 — Remaining views | Volume feature staged; text/Markdown and CJK/emoji integrated with recorded panels | Unity/package acceptance, splats and remaining panel types |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
@@ -34,7 +34,22 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
-## Recorded panels and live integration (21 October, acceptance in progress)
+## Measured-load feedback (21 October)
+
+Adaptive update rates now pass the authentic Go2 replay integration test. Injected
+CPU/GPU pressure produces real budget requests and acknowledged rate reduction;
+sustained headroom restores rates without exceeding manual caps. Missing GPU timing
+produces no speculative adjustment. A rejected budget preserves the scene and
+connection, and a subsequent valid request succeeds. The portable governor checks
+and all ten source-to-managed loopbacks pass. The first timeline-status line visibly
+shows the reduction warning; the rendered label and capture pass. A fresh development-
+signed ARM64 IL2CPP package passes plugin, font, shader and license validation.
+Production telemetry uses actual XR
+refresh and fresh frame timings; this Editor test does not establish headset
+performance or timing availability. Remaining resource admission, independent
+transforms, paging/prefetch and stress acceptance are separate M4 work.
+
+## Recorded panels and live integration (21 October, accepted software checkpoint ed51f57)
 
 Ordinary SDK-recorded rich panels now pass source/wire/managed and actual Unity
 checks: five multi-column scalar/measurement signals, variance bands, dynamic

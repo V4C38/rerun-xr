@@ -11,9 +11,9 @@
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
 
-## 0. Current execution contract — full roadmap, live replay and recorded panels active
+## 0. Current execution contract — full roadmap, adaptive replay and remaining views active
 
-The active delivery is **end-to-end live replay and rich recorded panels**, following
+The active delivery is **adaptive replay, recorded layouts, paging and remaining views**, following
 accepted Go2, calibrated RGB-D, video, grid/voxel, affine geometry and image-composition
 features. Preserve the supplied Go2 recording as the regression baseline. Recorded
 blueprints, volume rendering and large-recording paging are being implemented in
@@ -1582,6 +1582,13 @@ accepted Go2/M2/M3 regressions and negotiate changes without breaking minor0.
 | Recorded temporal workspace | Honor recorded visible-time windows independently per view, with deterministic exact source samples, current-cursor transforms/annotations, clear lifetimes and stable presentation identity. Bound full history admission before encoding. Prefetch genuine neighboring source samples during playback and around paused cursors; share immutable IDs/resources with normal extraction, prioritize current required data, cancel obsolete generations and account speculative residency. Verify repeated/reverse seeks, sparse six-hour Go2 gaps, identical timestamps/RowIds, view hiding and independently styled copies. |
 | Large-recording replay | Integrate pinned LazyStore into real sessions. Keep complete manifest-backed schema/entity/timeline metadata and exact full-source time indices while loading only required dependency chunks. Persist checksum/version-bound indices on SSD with bounded construction/sorting, readiness/progress and source-change detection. Query snapshots hold charged leases; cancelled work cannot publish stale data or retain pages. Count source chunks, indices, decoded caches, pending/old snapshots and encoding staging against the shared server limit; paging eviction is not history truncation. Verify real Go2 against eager results plus a footer-indexed stress recording larger than the memory limit. |
 | Residency, upload and load adaptation | Admit actual unique encoded resources, including PNTS slot count, rather than deriving GPU capacity only from point count. Preserve every visible entity while lowering update rates before density; retain minimum rates and static priority. Enforce joint current/pending/retired epochs for points, meshes, instances, images, depth, volumes and video; bound queues, uploads, cancellation and disposal. BudgetGovernor uses valid measured pressure, lowers caps with a visible reason and restores toward user-requested caps after sustained headroom. Do not invent timing data when telemetry is unavailable. Test server/client rollback and pressure/recovery against actual scene requests and GPU residency. |
+
+Measured-load feedback is integrated: real XR refresh/CPU-work/GPU timings feed a
+bounded hysteretic controller; authoritative budget acknowledgements drive the
+visible timeline warning and recovery respects manual caps. Authentic Go2 replay
+checks inject pressure explicitly and verify the real server/client transactions,
+warning rendering and rejection recovery. This does not establish device performance
+or complete the remaining residency admission and stress work in the last row.
 
 **Integrated software gate:** source/wire/managed/Unity tests, portable regressions,
 formatting/strict Clippy and a fresh signed ARM64 IL2CPP package must pass. Exercise

@@ -4,6 +4,7 @@ using RerunXR.Client;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
+static void RejectControl(Action action,string message){try{action();}catch(ControlRequestException error)when(error.Code=="request_failed"){return;}throw new Exception(message);}
 TransportContextChecks.Run();
 ImageQueueChecks.Run();
 M2WireChecks.Run();
@@ -14,6 +15,7 @@ PoseGeometryChecks.Run();
 PlotChecks.Run();
 RecordedPanelChecks.Run();
 LivePointRingChecks.Run();
+AdaptiveBudgetChecks.Run();
 LiveChecks.Run();
 DensityChecks.Run();
 ClassRateChecks.Run();
@@ -198,7 +200,7 @@ if (args.Length >= 2)
         Check((long)Color().Parameters["sample_time"]! == 5,"image restart delayed by rate grid");
         foreach(var bad in new object[]{new {type="budget_request",rates=new {images=11}},new {type="budget_request",budgets=new {max_image_px=0}},new {type="budget_request",budgets=new {max_texture_px=1}}})
         {
-            await session.SendAsync(bad,deadline.Token); Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid image budget accepted");
+            await session.SendAsync(bad,deadline.Token); RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid image budget accepted");
         }
         await ImageScene(new {type="time_request",t=20});
         Check(Color().density.delivered==768 && Color().rate.delivered_hz==2,"invalid image budget mutated session");
@@ -236,7 +238,7 @@ if (args.Length >= 2)
         Check(Wide().density.delivered < Wide().density.source && Wide().density.delivered == reducedWide.Width*reducedWide.Height && Wide().density.delivered <= 256 && reducedWide.Format == ImageTile.Jpeg && Wide().Parameters["density_method"]!.ToString().Contains("fractional area premultiplied linear RGBA"), "encoded image was not re-encoded under the pixel budget");
         Check((string?)Jpeg().Parameters["density_method"] == "encoded pass-through", "in-budget JPEG was re-encoded");
         await session.SendAsync(new { type = "budget_request", budgets = new { max_image_px = 0 } }, deadline.Token);
-        Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid encoded image budget accepted");
+        RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid encoded image budget accepted");
         await EncodedScene(new { type = "time_request", t = 20 });
         Check(Wide().density.delivered < Wide().density.source && (long)Jpeg().Parameters["sample_time"]! == 18, "invalid encoded budget mutated session");
         var imageRevision = session.SceneRevision; var imageRetained = Jpeg().blob_ids[0];
@@ -326,7 +328,7 @@ if (args.Length >= 2)
         Check((long)Cloud().Parameters["sample_time"]! == 5, "post-clear depth missed its first row");
         var revisionBefore = session.SceneRevision;
         await session.SendAsync(new { type = "budget_request", rates = new { depth = 6 } }, deadline.Token);
-        Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid depth cap accepted");
+        RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid depth cap accepted");
         Check(session.SceneRevision == revisionBefore, "invalid depth rate changed scene");
         await DepthScene(new { type = "time_request", t = 20 });
         Check(Cloud().rate.delivered_hz == 2 && Cloud().density.delivered == 768, "invalid request lost previous depth budgets");
@@ -345,7 +347,7 @@ if (args.Length >= 2)
         var accepted=session.Scene.Representations;
         foreach(var triangles in new[]{2,1}) {
             await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = triangles } }, deadline.Token);
-            Reject(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "Topology/presence budget that removes a boundary was accepted");
+            RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "Topology/presence budget that removes a boundary was accepted");
             Check(ReferenceEquals(accepted,session.Scene.Representations),"Rejected mesh budget replaced visible source geometry");
         }
         await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = 3 } }, deadline.Token);

@@ -163,7 +163,9 @@ namespace RerunXR.Presentation
                 PlayerPrefs.SetString("rerunxr.endpoint", endpoint);
                 while (!cancellation.IsCancellationRequested)
                 {
-                    var type = await session.ReceiveAsync(cancellation);
+                    string type;
+                    try { type=await session.ReceiveAsync(cancellation); }
+                    catch(ControlRequestException error){Status=error.Message;LoadRequestRejected(error.Code);continue;}
                     if (type == "error" && session.PlaybackDiagnostic != null) Status = "Playback paused: " + session.PlaybackDiagnostic;
                     if (type == "blueprint")
                     {
@@ -172,6 +174,7 @@ namespace RerunXR.Presentation
                     }
                     if (type == "recording")
                     {
+                        ResetLoadGovernor();
                         Ready = fitted = hasFittedGeometry = false; sceneHalfHeight = fittedExtent = 0; pendingTime = null;
                         haveSourceBounds = haveWorkspaceBounds = false; SetSelection(null); PresentationError = null; motion.ContentReady = false;
                         PanelMotion.PersistenceScope = (string)session.Recording?["application_id"] ?? (string)session.Recording?["store_id"] ?? "rerun-xr";
@@ -357,6 +360,7 @@ namespace RerunXR.Presentation
                 plot.GetComponent<Canvas>().enabled &= plotMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             UpdateRecordedTextPanels();
+            UpdateLoadGovernor();
             if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive(motion.Visibility != WorkspaceVisibility.Hidden || !Ready);
             if (panel != null)
             {
@@ -601,7 +605,7 @@ namespace RerunXR.Presentation
             if (name == null || !Session.Scene.ClassRates.TryGetValue(name,out var cap)) return;
             var maximum = name == "transforms" ? 30 : name == "meshes" ? 2 : (name == "depth" || name == "video_transcoded") ? 5 : 10;
             var next = Mathf.Clamp(cap + (direction < 0 ? -1 : 1), Mathf.CeilToInt((float)Session.Scene.MinimumRate), maximum);
-            if (next != cap) SendReplayControl(new { type="budget_request", rates=new Dictionary<string,int> {{name,next}} });
+            if (next != cap) {SetDesiredLoadRate(name,next);SendReplayControl(new { type="budget_request", rates=new Dictionary<string,int> {{name,next}} });}
         }
         void RefreshSelectionDetails()
         {

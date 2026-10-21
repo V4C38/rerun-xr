@@ -84,6 +84,7 @@ pub fn prepare(
             "Capsules3D",
             "Cylinders3D",
             "Cones3D",
+            "GaussianSplats3D",
         ]
         .iter()
         .any(|kind| has(kind))

@@ -21,6 +21,7 @@ mod recorded_views;
 mod retained_placements;
 mod scene_parts;
 mod spatial_session;
+mod splat_session;
 mod tensor_session;
 mod video_delivery;
 mod video_session;
@@ -306,6 +307,12 @@ enum Request {
         end: i64,
         pixels: u32,
     },
+    #[serde(rename = "splat_view_request")]
+    SplatView {
+        view_from_root: [f64; 16],
+        focal: [f64; 2],
+        tan_half_fov: [f64; 2],
+    },
     #[serde(rename = "textlog_request")]
     TextLog(panels_session::TextLogRequest),
     #[serde(rename = "tensor_slice_request")]
@@ -386,6 +393,8 @@ struct ClientSession {
     depth_cap: u32,
     depth_pixels: usize,
     depth_sources: usize,
+    splat: splat_session::Settings,
+    splat_epochs: std::collections::BTreeMap<String, splat_session::Epoch>,
     tensor_encoded: std::collections::BTreeMap<(u64, usize), tensor_session::Encoded>,
     tensor_slices: bool,
     tensor_controls: std::collections::BTreeMap<(u32, u32), tensor_session::Controls>,
@@ -462,6 +471,8 @@ impl Default for ClientSession {
             depth_cap: 5,
             depth_pixels: 76_800,
             depth_sources: 0,
+            splat: Default::default(),
+            splat_epochs: Default::default(),
             tensor_encoded: Default::default(),
             tensor_slices: false,
             tensor_controls: Default::default(),
@@ -524,6 +535,9 @@ impl Default for ClientSession {
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let splat = self
+            .splat
+            .updated(rates.as_ref(), budgets.as_ref(), self.min_rate)?;
         let volume = self
             .volume
             .updated(rates.as_ref(), budgets.as_ref(), self.min_rate)?;
@@ -698,6 +712,7 @@ impl ClientSession {
             "Mesh cap is below min_rates"
         );
         self.volume = volume;
+        self.splat = splat;
         self.pose_budget = pose_budget;
         self.transform_cap = transform_cap;
         self.instance_budget = instance_budget;
@@ -792,6 +807,7 @@ impl ClientSession {
         self.extraction_scope = None;
         self.follow_live = false;
         self.image_epochs.clear();
+        self.splat_epochs.clear();
         self.tensor_encoded.clear();
         self.tensor_controls.clear();
         self.tensor_epochs.clear();
@@ -916,6 +932,7 @@ impl ClientSession {
                 |scope| scope.geometry_options(&poses.options, classes),
             )
         };
+        let splat_options = options_for(&[scene_parts::Class::Splats]);
         let volume_options = options_for(&[scene_parts::Class::Volumes]);
         let points_options = options_for(&[scene_parts::Class::Points]);
         let meshes_options = options_for(&[scene_parts::Class::Meshes]);
@@ -1834,6 +1851,15 @@ impl ClientSession {
                 &mut decimated,
             )?;
         }
+        splat_session::extract(
+            self,
+            hub,
+            spatial_visible,
+            (&splat_options, &poses.options),
+            &mut entities,
+            &mut blobs,
+            &mut decimated,
+        )?;
         volume_session::extract(
             self,
             hub,
@@ -2143,6 +2169,11 @@ impl ClientSession {
         );
         let aggregate = parts.retained_footprint(&std::collections::BTreeSet::new(), &blobs)?;
         ensure!(
+            aggregate.splats <= self.splat.max_splats
+                && aggregate.splat_bytes <= self.splat.gpu_bytes,
+            "Merged splat geometry/sort exceeds negotiated budget"
+        );
+        ensure!(
             aggregate.points <= self.budget,
             "Merged live point presentations exceed max_points"
         );
@@ -2229,7 +2260,7 @@ impl ClientSession {
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","max_labels":self.label_budget,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
     }
@@ -2520,6 +2551,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "typed_depth"));
+    client.splat.enabled = extensions
+        .as_ref()
+        .is_some_and(|v| v.iter().any(|v| v == "splats"));
     client.tensor_slices = client.multi_view
         && extensions
             .as_ref()
@@ -2581,8 +2615,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
@@ -2929,6 +2963,28 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate
                         .plot_windows
                         .insert(view_id, ([start, end], pixels));
+                }
+                Request::SplatView {
+                    view_from_root,
+                    focal,
+                    tan_half_fov,
+                } => {
+                    ensure!(candidate.splat.enabled, "Splat views were not negotiated");
+                    ensure!(
+                        view_from_root.iter().all(|v| v.is_finite())
+                            && [3, 7, 11].into_iter().all(|i| view_from_root[i] == 0.)
+                            && view_from_root[15] == 1.
+                            && focal
+                                .iter()
+                                .chain(tan_half_fov.iter())
+                                .all(|v| v.is_finite() && *v > 0.),
+                        "Invalid splat view calibration"
+                    );
+                    candidate.splat.view = Some(rerun_xr_ingest::splats::data::ImportanceView {
+                        view_from_object: view_from_root,
+                        focal,
+                        tan_half_fov,
+                    });
                 }
                 Request::TextLog(_) => unreachable!(),
                 Request::VideoFailed {

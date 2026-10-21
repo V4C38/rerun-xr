@@ -9,6 +9,7 @@ static void RejectControl(Action action,string message){try{action();}catch(Cont
 RasterCanvasSnapshotChecks.Run();
 TensorChecks.Run();
 VolumeChecks.Run();
+SplatChecks.Run();
 BlueprintChecks.Run();
 MetadataTransferChecks.Run();
 TransportContextChecks.Run();

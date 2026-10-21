@@ -292,6 +292,16 @@ impl LiveClient {
                 {
                     add(0, path, scene_parts::Class::Points, client.cap, true);
                 }
+                if client.splat.enabled && has("GaussianSplats3D") {
+                    add(0, path, scene_parts::Class::Splats, client.splat.cap, true);
+                    add(
+                        0,
+                        path,
+                        scene_parts::Class::Transforms,
+                        client.transform_cap,
+                        true,
+                    );
+                }
                 if client.volume.enabled && has("Volume3D") {
                     add(
                         0,
@@ -495,6 +505,7 @@ impl LiveClient {
                             scene_parts::Class::Meshes => client.mesh_cap,
                             scene_parts::Class::Images => client.image_cap,
                             scene_parts::Class::Depth => client.depth_cap,
+                            scene_parts::Class::Splats => client.splat.cap,
                             scene_parts::Class::Volumes => client.volume.cap,
                             scene_parts::Class::Video
                                 if part["params"]["rate_class"] == "video_transcoded" =>
@@ -621,6 +632,7 @@ impl LiveClient {
                 5 => scene_parts::Class::Video,
                 6 => scene_parts::Class::Series,
                 7 => scene_parts::Class::Logs,
+                10 => scene_parts::Class::Splats,
                 8 => scene_parts::Class::Volumes,
                 _ => scene_parts::Class::Transforms,
             };
@@ -643,6 +655,16 @@ impl LiveClient {
             })
             .collect::<Vec<_>>();
         scope.due.extend(volume_transform_keys);
+        let splat_transform_keys = scope
+            .due
+            .iter()
+            .filter(|key| key.class == scene_parts::Class::Transforms as u16)
+            .map(|key| DeliveryKey {
+                class: scene_parts::Class::Splats as u16,
+                ..*key
+            })
+            .collect::<Vec<_>>();
+        scope.due.extend(splat_transform_keys);
         for part in client.scene_parts.values() {
             if scope.due.contains(&scene_parts::SceneParts::key(&part)?)
                 && let Some(origin) = part["params"]["canvas_origin"].as_str()

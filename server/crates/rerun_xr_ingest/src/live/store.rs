@@ -315,6 +315,8 @@ impl StoreHub {
                     .resident_bytes()
                     .saturating_add(recording.density_cache.resident_bytes())
                     .saturating_add(recording.tensor_ranges.bytes());
+                #[cfg(feature = "splats")]
+                let bytes = bytes.saturating_add(recording.splat_cache.bytes());
                 #[cfg(feature = "volumes")]
                 let bytes = bytes.saturating_add(recording.volume_cache.bytes());
                 #[cfg(feature = "ros")]
@@ -332,6 +334,8 @@ impl StoreHub {
             recording.video_cache = Default::default();
             recording.density_cache = Default::default();
             recording.tensor_ranges.clear();
+            #[cfg(feature = "splats")]
+            recording.splat_cache.clear();
             #[cfg(feature = "volumes")]
             recording.volume_cache.clear();
             #[cfg(feature = "ros")]
@@ -539,6 +543,58 @@ mod tests {
 #[cfg(test)]
 mod global_memory_tests {
     use super::*;
+    #[cfg(feature = "splats")]
+    #[test]
+    fn converted_splat_cache_is_charged_and_evicted_before_source_history() -> Result<()> {
+        let mut options = LiveOptions {
+            max_stores: 1,
+            dedup_chunks: 128,
+            dirty_paths: 64,
+            max_message_bytes: 2 * 1024 * 1024,
+            ..Default::default()
+        };
+        options.external_bytes = options.fixed_external_floor()?;
+        options.memory_limit = options.external_bytes + 3 * 1024 * 1024;
+        let mut retention = LiveRetention::new(options)?;
+        let mut hub = StoreHub::default();
+        let (rec, memory) =
+            re_sdk::RecordingStreamBuilder::new("splat_live_cache_budget").memory()?;
+        rec.set_log_time_enabled(false);
+        rec.set_log_tick_enabled(false);
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "s",
+            &re_sdk_types::archetypes::GaussianSplats3D::new(
+                (0..100000).map(|i| [i as f32 * 0.001, 0., 1.]),
+            )
+            .with_scales([[0.01, 0.02, 0.03]]),
+        )?;
+        rec.flush_blocking()?;
+        for message in memory.take() {
+            hub.ingest_live(&message, &mut retention)?;
+        }
+        let before = retention.snapshots(&hub)[0].memory.chunk_bytes;
+        let id = hub.catalog()[0].store_id.clone();
+        let quotas = std::collections::BTreeMap::from([("/s".to_string(), 100000)]);
+        drop(hub.splats_at(
+            &id,
+            "frame",
+            0,
+            5,
+            0,
+            &crate::pose_options::GeometryOptions::default(),
+            &quotas,
+            None,
+        )?);
+        assert!(hub.live_cache_bytes() > 3 * 1024 * 1024);
+        retention.reserve_global(&mut hub, 0)?;
+        assert_eq!(hub.live_cache_bytes(), 0);
+        let after = retention.snapshots(&hub);
+        assert_eq!(after[0].memory.chunk_bytes, before);
+        assert!(!after[0].memory.history_truncated);
+        Ok(())
+    }
+
     #[cfg(feature = "volumes")]
     #[test]
     fn converted_volume_cache_is_charged_and_evicted_before_recorded_history() -> Result<()> {

@@ -285,3 +285,5 @@ mod tests {
         assert!(PointTile::encode(&[], 1.0).is_err());
     }
 }
+
+pub mod splats;

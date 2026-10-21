@@ -41,7 +41,14 @@ namespace RerunXR.Presentation
         RerunPanelChrome chrome;
         Text filterText,detail,selectionDetails,capLabel;
         RoundedPanelGraphic capMinus,capPlus;
-        bool rateEnabled;
+        bool rateEnabled,splatControls;
+        Text splatDensityLabel,splatDegreeLabel;readonly List<GameObject> splatControlNodes=new List<GameObject>();
+        RoundedPanelGraphic splatDensityMinus,splatDensityPlus,splatDegreeMinus,splatDegreePlus;
+        public event Action<int> SplatDensityStepRequested,SplatDegreeStepRequested;
+        public static readonly Rect SplatDensityMinusRect=new Rect(-70,-212,34,24),SplatDensityPlusRect=new Rect(-30,-212,34,24),SplatDegreeMinusRect=new Rect(242,-212,42,24),SplatDegreePlusRect=new Rect(292,-212,42,24);
+        public bool SplatControlsVisible=>splatControls;
+        public void SetSplatControls(int count,int degree,bool visible){if(selectionDetails==null)return;splatControls=visible;foreach(var node in splatControlNodes)node.SetActive(visible);splatDensityLabel.text=$"CLASS density: {count/1000f:0.#}k";splatDegreeLabel.text=$"CLASS SH: {degree}";var rect=visible?new Rect(-326,-182,652,68):new Rect(-326,-212,652,100);selectionDetails.rectTransform.anchoredPosition=rect.center;selectionDetails.rectTransform.sizeDelta=rect.size;}
+
         public event Action<int> RateStepRequested;
         public string SelectionDetailsText=>selectionDetails==null?"":selectionDetails.text;
         public void SetSelectionDetails(string text,int cap,bool enabled){if(selectionDetails==null)return;selectionDetails.text=text??"Select a source";capLabel.text=$"CLASS cap: {cap} Hz";rateEnabled=enabled;capLabel.color=enabled?theme.text:theme.textSubdued;capMinus.color=capPlus.color=enabled?theme.panel:theme.title;}
@@ -95,6 +102,10 @@ namespace RerunXR.Presentation
             capPlus=RerunPanelChrome.Surface(tree,"Increase class cap",new Rect(292,-240,42,24),theme.panel,theme.radiusChip);
             RerunPanelChrome.Icon(tree,PanelIcon.ZoomOut,new Rect(256,-235,14,14),theme.text);
             RerunPanelChrome.Icon(tree,PanelIcon.ZoomIn,new Rect(306,-235,14,14),theme.text);
+            splatDensityLabel=RerunPanelChrome.Label(tree,"CLASS density",new Rect(-326,-212,240,24),theme,theme.smallSize);splatDegreeLabel=RerunPanelChrome.Label(tree,"CLASS SH",new Rect(40,-212,170,24),theme,theme.smallSize);
+            splatControlNodes.Add(splatDensityLabel.gameObject);splatControlNodes.Add(splatDegreeLabel.gameObject);
+            RoundedPanelGraphic SplatControl(string name,Rect rect,string text){var fill=RerunPanelChrome.Surface(tree,name,rect,theme.panel,theme.radiusChip);splatControlNodes.Add(fill.gameObject);var label=RerunPanelChrome.Label(tree,text,rect,theme,theme.smallSize);label.alignment=TextAnchor.MiddleCenter;splatControlNodes.Add(label.gameObject);return fill;}
+            splatDensityMinus=SplatControl("Decrease splat density",SplatDensityMinusRect,"−");splatDensityPlus=SplatControl("Increase splat density",SplatDensityPlusRect,"+");splatDegreeMinus=SplatControl("Decrease SH degree",SplatDegreeMinusRect,"−");splatDegreePlus=SplatControl("Increase SH degree",SplatDegreePlusRect,"+");SetSplatControls(1000000,0,false);
             detail=RerunPanelChrome.Label(tree,"",new Rect(-332,-260,664,20),theme,theme.smallSize);detail.color=theme.textSubdued;
             RerunPanelChrome.Icon(tree,PanelIcon.Chevron,new Rect(-328,-282,14,14),theme.text);
             RerunPanelChrome.Label(tree,"Previous",new Rect(-304,-288,160,24),theme,theme.smallSize);
@@ -216,8 +227,10 @@ namespace RerunXR.Presentation
             if(ViewsRect.Contains(p)&&p.x>=ViewsRect.x+28&&p.x<ViewsRect.xMax-28){int count=Math.Min(ViewPageSize,knownViews.Count-viewOffset);hoverView=viewOffset+Mathf.FloorToInt((p.x-ViewsRect.x-28)/(ViewsRect.width-56)*count);}
             if(p.y<RowTop&&p.y>=RowTop-PageRows*theme.listItemHeight)hoverRow=Mathf.FloorToInt((RowTop-p.y)/theme.listItemHeight);
             if(rateEnabled){capMinus.color=new Rect(242,-240,42,24).Contains(p)?theme.hover:theme.panel;capPlus.color=new Rect(292,-240,42,24).Contains(p)?theme.hover:theme.panel;}
+            if(splatControls){splatDensityMinus.color=SplatDensityMinusRect.Contains(p)?theme.hover:theme.panel;splatDensityPlus.color=SplatDensityPlusRect.Contains(p)?theme.hover:theme.panel;splatDegreeMinus.color=SplatDegreeMinusRect.Contains(p)?theme.hover:theme.panel;splatDegreePlus.color=SplatDegreePlusRect.Contains(p)?theme.hover:theme.panel;}
             if(hoverRow!=prior)HoverChanged?.Invoke(hoverRow>=0&&offset+hoverRow<filtered.Count?filtered[offset+hoverRow].Key:(PresentationKey?)null);Refresh();
             if(!held){Captured=false;return;}if(!pressed)return;Captured=true;
+            if(splatControls){if(SplatDensityMinusRect.Contains(p)){SplatDensityStepRequested?.Invoke(-1);return;}if(SplatDensityPlusRect.Contains(p)){SplatDensityStepRequested?.Invoke(1);return;}if(SplatDegreeMinusRect.Contains(p)){SplatDegreeStepRequested?.Invoke(-1);return;}if(SplatDegreePlusRect.Contains(p)){SplatDegreeStepRequested?.Invoke(1);return;}}
             if(rateEnabled&&new Rect(242,-240,42,24).Contains(p)){RateStepRequested?.Invoke(-1);return;}
             if(rateEnabled&&new Rect(292,-240,42,24).Contains(p)){RateStepRequested?.Invoke(1);return;}
             if(FilterRect.Contains(p)){SetFilter(filters[(Array.IndexOf(filters,filter)+1)%filters.Length]);return;}

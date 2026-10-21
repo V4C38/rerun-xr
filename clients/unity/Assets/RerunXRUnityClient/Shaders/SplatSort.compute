@@ -1,0 +1,50 @@
+// Stable GPU-only LSD radix sort. Immutable source records remain shared; this arena is per view entity.
+#pragma kernel Keys
+#pragma kernel Histogram
+#pragma kernel Prefix
+#pragma kernel Scatter
+#include "SplatData.hlsl"
+RWStructuredBuffer<uint2> _Input;
+RWStructuredBuffer<uint2> _Output;
+RWStructuredBuffer<uint> _ZeroCounts;
+RWStructuredBuffer<uint> _ZeroOffsets;
+RWStructuredBuffer<uint> _TotalZeros;
+float4x4 _ViewFromWorld;
+uint _Count, _Groups, _Bit;
+groupshared uint scan[256];
+uint ordered(float v) { uint x=asuint(v);return x ^ ((x & 0x80000000u)!=0u ? 0xffffffffu : 0x80000000u); }
+[numthreads(256,1,1)]
+void Keys(uint3 t:SV_DispatchThreadID) {
+ if(t.x>=_Count)return;
+ uint source=t.x%_SplatSourceCount,pose=t.x/_SplatSourceCount;
+ SplatData splat=SplatRead(source);
+ float3 world=mul(_SceneFromSource,mul(SplatWorldMatrix(_SplatAffines[pose]),float4(splat.center,1))).xyz;
+ float z=-mul(_ViewFromWorld,float4(world,1)).z;
+ // Sort ascending inverted positive-forward depth: far-to-near. Invalid depth always last.
+ uint key=isfinite(z)&&z>0 ? ~ordered(z) : 0xffffffffu;
+ _Output[t.x]=uint2(key,t.x);
+}
+[numthreads(256,1,1)]
+void Histogram(uint3 g:SV_GroupID,uint i:SV_GroupIndex,uint3 t:SV_DispatchThreadID) {
+ uint zero=t.x<_Count && ((_Input[t.x].x>>_Bit)&1u)==0u ? 1u:0u;
+ scan[i]=zero;GroupMemoryBarrierWithGroupSync();
+ for(uint offset=128;offset>0;offset>>=1){if(i<offset)scan[i]+=scan[i+offset];GroupMemoryBarrierWithGroupSync();}
+ if(i==0)_ZeroCounts[g.x]=scan[0];
+}
+// At most3907 block counts for negotiated1M splats: bounded4096 sequential additions on GPU.
+[numthreads(1,1,1)]
+void Prefix(uint3 t:SV_DispatchThreadID) {
+ uint total=0;for(uint g=0;g<_Groups;g++){_ZeroOffsets[g]=total;total+=_ZeroCounts[g];}_TotalZeros[0]=total;
+}
+[numthreads(256,1,1)]
+void Scatter(uint3 g:SV_GroupID,uint i:SV_GroupIndex,uint3 t:SV_DispatchThreadID) {
+ uint2 item=uint2(0xffffffffu,0);if(t.x<_Count)item=_Input[t.x];
+ uint zero=t.x<_Count && ((item.x>>_Bit)&1u)==0u?1u:0u;
+ scan[i]=zero;GroupMemoryBarrierWithGroupSync();
+ // Inclusive per-block scan; read phase and write phase are separated each iteration.
+ for(uint offset=1;offset<256;offset<<=1){uint add=i>=offset?scan[i-offset]:0;GroupMemoryBarrierWithGroupSync();scan[i]+=add;GroupMemoryBarrierWithGroupSync();}
+ if(t.x>=_Count)return;
+ uint zerosBefore=_ZeroOffsets[g.x]+scan[i]-zero;
+ uint index=zero!=0?zerosBefore:_TotalZeros[0]+t.x-zerosBefore;
+ _Output[index]=item;
+}

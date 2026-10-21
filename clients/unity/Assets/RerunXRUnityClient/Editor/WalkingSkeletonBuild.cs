@@ -79,6 +79,8 @@ namespace RerunXR.Spikes.Editor
             if (depthMaterial == null) { depthMaterial = new Material(Shader.Find("RerunXR/Depth")); AssetDatabase.CreateAsset(depthMaterial, Root + "Settings/Depth.mat"); }
             var depths = workspace.AddComponent<DepthCloudRenderer>(); depths.points = renderer; depths.motion = motion; depths.material = depthMaterial;
             presenter.depths = depths;
+            var splatMaterial=AssetDatabase.LoadAssetAtPath<Material>(Root+"Settings/Splats.mat");if(splatMaterial==null){splatMaterial=new Material(Shader.Find("RerunXR/Splats"));AssetDatabase.CreateAsset(splatMaterial,Root+"Settings/Splats.mat");}
+            var splats=workspace.AddComponent<SplatRenderer>();splats.material=splatMaterial;splats.points=renderer;splats.motion=motion;presenter.splats=splats;presenter.splatSort=AssetDatabase.LoadAssetAtPath<ComputeShader>(Root+"Shaders/SplatSort.compute");if(presenter.splatSort==null)throw new InvalidOperationException("Splat GPU radix shader is missing");splats.sorter=presenter.splatSort;
             var volumeMaterial=AssetDatabase.LoadAssetAtPath<Material>(Root+"Settings/Volume.mat");
             if(volumeMaterial==null){volumeMaterial=new Material(Shader.Find("RerunXR/Volume"));AssetDatabase.CreateAsset(volumeMaterial,Root+"Settings/Volume.mat");}
             var volumes=workspace.AddComponent<VolumeRenderer>();volumes.points=renderer;volumes.motion=motion;volumes.material=volumeMaterial;presenter.volumes=volumes;presenter.volumeUpload=AssetDatabase.LoadAssetAtPath<ComputeShader>(Root+"Shaders/VolumeUpload.compute");
@@ -141,6 +143,7 @@ namespace RerunXR.Spikes.Editor
         public static void VideoAndroid() { Build("video"); }
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }
+        public static void SplatsAndroid(){Build("splats");}
         public static void VolumesAndroid() { Build("volumes"); }
         public static void TensorsAndroid() { Build("tensors"); }
         public static void PanelsAndroid() { Build("panels"); }
@@ -159,12 +162,13 @@ namespace RerunXR.Spikes.Editor
                 PlatformProbeBuild.Validate();
                 EditorSceneManager.OpenScene(ScenePath);
                 Directory.CreateDirectory(Path.Combine(root, milestone));
-                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | ((milestone=="volumes"||milestone=="tensors")?BuildOptions.DetailedBuildReport:BuildOptions.None));
+                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | ((milestone=="volumes"||milestone=="splats"||milestone=="tensors")?BuildOptions.DetailedBuildReport:BuildOptions.None));
                 if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Replay Android build failed");
-                if(milestone=="volumes"||milestone=="tensors"){
+                if(milestone=="splats"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);foreach(var path in new[]{Root+"Shaders/Splats.shader",Root+"Shaders/SplatSort.compute"}){if(!packed.Contains(path))throw new InvalidOperationException("Splat asset missing from packed build: "+path);Debug.Log("RERUN_XR_SPLAT_PACKED "+path);}}
+                if(milestone=="volumes"||milestone=="tensors"||milestone=="splats"){
                     var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);
                     var assets=new List<string>{Root+"Shaders/Volume.shader",Root+"Shaders/VolumeUpload.compute"};
-                    if(milestone=="tensors")assets.AddRange(new[]{Root+"Shaders/TensorPanel.shader",Root+"Shaders/RecordedViewBackground.shader",Root+"Shaders/RecordedViewGrid.shader"});
+                    if(milestone!="volumes")assets.AddRange(new[]{Root+"Shaders/TensorPanel.shader",Root+"Shaders/RecordedViewBackground.shader",Root+"Shaders/RecordedViewGrid.shader"});
                     foreach(var path in assets){if(!packed.Contains(path))throw new InvalidOperationException("Rendering asset missing from actual packed build report: "+path);Debug.Log("RERUN_XR_"+(milestone=="volumes"?"VOLUME":"TENSOR")+"_PACKED "+path);}
                 }
             }

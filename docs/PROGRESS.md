@@ -4,7 +4,7 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: splats, recording paging and remaining views**, following Go2, M3
+**Current delivery: recording paging, remaining views and interaction**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -22,7 +22,7 @@ gates are tracked separately.
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
-| M5 — Remaining views | Static/4D volumes, tensor slices, text/Markdown and CJK/emoji software verified | Splats and remaining panel types, plus hardware gates |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
@@ -33,6 +33,37 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Gaussian splats (21 October, software accepted)
+
+GaussianSplats3D now replays from ordinary SDK sources through negotiated SPLT
+resources, immutable GPU arenas, stable GPU radix sorting, covariance projection,
+spherical harmonics, opaque-depth occlusion and acknowledged density/SH controls.
+All visible view/pose copies count against the one-million-splat and aggregate GPU
+limits. Source updates use the 5 Hz grid; retained affine placement updates remain
+independent. Completed epochs survive playback prearrival; seeks, clears, hidden
+views, shared ownership and disposal are verified.
+
+The authentic CC0 Steam Studio cactus contains 1,935,120 original splats. Replay
+selects one million distinct original samples across sixteen tiles. Actual Unity
+acceptance checks 144 original GPU samples, 90,575 rendered pixels, acknowledged
+controls and hide/reopen, with peak residency 97,786,796 bytes. Source coordinates
+have no declared physical units; RDF is an explicit import convention. Separate
+SDK-authored temporal fixtures cover eleven repeated/reverse/clear seeks and are
+labelled synthetic. Production GPU checks include 130 independent pinned-projection
+cases, five packed-record goldens, a stable one-million-item sort, alpha/depth and
+epoch lifecycle assertions. Exact f32 quantization validation also covers Mono's
+widened floating temporaries without relaxing wire validation.
+
+353 Rust tests pass (14 ignored), strict Clippy, managed tests, all ten portable
+loopbacks and fourteen Python tests pass. All sixteen recorded renderer cases pass,
+including Go2, RGB-D, ROS, video, volumes, tensors, layouts and splat lifecycle. The
+fresh development-signed ARM64 IL2CPP APK passes actual packed shader/compute,
+decoder, font and license checks (SHA256 `b966c042ab39548dd4877a7d27d67f66bb44ee98ceb0d0a022128a1c2574d7c1`). Evidence and captures are
+external in `Builds/splats` and `Builds/splats-next`; the immutable delivery manifest
+binds the accepted commit/tree and artifacts. Physical stereo, refresh, sorting
+cost and device throughput remain open. This completes splat software acceptance;
+full M2/M5 exits are not claimed.
 
 ## Tensor slices and recorded layouts (21 October, software accepted)
 

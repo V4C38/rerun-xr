@@ -59,6 +59,7 @@ futures.workspace = true
 tempfile.workspace = true
 
 [features]
+splats = ["dep:half", "dep:sha2"]
 volumes = ["dep:half", "dep:sha2"]
 grids = ["dep:sha2"]
 ros = ["dep:mcap", "dep:sha2", "dep:gltf", "dep:tobj", "dep:stl_io", "dep:base64", "dep:hexasphere"]
@@ -70,3 +71,11 @@ required-features = ["grids"]
 [[example]]
 name = "export-volume-corpus"
 required-features = ["volumes"]
+
+[[example]]
+name = "export-splat-corpus"
+required-features = ["splats"]
+
+[[example]]
+name = "export-splat-lifecycle"
+required-features = ["splats"]

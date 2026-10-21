@@ -525,3 +525,61 @@ A playing view retains its last complete slice while a pinned replacement upload
 exact seeks cancel obsolete input. Four recycled dimension-slider controls page
 through all non-displayed dimensions. Axes/inversion, palette, filter, gamma and
 range controls use the existing nearest-panel pointer path.
+
+
+### Negotiated GaussianSplats3D (`splats`)
+
+The optional `splats` extension enables `kind:"splats"` and the minor-0 `SPLT`
+layout below. Existing minor-0 payloads and all other minor-1 extensions are
+unchanged. Without negotiation, sources remain explicit diagnostic cards.
+
+All offsets below exclude the 24-byte common header. The 56-byte prefix is
+`min:f32[3], max:f32[3], quantization:f32[3], count:u32, flags:u32,
+radius:f32=0, degree:u32, reserved:u32=0`. Quantization is
+`(max-min)/65535`; `count` is1..65536, degree0..3. Flags are8 when degree>0,
+otherwise0. Records are24 bytes: `position:u16[3], zero:u16, sigma:f16[3],
+zero:u16, rotation:u32, rgba:u8[4]`. Sigma is nonnegative source standard
+ deviation. Rotation uses smallest-three10-bit components plus a two-bit omitted
+largest-component index; the omitted component is nonnegative. The compact SH
+array follows all records: per splat3/8/15 RGB f16 triples for degree1/2/3,
+respectively, excluding DC. Degree0 has no SH. Only final payload padding to4
+bytes is allowed, and all padding must be zero. Nonfinite bounds, sigma or SH,
+impossible rotation encodings, unknown flags, inconsistent sizes and truncation
+are rejected before publication.
+
+Ordered `blob_ids` form one source directory (at most16 tiles/1M retained
+splats), shared immutably across views. `world_from_splats` is an array of
+column-major affine4x4 matrices. Metadata includes source/delivered/rendered
+counts, source/delivered degree, raw local/exact transformed bounds, robust
+source-interest fit bounds, source sample time, rates and density method.
+`rendered_splats=delivered_splats*pose_count` for each presentation. Degree0
+supports rank-deficient affine covariance; nonzero SH needs an invertible
+object-space camera direction. Valid pose peers survive an invalid SH pose.
+
+Hello/budget controls accept `max_splats`1..1000000 (default1M),
+`max_splat_sh_degree`0..3 (default0), `max_splat_gpu_bytes`8..256MiB
+(default256MiB ceiling; buffers allocated lazily), and class rate `splats`1..5Hz.
+Admission counts every visible pose/view copy, immutable geometry once, sort
+arenas and double-buffered affines, directory overhead and old/new epoch overlap.
+Static sources take precedence; every admitted dynamic source retains a
+representative density or the transaction fails with the prior scene intact.
+The density/SH UI displays acknowledged class caps, never an unconfirmed value.
+
+`splat_view_request` supplies a finite column-major `view_from_root:f64[16]`,
+positive `focal:f64[2]` and `tan_half_fov:f64[2]`. Selection ranks peak opacity
+by projected ellipse area through all source affine copies, then spatially tiles
+stable retained source indices. Without a published camera, the explicitly
+badged fallback is opacity times source covariance volume. Original source
+coordinates/SH are preserved for retained records; position/f16/quaternion wire
+quantization is explicit. Server density selection is separate from per-frame
+GPU far-to-near stable radix sorting across every tile and pose of each source
+presentation. Independent source clouds follow the pinned viewer object-order
+composition. Alpha and EWA/SH math match the pinned WGSL oracle.
+
+Uploads use a fixed1MiB CPU staging pool and actual bounded buffer-region
+transfers, sharing the normal6MiB/manipulation2MiB aggregate allowance with
+other renderers. Playback retains the last completed source and its affine
+snapshot while a pinned pending source arrives/uploads; paused seeks cancel
+obsolete work. Source failures release prearrival pins; clears remove draws and
+sort arenas; immutable completed geometry remains bounded by LRU residency.
+Sorting/throughput/stereo execution on the headset remain physical hardware gates.

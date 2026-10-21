@@ -1,0 +1,21 @@
+{
+  "adapter_changes": [
+    "replace texture fetches with storage test input",
+    "remove sorted index lookup (one source per invocation)",
+    "replace frame/batch bindings with private per-invocation test values",
+    "invoke original vertex and gaussian_alpha from compute; unchanged projection/eigen/SH/alpha arithmetic"
+  ],
+  "generated_wgsl_sha256": "83bb0d429709f730abde92c5e795cfe8d9fdab318a5eeb7b52dbd195b3965f3a",
+  "sdk_revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "sources": {
+    "gaussian_splat.wgsl": "890c51d964092a5351db18eb7421bce48716386ef9c61df046b498c73acd3683",
+    "utils/quaternion.wgsl": "3b33cab3a1acd96f6a14f23dd31d8298eb41317dac0e653bf435c6f34fc2a983",
+    "utils/srgb.wgsl": "82739c1640bb645eb0e956a2eee7a34dbe1b9f31ce7bc95798c1887ea03cdb19"
+  },
+  "license": "MIT OR Apache-2.0",
+  "runtime": "HLSL EWA/covariance/SH/alpha port; same shared function exercised by production shader and compute oracle; independent original WGSL goldens. GPU stable radix sort is implementation-owned.",
+  "corpus": "CC0 Steam Studio cactus; original source units/orientation not calibrated. The recording RDF convention is an explicit importer choice.",
+  "oracle_cases": 130,
+  "oracle_adapter": "AdapterInfo { name: \"Apple M2\", vendor: 0, device: 0, device_type: IntegratedGpu, driver: \"\", driver_info: \"\", backend: Metal }",
+  "golden_sha256": "a328b79f34cf3bae6b69e96b574f56f3ff4861995f4e73547707eb245aec8bc7"
+}

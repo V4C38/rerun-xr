@@ -83,6 +83,8 @@ pub struct CatalogEntry {
 }
 
 pub struct Recording {
+    #[cfg(feature = "splats")]
+    splat_cache: splats::cache::Cache,
     pub(crate) tensor_ranges: tensors::RangeCache,
     #[cfg(feature = "volumes")]
     pub(crate) volume_cache: volumes::cache::VolumeCache,
@@ -103,6 +105,8 @@ impl Recording {
             transforms,
             #[cfg(feature = "volumes")]
             volume_cache: Default::default(),
+            #[cfg(feature = "splats")]
+            splat_cache: Default::default(),
             tensor_ranges: Default::default(),
             density_cache: Default::default(),
             video_cache: Default::default(),
@@ -410,3 +414,5 @@ mod tests {
 }
 
 pub mod placement_refresh;
+#[cfg(feature = "splats")]
+pub mod splats;

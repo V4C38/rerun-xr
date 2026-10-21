@@ -51,6 +51,7 @@ namespace RerunXR.Client
         public JObject class_rates = new JObject();
         public double min_rate = 1;
         public int max_labels = 200;
+        public int splat_gpu_bytes=256*1024*1024;public int max_splats=1000000,max_splat_sh_degree;
         public int volume_gpu_bytes=128*1024*1024;
     }
     public sealed class SceneState
@@ -63,6 +64,7 @@ namespace RerunXR.Client
         public IReadOnlyDictionary<string,int> ClassRates { get; private set; } = new Dictionary<string,int>();
         public double MinimumRate { get; private set; } = 1;
         public int MaximumLabels { get; private set; } = 200;
+        public int SplatGpuBytes{get;private set;}=256*1024*1024;public int MaximumSplats{get;private set;}=1000000;public int MaximumSplatDegree{get;private set;}
         public int VolumeGpuBytes {get;private set;}=128*1024*1024;
         public IReadOnlyList<SceneEntity> Representations { get; private set; } = Array.Empty<SceneEntity>();
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
@@ -72,13 +74,15 @@ namespace RerunXR.Client
             if(snapshot.entities==null || snapshot.pinholes==null)throw new InvalidDataException("Invalid scene collections");
             if(snapshot.max_labels<1 || snapshot.max_labels>200)throw new InvalidDataException("Invalid visible label budget");
             if(snapshot.volume_gpu_bytes<8*1024*1024||snapshot.volume_gpu_bytes>128*1024*1024)throw new InvalidDataException("Invalid volume GPU budget");
+            if(snapshot.splat_gpu_bytes<8*1024*1024||snapshot.splat_gpu_bytes>256*1024*1024||snapshot.max_splats<1||snapshot.max_splats>1000000||snapshot.max_splat_sh_degree<0||snapshot.max_splat_sh_degree>3)throw new InvalidDataException("Invalid splat budget acknowledgement");
+            long renderedSplats=0;
             var labelCount=0; var labelBytes=0;var documentBytes=0;
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
-            foreach (var name in new[] { "points", "images", "depth", "meshes", "volumes", "transforms", "video_transcoded" })
+            foreach (var name in new[] { "points", "images", "depth", "meshes", "splats", "volumes", "transforms", "video_transcoded" })
             {
                 var value = snapshot.class_rates[name]; if (value == null) continue;
-                var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "depth" || name == "video_transcoded") ? 5 : 10;
+                var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "depth" || name == "splats" || name == "video_transcoded") ? 5 : 10;
                 if (value.Type != JTokenType.Integer || !int.TryParse(value.ToString(Formatting.None), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) || cap < snapshot.min_rate || cap > maximum) throw new InvalidDataException("Invalid scene class rate");
                 caps[name] = cap;
             }
@@ -104,6 +108,7 @@ namespace RerunXR.Client
                 if(entity.kind=="panel_diagnostic")PanelJson.Text(entity.Parameters["reason"],4096);
                 if(entity.kind=="text_document" && entity.Parameters["document"]?.Type!=JTokenType.Null && entity.Parameters["document"]!=null) {var doc=RecordedDocument.Read(entity.Parameters["document"]!);if(doc.EntityIndex!=entity.entity_idx)throw new InvalidDataException("Document source identity differs");documentBytes+=System.Text.Encoding.UTF8.GetByteCount(doc.Text);if(documentBytes>1024*1024)throw new InvalidDataException("Visible documents exceed1MiB");}
                 if(entity.kind=="series" && entity.Parameters["channels"]?.Type!=JTokenType.Null && entity.Parameters["channels"]!=null){var channels=PlotChannelStyle.Read(entity.Parameters["channels"]!);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null){var tile=new SeriesTile(bytes);if(tile.ViewId!=entity.view_id||!tile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("Plot source metadata does not match SERS resource");}}}
+                if(entity.kind=="splats"){var p=SplatParameters.Read(entity.Parameters);renderedSplats+=p.rendered_splats;if(renderedSplats>snapshot.max_splats||p.delivered_degree>snapshot.max_splat_sh_degree||entity.blob_ids.Length<1||entity.blob_ids.Length>16)throw new InvalidDataException("Splat scene exceeds acknowledged admission");if(blobs!=null&&entity.blob_ids.All(id=>blobs.Get(id)!=null))p.Validate(entity.blob_ids.Select(id=>new SplatTile(blobs.Get(id)!)).ToArray());}
                 if(entity.kind=="tensor_panel"){if(entity.blob_ids.Length!=1)throw new InvalidDataException("Tensor needs one scalar IMG resource");var tensor=new TensorParameters(entity.Parameters);var scalarBytes=blobs?.Get(entity.blob_ids[0]);if(scalarBytes!=null)tensor.Validate(new ScalarImageTile(scalarBytes));}
                 if(entity.kind=="volume"){if(entity.blob_ids.Length!=1)throw new InvalidDataException("Volume presentation needs one VOLM blob");var volume=VolumeParameters.Read(entity.Parameters);var bytes=blobs?.Get(entity.blob_ids[0]);if(bytes!=null)volume.Validate(new VolumeTile(bytes));}
                 if (entity.kind == "voxel_grid") VoxelParameters.Read(entity.Parameters).ValidateReferences(entity.blob_ids);
@@ -157,7 +162,7 @@ namespace RerunXR.Client
             Timeline = snapshot.timeline; Cursor = snapshot.t;
             Representations = representations;
             Pinholes = snapshot.pinholes;
-            ClassRates = caps; MinimumRate = snapshot.min_rate; MaximumLabels = snapshot.max_labels; VolumeGpuBytes=snapshot.volume_gpu_bytes;
+            ClassRates = caps; MinimumRate = snapshot.min_rate; MaximumLabels = snapshot.max_labels;SplatGpuBytes=snapshot.splat_gpu_bytes;MaximumSplats=snapshot.max_splats;MaximumSplatDegree=snapshot.max_splat_sh_degree; VolumeGpuBytes=snapshot.volume_gpu_bytes;
         }
     }
     public sealed class BlobCache

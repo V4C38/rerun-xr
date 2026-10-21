@@ -17,6 +17,7 @@ pub enum Class {
     Logs = 7,
     Volumes = 8,
     Transforms = 9,
+    Splats = 10,
 }
 impl Class {
     pub fn of(part: &Value) -> Self {
@@ -31,6 +32,7 @@ impl Class {
             "video" | "video_transcoded" => Self::Video,
             "series" => Self::Series,
             "text_log" | "text_document" => Self::Logs,
+            "splats" => Self::Splats,
             "volume" | "volumes" => Self::Volumes,
             "transforms" => Self::Transforms,
             _ => Self::Points,
@@ -157,6 +159,28 @@ impl SceneParts {
                         )
                         .context("Point count overflow")?;
                 }
+                if part["kind"] == "splats" {
+                    let n = part["params"]["rendered_splats"]
+                        .as_u64()
+                        .context("Missing rendered splat count")?
+                        as usize;
+                    let copies = part["params"]["world_from_splats"]
+                        .as_array()
+                        .context("Missing splat copies")?
+                        .len();
+                    result.splats = result
+                        .splats
+                        .checked_add(n)
+                        .context("Aggregate splat count overflow")?;
+                    result.splat_bytes = result
+                        .splat_bytes
+                        .checked_add(
+                            n.checked_mul(16)
+                                .and_then(|v| v.checked_add(n.div_ceil(256) * 8 + 4 + copies * 256))
+                                .context("Splat sort bytes overflow")?,
+                        )
+                        .context("Aggregate splat residency overflow")?;
+                }
                 if part["density"]["unit"] == "triangles" {
                     result.triangles = result
                         .triangles
@@ -204,6 +228,12 @@ impl SceneParts {
             let bytes = blobs
                 .get(&id)
                 .context("Retained scene resource unavailable")?;
+            if bytes.starts_with(b"SPLT") {
+                result.splat_bytes = result
+                    .splat_bytes
+                    .checked_add(bytes.len().checked_sub(24).context("Truncated SPLT")? + 64)
+                    .context("Aggregate splat geometry overflow")?;
+            }
             if bytes.starts_with(b"VOLM") {
                 ensure!(bytes.len() >= 60, "Truncated retained volume");
                 let count = (0..3)
@@ -274,6 +304,8 @@ pub struct Footprint {
     pub triangles: usize,
     pub texture_pixels: usize,
     pub volume_bytes: usize,
+    pub splats: usize,
+    pub splat_bytes: usize,
     pub instances: usize,
 }
 fn resource_ids(value: &Value, result: &mut BTreeSet<u64>) -> Result<()> {

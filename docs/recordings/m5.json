@@ -181,6 +181,54 @@
         "changing_bold_epochs": 5,
         "peak_scalar_gpu_bytes": 856064
       }
+    },
+    {
+      "file": "steam-studio-cactus/cactus-2m.rrd",
+      "sha256": "33715c84236db8beaa2b9d005c2c8f9da2dfe0175729991d699f35fffa15a581",
+      "bytes": 260400233,
+      "authentic": true,
+      "synthetic": false,
+      "source": "Steam Studio cactus 2M Postshot reconstruction",
+      "license": "CC0",
+      "license_url": "https://note.com/steam_studio/n/ne9736d94f162",
+      "pinned_license_confirmation": "https://github.com/rerun-io/rerun/blob/da3164fcb09437b5b32375460a8626cd3f960ddd/tests/assets/gaussian_splats/README.md",
+      "status": "Software accepted: authentic source/wire/Unity, production GPU, lifecycle and signed ARM64 package; hardware gates pending",
+      "original_files": [
+        {
+          "file": "steam-studio-cactus/cactus-2m.ply",
+          "sha256": "0d747af95e3e9d55837a1e3aa6a4ed7dc6222866e0ba8cda928e211f7e8888c1",
+          "bytes": 456689798,
+          "original_splats": 1935120,
+          "url": "https://app.box.com/s/itozvq23jh4av2a5hg08d7qevdbi93ii/file/1827558942828"
+        }
+      ],
+      "conversion": {
+        "producer": "rerun_xr_ingest/examples/export-splat-corpus.rs",
+        "sdk_importer": "GaussianSplats3D::from_ply_file_contents",
+        "values": "Pinned upstream PLY conversion of log scales, opacity logits, normalized wxyz rotations, SH DC colors and channel-major SH; unchanged original count, no generated or duplicated splats.",
+        "timeline": "capture",
+        "entity": "/cactus",
+        "static_data": true,
+        "coordinates": "Original PLY does not declare units or a global axis convention. RDF is an explicit recording/import convention; original source values/count are unchanged and not claimed to be calibrated metres."
+      },
+      "streams": [
+        {
+          "path": "/cactus",
+          "archetype": "GaussianSplats3D",
+          "source_splats": 1935120,
+          "source_sh_degree": 3,
+          "frames": 1
+        }
+      ],
+      "verification": {
+        "source_splats": 1935120,
+        "rendered_distinct_original_splats": 1000000,
+        "gpu_original_samples": 144,
+        "production_pixels": 90575,
+        "peak_gpu_resident_bytes": 97786796,
+        "synthetic_lifecycle_seeks": 11,
+        "hardware_verified": false
+      }
     }
   ]
 }

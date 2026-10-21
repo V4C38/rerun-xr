@@ -1,0 +1,17 @@
+#pragma kernel Projection
+#pragma kernel Decode
+#include "SplatProjection.hlsl"
+struct OracleCase{float4 values[38];};
+float4x4 OracleMatrix(OracleCase c,uint i){return transpose(float4x4(c.values[i],c.values[i+1],c.values[i+2],c.values[i+3]));}
+struct OracleResult{float4 clip;float4 color;float4 conic_offset_x;float4 offset_alpha;};
+StructuredBuffer<OracleCase> _OracleCases;
+RWStructuredBuffer<OracleResult> _OracleResults;
+uint _OracleCount;
+[numthreads(64,1,1)]void Projection(uint3 tid:SV_DispatchThreadID)
+{
+ uint i=tid.x;if(i>=_OracleCount)return;OracleCase c=_OracleCases[i];SplatData s;s.center=c.values[16].xyz;s.scale=float3(c.values[16].w,c.values[17].xy);s.quaternion=c.values[18];s.rgba=c.values[19];uint degree=(uint)c.values[22].z;s.coefficients=(degree+1)*(degree+1)-1;s.shAddress=i*15*6;
+ SplatProjection p=SplatProject(s,OracleMatrix(c,0),OracleMatrix(c,4),OracleMatrix(c,8),OracleMatrix(c,12),c.values[21].zw,c.values[21].xy,c.values[22].xy,c.values[20].xyz,(uint)c.values[22].w);OracleResult r;r.clip=p.clip;r.color=p.color;r.conic_offset_x=float4(p.conic,p.offset.x);r.offset_alpha=float4(p.offset.y,SplatAlpha(p.color,p.conic,p.offset),0,0);_OracleResults[i]=r;
+}
+
+RWStructuredBuffer<float4> _Decoded;
+[numthreads(1,1,1)]void Decode(uint3 id:SV_DispatchThreadID){SplatData s=SplatRead(0);_Decoded[0]=float4(s.center,s.scale.x);_Decoded[1]=float4(s.scale.yz,s.coefficients,0);_Decoded[2]=s.quaternion;_Decoded[3]=s.rgba;_Decoded[4]=float4(s.coefficients>0?SplatSH(s,float3(0,0,1)):float3(0,0,0),0);}

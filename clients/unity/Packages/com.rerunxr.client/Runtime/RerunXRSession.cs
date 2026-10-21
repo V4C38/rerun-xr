@@ -21,6 +21,9 @@ namespace RerunXR.Client
         readonly ClientWebSocket socket = new ClientWebSocket();
         bool enableTypedDepth=true;
         /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>
+        public bool EnableSplats{get;set;}
+        public int MaxSplats{get;set;}=1000000;public int MaxSplatShDegree{get;set;}
+        public int MaxSplatGpuBytes{get;set;}=256*1024*1024;
         public bool EnableVolumes {get;set;}
         public int MaxVolumeVoxels {get;set;}=16777216;
         public int MaxVolumeEdge {get;set;}=2048;
@@ -121,7 +124,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -161,6 +164,11 @@ namespace RerunXR.Client
                     case "PNTS": _ = new PointTile(bytes); break;
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
+                    case "SPLT":
+                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("SPLT was not negotiated");
+                        var splatTile=new SplatTile(bytes);
+                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="splats"&&e.blob_ids.Contains(header.BlobId))){var p=SplatParameters.Read(presentation.Parameters);if(splatTile.Degree!=p.delivered_degree||splatTile.Count>p.delivered_splats)throw new InvalidDataException("SPLT resource disagrees with scene admission");if(presentation.blob_ids.All(id=>id==header.BlobId||Blobs.Get(id)!=null)){long count=0;foreach(var id in presentation.blob_ids){var partBytes=id==header.BlobId?bytes:Blobs.Get(id)!;if(partBytes.Length<80||partBytes[0]!='S'||partBytes[1]!='P'||partBytes[2]!='L'||partBytes[3]!='T'||BitConverter.ToUInt32(partBytes,72)!=p.delivered_degree)throw new InvalidDataException("SPLT directory contains an incompatible resource");count+=BitConverter.ToUInt32(partBytes,60);}if(count!=p.delivered_splats)throw new InvalidDataException("Complete SPLT directory exceeds admitted source count");}}
+                        break;
                     case "VOLM":
                         var volumeTile=new VolumeTile(bytes);
                         if((Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true || (volumeTile.Format==VolumeTile.F16 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("volume_f16")!=true))throw new InvalidDataException("Volume layout was not negotiated");
@@ -296,6 +304,7 @@ namespace RerunXR.Client
                     Blueprint=message; Layout=layout; BlueprintRevision++; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
+                    foreach(var name in new[]{"splat_gpu_bytes","max_splats","max_splat_sh_degree"})if(message[name]!=null&&message[name]!.Type!=JTokenType.Integer)throw new InvalidDataException("Splat budget must be an integer");
                     if(message["volume_gpu_bytes"]!=null&&message["volume_gpu_bytes"]!.Type!=JTokenType.Integer)throw new InvalidDataException("Volume GPU budget must be an integer");
                     foreach(var index in message.SelectTokens("entities[*].labels[*].pose_index").Concat(message.SelectTokens("entities[*].attachments[*].labels[*].pose_index")))
                         if(StrictJson.Unsigned64(index)>uint.MaxValue)throw new InvalidDataException("Label pose index exceeds source range");
@@ -313,6 +322,7 @@ namespace RerunXR.Client
                         _=new TensorParameters(tensor.Parameters);
                     }
                     if(snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="volume")&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true)throw new InvalidDataException("Volumes were not negotiated");
+                    if(snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="splats")&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("Splats were not negotiated");
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));
@@ -356,5 +366,10 @@ namespace RerunXR.Client
             await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
         public void Dispose() { metadataTransfer.Clear(); StopVideos(); socket.Dispose(); sender.Dispose(); }
+        public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)
+        {
+            if(!EnableSplats)throw new InvalidOperationException("Splats are disabled");if(viewFromRoot.Length!=16||focal.Length!=2||tanHalfFov.Length!=2)throw new ArgumentException("Invalid splat view dimensions");return SendAsync(new{type="splat_view_request",view_from_root=viewFromRoot,focal=focal,tan_half_fov=tanHalfFov},cancellation);
+        }
+
     }
 }

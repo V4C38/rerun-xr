@@ -16,9 +16,9 @@
 The active delivery is **adaptive replay, recorded layouts, paging and remaining views**, following
 accepted Go2, calibrated RGB-D, video, grid/voxel, affine geometry and image-composition
 features. Preserve the supplied Go2 recording as the regression baseline. Recorded
-blueprints, tensor slices and static/4D MRI volumes are software accepted. Splats,
-large-recording paging and remaining panel features are being implemented in
-parallel. Implementation does not count as acceptance until ordinary-source, wire,
+blueprints, tensor slices, static/4D MRI volumes and Gaussian splats are software
+accepted. Large-recording paging, remaining panel features and interaction are
+being implemented in parallel. Implementation does not count as acceptance until ordinary-source, wire,
 Unity and package checks pass. Evidence is recorded in [PROGRESS.md](PROGRESS.md).
 Complete remaining M2 software dependencies and continue through M4–M7. M3 software
 is accepted; all physical-device gates remain open.
@@ -1609,8 +1609,12 @@ features while hardware is unavailable.
 Whole-feature delivery status: static/4D MRI volumes are software accepted.
 Tensor slices and recorded layouts are software accepted through source/wire,
 production GPU checks, authentic MRI replay, mixed native/JPEG canvases, all
-renderer regressions and a fresh signed ARM64 package. Splats and
-recording paging are being implemented independently. Continue through every
+renderer regressions and a fresh signed ARM64 package. Gaussian splats are also
+software accepted: an authentic 1,935,120-splat cactus reduced to one million
+distinct originals, production GPU sorting/projection/SH/depth, transactional
+controls, synthetic temporal/clear regressions and a signed package all pass.
+Physical-device rendering/performance remain open. Recording paging and remaining
+views are being implemented independently. Continue through every
 remaining view and M6–M7; do not turn individual readers or tests into checkpoints.
 Keep original-source evidence distinct from SDK-authored regression layouts and
 synthetic lifecycle tests.

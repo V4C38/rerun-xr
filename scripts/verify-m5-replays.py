@@ -4,8 +4,8 @@ Requires external Python with numpy and websockets15. Archive accepted evidence 
 """
 import argparse,hashlib,json,os,secrets,socket,subprocess,sys,time,urllib.request
 from pathlib import Path
-p=argparse.ArgumentParser();p.add_argument('--only',nargs='+',choices=['tensors','blueprint','blueprint-video']);args=p.parse_args();builds=Path(os.environ['RERUN_XR_BUILDS']);datasets=Path(os.environ['RERUN_XR_DATASETS']);output=builds/'m5';output.mkdir(exist_ok=True)
-cases=[('tensors',datasets/'m5/openneuro-ds000114/tensors.rrd','TensorReplayVerification',True),('blueprint',builds/'blueprint-next/sdk-blueprint-depth.rrd','RecordedBlueprintReplayVerification',False),('blueprint-video',builds/'blueprint-next/video-acceptance/egoviz-original-video-synthetic-canvas.rrd','VideoCanvasReplayVerification',False)]
+p=argparse.ArgumentParser();p.add_argument('--only',nargs='+',choices=['tensors','blueprint','blueprint-video','splats','splat-lifecycle']);args=p.parse_args();builds=Path(os.environ['RERUN_XR_BUILDS']);datasets=Path(os.environ['RERUN_XR_DATASETS']);output=builds/'m5';output.mkdir(exist_ok=True)
+cases=[('tensors',datasets/'m5/openneuro-ds000114/tensors.rrd','TensorReplayVerification',True),('blueprint',builds/'blueprint-next/sdk-blueprint-depth.rrd','RecordedBlueprintReplayVerification',False),('blueprint-video',builds/'blueprint-next/video-acceptance/egoviz-original-video-synthetic-canvas.rrd','VideoCanvasReplayVerification',False),('splats',datasets/'m5/steam-studio-cactus/cactus-2m.rrd','SplatReplayVerification',True),('splat-lifecycle',builds/'splats-next/lifecycle/source.rrd','RerunXR.Presentation.Editor.SplatTemporalReplayVerification',False)]
 for name,source,entry,authentic in cases:
  if args.only and name not in args.only:continue
  assert source.is_file(),source
@@ -21,8 +21,16 @@ for name,source,entry,authentic in cases:
     except OSError:time.sleep(.1)
    else:raise TimeoutError(name+' source readiness')
    if name=='tensors':subprocess.run([sys.executable,'scripts/verify-tensor-replay.py','--manifest',str(datasets/'m5/openneuro-ds000114/prepared/manifest.json'),'--output',str(builds/'tensors/transport-verification.json')],env=env,check=True,timeout=300)
-   result=subprocess.run(['scripts/dev','unity','-batchmode','-buildTarget','Android','-burst-disable-compilation','-executeMethod',f'RerunXR.Spikes.Editor.{entry}.Run','-logFile',str(builds/f'{name}-next/replay-unity.log'),'--rerun-xr-url',env['RERUN_XR_URL']]+(['--rerun-xr-max-video-px','2304000']if name=='blueprint-video'else[]),env=env,timeout=900)
-   report=dict(name=name,source=str(source),source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),authentic=authentic,synthetic=not authentic,hardware_verified=False,exit=result.returncode,seconds=round(time.monotonic()-started,2))
+   if name=='splats':
+    destination=builds/'splats';destination.mkdir(exist_ok=True);proof=builds/'splats-next/authentic-source-proof.json';(destination/'authentic-source-proof.json').write_bytes(proof.read_bytes())
+    subprocess.run([sys.executable,'scripts/verify-splat-replay.py','--oracle',str(proof),'--output',str(destination/'transport-verification.json')],env=env,check=True,timeout=300)
+   if name=='splat-lifecycle':
+    destination=builds/'splats/lifecycle';destination.mkdir(parents=True,exist_ok=True);manifest=builds/'splats-next/lifecycle/source.json';(destination/'source.json').write_bytes(manifest.read_bytes())
+    subprocess.run([sys.executable,'scripts/verify-splat-lifecycle.py','--manifest',str(manifest),'--output',str(destination/'transport-verification.json')],env=env,check=True,timeout=300)
+   method=entry if '.'in entry else f'RerunXR.Spikes.Editor.{entry}'
+   result=subprocess.run(['scripts/dev','unity','-batchmode','-buildTarget','Android','-burst-disable-compilation','-executeMethod',method+'.Run','-logFile',str(builds/f'{name}-next/replay-unity.log'),'--rerun-xr-url',env['RERUN_XR_URL']]+(['--rerun-xr-max-video-px','2304000']if name=='blueprint-video'else[]),env=env,timeout=900)
+   with source.open('rb')as original:source_sha256=hashlib.file_digest(original,'sha256').hexdigest()
+   report=dict(name=name,source=str(source),source_sha256=source_sha256,authentic=authentic,synthetic=not authentic,hardware_verified=False,exit=result.returncode,seconds=round(time.monotonic()-started,2))
    (output/f'{name}-renderer.json').write_text(json.dumps(report,indent=2)+'\n');print('PASS'if result.returncode==0 else'FAIL',name,flush=True)
    if result.returncode:raise SystemExit(result.returncode)
   finally:

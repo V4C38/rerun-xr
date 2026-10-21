@@ -118,7 +118,8 @@ namespace RerunXR.Spikes.Editor
                 else if(header.FourCC=="LINE")
                 {
                     var resource=p.points.Residency.Line(id);Need(resource!=null,"LINE not GPU resident");var tile=new LineTile(frame);var offset=BinaryHeader.Size+20+tile.Strips*4;
-                    for(int i=0;i<tile.Points;i++)values.Add(new Vector3(BitConverter.ToSingle(frame,offset+i*12),BitConverter.ToSingle(frame,offset+i*12+4),BitConverter.ToSingle(frame,offset+i*12+8)));
+                    var placement=p.lines.PickDraws(entity.view_id).Single(draw=>draw.Entity.Key.Equals(entity.Key)&&draw.BlobId==id).RootFromGeometry;
+                    for(int i=0;i<tile.Points;i++)values.Add(placement.MultiplyPoint3x4(new Vector3(BitConverter.ToSingle(frame,offset+i*12),BitConverter.ToSingle(frame,offset+i*12+4),BitConverter.ToSingle(frame,offset+i*12+8))));
                     var raw=new uint[header.PayloadLength/4];resource.Buffer.GetData(raw);Bytes(raw,frame);gpuChecks++;
                 }
                 else if(header.FourCC=="MESH")
@@ -140,7 +141,7 @@ namespace RerunXR.Spikes.Editor
             if(Mode=="scan")
             {
                 var scan=entries.Single(e=>e.kind=="points");var actual=Positions(p,scan);Need(actual.Count==(int)sample["valid_points"],"registered scan cardinality");
-                Match(sample["registered_rays_at_cursor"].Select(ray=>Vec(ray["point"])),actual,.0005f);
+                Match(RosTransformClockOracle.RegisteredRays(sample,scan),actual,.0005f);
                 Need(p.Session.Scene.Representations.Any(e=>e.kind=="unsupported"&&((string)e.Parameters["reason"]??"").Contains("not recorded TF")),"author calibration provenance card missing");
             }
             else

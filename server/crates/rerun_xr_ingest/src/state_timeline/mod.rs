@@ -3,7 +3,7 @@
 #[cfg(feature = "paging")]
 mod paged;
 mod source;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 pub use source::{StateGroup, StatePanel, StateStyleOverride};
 pub const MAX_LANES: usize = 128;
@@ -29,8 +29,16 @@ pub struct PhaseContent {
     pub label: String,
     pub rgba: [u8; 4],
 }
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Phase {
+    #[serde(skip_serializing_if = "is_false")]
+    pub source_static: bool,
+    /// Original transition row identity; display clipping never creates a new source row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_row_id: Option<String>,
     /// Draw bounds clipped to the requested window, in exact timeline units.
     pub start: i64,
     pub end: i64,
@@ -84,6 +92,16 @@ pub fn lanes(
     configuration: &[Configuration],
     instance_count: usize,
     window: [i64; 2],
+) -> Result<Vec<Lane>> {
+    lanes_with_provenance(rows, clears, configuration, instance_count, window, false)
+}
+pub fn lanes_with_provenance(
+    rows: &[StateRow],
+    clears: &[(i64, u128)],
+    configuration: &[Configuration],
+    instance_count: usize,
+    window: [i64; 2],
+    provenance: bool,
 ) -> Result<Vec<Lane>> {
     ensure!(window[0] <= window[1], "Reversed state window");
     ensure!(
@@ -158,30 +176,31 @@ pub fn lanes(
             .chain(clears.iter().map(|&(t, id)| (t, id, None)))
             .collect::<Vec<_>>();
         events.sort_by_key(|(time, id, _)| (*time, *id));
-        let mut phases: Vec<(i64, Option<String>)> = Vec::new();
-        for (time, _, event) in events {
+        let mut phases: Vec<(i64, u128, Option<String>)> = Vec::new();
+        for (time, row_id, event) in events {
             if let Some(last) = phases.last_mut()
                 && last.0 == time
             {
-                last.1 = event;
+                last.1 = row_id;
+                last.2 = event;
                 continue;
             }
-            if event.is_none() && phases.last().is_none_or(|(_, last)| last.is_none()) {
+            if event.is_none() && phases.last().is_none_or(|(_, _, last)| last.is_none()) {
                 continue;
             }
-            if let (Some((_, Some(previous))), Some(next)) = (phases.last(), &event)
+            if let (Some((_, _, Some(previous))), Some(next)) = (phases.last(), &event)
                 && previous == next
             {
                 continue;
             }
-            phases.push((time, event));
+            phases.push((time, row_id, event));
         }
-        if phases.first().is_some_and(|(_, value)| value.is_none()) {
+        if phases.first().is_some_and(|(_, _, value)| value.is_none()) {
             phases.remove(0);
         }
         let mut output = Vec::new();
-        for (i, (source_start, value)) in phases.iter().enumerate() {
-            let source_end = phases.get(i + 1).map(|(time, _)| *time);
+        for (i, (source_start, row_id, value)) in phases.iter().enumerate() {
+            let source_end = phases.get(i + 1).map(|(time, _, _)| *time);
             if *source_start > window[1] || source_end.is_some_and(|end| end <= window[0]) {
                 continue;
             }
@@ -199,7 +218,17 @@ pub fn lanes(
                     "State response text budget exceeded; narrow window"
                 );
             }
+            let source_row_id = provenance.then(|| re_chunk::RowId::from_u128(*row_id).to_string());
+            output_bytes = output_bytes
+                .checked_add(source_row_id.as_ref().map_or(0, String::len))
+                .context("State provenance text overflow")?;
+            ensure!(
+                output_bytes <= MAX_TEXT_BYTES,
+                "State response provenance exceeds text budget"
+            );
             output.push(Phase {
+                source_static: provenance && *source_start == i64::MIN,
+                source_row_id,
                 start,
                 end,
                 source_start: Some(*source_start),

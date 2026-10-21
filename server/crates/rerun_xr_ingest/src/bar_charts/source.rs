@@ -17,6 +17,11 @@ pub struct BarStyleOverride {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct Chart {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instruction_id: Option<String>,
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub component_sources:
+        std::collections::BTreeMap<String, crate::blueprint::mapping_query::ComponentProvenance>,
     pub entity_idx: u32,
     pub entity_path: String,
     pub source_time: Option<i64>,
@@ -132,6 +137,32 @@ impl StoreHub {
         pixels: usize,
         styles: &std::collections::BTreeMap<String, BarStyleOverride>,
     ) -> Result<Vec<Chart>> {
+        self.bar_charts_at_with_mappings(
+            store,
+            timeline,
+            cursor,
+            paths,
+            x_window,
+            pixels,
+            styles,
+            &std::collections::BTreeMap::new(),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn bar_charts_at_with_mappings(
+        &self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        paths: &[(u32, String)],
+        x_window: Option<[f64; 2]>,
+        pixels: usize,
+        styles: &std::collections::BTreeMap<String, BarStyleOverride>,
+        mappings: &std::collections::BTreeMap<
+            String,
+            crate::blueprint::mapping_query::MappedSource,
+        >,
+    ) -> Result<Vec<Chart>> {
         ensure!(
             paths.len() <= 16 && (1..=super::MAX_PIXELS).contains(&pixels),
             "Invalid bar panel allocation"
@@ -156,11 +187,26 @@ impl StoreHub {
         for (id, path) in paths {
             let key = EntityPath::from(path.as_str());
             let descriptor = a::BarChart::descriptor_values().component;
-            let result = recording.db.latest_at(
-                &LatestAtQuery::new(name, cursor),
-                &key,
-                a::BarChart::all_components().iter().map(|d| d.component),
-            );
+            let query = LatestAtQuery::new(name, cursor);
+            let targets = a::BarChart::all_components()
+                .iter()
+                .map(|d| d.component)
+                .collect::<Vec<_>>();
+            let result = if let Some(mapped) = mappings.get(path) {
+                self.mapped_latest_at(
+                    store,
+                    &query,
+                    &key,
+                    &mapped.blueprint,
+                    mapped.view()?,
+                    &mapped.instruction,
+                    &targets,
+                )?
+            } else {
+                crate::blueprint::mapping_query::MappedLatest::native(
+                    recording.db.latest_at(&query, &key, targets),
+                )
+            };
             let values = result
                 .component_batch::<c::TensorData>(descriptor)
                 .unwrap_or_default();
@@ -260,11 +306,18 @@ impl StoreHub {
                 .get(descriptor)
                 .and_then(|c| c.index(Some(&name)))
                 .context("Missing bar row identity")?;
+            let value_source = result.provenance.get(descriptor.as_str());
             charts.push(Chart {
+                instruction_id: mappings.get(path).map(|m| m.instruction.id.clone()),
+                component_sources: result.provenance.clone(),
                 entity_idx: *id,
                 entity_path: path.clone(),
-                source_time: (index.0 != TimeInt::STATIC).then(|| index.0.as_i64()),
-                source_row_id: index.1.to_string(),
+                source_time: value_source.map_or_else(
+                    || (index.0 != TimeInt::STATIC).then(|| index.0.as_i64()),
+                    |p| p.source_time,
+                ),
+                source_row_id: value_source
+                    .map_or_else(|| index.1.to_string(), |p| p.source_row_id.clone()),
                 source_dtype: dtype(&tensor.buffer).into(),
                 source_value_count: count,
                 abscissa_truncated: count - effective,

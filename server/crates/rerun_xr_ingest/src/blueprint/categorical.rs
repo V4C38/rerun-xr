@@ -92,6 +92,10 @@ impl View {
         }
         Ok(instruction)
     }
+    pub fn has_bar_visualizer(&self, path: &EntityPath) -> bool {
+        self.active_categorical_instructions(path, "BarChart")
+            .is_ok_and(|v| !v.is_empty())
+    }
     pub fn has_state_visualizer(&self, path: &EntityPath) -> bool {
         self.active_categorical_instructions(path, "StateVisualizer")
             .is_ok_and(|v| !v.is_empty())

@@ -13,6 +13,7 @@ namespace RerunXR.Presentation
     public sealed class VolumeRenderer : MonoBehaviour
     {
         public Material material=null!;
+        Material? ownedMaterial;
         public PointRenderer points=null!;
         public MotionSystem motion=null!;
         public VolumeResidency Residency { get; private set; }=null!;
@@ -47,7 +48,7 @@ namespace RerunXR.Presentation
         public IEnumerable<ulong> RequiredBlobIds=>Visible.Select(v=>v.Blob).Concat(pending.Values.Select(v=>v.Blob)).Distinct();
         public void Initialize(VolumeResidency residency)
         {
-            Residency=residency;cube=CreateCube();material=Instantiate(material);
+            Residency=residency;cube=CreateCube();ownedMaterial=Instantiate(material);material=ownedMaterial;
         }
         public void InvalidateScene()=>Revision=-1;
         public void SetScene(IEnumerable<SceneEntity> entities,long revision)
@@ -173,6 +174,6 @@ namespace RerunXR.Presentation
         }
         static void DestroyOwned(UnityEngine.Object resource){if(Application.isPlaying)Destroy(resource);else DestroyImmediate(resource);}
         void OnDisable()=>VolumeDepthRequirement.Release(this);
-        void OnDestroy(){VolumeDepthRequirement.Release(this);ResetScene();propertyPool.Clear();if(cube!=null)DestroyOwned(cube);if(material!=null)DestroyOwned(material);}
+        void OnDestroy(){VolumeDepthRequirement.Release(this);ResetScene();propertyPool.Clear();if(cube!=null)DestroyOwned(cube);if(ownedMaterial!=null)DestroyOwned(ownedMaterial);}
     }
 }

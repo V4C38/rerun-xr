@@ -870,10 +870,18 @@ state/bar panels. Hidden views do not query their source windows.
 
 Active recorded StateVisualizer mappings to raw scalar, Boolean and string
 components preserve original entity/lane identities and pinned label conversion.
-Unsupported selectors, replacement kinds or multiple instructions on one source
-produce explicit diagnostics rather than silently choosing a child instruction.
-Recorded StateConfiguration overrides and BarChart width/color overrides are
-supported; unsupported blueprint tensor replacements remain explicit diagnostics.
+Without the minor-1 `component_mappings` extension, unsupported selectors,
+replacement kinds or multiple instructions produce explicit diagnostics. With
+`component_mappings` plus the appropriate state/bar provider and `multi_view`,
+original active instruction UUIDs scope independent source lanes/charts. Pinned
+Arrow selectors, simultaneous original-source replacements, recorded defaults,
+instruction overrides, clear lifetimes and original RowIds/clocks are preserved.
+Invalid instructions diagnose their original UUID while valid siblings render.
+This capability is scoped to StateTimeline/BarChart; it does not advertise arbitrary
+spatial remapping. Pinned unsupported FixedSizeList indexing and annotation targets
+remain explicit diagnostics. Binary layouts are unchanged. Typed field contracts,
+query/shape limits and source provenance are specified in
+[recorded component mappings](docs/COMPONENT_MAPPINGS.md).
 
 The acceptance corpus keeps authentic static Zachary club observations and the
 degrees derived from the original adjacency separate from authored transition,

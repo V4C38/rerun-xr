@@ -12,6 +12,15 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug, Serialize)]
 pub struct StateGroup {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instruction_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selector: Option<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub component_sources: BTreeMap<String, crate::blueprint::mapping_query::ComponentProvenance>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub fallback_component_sources:
+        BTreeMap<String, crate::blueprint::mapping_query::ComponentProvenance>,
     pub entity_idx: u32,
     pub entity_path: String,
     pub component: String,
@@ -235,6 +244,33 @@ impl StoreHub {
         visible_ranges: &BTreeMap<String, [i64; 2]>,
         styles: &BTreeMap<String, StateStyleOverride>,
     ) -> Result<StatePanel> {
+        self.state_timeline_window_with_mappings(
+            store,
+            timeline,
+            cursor,
+            paths,
+            window,
+            lane_offset,
+            lane_limit,
+            visible_ranges,
+            styles,
+            &BTreeMap::new(),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn state_timeline_window_with_mappings(
+        &self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        paths: &[(u32, String, Option<String>)],
+        window: [i64; 2],
+        lane_offset: usize,
+        lane_limit: usize,
+        visible_ranges: &BTreeMap<String, [i64; 2]>,
+        styles: &BTreeMap<String, StateStyleOverride>,
+        mappings: &BTreeMap<String, crate::blueprint::mapping_query::MappedSource>,
+    ) -> Result<StatePanel> {
         ensure!(
             window[0] <= window[1] && paths.len() <= 64 && (1..=MAX_LANES).contains(&lane_limit),
             "Invalid state panel request"
@@ -267,7 +303,40 @@ impl StoreHub {
             )
             .include_extended_bounds(true);
 
-            let component = if let Some(binding) = binding {
+            let mapped_source = mappings.get(path);
+            let mapped_binding =
+                mapped_source.and_then(|m| m.instruction.mappings.get("StateChange:state"));
+            let state_selector =
+                if let Some(crate::blueprint::mappings::Binding::SourceComponent {
+                    selector, ..
+                }) = mapped_binding
+                {
+                    Some(crate::blueprint::mappings::ComponentSelector::parse(
+                        selector,
+                    )?)
+                } else {
+                    None
+                };
+            let mapped_component =
+                if let Some(crate::blueprint::mappings::Binding::SourceComponent {
+                    component,
+                    ..
+                }) = mapped_binding
+                {
+                    Some(component.clone())
+                } else {
+                    None
+                };
+            let binding = mapped_component.as_ref().or(binding.as_ref());
+            let component = if matches!(
+                mapped_binding,
+                Some(
+                    crate::blueprint::mappings::Binding::Default
+                        | crate::blueprint::mappings::Binding::Override
+                )
+            ) {
+                a::StateChange::descriptor_state().component
+            } else if let Some(binding) = binding {
                 recording
                     .source_descriptors(&entity)
                     .into_iter()
@@ -277,7 +346,72 @@ impl StoreHub {
             } else {
                 a::StateChange::descriptor_state().component
             };
-            let mut chunks = if suppressed {
+            let explicit_blueprint = matches!(
+                mapped_binding,
+                Some(
+                    crate::blueprint::mappings::Binding::Override
+                        | crate::blueprint::mappings::Binding::Default
+                )
+            );
+            ensure!(
+                !matches!(
+                    mapped_binding,
+                    Some(crate::blueprint::mappings::Binding::AnnotationContext)
+                ),
+                "State visualizer has no annotation context target"
+            );
+            let auto_override = if mapped_binding.is_none() {
+                if let Some(mapped) = mapped_source {
+                    self.blueprint_mapping_batch(
+                        &mapped.blueprint,
+                        mapped.view()?,
+                        &entity,
+                        Some(&mapped.instruction.id),
+                        "StateChange:state",
+                    )?
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let blueprint_bound = explicit_blueprint || auto_override.is_some();
+            let blueprint_value = if let Some(batch) = auto_override {
+                Some(batch)
+            } else if explicit_blueprint {
+                let mapped = mapped_source.context("Mapped blueprint instruction missing")?;
+                let override_id = matches!(
+                    mapped_binding,
+                    Some(crate::blueprint::mappings::Binding::Override)
+                )
+                .then_some(mapped.instruction.id.as_str());
+                let batch = self.blueprint_mapping_batch(
+                    &mapped.blueprint,
+                    mapped.view()?,
+                    &entity,
+                    override_id,
+                    "StateChange:state",
+                )?;
+                ensure!(
+                    batch.is_some() || override_id.is_none(),
+                    "Explicit state override unavailable or cleared"
+                );
+                batch
+            } else if let Some(mapped) = mapped_source {
+                self.blueprint_mapping_batch(
+                    &mapped.blueprint,
+                    mapped.view()?,
+                    &entity,
+                    None,
+                    "StateChange:state",
+                )?
+            } else {
+                None
+            };
+            if blueprint_bound && blueprint_value.is_none() {
+                continue;
+            }
+            let mut chunks = if suppressed || blueprint_bound {
                 vec![]
             } else {
                 engine
@@ -288,8 +422,19 @@ impl StoreHub {
                     .map(|c| c.range(&query, component))
                     .collect::<Vec<_>>()
             };
+            if !suppressed && let Some(batch) = &blueprint_value {
+                chunks.push(
+                    re_chunk::Chunk::builder(entity.clone())
+                        .with_row(
+                            batch.row_id,
+                            re_log_types::TimePoint::default(),
+                            [(a::StateChange::descriptor_state(), batch.array.clone())],
+                        )
+                        .build()?,
+                );
+            }
             let bootstrap = LatestAtQuery::new(name, query_window[0]);
-            if !suppressed {
+            if !suppressed && !blueprint_bound {
                 chunks.extend(
                     engine
                         .store()
@@ -308,19 +453,55 @@ impl StoreHub {
             let mut rows = BTreeMap::new();
             let mut element_types = BTreeSet::new();
             let mut static_data = false;
+            let mut temporal_data = false;
             for chunk in chunks {
-                let Some(array) = chunk.components().get_array(component) else {
+                let fallback_chunk = chunk.is_static()
+                    && blueprint_value.as_ref().is_some_and(|b| {
+                        chunk
+                            .iter_component_indices(
+                                name,
+                                a::StateChange::descriptor_state().component,
+                            )
+                            .any(|(_, row)| row == b.row_id)
+                    });
+                let mapped_chunk =
+                    if let Some(selector) = state_selector.as_ref().filter(|_| !fallback_chunk) {
+                        Some(selector.map_chunk(
+                            store,
+                            &chunk,
+                            component,
+                            a::StateChange::descriptor_state().component,
+                            crate::blueprint::mapping_query::state_cast,
+                        )?)
+                    } else {
+                        None
+                    };
+                let native_component = if fallback_chunk {
+                    a::StateChange::descriptor_state().component
+                } else {
+                    component
+                };
+                let (chunk, read_component) = mapped_chunk
+                    .as_ref()
+                    .map_or((&chunk, native_component), |m| {
+                        (&m.chunk, a::StateChange::descriptor_state().component)
+                    });
+                let Some(array) = chunk.components().get_array(read_component) else {
                     continue;
                 };
-                element_types.insert(match array.value_type() {
-                    DataType::Utf8 => "string",
-                    DataType::LargeUtf8 => "large_string",
-                    DataType::Boolean => "bool",
-                    _ => "scalar",
-                });
+                // Suppressed optional selectors retain a null outer row list with an
+                // arbitrary input element type. It contributes no physical state values.
+                if !array.values().is_empty() {
+                    element_types.insert(match array.value_type() {
+                        DataType::Utf8 => "string",
+                        DataType::LargeUtf8 => "large_string",
+                        DataType::Boolean => "bool",
+                        _ => "scalar",
+                    });
+                }
                 for ((time, row), span) in chunk
-                    .iter_component_indices(name, component)
-                    .zip(chunk.iter_component_offsets(component))
+                    .iter_component_indices(name, read_component)
+                    .zip(chunk.iter_component_offsets(read_component))
                 {
                     if rows.contains_key(&(time, row)) {
                         continue;
@@ -340,11 +521,16 @@ impl StoreHub {
                     );
                     total_events += 1;
                     static_data |= time == TimeInt::STATIC;
+                    temporal_data |= time != TimeInt::STATIC;
                     rows.insert(
                         (time, row),
                         StateRow {
                             time: if time == TimeInt::STATIC {
-                                query_window[0]
+                                if mapped_source.is_some() {
+                                    TimeInt::STATIC.as_i64()
+                                } else {
+                                    query_window[0]
+                                }
                             } else {
                                 time.as_i64()
                             },
@@ -354,6 +540,9 @@ impl StoreHub {
                     );
                 }
             }
+            if mapped_source.is_some() {
+                static_data &= !temporal_data;
+            }
             ensure!(
                 element_types.len() <= 1,
                 "State component type changed over time"
@@ -361,11 +550,10 @@ impl StoreHub {
             let rows = rows.into_values().collect::<Vec<_>>();
             let mut probed_count = None;
             // Stable lane shape outside the requested data range, using authoritative source index.
-            if rows.is_empty() {
+            if rows.is_empty() && !blueprint_bound {
                 let probe_time = recording
-                    .component_times(name, &entity, component)?
-                    .first()
-                    .copied()
+                    .component_extent(name, &entity, component)?
+                    .map(|extent| extent[0])
                     .unwrap_or(cursor);
                 {
                     let probe = LatestAtQuery::new(name, probe_time);
@@ -379,9 +567,25 @@ impl StoreHub {
                         let Some(chunk) = chunk.latest_at(&probe, component) else {
                             continue;
                         };
+                        let mapped_chunk = if let Some(selector) = &state_selector {
+                            Some(selector.map_chunk(
+                                store,
+                                &chunk,
+                                component,
+                                a::StateChange::descriptor_state().component,
+                                crate::blueprint::mapping_query::state_cast,
+                            )?)
+                        } else {
+                            None
+                        };
+                        let (chunk, read_component) = mapped_chunk
+                            .as_ref()
+                            .map_or((&*chunk, component), |mapped| {
+                                (&mapped.chunk, a::StateChange::descriptor_state().component)
+                            });
                         static_data |= chunk.is_static();
-                        if chunk.components().get_array(component).is_some()
-                            && let Some(span) = chunk.iter_component_offsets(component).next()
+                        if chunk.components().get_array(read_component).is_some()
+                            && let Some(span) = chunk.iter_component_offsets(read_component).next()
                         {
                             ensure!(
                                 span.len <= MAX_LANES,
@@ -400,13 +604,28 @@ impl StoreHub {
                 .or(probed_count)
                 .unwrap_or(1)
                 .max(1);
-            let config_query = recording.db.latest_at(
-                &LatestAtQuery::new(name, cursor),
-                &entity,
-                a::StateConfiguration::all_components()
-                    .iter()
-                    .map(|d| d.component),
-            );
+            let config_time = LatestAtQuery::new(name, cursor);
+            let config_targets = a::StateConfiguration::all_components()
+                .iter()
+                .map(|d| d.component)
+                .collect::<Vec<_>>();
+            let config_query = if let Some(mapped) = mapped_source {
+                self.mapped_latest_at(
+                    store,
+                    &config_time,
+                    &entity,
+                    &mapped.blueprint,
+                    mapped.view()?,
+                    &mapped.instruction,
+                    &config_targets,
+                )?
+            } else {
+                crate::blueprint::mapping_query::MappedLatest::native(recording.db.latest_at(
+                    &config_time,
+                    &entity,
+                    config_targets,
+                ))
+            };
             for descriptor in a::StateConfiguration::all_components().iter() {
                 if let Some(array) = config_query.component_batch_raw(descriptor.component) {
                     ensure!(
@@ -560,20 +779,23 @@ impl StoreHub {
                         })
                         .collect()
                 } else {
-                    super::lanes(
+                    super::lanes_with_provenance(
                         &rows,
                         &clears.into_iter().collect::<Vec<_>>(),
                         &configuration,
                         instance_count,
                         query_window,
+                        mapped_source.is_some(),
                     )?
                 };
                 let mut lanes = extracted.drain(start..start + take).collect::<Vec<_>>();
-                if static_data {
+                if static_data || mapped_source.is_some() {
                     for lane in &mut lanes {
                         for phase in &mut lane.phases {
-                            if phase.source_start == Some(query_window[0])
-                                && phase.content.is_some()
+                            if phase.source_static
+                                || (static_data
+                                    && phase.source_start == Some(query_window[0])
+                                    && phase.content.is_some())
                             {
                                 phase.source_start = None;
                             }
@@ -581,7 +803,72 @@ impl StoreHub {
                     }
                 }
                 remaining -= take;
+                let mut component_sources = config_query.provenance.clone();
+                if let Some(batch) = &blueprint_value {
+                    component_sources.insert(
+                        "StateChange:state".into(),
+                        crate::blueprint::mapping_query::ComponentProvenance {
+                            origin: if blueprint_bound
+                                && !matches!(
+                                    mapped_binding,
+                                    Some(crate::blueprint::mappings::Binding::Default)
+                                ) {
+                                "instruction_override"
+                            } else {
+                                "view_default"
+                            }
+                            .into(),
+                            source_store_id: batch.store_id.clone(),
+                            source_entity_path: batch.entity_path.clone(),
+                            source_component: "StateChange:state".into(),
+                            source_time: batch.source_time,
+                            source_row_id: batch.source_row_id.clone(),
+                            selector: None,
+                        },
+                    );
+                }
+                let mut fallback_component_sources = BTreeMap::new();
+                if let Some(crate::blueprint::mappings::Binding::SourceComponent {
+                    component: source_component,
+                    selector,
+                }) = mapped_binding
+                    && let Some(source_row) = rows
+                        .iter()
+                        .filter(|row| row.time != TimeInt::STATIC.as_i64())
+                        .filter(|row| row.time <= cursor)
+                        .max_by_key(|row| (row.time, row.row_id))
+                        .or_else(|| rows.iter().find(|row| row.time != TimeInt::STATIC.as_i64()))
+                {
+                    if let Some(fallback) = component_sources.remove("StateChange:state") {
+                        fallback_component_sources.insert("StateChange:state".into(), fallback);
+                    }
+                    component_sources.insert(
+                        "StateChange:state".into(),
+                        crate::blueprint::mapping_query::ComponentProvenance {
+                            origin: "recording".into(),
+                            source_store_id: store.into(),
+                            source_entity_path: path.clone(),
+                            source_component: source_component.clone(),
+                            source_time: Some(source_row.time),
+                            source_row_id: re_chunk::RowId::from_u128(source_row.row_id)
+                                .to_string(),
+                            selector: (!selector.is_empty()).then(|| selector.clone()),
+                        },
+                    );
+                }
                 groups.push(StateGroup {
+                    instruction_id: mapped_source.map(|m| m.instruction.id.clone()),
+                    selector: if let Some(crate::blueprint::mappings::Binding::SourceComponent {
+                        selector,
+                        ..
+                    }) = mapped_binding
+                    {
+                        (!selector.is_empty()).then(|| selector.clone())
+                    } else {
+                        None
+                    },
+                    component_sources,
+                    fallback_component_sources,
                     entity_idx: *id,
                     entity_path: path.clone(),
                     component: component.to_string(),

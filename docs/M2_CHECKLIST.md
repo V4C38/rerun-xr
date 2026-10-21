@@ -62,6 +62,13 @@ replay and packaging pass; authentic finite lifetime/DELETEALL evidence remains 
 named acceptance gate. General geometry/poses and image-format/overlay software now pass source, wire,
 Unity and signed-package checks. Rich recorded panels pass source/wire/managed/Unity, all renderer regressions and signed-package checks. Recorded blueprints pass source/wire/Unity, mixed native/JPEG canvas, integrated regression and signed-package checks. M4 live/scale work remains active. Do not interpret a helper, codec reader or build as a feature exit.
 
+The renewed full-plan audit keeps varying line/arrow radii, DAE/PLY assets and
+compatible mixed-archetype presentation open as complete software features. XR
+multiple-recording selection and point-pass selection/hover highlights remain open
+application features. Recorded categorical component mappings now pass their
+original-Go2/synthetic transport, actual Unity and signed-package gates; see
+[component mappings](COMPONENT_MAPPINGS.md). Existing Go2 acceptance is retained.
+
 ## Supporting requirement coverage and remaining M2 catalog
 
 The following inventory records coverage across the original full M2 scope. Its

@@ -726,6 +726,7 @@ impl LiveClient {
                     }
                 }
                 mark_geo_dirty(client, &mut dirty);
+                crate::categorical_session::mark_dirty(client, &mut dirty)?;
                 for view in mark_graph_dirty(client, &mut dirty) {
                     if self
                         .acknowledged_graphs

@@ -139,11 +139,11 @@ impl RecordedBlueprint {
             .schema()
             .all_column_metadata()
         {
+            // Explicit component mappings can target raw-only entities without a
+            // standard archetype; schema membership must not silently discard them.
+            let archetypes = source.entry(path.clone()).or_default();
             if let Some(archetype) = column.descriptor.archetype {
-                source
-                    .entry(path.clone())
-                    .or_default()
-                    .insert(archetype.to_string());
+                archetypes.insert(archetype.to_string());
                 ensure!(
                     source.len() <= 65536,
                     "Blueprint membership source inventory exceeds bound"
@@ -167,7 +167,9 @@ impl RecordedBlueprint {
                             view.filter.matches(path)
                                 && (matches_class(&view.class_identifier, archetypes)
                                     || (view.class_identifier == "StateTimeline"
-                                        && view.has_state_visualizer(path)))
+                                        && view.has_state_visualizer(path))
+                                    || (view.class_identifier == "BarChart"
+                                        && view.has_bar_visualizer(path)))
                         })
                         .map(|(path, _)| path.clone())
                         .collect(),
@@ -182,7 +184,7 @@ impl RecordedBlueprint {
     ) -> Result<Value> {
         let containers:Vec<_>=self.containers.values().map(|c|{
    let children:Vec<_>=c.children.iter().enumerate().map(|(i,child)|{let share=match c.kind{ContainerKind::Horizontal=>c.col_shares.get(i),ContainerKind::Vertical=>c.row_shares.get(i),_=>None}.copied().unwrap_or(1.);match child{Content::View(id)=>json!({"view_id":id,"share":share}),Content::Container(id)=>json!({"container_id":id,"share":share})}}).collect();
-   json!({"container_id":c.id,"source_uuid":c.source_uuid,"name":c.name,"kind":c.kind.name(),"children":children,"col_shares":c.col_shares,"row_shares":c.row_shares,"grid_columns":c.grid_columns,"active_tab":c.active_tab,"visible":c.visible})
+   json!({"container_id":c.id,"source_uuid":c.source_uuid,"name":c.name,"kind":c.kind.name(),"children":children,"col_shares":if c.col_shares.is_empty(){None}else{Some(&c.col_shares)},"row_shares":if c.row_shares.is_empty(){None}else{Some(&c.row_shares)},"grid_columns":c.grid_columns,"active_tab":c.active_tab,"visible":c.visible})
   }).collect();
         let views:Vec<_>=self.views.values().map(|v|json!({"view_id":v.id,"source_uuid":v.source_uuid,"class":v.wire_class,"class_identifier":v.class_identifier,"name":v.name,"space_origin":v.origin.to_string(),"filter":v.queries,"entity_idx":memberships.get(&v.id).into_iter().flatten().filter_map(|p|ids.get(p)).collect::<Vec<_>>(),"visible":v.visible,"titlebar":v.titlebar,"settings":v.settings.as_ref(),"background":v.settings.get("Background"),"line_grid":v.settings.get("LineGrid3D"),"visible_time_ranges":v.settings.get("VisibleTimeRanges"),"reason":v.reason})).collect();
         let result = json!({"type":"blueprint","source":"recording","source_store_id":self.store_id.to_string(),"application_id":self.application_id,"root_container":self.root,"containers":containers,"views":views,"maximized_view":self.maximized,"auto_layout":self.auto_layout,"auto_views":self.auto_views,"diagnostics":self.diagnostics});
@@ -379,5 +381,51 @@ impl RecordedBlueprint {
         }
         walk(self, self.root, full, &mut output, 0)?;
         Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod default_shares_wire_tests {
+    use super::*;
+    #[test]
+    fn missing_recorded_shares_remain_optional_and_authored_shares_stay_exact() -> Result<()> {
+        let mut hub = crate::StoreHub::default();
+        for message in crate::blueprint::mapping_fixture::messages()? {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|c| c.recording)
+            .unwrap()
+            .store_id;
+        let model = hub.recorded_blueprint(&store)?.unwrap();
+        let mut model = (*model).clone();
+        let root = model.containers.get_mut(&model.root).unwrap();
+        assert!(!root.children.is_empty());
+        root.kind = ContainerKind::Horizontal;
+        root.col_shares.clear();
+        root.row_shares.clear();
+        let wire = model.wire(&BTreeMap::new(), &BTreeMap::new())?;
+        let c = wire["containers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["container_id"] == model.root)
+            .unwrap();
+        assert!(c["col_shares"].is_null() && c["row_shares"].is_null());
+        let shares = (0..model.containers[&model.root].children.len())
+            .map(|i| (i + 1) as f64)
+            .collect::<Vec<_>>();
+        model.containers.get_mut(&model.root).unwrap().col_shares = shares.clone();
+        let wire = model.wire(&BTreeMap::new(), &BTreeMap::new())?;
+        let c = wire["containers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["container_id"] == model.root)
+            .unwrap();
+        assert_eq!(c["col_shares"], json!(shares));
+        Ok(())
     }
 }

@@ -634,6 +634,58 @@ impl TimeIndex {
     }
     /// Binary-search exact global source updates without mapping an entire huge
     /// timeline. The immutable index checksum is verified with bounded scratch.
+    /// Count exact timestamps in an inclusive interval using two bounded file
+    /// binary searches. This never maps or collects the source's full clock.
+    pub fn range_count(&self, key: &TimeKey, window: [i64; 2], ticket: &PageTicket) -> Result<u64> {
+        ensure!(window[0] <= window[1], "Reversed timestamp count interval");
+        ensure!(!key.is_rows(), "Cannot count row tuples as timestamps");
+        let Some(entry) = self.entry(key) else {
+            return Ok(0);
+        };
+        ticket.check()?;
+        let path = self.root.join(&entry.file);
+        ensure!(
+            std::fs::metadata(&path)?.len() == entry.bytes,
+            "Source count index is truncated"
+        );
+        {
+            let mut verified = self
+                .verified
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Count checksum cache poisoned"))?;
+            if !verified.contains(&entry.sha256) {
+                ensure!(
+                    file_hash(&path, ticket, &self.budget)? == entry.sha256,
+                    "Source count index is corrupted"
+                );
+                verified.insert(entry.sha256.clone());
+            }
+        }
+        let _charge = self.budget.reserve(8192)?;
+        let mut file = File::open(path)?;
+        let mut ordinal = |cursor: i64, upper: bool| -> Result<u64> {
+            let (mut lo, mut hi) = (0, entry.records);
+            while lo < hi {
+                ticket.check()?;
+                let mid = lo + (hi - lo) / 2;
+                file.seek(SeekFrom::Start(mid * 8))?;
+                let value = TimeRecord::read(&mut file)?
+                    .context("Truncated count index")?
+                    .0;
+                if value < cursor || (upper && value == cursor) {
+                    lo = mid + 1;
+                } else {
+                    hi = mid;
+                }
+            }
+            Ok(lo)
+        };
+        let before = ordinal(window[0], false)?;
+        let through = ordinal(window[1], true)?;
+        through
+            .checked_sub(before)
+            .context("Timestamp count bounds differ")
+    }
     pub fn neighbor(
         &self,
         key: &TimeKey,

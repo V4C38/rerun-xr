@@ -58,30 +58,23 @@ impl PagedSource {
         };
         let query = RangeQuery::new(name, AbsoluteTimeRange::new(window[0], window[1]))
             .include_extended_bounds(true);
+        let time_key = TimeKey {
+            store: store.into(),
+            entity: key.to_string(),
+            timeline: timeline.into(),
+            component: component.to_string(),
+        };
+        ensure!(
+            self.index.range_count(&time_key, window, ticket)? <= super::MAX_EVENTS as u64,
+            "State window exceeds event admission; narrow window"
+        );
         add(source.range_relevant_chunks(ChunkTrackingMode::Report, &query, &key, component))?;
-        let times = self.index.times(
-            &TimeKey {
-                store: store.into(),
-                entity: key.to_string(),
-                timeline: timeline.into(),
-                component: component.to_string(),
-            },
-            ticket,
-        )?;
         let mut samples = BTreeSet::from([window[0]]);
-        if let Some(times) = times {
-            if let Some(&first) = times.first() {
-                samples.insert(first);
-            }
-            if let Some(&after) = times
-                .range((
-                    std::ops::Bound::Excluded(window[1]),
-                    std::ops::Bound::Unbounded,
-                ))
-                .next()
-            {
-                samples.insert(after);
-            }
+        if let Some(entry) = self.index.entry(&time_key) {
+            samples.insert(entry.first);
+        }
+        if let Some(after) = self.index.neighbor(&time_key, window[1], 1, ticket)? {
+            samples.insert(after);
         }
         for time in samples {
             add(source.latest_at_relevant_chunks_for_components(
@@ -109,6 +102,12 @@ impl PagedSource {
             add(source.latest_at_relevant_chunks_for_components(
                 ChunkTrackingMode::Report,
                 &LatestAtQuery::new(name, window[0]),
+                &current,
+                &[clear],
+            ))?;
+            add(source.latest_at_relevant_chunks_for_components(
+                ChunkTrackingMode::Report,
+                &LatestAtQuery::new(name, cursor),
                 &current,
                 &[clear],
             ))?;

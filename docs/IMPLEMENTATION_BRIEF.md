@@ -1541,6 +1541,16 @@ after the remaining M2 features; M3 software is accepted and its hardware gates
 remain explicit. The earlier Go2-first boundary does not limit the user's current
 authorization to finish the full roadmap.
 
+The full-plan source audit additionally keeps these software features open:
+XR multiple-recording selection through the world-space pointer UI (including safe
+switch/reopen/cancel), varying line/arrow-radius delivery/rendering/picking, DAE/PLY asset
+import through the mesh/material/pose path, and independent extraction of compatible
+archetypes sharing one entity. The point-pass selected/hovered rim also remains
+open alongside existing functional bounds feedback. Finish and validate each end
+to end. Preserve the
+accepted Go2 baseline and all prior wire layouts; these are genuine completion gaps,
+not reasons to restart already accepted features. See PROGRESS.md for active status.
+
 ### M3 — Presentation quality
 
 Deliver the complete presentation layer in §6.9 on top of the accepted Go2 replay.
@@ -1639,11 +1649,12 @@ qualification and physical live/headset gates remain open.
 State timelines and bar charts pass source/wire, production uGUI color/pointer,
 original Zachary observations, derived degree bars, 24 seeks, hide/restore,
 playback and signed ARM64 package gates. Eleven native numeric formats and
-million-bin temporal density use explicitly authored supplements. Complex
-selectors/replacement mappings remain software coverage gaps with visible
-diagnostics. Audio now passes source/wire/managed/Unity and signed Android gates;
-see [Audio semantics and corpus](AUDIO.md). Complex blueprint mappings remain a
-separate whole feature. Geographic maps now pass
+million-bin temporal density use explicitly authored supplements. Recorded
+StateTimeline/BarChart selectors/replacements now pass original-Go2 and synthetic
+source/wire/managed/Unity checks plus a fresh signed Android package; preserve their
+scoped negotiation, original RowIds/clocks and named pinned-engine limitations in
+[component mappings](COMPONENT_MAPPINGS.md). Audio passes source/wire/managed/Unity
+and signed Android gates; see [Audio semantics and corpus](AUDIO.md). Geographic maps now pass
 original NOAA source/wire/GPU/pointer/viewport/reverse/hide/reopen checks, 502 Rust
 tests (17 ignored), strict checks, compatibility replay and a signed ARM64 package.
 Map UVs honor the shared image origin; normal/rapid reopen resends original

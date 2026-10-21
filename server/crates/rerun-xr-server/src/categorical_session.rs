@@ -1,10 +1,13 @@
 //! Whole windowed categorical/scalar panels: membership, admission, and controls are transactional.
+mod mappings;
 use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Default)]
 pub struct State {
     pub states_enabled: bool,
+    pub mappings_enabled: bool,
+    pub working_arena: Option<rerun_xr_ingest::live::owner::ApplicationArena>,
     pub bars_enabled: bool,
     pub controls: BTreeMap<u32, (String, Controls)>,
     pending_view: Option<u32>,
@@ -111,7 +114,15 @@ fn epoch(
 ) -> Result<String> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    serde_json::to_vec(&(client.store.as_deref(), id, class, paths, settings))?.hash(&mut h);
+    serde_json::to_vec(&(
+        client.store.as_deref(),
+        &client.timeline,
+        id,
+        class,
+        paths,
+        settings,
+    ))?
+    .hash(&mut h);
     Ok(format!("categories_{:016x}", h.finish()))
 }
 fn enabled(client: &ClientSession, class: &str) -> bool {
@@ -485,6 +496,105 @@ fn visibility_ranges(
     }
     Ok(ranges)
 }
+fn view_due(client: &ClientSession, view: u32, class: &str, paths: &[(u32, String)]) -> bool {
+    let rate_class = if class == "StateTimeline" {
+        scene_parts::Class::States
+    } else {
+        scene_parts::Class::Bars
+    };
+    client.extraction_scope.as_ref().is_none_or(|scope| {
+        paths.iter().any(|(id, _)| {
+            scope
+                .due
+                .contains(&rerun_xr_ingest::live::caps::DeliveryKey {
+                    view_id: recorded_views::delivery_view(view),
+                    entity_idx: *id,
+                    class: rate_class as u16,
+                })
+        })
+    })
+}
+fn mapped_blueprint(
+    client: &ClientSession,
+) -> Option<Arc<rerun_xr_ingest::blueprint::RecordedBlueprint>> {
+    client
+        .recorded_plan
+        .as_ref()
+        .map(|plan| plan.blueprint.clone())
+        .or_else(|| {
+            client
+                .layout
+                .as_ref()
+                .and_then(|layout| layout.recorded.clone())
+        })
+}
+pub fn mapping_query_required(client: &ClientSession) -> bool {
+    client.visible
+        && client.categories.mappings_enabled
+        && client.layout.as_ref().is_some_and(|layout| {
+            mapped_blueprint(client).is_some_and(|recorded| {
+                layout.data_views.iter().any(|data| {
+                    ["StateTimeline", "BarChart"].contains(&data.class.as_str())
+                        && client.subscribed.contains(&data.view_id)
+                        && enabled(client, &data.class)
+                        && client.extraction_scope.as_ref().is_none_or(|scope| {
+                            scope.due.iter().any(|key| {
+                                key.view_id == recorded_views::delivery_view(data.view_id)
+                                    && key.class
+                                        == (if data.class == "StateTimeline" {
+                                            scene_parts::Class::States
+                                        } else {
+                                            scene_parts::Class::Bars
+                                        }) as u16
+                            })
+                        })
+                        && recorded
+                            .views
+                            .get(&recorded_views::delivery_view(data.view_id))
+                            .is_some_and(|view| {
+                                view.entity_settings(&data.path.as_str().into())
+                                    .is_some_and(|settings| {
+                                        !settings["ActiveVisualizers"].is_null()
+                                    })
+                            })
+                })
+            })
+        })
+}
+pub struct MappingWork {
+    _live: Option<Arc<rerun_xr_ingest::live::owner::ApplicationCharge>>,
+    _page: Option<Arc<rerun_xr_ingest::paging::budget::PageCharge>>,
+}
+pub fn working_reservation(
+    client: &ClientSession,
+    hub: &mut StoreHub,
+) -> Result<Option<MappingWork>> {
+    if !mapping_query_required(client) {
+        return Ok(None);
+    }
+    let due = client.extraction_scope.as_ref().is_none_or(|scope| {
+        scope.due.iter().any(|key| {
+            key.class == scene_parts::Class::States as u16
+                || key.class == scene_parts::Class::Bars as u16
+        })
+    });
+    if !due {
+        return Ok(None);
+    }
+    let page = rerun_xr_ingest::blueprint::mappings::reserve_query_metadata(
+        client.store.as_deref().context("No mapped recording")?,
+    )?;
+    let live = client
+        .categories
+        .working_arena
+        .as_ref()
+        .map(|arena| arena.reserve_with_hub(hub, 64 * 1024 * 1024))
+        .transpose()?;
+    Ok(Some(MappingWork {
+        _live: live,
+        _page: page,
+    }))
+}
 pub fn extract(client: &mut ClientSession, hub: &StoreHub, parts: &mut Vec<Value>) -> Result<()> {
     if !client.categories.states_enabled && !client.categories.bars_enabled {
         return Ok(());
@@ -583,6 +693,38 @@ pub fn extract(client: &mut ClientSession, hub: &StoreHub, parts: &mut Vec<Value
             .unwrap_or_default();
         controls.validate()?;
         let data = (|| -> Result<Value> {
+            if let Some(mut mapped) = mappings::render(
+                client,
+                hub,
+                view,
+                &class,
+                &paths,
+                &settings,
+                &mut controls,
+                bar_pixels,
+            )? {
+                if class == "BarChart" {
+                    let vertices = mapped["charts"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|chart| {
+                            chart["reduced"]["bars"]
+                                .as_array()
+                                .map_or(0, |bars| bars.len() * 4)
+                        })
+                        .sum::<usize>();
+                    total_bar_vertices = total_bar_vertices
+                        .checked_add(vertices)
+                        .context("Mapped bar vertex overflow")?;
+                    ensure!(
+                        total_bar_vertices <= 32768,
+                        "Categorical bar vertex allowance exceeded; narrow view or hide panels"
+                    );
+                }
+                mapped["epoch"] = json!(epoch);
+                return Ok(mapped);
+            }
             if class == "StateTimeline" {
                 let bindings = state_bindings(client, view, &paths)?;
                 let source_extent = hub.state_timeline_extent(
@@ -701,6 +843,12 @@ pub fn extract(client: &mut ClientSession, hub: &StoreHub, parts: &mut Vec<Value
                     json!({"entity_path":path,"rate_class":if class=="StateTimeline"{"states"}else{"bars"},"categorical":data}),
                 )
             }
+            Err(error)
+                if error.is::<rerun_xr_ingest::paging::budget::PageAdmissionError>()
+                    || error.is::<rerun_xr_ingest::blueprint::mappings::MappingBusy>() =>
+            {
+                return Err(error);
+            }
             Err(error) if client.categories.pending_view == Some(delivery) => {
                 return Err(error
                     .context("Categorical control conversion failed; previous canvas retained"));
@@ -743,6 +891,9 @@ pub fn state_requirements(
     let mut requirements = Vec::new();
     for view in views {
         let (_, paths, settings) = members(client, view)?;
+        if !view_due(client, view, "StateTimeline", &paths) {
+            continue;
+        }
         let Ok(bindings) = state_bindings(client, view, &paths) else {
             continue;
         };
@@ -783,5 +934,58 @@ pub fn state_requirements(
     }
     Ok(requirements)
 }
+
+/// Original recording-component dependencies; projected view/source identities stay unchanged.
+pub struct MappingPageRequirement {
+    pub path: String,
+    pub instruction: rerun_xr_ingest::blueprint::mappings::Instruction,
+    pub targets: BTreeSet<String>,
+    pub state_window: Option<[i64; 2]>,
+}
+pub fn mapping_requirements(
+    client: &ClientSession,
+    hub: &StoreHub,
+) -> Result<Vec<MappingPageRequirement>> {
+    mappings::page_requirements(client, hub)
+}
+
+/// Group owner delivery is dirtied when any original member changes, including mapped components.
+pub fn mark_dirty(
+    client: &ClientSession,
+    dirty: &mut rerun_xr_ingest::live::dirty::DirtySnapshot,
+) -> Result<()> {
+    if !client.visible {
+        return Ok(());
+    }
+    let views = client
+        .layout
+        .as_ref()
+        .into_iter()
+        .flat_map(|l| l.data_views.iter())
+        .filter(|v| {
+            client.subscribed.contains(&v.view_id)
+                && ((v.class == "StateTimeline" && client.categories.states_enabled)
+                    || (v.class == "BarChart" && client.categories.bars_enabled))
+        })
+        .map(|v| v.view_id)
+        .collect::<BTreeSet<_>>();
+    ensure!(
+        views.len() <= 24,
+        "Categorical live view allowance exceeded"
+    );
+    let original = dirty.clone();
+    for view in views {
+        let (_, paths, _) = members(client, view)?;
+        if paths
+            .iter()
+            .any(|(_, path)| original.contains(&path.as_str().into(), false))
+            && let Some((_, owner)) = paths.first()
+        {
+            dirty.entities.insert(owner.as_str().into());
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

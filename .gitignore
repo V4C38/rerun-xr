@@ -7,6 +7,9 @@ __pycache__/
 .vscode/
 target/
 bin/
+# Rust binary entry points are source, not managed build outputs.
+!server/crates/rerun-xr-server/src/bin/
+!server/crates/rerun-xr-server/src/bin/*.rs
 obj/
 artifacts/
 [Ll]ibrary/

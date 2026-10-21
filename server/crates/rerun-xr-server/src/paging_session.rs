@@ -936,6 +936,33 @@ fn compile_plan(
     }
     let ticket = PageGeneration::default().next();
     let mut compiled = plan.compile(source, hub, &ticket)?;
+    let _mapping_plan = if crate::categorical_session::mapping_query_required(client) {
+        Some(source.budget.reserve(32 * 1024 * 1024)?)
+    } else {
+        None
+    };
+    for required in crate::categorical_session::mapping_requirements(client, hub)? {
+        let extra = source.component_mapping_page_plan(
+            hub,
+            &plan.store,
+            &plan.timeline,
+            plan.cursor,
+            &required.path,
+            &required.instruction,
+            &required.targets,
+            required.state_window,
+            &ticket,
+        )?;
+        for (store, chunks) in extra.chunks {
+            let target = compiled.chunks.entry(store).or_default();
+            target.extend(chunks);
+            ensure!(
+                target.len() <= 65536,
+                "Mapped page aggregate chunk allowance exceeded"
+            );
+        }
+        compiled.dependency_paths.extend(extra.dependency_paths);
+    }
     for (path, binding, window) in crate::categorical_session::state_requirements(client, hub)? {
         let extra = source.state_timeline_page_plan(
             hub,

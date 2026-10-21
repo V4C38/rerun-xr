@@ -16,27 +16,6 @@ use rerun_xr_protocol::images::{
 use std::collections::BTreeSet;
 
 const BOX_DENSITY: &str = "fractional area premultiplied linear RGBA";
-const RAW_ARCHETYPES: &[&str] = &[
-    "rerun.archetypes.Image",
-    "rerun.archetypes.Pinhole",
-    "rerun.archetypes.Transform3D",
-    "rerun.archetypes.ViewCoordinates",
-    "rerun.archetypes.Clear",
-    "rerun.archetypes.CoordinateFrame",
-    "rerun.archetypes.DepthImage",
-    "rerun.archetypes.EncodedDepthImage",
-];
-const ENCODED_ARCHETYPES: &[&str] = &[
-    "rerun.archetypes.EncodedImage",
-    "rerun.archetypes.Pinhole",
-    "rerun.archetypes.Transform3D",
-    "rerun.archetypes.ViewCoordinates",
-    "rerun.archetypes.Clear",
-    "rerun.archetypes.CoordinateFrame",
-    "rerun.archetypes.DepthImage",
-    "rerun.archetypes.EncodedDepthImage",
-];
-
 pub struct ImageLayer {
     pub source_kind: &'static str,
     pub tile: ImageTile,
@@ -557,54 +536,10 @@ impl StoreHub {
                 image_plane: None,
                 reason: None,
             };
-            let result = (|| -> Result<()> {
-                let allowed = if encoded {
-                    ENCODED_ARCHETYPES
-                } else {
-                    RAW_ARCHETYPES
-                };
-                let extra: BTreeSet<_> = recording
-                    .source_descriptors(path)
-                    .into_iter()
-                    .filter(|d| {
-                        recording
-                            .db
-                            .latest_at(&query, path, [d.component])
-                            .component_batch_raw(d.component)
-                            .is_some_and(|v| !v.is_empty())
-                    })
-                    .filter_map(|d| d.archetype.map(|a| a.to_string()))
-                    .filter(|s| {
-                        !allowed.contains(&s.as_str())
-                            && !matches!(
-                                s.as_str(),
-                                "rerun.archetypes.Image"
-                                    | "rerun.archetypes.EncodedImage"
-                                    | "rerun.archetypes.SegmentationImage"
-                                    | "rerun.archetypes.Points2D"
-                                    | "rerun.archetypes.Boxes2D"
-                                    | "rerun.archetypes.LineStrips2D"
-                                    | "rerun.archetypes.Arrows2D"
-                                    | "rerun.archetypes.Ellipses2D"
-                                    | "rerun.archetypes.Points3D"
-                                    | "rerun.archetypes.Mesh3D"
-                                    | "rerun.archetypes.Asset3D"
-                                    | "rerun.archetypes.Boxes3D"
-                                    | "rerun.archetypes.Ellipsoids3D"
-                                    | "rerun.archetypes.Cylinders3D"
-                                    | "rerun.archetypes.Arrows3D"
-                                    | "rerun.archetypes.LineStrips3D"
-                                    | "rerun.archetypes.InstancePoses3D"
-                                    | "rerun.archetypes.AnnotationContext"
-                                    | "rerun.archetypes.GridMap"
-                                    | "rerun.archetypes.VoxelGridMap"
-                            )
-                    })
-                    .collect();
-                ensure!(
-                    extra.is_empty(),
-                    "Additional archetypes on an image entity are not implemented: {extra:?}"
-                );
+            let result = {
+                // Each adapter owns its component descriptors. Other archetypes on this
+                // entity must not suppress a valid image; their adapters report their
+                // own unsupported data without changing this source's identity/clock.
                 if source_kind == "SegmentationImage" {
                     extract_segmentation(
                         recording,
@@ -619,7 +554,7 @@ impl StoreHub {
                 } else {
                     extract(recording, name, path, sampled, primary_pixels, &mut entity)
                 }
-            })();
+            };
             if let Err(error) = result {
                 entity.tile = None;
                 entity.reason = Some(error.to_string());
@@ -1372,7 +1307,13 @@ mod tests {
             &a::Image::from_rgb24(vec![255, 0, 0, 0, 255, 0], [2, 1]),
         )?;
         rec.log("mixed", &a::Image::from_l8(vec![1], [1, 1]))?;
-        rec.log("mixed", &a::TextDocument::new("unsupported extra"))?;
+        rec.log("mixed", &a::TextDocument::new("independent document"))?;
+        rec.log("mixed", &a::Scalars::new([42.]))?;
+        // Malformed audio belongs to its own adapter and cannot veto the image.
+        rec.log(
+            "mixed",
+            &a::AssetAudio::new(vec![1, 2]).with_media_type("audio/wav"),
+        )?;
         rec.flush_blocking()?;
         let mut h = StoreHub::default();
         for msg in storage.take() {
@@ -1388,8 +1329,23 @@ mod tests {
         )?;
         assert_eq!(images[0].tile.as_ref().unwrap().body, [255, 0, 0, 128]);
         assert!(images[1].reason.as_ref().unwrap().contains("length"));
-        assert!(images[2].reason.as_ref().unwrap().contains("TextDocument"));
+        assert!(images[2].reason.is_none());
+        assert_eq!(images[2].path, "/mixed");
+        assert_eq!(images[2].tile.as_ref().unwrap().body, [1, 1, 1, 255]);
         assert_eq!(images[3].tile.as_ref().unwrap().body, [188, 188, 0, 255]);
+        let documents = h.text_documents_at(
+            &h.catalog()[0].store_id,
+            "frame",
+            0,
+            &[(7, "/mixed".into())],
+        )?;
+        assert_eq!(documents.len(), 1);
+        assert_eq!(documents[0].text, "independent document");
+        assert_eq!(documents[0].entity_idx, 7);
+        assert_eq!(
+            h.series_time_range(&h.catalog()[0].store_id, "frame", &[(7, "/mixed".into())],)?,
+            Some([0, 0])
+        );
         Ok(())
     }
     fn encoded_hub() -> Result<(StoreHub, String)> {

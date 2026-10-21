@@ -1,5 +1,9 @@
 //! Bounded recorded blueprint reader over the pinned upstream JSON/reflection and entity filters.
 mod history;
+pub mod mapping_fixture;
+mod mapping_memory;
+pub mod mapping_query;
+pub mod mappings;
 mod model;
 pub use history::{AuxiliaryHistory, HistoryPlan, HistorySample, PointHistory, auxiliary_bytes};
 mod entity_overrides;
@@ -20,3 +24,9 @@ pub use plan::{PlannedView, ViewPlan, ViewState};
 pub mod fixture;
 
 mod categorical;
+
+#[cfg(test)]
+mod mapping_source_tests;
+
+#[cfg(feature = "paging")]
+mod mapping_paged;

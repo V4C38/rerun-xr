@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: complex blueprint mappings, live GC/reconnect qualification and distribution**, following Go2, M3
+**Current delivery: XR recording selection, line/arrow styling, mixed archetypes, asset formats, live GC/reconnect qualification and distribution**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -18,11 +18,11 @@ gates are tracked separately.
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Local/remote read paths, SDK0.32 direct/proxy, standalone0.39 proxy and actual DimOS dispatcher verified | Physical DimOS runtime and S2–S6 device measurements |
-| M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
-| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M1 — Walking skeleton | Local replay and production connection wizard software verified | XR multiple-recording selection, physical input refinement and Go2 headset demo |
+| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Varying line/arrow radii, DAE/PLY assets, compatible mixed-archetype replay, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Live GC/query-cache reconnect fix, contiguous 30-minute live stress and hardware acceptance |
-| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Complex blueprint mappings, plus hardware gates |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
 | M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
 
@@ -33,6 +33,48 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Full-plan audit: active software features
+
+The renewed source audit found concrete gaps beyond the previously listed mappings,
+live cache and distribution work. These stay open until their complete feature
+acceptance passes:
+
+- XR recording browser: choose among original StoreIDs, reopen/switch/cancel through
+  world-space pointers, and safely replace subscriptions and source leases.
+- Varying line radii: pinned scalar/per-strip semantics, world/screen widths,
+  negotiated wire layouts, rendering, bounds and picking; arrow broadcasting and mixed units.
+- DAE and PLY assets: bounded source loading, geometry/material/node transforms, the shared
+  mesh/pose pipeline and visible replay.
+- Linked point highlights: actual selected/hovered point-pass rim, per-view state and
+  GPU checks, supplementing the existing functional source-bounds feedback.
+- Compatible mixed archetypes: independently extract valid image/document/plot/audio
+  components on one entity; one adapter's unsupported input must not veto another.
+
+## Recorded categorical mappings (software accepted)
+
+StateTimeline/BarChart mappings pass 590 Rust tests (18 ignored), strict all-target
+Clippy, formatting, 14 Python tests, managed checks and ten portable replay cases.
+Four eager/paged transport cases preserve original IDs/RowIds/clocks, simultaneous
+source replacements, defaults/overrides, clears, multiple instruction identities,
+hidden/restore and explicit legacy diagnostics. Actual Unity against the same
+immutable host passes seven authored synthetic seeks (214,203 pixels) and 16 seeks
+of original Go2 scalar chunks (17,814 pixels). Only the blueprint is authored.
+The fresh signed ARM64 IL2CPP package passes every retained prerequisite check.
+See [component mappings](COMPONENT_MAPPINGS.md) for scope, limits and provenance.
+
+The actual layout demo caught and fixed omitted blueprint shares serialized as
+invalid empty arrays. Authored nonempty shares remain strictly validated. The image
+adapter now validates its own descriptors rather than rejecting unrelated document,
+scalar or malformed Audio components; eight image source regressions pass. Full
+mixed-provider presentation remains in the active feature list above.
+
+The source archive now includes the Audio worker Rust entry point, which the
+previous generic `bin/` ignore rule omitted. A narrow exception corrects clean
+checkout reproducibility. Actual Volume teardown checks also preserve uninitialized
+imported materials while releasing the renderer's owned material/cube/staging.
+Earlier immutable checkpoint archives are retained as history; use this corrected
+source checkpoint for clean builds.
 
 ## Controls, Audio, Network and saved settings (software accepted)
 
@@ -85,7 +127,7 @@ standalone0.39 Viewer CLI was executed by that fixture. Separately, the frozen
 pinned native Viewer actually serves the official0.39 DNA example through
 `--serve-grpc`; host `--connect` passes 15 exact point-count checks including
 reverse/repeat. Direct official public-URL EntityDb inspection also passes nine
-counts and nine independently predicted TransformForest matrices. The 647,168-byte
+counts and nine independently predicted TransformForest matrices. The 647,365-byte
 example is explicitly synthetic and validates the S1 read path, not an authentic
 robotics demo. Checksums, original HTTP headers and provenance stay on the SSD.
 Evidence remains under `Builds/m4-soak-next/{compat032,proxy039}`. Physical DimOS
@@ -130,8 +172,8 @@ package checks. Focused Go2/ROS/graph/table replay regressions and ten portable
 loopbacks pass. APK SHA256:
 `96b6215d28ddf7edec3d7ed818f10e235c2454e576a96b1a62235ef02fad6584`.
 
-Unsupported complex blueprint selectors and replacement mappings remain visible
-diagnostics and are tracked as software coverage gaps; headset execution,
+Recorded categorical selectors/replacements are now accepted as described above;
+pinned unsupported operations remain visible diagnostics. Headset execution,
 ergonomics and throughput remain unverified. See [panel semantics and provenance](STATE_TIMELINE_BAR_CHART.md).
 
 ## Independent retained placements (software accepted)

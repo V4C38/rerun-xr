@@ -512,6 +512,19 @@ impl Layout {
                             ),
                         }));
                 }
+                "StateTimeline" | "BarChart" => {
+                    layout
+                        .data_views
+                        .extend(members.iter().map(|path| DataView {
+                            view_id: *id,
+                            class: view.class_identifier.clone(),
+                            path: path.to_string(),
+                            settings: recorded_data_settings(
+                                &recorded.views[id],
+                                &path.to_string(),
+                            ),
+                        }));
+                }
                 "Dataframe" => {
                     layout
                         .data_views

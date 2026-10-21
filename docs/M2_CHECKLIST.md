@@ -66,7 +66,7 @@ XR recording selection, varying line/arrow radii with solid-arrow picking,
 compatible image/points/document/scalar presentation, and linked point hover/selection
 now pass integrated software and signed-package checks. Original Go2 replay remains
 accepted. The audit still keeps transform-axis presentation, round caps/joins,
-native primitive style parity and DAE/PLY import open. Later-milestone zstd transport,
+native primitive style parity open. DAE/PLY CPU import and production Unity replay pass the complete feature gate (619 merged checks, independent source/wire oracles, 9,921 GPU pixels and ten seeks); see PROGRESS.md. Later-milestone zstd transport,
 persistent resource caching, SDK compatibility and distribution qualification also
 remain explicit. Hardware and authentic ROS lifetime/DELETEALL gates are unchanged.
 

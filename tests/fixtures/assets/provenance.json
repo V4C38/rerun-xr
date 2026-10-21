@@ -1,0 +1,24 @@
+{
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "license": "MIT OR Apache-2.0",
+  "files": [
+    {
+      "name": "box.dae",
+      "bytes": 5947,
+      "sha256": "61395e07334abe168702410df59f249737f6742edafc8359d5bf7cacab2eecf5",
+      "origin": "Exact original pinned SDK fixture"
+    },
+    {
+      "name": "multi_triangle_groups.dae",
+      "bytes": 5699,
+      "sha256": "3b153afb9e0c3cd48a68fd5b0e2d11992cd21eb4e560ceddee05886c11901f99",
+      "origin": "Exact original pinned SDK fixture"
+    },
+    {
+      "name": "upstream_colors_faces.ply",
+      "bytes": 441,
+      "sha256": "8a4008057f473fb35b5ebf7a0c974245a1f3c737006ee314d92120e031ed12b9",
+      "origin": "Exact ASCII fixture from original pinned PLY unit test; authored test geometry, not a physical recording"
+    }
+  ]
+}

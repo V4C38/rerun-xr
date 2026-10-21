@@ -30,6 +30,7 @@ pub(super) fn load(bytes: &[u8], budget: &mut Budget<'_>) -> Result<CpuAsset> {
     validate(&tile)?;
     Ok(CpuAsset {
         resources: Vec::new(),
+        warnings: Vec::new(),
         meshes: vec![tile],
         instances: vec![AssetInstance {
             mesh_index: 0,

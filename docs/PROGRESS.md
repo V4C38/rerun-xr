@@ -19,7 +19,7 @@ gates are tracked separately.
 | --- | --- | --- |
 | M0 — Spikes | Local/remote read paths, SDK0.32 direct/proxy, standalone0.39 proxy and actual DimOS dispatcher verified | Physical DimOS runtime and S2–S6 device measurements |
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
-| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Transform axes, round line caps/joins and primitive style parity, DAE/PLY assets, authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Transform axes, round line caps/joins and primitive style parity, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring and GC/query-cache reconnect fix verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
@@ -41,9 +41,27 @@ live cache and distribution work. These stay open until their complete feature
 acceptance passes:
 
 - Transform-axis presentation, round line caps/joins and native primitive style parity.
-- DAE and PLY assets through source loading, mesh/material/node transforms and visible replay.
+- DAE and PLY import is accepted below; retain its original-asset regression.
 - Negotiated zstd transport and persistent immutable-resource disk caching.
 - Producer SDK file/gRPC compatibility matrix and final distribution qualification.
+
+## DAE and PLY asset replay (software accepted)
+
+Bounded CPU import now covers pinned DAE triangle/material/node/up-axis semantics
+and streamed ASCII/little-endian/big-endian PLY. Original licensed upstream assets
+flow through existing MESH/IMG/POSE resources and the production renderer. Supported
+geometry remains visible beside explicit warnings for unsupported source features.
+No new ASST transport or runtime glTF importer is introduced.
+
+The merged workspace passes 619 checks (19 ignored) and strict all-target Clippy.
+An independent original-file oracle passes 821 checks; ordinary public-wire replay
+passes 608 local-vertex checks across ten source snapshots. Actual Unity passes
+1,017 source checks, 36 GPU payload checks and 9,921 pixel checks, with ten
+clear/reverse/repeat seeks and source hide/reopen. Evidence lives at
+`Builds/asset-formats-next/root-unity-final` and `wire-final`. Replay clocks,
+placements and RowIds are derived, explicitly separate from authentic demos.
+The full production client's bounded extraction uses an explicit 1GiB host budget;
+the rejected 768MiB test attempt is preserved. Physical headset execution remains open.
 
 ## Concatenated recording browser replay (software accepted)
 

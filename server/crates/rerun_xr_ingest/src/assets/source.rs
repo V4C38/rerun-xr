@@ -45,6 +45,8 @@ fn resident(model: &CpuAsset) -> usize {
         })
         .sum::<usize>()
         + model.instances.len() * 104
+        + model.warnings.capacity() * std::mem::size_of::<String>()
+        + model.warnings.iter().map(String::capacity).sum::<usize>()
 }
 impl AssetCache {
     pub(crate) fn resident_bytes(&self) -> usize {
@@ -89,7 +91,13 @@ impl AssetCache {
         Ok(model)
     }
 }
-type PreparedAsset = (Vec<MeshTile>, Vec<AssetDraw>, [f32; 3], [f32; 3]);
+type PreparedAsset = (
+    Vec<MeshTile>,
+    Vec<AssetDraw>,
+    [f32; 3],
+    [f32; 3],
+    Vec<String>,
+);
 impl StoreHub {
     /// An empty visible set suppresses all CPU decoding and geometry extraction.
     #[allow(clippy::too_many_arguments)]
@@ -304,10 +312,13 @@ impl StoreHub {
                         draw.root_from_mesh = draw.asset_from_mesh;
                     }
                 }
-                Ok((meshes, draws, min, max))
+                Ok((meshes, draws, min, max, model.warnings.clone()))
             })();
             match result {
-                Ok((meshes, draws, min, max)) => {
+                Ok((meshes, draws, min, max, warnings)) => {
+                    if !warnings.is_empty() {
+                        entity.reason = Some(warnings.join("; ").chars().take(4096).collect());
+                    }
                     entity.root_from_asset = root_from_asset;
                     entity.meshes = meshes;
                     entity.draws = draws;

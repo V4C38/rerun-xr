@@ -54,6 +54,9 @@ sha2 = { version = "=0.10.9", optional = true }
 gltf = { version = "=1.4.1", default-features = false, features = ["utils", "names"], optional = true }
 tobj = { version = "=4.0.3", optional = true }
 stl_io = { version = "=0.11.0", optional = true }
+dae-parser = { version = "=0.11.0", optional = true }
+ply-rs-bw = { version = "=4.0.1", optional = true }
+regex-lite = { version = "=0.1.9", optional = true }
 base64 = { version = "=0.22.1", optional = true }
 hexasphere = { version = "=19.0.0", optional = true }
 
@@ -77,7 +80,7 @@ tables = ["dep:re_dataframe", "dep:re_sorbet", "dep:sha2"]
 splats = ["dep:half", "dep:sha2"]
 volumes = ["dep:half", "dep:sha2"]
 grids = ["dep:sha2"]
-ros = ["dep:mcap", "dep:sha2", "dep:gltf", "dep:tobj", "dep:stl_io", "dep:base64", "dep:hexasphere"]
+ros = ["dep:mcap", "dep:sha2", "dep:gltf", "dep:tobj", "dep:stl_io", "dep:base64", "dep:hexasphere", "dep:dae-parser", "dep:ply-rs-bw", "dep:regex-lite"]
 
 [[example]]
 name = "export-dimos-grids"
@@ -102,6 +105,10 @@ required-features = ["tables"]
 [[example]]
 name = "stream-recorded-soak"
 required-features = ["grids"]
+
+[[example]]
+name = "export-asset-formats-fixture"
+required-features = ["ros"]
 
 [[example]]
 name = "produce-sdk-compat"

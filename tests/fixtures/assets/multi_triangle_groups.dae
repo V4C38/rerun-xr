@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+    <!-- Box identical to box.dae but with faces split into two <triangles>
+         groups carrying different materials (Red / Blue).
+         Used to test that *all* triangle primitives in a geometry are loaded,
+         not just the first one (regression test for multiple-triangle-group fix). -->
+    <asset>
+        <created>2026-02-19T00:00:00Z</created>
+        <modified>2026-02-19T00:00:00Z</modified>
+        <up_axis>Z_UP</up_axis>
+    </asset>
+    <library_materials>
+        <material id="Material-Red" name="Red">
+            <instance_effect url="#Effect-Red" />
+        </material>
+        <material id="Material-Blue" name="Blue">
+            <instance_effect url="#Effect-Blue" />
+        </material>
+    </library_materials>
+    <library_effects>
+        <effect id="Effect-Red" name="Red">
+            <profile_COMMON>
+                <technique sid="common">
+                    <phong>
+                        <diffuse>
+                            <color sid="diffuse">0.8 0.0 0.0 1.0</color>
+                        </diffuse>
+                    </phong>
+                </technique>
+            </profile_COMMON>
+        </effect>
+        <effect id="Effect-Blue" name="Blue">
+            <profile_COMMON>
+                <technique sid="common">
+                    <phong>
+                        <diffuse>
+                            <color sid="diffuse">0.0 0.0 0.8 1.0</color>
+                        </diffuse>
+                    </phong>
+                </technique>
+            </profile_COMMON>
+        </effect>
+    </library_effects>
+    <library_geometries>
+        <geometry id="MultiGroupBox" name="MultiGroupBox">
+            <mesh>
+                <!-- Same vertex data as box.dae -->
+                <source id="positions">
+                    <float_array id="positions-array" count="24">-0.25 -0.25 -0.25 -0.25 0.25 -0.25 0.25 0.25 -0.25 0.25 -0.25 -0.25 -0.25 -0.25 0.25 -0.25 0.25 0.25 0.25 0.25 0.25 0.25 -0.25 0.25</float_array>
+                    <technique_common>
+                        <accessor count="8" source="#positions-array" stride="3">
+                            <param name="X" type="float" />
+                            <param name="Y" type="float" />
+                            <param name="Z" type="float" />
+                        </accessor>
+                    </technique_common>
+                </source>
+                <source id="normals">
+                    <float_array id="normals-array" count="18">0 0 1 0 -1 0 1 0 0 0 1 0 -1 0 0 0 0 -1</float_array>
+                    <technique_common>
+                        <accessor count="6" source="#normals-array" stride="3">
+                            <param name="X" type="float" />
+                            <param name="Y" type="float" />
+                            <param name="Z" type="float" />
+                        </accessor>
+                    </technique_common>
+                </source>
+                <source id="texcoords">
+                    <float_array id="texcoords-array" count="28">0.25 1 0.25 0.666667 0.5 1 0.5 0.666667 0 0.666667 0.25 0.333333 0 0.333333 0.5 0.333333 0.75 0.666667 0.75 0.333333 1 0.666667 1 0.333333 0.25 0 0.5 0</float_array>
+                    <technique_common>
+                        <accessor count="14" source="#texcoords-array" stride="2">
+                            <param name="S" type="float" />
+                            <param name="T" type="float" />
+                        </accessor>
+                    </technique_common>
+                </source>
+                <vertices id="vertices">
+                    <input semantic="POSITION" source="#positions" />
+                </vertices>
+                <!-- Group 1 (Red): top face + front face = 4 triangles -->
+                <triangles count="4" material="Material-Red">
+                    <input semantic="VERTEX" source="#vertices" offset="0" />
+                    <input semantic="NORMAL" source="#normals" offset="1" />
+                    <input semantic="TEXCOORD" source="#texcoords" offset="2" set="0" />
+                    <p>4 0 0 7 0 1 5 0 2 6 0 3 5 0 2 7 0 1 7 1 1 4 1 4 3 1 5 0 1 6 3 1 5 4 1 4</p>
+                </triangles>
+                <!-- Group 2 (Blue): right + back + left + bottom = 8 triangles -->
+                <triangles count="8" material="Material-Blue">
+                    <input semantic="VERTEX" source="#vertices" offset="0" />
+                    <input semantic="NORMAL" source="#normals" offset="1" />
+                    <input semantic="TEXCOORD" source="#texcoords" offset="2" set="0" />
+                    <p>6 2 3 7 2 1 2 2 7 3 2 5 2 2 7 7 2 1 5 3 8 6 3 3 1 3 9 2 3 7 1 3 9 6 3 3 4 4 10 5 4 8 0 4 11 1 4 9 0 4 11 5 4 8 0 5 12 1 5 13 3 5 5 2 5 7 3 5 5 1 5 13</p>
+                </triangles>
+            </mesh>
+        </geometry>
+    </library_geometries>
+    <library_visual_scenes>
+        <visual_scene id="Scene">
+            <node id="Node" name="Node" type="NODE">
+                <instance_geometry url="#MultiGroupBox">
+                    <bind_material>
+                        <technique_common>
+                            <instance_material symbol="Material-Red" target="#Material-Red" />
+                            <instance_material symbol="Material-Blue" target="#Material-Blue" />
+                        </technique_common>
+                    </bind_material>
+                </instance_geometry>
+            </node>
+        </visual_scene>
+    </library_visual_scenes>
+    <scene>
+        <instance_visual_scene url="#Scene" />
+    </scene>
+</COLLADA>

@@ -1,6 +1,13 @@
 //! CPU-only bounded Asset3D import. No renderer, graphics device, or network access.
+mod dae;
+pub mod format_fixture;
+#[cfg(test)]
+mod format_source_tests;
+#[cfg(test)]
+mod format_tests;
 mod gltf;
 mod obj;
+mod ply;
 mod source;
 mod stl;
 pub use source::{AssetCache, AssetDraw, AssetEntity};
@@ -46,6 +53,8 @@ pub struct AssetInstance {
 #[derive(Clone, Debug, Default)]
 pub struct CpuAsset {
     resources: Vec<ResourceStamp>,
+    /// Nonfatal pinned-subset omissions, exposed through existing source diagnostics.
+    pub warnings: Vec<String>,
     pub meshes: Vec<MeshTile>,
     pub instances: Vec<AssetInstance>,
 }
@@ -235,6 +244,12 @@ pub fn load(
     let mut budget = Budget::new(limits, bytes.len())?;
     let kind = media_type.unwrap_or("").split(';').next().unwrap_or("");
     let mut asset = match kind {
+        "model/vnd.collada+xml" | "model/collada+xml" => dae::load(bytes, &mut budget)?,
+        "application/x-ply" | "application/ply" | "model/ply" => ply::load(bytes, &mut budget)?,
+        "" if bytes.starts_with(b"ply\n") || bytes.starts_with(b"ply\r\n") => {
+            ply::load(bytes, &mut budget)?
+        }
+        "" if bytes.windows(8).any(|v| v == b"<COLLADA") => dae::load(bytes, &mut budget)?,
         "model/gltf+json" | "model/gltf-binary" => gltf::load(bytes, base_dir, &mut budget)?,
         "model/obj" | "text/plain+obj" | "model/x-wavefront-obj" => {
             obj::load(bytes, base_dir, &mut budget)?
@@ -256,7 +271,9 @@ pub fn load(
             stl::load(bytes, &mut budget)?
         }
         "" => obj::load(bytes, base_dir, &mut budget)?,
-        _ => bail!("Unsupported CPU Asset3D media type {kind}; supported glTF/GLB, OBJ and STL"),
+        _ => bail!(
+            "Unsupported CPU Asset3D media type {kind}; supported glTF/GLB, OBJ, STL, DAE and PLY"
+        ),
     };
     ensure!(
         !asset.meshes.is_empty() && !asset.instances.is_empty(),

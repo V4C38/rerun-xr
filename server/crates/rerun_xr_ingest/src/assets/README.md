@@ -1,13 +1,28 @@
 # CPU Asset3D extraction
 
-Supported parsers are pinned to gltf 1.4.1, tobj 4.0.3 and stl_io 0.11.0.
+Supported parsers are pinned to gltf 1.4.1, tobj 4.0.3, stl_io 0.11.0,
+dae-parser 0.11.0 and ply-rs-bw 4.0.1. DAE/PLY CPU semantics are adapted
+from Rerun da3164f; see UPSTREAM-DAE-PLY.json and licenses/.
 GLB/glTF keeps primitive materials, linear albedo factors, UV0, vertex colors,
 normals and scene-node affine transforms. OBJ additionally resolves local MTL
 and diffuse textures. STL is streamed, retaining face normals. Geometry, indices,
 node counts, external input bytes, decoded bytes and texture dimensions/pixels
 are admitted before parser/decode allocations. Network resources are rejected.
 Unsupported formats/compression and malformed assets become source diagnostics.
-DAE and PLY are not implemented by this CPU path.
+DAE supports the pinned triangle/material/UV/normal/node/up-axis subset. It ignores
+texture images, unsupported primitives/transforms and external geometry with explicit
+nonfatal source warnings; malformed input is an asset diagnostic. Unit scale remains
+unapplied as upstream. XML parser temporaries/counts/depth are admitted first.
+PLY streams ASCII and both binary endiannesses, preserving the pinned coordinate,
+normal, color and face-index alias conversions. Missing z defaults to zero; polygon
+faces use upstream first-vertex fans. Unknown fields are warned; missing topology,
+invalid indices, malformed counts and excess allocations are diagnosed before growth.
+No per-face list is allocated from an untrusted count.
+
+The actual transport is MESH with optional shared IMG/POSE resources, never ASST or
+runtime glTF import. Warnings use the existing source browser reason/hover display;
+valid triangles remain visible. Original upstream fixtures and their license receipts
+are separate from the derived replay clocks, placements and new SDK RowIds.
 
 `assets_at` returns one stable source entity with canonical source-local material
 meshes and `draws {mesh_index, root_from_mesh}`. Repeated nodes share the same mesh;

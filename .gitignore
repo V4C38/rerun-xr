@@ -31,6 +31,7 @@ artifacts/
 *.zip
 *.splat
 *.ply
+!tests/fixtures/assets/upstream_colors_faces.ply
 *.vdb
 # Local signing material and generated IDE files.
 *.keystore

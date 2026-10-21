@@ -178,7 +178,7 @@ Repository `rerun-io/rerun`: `main` is at 0.40.0-alpha; the latest release is 0.
 | `GridMap` | 2D raster (`data`, `format`), `cell_size`, pose, `opacity`, `draw_order`, `colormap`; "occupancy maps or navigation costmaps" |
 | `GaussianSplats3D` † | `centers`, `scales` (standard deviations, linear), `quaternions`, `colors` (RGBA), `sh_coefficients` (degrees 1–3, 15 RGB coefficients per splat at degree 3), `spherical_harmonics_degree` |
 | `InstancePoses3D` | Not propagated in the hierarchy. "Many visualizers support only a single instance transform per entity"; the `Mesh3D` visualizer draws one object per pose. |
-| `Mesh3D`, `Asset3D` | Vertex positions, normals, colours, UVs, albedo texture or factor, `class_ids`; `Asset3D` is a glb/gltf/obj/stl blob |
+| `Mesh3D`, `Asset3D` | Vertex positions, normals, colours, UVs, albedo texture or factor, `class_ids`; `Asset3D` is a GLB/glTF/OBJ/STL/DAE/PLY blob, decoded through the bounded CPU importer |
 | `LineStrips3D`, `Arrows3D`, `Boxes3D`, `Ellipsoids3D`, `Capsules3D`, `Cylinders3D` | Per-instance colours, radii, labels, `class_ids` |
 | `Transform3D`, `CoordinateFrame`, `TransformAxes3D`, `Pinhole`, `ViewCoordinates`, `AnnotationContext` | Transform tree, cameras, class and keypoint metadata including skeleton connections |
 | `Image`, `EncodedImage`, `SegmentationImage` | Raw pixel formats (including NV12, YUY2 and raw Bayer since 0.39), JPEG/PNG, class-id images coloured by `AnnotationContext` |
@@ -455,7 +455,7 @@ The grid is fixed in recording time, so the same cursor always yields the same r
 | `GaussianSplats3D` | Reduce to `max_splats` and `max_splat_sh_degree`; tile into ≤ 65 536 splats with AABBs; quantize centres per tile | `SPLT` per tile | Sorted splat renderer (6.6) |
 | `Boxes3D` (general), `Ellipsoids3D`, `Capsules3D`, `Cylinders3D` | Instance list | `INST` | GPU instancing |
 | `Mesh3D` (incl. DimOS costmap quad) | Pass through; albedo texture as PNG/JPEG; simplify above the triangle budget. Multiple instance poses → `POSE`. | `MESH` + `IMG ` (+ `POSE`) | Mesh, instanced per pose |
-| `Asset3D` | glb passthrough; gltf/obj/stl/dae converted to glb. Multiple instance poses → `POSE`. | `ASST` (+ `POSE`) | glTF import from a cached file, instanced per pose |
+| `Asset3D` | Bounded CPU import of GLB/glTF, local OBJ+MTL, STL and the pinned DAE/PLY subset. Preserve immutable source-local material partitions and node affines; compose `W * pose * node`. | `MESH`, optional shared `IMG ` and `POSE` | Existing shared mesh/material/pose renderer; no glb passthrough or runtime glTF import |
 | `InstancePoses3D` | Pose list per entity, first pose only for visualizers that support one (Rerun's semantics) | `POSE` | Applied by the owning renderer |
 | `LineStrips3D` | Polylines with per-point radius, per-strip colour | `LINE` | GPU-expanded lines (6.6) |
 | `Arrows3D` | Shaft as `LINE`, heads as cone instances | `LINE` + `INST` | same |
@@ -639,8 +639,35 @@ Every binary frame starts with this 24-byte header:
 | `VOLM` | `u16 w`, `u16 h`, `u16 d`, `u8 format` (1 = legacy normalized `r16`, 2 = minor-1 raw `f16`), `u8 colormap`, `f32 voxel_size[3]`, `f32 value_range[2]`, `f32 gamma`, `f32 optical_density`, `u16 voxels[w·h·d]` in `[z, y, x]` order |
 | `VSMP` | `u32 stream_id`, `u8 codec`, `u8 keyframe`, 2 bytes padding, `i64 pts`, sample bytes |
 | `PCM ` | `u32 sample_rate`, `u16 channels`, 2 bytes padding, `i64 t_start`, `i16 samples[…]` (interleaved, 1 s per chunk) |
-| `ASST` | `u8 media_type`, 3 bytes padding, glb bytes |
 | `SERS` | `u32 view_id`, `u32 n_series`; per series `u32 series_idx`, `u32 n`, `u32 flags` (bit 0: band present), `i64 t[n]`, `f32 min[n]`, `f32 max[n]`, and when bit 0 is set `f32 band_lo[n]`, `f32 band_hi[n]` |
+
+#### Asset3D CPU format subset
+
+Asset imports produce canonical `MESH` resources, optional albedo `IMG ` resources,
+and per-draw node affines. Multiple entity poses use the negotiated affine `POSE`
+resource; repeated nodes and views share immutable buffers. `ASST` was an obsolete
+wire sketch and is not emitted. Preserve source Clear lifetimes, independent
+geometry/transform sampling, material partitions and transactional triangle budgets.
+
+DAE follows the pinned CPU importer: triangle primitives; positions, normals and UVs;
+Blinn/Phong/Lambert diffuse or Constant emission factors; matrix/translation/rotation/
+scale stacks; document, scene and nested-node up-axis corrections. Texture images,
+other primitives, lookat/skew, controller/instance-node references and external
+geometry are explicit nonfatal source warnings when other triangles can render.
+The pinned importer does not apply authored unit scales. XML counts, identifiers,
+depth and parser temporaries are admitted before parsing; malformed source tables
+or indices produce an asset diagnostic. No external XML entities or network resource
+loads are permitted.
+
+PLY follows the pinned mesh importer for ASCII, little-endian and big-endian payloads:
+required x/y, optional z (zero default), complete nx/ny/nz, RGB plus optional alpha,
+and integer `vertex_indices` or `vertex_index` face lists. Polygons fan from the first
+vertex, matching upstream; arbitrary concave polygons are not a general triangulation
+promise. Unknown properties/elements remain warnings, missing topology is an error.
+Scalar and list counts are checked before allocation; lists stream rather than
+allocating from untrusted counts. Original pinned fixture provenance and adapted-code
+licenses accompany these parsers. SDK-authored replay wrappers, clocks and placements
+are identified separately from original asset bytes.
 
 #### Negotiated affine geometry and image composition
 
@@ -733,7 +760,7 @@ clients/unity/
   - It works as a reducer: each input returns new facts plus effects (sends). The composition root executes those effects and handles presentation and teardown.
 - **`SceneState`** derives renderer diffs (add / update / remove per `entity_idx`) from consecutive `scene` snapshots. It never touches Unity objects.
 - **`BlobCache`:**
-  - compressed blob payloads in an LRU sized by bytes (default 1.5 GB), plus an on-disk cache for `ASST`, large meshes and volumes;
+  - compressed blob payloads in an LRU sized by bytes (default 1.5 GB), plus an on-disk cache for immutable Asset3D-derived meshes/material resources and volumes;
   - issues `blob_request` for ids referenced by `scene` and missing;
   - issues `blob_request` for `scene.prefetch` ids in order while within its prefetch allowance.
 - **`TimelineView`** derives the playhead from the last `time` fact and the clock offset in `time_sync`. Scrub input sends `time_request` at ≤ 30 Hz.
@@ -1545,10 +1572,11 @@ XR recording selection/switch/reopen/cancel, varying line/arrow radii and solid-
 picking, compatible image/point/document/scalar presentation, and linked point-pass
 hover/selection rims now pass their integrated software gates and fresh signed package.
 The original Go2 hover/selection/rate/playback regression also passes. Preserve this
-baseline and minor-0 bytes. Remaining software features include DAE/PLY import,
-transform-axis rendering, round line caps/joins and native primitive styling parity,
-negotiated zstd transport, persistent immutable-resource disk caching, the producer
-SDK file/gRPC matrix and final distribution qualification. Each remains a whole
+baseline and minor-0 bytes. DAE/PLY CPU import and actual Unity replay now pass their feature gate, alongside
+concatenated RRD paging and the local four-version SDK file/gRPC matrix. Remaining
+software features include transform-axis rendering, round line caps/joins and native primitive styling parity,
+negotiated zstd transport, persistent immutable-resource disk caching, Linux producer
+SDK matrix execution and final distribution qualification. Each remains a whole
 feature through source, protocol, client presentation and acceptance. Hardware and
 authentic ROS lifetime/DELETEALL evidence stay separate. See PROGRESS.md for status.
 

@@ -1,0 +1,22 @@
+{
+  "repository": "https://github.com/rerun-io/rerun",
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "license": "MIT OR Apache-2.0",
+  "license_basis": "Pinned repository root licenses; embedded asset authoring metadata retained, no separate asset-license file present under tests/assets/mesh.",
+  "adapted_logic": [
+    {
+      "path": "crates/viewer_support/re_renderer/src/importer/dae.rs",
+      "sha256": "217c1a76d36294dfd6924eb921582fba39a45a0eef3371870c558c2cd23237d2"
+    },
+    {
+      "path": "crates/viewer_support/re_renderer/src/importer/ply.rs",
+      "sha256": "16cb0dd00f4fad22d026a29295c7247531ae177893fdc628298a3d134b03b02a"
+    }
+  ],
+  "differences": [
+    "CPU-only canonical MESH resources and per-node draw transforms use existing Asset3D pipeline; no renderer dependency or ASST format.",
+    "PLY typed scalars stream after bounded header admission; face lists never allocate before validation.",
+    "DAE parser/DOM is pre-admitted and malformed parser panics become source diagnostics. Duplicate IDs receive collision-free suffixes.",
+    "Nonfatal pinned-subset omissions survive in existing source warning/hover diagnostics."
+  ]
+}

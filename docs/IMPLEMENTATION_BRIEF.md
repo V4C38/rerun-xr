@@ -1621,8 +1621,17 @@ The source decode cap is explicit (`--replay-chunk-mib`, default 256, maximum
 authentic single-chunk cactus needs the 512 MiB / 4096 MiB profile; oversized
 sources must return a visible failure to legacy peers as well as progress-aware
 peers. Never silently increase either cap.
-Independent retained tree-W scheduling remains open until its source, Unity and
-package acceptance passes.
+Independent retained tree-W scheduling is software accepted through source, Unity
+and signed-package checks. Each direct
+transform/calibration owner has an independent deterministic grid, geometry keeps
+its original immutable source row, and paging loads exact selected owner/history
+dependencies without adding view membership. Inspection distinguishes the captured
+scene cursor from the delivered component query time. The negotiated minor-1
+extension preserves binary layouts and legacy behavior. See
+[retained placement acceptance](RETAINED_PLACEMENTS.md). All 463 Rust checks,
+strict Clippy, managed/Python checks, eleven M2 and seven M5 renderer cases and ten
+portable loopbacks pass. Network bitrate/pose adaptation remains separate M4
+software work; physical live/headset gates remain open.
 
 ### M5 — Volumes, splats and remaining views
 

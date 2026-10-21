@@ -20,6 +20,7 @@ def run(*args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--existing-build", action="store_true", help="Run managed loopbacks against already verified server/plugins without rebuilding Unity assets")
+    parser.add_argument("--dotnet-artifacts", type=Path, help="Isolated managed build directory on the external SSD")
     args = parser.parse_args()
     if not os.environ.get("RERUN_XR_BUILDS"):
         sys.exit("Run scripts/dev run -- python3 scripts/verify-local.py")
@@ -35,7 +36,7 @@ def main():
         token = secrets.token_urlsafe(24)
         env = dict(os.environ, RERUN_XR_TOKEN=token)
         binary = Path(os.environ.get("RERUN_XR_SERVER", str(Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server")))
-        with subprocess.Popen([str(binary), fixture, "--bind", f"127.0.0.1:{port}"], env=env, stdout=subprocess.DEVNULL) as server:
+        with subprocess.Popen([str(binary), fixture, "--bind", f"127.0.0.1:{port}", "--status-bind", "127.0.0.1:0", "--no-discovery"], env=env, stdout=subprocess.DEVNULL) as server:
             try:
                 for attempt in range(600):
                     if server.poll() is not None:
@@ -48,7 +49,8 @@ def main():
                 else:
                     raise RuntimeError("Server readiness timed out")
                 mode = {"--fixture": [], "--robotics-fixture": ["robotics"], "--mesh-fixture": ["meshes"], "--depth-fixture": ["depth"], "--image-fixture": ["images"], "--encoded-image-fixture": ["encoded"], "--camera-image-fixture": ["camera"], "--rgbd-fixture": ["rgbd"], "--depth-formats-fixture": ["depthformats"], "--camera-same-entity-fixture": ["samecamera"]}[fixture]
-                run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--", f"ws://127.0.0.1:{port}/ws", token, *mode)
+                artifacts = args.dotnet_artifacts or Path(os.environ["RERUN_XR_BUILDS"]) / "portable-dotnet"
+                run("dotnet", "run", "--project", "clients/dotnet/RerunXRClient.Tests", "--artifacts-path", str(artifacts), "--", f"ws://127.0.0.1:{port}/ws", token, *mode)
             finally:
                 server.terminate()
                 try:

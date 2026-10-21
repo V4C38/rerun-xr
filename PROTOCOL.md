@@ -662,10 +662,10 @@ The desired override is stored separately from the class/adaptive/manual cap.
 The effective cap is their minimum, preserving source static precedence and
 existing deterministic sample grids. Overrides affect only their source/class,
 including graph styles and transcoded video; native compressed video is not
-silently relabeled as rate-reduced samples. `transforms` currently controls
-InstancePoses3D and is visibly labeled **Instance poses**. General retained
-placement/tree-W scheduling remains a separate M4 dependency; this extension
-does not claim to change current-cursor tree-W behavior.
+silently relabeled as rate-reduced samples. Without `retained_placements`,
+`transforms` controls InstancePoses3D and is visibly labeled **Instance poses**.
+With that separately negotiated extension, the same class also schedules each
+actual recorded tree transform/calibration source independently, as described below.
 
 The `rate` acknowledgement includes `request_id`, `entity_idx`, `entity_path`,
 `rate_class`, desired `hz`, `effective_hz`, and `class_cap`. The client publishes
@@ -713,6 +713,83 @@ invalidation clears both offered epochs and validated hits. The click request
 helper therefore supplies `{type:"writeback_request",kind:"click",
 selection_request_id,offer_id}`; actuator capability/permission handling remains
 owned by the adapter and is not implied by source selection negotiation.
+
+
+## Independent retained placements (`retained_placements`)
+
+The server enables this extension only when minor 1, `instance_poses`, and
+`retained_placements` are all negotiated. Minor 0 and clients that omit this
+extension retain their original LINE/INST placement contracts and current-cursor
+tree-transform behavior. Binary payload layouts are unchanged.
+
+Each direct Transform3D, Pinhole calibration, or CoordinateFrame source owns its
+own deterministic sample grid. Its effective cap is the minimum of the transforms
+class cap and that source entity's desired transforms override. It does not inherit
+a descendant geometry entity's override. Static source precedence, source-first
+presence, minimum rates, and immediate Clear lifetime barriers remain in force.
+Styling fields do not drive the tree-transform grid. Matrix multiplication,
+reference-frame topology, singular affines, and pinhole traversal follow the
+pinned Rerun transform forest; placement is never reconstructed by inverting an
+old world matrix.
+
+Spatial source parts expose bounded `params.transform_sources` entries containing
+`entity_idx`, `path`, `sample_time` (the selected source query cursor), `source_hz`,
+`delivered_hz`, `cap_hz`, desired `hz`, and `static_data`. IDs are original recording
+entity IDs. A transform-only ancestor can be inspected and rate-controlled through
+its membership in a visible part's source list, even when it has no renderable
+representation. Only its actual transforms class is offered. The selection panel
+labels that source **Tree transforms**, separately from **Instance poses**; when
+both exist their delivery facts are shown separately. Source membership, view,
+and offered-scene validation remain mandatory.
+
+A faster placement delivery updates `root_from_geometry`, canonical mesh draw
+placement, camera calibration/frusta, depth projection, image planes, image-space
+affines, and label anchors while preserving the slower geometry's selected source
+row and immutable blobs. Generated primitives whose local poses are baked are
+rebuilt from that exact original shape row using the newly selected local poses;
+representation may legitimately change between INST and MESH. Pure tree-W changes
+preserve their source geometry bytes. Depth reprojection uses the original DPTH
+samples/source indices and original paired RGB identity. Label text and anchors
+come from their original source rows. An invalid placement hides the presentation
+with an explicit diagnostic while retaining bounded immutable ownership; a later
+valid placement can restore the same source epoch. Current Clear barriers prevent
+restoring an ended lifetime.
+
+Pose cardinality increases can require renewed aggregate admission. Logical
+primitive families retain whole first-N source primitives; PNTS reductions query
+the original source row; mesh reductions preserve the retained topology and
+attributes. Static priority and at least one representable unit per visible
+source remain required. Fixed voxel/grid reservations and all view/pose copies
+are charged before admission. Truly impossible presence rejects the complete
+candidate transaction, preserving the last valid scene and rate state. Density
+and reduction diagnostics report the new delivered amount; this is not a new
+geometry sample. Resource budgets, upload limits, async picking loans, and
+last-complete presentation ownership remain shared with ordinary delivery.
+
+Paging integrations must materialize each direct owner's selected query row and
+current Clear ancestry independently of the child geometry page. The exposed
+`TransformClockPlan.sources()` is the exact dependency map; source index scopes
+and source lifetime tickets must remain alive while the plan runs. Resident-page
+timestamps must never be substituted for full-source rate indices.
+
+For explicit no-hit inspection of a tree-transform owner, `component_query_time`
+identifies the delivered owner's selected query grid. The response `t` and offered
+credentials still identify the captured scene cursor; the two values must not be
+conflated. For example, a scene captured at19 with an owner selected at10 previews
+that owner's Transform3D components queried at10, even if a newer row exists at19.
+The query cursor is not asserted to be an original row timestamp. Static sources
+retain their normal static-component semantics. Legacy responses that omit the
+field use `t`. An inspection pager calls `selection_query_time(request)` after
+membership validation, reserves/loads that exact row under its independent source
+loan, then revalidates before publishing. This does not seek or replace playback.
+
+Canonical LINE parts may additionally carry finite nonnegative `radius_scale`,
+which is the remaining source-to-root world-radius scale after the first local
+POSE has already been baked into LINE data. It uses the pinned geometric mean of
+full composed affine-axis lengths: scale(W·P)/scale(P), rather than assuming
+scale(W·P)=scale(W)·scale(P) under rotated anisotropic transforms. Workspace scale
+is applied separately; screen-space radii ignore this world-radius factor.
+Pinhole frusta retain root-space radius semantics. Legacy parts omit the field.
 
 Identical `subscribe_request` membership and recorded layout state are idempotent: they retain offered selection credentials. An actual membership, tab or visibility change invalidates them transactionally.
 

@@ -4,7 +4,9 @@ Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host
 
 **Active work: remaining views, robot control and desktop linking.** Go2,
 M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay and dataframe tables pass their
-software gates. Authentic ROS scan/marker replay passes source/wire/Unity and
+software gates. Independent retained transforms and calibration also pass original
+Go2 replay and signed-package checks; see [retained placements](docs/RETAINED_PLACEMENTS.md).
+Authentic ROS scan/marker replay passes source/wire/Unity and
 package checks; real finite-lifetime/DELETEALL evidence remains missing. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
 and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
 through verification. Develop on **main**. The broader M2 catalogue remains tracked.

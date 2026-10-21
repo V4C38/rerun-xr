@@ -15,10 +15,11 @@ pub use extract::Voxels;
 pub use greedy::{BrickCoord, BrickDraw, GridCache, VoxelCells, VoxelMeshes, mesh_voxels};
 pub use raster::{GridRaster, GridRasterTile, RgbaRaster, rgba_raster};
 
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
 pub enum GridPayload {
@@ -28,6 +29,7 @@ pub enum GridPayload {
 #[derive(Clone, Debug)]
 pub struct GridEntity {
     pub path: String,
+    pub root_from_geometry: Option<[f64; 12]>,
     pub source_kind: &'static str,
     pub sample_time: i64,
     pub source_hz: f64,
@@ -151,6 +153,7 @@ impl crate::StoreHub {
                     continue;
                 };
                 let sampled = LatestAtQuery::new(timeline, sample.time);
+                let mut root_from_geometry = None;
                 let extracted: Result<Option<GridPayload>> = (|| {
                     let (_, transform) = forest
                         .transform_from_to(
@@ -164,10 +167,13 @@ impl crate::StoreHub {
                         )
                         .next()
                         .context("Missing grid transform")?;
-                    let matrix = crate::pose_options::compose(
-                        &transform?.target_from_source.to_cols_array(),
-                        options.first(&path.to_string()),
-                    );
+                    let world = transform?.target_from_source.to_cols_array();
+                    let matrix = if options.canonical_placements {
+                        root_from_geometry = Some(world);
+                        crate::pose_options::IDENTITY
+                    } else {
+                        crate::pose_options::compose(&world, options.first(&path.to_string()))
+                    };
                     if kind == "VoxelGridMap" {
                         Ok(extract::extract_voxels(
                             &recording.db,
@@ -226,6 +232,7 @@ impl crate::StoreHub {
                     Err(error) => (None, Some(error.to_string())),
                 };
                 entities.push(GridEntity {
+                    root_from_geometry,
                     path: path.to_string(),
                     source_kind: kind,
                     sample_time: sample.time,

@@ -257,6 +257,7 @@ pub fn finish(
         let mut source = 0;
         let mut parameters = json!({"entity_path":entity.path,"source_kind":entity.source_kind,
             "sample_time":entity.sample_time,"reason":entity.reason});
+        let placement = entity.root_from_geometry;
         let kind = match entity.payload {
             Some(GridPayload::Voxels(voxel)) => {
                 let mut bricks = Vec::new();
@@ -318,6 +319,9 @@ pub fn finish(
             }
             None => "unsupported",
         };
+        if let Some(world) = placement {
+            super::placement_session::grid(&mut parameters, &world, options.first(&entity.path))?;
+        }
         if count < source || entity.delivered_hz < entity.source_hz {
             decimated.push(entity_idx);
         }

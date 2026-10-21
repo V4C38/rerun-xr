@@ -102,6 +102,7 @@ impl Offers {
                 "sample_stride",
                 "rate_class",
                 "pose_delivery",
+                "transform_sources",
                 "reason",
             ] {
                 if !part["params"][key].is_null() {

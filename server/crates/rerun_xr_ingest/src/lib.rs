@@ -60,13 +60,14 @@ pub mod video;
 pub mod volumes;
 use std::collections::HashMap;
 
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_entity_db::EntityDb;
 use re_log_msg::LogMsg;
 use re_log_types::{EntityPath, StoreId};
 use re_sdk_types::archetypes::{Points3D, Transform3D};
-use re_tf::{TransformForest, TransformFrameIdHash, TransformResolutionCache};
+use re_tf::{TransformFrameIdHash, TransformResolutionCache};
 use serde::Serialize;
 
 #[derive(Debug, Serialize)]
@@ -426,5 +427,7 @@ pub mod splats;
 pub mod selection;
 
 pub use sampling::with_entity_rate_overrides;
+mod scheduled_forest;
 #[cfg(feature = "tables")]
 pub mod tables;
+pub mod transform_clock;

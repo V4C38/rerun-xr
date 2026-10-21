@@ -5,6 +5,7 @@ pub mod budget;
 pub mod cache;
 pub mod data;
 pub mod export;
+use crate::scheduled_forest::TransformForest;
 use crate::{
     Recording, StoreHub,
     pose_options::GeometryOptions,
@@ -15,7 +16,7 @@ use glam::DAffine3;
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::{Archetype as _, archetypes as a, components as c};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::splats::Splat;
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]

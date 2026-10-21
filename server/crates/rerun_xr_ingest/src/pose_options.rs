@@ -6,6 +6,8 @@ pub const IDENTITY: Affine = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.];
 #[derive(Clone, Debug)]
 pub struct GeometryOptions {
     pub canonical_meshes: bool,
+    /// Keep LINE/INST geometry local; source poses remain baked, tree W is metadata.
+    pub canonical_placements: bool,
     /// Optional class-specific memberships on entities combining Mesh3D with procedural parts.
     pub mesh_paths: Option<std::collections::BTreeSet<String>>,
     pub primitive_paths: Option<std::collections::BTreeSet<String>>,
@@ -19,6 +21,7 @@ impl Default for GeometryOptions {
     fn default() -> Self {
         Self {
             canonical_meshes: false,
+            canonical_placements: false,
             visible_paths: None,
             mesh_paths: None,
             primitive_paths: None,

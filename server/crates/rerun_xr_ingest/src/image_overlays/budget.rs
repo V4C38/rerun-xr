@@ -285,7 +285,11 @@ impl StoreHub {
             {
                 continue;
             }
-            let forest = re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+            let forest = crate::scheduled_forest::TransformForest::new(
+                &recording.db,
+                &recording.transforms,
+                &query,
+            );
             let frame = crate::robotics::source_frame(&recording.db, &query, path);
             let camera_path = crate::depth::typed_camera_path(recording, &query, &forest, frame)
                 .map(|path| path.to_string());

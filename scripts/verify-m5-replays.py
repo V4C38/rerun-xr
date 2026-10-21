@@ -15,7 +15,7 @@ for name,source,entry,authentic in cases:
  with socket.socket()as listener:listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
  env=dict(os.environ,RERUN_XR_TOKEN=secrets.token_urlsafe(32),RERUN_XR_URL=f'ws://127.0.0.1:{port}/ws');log=builds/f'{name}-next/replay-server.log';log.parent.mkdir(exist_ok=True)
  print('START',name,flush=True);started=time.monotonic()
- with log.open('w')as stdout,subprocess.Popen([str(server_binary),'--file',str(source),'--bind',f'127.0.0.1:{port}']+(['--replay-memory-mib','4096','--replay-chunk-mib','512']if name=='splats'else[]),env=env,stdout=stdout,stderr=subprocess.STDOUT)as server:
+ with log.open('w')as stdout,subprocess.Popen([str(server_binary),'--file',str(source),'--bind',f'127.0.0.1:{port}','--status-bind','127.0.0.1:0','--no-discovery']+(['--replay-memory-mib','4096','--replay-chunk-mib','512']if name=='splats'else[]),env=env,stdout=stdout,stderr=subprocess.STDOUT)as server:
   try:
    for _ in range(3000):
     if server.poll()is not None:raise RuntimeError(f'{name} source failed; see external log')

@@ -1,5 +1,6 @@
 //! Numeric and encoded depth/pinhole replay. The 3D pose is resolved before the pinhole projection.
 mod typed;
+use crate::scheduled_forest::TransformForest;
 use crate::{
     Recording, StoreHub,
     sampling::{Sample, SamplingQuery, sample},
@@ -8,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimelineName};
 use re_sdk_types::{archetypes as a, components as c};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::{depth::DepthTile, lines::LineTile};
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -167,6 +168,85 @@ pub(crate) fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> R
         sample_stride: 0,
     })
 }
+/// Placement/calibration-only query: no depth/image samples or geometry encoding.
+#[derive(Clone, Debug)]
+pub struct CameraPlacement {
+    pub path: String,
+    pub projection: Option<Projection>,
+    pub reason: Option<String>,
+}
+impl StoreHub {
+    pub fn camera_placements_at(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        paths: &BTreeSet<String>,
+    ) -> Result<Vec<CameraPlacement>> {
+        ensure!(
+            paths.len() <= 65536,
+            "Camera placement source bound exceeded"
+        );
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .context("Unknown camera placement recording")?;
+        let name = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|name| name.as_str() == timeline)
+            .context("Unknown camera placement timeline")?;
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let query = LatestAtQuery::new(name, cursor);
+        let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+        Ok(paths
+            .iter()
+            .map(|path| {
+                let entity = EntityPath::from(path.as_str());
+                let resolved = (|| -> Result<_> {
+                    let k = a::Pinhole::descriptor_image_from_camera().component;
+                    let camera_query = crate::transform_clock::query_for(&query, &entity);
+                    let frame = if recording
+                        .db
+                        .latest_at(&camera_query, &entity, [k])
+                        .component_batch_raw(k)
+                        .is_some_and(|value| !value.is_empty())
+                    {
+                        typed::pinhole_frame(recording, &query, &entity)
+                    } else {
+                        crate::robotics::source_frame(&recording.db, &query, &entity)
+                    };
+                    let mut projection = camera(&forest, frame)?;
+                    let camera = typed_camera_path(recording, &query, &forest, frame)
+                        .context("Missing camera source path")?;
+                    projection.camera_path = camera.to_string();
+                    if camera == entity {
+                        let (w, h, d) = plane_size(recording, &query, &camera)?;
+                        projection.resolution = [w, h];
+                        projection.image_plane_distance = d;
+                    }
+                    Ok(projection)
+                })();
+                match resolved {
+                    Ok(projection) => CameraPlacement {
+                        path: path.clone(),
+                        projection: Some(projection),
+                        reason: None,
+                    },
+                    Err(error) => CameraPlacement {
+                        path: path.clone(),
+                        projection: None,
+                        reason: Some(error.to_string()),
+                    },
+                }
+            })
+            .collect())
+    }
+}
 pub(crate) fn world(projection: &Projection, x: f32, y: f32, depth: f32) -> [f32; 3] {
     let [fx, fy, cx, cy] = projection.intrinsics;
     let p = [(x - cx) * depth / fx, (y - cy) * depth / fy, depth];
@@ -186,9 +266,10 @@ fn plane_size(
     query: &LatestAtQuery,
     path: &EntityPath,
 ) -> Result<(f32, f32, f32)> {
+    let query = crate::transform_clock::query_for(query, path);
     let resolution = a::Pinhole::descriptor_resolution().component;
     let distance = a::Pinhole::descriptor_image_plane_distance().component;
-    let settings = recording.db.latest_at(query, path, [resolution, distance]);
+    let settings = recording.db.latest_at(&query, path, [resolution, distance]);
     let resolutions = settings
         .component_batch::<c::Resolution>(resolution)
         .context("Pinhole frustum needs resolution")?;

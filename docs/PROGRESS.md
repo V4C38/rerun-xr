@@ -18,10 +18,10 @@ gates are tracked separately.
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
-| M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, input refinement, Go2 headset demo |
+| M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, partial class delivery and fixed GPU ring software verified | Independent retained transform scheduling and 30-minute live/device stress acceptance |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Network adaptation and 30-minute live/device stress acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution, persistent settings, performance, hardware connectivity and store submission |
@@ -33,6 +33,21 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Independent retained placements (software accepted)
+
+Geometry, tree transforms and calibration now have independent source clocks and
+rate controls. Indexed replay loads exact selected owner and retained geometry
+rows without expanding view membership; reverse seeks, clears and inspection
+retain original source identities. The negotiated extension preserves legacy
+binary layouts. All 463 Rust tests (16 ignored), strict Clippy, formatting,
+managed checks and 14 Python checks pass. Authored and original Go2 Unity/source
+checks, all eleven M2 and seven M5 renderer cases, ten portable loopbacks and the
+fresh signed Android package pass. ROS expectations resolve original raw-CDR TF
+at the delivered owner query time without weakening the source-ray tolerance.
+The log-panel test now waits for actual interactivity before clicking. Player
+code is unchanged after the signed package build. Physical gates and the named
+broader M2 recording gap remain open. See [retained placements](RETAINED_PLACEMENTS.md).
 
 ## Connectivity (21 October, software accepted)
 

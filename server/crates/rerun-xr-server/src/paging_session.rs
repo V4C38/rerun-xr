@@ -226,7 +226,28 @@ impl Worker {
                 prefetch.send_if_modified(|value| value.take().is_some());
                 let result = async {
                     ticket.check()?;
-                    let mut snapshot = cache.prepare(&job.plan, &ticket).await?;
+                    // The latest completed delivery may be newer than the queued
+                    // cursor. Its retained shape rows must be materialized before
+                    // inheritance, rather than guessed from current source pages.
+                    let mut delivery = job.candidate.clone();
+                    if let Some(previous) = latest.lock()
+                        .map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))?.as_ref() {
+                        inherit_delivery(&mut delivery, previous);
+                    }
+                    let mut plan = job.plan.clone();
+                    worker_owner.with_metadata(|hub| crate::paging_placements::augment(
+                        &delivery, hub, &worker_source, &mut plan, &ticket))?;
+                    let mut snapshot = cache.prepare(&plan, &ticket).await?;
+                    // The metadata preflight cannot read Clear payloads. Resolve
+                    // them in the admitted snapshot, then load the exact corrected
+                    // owner grid (e.g. the first Transform after a reduced-grid clear).
+                    let prior_chunks = plan.chunks.clone();
+                    snapshot.run(|hub| crate::paging_placements::augment(
+                        &delivery, hub, &worker_source, &mut plan, &ticket))?;
+                    if plan.chunks != prior_chunks {
+                        drop(snapshot);
+                        snapshot = cache.prepare(&plan, &ticket).await?;
+                    }
                     if std::env::var_os("RERUN_XR_PAGING_TRACE").is_some() {
                         eprintln!("Paged admission: used={} source_pages={} cached_pages={} working={} previous_application={}", worker_source.budget.used(), snapshot.resident_chunk_bytes(), cache.resident_bytes(), working_admission(&snapshot, &job.candidate)?, latest.lock().map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))?.as_ref().and_then(|client| client.paging_lease.as_ref()).map_or(0, |lease| lease.bytes()));
                     }

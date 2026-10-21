@@ -35,7 +35,7 @@ for name,source,entry,extra in cases:
  env=dict(os.environ,RERUN_XR_TOKEN=secrets.token_urlsafe(32),**extra)
  server_log=b/f'm2/{name}-geometry-images-server.log';unity_log=b/f'm2/{name}-geometry-images-unity.log'
  print('START',name,flush=True);started=time.monotonic()
- with server_log.open('w') as log,subprocess.Popen([str(server_binary),'--file',str(source),'--bind',f'127.0.0.1:{port}'],env=env,stdout=log,stderr=subprocess.STDOUT) as server:
+ with server_log.open('w') as log,subprocess.Popen([str(server_binary),'--file',str(source),'--bind',f'127.0.0.1:{port}','--status-bind','127.0.0.1:0','--no-discovery'],env=env,stdout=log,stderr=subprocess.STDOUT) as server:
   try:
    for attempt in range(3000):
     if server.poll() is not None:raise RuntimeError(f'{name} server exited; see {server_log}')

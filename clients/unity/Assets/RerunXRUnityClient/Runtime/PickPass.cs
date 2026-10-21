@@ -84,7 +84,7 @@ namespace RerunXR.Presentation
                     if(groups==0)continue;if(groups>MaximumCandidates-count)throw new InvalidOperationException("Pick reduction arena exceeds bounded query capacity");
                     int owner=slot.Next;shader.SetInt("_OwnerIndex",owner);shader.SetInt("_PoseIndex",(int)draw.PoseIndex);shader.SetInt("_CandidateOffset",count);
                     shader.SetMatrix("_WorldToRoot",draw.Scene.inverse);shader.SetMatrix("_GeometryToWorld",draw.Scene*draw.RootFromGeometry);
-                    var combined=draw.Scene*draw.RootFromGeometry;shader.SetFloat("_RadiusScale",RadiusScale(combined,draw.Kind==PickPrimitiveKind.Line));
+                    var combined=draw.Scene*draw.RootFromGeometry;shader.SetFloat("_RadiusScale",draw.RadiusScale??RadiusScale(combined,draw.Kind==PickPrimitiveKind.Line));
                     if(draw.Texture!=null&&draw.TextureBlobId!=0)images?.Borrow(slot,draw.TextureBlobId);
                     if(draw.Kind==PickPrimitiveKind.Mesh||draw.Kind==PickPrimitiveKind.Voxel){
                         if(!colliders.TryRaycasts(draw,request.Ray,request.Limit,meshHits))break;

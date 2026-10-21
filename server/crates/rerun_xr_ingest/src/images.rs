@@ -177,11 +177,16 @@ fn posed_image_plane(
     let descriptor = a::Pinhole::descriptor_image_plane_distance().component;
     let distance = recording
         .db
-        .latest_at(&query, &EntityPath::from(camera_path), [descriptor])
+        .latest_at(
+            &crate::transform_clock::query_for(&query, &EntityPath::from(camera_path)),
+            &EntityPath::from(camera_path),
+            [descriptor],
+        )
         .component_batch::<c::ImagePlaneDistance>(descriptor)
         .and_then(|values| values.first().map(|v| f64::from(v.0.0)))
         .unwrap_or(1.);
-    let forest = re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+    let forest =
+        crate::scheduled_forest::TransformForest::new(&recording.db, &recording.transforms, &query);
     let (_, transform) = forest
         .transform_from_to(
             re_tf::TransformFrameIdHash::from_entity_path(&EntityPath::root()),
@@ -694,8 +699,11 @@ impl StoreHub {
                 recording
                     .transforms
                     .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
-                let forest =
-                    re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+                let forest = crate::scheduled_forest::TransformForest::new(
+                    &recording.db,
+                    &recording.transforms,
+                    &query,
+                );
                 let frame = crate::robotics::source_frame(&recording.db, &query, path);
                 match crate::depth::image_affine(&forest, frame) {
                     Ok(affine) => entity.image_from_pixel = affine.map(f64::from),
@@ -1245,8 +1253,11 @@ impl StoreHub {
                 {
                     continue;
                 }
-                let forest =
-                    re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+                let forest = crate::scheduled_forest::TransformForest::new(
+                    &recording.db,
+                    &recording.transforms,
+                    &query,
+                );
                 let frame = crate::robotics::source_frame(&recording.db, &query, path);
                 if crate::depth::typed_camera_path(recording, &query, &forest, frame)
                     .as_ref()
@@ -1852,5 +1863,110 @@ mod tests {
             .is_none()
         );
         Ok(())
+    }
+}
+
+/// Placement-only image query. No source raster bytes are read, decoded or converted.
+#[derive(Clone, Debug)]
+pub struct ImagePlacementRequest {
+    pub path: String,
+    pub source_resolution: [usize; 2],
+    pub first_pose: crate::pose_options::Affine,
+    pub apply_pose: bool,
+}
+#[derive(Clone, Debug)]
+pub struct ImagePlacement {
+    pub path: String,
+    pub image_from_pixel: Option<[f64; 6]>,
+    pub image_plane: Option<[[f32; 3]; 4]>,
+    pub camera_path: Option<String>,
+    pub reason: Option<String>,
+}
+impl StoreHub {
+    pub fn image_placements_at(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        requests: &[ImagePlacementRequest],
+    ) -> Result<Vec<ImagePlacement>> {
+        ensure!(
+            requests.len() <= 65536,
+            "Image placement source bound exceeded"
+        );
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .context("Unknown image placement recording")?;
+        let name = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|name| name.as_str() == timeline)
+            .context("Unknown image placement timeline")?;
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let query = LatestAtQuery::new(name, cursor);
+        let mut result = Vec::new();
+        for request in requests {
+            ensure!(
+                request
+                    .source_resolution
+                    .iter()
+                    .all(|size| *size > 0 && *size <= i32::MAX as usize),
+                "Invalid image placement source dimensions"
+            );
+            let path = EntityPath::from(request.path.as_str());
+            let mut placement = ImagePlacement {
+                path: request.path.clone(),
+                image_from_pixel: None,
+                image_plane: None,
+                camera_path: None,
+                reason: None,
+            };
+            let forest = crate::scheduled_forest::TransformForest::new(
+                &recording.db,
+                &recording.transforms,
+                &query,
+            );
+            let frame = crate::robotics::source_frame(&recording.db, &query, &path);
+            match crate::depth::image_affine(&forest, frame) {
+                Ok(affine) => placement.image_from_pixel = Some(affine.map(f64::from)),
+                Err(error) => placement.reason = Some(error.to_string()),
+            }
+            match crate::depth::image_plane_with_size(
+                recording,
+                name,
+                &path,
+                cursor,
+                Some(request.source_resolution),
+            ) {
+                Ok(Some(plane)) => {
+                    placement.camera_path = Some(plane.camera_path.clone());
+                    if !request.apply_pose {
+                        placement.image_plane = Some(plane.corners);
+                    } else {
+                        match posed_image_plane(
+                            recording,
+                            name,
+                            &path,
+                            cursor,
+                            &plane.camera_path,
+                            request.source_resolution,
+                            &request.first_pose,
+                        ) {
+                            Ok(corners) => placement.image_plane = Some(corners),
+                            Err(error) => placement.reason = Some(error.to_string()),
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => placement.reason = Some(error.to_string()),
+            }
+            result.push(placement);
+        }
+        Ok(result)
     }
 }

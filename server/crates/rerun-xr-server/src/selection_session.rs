@@ -171,9 +171,20 @@ impl ClientSession {
         );
         let path = self.source_path(request.entity_idx)?;
         let cap = self.rate_cap(&request.rate_class)?;
+        let visible = self
+            .scene_parts
+            .values()
+            .into_iter()
+            .filter(|part| {
+                self.visible
+                    && part["view_id"]
+                        .as_u64()
+                        .and_then(|id| u32::try_from(id).ok())
+                        .is_some_and(|id| self.subscribed.contains(&id))
+            })
+            .collect::<Vec<_>>();
         ensure!(
-            available_classes(&self.scene_parts.values(), request.entity_idx)
-                .contains(&request.rate_class),
+            available_classes(&visible, request.entity_idx).contains(&request.rate_class),
             "Selected source has no delivered representation in that rate class"
         );
         if let Some(hz) = request.hz {
@@ -254,12 +265,42 @@ impl ClientSession {
         }
         Ok(())
     }
+    /// Independent inspection paging must load this selected query row, then repeat
+    /// membership/offer validation before publishing. It is not a source timestamp.
+    pub(crate) fn selection_query_time(&self, request: &Select) -> Result<i64> {
+        self.validate_selection_offer(request)?;
+        let offered = if request.hit.is_some() {
+            Some(Arc::clone(
+                &self
+                    .selection_offers
+                    .get(request.offer_id.context("Missing offered epoch")?)?
+                    .parts,
+            ))
+        } else {
+            None
+        };
+        let current = self.scene_parts.values();
+        let parts = offered.as_deref().unwrap_or(&current);
+        let part = parts
+            .iter()
+            .find(|part| {
+                contains_source(part, request.entity_idx)
+                    && part["view_id"].as_u64() == Some(u64::from(request.view_id))
+                    && request.hit.as_ref().is_none_or(|hit| {
+                        part["blob_ids"].as_array().is_some_and(|ids| {
+                            ids.iter().any(|id| id.as_u64() == Some(hit.blob_id))
+                        })
+                    })
+            })
+            .context("Inspection source membership changed")?;
+        component_query_time(part, request)
+    }
     pub(crate) fn selection(
         &mut self,
         hub: &rerun_xr_ingest::StoreHub,
         request: Select,
     ) -> Result<Value> {
-        self.validate_selection_offer(&request)?;
+        let selected_query_time = self.selection_query_time(&request)?;
         ensure!(
             self.selection_enabled,
             "Selection controls were not negotiated"
@@ -430,18 +471,31 @@ impl ClientSession {
             (bounds[0]..=bounds[1]).contains(&request.sample_time),
             "Selection sample is outside recording bounds"
         );
-        let source = hub.selection_at(store, &self.timeline, request.sample_time, &path, None)?;
+        let component_query_time = selected_query_time;
+        let source = hub.selection_at(store, &self.timeline, component_query_time, &path, None)?;
         let classes = available_classes(parts, request.entity_idx);
-        let class = request
-            .rate_class
-            .as_deref()
-            .unwrap_or_else(|| rate_class(part));
+        let class = request.rate_class.as_deref().unwrap_or_else(|| {
+            if part["entity_idx"].as_u64() != Some(u64::from(request.entity_idx))
+                && part["kind"] != "graph"
+            {
+                "transforms"
+            } else {
+                rate_class(part)
+            }
+        });
         ensure!(
             request.rate_class.is_none() || classes.iter().any(|allowed| allowed == class),
             "Selected source does not deliver that rate class"
         );
         let delivery = if class == "transforms" {
-            &part["params"]["pose_delivery"]
+            part["params"]["transform_sources"]
+                .as_array()
+                .and_then(|sources| {
+                    sources.iter().find(|source| {
+                        source["entity_idx"].as_u64() == Some(u64::from(request.entity_idx))
+                    })
+                })
+                .unwrap_or(&part["params"]["pose_delivery"])
         } else {
             &part["rate"]
         };
@@ -460,9 +514,35 @@ impl ClientSession {
                 });
         }
         Ok(
-            json!({"type":"selection","request_id":request.request_id,"offer_id":request.offer_id,"view_id":request.view_id,"entity_idx":request.entity_idx,"entity_path":path,"space_origin":origin,"timeline":self.timeline,"t":request.sample_time,"hit":resolved_hit,"view_from_root":resolved_origin.as_ref().map(|identity|identity.view_from_root),"view_coordinates":resolved_origin.as_ref().and_then(|identity|identity.coordinates.clone()),"resolved_space_origin":resolved_origin.as_ref().map(|identity|identity.space_origin.clone()),"components":source["components"],"density":part["density"],"source_components":source["source_components"],"truncated":source["truncated"],"rate":rate,"rate_classes":classes}),
+            json!({"type":"selection","request_id":request.request_id,"offer_id":request.offer_id,"view_id":request.view_id,"entity_idx":request.entity_idx,"entity_path":path,"space_origin":origin,"timeline":self.timeline,"t":request.sample_time,"component_query_time":component_query_time,"hit":resolved_hit,"view_from_root":resolved_origin.as_ref().map(|identity|identity.view_from_root),"view_coordinates":resolved_origin.as_ref().and_then(|identity|identity.coordinates.clone()),"resolved_space_origin":resolved_origin.as_ref().map(|identity|identity.space_origin.clone()),"transform_sources":part["params"]["transform_sources"],"pose_delivery":part["params"]["pose_delivery"],"components":source["components"],"density":part["density"],"source_components":source["source_components"],"truncated":source["truncated"],"rate":rate,"rate_classes":classes}),
         )
     }
+}
+fn component_query_time(part: &Value, request: &Select) -> Result<i64> {
+    let tree = request.rate_class.as_deref() == Some("transforms")
+        || request.rate_class.is_none()
+            && part["entity_idx"].as_u64() != Some(u64::from(request.entity_idx))
+            && part["kind"] != "graph";
+    if request.hit.is_none()
+        && tree
+        && let Some(clock) = part["params"]["transform_sources"]
+            .as_array()
+            .and_then(|sources| {
+                sources.iter().find(|source| {
+                    source["entity_idx"].as_u64() == Some(u64::from(request.entity_idx))
+                })
+            })
+    {
+        let time = clock["sample_time"]
+            .as_i64()
+            .context("Invalid delivered transform query time")?;
+        ensure!(
+            time <= request.sample_time,
+            "Delivered transform query is newer than captured cursor"
+        );
+        return Ok(time);
+    }
+    Ok(request.sample_time)
 }
 pub(crate) fn available_classes(parts: &[Value], entity_idx: u32) -> Vec<String> {
     let mut classes = std::collections::BTreeSet::new();
@@ -470,28 +550,41 @@ pub(crate) fn available_classes(parts: &[Value], entity_idx: u32) -> Vec<String>
         .iter()
         .filter(|part| contains_source(part, entity_idx))
     {
-        if matches!(
-            part["kind"].as_str(),
-            Some(
-                "points"
-                    | "lines"
-                    | "skeleton"
-                    | "instances"
-                    | "mesh"
-                    | "voxel_grid"
-                    | "grid_map"
-                    | "image"
-                    | "tensor_panel"
-                    | "depth"
-                    | "depth_panel"
-                    | "volume"
-                    | "splats"
-                    | "graph"
+        let direct =
+            part["entity_idx"].as_u64() == Some(u64::from(entity_idx)) || part["kind"] == "graph";
+        if direct
+            && matches!(
+                part["kind"].as_str(),
+                Some(
+                    "points"
+                        | "lines"
+                        | "skeleton"
+                        | "instances"
+                        | "mesh"
+                        | "voxel_grid"
+                        | "grid_map"
+                        | "image"
+                        | "image_overlay"
+                        | "image_overlay_panel"
+                        | "tensor_panel"
+                        | "depth"
+                        | "depth_panel"
+                        | "volume"
+                        | "splats"
+                        | "graph"
+                )
             )
-        ) {
+        {
             classes.insert(rate_class(part).to_owned());
         }
-        if part["params"]["pose_delivery"].is_object()
+        if part["params"]["transform_sources"]
+            .as_array()
+            .is_some_and(|sources| {
+                sources
+                    .iter()
+                    .any(|source| source["entity_idx"].as_u64() == Some(u64::from(entity_idx)))
+            })
+            || part["params"]["pose_delivery"].is_object()
             || part["params"]["pose_blob_id"].is_u64()
             || part["params"]["mesh_draws"]
                 .as_array()
@@ -506,7 +599,7 @@ pub(crate) fn rate_class(part: &Value) -> &str {
     part["params"]["rate_class"].as_str().unwrap_or_else(|| {
         match part["kind"].as_str().unwrap_or("") {
             "depth" | "depth_panel" => "depth",
-            "image" | "image_overlay" => "images",
+            "image" | "image_overlay" | "image_overlay_panel" => "images",
             "mesh" | "voxel_grid" | "grid_map" => "meshes",
             "lines" | "skeleton" | "instances" => "points",
             "volume" => "volumes",
@@ -534,6 +627,13 @@ pub(crate) fn describe_rates(
 
 fn contains_source(part: &Value, entity: u32) -> bool {
     part["entity_idx"].as_u64() == Some(u64::from(entity))
+        || part["params"]["transform_sources"]
+            .as_array()
+            .is_some_and(|sources| {
+                sources
+                    .iter()
+                    .any(|source| source["entity_idx"].as_u64() == Some(u64::from(entity)))
+            })
         || part["kind"] == "graph"
             && ["nodes", "edges"].iter().any(|field| {
                 part["params"]["graph"][field]

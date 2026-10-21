@@ -124,6 +124,32 @@ pub struct ScalarDepthTile {
     pub source_indices: Option<Vec<u32>>,
 }
 impl ScalarDepthTile {
+    /// Original scalar interpreted numerically for bounded CPU metadata queries. Wire bytes,
+    /// including exact U64/I64 and NaN payloads, remain unchanged.
+    pub fn scalar(&self, index: usize) -> Result<f64> {
+        ensure!(index < self.pixels(), "Scalar depth index outside tile");
+        let width = self.datatype.byte_width();
+        ensure!(
+            self.values.len() == self.pixels() * width,
+            "Scalar depth storage length mismatch"
+        );
+        let bytes = &self.values[index * width..(index + 1) * width];
+        Ok(match self.datatype {
+            ScalarDatatype::U8 => f64::from(bytes[0]),
+            ScalarDatatype::I8 => f64::from(bytes[0] as i8),
+            ScalarDatatype::U16 => f64::from(u16::from_le_bytes(bytes.try_into()?)),
+            ScalarDatatype::I16 => f64::from(i16::from_le_bytes(bytes.try_into()?)),
+            ScalarDatatype::U32 => f64::from(u32::from_le_bytes(bytes.try_into()?)),
+            ScalarDatatype::I32 => f64::from(i32::from_le_bytes(bytes.try_into()?)),
+            ScalarDatatype::U64 => u64::from_le_bytes(bytes.try_into()?) as f64,
+            ScalarDatatype::I64 => i64::from_le_bytes(bytes.try_into()?) as f64,
+            ScalarDatatype::F16 => {
+                half::f16::from_bits(u16::from_le_bytes(bytes.try_into()?)).to_f64()
+            }
+            ScalarDatatype::F32 => f64::from(f32::from_le_bytes(bytes.try_into()?)),
+            ScalarDatatype::F64 => f64::from_le_bytes(bytes.try_into()?),
+        })
+    }
     pub fn pixels(&self) -> usize {
         self.width as usize * self.height as usize
     }

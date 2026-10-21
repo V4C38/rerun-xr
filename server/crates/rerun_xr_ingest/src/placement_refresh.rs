@@ -1,13 +1,15 @@
 //! Current-cursor placements for immutable retained source geometry. No geometry samples are read.
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use std::collections::BTreeSet;
 #[derive(Clone, Debug)]
 pub struct SpatialPlacement {
     pub path: String,
+    pub sources: Vec<crate::transform_clock::TransformSourceClock>,
     pub root_from_geometry: Option<[f64; 12]>,
     pub reason: Option<String>,
 }
@@ -42,11 +44,24 @@ impl StoreHub {
         let query = LatestAtQuery::new(name, cursor);
         let forest = TransformForest::new(&rec.db, &rec.transforms, &query);
         let root = TransformFrameIdHash::from_entity_path(&EntityPath::root());
+        let clocks = crate::transform_clock::active_sources()
+            .into_iter()
+            .map(|clock| (clock.path.clone(), clock))
+            .collect::<std::collections::BTreeMap<_, _>>();
         Ok(paths
             .iter()
             .map(|path| {
                 let entity = EntityPath::from(path.as_str());
                 let source = crate::robotics::source_frame(&rec.db, &query, &entity);
+                let dependencies = forest.source_paths(source);
+                let sources = dependencies
+                    .iter()
+                    .map(ToString::to_string)
+                    .chain(std::iter::once(path.clone()))
+                    .collect::<BTreeSet<_>>()
+                    .iter()
+                    .filter_map(|path| clocks.get(path).cloned())
+                    .collect::<Vec<_>>();
                 let result = (|| {
                     let matrix = forest
                         .transform_from_to(root, std::iter::once(source), &|_| 1.)
@@ -66,11 +81,13 @@ impl StoreHub {
                 match result {
                     Ok(matrix) => SpatialPlacement {
                         path: path.clone(),
+                        sources: sources.clone(),
                         root_from_geometry: Some(matrix),
                         reason: None,
                     },
                     Err(error) => SpatialPlacement {
                         path: path.clone(),
+                        sources: sources.clone(),
                         root_from_geometry: None,
                         reason: Some(error.to_string()),
                     },

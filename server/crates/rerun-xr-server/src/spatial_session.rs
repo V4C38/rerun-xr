@@ -109,8 +109,19 @@ pub fn annotations(
             decimated.push(idx);
         }
         entities.push(json!({"entity_idx":idx,"view_id":0,"kind":if ids.is_empty(){"unsupported"}else{"skeleton"},"blob_ids":ids,
-            "params":{"entity_path":entity.path,"role":"keypoint_skeleton","reason":entity.reason,"sample_time":entity.sample_time},
+            "params":{"root_from_geometry":entity.root_from_geometry,"local_pose_baked":entity.root_from_geometry.is_some(),"entity_path":entity.path,"role":"keypoint_skeleton","reason":entity.reason,"sample_time":entity.sample_time},
             "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":entity.source_connections,"delivered":entity.delivered_connections,"unit":"connections"}}));
+    }
+    for part in entities
+        .iter_mut()
+        .filter(|part| part["params"]["role"] == "keypoint_skeleton")
+    {
+        if part["params"]["root_from_geometry"].is_null() {
+            part["params"]
+                .as_object_mut()
+                .unwrap()
+                .remove("root_from_geometry");
+        }
     }
     let labels = hub.labels_at_with_options(
         store,
@@ -125,7 +136,7 @@ pub fn annotations(
         let idx = client.entities[&entity.path];
         // A separate part retains annotation rate and diagnostics beside geometry.
         entities.push(json!({"entity_idx":idx,"view_id":0,"kind":"labels","blob_ids":[],"labels":entity.labels,
-            "params":{"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,
+            "params":{"source_kind":entity.source_kind,"content_sample_time":entity.content_sample_time,"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,
                 "reduced_candidates":labels.reduced_candidates,"truncated_text":labels.truncated_text,"reduced_diagnostics":labels.reduced_diagnostics},
             "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz}}));
     }

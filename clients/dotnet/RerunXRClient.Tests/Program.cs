@@ -12,6 +12,7 @@ RasterCanvasSnapshotChecks.Run();
 TensorChecks.Run();
 VolumeChecks.Run();
 PickChecks.Run();
+PlacementChecks.Run();
 SplatChecks.Run();
 BlueprintChecks.Run();
 MetadataTransferChecks.Run();

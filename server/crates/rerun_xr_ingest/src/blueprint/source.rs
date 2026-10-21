@@ -1,11 +1,12 @@
 //! Recorded view source selection and current-cursor origin transforms.
 use super::RecordedBlueprint;
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
 use re_sdk_types::{archetypes, components};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use std::sync::Arc;
 #[derive(Clone, Debug)]
 pub struct Origin {

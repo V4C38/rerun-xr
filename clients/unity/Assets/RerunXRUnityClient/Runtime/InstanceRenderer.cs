@@ -115,9 +115,10 @@ namespace RerunXR.Presentation
             if(resources.TryGetValue(id,out var resource) && resource.Complete && resource.Built>0){min=resource.Min;max=resource.Max;return true;}
             min=max=default;return false;
         }
-        SceneEntity[] presentations;
-        public void SetScene(IEnumerable<SceneEntity> entities){presentations=entities.Where(entity=>entity.kind=="instances").ToArray();}
-        IEnumerable<(uint,ulong)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)if(Visible.Contains(id))yield return (entity.view_id,id);}
+        SceneEntity[] presentations;readonly Dictionary<PresentationKey,Matrix4x4> placements=new Dictionary<PresentationKey,Matrix4x4>();
+        public void SetScene(IEnumerable<SceneEntity> entities){presentations=entities.Where(entity=>entity.kind=="instances").ToArray();placements.Clear();foreach(var entity in presentations)placements[entity.Key]=RoboticsMeshRenderer.Matrix(PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids).RootFromGeometry);}
+        Matrix4x4 Placement(SceneEntity entity)=>placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity;
+        IEnumerable<(uint,ulong,Matrix4x4)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id,Matrix4x4.identity);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)if(Visible.Contains(id))yield return (entity.view_id,id,Placement(entity));}
         void LateUpdate(){RenderPass();}
         public void RenderPass()
         {
@@ -126,7 +127,7 @@ namespace RerunXR.Presentation
             properties.SetFloat("_Opacity",motion.Opacity);
             foreach(var draw in Draws())
             {
-                if(!points.Allows(draw.Item1))continue;var id=draw.Item2;var scene=points.SceneMatrixFor(draw.Item1);
+                if(!points.Allows(draw.Item1))continue;var id=draw.Item2;var scene=points.SceneMatrixFor(draw.Item1)*draw.Item3;
                 if(!resources.TryGetValue(id,out var resource) || !resource.Complete)continue;
                 foreach(var batch in resource.Batches)
                 {

@@ -37,6 +37,7 @@ namespace RerunXR.Client
     }
     public sealed class ImageOverlayLayer
     {
+        public bool PlacementValid{get;internal set;}=true;
         public uint EntityIndex{get;internal set;}
         public string EntityPath{get;internal set;}="";
         public string SourceKind{get;internal set;}="";
@@ -121,11 +122,12 @@ namespace RerunXR.Client
                         if(p["closed"]?.Type!=JTokenType.Boolean)throw new InvalidDataException("Invalid overlay closure");var label=p["label"]?.Type==JTokenType.Null?null:p["label"]==null?null:Text(p["label"],4096);if(label!=null){labels++;labelBytes+=Encoding.UTF8.GetByteCount(label);}
                         var item=new ImageOverlayPrimitive{Kind=shape,Positions=xy,Rgba=rgba.Select(channel=>(byte)Integer(channel,0,255)).ToArray(),Radius=(float)Number(p["radius"]),Closed=(bool)p["closed"]!,SourceInstance=(uint)Integer(p["source_instance"],0,uint.MaxValue),Label=label,LabelPosition=p["label_position"]==null||p["label_position"]!.Type==JTokenType.Null?null:p["label_position"] is JArray anchor&&anchor.Count==2?anchor.Select(value=>(float)Number(value)).ToArray():throw new InvalidDataException("Invalid overlay label anchor")};vertices=checked(vertices+item.VertexCost);if(vertices>MaximumOverlayVertices||labels>MaximumOverlayLabels||labelBytes>65536)throw new InvalidDataException("Overlay geometry/text budget exceeded");parsed.Add(item);
                     }
-                    var source=(int)Integer(layer["source_primitives"],parsed.Count,int.MaxValue);overlays.Add(new ImageOverlayLayer{EntityIndex=entity,EntityPath=Text(layer["entity_path"]??layer["path"],4096),SourceKind=kind,ImageFromPixel=Affine(layer["image_from_pixel"]),DrawOrder=Scalar(layer,"draw_order",0),Primitives=parsed.ToArray(),SourcePrimitives=source});
+                    if(layer["placement_valid"]!=null&&layer["placement_valid"]!.Type!=JTokenType.Boolean)throw new InvalidDataException("Invalid overlay placement validity");
+                    var source=(int)Integer(layer["source_primitives"],parsed.Count,int.MaxValue);overlays.Add(new ImageOverlayLayer{PlacementValid=layer["placement_valid"]==null||(bool)layer["placement_valid"]!,EntityIndex=entity,EntityPath=Text(layer["entity_path"]??layer["path"],4096),SourceKind=kind,ImageFromPixel=Affine(layer["image_from_pixel"]),DrawOrder=Scalar(layer,"draw_order",0),Primitives=parsed.ToArray(),SourcePrimitives=source});
                 }
             }
             if(overlayOnly&&layers.Count>0)throw new InvalidDataException("Overlay-only canvas cannot declare raster pixels");
-            return new ImageComposition{RequiredIds=layers.Select(layer=>layer.BlobId).Distinct().ToArray(),OverlayVertices=vertices,CanvasResolution=canvasResolution,CanvasFromPixel=canvasAffine,OverlayOnly=overlayOnly,Rasters=layers.OrderBy(layer=>layer.DrawOrder).ThenBy(layer=>layer.SourceKind,StringComparer.Ordinal).ToArray(),Overlays=overlays.OrderBy(layer=>layer.DrawOrder).ThenBy(layer=>layer.EntityPath,StringComparer.Ordinal).ThenBy(layer=>layer.SourceKind,StringComparer.Ordinal).ToArray()};
+            return new ImageComposition{RequiredIds=layers.Select(layer=>layer.BlobId).Distinct().ToArray(),OverlayVertices=vertices,CanvasResolution=canvasResolution,CanvasFromPixel=canvasAffine,OverlayOnly=overlayOnly,Rasters=layers.OrderBy(layer=>layer.DrawOrder).ThenBy(layer=>layer.SourceKind,StringComparer.Ordinal).ToArray(),Overlays=overlays.Where(layer=>layer.PlacementValid).OrderBy(layer=>layer.DrawOrder).ThenBy(layer=>layer.EntityPath,StringComparer.Ordinal).ThenBy(layer=>layer.SourceKind,StringComparer.Ordinal).ToArray()};
         }
     }
 }

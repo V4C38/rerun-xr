@@ -1,13 +1,15 @@
 //! Annotation keypoint connections follow pinned Rerun class/time grouping and
 //! last-instance-wins keypoint insertion. Missing endpoints are omitted.
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_sdk_types::{archetypes as a, components as c};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::lines::LineTile;
 use std::collections::{BTreeMap, BTreeSet};
 pub struct SkeletonEntity {
+    pub root_from_geometry: Option<[f64; 12]>,
     pub path: String,
     pub lines: Option<LineTile>,
     pub sample_time: i64,
@@ -173,6 +175,7 @@ impl StoreHub {
                 continue;
             };
             let mut entity = SkeletonEntity {
+                root_from_geometry: None,
                 path: path.to_string(),
                 lines: None,
                 sample_time: sample.time,
@@ -236,7 +239,13 @@ impl StoreHub {
                     )
                     .next()
                     .context("Missing skeleton source transform")?;
-                let world = resolved?.target_from_source.to_cols_array();
+                let source_world = resolved?.target_from_source.to_cols_array();
+                let world = if options.is_some_and(|options| options.canonical_placements) {
+                    entity.root_from_geometry = Some(source_world);
+                    crate::pose_options::IDENTITY
+                } else {
+                    source_world
+                };
                 let mut lines = LineTile {
                     strips: vec![],
                     colours: vec![],

@@ -314,57 +314,177 @@ fn matches_family(
 fn canvas(
     overlays: &[&rerun_xr_ingest::image_overlays::ImageOverlayEntity],
 ) -> Result<([usize; 2], [f64; 6])> {
-    let mut min = [f64::INFINITY; 2];
-    let mut max = [f64::NEG_INFINITY; 2];
+    let mut bounds = CanvasBounds::default();
     for overlay in overlays {
-        let a = overlay.image_from_pixel;
         for primitive in &overlay.primitives {
-            let positions = if primitive.kind == "ellipse" && primitive.positions.len() == 2 {
-                let center = primitive.positions[0];
-                let half = primitive.positions[1];
-                (0..4)
-                    .map(|i| {
-                        [
-                            center[0] + if i & 1 == 0 { -half[0] } else { half[0] },
-                            center[1] + if i & 2 == 0 { -half[1] } else { half[1] },
-                        ]
-                    })
-                    .collect::<Vec<_>>()
-            } else {
-                primitive.positions.clone()
-            };
-            for [x, y] in positions {
-                let value = [
-                    a[0] * f64::from(x) + a[2] * f64::from(y) + a[4],
-                    a[1] * f64::from(x) + a[3] * f64::from(y) + a[5],
-                ];
-                for axis in 0..2 {
-                    ensure!(
-                        value[axis].is_finite() && value[axis].abs() <= f32::MAX as f64,
-                        "Overlay viewport exceeds render precision"
-                    );
-                    let radius = f64::from(primitive.radius.max(0.))
-                        * (if axis == 0 {
-                            a[0].abs() + a[2].abs()
-                        } else {
-                            a[1].abs() + a[3].abs()
-                        });
-                    min[axis] = min[axis].min(value[axis] - radius);
-                    max[axis] = max[axis].max(value[axis] + radius);
-                }
-            }
+            bounds.include(
+                overlay.image_from_pixel,
+                &primitive.positions,
+                primitive.kind == "ellipse",
+                f64::from(primitive.radius),
+            )?;
         }
     }
-    let span = [(max[0] - min[0]).max(1.), (max[1] - min[1]).max(1.)];
-    for axis in 0..2 {
-        min[axis] -= span[axis] * 0.1;
+    bounds.finish()
+}
+/// Refit an auto-generated zero-raster canvas from its retained native source
+/// primitives and current affines. No new geometry or content rows are queried.
+pub(crate) fn retained_canvas(parameters: &mut Value) -> Result<()> {
+    let mut bounds = CanvasBounds::default();
+    let mut primitives = 0usize;
+    for layer in parameters["overlay_layers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if layer["placement_valid"] == false {
+            continue;
+        }
+        let values = layer["image_from_pixel"]
+            .as_array()
+            .context("Missing retained overlay affine")?;
+        ensure!(values.len() == 6, "Invalid retained overlay affine");
+        let mut a = [0.; 6];
+        for (out, value) in a.iter_mut().zip(values) {
+            *out = value
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .context("Invalid retained overlay affine")?;
+        }
+        for primitive in layer["primitives"].as_array().into_iter().flatten() {
+            primitives += 1;
+            ensure!(
+                primitives <= 20000,
+                "Retained overlay primitive bound exceeded"
+            );
+            let values = primitive["positions"]
+                .as_array()
+                .context("Missing retained overlay positions")?;
+            ensure!(
+                values.len() <= 15001,
+                "Retained overlay position bound exceeded"
+            );
+            let positions = values
+                .iter()
+                .map(|value| -> Result<[f32; 2]> {
+                    let xy = value
+                        .as_array()
+                        .filter(|value| value.len() == 2)
+                        .context("Invalid retained overlay position")?;
+                    Ok([
+                        xy[0]
+                            .as_f64()
+                            .filter(|value| value.is_finite() && value.abs() <= f64::from(f32::MAX))
+                            .context("Invalid retained overlay position")?
+                            as f32,
+                        xy[1]
+                            .as_f64()
+                            .filter(|value| value.is_finite() && value.abs() <= f64::from(f32::MAX))
+                            .context("Invalid retained overlay position")?
+                            as f32,
+                    ])
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let radius = primitive["radius"]
+                .as_f64()
+                .filter(|value| value.is_finite())
+                .context("Invalid retained overlay radius")?;
+            bounds.include(a, &positions, primitive["kind"] == "ellipse", radius)?;
+        }
     }
-    let scale = (span[0].max(span[1]) * 1.2 / 1000.).max(f64::MIN_POSITIVE);
-    let resolution = [
-        ((span[0] * 1.2 / scale).ceil() as usize).clamp(1, 1001),
-        ((span[1] * 1.2 / scale).ceil() as usize).clamp(1, 1001),
-    ];
-    Ok((resolution, [scale, 0., 0., scale, min[0], min[1]]))
+    let (resolution, affine) = bounds.finish()?;
+    parameters["source_resolution"] = json!(resolution);
+    parameters["resolution"] = json!(resolution);
+    parameters["image_from_pixel"] = json!(affine);
+    Ok(())
+}
+struct CanvasBounds {
+    min: [f64; 2],
+    max: [f64; 2],
+    points: usize,
+}
+impl Default for CanvasBounds {
+    fn default() -> Self {
+        Self {
+            min: [f64::INFINITY; 2],
+            max: [f64::NEG_INFINITY; 2],
+            points: 0,
+        }
+    }
+}
+impl CanvasBounds {
+    fn include(
+        &mut self,
+        a: [f64; 6],
+        positions: &[[f32; 2]],
+        ellipse: bool,
+        radius: f64,
+    ) -> Result<()> {
+        let corners = if ellipse && positions.len() == 2 {
+            let center = positions[0];
+            let half = positions[1];
+            (0..4)
+                .map(|i| {
+                    [
+                        center[0] + if i & 1 == 0 { -half[0] } else { half[0] },
+                        center[1] + if i & 2 == 0 { -half[1] } else { half[1] },
+                    ]
+                })
+                .collect::<Vec<_>>()
+        } else {
+            positions.to_vec()
+        };
+        self.points = self
+            .points
+            .checked_add(corners.len())
+            .context("Overlay viewport point overflow")?;
+        ensure!(
+            self.points <= 60000,
+            "Overlay viewport point budget exceeded"
+        );
+        for [x, y] in corners {
+            let value = [
+                a[0] * f64::from(x) + a[2] * f64::from(y) + a[4],
+                a[1] * f64::from(x) + a[3] * f64::from(y) + a[5],
+            ];
+            for (axis, value) in value.into_iter().enumerate() {
+                ensure!(
+                    value.is_finite() && value.abs() <= f64::from(f32::MAX),
+                    "Overlay viewport exceeds render precision"
+                );
+                let width = radius.max(0.)
+                    * if axis == 0 {
+                        a[0].abs() + a[2].abs()
+                    } else {
+                        a[1].abs() + a[3].abs()
+                    };
+                self.min[axis] = self.min[axis].min(value - width);
+                self.max[axis] = self.max[axis].max(value + width);
+            }
+        }
+        Ok(())
+    }
+    fn finish(self) -> Result<([usize; 2], [f64; 6])> {
+        if self.points == 0 {
+            return Ok(([1, 1], [1., 0., 0., 1., 0., 0.]));
+        }
+        let span = [
+            (self.max[0] - self.min[0]).max(1.),
+            (self.max[1] - self.min[1]).max(1.),
+        ];
+        let mut min = self.min;
+        for axis in 0..2 {
+            min[axis] -= span[axis] * 0.1;
+        }
+        let scale = (span[0].max(span[1]) * 1.2 / 1000.).max(f64::MIN_POSITIVE);
+        Ok((
+            [
+                ((span[0] * 1.2 / scale).ceil() as usize).clamp(1, 1001),
+                ((span[1] * 1.2 / scale).ceil() as usize).clamp(1, 1001),
+            ],
+            [scale, 0., 0., scale, min[0], min[1]],
+        ))
+    }
 }
 
 #[cfg(test)]
@@ -542,6 +662,31 @@ mod tests {
             ["image", "image_overlay_panel", "image_overlay"]
                 .contains(&p["kind"].as_str().unwrap_or_default())
         }));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod retained_canvas_tests {
+    use super::*;
+    #[test]
+    fn moving_overlay_refits_auto_canvas_without_advancing_or_copying_source_primitives()
+    -> Result<()> {
+        let shape = json!([{"kind":"point","positions":[[1,2]],"radius":0,"rgba":[255,0,0,255],"source_instance":10,"label":"original label"}]);
+        let mut parameters = json!({"overlay_only":true,"overlay_layers":[{"path":"/overlay","image_from_pixel":[1,0,0,1,0,0],"sample_time":7,"primitives":shape}]});
+        for x in [100., 3., 100.] {
+            parameters["overlay_layers"][0]["image_from_pixel"][4] = json!(x);
+            retained_canvas(&mut parameters)?;
+            assert_eq!(parameters["overlay_layers"][0]["primitives"], shape);
+            assert_eq!(parameters["overlay_layers"][0]["sample_time"], 7);
+            let tx = parameters["image_from_pixel"][4].as_f64().unwrap();
+            assert!((tx - (x + 0.9)).abs() < 1e-6);
+            assert_eq!(parameters["source_resolution"], json!([1000, 1000]));
+        }
+        parameters["overlay_layers"][0]["placement_valid"] = json!(false);
+        retained_canvas(&mut parameters)?;
+        assert_eq!(parameters["source_resolution"], json!([1, 1]));
+        assert_eq!(parameters["overlay_layers"][0]["primitives"], shape);
         Ok(())
     }
 }

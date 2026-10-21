@@ -564,7 +564,42 @@ impl LiveClient {
                 );
             }
         }
+        let placements = members
+            .values()
+            .filter(|member| {
+                client.placement_updates
+                    && member.spatial
+                    && matches!(member.key.class, 1 | 2 | 3 | 4 | 8 | 10)
+            })
+            .cloned()
+            .collect::<Vec<_>>();
+        for member in placements {
+            let key = DeliveryKey {
+                class: scene_parts::Class::Transforms as u16,
+                ..member.key
+            };
+            let cap_hz = client.entity_rates.effective(
+                &member.path.to_string(),
+                "transforms",
+                client.transform_cap,
+            );
+            members.entry(key).or_insert(Membership {
+                key,
+                path: member.path,
+                spatial: true,
+                cap_hz,
+            });
+        }
         for membership in members.values_mut() {
+            // A descendant's local POSE cap cannot throttle a different ancestor's
+            // tree clock. Refresh bounded placement metadata at the class clock;
+            // the independent owner/POSE queries apply their own desired caps.
+            if client.placement_updates
+                && membership.key.class == scene_parts::Class::Transforms as u16
+            {
+                membership.cap_hz = client.transform_cap;
+                continue;
+            }
             let class = match membership.key.class {
                 1 => Some("points"),
                 2 => Some("meshes"),
@@ -1121,6 +1156,77 @@ mod tests {
         command(&mut socket, json!({"type":"time_request","t":12})).await?;
         assert_eq!(receive(&mut socket, "scene").await?["t"], 12);
         socket.close(None).await?;
+        Ok(())
+    }
+    #[test]
+    fn local_pose_override_does_not_throttle_an_independent_ancestor_placement_clock() -> Result<()>
+    {
+        use re_sdk_types::archetypes as a;
+        use rerun_xr_ingest::live::dirty::DirtySnapshot;
+        let (rec, memory) =
+            re_sdk::RecordingStreamBuilder::new("independent_owner_wall_clock").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("world/points", &a::Points3D::new([[0., 0., 2.]]))?;
+        rec.log(
+            "world/points",
+            &a::InstancePoses3D::new().with_translations([[0., 0., 0.]]),
+        )?;
+        rec.log("world", &a::Transform3D::from_translation([1., 0., 0.]))?;
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in memory.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|entry| entry.recording)
+            .unwrap()
+            .store_id;
+        let mut client = ClientSession::default();
+        client.activate(&hub, store)?;
+        client.timeline = "frame".into();
+        client.wire_minor = 1;
+        client.instance_poses = true;
+        client.placement_updates = true;
+        client.transform_cap = 10;
+        client
+            .entity_rates
+            .set("/world/points", "transforms", Some(1))?;
+        client.scene(&mut hub)?;
+        client.follow_live = true;
+        let mut state = LiveClient::new()?;
+        state.configure(&client, &hub)?;
+        let dirty = DirtySnapshot {
+            revision: 1,
+            full: true,
+            spatial: true,
+            urgent: false,
+            entities: Default::default(),
+            subtrees: Default::default(),
+        };
+        state.scheduler.offer(&dirty, Some(0))?;
+        let first = state.scheduler.prepare(0, 65536)?.unwrap();
+        state.scheduler.commit(0, &first)?;
+        let dirty = DirtySnapshot {
+            revision: 2,
+            full: false,
+            entities: ["world".into()].into_iter().collect(),
+            ..dirty
+        };
+        state.scheduler.offer(&dirty, Some(1))?;
+        assert!(state.scheduler.prepare(99_999_999, 65536)?.is_none());
+        let due = state
+            .scheduler
+            .prepare(100_000_000, 65536)?
+            .context("Ancestor placement was throttled by descendant POSE override")?;
+        assert!(due.deliveries.iter().any(|delivery| delivery.key.entity_idx
+            == client.entities["/world/points"]
+            && delivery.key.class == scene_parts::Class::Transforms as u16));
+        assert_eq!(
+            client.entity_rates.desired("/world/points", "transforms"),
+            Some(1)
+        );
         Ok(())
     }
     #[test]

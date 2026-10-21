@@ -1,9 +1,10 @@
 //! Pinned upstream atomic InstancePoses3D resolution, independent of tree transforms.
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::{LatestAtQuery, MissingChunkReporter};
 use re_sdk_types::archetypes as a;
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use serde::Serialize;
 use std::collections::BTreeSet;
 #[derive(Clone, Debug, Serialize)]

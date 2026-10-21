@@ -1,10 +1,10 @@
 //! Pixel-space metadata for genuine raster providers, including native video.
 //! This never fabricates an ImageTile or duplicates source pixels.
+use crate::scheduled_forest::TransformForest;
 use crate::{StoreHub, depth};
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
-use re_tf::TransformForest;
 pub struct ImageCanvasContext {
     pub image_from_pixel: [f64; 6],
     pub camera_path: Option<String>,

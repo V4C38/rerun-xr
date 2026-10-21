@@ -1,5 +1,6 @@
 Shader "RerunXR/Lines"
 {
+    Properties { _RadiusScale("World radius scale",Float)=1 }
     SubShader
     {
         Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
@@ -17,6 +18,7 @@ Shader "RerunXR/Lines"
             ByteAddressBuffer _Lines;
             float4x4 _Scene;
             float _Opacity;
+            float _RadiusScale;
             struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Output { float4 position : SV_POSITION; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
@@ -44,7 +46,7 @@ Shader "RerunXR/Lines"
                 else
                 {
                     float3 n = cross(b-a, GetCameraPositionWS()-p); n /= max(.00001,length(n));
-                    p += n * uv.y * radius * length(_Scene[0].xyz); o.position = TransformWorldToHClip(p);
+                    p += n * uv.y * radius * _RadiusScale; o.position = TransformWorldToHClip(p);
                 }
                 uint rgba = _Lines.Load(positions + count * 12 + lo * 4);
                 o.color = float4(rgba & 255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.; o.color.rgb = SRGBToLinear(o.color.rgb);

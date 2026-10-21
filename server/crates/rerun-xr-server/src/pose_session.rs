@@ -36,6 +36,7 @@ pub fn prepare(
     let mut plan = Plan {
         options: GeometryOptions {
             canonical_meshes: client.instance_poses,
+            canonical_placements: client.placement_updates,
             capsule_dimensions: client.capsule_dimensions,
             max_instances: client.instance_budget,
             max_mesh_triangles: client.triangle_budget,

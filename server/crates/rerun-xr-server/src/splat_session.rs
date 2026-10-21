@@ -267,11 +267,13 @@ pub fn extract(
             .scene_parts
             .values()
             .into_iter()
-            .filter(|p| p["kind"] == "splats")
+            .filter(|p| scene_parts::Class::of(p) == scene_parts::Class::Splats)
         {
-            let idx = part["entity_idx"]
-                .as_u64()
-                .context("Invalid splat source")? as u32;
+            super::placement_session::restore(&mut part);
+            if part["kind"] != "splats" {
+                entities.push(part);
+                continue;
+            }
             let path = part["params"]["entity_path"]
                 .as_str()
                 .context("Missing splat source path")?
@@ -290,7 +292,48 @@ pub fn extract(
             }
             let lo: [f32; 3] = serde_json::from_value(part["params"]["local_bounds_min"].clone())?;
             let hi: [f32; 3] = serde_json::from_value(part["params"]["local_bounds_max"].clone())?;
-            match hub.splat_transforms_at(&store,&client.timeline,client.time,&path,part["params"]["delivered_degree"].as_u64().unwrap_or(0)as u8,transform_options){Ok(matrices)=>{let(lo,hi)=rerun_xr_ingest::splats::transformed_bounds(lo,hi,&matrices);part["params"]["world_from_splats"]=json!(matrices);part["params"]["bounds_min"]=json!(lo);part["params"]["bounds_max"]=json!(hi);let ilo:[f32;3]=serde_json::from_value(part["params"]["local_interest_min"].clone())?;let ihi:[f32;3]=serde_json::from_value(part["params"]["local_interest_max"].clone())?;let(ilo,ihi)=rerun_xr_ingest::splats::transformed_bounds(ilo,ihi,&matrices);part["params"]["fit_bounds_min"]=json!(ilo);part["params"]["fit_bounds_max"]=json!(ihi);for id in part["blob_ids"].as_array().context("Invalid splat resources")?{let id=id.as_u64().context("Invalid splat identity")?;blobs.insert(id,client.blobs.get(&id).context("Missing retained splat bytes")?.clone());}entities.push(part);},Err(error)=>entities.push(json!({"view_id":0,"entity_idx":idx,"kind":"unsupported","blob_ids":[],"params":{"entity_path":path,"rate_class":"splats","reason":error.to_string()}}))}
+            match hub.splat_transforms_at(
+                &store,
+                &client.timeline,
+                client.time,
+                &path,
+                part["params"]["delivered_degree"].as_u64().unwrap_or(0) as u8,
+                transform_options,
+            ) {
+                Ok(matrices) => {
+                    let (lo, hi) = rerun_xr_ingest::splats::transformed_bounds(lo, hi, &matrices);
+                    part["params"]["world_from_splats"] = json!(matrices);
+                    part["params"]["bounds_min"] = json!(lo);
+                    part["params"]["bounds_max"] = json!(hi);
+                    let ilo: [f32; 3] =
+                        serde_json::from_value(part["params"]["local_interest_min"].clone())?;
+                    let ihi: [f32; 3] =
+                        serde_json::from_value(part["params"]["local_interest_max"].clone())?;
+                    let (ilo, ihi) =
+                        rerun_xr_ingest::splats::transformed_bounds(ilo, ihi, &matrices);
+                    part["params"]["fit_bounds_min"] = json!(ilo);
+                    part["params"]["fit_bounds_max"] = json!(ihi);
+                    for id in part["blob_ids"]
+                        .as_array()
+                        .context("Invalid splat resources")?
+                    {
+                        let id = id.as_u64().context("Invalid splat identity")?;
+                        blobs.insert(
+                            id,
+                            client
+                                .blobs
+                                .get(&id)
+                                .context("Missing retained splat bytes")?
+                                .clone(),
+                        );
+                    }
+                    entities.push(part);
+                }
+                Err(error) => entities.push(super::placement_session::invalidated(
+                    &part,
+                    error.to_string(),
+                )),
+            }
         }
     }
     for e in extracted {

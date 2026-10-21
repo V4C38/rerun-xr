@@ -10,6 +10,39 @@ use std::collections::BTreeSet;
 
 thread_local! {static ENTITY_CAPS:std::cell::RefCell<std::collections::BTreeMap<(String,String),u32>>=const {std::cell::RefCell::new(std::collections::BTreeMap::new())};}
 thread_local! {static LIVE_LATEST:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};}
+thread_local! {static RETAINED_ROWS:std::cell::RefCell<std::collections::BTreeMap<(String,String),i64>>=const {std::cell::RefCell::new(std::collections::BTreeMap::new())};}
+/// Temporary source-row loans for reapplying current local poses to an immutable
+/// retained geometry epoch. The transform clock remains independently scoped.
+impl crate::StoreHub {
+    pub fn with_retained_source_rows<T>(
+        &mut self,
+        rows: &std::collections::BTreeMap<(String, String), i64>,
+        operation: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        anyhow::ensure!(
+            rows.len() <= 65536
+                && rows.keys().all(|(path, class)| path.starts_with('/')
+                    && path.len() <= 4096
+                    && matches!(class.as_str(), "points" | "meshes")),
+            "Invalid retained source row scope"
+        );
+        struct Restore(std::collections::BTreeMap<(String, String), i64>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RETAINED_ROWS.with(|slot| *slot.borrow_mut() = std::mem::take(&mut self.0));
+            }
+        }
+        let _restore = Restore(RETAINED_ROWS.with(|slot| slot.replace(rows.clone())));
+        operation(self)
+    }
+}
+fn retained_time(path: &EntityPath, class: &str) -> Option<i64> {
+    RETAINED_ROWS.with(|slot| {
+        slot.borrow()
+            .get(&(path.to_string(), class.to_owned()))
+            .copied()
+    })
+}
 /// Synchronous source query scope; nested scopes and unwind restore prior state.
 /// Main supplies overrides for exactly the class being extracted, clamped again
 /// here by each sampler's current class cap. Static rows retain full precedence.
@@ -161,6 +194,44 @@ pub(crate) fn sample(
         cap,
         temporal,
     } = *request;
+    if let Some(selected) = retained_time(path, class) {
+        anyhow::ensure!(
+            selected <= time,
+            "Retained geometry cannot come from a future cursor"
+        );
+        let query = LatestAtQuery::new(name, selected);
+        if recording
+            .db
+            .latest_at(&query, path, [component])
+            .component_batch_raw(component)
+            .is_none_or(|array| array.is_empty())
+        {
+            return Ok(None);
+        }
+        let clear = archetypes::Clear::descriptor_is_recursive().component;
+        let mut ancestor = Some(path.clone());
+        let current = LatestAtQuery::new(name, time);
+        while let Some(parent) = ancestor {
+            let value = recording.db.latest_at(&current, &parent, [clear]);
+            let recursive = value
+                .component_batch::<re_types_core::components::ClearIsRecursive>(clear)
+                .is_some_and(|values| values.first().is_some_and(|value| *value.0));
+            if (parent == *path || recursive)
+                && value
+                    .get(clear)
+                    .and_then(|chunk| chunk.index(Some(&name)))
+                    .is_some_and(|(time, _)| !time.is_static() && time.as_i64() > selected)
+            {
+                return Ok(None);
+            }
+            ancestor = parent.parent();
+        }
+        return Ok(Some(Sample {
+            time: selected,
+            source_hz: 0.,
+            delivered_hz: 0.,
+        }));
+    }
     let class_cap = cap;
     let cap = entity_cap(path, cap, class);
     let query = LatestAtQuery::new(name, time);

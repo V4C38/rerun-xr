@@ -1,9 +1,10 @@
 //! Clear-aware, capped Asset3D extraction with immutable CPU model reuse.
 use super::*;
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use re_chunk_store::LatestAtQuery;
 use re_sdk_types::{archetypes::Asset3D, components as c};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},

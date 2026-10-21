@@ -149,6 +149,7 @@ namespace RerunXR.Spikes.Editor
         public static void TablesAndroid(){Build("table");}
         public static void PagingAndroid(){Build("paging");}
         public static void ConnectivityAndroid(){Build("connectivity");}
+        public static void PlacementAndroid(){Build("placement");}
         public static void VolumesAndroid() { Build("volumes"); }
         public static void TensorsAndroid() { Build("tensors"); }
         public static void PanelsAndroid() { Build("panels"); }
@@ -167,11 +168,11 @@ namespace RerunXR.Spikes.Editor
                 PlatformProbeBuild.Validate();
                 EditorSceneManager.OpenScene(ScenePath);
                 Directory.CreateDirectory(Path.Combine(root, milestone));
-                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | ((milestone=="volumes"||milestone=="splats"||milestone=="tensors"||milestone=="graph"||milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity")?BuildOptions.DetailedBuildReport:BuildOptions.None));
+                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | ((milestone=="volumes"||milestone=="splats"||milestone=="tensors"||milestone=="graph"||milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"||milestone=="placement")?BuildOptions.DetailedBuildReport:BuildOptions.None));
                 if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Replay Android build failed");
-                if(milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);if(!packed.Contains(Root+"Shaders/Pick.compute"))throw new InvalidOperationException("Pick compute missing from packed build");Debug.Log("RERUN_XR_PICK_PACKED "+Root+"Shaders/Pick.compute");}
-                if(milestone=="splats"||milestone=="graph"||milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);foreach(var path in new[]{Root+"Shaders/Splats.shader",Root+"Shaders/SplatSort.compute"}){if(!packed.Contains(path))throw new InvalidOperationException("Splat asset missing from packed build: "+path);Debug.Log("RERUN_XR_SPLAT_PACKED "+path);}}
-                if(milestone=="volumes"||milestone=="tensors"||milestone=="splats"||milestone=="graph"||milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"){
+                if(milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"||milestone=="placement"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);if(!packed.Contains(Root+"Shaders/Pick.compute"))throw new InvalidOperationException("Pick compute missing from packed build");Debug.Log("RERUN_XR_PICK_PACKED "+Root+"Shaders/Pick.compute");}
+                if(milestone=="splats"||milestone=="graph"||milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"||milestone=="placement"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);foreach(var path in new[]{Root+"Shaders/Splats.shader",Root+"Shaders/SplatSort.compute"}){if(!packed.Contains(path))throw new InvalidOperationException("Splat asset missing from packed build: "+path);Debug.Log("RERUN_XR_SPLAT_PACKED "+path);}}
+                if(milestone=="volumes"||milestone=="tensors"||milestone=="splats"||milestone=="graph"||milestone=="picking"||milestone=="table"||milestone=="paging"||milestone=="connectivity"||milestone=="placement"){
                     var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);
                     var assets=new List<string>{Root+"Shaders/Volume.shader",Root+"Shaders/VolumeUpload.compute"};
                     if(milestone!="volumes")assets.AddRange(new[]{Root+"Shaders/TensorPanel.shader",Root+"Shaders/RecordedViewBackground.shader",Root+"Shaders/RecordedViewGrid.shader"});

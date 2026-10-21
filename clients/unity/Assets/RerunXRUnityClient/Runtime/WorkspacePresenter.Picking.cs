@@ -18,7 +18,7 @@ namespace RerunXR.Presentation
         public SourceSelection SelectedSource=>SelectionPanel?.Selection;
         void InitializePicking()
         {
-            var root=new GameObject("Selection inspector",typeof(RectTransform));root.transform.SetParent(panelMotion.transform,false);SelectionPanel=root.AddComponent<SelectionPanelRenderer>();SelectionPanel.Initialize(motion,theme);SelectionPanel.RateStepRequested+=ChangeEntityRate;SelectionPanel.InheritRequested+=()=>SetEntityRate(null);SelectionPanel.ClassRequested+=ChangeInspectionClass;
+            var root=new GameObject("Selection inspector",typeof(RectTransform));root.transform.SetParent(panelMotion.transform,false);SelectionPanel=root.AddComponent<SelectionPanelRenderer>();SelectionPanel.Initialize(motion,theme);SelectionPanel.RateStepRequested+=ChangeEntityRate;SelectionPanel.InheritRequested+=()=>SetEntityRate(null);SelectionPanel.ClassRequested+=ChangeInspectionClass;SelectionPanel.TransformSourceRequested+=InspectTransformSource;
             if(pickShader==null||!SystemInfo.supportsComputeShaders||!SystemInfo.supportsAsyncGPUReadback){Status="GPU geometry picking is unavailable on this graphics device";return;}
             if(picking==null)picking=gameObject.AddComponent<PickPass>();picking.shader=pickShader;picking.points=points;picking.depths=depths;picking.lines=lines;picking.meshes=meshes;picking.voxels=voxels;picking.images=images;
             picking.Initialize();picking.Completed+=ResolvePick;picking.Missed+=_=>SetSelection(null);picking.Failed+=reason=>{Status=reason;SelectionPanel.SetPending(false);};picking.StateChanged+=()=>{dirty=true;RetainPickResources();};
@@ -60,9 +60,14 @@ namespace RerunXR.Presentation
         {
             var session=Session;if(session==null||!Ready||lifetime==null||!SelectedEntity.HasValue||(session.Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)return;
             var key=SelectedEntity.Value;var source=session.Scene.Representations.FirstOrDefault(entity=>entity.Key.Equals(key))??session.Scene.Representations.FirstOrDefault(entity=>entity.entity_idx==key.EntityIndex);var path=(string)source?.Parameters["entity_path"];
-            if(source==null){var graph=session.Scene.Representations.FirstOrDefault(entity=>entity.kind=="graph"&&entity.view_id==key.ViewId&&new[]{"nodes","edges"}.Any(field=>(entity.Parameters["graph"]?[field]as JArray)?.Any(item=>item["entity_idx"]!=null&&StrictJson.Unsigned64(item["entity_idx"])==key.EntityIndex)==true));if(graph==null)return;path=(session.Recording?["entities"]as JArray)?.FirstOrDefault(item=>item["entity_idx"]!=null&&StrictJson.Unsigned64(item["entity_idx"])==key.EntityIndex)?["path"]?.Value<string>();}
+            if(source==null){var graph=session.Scene.Representations.FirstOrDefault(entity=>entity.kind=="graph"&&entity.view_id==key.ViewId&&new[]{"nodes","edges"}.Any(field=>(entity.Parameters["graph"]?[field]as JArray)?.Any(item=>item["entity_idx"]!=null&&StrictJson.Unsigned64(item["entity_idx"])==key.EntityIndex)==true));if(graph==null && !session.Scene.Representations.Any(entity=>entity.view_id==key.ViewId&&(entity.Parameters["transform_sources"] as JArray)?.Any(item=>item["entity_idx"]!=null&&StrictJson.Unsigned64(item["entity_idx"])==key.EntityIndex)==true))return;path=(session.Recording?["entities"]as JArray)?.FirstOrDefault(item=>item["entity_idx"]!=null&&StrictJson.Unsigned64(item["entity_idx"])==key.EntityIndex)?["path"]?.Value<string>();}
             if(path==null)return;
             try{await session.InspectAsync(session.ReserveSelectionRequestId(),source?.Key??key,path,session.Scene.Cursor??session.Timeline.Current.t,lifetime.Token,rateClass);}catch(OperationCanceledException){}catch(Exception error){if(Session==session){Status=error.Message;SelectionPanel?.SetPending(false);}}
+        }
+        async void InspectTransformSource(uint entity,string path) {
+            var session=Session;var selected=SelectionPanel?.Selection;if(session==null||selected==null||lifetime==null)return;
+            SelectionPanel.SetPending(true);inspectedClass="transforms";
+            try{await session.InspectAsync(session.ReserveSelectionRequestId(),new PresentationKey(selected.Key.ViewId,entity),path,session.Scene.Cursor??session.Timeline.Current.t,lifetime.Token,"transforms");}catch(OperationCanceledException){}catch(Exception error){if(Session==session){Status=error.Message;SelectionPanel.SetPending(false);}}
         }
         void ChangeInspectionClass(string name){inspectedClass=name;SelectionPanel?.SetPending(true);InspectSelectedSource(name);}
         public void ChangeEntityRate(int direction)

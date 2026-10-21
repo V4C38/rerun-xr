@@ -23,3 +23,5 @@ mod video_plan;
 mod video_source_tests;
 
 mod inspection;
+
+mod placement;

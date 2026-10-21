@@ -139,7 +139,11 @@ impl SceneParts {
         for (key, parts) in self.groups.iter().filter(|(key, _)| !due.contains(key)) {
             for part in parts {
                 resource_ids(part, &mut ids)?;
-                if part["kind"] == "volume" {
+                if part["params"]["retained_kind"]
+                    .as_str()
+                    .or_else(|| part["kind"].as_str())
+                    == Some("volume")
+                {
                     let cost = part["params"]["storage_bytes_per_voxel"]
                         .as_u64()
                         .unwrap_or(4) as usize;
@@ -152,7 +156,11 @@ impl SceneParts {
                             .insert(id.as_u64().context("Invalid volume identity")?, cost);
                     }
                 }
-                if part["kind"] == "points" {
+                if part["params"]["retained_kind"]
+                    .as_str()
+                    .or_else(|| part["kind"].as_str())
+                    == Some("points")
+                {
                     result.points = result
                         .points
                         .checked_add(
@@ -163,7 +171,11 @@ impl SceneParts {
                         )
                         .context("Point count overflow")?;
                 }
-                if part["kind"] == "splats" {
+                if part["params"]["retained_kind"]
+                    .as_str()
+                    .or_else(|| part["kind"].as_str())
+                    == Some("splats")
+                {
                     let n = part["params"]["rendered_splats"]
                         .as_u64()
                         .context("Missing rendered splat count")?
@@ -195,7 +207,11 @@ impl SceneParts {
                                 .try_into()?,
                         )
                         .context("Triangle count overflow")?;
-                } else if part["kind"] == "voxel_grid" {
+                } else if part["params"]["retained_kind"]
+                    .as_str()
+                    .or_else(|| part["kind"].as_str())
+                    == Some("voxel_grid")
+                {
                     result.triangles = result
                         .triangles
                         .checked_add(
@@ -205,7 +221,11 @@ impl SceneParts {
                                 .try_into()?,
                         )
                         .context("Triangle count overflow")?;
-                } else if part["kind"] == "grid_map" {
+                } else if part["params"]["retained_kind"]
+                    .as_str()
+                    .or_else(|| part["kind"].as_str())
+                    == Some("grid_map")
+                {
                     result.triangles = result
                         .triangles
                         .checked_add(

@@ -1,10 +1,11 @@
 //! First robotics geometry subset. Unsupported data stays visible as a diagnostic card.
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
 use re_sdk_types::{archetypes as a, components as c};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::instances::{Instance, Instances, Pose, Primitive};
 use rerun_xr_protocol::lines::LineTile;
 use std::collections::BTreeSet;
@@ -13,7 +14,7 @@ pub struct AuxiliaryEntity {
     pub rate_class: &'static str,
     /// Source and first-N delivered primitive instances, before transport splitting.
     pub instance_counts: Option<[usize; 2]>,
-    /// Canonical MESH only; other parts remain exactly source-pose baked.
+    /// Optional canonical tree placement. LINE/INST may bake local POSE but never tree W.
     pub root_from_geometry: Option<[f64; 12]>,
     pub capsules: Option<rerun_xr_protocol::capsules::Capsules>,
     pub path: String,
@@ -226,6 +227,15 @@ impl StoreHub {
             .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
         let query = LatestAtQuery::new(name, time);
         let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+        let geometry_world = |world: [f64; 12], archetype: &str| {
+            if options.is_some_and(|options| options.canonical_placements)
+                && archetype != "rerun.archetypes.Mesh3D"
+            {
+                crate::pose_options::IDENTITY
+            } else {
+                world
+            }
+        };
         let first_world = |world: [f64; 12], path: &EntityPath| {
             options
                 .map(|options| {
@@ -456,7 +466,10 @@ impl StoreHub {
                             &recording.db,
                             &query,
                             path,
-                            &resolved?.target_from_source.to_cols_array(),
+                            &geometry_world(
+                                resolved?.target_from_source.to_cols_array(),
+                                archetype,
+                            ),
                             archetype,
                             options,
                         )
@@ -584,7 +597,13 @@ impl StoreHub {
                             &recording.db,
                             &query,
                             path,
-                            &first_world(resolved?.target_from_source.to_cols_array(), path),
+                            &first_world(
+                                geometry_world(
+                                    resolved?.target_from_source.to_cols_array(),
+                                    archetype,
+                                ),
+                                path,
+                            ),
                             archetype,
                         )
                     })();
@@ -661,7 +680,8 @@ impl StoreHub {
                             )
                             .next()
                             .context("Missing mesh transform")?;
-                        let world = resolved?.target_from_source.to_cols_array();
+                        let world =
+                            geometry_world(resolved?.target_from_source.to_cols_array(), archetype);
                         let canonical = options.is_some_and(|options| options.canonical_meshes);
                         root_from_geometry = canonical.then_some(world);
                         crate::meshes::extract(
@@ -733,7 +753,13 @@ impl StoreHub {
                         crate::marker_styles::arrow_mesh(
                             origin,
                             vectors[0].0.0,
-                            &first_world(resolved?.target_from_source.to_cols_array(), path),
+                            &first_world(
+                                geometry_world(
+                                    resolved?.target_from_source.to_cols_array(),
+                                    archetype,
+                                ),
+                                path,
+                            ),
                             &style,
                             rgba,
                         )
@@ -775,7 +801,13 @@ impl StoreHub {
                             &recording.db,
                             &query,
                             path,
-                            &first_world(resolved?.target_from_source.to_cols_array(), path),
+                            &first_world(
+                                geometry_world(
+                                    resolved?.target_from_source.to_cols_array(),
+                                    archetype,
+                                ),
+                                path,
+                            ),
                         )
                     })();
                     let (instances, reason) = match extracted {
@@ -811,7 +843,10 @@ impl StoreHub {
                         )
                         .next()
                         .context("Missing transform")?;
-                    let matrix = first_world(resolved?.target_from_source.to_cols_array(), path);
+                    let matrix = first_world(
+                        geometry_world(resolved?.target_from_source.to_cols_array(), archetype),
+                        path,
+                    );
                     if archetypes.contains("rerun.archetypes.LineStrips3D") {
                         let strips = a::LineStrips3D::descriptor_strips().component;
                         let colours = a::LineStrips3D::descriptor_colors().component;
@@ -1089,6 +1124,31 @@ impl StoreHub {
                 });
             }
         }
+        if options.is_some_and(|options| options.canonical_placements) {
+            for entity in &mut output {
+                if entity.root_from_geometry.is_some()
+                    || (entity.lines.is_none()
+                        && entity.instances.is_empty()
+                        && entity.mesh.is_none())
+                {
+                    continue;
+                }
+                let path = EntityPath::from(entity.path.as_str());
+                let (_, resolved) = forest
+                    .transform_from_to(
+                        TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                        std::iter::once(source_frame(
+                            &recording.db,
+                            &LatestAtQuery::new(name, time),
+                            &path,
+                        )),
+                        &|_| 1.,
+                    )
+                    .next()
+                    .context("Missing canonical primitive placement")?;
+                entity.root_from_geometry = Some(resolved?.target_from_source.to_cols_array());
+            }
+        }
         #[cfg(feature = "ros")]
         for entity in &mut output {
             entity.provenance = crate::ros::cards::provenance(
@@ -1162,8 +1222,9 @@ pub(crate) fn source_frame(
     query: &LatestAtQuery,
     path: &EntityPath,
 ) -> TransformFrameIdHash {
+    let query = crate::transform_clock::query_for(query, path);
     let component = a::CoordinateFrame::descriptor_frame().component;
-    db.latest_at(query, path, [component])
+    db.latest_at(&query, path, [component])
         .component_batch::<c::TransformFrameId>(component)
         .and_then(|v| v.first().map(TransformFrameIdHash::new))
         .unwrap_or_else(|| TransformFrameIdHash::from_entity_path(path))

@@ -4,6 +4,7 @@ pub mod budget;
 pub mod cache;
 pub mod data;
 pub mod export;
+use crate::scheduled_forest::TransformForest;
 use crate::{
     Recording, StoreHub,
     sampling::{Sample, SamplingQuery},
@@ -13,7 +14,7 @@ use glam::{DAffine3, DQuat, DVec3};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::{Archetype as _, archetypes as a, components as c, encodings::TensorBuffer};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::volumes::{FORMAT_F16, FORMAT_R16, MAX_VOLUME_VOXELS, VolumeTile};
 use std::{
     collections::{BTreeMap, BTreeSet},

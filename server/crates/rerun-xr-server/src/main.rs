@@ -12,6 +12,7 @@ mod live_session;
 mod metadata_chunks;
 mod navigation_session;
 mod paging_inspection;
+mod paging_placements;
 mod paging_prefetch;
 mod paging_requests;
 mod paging_session;
@@ -23,6 +24,10 @@ mod paging_video_tests;
 #[cfg(test)]
 mod panels_integration_tests;
 mod panels_session;
+mod placement_admission;
+#[cfg(test)]
+mod placement_selection_tests;
+mod placement_session;
 mod playback;
 mod pose_session;
 mod primitive_counts;
@@ -651,6 +656,7 @@ struct ClientSession {
     video_frames: Arc<video_transcode::Snapshot>,
     video_transcoded_cap: u32,
     last_density: HashMap<String, Arc<rerun_xr_ingest::density::TimelineDensity>>,
+    placement_updates: bool,
     multi_view: bool,
     metadata_chunks: bool,
     recorded_blueprints: bool,
@@ -740,6 +746,7 @@ impl Default for ClientSession {
             video_frames: Arc::new(video_transcode::Snapshot::default()),
             video_transcoded_cap: 5,
             last_density: HashMap::new(),
+            placement_updates: false,
             multi_view: false,
             metadata_chunks: false,
             recorded_blueprints: false,
@@ -1081,7 +1088,16 @@ impl ClientSession {
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
         let overrides = self.entity_rates.all().clone();
-        rerun_xr_ingest::with_entity_rate_overrides(&overrides, || self.scene_scoped(hub))
+        rerun_xr_ingest::with_entity_rate_overrides(&overrides, || {
+            if !self.visible || !self.placement_updates {
+                return self.scene_scoped(hub);
+            }
+            let store = self.store.clone().context("No active recording")?;
+            let timeline = self.timeline.clone();
+            let cursor = self.time;
+            let cap = self.transform_cap;
+            hub.with_transform_clock(&store, &timeline, cursor, cap, |hub| self.scene_scoped(hub))
+        })
     }
     fn scene_scoped(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
         if self
@@ -1581,6 +1597,16 @@ impl ClientSession {
                 pinholes.push(json!({"entity_idx":entity_idx,"entity_path":entity.path,"projection":projection}));
             }
             if spatial_visible && let Some(tile) = entity.frustum {
+                let (tile, root) = if self.placement_updates {
+                    let projection = entity
+                        .pinhole
+                        .as_ref()
+                        .context("Pinhole frustum missing canonical calibration")?;
+                    let (tile, root) = placement_session::frustum(&tile, projection)?;
+                    (tile, Some(root))
+                } else {
+                    (tile, None)
+                };
                 let payload = tile.encode()?;
                 let id = blob_id(*b"LINE", &payload);
                 blobs.insert(
@@ -1596,7 +1622,17 @@ impl ClientSession {
                     .encode(&payload)?,
                 );
                 entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":"lines","blob_ids":[id],"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                    "params":{"entity_path":entity.path,"role":"pinhole_frustum","rate_class":"depth"},"rate":{"source_hz":0.,"delivered_hz":0.},"density":{"source":16,"delivered":16,"unit":"vertices"}}));
+                    "params":{"entity_path":entity.path,"role":"pinhole_frustum","rate_class":"depth","root_from_geometry":root},"rate":{"source_hz":0.,"delivered_hz":0.},"density":{"source":16,"delivered":16,"unit":"vertices"}}));
+            }
+            if !self.placement_updates
+                && let Some(part) = entities
+                    .last_mut()
+                    .filter(|part| part["params"]["role"] == "pinhole_frustum")
+            {
+                part["params"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("root_from_geometry");
             }
             if let Some(panel) = entity.panel {
                 let base = scalar_record(
@@ -1740,6 +1776,19 @@ impl ClientSession {
                     cloud.delivered_hz,
                 )
             } else if let Some(tile) = entity.frustum {
+                let (tile, root) = if self.placement_updates {
+                    let projection = entity
+                        .pinhole
+                        .as_ref()
+                        .context("Pinhole frustum missing canonical calibration")?;
+                    let (tile, root) = placement_session::frustum(&tile, projection)?;
+                    (tile, Some(root))
+                } else {
+                    (tile, None)
+                };
+                if let Some(root) = root {
+                    params["root_from_geometry"] = json!(root);
+                }
                 let payload = tile.encode()?;
                 let id = blob_id(*b"LINE", &payload);
                 blobs.insert(
@@ -2051,17 +2100,47 @@ impl ClientSession {
                     "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
                 let part = entities.last_mut().unwrap();
                 part["params"]["rate_class"] = json!(entity.rate_class);
+                if self.placement_updates
+                    && root_from_geometry.is_some()
+                    && matches!(kind, "lines" | "instances")
+                {
+                    part["params"]["local_pose_baked"] = json!(true);
+                    retained_placements::primitives::mark(
+                        &mut part["params"],
+                        &poses,
+                        &entity.path,
+                    );
+                }
                 if let Some(counts) = primitive_counts {
                     part["params"]["primitive_counts"] = json!(counts);
                 }
-                if let Some(root) = root_from_geometry {
-                    let copies = poses.copies(&entity.path);
+                if let Some(root) = root_from_geometry.filter(|_| kind != "mesh") {
+                    part["params"]["root_from_geometry"] = json!(root);
+                }
+                if let Some(root) = root_from_geometry.filter(|_| kind == "mesh") {
+                    let native_mesh = entity
+                        .archetypes
+                        .iter()
+                        .any(|name| name == "rerun.archetypes.Mesh3D");
+                    let copies = if native_mesh {
+                        poses.copies(&entity.path)
+                    } else {
+                        1
+                    };
+                    part["params"]["local_pose_baked"] = json!(!native_mesh);
+                    if !native_mesh && self.placement_updates {
+                        retained_placements::primitives::mark(
+                            &mut part["params"],
+                            &poses,
+                            &entity.path,
+                        );
+                    }
                     part["density"]["source"] = json!(source * copies);
                     part["density"]["delivered"] = json!(count * copies);
                     let mut draw_resources = Vec::new();
                     let draws = ids.iter().map(|id| {
                         let mut draw = json!({"blob_id":id,"root_from_mesh":root,"source_root_from_geometry":root,"source_geometry_from_mesh":rerun_xr_ingest::pose_options::IDENTITY,"rate_class":entity.rate_class});
-                        if poses.resources.contains_key(&entity.path) {
+                        if native_mesh && poses.resources.contains_key(&entity.path) {
                             draw["root_from_geometry"]=json!(root);draw["geometry_from_mesh"]=json!(rerun_xr_ingest::pose_options::IDENTITY);
                             poses.attach(&entity.path, &mut draw, &mut draw_resources);
                         }
@@ -2377,10 +2456,108 @@ impl ClientSession {
                 self.rate_cap(class)
             });
         }
-        let parts = self
-            .scene_parts
-            .prepare(entities, scope.as_ref().map(|scope| &scope.due))?;
+        if self.placement_updates {
+            for part in entities
+                .iter_mut()
+                .filter(|part| part["kind"] == "skeleton")
+            {
+                let path = part["params"]["entity_path"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                retained_placements::primitives::mark(&mut part["params"], &poses, &path);
+            }
+        }
+        let mut merged_due = scope.as_ref().map(|scope| scope.due.clone());
+        if let Some(due) = merged_due.as_mut().filter(|_| self.placement_updates) {
+            let any_transform = due
+                .iter()
+                .any(|key| key.class == scene_parts::Class::Transforms as u16);
+            let retained = self
+                .scene_parts
+                .values()
+                .into_iter()
+                .filter(|part| {
+                    scene_parts::SceneParts::key(part).is_ok_and(|key| {
+                        !due.contains(&key)
+                            && (due.contains(&rerun_xr_ingest::live::caps::DeliveryKey {
+                                class: scene_parts::Class::Transforms as u16,
+                                ..key
+                            }) || any_transform
+                                && matches!(
+                                    part["kind"].as_str(),
+                                    Some(
+                                        "image"
+                                            | "image_overlay"
+                                            | "image_overlay_panel"
+                                            | "depth_panel"
+                                    )
+                                ))
+                    })
+                })
+                .collect::<Vec<_>>();
+            let refreshed = retained_placements::refresh(
+                hub,
+                store,
+                &self.timeline,
+                self.time,
+                &retained,
+                self.recorded_plan.as_deref(),
+                &poses,
+                &self.blobs,
+            )?;
+            blobs.extend(refreshed.blobs);
+            for pinhole in refreshed.pinholes {
+                pinholes.retain(|old| old["entity_idx"] != pinhole["entity_idx"]);
+                pinholes.push(pinhole);
+            }
+
+            for part in refreshed.parts {
+                let key = scene_parts::SceneParts::key(&part)?;
+                if !refreshed
+                    .needs_class_hook
+                    .contains(&(key.view_id, key.entity_idx))
+                {
+                    due.insert(key);
+                    entities.push(part);
+                }
+            }
+            for (original, reason) in refreshed.invalid {
+                if original["params"]["role"] == "pinhole_frustum" {
+                    pinholes.retain(|pinhole| pinhole["entity_idx"] != original["entity_idx"]);
+                }
+                let diagnostic = placement_session::invalidated(&original, reason);
+                due.insert(scene_parts::SceneParts::key(&diagnostic)?);
+                entities.push(diagnostic);
+            }
+        }
+        if self.placement_updates {
+            for part in entities
+                .iter_mut()
+                .filter(|part| matches!(part["kind"].as_str(), Some("lines" | "skeleton")))
+            {
+                placement_session::line_radius(&mut part["params"], &poses)?;
+            }
+            placement_session::describe(self, hub, &mut entities)?;
+        }
+        let mut parts = self.scene_parts.prepare(entities, merged_due.as_ref())?;
         parts.retain_resources(&mut blobs, &self.blobs)?;
+        if self.placement_updates {
+            let mut current = parts.values();
+            placement_admission::reduce(self, hub, &mut current, &mut blobs, &poses)?;
+            for part in current
+                .iter()
+                .filter(|part| !part["params"]["retained_lod_reason"].is_null())
+            {
+                if let Some(id) = part["entity_idx"].as_u64()
+                    && !decimated.contains(&(id as u32))
+                {
+                    decimated.push(id as u32);
+                }
+            }
+            parts = scene_parts::SceneParts::default().prepare(current, None)?;
+            parts.retain_resources(&mut blobs, &self.blobs)?;
+        }
         let entities = parts.values();
         graph_session::validate(&entities)?;
         let texture_pixels: usize = blobs
@@ -2876,6 +3053,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|v| v == "instance_poses"));
+    client.placement_updates = client.instance_poses
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "retained_placements"));
     client.rich_series = client.wire_minor >= 1
         && client.multi_view
         && extensions
@@ -2923,8 +3104,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     rerun_xr_connectivity::session::authenticated(device)?;
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();

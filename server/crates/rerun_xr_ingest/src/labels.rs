@@ -1,9 +1,10 @@
 //! Bounded, clear-aware label content with current-cursor frame transforms.
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_sdk_types::components as c;
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use re_types_core::ComponentIdentifier;
 use serde::Serialize;
 use std::collections::BTreeSet;
@@ -20,6 +21,8 @@ pub struct Label {
 }
 #[derive(Clone, Debug, Serialize)]
 pub struct LabelEntity {
+    pub source_kind: String,
+    pub content_sample_time: i64,
     pub path: String,
     pub sample_time: i64,
     pub source_hz: f64,
@@ -71,6 +74,13 @@ fn bounded_text(value: &str, limit: usize) -> (&str, bool) {
     (&value[..end], end < value.len())
 }
 
+#[derive(Clone, Debug)]
+pub struct LabelSampleRequest {
+    pub path: String,
+    pub source_kind: String,
+    pub sample_time: i64,
+    pub content_sample_time: i64,
+}
 impl StoreHub {
     /// Candidate order is stable source path then instance. Nearest-to-user
     /// selection of at most 200 labels belongs to the client camera, not source.
@@ -90,6 +100,7 @@ impl StoreHub {
             visible_paths,
             cap,
             candidate_limit,
+            None,
             None,
         )
     }
@@ -113,6 +124,38 @@ impl StoreHub {
             cap,
             candidate_limit,
             Some(options),
+            None,
+        )
+    }
+    /// Refresh anchors using the exact retained content/geometry rows and current placement.
+    /// Ordinary geometry updates never get advanced by a faster transform clock.
+    pub fn labels_at_sample(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        request: &LabelSampleRequest,
+        candidate_limit: usize,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<LabelSet> {
+        options.validate()?;
+        if options
+            .visible_paths
+            .as_ref()
+            .is_some_and(|paths| !paths.contains(&request.path))
+        {
+            return Ok(LabelSet::default());
+        }
+        let paths = BTreeSet::from([request.path.clone()]);
+        self.labels_at_impl(
+            store,
+            timeline,
+            cursor,
+            Some(&paths),
+            10,
+            candidate_limit,
+            Some(options),
+            Some(request),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -125,6 +168,7 @@ impl StoreHub {
         cap: u32,
         candidate_limit: usize,
         options: Option<&crate::pose_options::GeometryOptions>,
+        exact: Option<&LabelSampleRequest>,
     ) -> Result<LabelSet> {
         ensure!(
             (1..=10).contains(&cap) && (1..=4096).contains(&candidate_limit),
@@ -192,6 +236,42 @@ impl StoreHub {
                 prefixes.into_iter().map(Some).collect::<Vec<_>>()
             };
             for prefix in prefixes {
+                if exact.is_some_and(|request| {
+                    request.path != path.to_string()
+                        || request.source_kind != prefix.unwrap_or("ros_label")
+                }) {
+                    continue;
+                }
+                if let Some(exact) = exact {
+                    let clear =
+                        re_sdk_types::archetypes::Clear::descriptor_is_recursive().component;
+                    let mut ancestor = Some(path.clone());
+                    let mut invalidated = false;
+                    while let Some(parent) = ancestor {
+                        let value = recording.db.latest_at(&current, &parent, [clear]);
+                        let recursive = value
+                            .component_batch::<c::ClearIsRecursive>(clear)
+                            .is_some_and(|values| values.first().is_some_and(|value| *value.0));
+                        if (parent == *path || recursive)
+                            && value
+                                .get(clear)
+                                .and_then(|chunk| chunk.index(Some(&name)))
+                                .is_some_and(|(time, _)| {
+                                    !time.is_static()
+                                        && time.as_i64()
+                                            > exact.sample_time.min(exact.content_sample_time)
+                                })
+                        {
+                            invalidated = true;
+                            break;
+                        }
+                        ancestor = parent.parent();
+                    }
+                    if invalidated {
+                        continue;
+                    }
+                }
+
                 let primary = if present.contains(&custom) {
                     custom
                 } else if let Some(prefix) = prefix {
@@ -213,7 +293,7 @@ impl StoreHub {
                     cap,
                     temporal,
                 };
-                let Some(sample) = crate::sampling::sample(recording, &request, path, primary)?
+                let Some(mut sample) = crate::sampling::sample(recording, &request, path, primary)?
                 else {
                     continue;
                 };
@@ -229,8 +309,13 @@ impl StoreHub {
                     .unwrap_or(custom);
                 let content =
                     crate::sampling::sample(recording, &request, path, content_component)?;
-                let content_query =
-                    LatestAtQuery::new(name, content.as_ref().map_or(cursor, |sample| sample.time));
+                let content_time = exact
+                    .map(|request| request.content_sample_time)
+                    .unwrap_or_else(|| content.as_ref().map_or(cursor, |sample| sample.time));
+                if let Some(exact) = exact {
+                    sample.time = exact.sample_time;
+                }
+                let content_query = LatestAtQuery::new(name, content_time);
                 let query = LatestAtQuery::new(name, sample.time);
                 let mut collapsed_heights = 0usize;
                 let extracted = (|| -> Result<(Vec<Candidate>, usize)> {
@@ -619,6 +704,8 @@ impl StoreHub {
                     Ok((candidates, total))
                 })();
                 let mut entity = LabelEntity {
+                    source_kind: prefix.unwrap_or("ros_label").into(),
+                    content_sample_time: content_time,
                     path: path.to_string(),
                     sample_time: sample.time,
                     source_hz: sample.source_hz,

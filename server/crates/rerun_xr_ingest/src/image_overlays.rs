@@ -1,13 +1,13 @@
 //! Image-space geometry, queried independently from its receiving image.
 //! Geometry retains source entity identity, inherited annotations and native
 //! pixel coordinates. A panel composes inverse(image affine)*overlay affine.
+use crate::scheduled_forest::TransformForest;
 use crate::{StoreHub, sampling::SamplingQuery};
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
 use re_sdk_types::Archetype as _;
 use re_sdk_types::{archetypes as a, components as c};
-use re_tf::TransformForest;
 use re_types_core::ComponentIdentifier;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -574,5 +574,63 @@ impl StoreHub {
             }
         }
         Ok(entities)
+    }
+}
+
+/// Transform-only overlay query. Shape/label/color component rows remain in the
+/// retained scene at their own source time; this query never reads those buffers.
+#[derive(Clone, Debug)]
+pub struct OverlayPlacement {
+    pub path: String,
+    pub image_from_pixel: Option<[f64; 6]>,
+    pub reason: Option<String>,
+}
+impl StoreHub {
+    pub fn overlay_placements_at(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        paths: &BTreeSet<String>,
+    ) -> Result<Vec<OverlayPlacement>> {
+        ensure!(
+            paths.len() <= 65536,
+            "Overlay placement source bound exceeded"
+        );
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .context("Unknown overlay placement recording")?;
+        let name = recording
+            .db
+            .timelines()
+            .into_keys()
+            .find(|name| name.as_str() == timeline)
+            .context("Unknown overlay placement timeline")?;
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let query = LatestAtQuery::new(name, cursor);
+        let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+        Ok(paths
+            .iter()
+            .map(|path| {
+                let entity = EntityPath::from(path.as_str());
+                let frame = crate::robotics::source_frame(&recording.db, &query, &entity);
+                match crate::depth::image_affine(&forest, frame) {
+                    Ok(affine) => OverlayPlacement {
+                        path: path.clone(),
+                        image_from_pixel: Some(affine.map(f64::from)),
+                        reason: None,
+                    },
+                    Err(error) => OverlayPlacement {
+                        path: path.clone(),
+                        image_from_pixel: None,
+                        reason: Some(error.to_string()),
+                    },
+                }
+            })
+            .collect())
     }
 }

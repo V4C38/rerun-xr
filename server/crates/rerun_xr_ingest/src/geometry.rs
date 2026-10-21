@@ -1,10 +1,11 @@
 //! M1 point extraction. Coordinates stay in the Rerun root frame.
 use crate::StoreHub;
+use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
 use re_sdk_types::{archetypes, components};
-use re_tf::{TransformForest, TransformFrameIdHash};
+use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::Point;
 use serde::Serialize;
 

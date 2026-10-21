@@ -40,15 +40,16 @@ pub struct TypedCameraEntity {
     pub pinhole: Option<Projection>,
     pub reason: Option<String>,
 }
-fn pinhole_frame(
+pub(super) fn pinhole_frame(
     recording: &Recording,
     query: &LatestAtQuery,
     path: &EntityPath,
 ) -> TransformFrameIdHash {
+    let query = crate::transform_clock::query_for(query, path);
     let component = a::Pinhole::descriptor_child_frame().component;
     recording
         .db
-        .latest_at(query, path, [component])
+        .latest_at(&query, path, [component])
         .component_batch::<c::TransformFrameId>(component)
         .and_then(|v| v.first().map(TransformFrameIdHash::new))
         .unwrap_or_else(|| TransformFrameIdHash::from_entity_path(path))
@@ -68,7 +69,11 @@ pub(crate) fn camera_path(
             pinhole_frame(recording, query, path) == root
                 && recording
                     .db
-                    .latest_at(query, path, [intrinsics])
+                    .latest_at(
+                        &crate::transform_clock::query_for(query, path),
+                        path,
+                        [intrinsics],
+                    )
                     .component_batch_raw(intrinsics)
                     .is_some_and(|v| !v.is_empty())
         })

@@ -6,6 +6,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+thiserror = "=2.0.21"
+itertools = "=0.15.0"
+
 re_dataframe = { workspace = true, optional = true }
 re_sorbet = { workspace = true, optional = true }
 fjadra = { version = "=0.2.1", path = "../../vendor/fjadra" }

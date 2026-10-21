@@ -215,16 +215,46 @@ pub fn extract(
             {
                 continue;
             }
+            super::placement_session::restore(&mut part);
             if part["kind"] != "volume" {
                 entities.push(part);
                 continue;
             }
             let local: [f64; 12] =
                 serde_json::from_value(part["params"]["entity_from_volume"].clone())?;
-            match hub.volume_transform_at(&store,&client.timeline,client.time,&path,&local,transform_options){
-    Ok((matrix,lo,hi))=>{part["params"]["world_from_volume"]=json!(matrix);part["params"]["bounds_min"]=json!(lo);part["params"]["bounds_max"]=json!(hi);for id in part["blob_ids"].as_array().context("Invalid volume resource")?{let id=id.as_u64().context("Invalid volume identity")?;blobs.insert(id,client.blobs.get(&id).context("Retained volume bytes missing")?.clone());}entities.push(part);},
-    Err(error)=>entities.push(json!({"view_id":0,"entity_idx":client.entities[&path],"kind":"unsupported","blob_ids":[],"params":{"entity_path":path,"rate_class":"volumes","reason":error.to_string()}}))
-   }
+            match hub.volume_transform_at(
+                &store,
+                &client.timeline,
+                client.time,
+                &path,
+                &local,
+                transform_options,
+            ) {
+                Ok((matrix, lo, hi)) => {
+                    part["params"]["world_from_volume"] = json!(matrix);
+                    part["params"]["bounds_min"] = json!(lo);
+                    part["params"]["bounds_max"] = json!(hi);
+                    for id in part["blob_ids"]
+                        .as_array()
+                        .context("Invalid volume resource")?
+                    {
+                        let id = id.as_u64().context("Invalid volume identity")?;
+                        blobs.insert(
+                            id,
+                            client
+                                .blobs
+                                .get(&id)
+                                .context("Retained volume bytes missing")?
+                                .clone(),
+                        );
+                    }
+                    entities.push(part);
+                }
+                Err(error) => entities.push(super::placement_session::invalidated(
+                    &part,
+                    error.to_string(),
+                )),
+            }
         }
     }
     for entity in extracted {

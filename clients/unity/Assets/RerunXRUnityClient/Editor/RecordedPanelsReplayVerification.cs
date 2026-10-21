@@ -37,7 +37,7 @@ namespace RerunXR.Spikes.Editor
         static bool Settled(WorkspacePresenter presenter)=>presenter.Session.SceneRevision>revision&&presenter.Session.Scene.MatchesCursor("recording",target)&&presenter.Session.Timeline.Current.t==target&&!presenter.Loading&&presenter.motion.Opacity>.999f&&presenter.motion.PoseAtRest&&++stable>=6;
         static RecordedTextPanelRenderer Status(WorkspacePresenter p)=>p.TextPanels.FirstOrDefault(panel=>!panel.LogMode&&p.Session.Scene.Representations.Any(entity=>entity.view_id==panel.ViewId&&PathOf(entity)=="/documents/status"));
         static double nextProgress;
-        static void Click(RecordedTextPanelRenderer panel,float x,float y){var origin=panel.transform.TransformPoint(new Vector3(x,y,-100));var ray=new Ray(origin,panel.transform.forward);panel.Pointer(ray,true,true);panel.Pointer(ray,false,false);}
+        static void Click(RecordedTextPanelRenderer panel,float x,float y){var origin=panel.transform.TransformPoint(new Vector3(x,y,-100));var ray=new Ray(origin,panel.transform.forward);Need(panel.RaycastDistance(ray,out var distance),$"log control ray missed: interactive={panel.Interactive}, alpha={panel.GetComponent<CanvasGroup>().alpha}, scale={panel.transform.lossyScale}, distance={distance}");panel.Pointer(ray,true,true);panel.Pointer(ray,false,false);}
         static void Update()
         {
             if(!SessionState.GetBool(Active,false))return;
@@ -52,7 +52,8 @@ namespace RerunXR.Spikes.Editor
                 }
                 if(stage==1){Seek(p,(long)reference["document_running_time"]);stage=2;return;}
                 if(stage==2){
-                    if(!Settled(p)||p.TextPanels.FirstOrDefault(panel=>panel.LogMode)?.Page==null)return;
+                    var readyLog=p.TextPanels.FirstOrDefault(panel=>panel.LogMode);
+                    if(!Settled(p)||readyLog?.Page==null||!readyLog.Interactive)return;
                     VerifySignals(p);Need(p.PlotPanels.Single(panel=>panel.ViewId==plotView).AllTracesPopulated,"source traces have no mesh vertices");
                     pixelChecks=RerunXR.Presentation.Editor.RecordedPanelRenderingVerification.Verify(Path.Combine(Output,"uncertainty-trace-gpu.png"));
                     var document=Status(p);Need(document!=null&&document.SourceDocument.StartsWith("Running",StringComparison.Ordinal),"source plain document not shown");retainedDocument=document;

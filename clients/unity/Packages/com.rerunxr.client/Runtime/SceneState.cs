@@ -119,7 +119,7 @@ namespace RerunXR.Client
                 if (entity.kind == "voxel_grid") VoxelParameters.Read(entity.Parameters).ValidateReferences(entity.blob_ids);
                 if (entity.kind == "grid_map") GridParameters.Read(entity.Parameters, entity.blob_ids);
                 if(entity.kind=="mesh") {var draws=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null)draws.ValidateTile(id,new MeshTile(bytes), poseId => { var poseBytes=blobs?.Get(poseId);return poseBytes==null?null:new PoseWire(poseBytes); });}}
-                if(entity.kind=="points") PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);
+                if(entity.kind=="points"||entity.kind=="lines"||entity.kind=="skeleton"||entity.kind=="instances") PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);
                 if((entity.kind=="image"||entity.kind=="image_overlay_panel")&&(entity.Parameters["image_layers"]!=null||entity.Parameters["overlay_layers"]!=null)) ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if (entity.kind == "depth" || entity.kind == "depth_panel")
                 {
@@ -159,6 +159,7 @@ namespace RerunXR.Client
                         }
                     }
                 }
+                    if(entity.Parameters["radius_scale"] is JToken radiusScale){if(entity.kind!="lines"&&entity.kind!="skeleton"||radiusScale.Type!=JTokenType.Float&&radiusScale.Type!=JTokenType.Integer||double.IsNaN(radiusScale.Value<double>())||double.IsInfinity(radiusScale.Value<double>())||radiusScale.Value<double>()<0||radiusScale.Value<double>()>float.MaxValue)throw new InvalidDataException("Invalid LINE source radius scale");}
                     if(entity.Parameters["entity_rate"]is JObject entityRate){var declared=new EntityRate(entityRate);if(!caps.TryGetValue(declared.Class,out var classCap)||classCap!=declared.ClassCap)throw new InvalidDataException("Entity override class cap differs from scene acknowledgement");}
                     representations.Add(entity);
                 }

@@ -19,6 +19,7 @@ namespace RerunXR.Presentation
         public Bounds LocalBounds;
         public int Count,BaseOffset,ArgumentIndex,SampleCount;
         public uint PoseIndex;
+        public float? RadiusScale;
         public float MaxWorldRadius,MaxScreenRadius;
         public bool HasArgumentCount,TextureOpaque;
     }

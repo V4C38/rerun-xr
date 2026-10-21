@@ -4,5 +4,26 @@
     "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/conversions/yuv_converter.wgsl": "55db484284de06237be3a0e51f3c3bd24e5da66903592bf13dbbfbe0edd5443d",
     "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/conversions/bayer_converter.wgsl": "3bb4dcf25fd8ad4430d1c06b4247de455455c4a0c814264e0d951f2dc2d9a395"
   },
-  "scope": "Original pinned GPU sample_yuv/srgb_from_yuv and channel_at/demosaic, compute wrapper only; 4x4 nonneutral fixture, no production image/voxel decoder imports"
+  "scope": "Original pinned GPU sample_yuv/srgb_from_yuv and channel_at/demosaic, compute wrapper only; 4x4 nonneutral fixture, no production image/voxel decoder imports",
+  "edge_cases": {
+    "fixture": "pinned-pixel-edges.json",
+    "cases": 4,
+    "pixels": 56,
+    "scope": "Unmodified original WGSL I420 addressing at2x2 and4x6",
+    "adapter": "AdapterInfo { name: \"Apple M2\", vendor: 0, device: 0, device_type: IntegratedGpu, driver: \"\", driver_info: \"\", backend: Metal }",
+    "generated_shader_sha256": "26825348722c3027c617f744afe2a710813a123ebbaccfc38a42fdaf45a3ea91"
+  },
+  "color_decode": {
+    "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+    "functions": "Unmodified normalize_range and decode_color from original rectangle_fs.wgsl plus complete original utils/srgb.wgsl",
+    "sources": {
+      "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/rectangle_fs.wgsl": "6953ebf1eef1966ed75792fe9bdfdca6fe4dd818c3c20d49f0db80dc5ed9aecb",
+      "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/utils/srgb.wgsl": "82739c1640bb645eb0e956a2eee7a34dbe1b9f31ce7bc95798c1887ea03cdb19",
+      "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/types.wgsl": "c560659c7bb5b89357c5ffd1000175a0a859f5c0dbeb5004c21f07a69a8b5e81",
+      "/Volumes/M2_EXT_1/Development/Caches/cargo/git/checkouts/rerun-a43287467504da0a/da3164f/crates/viewer_support/re_renderer/shader/rectangle.wgsl": "cba8a32c7ac0cee417c08eacc7b8b5a1c9533262a1d03051f143d1e863353231"
+    },
+    "generated_shader_sha256": "33121f80f248770c66dbfbdb289ce1af879afb44c134b3b56631969fbd16edf7",
+    "fixture": "pinned-color-decode.json",
+    "cases": 168
+  }
 }

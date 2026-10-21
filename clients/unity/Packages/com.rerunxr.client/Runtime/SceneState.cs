@@ -20,7 +20,7 @@ namespace RerunXR.Client
         public override string ToString() => $"{ViewId}:{EntityIndex}";
     }
     public sealed class Rate { public double delivered_hz; public double source_hz; }
-    public sealed class Density { public int delivered; public int source; public string unit = "points"; }
+    public sealed class Density { public long delivered; public long source; public string unit = "points"; }
     public class ScenePart
     {
         public string kind = "points";
@@ -72,10 +72,10 @@ namespace RerunXR.Client
             var labelCount=0; var labelBytes=0;
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
-            foreach (var name in new[] { "points", "images", "depth", "meshes", "video_transcoded" })
+            foreach (var name in new[] { "points", "images", "depth", "meshes", "transforms", "video_transcoded" })
             {
                 var value = snapshot.class_rates[name]; if (value == null) continue;
-                var maximum = name == "meshes" ? 2 : (name == "depth" || name == "video_transcoded") ? 5 : 10;
+                var maximum = name == "transforms" ? 30 : name == "meshes" ? 2 : (name == "depth" || name == "video_transcoded") ? 5 : 10;
                 if (value.Type != JTokenType.Integer || !int.TryParse(value.ToString(Formatting.None), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) || cap < snapshot.min_rate || cap > maximum) throw new InvalidDataException("Invalid scene class rate");
                 caps[name] = cap;
             }
@@ -99,7 +99,9 @@ namespace RerunXR.Client
                 if(labelCount>4096||labelBytes>1024*1024)throw new InvalidDataException("Label candidates exceed scene residency limit");
                 if (entity.kind == "voxel_grid") VoxelParameters.Read(entity.Parameters).ValidateReferences(entity.blob_ids);
                 if (entity.kind == "grid_map") GridParameters.Read(entity.Parameters, entity.blob_ids);
-                if(entity.kind=="mesh") {var draws=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null)draws.ValidateTile(id,new MeshTile(bytes));}}
+                if(entity.kind=="mesh") {var draws=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null)draws.ValidateTile(id,new MeshTile(bytes), poseId => { var poseBytes=blobs?.Get(poseId);return poseBytes==null?null:new PoseWire(poseBytes); });}}
+                if(entity.kind=="points") PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);
+                if((entity.kind=="image"||entity.kind=="image_overlay_panel")&&(entity.Parameters["image_layers"]!=null||entity.Parameters["overlay_layers"]!=null)) ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if (entity.kind == "depth" || entity.kind == "depth_panel")
                 {
                     if(entity.blob_ids.Length!=1)throw new InvalidDataException("Depth presentation needs one DPTH blob");
@@ -121,7 +123,7 @@ namespace RerunXR.Client
                         resolution[0].Type != JTokenType.Integer || resolution[1].Type != JTokenType.Integer ||
                         resolution[0].Value<long>() < 1 || resolution[0].Value<long>() > 4096 || resolution[1].Value<long>() < 1 || resolution[1].Value<long>() > 4096 ||
                         resolution[0].Value<long>() * resolution[1].Value<long>() > 921600 || opacity == null || (opacity.Type != JTokenType.Float && opacity.Type != JTokenType.Integer) ||
-                        double.IsNaN(opacity.Value<double>()) || opacity.Value<double>() < 0 || opacity.Value<double>() > 1 || (int?)entity.Parameters["filter"] != 1)
+                        double.IsNaN(opacity.Value<double>()) || opacity.Value<double>() < 0 || opacity.Value<double>() > 1 || (int?)entity.Parameters["filter"] < 1 || (int?)entity.Parameters["filter"] > 3 || entity.Parameters["filter"]?.Type != JTokenType.Integer)
                         throw new InvalidDataException("Invalid image panel parameters");
                     var plane = entity.Parameters["image_plane"];
                     if (plane != null && plane.Type != JTokenType.Null)

@@ -15,6 +15,7 @@ import subprocess
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--sdk',type=Path,required=True)
 parser.add_argument('--scratch',type=Path,required=True)
+parser.add_argument('--edge-dimensions',action='store_true',help='Original I4202x2/4x6 packed-row edge cases')
 args=parser.parse_args()
 args.scratch=args.scratch.resolve()
 assert str(args.scratch).startswith('/Volumes/'), 'Oracle build must remain on external SSD'
@@ -32,10 +33,13 @@ for stem in ['yuv','bayer']:
  let coords=id.xy;if(any(coords>=vec2u(4,4))){return;}
 '''
     source+=('let yuv=sample_yuv(uniform_buffer.yuv_layout,input_texture,coords,uniform_buffer.target_texture_size);output[id.y*4u+id.x]=vec4f(srgb_from_yuv(yuv,uniform_buffer.yuv_matrix_coefficients,uniform_buffer.yuv_range),1.);' if stem=='yuv' else 'output[id.y*4u+id.x]=vec4f(demosaic(coords)/255.,1.);')+'\n}\n'
+    if args.edge_dimensions and stem=='yuv':
+        source=source.replace('coords>=vec2u(4,4)','coords>=uniform_buffer.target_texture_size').replace('id.y*4u+id.x','id.y*uniform_buffer.target_texture_size.x+id.x')
     (args.scratch/('original-'+stem+'.wgsl')).write_text(source)
 repo=Path(__file__).resolve().parent
 (args.scratch/'src/bin').mkdir(parents=True,exist_ok=True)
-shutil.copy2(repo/'oracles/pixel-formats.rs',args.scratch/'src/bin/pixel_formats.rs')
+binary='pixel_edges' if args.edge_dimensions else 'pixel_formats'
+shutil.copy2(repo/('oracles/pixel-edges.rs' if args.edge_dimensions else 'oracles/pixel-formats.rs'),args.scratch/('src/bin/'+binary+'.rs'))
 shutil.copy2(repo/'oracles/pixel-formats.Cargo.lock',args.scratch/'Cargo.lock')
 (args.scratch/'Cargo.toml').write_text('''[package]
 name="pinned-colormap-oracle"
@@ -48,7 +52,7 @@ bytemuck={version="1",features=["derive"]}
 serde_json="1"
 ''')
 target=Path(os.environ['RERUN_XR_BUILDS'])/'m2/pixel-format-oracle-target'
-subprocess.run(['cargo','build','--manifest-path',str(args.scratch/'Cargo.toml'),'--locked','--release','--target-dir',str(target),'--bin','pixel_formats'],check=True)
-subprocess.run([str(target/'release/pixel_formats')],cwd=args.scratch,check=True)
+subprocess.run(['cargo','build','--manifest-path',str(args.scratch/'Cargo.toml'),'--locked','--release','--target-dir',str(target),'--bin',binary,'-j2'],check=True)
+subprocess.run([str(target/'release'/binary)],cwd=args.scratch,check=True)
 (args.scratch/'PROVENANCE.json').write_text(json.dumps(provenance,indent=2)+'\n')
-print(args.scratch/'pixel-formats-golden.json')
+print(args.scratch/('pixel-edge-golden.json' if args.edge_dimensions else 'pixel-formats-golden.json'))

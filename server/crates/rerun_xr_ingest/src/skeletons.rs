@@ -81,6 +81,41 @@ impl StoreHub {
         cap: u32,
         max_connections: usize,
     ) -> Result<Vec<SkeletonEntity>> {
+        self.skeletons_at_impl(store, timeline, cursor, visible, cap, max_connections, None)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn skeletons_at_with_options(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        visible: Option<&BTreeSet<String>>,
+        cap: u32,
+        max_connections: usize,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<Vec<SkeletonEntity>> {
+        options.validate()?;
+        self.skeletons_at_impl(
+            store,
+            timeline,
+            cursor,
+            visible.or(options.visible_paths.as_ref()),
+            cap,
+            max_connections,
+            Some(options),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn skeletons_at_impl(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        visible: Option<&BTreeSet<String>>,
+        cap: u32,
+        max_connections: usize,
+        options: Option<&crate::pose_options::GeometryOptions>,
+    ) -> Result<Vec<SkeletonEntity>> {
         ensure!(
             (1..=10).contains(&cap) && (1..=65536).contains(&max_connections),
             "Invalid skeleton query bounds"
@@ -112,6 +147,7 @@ impl StoreHub {
         let class = a::Points3D::descriptor_class_ids().component;
         let keypoint = a::Points3D::descriptor_keypoint_ids().component;
         let mut result = vec![];
+        let mut remaining = max_connections;
         for path in recording.db.sorted_entity_paths() {
             if visible.is_some_and(|visible| !visible.contains(&path.to_string())) {
                 continue;
@@ -175,26 +211,74 @@ impl StoreHub {
                     .into_iter()
                     .map(|v| v.0.0)
                     .collect::<Vec<_>>();
-                let (mut lines, source) =
-                    connections(&points, &classes, &keypoints, &context, max_connections)?;
-                if lines.strips.is_empty() {
+                let limit = if options.is_some() {
+                    remaining
+                } else {
+                    max_connections
+                };
+                let (base, source) = connections(&points, &classes, &keypoints, &context, limit)?;
+                let poses = options
+                    .map(|o| o.instances(&path.to_string()))
+                    .unwrap_or(std::slice::from_ref(&crate::pose_options::IDENTITY));
+                let source = source
+                    .checked_mul(poses.len())
+                    .context("Skeleton count overflow")?;
+                entity.source_connections = source;
+                if base.strips.is_empty() {
+                    if source > 0 {
+                        entity.reason =
+                            Some(format!("Skeleton connections reduced from {source} to0"));
+                    }
                     return Ok(());
                 }
                 let (_, resolved) = forest
                     .transform_from_to(
                         TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root()),
-                        std::iter::once(crate::robotics::source_frame(&recording.db, &query, path)),
+                        std::iter::once(crate::robotics::source_frame(
+                            &recording.db,
+                            if options.is_some() { &current } else { &query },
+                            path,
+                        )),
                         &|_| 1.,
                     )
                     .next()
                     .context("Missing skeleton source transform")?;
-                let matrix = resolved?.target_from_source.to_cols_array();
-                for point in lines.strips.iter_mut().flatten() {
-                    *point = crate::robotics::transform(&matrix, *point);
+                let world = resolved?.target_from_source.to_cols_array();
+                let mut lines = LineTile {
+                    strips: vec![],
+                    colours: vec![],
+                    radius: base.radius,
+                    screen_space: base.screen_space,
+                };
+                for pose in poses {
+                    let matrix = crate::pose_options::compose(&world, pose);
+                    for (strip, color) in base.strips.iter().zip(&base.colours) {
+                        if lines.strips.len() >= limit {
+                            break;
+                        }
+                        lines.strips.push(
+                            strip
+                                .iter()
+                                .map(|p| crate::robotics::transform(&matrix, *p))
+                                .collect(),
+                        );
+                        lines.colours.push(*color);
+                    }
+                    if lines.strips.len() >= limit {
+                        break;
+                    }
                 }
                 lines.encode()?;
-                entity.source_connections = source;
                 entity.delivered_connections = lines.strips.len();
+                if options.is_some() {
+                    remaining -= entity.delivered_connections;
+                }
+                if entity.delivered_connections < source {
+                    entity.reason = Some(format!(
+                        "Skeleton connections reduced from {source} to{}",
+                        entity.delivered_connections
+                    ));
+                }
                 entity.lines = Some(lines);
                 Ok(())
             })();
@@ -261,6 +345,63 @@ mod tests {
                 .strips
                 .is_empty()
         );
+        Ok(())
+    }
+    #[test]
+    fn repeated_skeletons_have_one_global_cap_and_preserve_pose_coordinates() -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("pose_skeleton_global_budget").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log("world", &a::AnnotationContext::new(annotation().0))?;
+        rec.log("world", &a::Transform3D::from_translation([10., 0., 0.]))?;
+        for path in ["world/a", "world/b"] {
+            rec.log(
+                path,
+                &a::Points3D::new([[0., 0., 0.], [1., 0., 0.]])
+                    .with_class_ids([7])
+                    .with_keypoint_ids([10, 11]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        let mut options = crate::pose_options::GeometryOptions {
+            canonical_meshes: true,
+            ..Default::default()
+        };
+        let mut translated = crate::pose_options::IDENTITY;
+        translated[9] = 100.;
+        for path in ["/world/a", "/world/b"] {
+            options
+                .poses
+                .insert(path.into(), vec![crate::pose_options::IDENTITY, translated]);
+        }
+        let result = hub.skeletons_at_with_options(&id, "frame", 0, None, 10, 3, &options)?;
+        assert_eq!(
+            result
+                .iter()
+                .map(|e| e.delivered_connections)
+                .sum::<usize>(),
+            3
+        );
+        assert_eq!(
+            result.iter().map(|e| e.source_connections).sum::<usize>(),
+            8
+        );
+        let first = result.iter().find(|e| e.path == "/world/a").unwrap();
+        assert_eq!(
+            first.lines.as_ref().unwrap().strips[2],
+            vec![[110., 0., 0.], [111., 0., 0.]]
+        );
+        assert!(result.iter().all(|e| e.reason.is_some()));
         Ok(())
     }
     #[test]

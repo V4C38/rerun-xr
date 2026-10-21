@@ -80,7 +80,9 @@ namespace RerunXR.Spikes.Editor
             var depthPanels = presenter.gameObject.AddComponent<DepthPanelRenderer>(); depthPanels.points = renderer; depthPanels.motion = motion; depthPanels.theme = theme; depthPanels.material = depthPanelMaterial; presenter.depthPanels = depthPanels;
             var planeMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/ImagePlane.mat");
             if (planeMaterial == null) { planeMaterial = new Material(Shader.Find("RerunXR/ImagePlane")); AssetDatabase.CreateAsset(planeMaterial, Root + "Settings/ImagePlane.mat"); }
-            var images = presenter.gameObject.AddComponent<ImagePanelRenderer>(); images.motion = motion; images.theme = theme; images.points = renderer; images.material = planeMaterial; presenter.images = images;
+            var filteredImageMaterial=AssetDatabase.LoadAssetAtPath<Material>(Root+"Settings/ImagePanel.mat");
+            if(filteredImageMaterial==null){filteredImageMaterial=new Material(Shader.Find("RerunXR/ImagePanel"));AssetDatabase.CreateAsset(filteredImageMaterial,Root+"Settings/ImagePanel.mat");}
+            var images = presenter.gameObject.AddComponent<ImagePanelRenderer>(); images.filteredMaterial=filteredImageMaterial; images.motion = motion; images.theme = theme; images.points = renderer; images.material = planeMaterial; presenter.images = images;
             presenter.view = camera; presenter.points = renderer; presenter.motion = motion; presenter.theme = theme;
             var input = presenter.gameObject.AddComponent<WorkspaceManipulator>(); input.presenter = presenter; input.motion = motion; input.view = camera;
             PlayerSettings.productName = "Rerun XR";

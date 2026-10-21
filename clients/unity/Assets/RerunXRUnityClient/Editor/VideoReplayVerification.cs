@@ -20,7 +20,7 @@ namespace RerunXR.Spikes.Editor
     public static class VideoReplayVerification
     {
         const string Active="rerunxr.video.real.active",Deadline="rerunxr.video.real.deadline";
-        static int stage,index,stable;static long revision,target,startFrames;static double playStarted;
+        static int stage,index,stable;static long revision,target,startFrames;static double playStarted,diagnosticAt;
         static JObject reference;static JArray cases;static Task request;static uint hiddenView,hiddenEntity,retainedStream;static int pixelChecks;
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"video");
         static VideoReplayVerification(){EditorApplication.update+=Update;}
@@ -49,13 +49,21 @@ namespace RerunXR.Spikes.Editor
                 Require(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0")),"verification timeout at stage "+stage);
                 if(!EditorApplication.isPlaying)return;
                 if(request!=null){if(!request.IsCompleted)return;request.GetAwaiter().GetResult();request=null;}
-                var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p==null||!p.Ready||p.Session?.Blueprint==null)return;
+                var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p!=null&&p.Session!=null&&EditorApplication.timeSinceStartup>=diagnosticAt){
+                    diagnosticAt=EditorApplication.timeSinceStartup+10;
+                    var state=new{stage,index,target,ready=p.Ready,loading=p.Loading,scene_revision=p.Session.SceneRevision,cursor=p.Session.Timeline.Current.t,error=p.PresentationError,
+                        native=p.Session.Videos.Configurations.Select(config=>new{stream=config.StreamId,target=config.TargetPts,presented=p.videos.PresentedPts(config.StreamId),drained=p.videos.Drained(config.StreamId),error=p.videos.DecoderError(config.StreamId)}).ToArray(),
+                        images=p.Session.Scene.Representations.Where(entity=>entity.kind=="image").Select(entity=>new{entity.view_id,entity.entity_idx,ids=entity.blob_ids,complete=entity.blob_ids.All(id=>p.images.Get(id)?.Complete==true),presented=p.images.TryPresented(entity.Key,out var id,out _,out _)?(ulong?)id:null}).ToArray()};
+                    File.WriteAllText(Path.Combine(Output,"replay-progress.json"),JsonConvert.SerializeObject(state,Formatting.Indented));
+                }
+                if(p==null||!p.Ready||p.Session?.Blueprint==null)return;
                 Require(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");
                 // Run() triggers a domain reload when entering play mode.
                 if(reference==null){reference=JObject.Parse(File.ReadAllText(Path.Combine(Output,"source-reference.json")));cases=(JArray)reference["samples"];}
                 if(stage==0)
                 {
                     if(p.Loading || p.WorkspacePanels.VisibleViews.Length==0)return;
+                    Require(p.Session.MaxVideoPixels>=2304000,"this 1920x1200 recording requires --rerun-xr-max-video-px 2304000 for the two-native/two-JPEG test; the default cap intentionally uses JPEG fallback");
                     RerunXR.Presentation.Editor.VideoDecoderVerification.Verify();RerunXR.Presentation.Editor.VideoRenderingVerification.Verify();
                     foreach(var view in ((JArray)p.Session.Blueprint["views"]).OfType<JObject>())if((string)view["presentation"]!="video_panel")p.WorkspacePanels.SetViewVisible(view["view_id"].Value<uint>(),false);
                     Seek(p,cases[0]["cursor"].Value<long>());stage=1;return;

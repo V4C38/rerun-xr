@@ -343,6 +343,46 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn pinned_static_pose_is_initial_state_and_temporal_atomic_rows_override() -> Result<()> {
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("static_pose_transaction_semantics").memory()?;
+        rec.log_static(
+            "object",
+            &a::InstancePoses3D::new().with_translations([[7., 0., 0.]]),
+        )?;
+        rec.log_static(
+            "only_static",
+            &a::InstancePoses3D::new().with_translations([[3., 0., 0.]]),
+        )?;
+        for tick in [0, 10] {
+            rec.set_time_sequence("frame", tick);
+            rec.log(
+                "object",
+                &a::InstancePoses3D::new().with_translations([[tick as f32, 0., 0.]]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let id = hub
+            .catalog()
+            .into_iter()
+            .find(|r| r.recording)
+            .unwrap()
+            .store_id;
+        for (cursor, expected) in [(-1, 7.), (0, 0.), (10, 10.), (-1, 7.)] {
+            let values = hub.instance_poses_at(&id, "frame", cursor, None, 30, 256)?;
+            let object = values.iter().find(|v| v.path == "/object").unwrap();
+            assert_eq!(object.local_from_instances[0][9], expected);
+            assert_eq!(object.source_hz, 3.); // one transition over ten sequence ticks at 30 ticks/sec.
+            let stat = values.iter().find(|v| v.path == "/only_static").unwrap();
+            assert_eq!((stat.source_hz, stat.delivered_hz), (0., 0.));
+        }
+        Ok(())
+    }
+    #[test]
     fn bounds_apply_each_local_pose_and_current_world_transform_exactly() -> Result<()> {
         let world = [1., 0., 0., 0., 1., 0., 0., 0., 1., 10., 0., 0.];
         let pose = [0., 1., 0., -1., 0., 0., 0., 0., 1., 2., 0., 0.];

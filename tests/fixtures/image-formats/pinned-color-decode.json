@@ -1,0 +1,4373 @@
+{
+  "adapter": "AdapterInfo { name: \"Apple M2\", vendor: 0, device: 0, device_type: IntegratedGpu, driver: \"\", driver_info: \"\", backend: Metal }",
+  "cases": [
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056997505,
+        1048608897,
+        1040220289,
+        1065353216
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048608897,
+        1040220289,
+        1031831681,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056997505,
+        1048608897,
+        1040220289,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040220289,
+        1048608897,
+        1056997505,
+        1065353216
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031831681,
+        1040220289,
+        1048608897,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040220289,
+        1048608897,
+        1056997505,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046284937,
+        1028784111,
+        1013753310,
+        1065353216
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037896329,
+        1020395503,
+        1005364702,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046284937,
+        1028784111,
+        1013753310,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013753310,
+        1028784111,
+        1046284937,
+        1065353216
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005364702,
+        1020395503,
+        1037896329,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013753310,
+        1028784111,
+        1046284937,
+        1056964608
+      ],
+      "name": "u8",
+      "source_display_bits": [
+        1124073472,
+        1115684864,
+        1107296256,
+        1124007936,
+        0,
+        1132396544,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048608897,
+        1052819650,
+        1054925026,
+        1065353216
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1044447555,
+        1049673971,
+        1051255067,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048608897,
+        1052819650,
+        1054925026,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054925026,
+        1052819650,
+        1048608897,
+        1065353216
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1051255067,
+        1049673971,
+        1044447555,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054925026,
+        1052819650,
+        1048608897,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028784111,
+        1039109717,
+        1042672393,
+        1065353216
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1025356969,
+        1035200224,
+        1039741911,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028784111,
+        1039109717,
+        1042672393,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042672393,
+        1039109717,
+        1028784111,
+        1065353216
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1039741911,
+        1035200224,
+        1025356969,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042672393,
+        1039109717,
+        1028784111,
+        1061175361
+      ],
+      "name": "i8",
+      "source_display_bits": [
+        3263168512,
+        3254779904,
+        3246391296,
+        1115553792,
+        3271557120,
+        1123942400,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964736,
+        1048576128,
+        1040187520,
+        1065353216
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576128,
+        1040187520,
+        1031798912,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964736,
+        1048576128,
+        1040187520,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187520,
+        1048576128,
+        1056964736,
+        1065353216
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031798912,
+        1040187520,
+        1048576128,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187520,
+        1048576128,
+        1056964736,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046163320,
+        1028678925,
+        1013652804,
+        1065353216
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037774712,
+        1020290317,
+        1005264196,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046163320,
+        1028678925,
+        1013652804,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652804,
+        1028678925,
+        1046163320,
+        1065353216
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005264196,
+        1020290317,
+        1037774712,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652804,
+        1028678925,
+        1046163320,
+        1056964608
+      ],
+      "name": "u16",
+      "source_display_bits": [
+        1191182336,
+        1182793728,
+        1174405120,
+        1191182080,
+        0,
+        1199570688,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576128,
+        1052770496,
+        1054867680,
+        1065353216
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1044381952,
+        1049624768,
+        1051197664,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576128,
+        1052770496,
+        1054867680,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054867680,
+        1052770496,
+        1048576128,
+        1065353216
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1051197664,
+        1049624768,
+        1044381952,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054867680,
+        1052770496,
+        1048576128,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028678925,
+        1038982096,
+        1042582366,
+        1065353216
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1025264638,
+        1035089175,
+        1039585631,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028678925,
+        1038982096,
+        1042582366,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042582366,
+        1038982096,
+        1028678925,
+        1065353216
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1039585631,
+        1035089175,
+        1025264638,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042582366,
+        1038982096,
+        1028678925,
+        1061158976
+      ],
+      "name": "i16",
+      "source_display_bits": [
+        3330277376,
+        3321888768,
+        3313500160,
+        1182793216,
+        3338665984,
+        1191181824,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1065353216
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1040187392,
+        1031798784,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1065353216
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031798784,
+        1040187392,
+        1048576000,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1065353216
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037774232,
+        1020289906,
+        1005263799,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1065353216
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005263799,
+        1020289906,
+        1037774232,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1056964608
+      ],
+      "name": "u32",
+      "source_display_bits": [
+        1325400064,
+        1317011456,
+        1308622848,
+        1325400064,
+        0,
+        1333788672,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1052770304,
+        1054867456,
+        1065353216
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1044381696,
+        1049624576,
+        1051197440,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1052770304,
+        1054867456,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054867456,
+        1052770304,
+        1048576000,
+        1065353216
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1051197440,
+        1049624576,
+        1044381696,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054867456,
+        1052770304,
+        1048576000,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028678514,
+        1038981600,
+        1042582015,
+        1065353216
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1025264278,
+        1035088744,
+        1039585022,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028678514,
+        1038981600,
+        1042582015,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042582015,
+        1038981600,
+        1028678514,
+        1065353216
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1039585022,
+        1035088744,
+        1025264278,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042582015,
+        1038981600,
+        1028678514,
+        1061158912
+      ],
+      "name": "i32",
+      "source_display_bits": [
+        3464495104,
+        3456106496,
+        3447717888,
+        1317011456,
+        3472883712,
+        1325400064,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1065353216
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1040187392,
+        1031798784,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1065353216
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031798784,
+        1040187392,
+        1048576000,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1065353216
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037774232,
+        1020289906,
+        1005263799,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1065353216
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005263799,
+        1020289906,
+        1037774232,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1056964608
+      ],
+      "name": "u64",
+      "source_display_bits": [
+        1593835520,
+        1585446912,
+        1577058304,
+        1593835520,
+        0,
+        1602224128,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1052770304,
+        1054867456,
+        1065353216
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1044381696,
+        1049624576,
+        1051197440,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1052770304,
+        1054867456,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054867456,
+        1052770304,
+        1048576000,
+        1065353216
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1051197440,
+        1049624576,
+        1044381696,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1054867456,
+        1052770304,
+        1048576000,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028678514,
+        1038981600,
+        1042582015,
+        1065353216
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1025264278,
+        1035088744,
+        1039585022,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1028678514,
+        1038981600,
+        1042582015,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042582015,
+        1038981600,
+        1028678514,
+        1065353216
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1039585022,
+        1035088744,
+        1025264278,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1042582015,
+        1038981600,
+        1028678514,
+        1061158912
+      ],
+      "name": "i64",
+      "source_display_bits": [
+        3732930560,
+        3724541952,
+        3716153344,
+        1585446912,
+        3741319168,
+        1593835520,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1065353216
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1040187392,
+        1031798784,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1065353216
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031798784,
+        1040187392,
+        1048576000,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1065353216
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037774232,
+        1020289906,
+        1005263799,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1065353216
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005263799,
+        1020289906,
+        1037774232,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1056964608
+      ],
+      "name": "f16",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1065353216
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1040187392,
+        1031798784,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1065353216
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031798784,
+        1040187392,
+        1048576000,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1065353216
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037774232,
+        1020289906,
+        1005263799,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1065353216
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005263799,
+        1020289906,
+        1037774232,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1056964608
+      ],
+      "name": "f32",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1065353216
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1048576000,
+        1040187392,
+        1031798784,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1065353216
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1031798784,
+        1040187392,
+        1048576000,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        1040187392,
+        1048576000,
+        1056964608,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1065353216
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1037774232,
+        1020289906,
+        1005263799,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1046162840,
+        1028678514,
+        1013652407,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1065353216
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1005263799,
+        1020289906,
+        1037774232,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1013652407,
+        1028678514,
+        1046162840,
+        1056964608
+      ],
+      "name": "f64",
+      "source_display_bits": [
+        1056964608,
+        1048576000,
+        1040187392,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "nan",
+      "source_display_bits": [
+        2143289344,
+        2143289344,
+        2143289344,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "positive_inf",
+      "source_display_bits": [
+        2139095040,
+        2139095040,
+        2139095040,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": false,
+      "linear_premultiplied_rgba_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        0,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": false,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        0,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        1,
+        0
+      ],
+      "texture_alpha": 1
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        2,
+        0
+      ],
+      "texture_alpha": 2
+    },
+    {
+      "bgra_to_rgba": true,
+      "decode_srgb": true,
+      "linear_premultiplied_rgba_bits": [
+        1065353216,
+        0,
+        1065353216,
+        1065353216
+      ],
+      "name": "negative_inf",
+      "source_display_bits": [
+        4286578688,
+        4286578688,
+        4286578688,
+        1056964608,
+        0,
+        1065353216,
+        0,
+        0,
+        1,
+        1,
+        3,
+        0
+      ],
+      "texture_alpha": 3
+    }
+  ]
+}

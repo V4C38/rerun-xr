@@ -36,7 +36,7 @@ namespace RerunXR.Presentation
             public string SourceText;
             public bool Truncated;
             public PresentationKey Key;
-            public uint Instance;
+            public uint Instance,PoseIndex;
         }
         readonly List<Candidate> candidates = new List<Candidate>(4096);
         readonly List<Candidate> nearest = new List<Candidate>(4096);
@@ -54,7 +54,9 @@ namespace RerunXR.Presentation
             order = left.Key.ViewId.CompareTo(right.Key.ViewId);
             if (order != 0) return order;
             order = left.Key.EntityIndex.CompareTo(right.Key.EntityIndex);
-            return order != 0 ? order : left.Label.source_instance.CompareTo(right.Label.source_instance);
+            if(order!=0)return order;
+            order=left.Label.source_instance.CompareTo(right.Label.source_instance);
+            return order!=0?order:left.Label.pose_index.CompareTo(right.Label.pose_index);
         }
 
         public void SetScene(IEnumerable<SceneEntity> entities, long revision, int maximum)
@@ -127,7 +129,7 @@ namespace RerunXR.Presentation
                 var item = pool[index];
                 if (index >= count) { item.Root.gameObject.SetActive(false); continue; }
                 var candidate = nearest[index]; var label = candidate.Label;
-                item.Key = candidate.Key; item.Instance = label.source_instance;
+                item.Key = candidate.Key; item.Instance = label.source_instance;item.PoseIndex=label.pose_index;
                 if (item.SourceText != label.text)
                 {
                     item.SourceText = label.text;

@@ -13,10 +13,13 @@ namespace RerunXR.Client
         /// <summary>Column-major 3x4 affine: three basis columns, then translation.</summary>
         public double[] RootFromMesh { get; }
         public int LinearRank { get; }
+        public PoseDrawParameters? Poses {get;}
+        public double[]? GeometryFromMesh {get;}
+        public string? RateClass {get;}
         public bool Mirrored { get; }
-        internal MeshDraw(ulong id,double[] affine)
+        internal MeshDraw(ulong id,double[] affine,PoseDrawParameters? poses=null,double[]? geometryFromMesh=null,string? rateClass=null)
         {
-            BlobId=id;RootFromMesh=affine;
+            BlobId=id;RootFromMesh=affine;Poses=poses;GeometryFromMesh=geometryFromMesh;RateClass=rateClass;
             var a=affine;
             var determinant=a[0]*(a[4]*a[8]-a[7]*a[5])-a[3]*(a[1]*a[8]-a[7]*a[2])+a[6]*(a[1]*a[5]-a[4]*a[2]);
             Mirrored=determinant<0;
@@ -44,7 +47,7 @@ namespace RerunXR.Client
         static readonly double[] Identity={1,0,0,0,1,0,0,0,1,0,0,0};
         MeshDrawParameters(List<MeshDraw> draws,bool explicitDraws,double[]? min,double[]? max)
         {Draws=draws;HasExplicitDraws=explicitDraws;BoundsMin=min;BoundsMax=max;}
-        public static MeshDrawParameters Read(JObject parameters,IEnumerable<ulong> declaredBlobIds)
+        public static MeshDrawParameters Read(JObject parameters,IEnumerable<ulong> declaredBlobIds,IEnumerable<ulong>? resourceIds=null)
         {
             if(parameters==null || declaredBlobIds==null)throw new InvalidDataException("Missing mesh draw parameters");
             var declared=new HashSet<ulong>(declaredBlobIds);
@@ -61,7 +64,12 @@ namespace RerunXR.Client
                     if(value is not JObject draw)throw new InvalidDataException("Invalid mesh draw record");
                     var id=StrictJson.Unsigned64(draw["blob_id"]);
                     if(!declared.Contains(id))throw new InvalidDataException("Mesh draw references undeclared geometry");
-                    draws.Add(new MeshDraw(id,Numbers(draw["root_from_mesh"],12)));
+                    PoseDrawParameters? poses=null;double[]? node=null;
+                    if(draw.Property("pose_blob_id")!=null){
+                        if(draw.Property("root_from_geometry")==null||draw.Property("geometry_from_mesh")==null)throw new InvalidDataException("Posed mesh requires source root and node affine");
+                        poses=PoseDrawParameters.Read(draw,resourceIds??Array.Empty<ulong>());node=Numbers(draw["geometry_from_mesh"],12);
+                    }else if(draw.Property("root_from_geometry")!=null||draw.Property("geometry_from_mesh")!=null)throw new InvalidDataException("Mesh pose frames have no pose resource");
+                    draws.Add(new MeshDraw(id,Numbers(draw["root_from_mesh"],12),poses,node,PoseDrawParameters.ReadRateClass(draw["rate_class"])));
                 }
             }else foreach(var id in declared)draws.Add(new MeshDraw(id,(double[])Identity.Clone()));
             return new MeshDrawParameters(draws,explicitDraws,min,max);
@@ -80,15 +88,27 @@ namespace RerunXR.Client
             return result;
         }
         /// <summary>Bounds are recording-space declarations, independent of presentation placement.</summary>
-        public void ValidateTile(ulong id,MeshTile tile)
+        public void ValidateTile(ulong id,MeshTile tile,Func<ulong,PoseWire?>? poseResource=null)
         {
-            foreach(var draw in Draws.Where(draw=>draw.BlobId==id))for(var corner=0;corner<8;corner++){
-                var p=new double[3];for(var a=0;a<3;a++)p[a]=(corner&(1<<a))==0?tile.Min[a]:tile.Max[a];
-                for(var a=0;a<3;a++){
-                    var m=draw.RootFromMesh;var value=m[a]*p[0]+m[3+a]*p[1]+m[6+a]*p[2]+m[9+a];
-                    if(double.IsNaN(value)||double.IsInfinity(value)||value>float.MaxValue||value< -float.MaxValue)throw new InvalidDataException("Transformed mesh exceeds render precision");
-                    if(HasBounds){var tolerance=1e-6*Math.Max(1e-30,Math.Max(Math.Abs(value),Math.Max(Math.Abs(BoundsMin![a]),Math.Abs(BoundsMax![a]))));
-                    if(value<BoundsMin![a]-tolerance||value>BoundsMax![a]+tolerance)throw new InvalidDataException("Declared mesh bounds do not enclose transformed geometry");}
+            var local=new double[12];var rootPose=new double[12];var final=new double[12];
+            foreach(var draw in Draws.Where(draw=>draw.BlobId==id)){
+                PoseWire? poses=null;
+                if(draw.Poses?.PoseBlobId is ulong poseId){poses=poseResource?.Invoke(poseId);if(poses==null)continue;draw.Poses.Validate(poses);}
+                for(var poseIndex=0;poseIndex<Math.Max(1,poses?.Count??0);poseIndex++){
+                    var matrix=draw.RootFromMesh;
+                    if(poses!=null){
+                        if(poses.Count>0)poses.Affine(poseIndex,local);else Array.Copy(PoseDrawParameters.Identity,local,12);
+                        PoseDrawParameters.Compose(draw.Poses!.RootFromGeometry,local,rootPose);
+                        PoseDrawParameters.Compose(rootPose,draw.GeometryFromMesh!,final);matrix=final;
+                    }
+                    for(var corner=0;corner<8;corner++){
+                        var x=(corner&1)==0?tile.Min[0]:tile.Max[0];var y=(corner&2)==0?tile.Min[1]:tile.Max[1];var z=(corner&4)==0?tile.Min[2]:tile.Max[2];
+                        for(var a=0;a<3;a++){
+                            var value=matrix[a]*x+matrix[3+a]*y+matrix[6+a]*z+matrix[9+a];
+                            if(double.IsNaN(value)||double.IsInfinity(value)||Math.Abs(value)>float.MaxValue)throw new InvalidDataException("Transformed mesh exceeds render precision");
+                            if(HasBounds){var tolerance=1e-6*Math.Max(1e-30,Math.Max(Math.Abs(value),Math.Max(Math.Abs(BoundsMin![a]),Math.Abs(BoundsMax![a]))));if(value<BoundsMin![a]-tolerance||value>BoundsMax![a]+tolerance)throw new InvalidDataException("Declared mesh bounds do not enclose transformed geometry");}
+                        }
+                    }
                 }
             }
         }

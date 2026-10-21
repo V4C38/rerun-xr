@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using RerunXR.Client;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -9,9 +11,10 @@ namespace RerunXR.Presentation
 {
     public sealed class PointRenderer : MonoBehaviour
     {
+        public const int MaximumDrawPairs=131072;
+        public int RenderLayer;
         public ComputeShader lod;
         public Material material;
-        public int RenderLayer;
         public Camera view;
         public MotionSystem motion;
         public Matrix4x4 wireToUnity = Matrix4x4.identity;
@@ -20,47 +23,131 @@ namespace RerunXR.Presentation
         [NonSerialized] public int ReservedDepthPoints;
         public float targetPixelsPerPoint = 2;
         public GpuResidency Residency { get; private set; }
+        public InstancePoseResources PoseResources {get;private set;}
         public GraphicsBuffer IndirectArguments => args;
-        GraphicsBuffer args, wanted, total;
+        public int LastDrawPairs {get;private set;}
+        GraphicsBuffer args, wanted, total, groupSlots;
         int reset, count, finalize;
+        readonly uint[] slotUpload=new uint[MaximumDrawPairs];
+        readonly double[] poseAffine=new double[12],rootPose=new double[12];
+        sealed class Group
+        {
+            public PresentationKey Key;
+            public ulong[] Ids;
+            public PoseDrawParameters Pose;
+            public readonly MaterialPropertyBlock Properties=new MaterialPropertyBlock();
+            public int SlotBase,TileCount,DrawBase,DrawCount;
+            public InstancePoseResources.Resource Resource;
+            public bool BoundsValid;
+            public Vector3 Min,Max;
+        }
+        readonly List<Group> groups=new List<Group>();
+        readonly List<Group> draws=new List<Group>();
+        IEnumerable<SceneEntity> sourceScene;
+        bool hasScene;
+        Group legacy;
         void Awake()
         {
-            Residency = new GpuResidency(128 * 1024 * 1024);
-            var capacity = 128 * 1024 * 1024 / GpuResidency.SlotBytes;
-            args = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, capacity, GraphicsBuffer.IndirectDrawArgs.size);
-            wanted = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 4);
-            total = new GraphicsBuffer(GraphicsBuffer.Target.Structured, 1, 4);
-            lod = Instantiate(lod); material = Instantiate(material); material.enableInstancing = true;
-            reset = lod.FindKernel("Reset"); count = lod.FindKernel("Count"); finalize = lod.FindKernel("Finalize");
-            foreach (var kernel in new[] { reset, count, finalize })
-            {
-                lod.SetBuffer(kernel, "_Arena", Residency.Arena); lod.SetBuffer(kernel, "_Slots", Residency.Slots);
-                lod.SetBuffer(kernel, "_Wanted", wanted); lod.SetBuffer(kernel, "_Total", total); lod.SetBuffer(kernel, "_Args", args);
+            Residency=new GpuResidency(128*1024*1024);PoseResources=new InstancePoseResources();
+            args=new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments|GraphicsBuffer.Target.Raw,MaximumDrawPairs,GraphicsBuffer.IndirectDrawArgs.size);
+            wanted=new GraphicsBuffer(GraphicsBuffer.Target.Structured,MaximumDrawPairs,4);total=new GraphicsBuffer(GraphicsBuffer.Target.Structured,1,4);
+            groupSlots=new GraphicsBuffer(GraphicsBuffer.Target.Structured,MaximumDrawPairs,4);
+            lod=Instantiate(lod);material=Instantiate(material);material.enableInstancing=true;
+            reset=lod.FindKernel("Reset");count=lod.FindKernel("Count");finalize=lod.FindKernel("Finalize");
+            foreach(var kernel in new[]{reset,count,finalize}){
+                lod.SetBuffer(kernel,"_Arena",Residency.Arena);lod.SetBuffer(kernel,"_Slots",groupSlots);
+                lod.SetBuffer(kernel,"_Wanted",wanted);lod.SetBuffer(kernel,"_Total",total);lod.SetBuffer(kernel,"_Args",args);
             }
-            material.SetBuffer("_Arena", Residency.Arena);
+            material.SetBuffer("_Arena",Residency.Arena);
         }
-        public bool Apply(IEnumerable<ulong> ids, BlobCache cache, int bytes) => Residency.Apply(ids, cache, bytes);
+        public bool Apply(IEnumerable<ulong> ids,BlobCache cache,int bytes)=>Residency.Apply(ids,cache,bytes);
+        public void SetScene(IEnumerable<SceneEntity> entities)
+        {
+            if(ReferenceEquals(sourceScene,entities))return;
+            sourceScene=entities;hasScene=true;groups.Clear();
+            foreach(var entity in entities.Where(entity=>entity.kind=="points"))groups.Add(new Group{Key=entity.Key,Ids=entity.blob_ids,Pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids)});
+        }
+        IEnumerable<Group> CurrentGroups()
+        {
+            if(hasScene)return groups;
+            if(legacy==null)legacy=new Group{Pose=PoseDrawParameters.Read(new Newtonsoft.Json.Linq.JObject(),Array.Empty<ulong>())};
+            legacy.Ids=Residency.ActivePointIds.ToArray();legacy.BoundsValid=false;return new[]{legacy};
+        }
+        bool Bounds(Group group,out Vector3 min,out Vector3 max)
+        {
+            var resource=group.Pose.PoseBlobId.HasValue?PoseResources.Get(group.Pose.PoseBlobId.Value):null;
+            if(group.Pose.PoseBlobId.HasValue&&resource==null){min=max=default;return false;}
+            if(resource!=null)group.Pose.Validate(resource.Wire);
+            if(group.BoundsValid){min=group.Min;max=group.Max;return true;}
+            min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var any=false;var complete=true;
+            for(var p=0;p<Math.Max(1,resource?.Wire.Count??0);p++){
+                if(resource!=null&&resource.Wire.Count>0)resource.Wire.Affine(p,poseAffine);else Array.Copy(PoseDrawParameters.Identity,poseAffine,12);
+                PoseDrawParameters.Compose(group.Pose.RootFromGeometry,poseAffine,rootPose);
+                foreach(var id in group.Ids){
+                    if(!Residency.TryPointBounds(id,out var lo,out var hi)){complete=false;continue;}
+                    for(var corner=0;corner<8;corner++){
+                        double x=(corner&1)==0?lo.x:hi.x,y=(corner&2)==0?lo.y:hi.y,z=(corner&4)==0?lo.z:hi.z;
+                        var point=new Vector3();for(var a=0;a<3;a++){
+                            var value=rootPose[a]*x+rootPose[3+a]*y+rootPose[6+a]*z+rootPose[9+a];
+                            if(double.IsNaN(value)||double.IsInfinity(value)||Math.Abs(value)>float.MaxValue)throw new InvalidDataException("Composed point bounds exceed render precision");point[a]=(float)value;
+                        }
+                        min=Vector3.Min(min,point);max=Vector3.Max(max,point);any=true;
+                    }
+                }
+            }
+            if(any&&complete){group.BoundsValid=true;group.Min=min;group.Max=max;}return any;
+        }
+        public bool TryRootBounds(out Vector3 min,out Vector3 max)=>RootBounds(null,out min,out max);
+        public bool TryRootBounds(PresentationKey key,out Vector3 min,out Vector3 max)=>RootBounds(key,out min,out max);
+        public bool TryRootBounds(uint entityIndex,out Vector3 min,out Vector3 max)
+        {
+            min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var any=false;
+            foreach(var group in CurrentGroups())if(group.Key.EntityIndex==entityIndex&&Bounds(group,out var lo,out var hi)){min=Vector3.Min(min,lo);max=Vector3.Max(max,hi);any=true;}return any;
+        }
+        bool RootBounds(PresentationKey? key,out Vector3 min,out Vector3 max)
+        {
+            min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var any=false;
+            foreach(var group in CurrentGroups())if((!key.HasValue||group.Key.Equals(key.Value))&&Bounds(group,out var lo,out var hi)){min=Vector3.Min(min,lo);max=Vector3.Max(max,hi);any=true;}return any;
+        }
         void LateUpdate()
         {
-            if (view == null || Residency.Count == 0 || motion.Visibility == WorkspaceVisibility.Hidden) return;
-            var matrix = transform.localToWorldMatrix * wireToUnity * Matrix4x4.Translate(-recordingCenter);
-            lod.SetMatrix("_Scene", matrix); material.SetMatrix("_Scene", matrix);
-            var left = view.projectionMatrix * view.worldToCameraMatrix; var right = left;
-            if (view.stereoEnabled)
-            {
-                left = view.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left) * view.GetStereoViewMatrix(Camera.StereoscopicEye.Left);
-                right = view.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right) * view.GetStereoViewMatrix(Camera.StereoscopicEye.Right);
+            LastDrawPairs=0;
+            if(view==null||Residency.Count==0||motion.Visibility==WorkspaceVisibility.Hidden)return;
+            var presentation=transform.localToWorldMatrix*wireToUnity*Matrix4x4.Translate(-recordingCenter);
+            var left=view.projectionMatrix*view.worldToCameraMatrix;var right=left;
+            if(view.stereoEnabled){left=view.GetStereoProjectionMatrix(Camera.StereoscopicEye.Left)*view.GetStereoViewMatrix(Camera.StereoscopicEye.Left);right=view.GetStereoProjectionMatrix(Camera.StereoscopicEye.Right)*view.GetStereoViewMatrix(Camera.StereoscopicEye.Right);}
+            var eyeInstances=view.stereoEnabled&&XRSettings.stereoRenderingMode==XRSettings.StereoRenderingMode.SinglePassInstanced?2:1;
+            draws.Clear();var slotCount=0;var drawCount=0;
+            foreach(var group in CurrentGroups()){
+                group.Resource=group.Pose.PoseBlobId.HasValue?PoseResources.Get(group.Pose.PoseBlobId.Value):null;
+                if(group.Pose.PoseBlobId.HasValue&&group.Resource==null)continue;
+                if(!Bounds(group,out _,out _))continue;
+                group.SlotBase=slotCount;group.TileCount=0;
+                foreach(var id in group.Ids)if(Residency.TryPointSlot(id,out var slot)){
+                    if(slotCount>=MaximumDrawPairs)throw new InvalidOperationException("Point tile presentation count exceeds negotiated GPU draw limit");
+                    slotUpload[slotCount++]=slot;group.TileCount++;
+                }
+                var pairs=(long)group.TileCount*Math.Max(1,group.Resource?.Wire.Count??0);
+                if(pairs>MaximumDrawPairs-drawCount)throw new InvalidOperationException("Point pose draw pairs exceed negotiated GPU draw limit");
+                group.DrawBase=drawCount;group.DrawCount=(int)pairs;drawCount+=group.DrawCount;if(group.DrawCount>0)draws.Add(group);
             }
-            lod.SetMatrix("_LeftVP", left); lod.SetMatrix("_RightVP", right);
-            lod.SetVector("_Camera", view.transform.position); lod.SetFloat("_Pixels", view.pixelHeight);
-            lod.SetFloat("_TargetPixels", targetPixelsPerPoint); lod.SetInt("_MaxVisible", Math.Max(0, maxVisiblePoints - ReservedDepthPoints));
-            lod.SetInt("_Count", Residency.Count);
-            lod.SetInt("_EyeInstances", view.stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2 : 1);
-            lod.Dispatch(reset, 1, 1, 1); lod.Dispatch(count, (Residency.Count + 63) / 64, 1, 1); lod.Dispatch(finalize, (Residency.Count + 63) / 64, 1, 1);
-            material.SetFloat("_Opacity", motion.Opacity);
-            var parameters = new RenderParams(material) { layer = RenderLayer, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
-            Graphics.RenderPrimitivesIndirect(parameters, MeshTopology.Triangles, args, Residency.Count);
+            if(drawCount==0)return;
+            groupSlots.SetData(slotUpload,0,0,slotCount);LastDrawPairs=drawCount;
+            lod.SetMatrix("_LeftVP",left);lod.SetMatrix("_RightVP",right);lod.SetVector("_Camera",view.transform.position);lod.SetFloat("_Pixels",view.pixelHeight);
+            lod.SetFloat("_TargetPixels",targetPixelsPerPoint);lod.SetInt("_MaxVisible",Math.Max(0,maxVisiblePoints-ReservedDepthPoints));lod.SetInt("_EyeInstances",eyeInstances);
+            lod.Dispatch(reset,1,1,1);
+            foreach(var group in draws){BindLod(group,presentation,count);lod.Dispatch(count,(group.DrawCount+63)/64,1,1);}
+            foreach(var group in draws){
+                BindLod(group,presentation,finalize);lod.Dispatch(finalize,(group.DrawCount+63)/64,1,1);
+                var properties=group.Properties;properties.SetMatrix("_Scene",presentation*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
+                var parameters=new RenderParams(material){matProps=properties,camera=view,layer=RenderLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args,group.DrawCount,group.DrawBase);
+            }
         }
-        void OnDestroy() { Residency?.Dispose(); args?.Dispose(); wanted?.Dispose(); total?.Dispose(); Destroy(lod); Destroy(material); }
+        void BindLod(Group group,Matrix4x4 presentation,int kernel)
+        {
+            lod.SetMatrix("_Scene",presentation*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));lod.SetInt("_Count",group.DrawCount);lod.SetInt("_TileCount",group.TileCount);lod.SetInt("_SlotBase",group.SlotBase);lod.SetInt("_BaseIndex",group.DrawBase);InstancePoseResources.Bind(lod,kernel,PoseResources,group.Resource);
+        }
+        void OnDestroy(){Residency?.Dispose();PoseResources?.Dispose();args?.Dispose();wanted?.Dispose();total?.Dispose();groupSlots?.Dispose();Destroy(lod);Destroy(material);}
     }
 }

@@ -23,6 +23,8 @@ namespace RerunXR.Presentation
             public int Offset;
             public Matrix4x4[] Matrices;
             public Vector4[] Colors;
+            public float[] CapsuleRatios;
+            public Vector3 Min=Vector3.one*float.PositiveInfinity,Max=Vector3.one*float.NegativeInfinity;
         }
         sealed class Resource
         {
@@ -36,8 +38,12 @@ namespace RerunXR.Presentation
         readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
         readonly Dictionary<Primitive, Mesh> meshes = new Dictionary<Primitive, Mesh>();
+        struct InstanceData{public Matrix4x4 objectToWorld;}
         readonly Matrix4x4[] matrices = new Matrix4x4[BatchSize];
+        readonly InstanceData[] instanceData = new InstanceData[BatchSize];
         readonly Vector4[] colors = new Vector4[BatchSize];
+        readonly float[] capsuleRatios = new float[BatchSize];
+        Mesh dimensionalCapsule;
         MaterialPropertyBlock properties;
         long residentBytes;
         public long ResidentBytes => residentBytes;
@@ -50,6 +56,7 @@ namespace RerunXR.Presentation
             else material = Instantiate(material);
             material.enableInstancing = true;
             foreach (Primitive primitive in Enum.GetValues(typeof(Primitive))) meshes[primitive] = Build(primitive);
+            dimensionalCapsule=BuildDimensionalCapsule();
         }
         public bool Apply(IEnumerable<ulong> ids, BlobCache cache, int uploadBytes)
         {
@@ -63,8 +70,7 @@ namespace RerunXR.Presentation
                     var frame=cache.Get(id);if(frame==null)continue;
                     var header=BinaryHeader.Read(frame);
                     if(header.FourCC!="INST" || header.PayloadLength<8)throw new InvalidOperationException("Expected INST payload");
-                    var count=BitConverter.ToUInt32(frame,28);
-                    if(8L+count*44L!=header.PayloadLength)throw new InvalidOperationException("Invalid INST count");
+                    var parsed=new InstanceWire(frame);var count=parsed.Count;
                     // Validate count and reserve all residency before materializing even one record.
                     var bytes=512L+frame.Length+count*256L;
                     if(bytes>Limit)throw new InvalidOperationException("INST exceeds geometry residency budget");
@@ -75,25 +81,27 @@ namespace RerunXR.Presentation
                         if(victim==null)throw new InvalidOperationException("Visible instances exceed geometry residency budget");
                         Remove(victim.Value);
                     }
-                    resource=new Resource {Wire=new InstanceWire(frame),Bytes=bytes};
+                    resource=new Resource {Wire=parsed,Bytes=bytes};
                     resources.Add(id,resource);lru.AddLast(id);residentBytes+=bytes;
                 }
                 lru.Remove(id);lru.AddLast(id);
                 while(!resource.Complete && uploadBytes>=ConstructionBytesPerRecord)
                 {
                     var count=Math.Min(BatchSize,Math.Min(resource.Wire.Count-resource.Built,uploadBytes/ConstructionBytesPerRecord));
-                    var batch=new Batch {Offset=resource.Built,Matrices=new Matrix4x4[count],Colors=new Vector4[count]};
+                    var batch=new Batch {Offset=resource.Built,Matrices=new Matrix4x4[count],Colors=new Vector4[count],CapsuleRatios=resource.Wire.CapsuleDimensions?new float[count]:null};
                     for(var i=0;i<count;i++)
                     {
                         var index=resource.Built+i;var wire=resource.Wire;
                         var matrix=Matrix4x4.TRS(new Vector3(wire.Float(index,0),wire.Float(index,1),wire.Float(index,2)),new Quaternion(wire.Float(index,3),wire.Float(index,4),wire.Float(index,5),wire.Float(index,6)),new Vector3(wire.Float(index,7),wire.Float(index,8),wire.Float(index,9)));
                         batch.Matrices[i]=matrix;
+                        if(batch.CapsuleRatios!=null)batch.CapsuleRatios[i]=wire.CapsuleRatio(index);
                         var rgba=wire.Color(index);batch.Colors[i]=new Color((rgba&255)/255f,((rgba>>8)&255)/255f,((rgba>>16)&255)/255f,(rgba>>24)/255f).linear;
-                        var bounds=wire.ScreenSpace?new Bounds(new Vector3(0,0,.5f),new Vector3(.001f,.001f,1)):meshes[wire.Primitive].bounds;
+                        var bounds=wire.ScreenSpace?new Bounds(new Vector3(0,0,.5f),new Vector3(.001f,.001f,1)):wire.CapsuleDimensions?new Bounds(new Vector3(0,0,wire.CapsuleRatio(index)*.5f),new Vector3(2,2,wire.CapsuleRatio(index)+2)):meshes[wire.Primitive].bounds;
                         for(var corner=0;corner<8;corner++)
                         {
                             var point=matrix.MultiplyPoint3x4(bounds.center+Vector3.Scale(bounds.extents,new Vector3((corner&1)==0?-1:1,(corner&2)==0?-1:1,(corner&4)==0?-1:1)));
-                            resource.Min=Vector3.Min(resource.Min,point);resource.Max=Vector3.Max(resource.Max,point);
+                            if(float.IsNaN(point.x)||float.IsInfinity(point.x)||float.IsNaN(point.y)||float.IsInfinity(point.y)||float.IsNaN(point.z)||float.IsInfinity(point.z))throw new InvalidOperationException("Instance bounds exceed render precision");
+                            resource.Min=Vector3.Min(resource.Min,point);resource.Max=Vector3.Max(resource.Max,point);batch.Min=Vector3.Min(batch.Min,point);batch.Max=Vector3.Max(batch.Max,point);
                         }
                     }
                     resource.Batches.Add(batch);resource.Built+=count;LastConstructedRecords+=count;uploadBytes-=count*ConstructionBytesPerRecord;
@@ -139,9 +147,51 @@ namespace RerunXR.Presentation
                     }
                     Array.Copy(batch.Colors,colors,batch.Colors.Length);
                     properties.SetVectorArray("_InstanceColor",colors);
-                    Graphics.DrawMeshInstanced(meshes[resource.Wire.Primitive],0,material,matrices,batch.Matrices.Length,properties,ShadowCastingMode.Off,false,RenderLayer,RenderCamera??points.view,LightProbeUsage.Off);
+                    properties.SetFloat("_CapsuleDimensions",resource.Wire.CapsuleDimensions?1:0);
+                    if(batch.CapsuleRatios!=null){Array.Copy(batch.CapsuleRatios,capsuleRatios,batch.CapsuleRatios.Length);properties.SetFloatArray("_CapsuleRatio",capsuleRatios);}
+                    for(var i=0;i<batch.Matrices.Length;i++)instanceData[i].objectToWorld=matrices[i];
+                    var bounds=TransformBounds(scene,batch.Min,batch.Max);
+                    if(resource.Wire.ScreenSpace){
+                        var local=meshes[resource.Wire.Primitive].bounds;var first=true;
+                        for(var i=0;i<batch.Matrices.Length;i++){var current=TransformBounds(matrices[i],local.min,local.max);if(first){bounds=current;first=false;}else bounds.Encapsulate(current);}
+                    }
+                    // Explicit bounds include shader-expanded Capsule segments. Automatic
+                    // mesh bounds only describe the unit hemispheres and would cull long bodies.
+                    var render=new RenderParams(material){camera=RenderCamera??points.view,layer=RenderLayer,matProps=properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false,lightProbeUsage=LightProbeUsage.Off};
+                    Graphics.RenderMeshInstanced(render,resource.Wire.CapsuleDimensions?dimensionalCapsule:meshes[resource.Wire.Primitive],0,instanceData,batch.Matrices.Length);
                 }
             }
+        }
+        static Bounds TransformBounds(Matrix4x4 matrix,Vector3 min,Vector3 max)
+        {
+            var lo=Vector3.one*float.PositiveInfinity;var hi=Vector3.one*float.NegativeInfinity;
+            for(var corner=0;corner<8;corner++){
+                var point=matrix.MultiplyPoint3x4(new Vector3((corner&1)==0?min.x:max.x,(corner&2)==0?min.y:max.y,(corner&4)==0?min.z:max.z));
+                if(float.IsNaN(point.x)||float.IsInfinity(point.x)||float.IsNaN(point.y)||float.IsInfinity(point.y)||float.IsNaN(point.z)||float.IsInfinity(point.z))throw new InvalidOperationException("Instanced draw bounds exceed render precision");
+                lo=Vector3.Min(lo,point);hi=Vector3.Max(hi,point);
+            }
+            var size=hi-lo;if(float.IsInfinity(size.x)||float.IsInfinity(size.y)||float.IsInfinity(size.z))throw new InvalidOperationException("Instanced draw extent exceeds render precision");return new Bounds(lo*.5f+hi*.5f,size);
+        }
+        // The equators are separate vertices: UV.x selects the top cap's axial
+        // translation. The connecting strip becomes the cylindrical body without
+        // stretching either hemisphere or changing its independent radius.
+        static Mesh BuildDimensionalCapsule()
+        {
+            const int segments=24,hemisphereRings=8;
+            var vertices=new List<Vector3>();var normals=new List<Vector3>();var uv=new List<Vector2>();var indices=new List<int>();
+            for(var ring=0;ring<=hemisphereRings*2+1;ring++){
+                var top=ring>hemisphereRings;
+                var latitude=top?(ring-hemisphereRings-1)*Mathf.PI/(2*hemisphereRings):-Mathf.PI*.5f+ring*Mathf.PI/(2*hemisphereRings);
+                for(var segment=0;segment<=segments;segment++){
+                    var angle=segment*2*Mathf.PI/segments;var normal=new Vector3(Mathf.Cos(latitude)*Mathf.Cos(angle),Mathf.Cos(latitude)*Mathf.Sin(angle),Mathf.Sin(latitude));
+                    vertices.Add(normal);normals.Add(normal);uv.Add(new Vector2(top?1:0,0));
+                }
+            }
+            for(var ring=0;ring<hemisphereRings*2+1;ring++)for(var segment=0;segment<segments;segment++){
+                var a=ring*(segments+1)+segment;var b=a+1;var c=b+segments+1;var d=a+segments+1;
+                indices.Add(a);indices.Add(b);indices.Add(c);indices.Add(a);indices.Add(c);indices.Add(d);
+            }
+            var mesh=new Mesh{name="Rerun Capsule independent dimensions"};mesh.SetVertices(vertices);mesh.SetNormals(normals);mesh.SetUVs(0,uv);mesh.SetTriangles(indices,0);mesh.bounds=new Bounds(Vector3.zero,Vector3.one*2);mesh.UploadMeshData(true);return mesh;
         }
         // Box spans [-1,1]; rotational primitives have unit radius, along +Z from 0 to 1.
         static Mesh Build(Primitive primitive)
@@ -168,6 +218,6 @@ namespace RerunXR.Presentation
             }
             var mesh = new Mesh { name = "Rerun " + primitive }; mesh.SetVertices(vertices); mesh.SetTriangles(indices, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.UploadMeshData(true); return mesh;
         }
-        void OnDestroy() { resources.Clear(); lru.Clear(); foreach (var mesh in meshes.Values) Destroy(mesh); Destroy(material); }
+        void OnDestroy() { resources.Clear(); lru.Clear(); foreach (var mesh in meshes.Values) Destroy(mesh); Destroy(dimensionalCapsule); Destroy(material); }
     }
 }

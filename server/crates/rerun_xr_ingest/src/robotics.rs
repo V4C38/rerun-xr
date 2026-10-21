@@ -10,6 +10,12 @@ use rerun_xr_protocol::lines::LineTile;
 use std::collections::BTreeSet;
 
 pub struct AuxiliaryEntity {
+    pub rate_class: &'static str,
+    /// Source and first-N delivered primitive instances, before transport splitting.
+    pub instance_counts: Option<[usize; 2]>,
+    /// Canonical MESH only; other parts remain exactly source-pose baked.
+    pub root_from_geometry: Option<[f64; 12]>,
+    pub capsules: Option<rerun_xr_protocol::capsules::Capsules>,
     pub path: String,
     pub archetypes: Vec<String>,
     pub provenance: Option<serde_json::Value>,
@@ -93,6 +99,49 @@ impl StoreHub {
         geometry_cap: u32,
         mesh_cap: u32,
     ) -> Result<Vec<AuxiliaryEntity>> {
+        self.auxiliary_at_impl(
+            store,
+            timeline,
+            time,
+            point_paths,
+            geometry_cap,
+            mesh_cap,
+            None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn auxiliary_at_with_options(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        point_paths: &BTreeSet<String>,
+        geometry_cap: u32,
+        mesh_cap: u32,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<Vec<AuxiliaryEntity>> {
+        options.validate()?;
+        self.auxiliary_at_impl(
+            store,
+            timeline,
+            time,
+            point_paths,
+            geometry_cap,
+            mesh_cap,
+            Some(options),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn auxiliary_at_impl(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        point_paths: &BTreeSet<String>,
+        geometry_cap: u32,
+        mesh_cap: u32,
+        options: Option<&crate::pose_options::GeometryOptions>,
+    ) -> Result<Vec<AuxiliaryEntity>> {
         ensure!(
             (1..=10).contains(&geometry_cap) && (1..=2).contains(&mesh_cap),
             "Invalid auxiliary rate caps"
@@ -120,8 +169,21 @@ impl StoreHub {
             .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
         let query = LatestAtQuery::new(name, time);
         let forest = TransformForest::new(&recording.db, &recording.transforms, &query);
+        let first_world = |world: [f64; 12], path: &EntityPath| {
+            options
+                .map(|options| {
+                    crate::pose_options::compose(&world, options.first(&path.to_string()))
+                })
+                .unwrap_or(world)
+        };
         let mut output = Vec::new();
         for path in recording.db.sorted_entity_paths() {
+            if options
+                .and_then(|o| o.visible_paths.as_ref())
+                .is_some_and(|visible| !visible.contains(&path.to_string()))
+            {
+                continue;
+            }
             let mut archetypes: BTreeSet<String> = recording
                 .db
                 .storage_engine()
@@ -169,6 +231,11 @@ impl StoreHub {
                 "rerun.archetypes.SegmentationImage",
                 "rerun.archetypes.Pinhole",
                 "rerun.archetypes.Scalars",
+                "rerun.archetypes.Points2D",
+                "rerun.archetypes.Boxes2D",
+                "rerun.archetypes.LineStrips2D",
+                "rerun.archetypes.Arrows2D",
+                "rerun.archetypes.Ellipses2D",
                 "rerun.archetypes.SeriesLines",
                 "rerun.archetypes.SeriesPoints",
                 "rerun.archetypes.InstancePoses3D",
@@ -188,6 +255,7 @@ impl StoreHub {
                 "rerun.archetypes.Boxes3D",
                 "rerun.archetypes.Ellipsoids3D",
                 "rerun.archetypes.Cylinders3D",
+                "rerun.archetypes.Capsules3D",
             ];
             let unknown = archetypes
                 .iter()
@@ -203,6 +271,10 @@ impl StoreHub {
                 let reason =
                     crate::ros::cards::reason(&recording.db, &query, path).unwrap_or(reason);
                 output.push(AuxiliaryEntity {
+                    rate_class: "points",
+                    instance_counts: None,
+                    root_from_geometry: None,
+                    capsules: None,
                     provenance: None,
                     path: path.to_string(),
                     archetypes: unknown,
@@ -233,6 +305,8 @@ impl StoreHub {
                         a::Ellipsoids3D::descriptor_half_sizes().component,
                         geometry_cap,
                     ))
+                } else if archetypes.contains("rerun.archetypes.Capsules3D") {
+                    Some((a::Capsules3D::descriptor_lengths().component, geometry_cap))
                 } else if archetypes.contains("rerun.archetypes.Cylinders3D") {
                     Some((a::Cylinders3D::descriptor_lengths().component, geometry_cap))
                 } else {
@@ -260,6 +334,146 @@ impl StoreHub {
                 };
                 // Geometry samples independently from current-cursor transforms and visibility.
                 let query = LatestAtQuery::new(name, sampled.time);
+                let frame_query = LatestAtQuery::new(
+                    name,
+                    if options.is_some() {
+                        time
+                    } else {
+                        sampled.time
+                    },
+                );
+                #[cfg(feature = "ros")]
+                if let Some(options) = options
+                    && matches!(
+                        archetype,
+                        "rerun.archetypes.Boxes3D"
+                            | "rerun.archetypes.Ellipsoids3D"
+                            | "rerun.archetypes.Cylinders3D"
+                            | "rerun.archetypes.Capsules3D"
+                    )
+                {
+                    let extracted = (|| -> Result<_> {
+                        let current = LatestAtQuery::new(name, time);
+                        let (_, resolved) = forest
+                            .transform_from_to(
+                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                std::iter::once(source_frame(&recording.db, &current, path)),
+                                &|_| 1.,
+                            )
+                            .next()
+                            .context("Missing posed primitive frame")?;
+                        crate::posed_solids::extract(
+                            &recording.db,
+                            &query,
+                            path,
+                            &resolved?.target_from_source.to_cols_array(),
+                            archetype,
+                            options,
+                        )
+                    })();
+                    match extracted {
+                        Ok(Some(batch)) => {
+                            let reason = batch.reason;
+                            let counts = Some([batch.source_count, batch.delivered_count]);
+                            for wires in batch.wires {
+                                output.push(AuxiliaryEntity {
+                                    rate_class: "points",
+                                    instance_counts: counts,
+                                    root_from_geometry: None,
+                                    capsules: None,
+                                    path: path.to_string(),
+                                    archetypes: vec![archetype.into()],
+                                    provenance: None,
+                                    lines: Some(wires),
+                                    mesh: None,
+                                    instances: vec![],
+                                    reason: reason.clone(),
+                                    sample_time: sampled.time,
+                                    source_hz: sampled.source_hz,
+                                    delivered_hz: sampled.delivered_hz,
+                                });
+                            }
+                            if !batch.instances.is_empty() {
+                                output.push(AuxiliaryEntity {
+                                    rate_class: "points",
+                                    instance_counts: counts,
+                                    root_from_geometry: None,
+                                    capsules: None,
+                                    path: path.to_string(),
+                                    archetypes: vec![archetype.into()],
+                                    provenance: None,
+                                    lines: None,
+                                    mesh: None,
+                                    instances: batch.instances,
+                                    reason: reason.clone(),
+                                    sample_time: sampled.time,
+                                    source_hz: sampled.source_hz,
+                                    delivered_hz: sampled.delivered_hz,
+                                });
+                            }
+                            if !batch.capsules.0.is_empty() {
+                                output.push(AuxiliaryEntity {
+                                    rate_class: "points",
+                                    instance_counts: counts,
+                                    root_from_geometry: None,
+                                    capsules: Some(batch.capsules),
+                                    path: path.to_string(),
+                                    archetypes: vec![archetype.into()],
+                                    provenance: None,
+                                    lines: None,
+                                    mesh: None,
+                                    instances: vec![],
+                                    reason: reason.clone(),
+                                    sample_time: sampled.time,
+                                    source_hz: sampled.source_hz,
+                                    delivered_hz: sampled.delivered_hz,
+                                });
+                            }
+                            if let Some(mesh) = batch.mesh {
+                                output.push(AuxiliaryEntity {
+                                    rate_class: "points",
+                                    instance_counts: counts,
+                                    root_from_geometry: None,
+                                    capsules: None,
+                                    path: path.to_string(),
+                                    archetypes: vec![archetype.into()],
+                                    provenance: None,
+                                    lines: None,
+                                    mesh: Some(mesh),
+                                    instances: vec![],
+                                    reason,
+                                    sample_time: sampled.time,
+                                    source_hz: sampled.source_hz,
+                                    delivered_hz: sampled.delivered_hz,
+                                });
+                            }
+                            continue;
+                        }
+                        Err(error) if error.is::<rerun_xr_scene::MeshBudgetError>() => {
+                            return Err(error);
+                        }
+                        Err(error) => {
+                            output.push(AuxiliaryEntity {
+                                rate_class: "points",
+                                instance_counts: None,
+                                root_from_geometry: None,
+                                capsules: None,
+                                path: path.to_string(),
+                                archetypes: vec![archetype.into()],
+                                provenance: None,
+                                lines: None,
+                                mesh: None,
+                                instances: vec![],
+                                reason: Some(error.to_string()),
+                                sample_time: sampled.time,
+                                source_hz: sampled.source_hz,
+                                delivered_hz: sampled.delivered_hz,
+                            });
+                            continue;
+                        }
+                        Ok(None) => {}
+                    }
+                }
                 #[cfg(feature = "ros")]
                 if matches!(
                     archetype,
@@ -271,7 +485,7 @@ impl StoreHub {
                         let (_, resolved) = forest
                             .transform_from_to(
                                 TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
                             .next()
@@ -280,7 +494,7 @@ impl StoreHub {
                             &recording.db,
                             &query,
                             path,
-                            &resolved?.target_from_source.to_cols_array(),
+                            &first_world(resolved?.target_from_source.to_cols_array(), path),
                             archetype,
                         )
                     })();
@@ -288,6 +502,10 @@ impl StoreHub {
                         Ok(Some(batch)) => {
                             if !batch.instances.instances.is_empty() {
                                 output.push(AuxiliaryEntity {
+                                    rate_class: "points",
+                                    instance_counts: None,
+                                    root_from_geometry: None,
+                                    capsules: None,
                                     provenance: None,
                                     path: path.to_string(),
                                     archetypes: vec![archetype.into()],
@@ -302,6 +520,10 @@ impl StoreHub {
                             }
                             if let Some(mesh) = batch.mesh {
                                 output.push(AuxiliaryEntity {
+                                    rate_class: "points",
+                                    instance_counts: None,
+                                    root_from_geometry: None,
+                                    capsules: None,
                                     provenance: None,
                                     path: path.to_string(),
                                     archetypes: vec![archetype.into()],
@@ -318,6 +540,10 @@ impl StoreHub {
                         }
                         Err(error) => {
                             output.push(AuxiliaryEntity {
+                                rate_class: "points",
+                                instance_counts: None,
+                                root_from_geometry: None,
+                                capsules: None,
                                 provenance: None,
                                 path: path.to_string(),
                                 archetypes: vec![archetype.into()],
@@ -335,20 +561,28 @@ impl StoreHub {
                     }
                 }
                 if archetypes.contains("rerun.archetypes.Mesh3D") {
+                    let mut root_from_geometry = None;
                     let extracted = (|| {
                         let (_, resolved) = forest
                             .transform_from_to(
                                 TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
                             .next()
                             .context("Missing mesh transform")?;
+                        let world = resolved?.target_from_source.to_cols_array();
+                        let canonical = options.is_some_and(|options| options.canonical_meshes);
+                        root_from_geometry = canonical.then_some(world);
                         crate::meshes::extract(
                             &recording.db,
                             &query,
                             path,
-                            &resolved?.target_from_source.to_cols_array(),
+                            &if canonical {
+                                crate::pose_options::IDENTITY
+                            } else {
+                                world
+                            },
                         )
                     })();
                     let (mesh, reason) = match extracted {
@@ -357,6 +591,10 @@ impl StoreHub {
                         Err(error) => (None, Some(error.to_string())),
                     };
                     output.push(AuxiliaryEntity {
+                        rate_class: "meshes",
+                        instance_counts: None,
+                        root_from_geometry,
+                        capsules: None,
                         provenance: None,
                         path: path.to_string(),
                         archetypes: archetypes.into_iter().collect(),
@@ -379,7 +617,7 @@ impl StoreHub {
                         let (_, resolved) = forest
                             .transform_from_to(
                                 TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
                             .next()
@@ -405,7 +643,7 @@ impl StoreHub {
                         crate::marker_styles::arrow_mesh(
                             origin,
                             vectors[0].0.0,
-                            &resolved?.target_from_source.to_cols_array(),
+                            &first_world(resolved?.target_from_source.to_cols_array(), path),
                             &style,
                             rgba,
                         )
@@ -416,6 +654,10 @@ impl StoreHub {
                         Err(error) => (None, Some(error.to_string())),
                     };
                     output.push(AuxiliaryEntity {
+                        rate_class: "points",
+                        instance_counts: None,
+                        root_from_geometry: None,
+                        capsules: None,
                         path: path.to_string(),
                         archetypes: archetypes.into_iter().collect(),
                         provenance: None,
@@ -434,7 +676,7 @@ impl StoreHub {
                         let (_, resolved) = forest
                             .transform_from_to(
                                 TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                                std::iter::once(source_frame(&recording.db, &query, path)),
+                                std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
                             .next()
@@ -443,7 +685,7 @@ impl StoreHub {
                             &recording.db,
                             &query,
                             path,
-                            &resolved?.target_from_source.to_cols_array(),
+                            &first_world(resolved?.target_from_source.to_cols_array(), path),
                         )
                     })();
                     let (instances, reason) = match extracted {
@@ -451,6 +693,10 @@ impl StoreHub {
                         Err(e) => (Vec::new(), Some(e.to_string())),
                     };
                     output.push(AuxiliaryEntity {
+                        rate_class: "points",
+                        instance_counts: None,
+                        root_from_geometry: None,
+                        capsules: None,
                         provenance: None,
                         path: path.to_string(),
                         archetypes: archetypes.into_iter().collect(),
@@ -470,12 +716,12 @@ impl StoreHub {
                     let (_, resolved) = forest
                         .transform_from_to(
                             TransformFrameIdHash::from_entity_path(&EntityPath::root()),
-                            std::iter::once(source_frame(&recording.db, &query, path)),
+                            std::iter::once(source_frame(&recording.db, &frame_query, path)),
                             &|_| 1.,
                         )
                         .next()
                         .context("Missing transform")?;
-                    let matrix = resolved?.target_from_source.to_cols_array();
+                    let matrix = first_world(resolved?.target_from_source.to_cols_array(), path);
                     if archetypes.contains("rerun.archetypes.LineStrips3D") {
                         let strips = a::LineStrips3D::descriptor_strips().component;
                         let colours = a::LineStrips3D::descriptor_colors().component;
@@ -713,6 +959,10 @@ impl StoreHub {
                 };
                 if !fill_mesh.indices.is_empty() {
                     output.push(AuxiliaryEntity {
+                        rate_class: "points",
+                        instance_counts: None,
+                        root_from_geometry: None,
+                        capsules: None,
                         provenance: None,
                         path: path.to_string(),
                         archetypes: vec![archetype.to_owned()],
@@ -732,6 +982,10 @@ impl StoreHub {
                     continue;
                 }
                 output.push(AuxiliaryEntity {
+                    rate_class: "points",
+                    instance_counts: None,
+                    root_from_geometry: None,
+                    capsules: None,
                     provenance: None,
                     path: path.to_string(),
                     archetypes: archetypes.into_iter().collect(),

@@ -16,11 +16,13 @@ pub struct AssetCache {
 }
 #[derive(Clone, Debug)]
 pub struct AssetDraw {
+    pub asset_from_mesh: [f64; 12],
     pub mesh_index: usize,
     pub root_from_mesh: [f64; 12],
 }
 #[derive(Debug)]
 pub struct AssetEntity {
+    pub root_from_asset: Option<[f64; 12]>,
     pub path: String,
     pub meshes: Vec<MeshTile>,
     pub draws: Vec<AssetDraw>,
@@ -95,6 +97,21 @@ impl StoreHub {
         cap: u32,
         max_triangles: usize,
     ) -> Result<Vec<AssetEntity>> {
+        self.assets_at_with_frame(store, timeline, cursor, visible, cap, max_triangles, false)
+    }
+    /// Canonical node draws plus current root W; root bounds remain authoritative.
+    /// Callers compose W*pose*asset_from_mesh, never conjugate/invert W.
+    #[allow(clippy::too_many_arguments)]
+    pub fn assets_at_with_frame(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        visible: Option<&BTreeSet<String>>,
+        cap: u32,
+        max_triangles: usize,
+        canonical: bool,
+    ) -> Result<Vec<AssetEntity>> {
         ensure!(
             (1..=2).contains(&cap) && max_triangles > 0 && max_triangles <= 2_000_000,
             "Invalid Asset3D query budgets"
@@ -148,7 +165,9 @@ impl StoreHub {
             let latest = recording
                 .db
                 .latest_at(&query, path, [component, media, factor]);
+            let mut root_from_asset = None;
             let mut entity = AssetEntity {
+                root_from_asset: None,
                 path: path.to_string(),
                 meshes: Vec::new(),
                 draws: Vec::new(),
@@ -200,6 +219,7 @@ impl StoreHub {
                     .next()
                     .context("Missing Asset3D frame")?;
                 let matrix = world?.target_from_source.to_cols_array();
+                root_from_asset = canonical.then_some(matrix);
                 let used: BTreeSet<usize> = model
                     .instances
                     .iter()
@@ -214,10 +234,11 @@ impl StoreHub {
                     .iter()
                     .map(|&index| model.meshes[index].clone())
                     .collect::<Vec<_>>();
-                let draws = model
+                let mut draws = model
                     .instances
                     .iter()
                     .map(|instance| AssetDraw {
+                        asset_from_mesh: instance.asset_from_mesh,
                         mesh_index: remap[&instance.mesh_index],
                         root_from_mesh: compose(&matrix, &instance.asset_from_mesh),
                     })
@@ -273,10 +294,16 @@ impl StoreHub {
                         .collect::<Result<Vec<_>>>()?;
                 }
                 let (min, max) = draw_bounds(&meshes, &draws)?;
+                if canonical {
+                    for draw in &mut draws {
+                        draw.root_from_mesh = draw.asset_from_mesh;
+                    }
+                }
                 Ok((meshes, draws, min, max))
             })();
             match result {
                 Ok((meshes, draws, min, max)) => {
+                    entity.root_from_asset = root_from_asset;
                     entity.meshes = meshes;
                     entity.draws = draws;
                     entity.bounds_min = Some(min);
@@ -417,6 +444,18 @@ mod tests {
         assert_eq!(initial[0].bounds_min, Some([0., 3., 4.]));
         assert_eq!(moved[0].bounds_min, Some([5., 3., 4.]));
         assert_eq!(moved[0].bounds_max, Some([7., 6., 4.]));
+        let canonical = hub.assets_at_with_frame(&store, "frame", 10, None, 2, 1, true)?;
+        assert_eq!(canonical[0].bounds_min, moved[0].bounds_min);
+        assert_eq!(canonical[0].bounds_max, moved[0].bounds_max);
+        let world = canonical[0].root_from_asset.unwrap();
+        for (local, legacy) in canonical[0].draws.iter().zip(&moved[0].draws) {
+            assert_eq!(local.root_from_mesh, local.asset_from_mesh);
+            assert_eq!(
+                compose(&world, &local.asset_from_mesh),
+                legacy.root_from_mesh
+            );
+        }
+        assert!(moved[0].root_from_asset.is_none());
         assert!(hub.assets_at(&store, "frame", 12, None, 2, 1)?.is_empty());
         assert!(
             hub.assets_at(&store, "frame", 10, Some(&BTreeSet::new()), 2, 1)?

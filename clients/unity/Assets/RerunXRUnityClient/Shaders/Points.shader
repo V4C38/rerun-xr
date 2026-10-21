@@ -16,10 +16,12 @@ Shader "RerunXR/Points"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #define UNITY_INDIRECT_DRAW_ARGS IndirectDrawArgs
             #include "UnityIndirect.cginc"
+            #include "Poses.hlsl"
+            uint _EyeInstances;
             ByteAddressBuffer _Arena;
             float4x4 _Scene;
             float _Opacity;
-            struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Input { uint vertex : SV_VertexID; uint instanceID : SV_InstanceID; };
             struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
@@ -32,7 +34,9 @@ Shader "RerunXR/Points"
                 uint2 packed = _Arena.Load2(rec);
                 float3 q = float3(packed.x & 65535, packed.x >> 16, packed.y & 65535);
                 float3 p = asfloat(_Arena.Load3(b)) + q * asfloat(_Arena.Load3(b + 24));
-                float3 world = mul(_Scene, float4(p, 1)).xyz;
+                uint poseIndex=GetIndirectInstanceID_Base(input.instanceID)/max(1u,_EyeInstances);
+                float4x4 scene=mul(_Scene,RerunPose(poseIndex));
+                float3 world = mul(scene, float4(p, 1)).xyz;
                 float2 corners[6] = {float2(-1,-1), float2(1,-1), float2(1,1), float2(-1,-1), float2(1,1), float2(-1,1)};
                 o.uv = corners[corner];
                 uint count = _Arena.Load(b + 36), flags = _Arena.Load(b + 40);
@@ -48,7 +52,7 @@ Shader "RerunXR/Points"
                 }
                 else
                 {
-                    world += (right * o.uv.x + up * o.uv.y) * radius * length(_Scene[0].xyz);
+                    world += (right * o.uv.x + up * o.uv.y) * radius * RerunRadiusScale(scene);
                     o.position = TransformWorldToHClip(world);
                 }
                 uint rgba = _Arena.Load(b + 48 + _Arena.Load(b + 36) * 8 + pointIndex * 4);

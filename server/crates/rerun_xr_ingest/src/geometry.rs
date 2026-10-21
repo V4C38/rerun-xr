@@ -145,6 +145,36 @@ impl StoreHub {
         cap: u32,
         canonical: bool,
     ) -> Result<(String, Vec<PointEntity>)> {
+        self.points_at_impl(store, timeline, time, cap, canonical, None)
+    }
+    pub fn points_at_with_options(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        cap: u32,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<(String, Vec<PointEntity>)> {
+        options.validate()?;
+        self.points_at_impl(
+            store,
+            timeline,
+            time,
+            cap,
+            options.canonical_meshes,
+            options.visible_paths.as_ref(),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn points_at_impl(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        cap: u32,
+        canonical: bool,
+        visible: Option<&std::collections::BTreeSet<String>>,
+    ) -> Result<(String, Vec<PointEntity>)> {
         let (_, recording) = self
             .recordings
             .iter_mut()
@@ -172,6 +202,9 @@ impl StoreHub {
             .describe_short();
         let mut entities = Vec::new();
         for path in recording.db.sorted_entity_paths() {
+            if visible.is_some_and(|visible| !visible.contains(&path.to_string())) {
+                continue;
+            }
             let Some(sample) = crate::sampling::sample(
                 recording,
                 &crate::sampling::SamplingQuery {

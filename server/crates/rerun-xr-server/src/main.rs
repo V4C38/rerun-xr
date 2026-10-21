@@ -1,7 +1,11 @@
 mod grid_session;
+mod image_admission;
+mod image_session;
 #[cfg(test)]
 mod integration_tests;
 mod playback;
+mod pose_session;
+mod primitive_counts;
 mod spatial_session;
 mod video_delivery;
 mod video_session;
@@ -189,11 +193,12 @@ async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
         })
 }
 async fn send(socket: &mut WebSocket, value: Value) -> Result<()> {
-    socket
-        .send(Message::Text(
-            (serde_json::to_string(&value)? + "\n").into(),
-        ))
-        .await?;
+    let encoded = serde_json::to_string(&value)? + "\n";
+    ensure!(
+        encoded.len() <= 4 * 1024 * 1024,
+        "Outbound control frame exceeds the client 4 MiB limit"
+    );
+    socket.send(Message::Text(encoded.into())).await?;
     Ok(())
 }
 async fn failure(socket: &mut WebSocket, code: &str, error: impl std::fmt::Display) -> Result<()> {
@@ -304,6 +309,14 @@ struct ClientSession {
     grid_cache: Arc<Mutex<rerun_xr_ingest::grids::GridCache>>,
     grid_texture_overlap: usize,
     label_budget: usize,
+    image_origins: Vec<String>,
+    image_epochs:
+        std::collections::BTreeMap<rerun_xr_ingest::images::ImageQuotaKey, image_admission::Epoch>,
+    image_texture_overlap: usize,
+    instance_poses: bool,
+    capsule_dimensions: bool,
+    pose_budget: usize,
+    transform_cap: u32,
     native_videos: Vec<video_session::NativeVideo>,
     fallback_videos: Vec<video_transcode::FallbackVideo>,
     video_frames: Arc<video_transcode::Snapshot>,
@@ -350,6 +363,13 @@ impl Default for ClientSession {
             grid_cache: Arc::new(Mutex::new(Default::default())),
             grid_texture_overlap: 0,
             label_budget: 200,
+            image_origins: Vec::new(),
+            image_epochs: Default::default(),
+            image_texture_overlap: 0,
+            instance_poses: false,
+            capsule_dimensions: false,
+            pose_budget: 256,
+            transform_cap: 30,
             native_videos: Vec::new(),
             fallback_videos: Vec::new(),
             video_frames: Arc::new(video_transcode::Snapshot::default()),
@@ -365,6 +385,28 @@ impl Default for ClientSession {
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let mut pose_budget = self.pose_budget;
+        let mut transform_cap = self.transform_cap;
+        if let Some(value) = budgets.as_ref().and_then(|v| v.get("max_instance_poses")) {
+            pose_budget = value
+                .as_u64()
+                .context("max_instance_poses must be unsigned")?
+                .try_into()?;
+            ensure!(
+                (1..=32768).contains(&pose_budget),
+                "max_instance_poses must be 1..=32768"
+            );
+        }
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("transforms")) {
+            transform_cap = value
+                .as_u64()
+                .context("transforms must be unsigned")?
+                .try_into()?;
+            ensure!(
+                (1..=30).contains(&transform_cap) && f64::from(transform_cap) >= self.min_rate,
+                "transforms must be min_rates..=30"
+            );
+        }
         let mut video_transcoded_cap = self.video_transcoded_cap;
         if let Some(value) = rates
             .as_ref()
@@ -513,6 +555,8 @@ impl ClientSession {
             mesh_cap as f64 >= self.min_rate,
             "Mesh cap is below min_rates"
         );
+        self.pose_budget = pose_budget;
+        self.transform_cap = transform_cap;
         self.instance_budget = instance_budget;
         self.mesh_cap = mesh_cap;
         self.image_cap = image_cap;
@@ -577,6 +621,11 @@ impl ClientSession {
         )?);
         let layout = views::Layout::from_hub(hub, &store)?;
         self.depth_sources = layout.depth_views.len();
+        self.image_origins = layout
+            .image_views
+            .iter()
+            .map(|(_, path)| path.clone())
+            .collect();
         self.layout = if self.multi_view { Some(layout) } else { None };
         self.subscribed = self
             .layout
@@ -589,6 +638,7 @@ impl ClientSession {
         self.blob_recency.clear();
         self.blobs = Arc::new(HashMap::new());
         self.entities.clear();
+        self.image_epochs.clear();
         self.grid_cache = Arc::new(Mutex::new(rerun_xr_ingest::grids::GridCache::default()));
         self.last_density.clear();
         let inventory = hub.inventory();
@@ -598,8 +648,15 @@ impl ClientSession {
             .flatten()
             .find(|entry| entry["store_id"].as_str() == Some(store.as_str()))
             .and_then(|entry| entry["entities"].as_object());
+        let application_id = hub
+            .recordings()
+            .find(|(id, _)| id.to_string() == store)
+            .context("Missing active recording")?
+            .0
+            .application_id()
+            .to_string();
         let mut frames = vec![
-            json!({"type":"recording", "store_id":store, "timelines":timelines, "history_truncated":false,"image_activity_timeline":self.timeline,"image_activity":hub.image_activity(&store,&self.timeline)?,
+            json!({"type":"recording", "store_id":store,"application_id":application_id, "timelines":timelines, "history_truncated":false,"image_activity_timeline":self.timeline,"image_activity":hub.image_activity(&store,&self.timeline)?,
             "entities":hub.catalog().into_iter().find(|r| r.store_id == store).unwrap().entities.into_iter().enumerate().map(|(i, path)| {let generated=source_entities.and_then(|entities|entities.get(&path)).and_then(Value::as_array).is_some_and(|descriptors|descriptors.iter().filter_map(Value::as_str).any(|name|name.ends_with(":rerunxr.ros_source")||name.ends_with(":rerunxr.ros_marker")||name.ends_with(":rerunxr.ros_label")));json!({"path":path,"entity_idx":i,"source":if generated{"rerun-xr-lens"}else{"recording"}})}).collect::<Vec<_>>()}),
         ];
         frames.extend(self.density_frames(hub)?);
@@ -611,6 +668,7 @@ impl ClientSession {
         let store = selected_store.as_ref().context("No active recording")?;
         self.video_texture_reservation = 0;
         self.grid_texture_overlap = 0;
+        self.image_texture_overlap = 0;
         self.native_videos.clear();
         self.fallback_videos.clear();
         if !self.visible {
@@ -628,13 +686,14 @@ impl ClientSession {
             .find(|recording| recording.store_id == *store)
             .context("Unknown active recording")?
             .entities;
-        for path in all_paths {
+        for path in &all_paths {
             let next = u32::try_from(self.entities.len())?;
-            self.entities.entry(path).or_insert(next);
+            self.entities.entry(path.clone()).or_insert(next);
         }
+        let poses = pose_session::prepare(self, hub, spatial_visible, &all_paths, &mut blobs)?;
         let video_entities = video_session::scene_videos(self, hub, &mut blobs)?;
         let (coordinates, extracted) = if spatial_visible {
-            hub.points_at(store, &self.timeline, self.time, self.cap)?
+            hub.points_at_with_options(store, &self.timeline, self.time, self.cap, &poses.options)?
         } else {
             (
                 hub.view_coordinates(store, &self.timeline, self.time)?,
@@ -741,28 +800,14 @@ impl ClientSession {
                 }
             }
         }
-        let images = hub.images_at(
+        let image_candidates = hub.image_candidates_at(
             store,
             &self.timeline,
             self.time,
             self.image_cap,
-            self.image_pixels,
             &image_excluded,
         )?;
-        ensure!(
-            images.iter().filter(|e| e.tile.is_some()).count() <= 16,
-            "More than 16 image panels exceed the local replay limit"
-        );
-        ensure!(
-            images
-                .iter()
-                .filter_map(|e| e.tile.as_ref())
-                .map(|t| t.width as usize * t.height as usize)
-                .sum::<usize>()
-                <= self.texture_pixels,
-            "Visible images exceed max_texture_px; reduce max_image_px"
-        );
-        let image_paths: HashSet<_> = images.iter().map(|e| e.path.clone()).collect();
+        let image_paths: HashSet<_> = image_candidates.iter().map(|c| c.path.clone()).collect();
         let video_paths: HashSet<_> = self
             .layout
             .as_ref()
@@ -775,13 +820,14 @@ impl ClientSession {
             })
             .unwrap_or_default();
         let mut auxiliary = if spatial_visible {
-            hub.auxiliary_at_with_caps(
+            hub.auxiliary_at_with_options(
                 store,
                 &self.timeline,
                 self.time,
                 &point_paths,
                 self.cap,
                 self.mesh_cap,
+                &poses.options,
             )?
             .into_iter()
             .filter(|e| {
@@ -815,45 +861,37 @@ impl ClientSession {
         } else {
             Vec::new()
         };
-        let image_texture_pixels: usize = images
-            .iter()
-            .filter_map(|entity| entity.tile.as_ref())
-            .map(|tile| tile.width as usize * tile.height as usize)
-            .sum();
-        let mesh_texture_pixels: usize = auxiliary
-            .iter()
-            .filter_map(|entity| entity.mesh.as_ref())
-            .filter_map(|mesh| mesh.texture.as_ref())
-            .map(|tile| tile.width as usize * tile.height as usize)
-            .sum();
-        ensure!(
-            image_texture_pixels
-                + mesh_texture_pixels.saturating_add(self.video_texture_reservation)
-                <= self.texture_pixels,
-            "Camera images and mesh textures exceed max_texture_px; reduce image resolution or increase texture budget"
-        );
         let quotas = rerun_xr_scene::density_quotas(
-            &extracted.iter().map(|e| e.points.len()).collect::<Vec<_>>(),
+            &extracted
+                .iter()
+                .map(|e| e.points.len().saturating_mul(poses.copies(&e.path)))
+                .collect::<Vec<_>>(),
             self.budget,
         )?;
         let assets = if spatial_visible {
-            hub.assets_at(
+            hub.assets_at_with_frame(
                 store,
                 &self.timeline,
                 self.time,
-                None,
+                poses.options.visible_paths.as_ref(),
                 self.mesh_cap,
                 2_000_000,
+                poses.options.canonical_meshes,
             )?
         } else {
             Vec::new()
         };
-        let asset_texture_pixels: usize = assets
+        let mut material_textures = std::collections::BTreeMap::new();
+        for texture in auxiliary
             .iter()
-            .flat_map(|asset| &asset.meshes)
+            .filter_map(|entity| entity.mesh.as_ref())
+            .chain(assets.iter().flat_map(|asset| asset.meshes.iter()))
             .filter_map(|mesh| mesh.texture.as_ref())
-            .map(|tile| tile.width as usize * tile.height as usize)
-            .sum();
+        {
+            let id = blob_id(*b"IMG ", &texture.encode_texture()?);
+            material_textures.insert(id, texture.width as usize * texture.height as usize);
+        }
+        let material_texture_pixels: usize = material_textures.values().sum();
         let video_pixels: usize = blobs
             .values()
             .filter(|frame| frame.starts_with(b"IMG "))
@@ -862,40 +900,64 @@ impl ClientSession {
                     * usize::from(u16::from_le_bytes([frame[26], frame[27]]))
             })
             .sum();
-        let grid_pixels = self
+        let texture_available = self
             .texture_pixels
-            .checked_sub(
-                image_texture_pixels
-                    + mesh_texture_pixels
-                    + asset_texture_pixels
-                    + video_pixels
-                    + self.video_texture_reservation,
-            )
-            .context("Images and material textures exceed max_texture_px")?;
-        let grid_plan = grid_session::prepare(self, hub, spatial_visible, grid_pixels)?;
+            .checked_sub(material_texture_pixels + video_pixels + self.video_texture_reservation)
+            .context("Material and video textures exceed max_texture_px")?;
+        let grid_candidates =
+            grid_session::raster_candidates(self, hub, spatial_visible, &poses.options)?;
+        let (images, grid_quotas, grid_pixels) = image_admission::admit(
+            self,
+            hub,
+            &image_candidates,
+            &grid_candidates,
+            texture_available,
+            &image_excluded,
+            &poses.options,
+        )?;
+        let grid_plan = grid_session::prepare(
+            self,
+            hub,
+            spatial_visible,
+            grid_pixels,
+            &poses.options,
+            Some(&grid_quotas),
+        )?;
         auxiliary.retain(|entity| !grid_plan.replaces(entity));
-        let (mesh_quotas, voxel_quotas) =
-            grid_session::allocate(&grid_plan, &auxiliary, &assets, self.triangle_budget)?;
+        let (mesh_quotas, voxel_quotas) = grid_session::allocate_with_poses(
+            &grid_plan,
+            &auxiliary,
+            &assets,
+            self.triangle_budget,
+            &poses,
+        )?;
         let mut instance_quotas = rerun_xr_scene::density_quotas(
             &auxiliary
                 .iter()
-                .filter(|entity| !entity.instances.is_empty())
+                .filter(|entity| !entity.instances.is_empty() || entity.capsules.is_some())
                 .map(|entity| {
                     entity
                         .instances
                         .iter()
                         .map(|tile| tile.instances.len())
-                        .sum()
+                        .sum::<usize>()
+                        + entity.capsules.as_ref().map_or(0, |c| c.0.len())
                 })
                 .collect::<Vec<_>>(),
             self.instance_budget,
         )?
         .into_iter();
         let mut mesh_quotas = mesh_quotas.into_iter();
-        let mut entities = Vec::new();
+        let mut entities = poses.suppressed.iter().map(|(path,reason)|json!({"entity_idx":self.entities[path],"view_id":0,"kind":"unsupported","blob_ids":[],"params":{"entity_path":path,"reason":reason,"rate_class":"transforms"}})).collect::<Vec<_>>();
         let mut decimated = Vec::new();
         let mut pinholes = Vec::new();
-        for (entity, quota) in extracted.into_iter().zip(quotas) {
+        for (entity, rendered_quota) in extracted.into_iter().zip(quotas) {
+            let copies = poses.copies(&entity.path);
+            let quota = rendered_quota / copies;
+            ensure!(
+                entity.points.is_empty() || quota > 0,
+                "Point budget cannot retain every posed cloud"
+            );
             if !self.visible {
                 continue;
             }
@@ -928,8 +990,23 @@ impl ClientSession {
                 decimated.push(entity_idx);
             }
             entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":if source==0 && entity.reason.is_some(){"unsupported"}else{"points"},"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],
-                "params":{"entity_path":entity.path,"sample_time":entity.sample_time,"reason":entity.reason,"radius_fallback_m":if self.wire_minor==0 {Some(0.01)} else {None},"radius_semantics":if self.wire_minor>=1 {"recorded or Rerun default; signed world/UI radii"} else {"legacy uniform world radius"}},
-                "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota,"source":source,"unit":"points"}}));
+                "params":{"root_from_geometry":entity.root_from_geometry,"rate_class":"points","entity_path":entity.path,"sample_time":entity.sample_time,"reason":entity.reason,"radius_fallback_m":if self.wire_minor==0 {Some(0.01)} else {None},"radius_semantics":if self.wire_minor>=1 {"recorded or Rerun default; signed world/UI radii"} else {"legacy uniform world radius"}},
+                "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":quota*copies,"source":source*copies,"unit":"points"}}));
+        }
+        for part in entities.iter_mut().filter(|p| p["kind"] == "points") {
+            let path = part["params"]["entity_path"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned();
+            let mut resources = Vec::new();
+            if part["params"]["root_from_geometry"].is_null() {
+                part["params"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("root_from_geometry");
+            }
+            poses.attach(&path, &mut part["params"], &mut resources);
+            part["resource_blob_ids"] = json!(resources);
         }
         let color_temporal = hub
             .timeline_info(store)?
@@ -1141,7 +1218,12 @@ impl ClientSession {
         for entity in images {
             let entity_idx = self.entities[&entity.path];
             let mut ids = Vec::new();
-            let source = entity.source_resolution[0] * entity.source_resolution[1];
+            let source = entity.source_resolution[0] * entity.source_resolution[1]
+                + entity
+                    .layers
+                    .iter()
+                    .map(|l| l.source_resolution[0] * l.source_resolution[1])
+                    .sum::<usize>();
             let mut delivered = 0;
             let mut resolution = [0, 0];
             let kind = if let Some(tile) = entity.tile {
@@ -1166,17 +1248,38 @@ impl ClientSession {
             } else {
                 "unsupported"
             };
-            if delivered < source || entity.delivered_hz < entity.source_hz {
-                decimated.push(entity_idx);
+            let mut resources = Vec::new();
+            let mut layers = Vec::new();
+            for layer in entity.layers {
+                delivered += layer.tile.width as usize * layer.tile.height as usize;
+                let payload = layer.tile.encode()?;
+                let id = blob_id(*b"IMG ", &payload);
+                blobs.entry(id).or_insert(
+                    Header {
+                        fourcc: *b"IMG ",
+                        minor: 0,
+                        flags: 0,
+                        blob_id: id,
+                        entity_idx,
+                        payload_len: payload.len().try_into()?,
+                    }
+                    .encode(&payload)?,
+                );
+                resources.push(id);
+                layers.push(json!({"blob_id":id,"source_kind":layer.source_kind,"sample_time":layer.sample_time,"source_resolution":layer.source_resolution,"opacity":layer.opacity,"draw_order":layer.draw_order,"filter":layer.filter,"image_from_pixel":layer.image_from_pixel,"source_hz":layer.source_hz,"delivered_hz":layer.delivered_hz,"density_method":layer.density_method,"source_range":layer.source_range,"source_format":layer.source_format}));
             }
             let mut params = json!({"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,"resolution":resolution,"source_resolution":entity.source_resolution,"opacity":entity.opacity,"filter":entity.filter,
+                "source_kind":entity.source_kind,"draw_order":entity.draw_order,"image_from_pixel":entity.image_from_pixel,"source_range":entity.source_range,"source_format":entity.source_format,"image_layers":layers,
                 "presentation":"standalone image panel","density_method":entity.density_method});
             if let (Some(camera_path), Some(plane)) = (entity.camera_path, entity.image_plane) {
                 params["camera_path"] = json!(camera_path);
                 params["image_plane"] = json!(plane);
                 params["presentation"] = json!("panel plus pinhole image plane");
             }
-            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
+            if delivered < source || entity.delivered_hz < entity.source_hz {
+                decimated.push(entity_idx);
+            }
+            entities.push(json!({"entity_idx":entity_idx,"view_id":0,"kind":kind,"blob_ids":ids,"resource_blob_ids":resources,"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],"params":params,
                 "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"pixels"}}));
         }
         for (camera_path, image_idx) in &image_links {
@@ -1218,6 +1321,11 @@ impl ClientSession {
                 let mut count = 0;
                 let mut source = 0;
                 let mut unit = "vertices";
+                let root_from_geometry = entity.root_from_geometry;
+                let primitive_counts = entity.instance_counts;
+                if primitive_counts.is_some_and(|counts| counts[0] > counts[1]) {
+                    decimated.push(entity_idx);
+                }
                 let kind = if let Some(tile) = entity.lines {
                     count = tile.strips.iter().map(Vec::len).sum::<usize>();
                     source = count;
@@ -1281,6 +1389,32 @@ impl ClientSession {
                     ids.push(id);
                     blobs.insert(id, frame);
                     "mesh"
+                } else if let Some(capsules) = &entity.capsules {
+                    let quota = instance_quotas.next().context("Missing capsule quota")?;
+                    source = capsules.0.len();
+                    count = quota.min(source);
+                    unit = "instances";
+                    let reduced = rerun_xr_protocol::capsules::Capsules(
+                        (0..count)
+                            .map(|i| capsules.0[i * source / count].clone())
+                            .collect(),
+                    );
+                    let payload = reduced.encode(1)?;
+                    let id = blob_id(*b"INST", &payload);
+                    blobs.insert(
+                        id,
+                        Header {
+                            fourcc: *b"INST",
+                            minor: 1,
+                            flags: 0,
+                            blob_id: id,
+                            entity_idx,
+                            payload_len: payload.len().try_into()?,
+                        }
+                        .encode(&payload)?,
+                    );
+                    ids.push(id);
+                    "instances"
                 } else if !entity.instances.is_empty() {
                     let quota = instance_quotas.next().context("Missing instance quota")?;
                     let source_instances: usize = entity
@@ -1297,13 +1431,18 @@ impl ClientSession {
                         quota >= parts,
                         "Instance budget cannot retain every primitive part"
                     );
-                    for tile in &entity.instances {
+                    let part_quotas = rerun_xr_scene::density_quotas(
+                        &entity
+                            .instances
+                            .iter()
+                            .map(|tile| tile.instances.len())
+                            .collect::<Vec<_>>(),
+                        quota,
+                    )?;
+                    for (tile, keep) in entity.instances.iter().zip(part_quotas) {
                         if tile.screen_space && self.wire_minor == 0 {
                             continue;
                         }
-                        let keep = (quota * tile.instances.len() / source_instances.max(1))
-                            .max(usize::from(!tile.instances.is_empty()))
-                            .min(tile.instances.len());
                         let reduced = rerun_xr_protocol::instances::Instances {
                             primitive: tile.primitive,
                             screen_space: tile.screen_space,
@@ -1348,12 +1487,38 @@ impl ClientSession {
                         "rendering":if kind == "mesh" { Some("source face mode, vertex colors and albedo texture; unlit") } else { None },
                         "density_method":if kind == "mesh" { Some("topology and attribute-aware simplification; UV, normal and color seams retained") } else { None }},
                     "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
+                let part = entities.last_mut().unwrap();
+                part["params"]["rate_class"] = json!(entity.rate_class);
+                if let Some(counts) = primitive_counts {
+                    part["params"]["primitive_counts"] = json!(counts);
+                }
+                if let Some(root) = root_from_geometry {
+                    let copies = poses.copies(&entity.path);
+                    part["density"]["source"] = json!(source * copies);
+                    part["density"]["delivered"] = json!(count * copies);
+                    let mut draw_resources = Vec::new();
+                    let draws = ids.iter().map(|id| {
+                        let mut draw = json!({"blob_id":id,"root_from_mesh":root,"rate_class":entity.rate_class});
+                        if poses.resources.contains_key(&entity.path) {
+                            draw["root_from_geometry"] = json!(root);
+                            draw["geometry_from_mesh"] = json!(rerun_xr_ingest::pose_options::IDENTITY);
+                            poses.attach(&entity.path, &mut draw, &mut draw_resources);
+                        }
+                        draw
+                    }).collect::<Vec<_>>();
+                    part["params"]["mesh_draws"] = json!(draws);
+                    part["resource_blob_ids"]
+                        .as_array_mut()
+                        .unwrap()
+                        .extend(draw_resources.into_iter().map(|id| json!(id)));
+                }
             }
         }
         entities.extend(grid_session::finish(
             self,
             hub,
             grid_plan,
+            &poses.options,
             &voxel_quotas,
             &mut blobs,
             &mut decimated,
@@ -1362,12 +1527,21 @@ impl ClientSession {
             self,
             assets,
             &mut mesh_quotas,
+            &poses,
             &mut blobs,
             &mut decimated,
         )?);
         if spatial_visible {
-            spatial_session::annotations(self, hub, &mut entities, &mut blobs, &mut decimated)?;
+            spatial_session::annotations(
+                self,
+                hub,
+                &poses.options,
+                &mut entities,
+                &mut blobs,
+                &mut decimated,
+            )?;
         }
+        image_session::overlays(self, hub, &mut entities, &all_paths)?;
         entities.extend(video_entities);
         if let Some(layout) = &self.layout {
             let mut panels = Vec::new();
@@ -1384,10 +1558,15 @@ impl ClientSession {
                         }
                     }
                 }
-                if entity["kind"] == "image" && entity["view_id"] == 0 {
+                if (entity["kind"] == "image" || entity["kind"] == "image_overlay_panel")
+                    && entity["view_id"] == 0
+                {
                     entity["params"]["panel_visible"] = json!(false);
                     for (view_id, path) in &layout.image_views {
-                        if entity["params"]["entity_path"].as_str() == Some(path.as_str())
+                        if (entity["params"]["canvas_origin"]
+                            .as_str()
+                            .or_else(|| entity["params"]["entity_path"].as_str()))
+                            == Some(path.as_str())
                             && self.subscribed.contains(view_id)
                         {
                             let mut panel = entity.clone();
@@ -1472,6 +1651,7 @@ impl ClientSession {
             texture_pixels
                 .saturating_add(self.video_texture_reservation)
                 .saturating_add(self.grid_texture_overlap)
+                .saturating_add(self.image_texture_overlap)
                 <= self.texture_pixels,
             "Visible camera, registration and material textures exceed max_texture_px; lower image resolution"
         );
@@ -1484,6 +1664,15 @@ impl ClientSession {
             mesh_bytes <= 64 * 1024 * 1024,
             "Visible mesh resources exceed shared 64 MiB GPU budget"
         );
+        let line_bytes: usize = blobs
+            .values()
+            .filter(|frame| frame.starts_with(b"LINE"))
+            .map(|frame| frame.len() - 24)
+            .sum();
+        ensure!(
+            line_bytes <= 32 * 1024 * 1024,
+            "Visible line resources exceed the shared 32 MiB GPU budget; reduce visible source geometry"
+        );
         let depth_bytes: usize = blobs
             .values()
             .filter(|frame| frame.starts_with(b"DPTH"))
@@ -1494,6 +1683,11 @@ impl ClientSession {
             "Visible scalar depth resources exceed the shared 16 MiB GPU budget"
         );
         let entities = coalesce_entities(entities, self.entity_attachments)?;
+        ensure!(
+            serde_json::to_vec(&entities)?.len() + serde_json::to_vec(&pinholes)?.len()
+                < 4 * 1024 * 1024 - 4096,
+            "Visible scene metadata exceeds the client 4 MiB control limit; reduce instance or view budgets"
+        );
         decimated.sort_unstable();
         decimated.dedup();
         // Retain previous frames while requests for the preceding scene are in flight.
@@ -1527,7 +1721,7 @@ impl ClientSession {
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","max_labels":self.label_budget,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","max_labels":self.label_budget,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
     }
@@ -1586,7 +1780,8 @@ fn coalesce_entities(entities: Vec<Value>, attachments_enabled: bool) -> Result<
     let priority = |e: &Value| match e["kind"].as_str() {
         Some("points") => 0,
         Some("depth") => 1,
-        Some("image") => 2,
+        Some("image" | "image_overlay_panel") => 2,
+        Some("unsupported") => 100,
         Some("mesh") => 3,
         Some("lines") => 4,
         _ => 5,
@@ -1605,7 +1800,12 @@ fn coalesce_entities(entities: Vec<Value>, attachments_enabled: bool) -> Result<
         );
         for mut part in group {
             let duplicate_kind = part["kind"].as_str().unwrap_or("");
-            if attachments_enabled && matches!(duplicate_kind, "mesh" | "lines" | "instances") {
+            if attachments_enabled
+                && matches!(
+                    duplicate_kind,
+                    "mesh" | "lines" | "instances" | "labels" | "image_overlay"
+                )
+            {
                 let existing = if primary["kind"] == duplicate_kind {
                     Some(&mut primary)
                 } else {
@@ -1674,7 +1874,7 @@ fn merge_geometry_parts(target: &mut Value, source: Value) -> Result<()> {
                     .as_array()
                     .context("Missing geometry references")?
                 {
-                    draws.push(json!({"blob_id":id,"root_from_mesh":[1,0,0,0,1,0,0,0,1,0,0,0]}));
+                    draws.push(json!({"blob_id":id,"root_from_mesh":[1,0,0,0,1,0,0,0,1,0,0,0],"rate_class":part["params"]["rate_class"].as_str().unwrap_or("meshes")}));
                 }
             }
         }
@@ -1688,11 +1888,13 @@ fn merge_geometry_parts(target: &mut Value, source: Value) -> Result<()> {
             .unwrap()
             .remove("bounds_max");
     }
-    for field in ["blob_ids", "resource_blob_ids"] {
+    for field in ["blob_ids", "resource_blob_ids", "labels"] {
         let mut ids = target[field].as_array().cloned().unwrap_or_default();
         ids.extend(source[field].as_array().into_iter().flatten().cloned());
-        ids.sort_by_key(|id| id.as_u64());
-        ids.dedup();
+        if field != "labels" {
+            ids.sort_by_key(|id| id.as_u64());
+            ids.dedup();
+        }
         target[field] = json!(ids);
     }
     for field in ["source", "delivered"] {
@@ -1709,6 +1911,7 @@ fn merge_geometry_parts(target: &mut Value, source: Value) -> Result<()> {
                 .max(source["rate"][field].as_f64().unwrap_or(0.))
         );
     }
+    primitive_counts::merge(&mut target["params"], &source["params"])?;
     let mut provenance = target["params"]["parts"]
         .as_array()
         .cloned()
@@ -1780,6 +1983,14 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "video_streams"));
+    client.instance_poses = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|v| v == "instance_poses"));
+    client.capsule_dimensions = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|v| v == "capsule_dimensions"));
     client.video_codecs = decoders.unwrap_or_default().into_iter().collect();
     client.min_rate = min_rates.unwrap_or(1.0);
     let negotiation = (|| -> Result<()> {
@@ -1804,8 +2015,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density","typed_depth","video_streams"],"live":unavailable("bounded source snapshots only"),"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions"],"live":unavailable("bounded source snapshots only"),"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":["paused","playing"]}})).await?;
     let mut videos = video_session::VideoSessions::default();

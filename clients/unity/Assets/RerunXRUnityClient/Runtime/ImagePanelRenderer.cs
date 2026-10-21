@@ -19,6 +19,8 @@ namespace RerunXR.Presentation
         public RerunTheme theme;
         public PointRenderer points;
         public Material material;
+        public Material filteredMaterial;
+        Material ownedFilteredMaterial;
         public sealed class Resource
         {
             public ImageTile Tile;
@@ -38,6 +40,10 @@ namespace RerunXR.Presentation
             public SceneEntity Entity;
             public SceneEntity PresentedEntity;
             public ulong PresentedId;
+            public ImageComposition Composition,PresentedComposition,PendingComposition;
+            public SceneEntity PendingEntity;
+            public ImageLayerPresenter Layers;
+            public ImageRasterPlanes RasterPlanes=new ImageRasterPlanes();
             public GameObject Plane;
             public Mesh PlaneMesh;
             public MeshRenderer PlaneRenderer;
@@ -58,10 +64,11 @@ namespace RerunXR.Presentation
             if(!borrowers.TryGetValue(owner,out var ids))borrowers[owner]=ids=new HashSet<ulong>();ids.Add(id);return resource;
         }
         public void ReleaseBorrowed(object owner)=>borrowers.Remove(owner);
+        public bool TryPresentedCanvas(PresentationKey key,out SceneEntity snapshot){snapshot=panels.TryGetValue(key,out var panel)?panel.PresentedEntity:null;return snapshot!=null;}
         public bool TryPresented(PresentationKey key,out ulong id,out Resource resource,out SceneEntity snapshot)
         {
             id=0;resource=null;snapshot=null;if(!panels.TryGetValue(key,out var panel)||panel.PresentedId==0)return false;
-            id=panel.PresentedId;resource=Get(id);snapshot=panel.PresentedId==panel.Entity.blob_ids[0]?panel.Entity:panel.PresentedEntity;return resource!=null&&snapshot!=null;
+            id=panel.PresentedId;resource=Get(id);snapshot=panel.PresentedEntity;return resource!=null&&snapshot!=null;
         }
 
         readonly Dictionary<uint, Rect> viewRects = new Dictionary<uint, Rect>();
@@ -96,6 +103,7 @@ namespace RerunXR.Presentation
             Captured=true;SelectionRequested?.Invoke(target.Entity.Key);FocusRequested?.Invoke(target.Entity.Key);
         }
         public void Release(){Captured=false;hovered=null;RefreshChrome();HoverChanged?.Invoke(null);}
+        public ImageLayerPresenter PanelLayers(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.Layers:null;
         public bool PanelVisible(PresentationKey key) => panels.TryGetValue(key,out var panel) && panel.Canvas.enabled;
         public Vector3[] PanelWorldCorners(PresentationKey key)
         {
@@ -110,19 +118,20 @@ namespace RerunXR.Presentation
         readonly Dictionary<uint,ulong> pendingBySource=new Dictionary<uint,ulong>(), completedBySource=new Dictionary<uint,ulong>();
         readonly Dictionary<(PresentationKey,ulong),SceneEntity> snapshots=new Dictionary<(PresentationKey,ulong),SceneEntity>();
         bool playing;
-        public bool Playing {get=>playing;set {if(playing==value)return;playing=value;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){panel.PresentedId=0;panel.PresentedEntity=null;}}}
+        public bool Playing {get=>playing;set {if(playing==value)return;playing=value;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){ResetPanelPresentation(panel);}}}
         public ulong PresentedBlobId(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.PresentedId:0;
-        public void CancelObsoletePlayback(){pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){panel.PresentedId=0;panel.PresentedEntity=null;}}
+        public void CancelObsoletePlayback(){pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){ResetPanelPresentation(panel);}}
         /// <summary>Owner-thread terminal response for a retained image candidate evicted upstream.</summary>
         public void CancelUnavailable(ulong id)
         {
-            if(!pendingBySource.Values.Contains(id)&&!pendingInputs.ContainsKey(id)&&!resources.ContainsKey(id)&&!panels.Values.Any(panel=>panel.Entity.blob_ids.Contains(id)))return;
+            if(!pendingBySource.Values.Contains(id)&&!pendingInputs.ContainsKey(id)&&!resources.ContainsKey(id)&&!panels.Values.Any(panel=>panel.Entity.blob_ids.Contains(id)||panel.PendingComposition?.RequiredIds.Contains(id)==true||panel.Composition?.RequiredIds.Contains(id)==true))return;
             foreach(var source in pendingBySource.Where(entry=>entry.Value==id).Select(entry=>entry.Key).ToArray())pendingBySource.Remove(source);
             pendingInputs.Remove(id);
             // SetRequired releases queued reservations and invalidates a running result.
             // Forget alone would leave a cancelled queued job's reservation charged.
             var keep=new HashSet<ulong>(pendingBySource.Values.Concat(pendingInputs.Keys).Concat(resources.Keys).Concat(panels.Values.SelectMany(panel=>panel.Entity.blob_ids)).Where(value=>value!=id));
             decodeQueue?.SetRequired(keep);decodeQueue?.Release(id);decodeQueue?.Forget(id);
+            foreach(var panel in panels.Values)if(panel.PendingComposition?.RequiredIds.Contains(id)==true){panel.PendingEntity=null;panel.PendingComposition=null;SetPriorityReferences(panel,panel.Composition.RequiredIds);}
             if(resources.TryGetValue(id,out var resource)&&resource.Complete)return;
             if(resources.ContainsKey(id))RemoveResource(id);
             foreach(var key in snapshots.Keys.Where(key=>key.Item2==id).ToArray())snapshots.Remove(key);
@@ -151,10 +160,15 @@ namespace RerunXR.Presentation
             decodeQueue?.Get(id)?.State ?? ImageDecodeQueue.Phase.Queued;
         public bool Settled(ulong id) => Get(id) != null || Failure(id) != null;
         public string[] Diagnostics(IEnumerable<SceneEntity> entities) => entities
-            .Where(e => e.blob_ids.Any(id => Failure(id) != null))
-            .Select(e => (string)e.Parameters["entity_path"] + ": " + string.Join("; ", e.blob_ids.Select(Failure).Where(f => f != null))).ToArray();
-        static void DisposePanel(Panel panel)
+            .Where(e => e.blob_ids.Concat(e.resource_blob_ids).Any(id => Failure(id) != null))
+            .Select(e => (string)e.Parameters["entity_path"] + ": " + string.Join("; ", e.blob_ids.Concat(e.resource_blob_ids).Select(Failure).Where(f => f != null))).ToArray();
+        void ResetPanelPresentation(Panel panel){panel.PresentedId=0;panel.PresentedEntity=null;panel.PresentedComposition=null;panel.PendingEntity=null;panel.PendingComposition=null;panel.Layers?.ResetPresentation();SetPriorityReferences(panel,Array.Empty<ulong>());}
+        bool Ready(ImageComposition composition)=>composition!=null&&composition.Rasters.All(layer=>Get(layer.BlobId)!=null);
+        bool Failed(ImageComposition composition)=>composition!=null&&composition.Rasters.Any(layer=>Failure(layer.BlobId)!=null);
+        void DisposePanel(Panel panel)
         {
+            SetPriorityReferences(panel,Array.Empty<ulong>());ReleaseBorrowed(panel);
+            panel.RasterPlanes.Dispose();
             Destroy(panel.Root);
             if (panel.Plane != null) Destroy(panel.Plane);
             if (panel.PlaneMesh != null) Destroy(panel.PlaneMesh);
@@ -199,7 +213,7 @@ namespace RerunXR.Presentation
             foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { DisposePanel(panels[key]); panels.Remove(key); }
             foreach (var entity in visible)
             {
-                if (entity.blob_ids.Length != 1) throw new InvalidOperationException("Image panel needs exactly one IMG blob");
+                if(entity.blob_ids.Length!=1&&!(entity.blob_ids.Length==0&&(bool?)entity.Parameters["overlay_only"]==true))throw new InvalidOperationException("Image panel resource mismatch");
                 if (!panels.TryGetValue(entity.Key, out var panel))
                 {
                     var root = new GameObject("Image panel", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(transform, false);
@@ -207,18 +221,23 @@ namespace RerunXR.Presentation
                     root.GetComponent<RectTransform>().sizeDelta = new Vector2(640, 480);
                     var canvas = root.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
                     var chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,(string)entity.Parameters["entity_path"],new Vector2(640,480));
-                    var image = new GameObject("Pixels", typeof(RectTransform), typeof(RawImage)); image.transform.SetParent(root.transform, false);
-                    var raw=image.GetComponent<RawImage>();raw.uvRect=new Rect(0,1,1,-1);raw.raycastTarget=false;
+                    var image = new GameObject("Pixels", typeof(RectTransform), typeof(FilteredImageGraphic)); image.transform.SetParent(root.transform, false);
+                    if(filteredMaterial==null){var shader=Shader.Find("RerunXR/ImagePanel");if(shader==null)throw new InvalidOperationException("ImagePanel shader missing from build");ownedFilteredMaterial=filteredMaterial=new Material(shader){name="Immutable image UI sampling"};}
+                    var raw=image.GetComponent<FilteredImageGraphic>();raw.Initialize(filteredMaterial);
+                    var layerPresenter=root.AddComponent<ImageLayerPresenter>();layerPresenter.Initialize(raw,theme,filteredMaterial);
                     var caption=chrome.Metadata;
-                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption,Chrome=chrome}; panels.Add(entity.Key,panel);
+                    panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption,Chrome=chrome,Layers=layerPresenter}; panels.Add(entity.Key,panel);
                 }
-                panel.Entity = entity;
+                panel.Entity = entity;panel.Composition=ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
+                if(!Playing){panel.PendingEntity=entity;panel.PendingComposition=panel.Composition;}
+                else if((panel.PendingEntity==null||Failed(panel.PendingComposition))&&!Ready(panel.Composition)){panel.PendingEntity=entity;panel.PendingComposition=panel.Composition;}
+                SetPriorityReferences(panel,(panel.PendingComposition??panel.Composition).RequiredIds);
                 if(Playing && pendingBySource.TryGetValue(entity.entity_idx,out var previousPending) && Settled(previousPending))pendingBySource.Remove(entity.entity_idx);
                 // Pin a requested frame before its bytes arrive. Otherwise rapid snapshots
                 // can replace every current ID before transport/decode ever starts it.
-                if(Playing && Get(entity.blob_ids[0])==null && !pendingBySource.ContainsKey(entity.entity_idx))
+                if(Playing && entity.blob_ids.Length>0 && Get(entity.blob_ids[0])==null && !pendingBySource.ContainsKey(entity.entity_idx))
                     pendingBySource[entity.entity_idx]=entity.blob_ids[0];
-                if(!snapshots.ContainsKey((entity.Key,entity.blob_ids[0])))snapshots[(entity.Key,entity.blob_ids[0])]=entity;
+                if(entity.blob_ids.Length>0&&!snapshots.ContainsKey((entity.Key,entity.blob_ids[0])))snapshots[(entity.Key,entity.blob_ids[0])]=entity;
                 if(!Playing)panel.Canvas.enabled = false;
                 panel.Caption.text=((bool?)entity.Parameters["transcoded"]==true?"transcoded · ":"")+$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
                 panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
@@ -301,7 +320,7 @@ namespace RerunXR.Presentation
                             r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
                         }
                         if (r.Complete) { if(!wasComplete)CompletedUploadCount++;r.Decoded=null; r.Tile.ReleaseEncodedInput(); decoder.Release(id);pendingInputs.Remove(id);
-                            if(Playing){var primary=pendingBySource.TryGetValue(r.Tile.Header.EntityIndex,out var pending)&&pending==id;if(!priorityIds.Contains(id)||primary||panels.Values.Any(panel=>panel.Entity.blob_ids[0]==id))completedBySource[r.Tile.Header.EntityIndex]=id;if(primary)pendingBySource.Remove(r.Tile.Header.EntityIndex);}
+                            if(Playing){var primary=pendingBySource.TryGetValue(r.Tile.Header.EntityIndex,out var pending)&&pending==id;if(!priorityIds.Contains(id)||primary||panels.Values.Any(panel=>panel.Entity.blob_ids.Contains(id)))completedBySource[r.Tile.Header.EntityIndex]=id;if(primary)pendingBySource.Remove(r.Tile.Header.EntityIndex);}
                         }
                     }
                     catch (Exception error)
@@ -314,19 +333,31 @@ namespace RerunXR.Presentation
             }
             finally { LastApplyMilliseconds=timer.Elapsed.TotalMilliseconds; }
         }
+        readonly Dictionary<float,int> planeOrders=new Dictionary<float,int>();
+        void UpdatePlaneOrders()
+        {
+            var values=panels.Values.SelectMany(panel=>new[]{panel.Composition,panel.PendingComposition,panel.PresentedComposition}).Where(value=>value!=null).SelectMany(value=>value.Rasters).Select(layer=>layer.DrawOrder).Distinct().OrderBy(value=>value).ToArray();
+            if(values.Length>65536)throw new InvalidOperationException("Image draw-order residency exceeds65536distinctorders");planeOrders.Clear();for(int i=0;i<values.Length;i++)planeOrders[values[i]]=i-32768;
+        }
         void LateUpdate()
         {
+            UpdatePlaneOrders();
             var ordered = panels.OrderBy(p => p.Key.ViewId).ThenBy(p => p.Key.EntityIndex).Select(p => p.Value).ToArray();
             for (var i=0; i<ordered.Length; i++)
             {
-                var panel=ordered[i];var id=panel.Entity.blob_ids[0];var r=Get(id);
-                if(r==null&&Playing&&completedBySource.TryGetValue(panel.Entity.entity_idx,out var completed)){id=completed;r=Get(id);}
+                var panel=ordered[i];
+                if(Ready(panel.Composition)){panel.PresentedEntity=panel.Entity;panel.PresentedComposition=panel.Composition;panel.PendingEntity=null;panel.PendingComposition=null;}
+                else if(Ready(panel.PendingComposition)){panel.PresentedEntity=panel.PendingEntity;panel.PresentedComposition=panel.PendingComposition;panel.PendingEntity=null;panel.PendingComposition=null;}
+                else if(!Playing){panel.PresentedEntity=null;panel.PresentedComposition=null;}
+                if(Failed(panel.PendingComposition)){panel.PendingEntity=null;panel.PendingComposition=null;}
+                if(panel.PendingEntity==null&&!Ready(panel.Composition)&&!Failed(panel.Composition)){panel.PendingEntity=panel.Entity;panel.PendingComposition=panel.Composition;}
+                SetPriorityReferences(panel,(panel.PendingComposition??panel.Composition).RequiredIds);
+                var id=panel.PresentedEntity?.blob_ids.FirstOrDefault()??0;var r=panel.PresentedEntity==null||panel.PresentedComposition.OverlayOnly?null:Get(id);
                 panel.PresentedId=r==null?0:id;
-                panel.PresentedEntity=id==panel.Entity.blob_ids[0]?panel.Entity:snapshots.TryGetValue((panel.Entity.Key,id),out var shown)?shown:panel.Entity;
                 panel.Canvas.enabled = false;
-                if (r == null)
+                if (r == null&&panel.PresentedComposition?.OverlayOnly!=true)
                 {
-                    if (panel.PlaneRenderer != null) { panel.PlaneRenderer.enabled = false; panel.PlaneTexture = null; }
+                    panel.RasterPlanes.Hide();panel.PlaneRenderer=null;panel.PlaneTexture=null;
                     continue;
                 }
                 // Two columns above the geometry; panels retain their own readable world size.
@@ -343,11 +374,9 @@ namespace RerunXR.Presentation
                 PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
                 var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
                 panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;panel.Group.alpha=animated.Opacity;
-                var fit=Mathf.Min(panel.Chrome.ContentRect.width/r.Tile.Width,panel.Chrome.ContentRect.height/r.Tile.Height);
-                panel.Image.rectTransform.sizeDelta = new Vector2(r.Tile.Width*fit,r.Tile.Height*fit); panel.Image.rectTransform.anchoredPosition = panel.Chrome.ContentRect.center;
-                panel.Image.texture = r.Texture; panel.Image.color = new Color(1,1,1,(float)panel.PresentedEntity.Parameters["opacity"]);
-                if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?"transcoded · ":"")+(id==panel.Entity.blob_ids[0]?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
-                DrawPlane(panel, r);
+                panel.Layers.Present(panel.PresentedEntity,panel.PresentedComposition,this,panel.Chrome.ContentRect);
+                if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?"transcoded · ":"")+(panel.PresentedComposition.OverlayOnly?"2D overlays":ReferenceEquals(panel.PresentedEntity,panel.Entity)?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
+                if(r!=null)DrawPlane(panel,r);else{panel.RasterPlanes.Hide();panel.PlaneRenderer=null;panel.PlaneTexture=null;}
             }
         }
         void DrawPlane(Panel panel, Resource resource)
@@ -360,53 +389,15 @@ namespace RerunXR.Presentation
                 ownedMaterial = material = new Material(shader) { name = "RerunXR image plane" };
             }
             var shown=panel.PresentedEntity??panel.Entity;
-            var corners = shown.Parameters["image_plane"] as JArray;
-            if (corners == null || corners.Count != 4)
-            {
-                if (panel.PlaneRenderer != null) { panel.PlaneRenderer.enabled = false; panel.PlaneTexture = null; }
-                return;
-            }
-            var visible = resource != null && points != null && motion.ContentReady && motion.Visibility != WorkspaceVisibility.Hidden && panel.Entity.Parameters["plane_visible"]?.Value<bool>() != false;
-            if (panel.Plane == null)
-            {
-                panel.Plane = new GameObject("Image plane", typeof(MeshFilter), typeof(MeshRenderer));
-                panel.PlaneMesh = new Mesh { name = "Image plane" };
-                panel.PlaneMesh.MarkDynamic();
-                panel.Plane.GetComponent<MeshFilter>().sharedMesh = panel.PlaneMesh;
-                panel.PlaneRenderer = panel.Plane.GetComponent<MeshRenderer>();
-                panel.PlaneRenderer.sharedMaterial = material;
-                panel.PlaneRenderer.shadowCastingMode = ShadowCastingMode.Off;
-                panel.PlaneRenderer.receiveShadows = false;
-            }
-            panel.PlaneRenderer.enabled = visible;
-            panel.PlaneTexture = visible ? resource.Texture : null;
-            if (!visible) return;
-            panel.Plane.transform.SetParent(points.transform, false);
-            panel.Plane.transform.localPosition = Vector3.zero;
-            panel.Plane.transform.localRotation = Quaternion.identity;
-            panel.Plane.transform.localScale = Vector3.one;
-            var local = points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter);
-            var vertices = new Vector3[4];
-            for (var corner = 0; corner < 4; corner++)
-            {
-                var xyz = (JArray)corners[corner];
-                vertices[corner] = local.MultiplyPoint3x4(new Vector3(xyz[0].Value<float>(), xyz[1].Value<float>(), xyz[2].Value<float>()));
-            }
-            // Texture row zero is the top image row. UV v=0 sits on pixel (0,0)–(w,0).
-            panel.PlaneMesh.Clear();
-            panel.PlaneMesh.vertices = vertices;
-            panel.PlaneMesh.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };
-            panel.PlaneMesh.triangles = new[] { 0, 1, 2, 0, 2, 3 };
-            panel.PlaneMesh.RecalculateBounds();
-            var block = new MaterialPropertyBlock();
-            block.SetTexture("_MainTex", resource.Texture);
-            block.SetFloat("_Opacity", (float)shown.Parameters["opacity"] * motion.Opacity);
-            panel.PlaneRenderer.SetPropertyBlock(block);
+            var visible=points!=null&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&panel.Entity.Parameters["plane_visible"]?.Value<bool>()!=false;
+            panel.RasterPlanes.Apply(shown,panel.PresentedComposition,this,points,material,visible,motion.Opacity,drawOrder=>planeOrders.TryGetValue(drawOrder,out var order)?order:0);
+            panel.PlaneRenderer=panel.RasterPlanes.PrimaryRenderer;panel.PlaneTexture=panel.RasterPlanes.PrimaryTexture;
         }
+
         void OnDestroy()
         {
             ResetScene(); foreach(var texture in stagingPool.Values)Destroy(texture);stagingPool.Clear();staging=null;if (ownedMaterial != null) Destroy(ownedMaterial);
-            decodeQueue?.Dispose();
+            if(ownedFilteredMaterial!=null)Destroy(ownedFilteredMaterial);decodeQueue?.Dispose();
         }
     }
 }

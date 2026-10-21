@@ -753,3 +753,53 @@ fn planar444_uses_renderer_three_planes_not_sdk_four_plane_estimate() -> Result<
     }
     Ok(())
 }
+
+#[test]
+fn grid_first_pose_precedes_local_grid_pose_and_boxes_remain_zip_clamp() -> Result<()> {
+    let mut hub = hub()?;
+    let store = hub
+        .catalog()
+        .into_iter()
+        .find(|r| r.recording)
+        .unwrap()
+        .store_id;
+    let request = GridRequest {
+        store: &store,
+        timeline: "frame",
+        time: 0,
+        mesh_hz: 2,
+        max_triangles: 1000,
+        voxel_triangle_quotas: None,
+        max_texture_pixels: 1024,
+        raster_quotas: None,
+        visible_paths: None,
+    };
+    let first = [0., 1., 0., -1., 0., 0., 0., 0., 1., 7., 0., 0.];
+    let mut ignored = first;
+    ignored[9] = 999.;
+    let mut options = crate::pose_options::GeometryOptions {
+        canonical_meshes: true,
+        ..Default::default()
+    };
+    for path in ["/world/voxels", "/world/grid", "/world/boxes"] {
+        options.poses.insert(path.into(), vec![first, ignored]);
+    }
+    let mut cache = GridCache::new(2 * 1024 * 1024);
+    let candidates = hub.grid_voxel_candidates_at_with_options(&request, &mut cache, &options)?;
+    assert!(candidates.iter().all(|v| v.path != "/world/boxes"));
+    let entities = hub.grids_at_with_options(&request, &mut cache, &options)?;
+    assert!(entities.iter().all(|v| v.path != "/world/boxes"));
+    let value = voxel(&entities, "/world/voxels");
+    assert_eq!(&value.root_from_grid[9..], &[15., 21., 33.]);
+    // Grid-local 90 degree rotation follows the first instance's rotation.
+    assert!((value.root_from_grid[0] + 1.).abs() < 1e-6);
+    let legacy = hub.grids_at(&request, &mut cache)?;
+    assert!(legacy.iter().any(|v| v.path == "/world/boxes"));
+    options.poses.insert("/world/boxes".into(), vec![]);
+    assert!(
+        hub.grid_voxel_candidates_at_with_options(&request, &mut cache, &options)?
+            .iter()
+            .any(|v| v.path == "/world/boxes")
+    );
+    Ok(())
+}

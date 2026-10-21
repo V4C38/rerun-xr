@@ -8,8 +8,11 @@ mod depth_decode;
 pub mod geometry;
 #[cfg(feature = "grids")]
 pub mod grids;
-#[cfg(feature = "grids")]
+pub mod image_color;
+pub mod image_formats;
+pub mod image_overlays;
 pub mod image_pixels;
+pub mod image_sampling;
 pub mod images;
 #[cfg(feature = "ros")]
 pub mod instance_poses;
@@ -19,8 +22,14 @@ pub mod lazy;
 #[cfg(feature = "ros")]
 mod marker_styles;
 pub mod meshes;
-#[cfg(any(feature = "ros", feature = "grids"))]
 pub mod palettes;
+#[cfg(feature = "ros")]
+pub mod pose_fixture;
+pub mod pose_options;
+#[cfg(feature = "ros")]
+mod posed_solids;
+#[cfg(feature = "ros")]
+mod posed_wires;
 #[cfg(feature = "ros")]
 mod primitive_geometry;
 pub mod robotics;

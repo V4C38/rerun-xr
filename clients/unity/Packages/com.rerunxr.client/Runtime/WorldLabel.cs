@@ -14,6 +14,8 @@ namespace RerunXR.Client
         public byte[] rgba = Array.Empty<byte>();
         public float? height_world;
         public uint source_instance;
+        /// <summary>Owning local pose; omitted legacy labels belong to pose zero.</summary>
+        public uint pose_index;
 
         public int Validate()
         {

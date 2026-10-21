@@ -73,7 +73,7 @@ pub fn build(primitive: Primitive, affine: [f64; 12], rgba: [u8; 4]) -> Result<S
                     .map(|i| basis[3 * a + i] * basis[3 * b + i])
                     .sum::<f64>()
                     .abs()
-                    < 1e-6
+                    < 128. * f64::EPSILON
             })
         });
     if orthogonal {
@@ -495,6 +495,15 @@ mod source_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn small_authored_shear_is_not_silently_decomposed_to_trs() -> Result<()> {
+        let affine = [1., 0., 0., 0.0000005, 1., 0., 0., 0., 1., 0., 0., 0.];
+        assert!(matches!(
+            build(Primitive::Box, affine, [255; 4])?,
+            Solid::Mesh(_)
+        ));
+        Ok(())
+    }
     #[test]
     fn instances_preserve_reflection_rotation_scale_opacity_and_translation() {
         let Solid::Instance(i) = build(

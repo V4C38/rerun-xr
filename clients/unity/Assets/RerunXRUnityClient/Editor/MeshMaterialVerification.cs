@@ -64,7 +64,7 @@ namespace RerunXR.Presentation.Editor
             }
             var uv=new[]{0f,0,1,0,1,1,0,1};for(var i=0;i<8;i++)words[29+i]=Bits(uv[i]);
             using var buffer=new GraphicsBuffer(GraphicsBuffer.Target.Raw,words.Length,4);buffer.SetData(words);
-            material.SetBuffer("_Mesh",buffer);material.SetMatrix("_Scene",Matrix4x4.identity);material.SetFloat("_Opacity",1);
+            material.SetBuffer("_Poses",buffer);material.SetBuffer("_Mesh",buffer);material.SetMatrix("_Scene",Matrix4x4.identity);material.SetFloat("_Opacity",1);
             // Deliberately wrong material defaults: the actual production MPB binding
             // must supply flags, byte offset and face mode to the graphics shader.
             material.SetInteger("_MeshFlags",0);material.SetInteger("_MeshUvOffset",0);material.SetInteger("_MeshFaceMode",3);

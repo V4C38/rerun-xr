@@ -40,7 +40,8 @@ impl Layout {
                 .as_array()
                 .context("Invalid component inventory")?;
             if descriptors.iter().filter_map(Value::as_str).any(|d| {
-                d.starts_with("rerun.archetypes.Image:")
+                d.starts_with("rerun.archetypes.SegmentationImage:")
+                    || d.starts_with("rerun.archetypes.Image:")
                     || d.starts_with("rerun.archetypes.EncodedImage:")
             }) {
                 images.insert(path.clone());
@@ -71,6 +72,52 @@ impl Layout {
                     .entry(parent.to_owned())
                     .or_default()
                     .push(path.clone());
+            }
+        }
+        let overlay_sources = entities
+            .iter()
+            .filter(|(_, descriptors)| {
+                descriptors.as_array().is_some_and(|values| {
+                    values.iter().filter_map(Value::as_str).any(|d| {
+                        [
+                            "Points2D",
+                            "Boxes2D",
+                            "LineStrips2D",
+                            "Arrows2D",
+                            "Ellipses2D",
+                        ]
+                        .iter()
+                        .any(|kind| d.starts_with(&format!("rerun.archetypes.{kind}:")))
+                    })
+                })
+            })
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>();
+        let cameras = entities
+            .iter()
+            .filter(|(_, d)| {
+                d.as_array().is_some_and(|v| {
+                    v.iter()
+                        .filter_map(Value::as_str)
+                        .any(|d| d.starts_with("rerun.archetypes.Pinhole:"))
+                })
+            })
+            .map(|(p, _)| p.as_str())
+            .collect::<Vec<_>>();
+        for path in overlay_sources {
+            let within = |p: &str, origin: &str| {
+                p == origin
+                    || p.strip_prefix(origin)
+                        .is_some_and(|tail| tail.starts_with('/'))
+            };
+            let camera = cameras
+                .iter()
+                .filter(|c| within(&path, c))
+                .max_by_key(|c| c.len());
+            if !images.iter().any(|image| {
+                within(&path, image) || camera.is_some_and(|camera| within(image, camera))
+            }) {
+                images.insert(path);
             }
         }
         let mut next = 1;

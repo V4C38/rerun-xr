@@ -639,6 +639,60 @@ Every binary frame starts with this 24-byte header:
 | `ASST` | `u8 media_type`, 3 bytes padding, glb bytes |
 | `SERS` | `u32 view_id`, `u32 n_series`; per series `u32 series_idx`, `u32 n`, `u32 flags` (bit 0: band present), `i64 t[n]`, `f32 min[n]`, `f32 max[n]`, and when bit 0 is set `f32 band_lo[n]`, `f32 band_hi[n]` |
 
+#### Negotiated affine geometry and image composition
+
+The implementations and independent wire fixtures define the existing minor-0
+layouts; never reinterpret a legacy record to add fields. For minor 1:
+
+- `instance_poses` opts into affine `POSE`. Its first word is
+  `count | 0x80000000`, followed by `u32 flags=1` and `count` column-major `f32[12]`
+  affine records (48 bytes each). An untagged count retains the original 40-byte
+  TRS records. Require finite renderable values and exact payload lengths. Admit
+  the first `max_instance_poses` poses (default 256, ceiling 32,768) per entity,
+  with at most 32,768 admitted poses across a scene. Cleared/absent pose overrides
+  mean one identity placement; exhausted admission suppresses the geometry with
+  a diagnostic and must not become an identity placement.
+- PNTS params carry `root_from_geometry`, optional `pose_blob_id` and
+  `pose_count`. MESH params carry per-draw `blob_id`, `root_from_mesh`, and, for
+  posed draws, `root_from_geometry`, `pose_blob_id`, `pose_count` and
+  `geometry_from_mesh`. Compose `presentation * W * pose * mesh_node` in that
+  order. Preserve shear, reflection and singular transforms without an inverse
+  or lossy TRS decomposition. POSE dependencies are declared in
+  `resource_blob_ids` and routed to their own bounded GPU arena, separately from
+  IMG dependencies. Immutable geometry and poses are shared across views.
+- Points and meshes repeat the whole source geometry per pose. Primitive shape
+  attributes and poses zip, clamping shorter arrays to their last item. Lines,
+  arrows, GridMap, VoxelGridMap and 3D image planes use the first pose. Pinhole
+  frustums, Depth3D rays and ordinary 2D image coordinates ignore instance poses.
+  Posed Boxes3D therefore bypass the uniform-voxel optimization. Count rendered
+  copies and asset nodes against point/triangle budgets even when their source
+  bytes are shared. Preserve each part's owning `rate_class`, including solids
+  sent as mesh fallbacks. `rates.transforms` defaults to 30 Hz, accepts integer
+  rates through 30, and obeys the negotiated minimum. A client without negotiated
+  instance poses receives a named unsupported card for posed geometry, rather
+  than a silently incorrect identity placement; cleared poses restore compatible
+  legacy geometry.
+- `capsule_dimensions` separately negotiates INST minor-1 flag 2: primitive 2,
+  flags 2, two zero bytes, count, then 48-byte records containing legacy TRS/RGBA
+  plus `f32 length_ratio`. Radius remains independent from segment length. Match
+  the pinned viewer's cleaned dimensions and nearest-1/16 normalized length;
+  zero radius remains finite zero-area geometry. Clients without the extension
+  receive the exact mesh fallback. Flag 1 retains the existing screen-space
+  arrow layout; reject unsupported flag combinations.
+- Images keep the IMG binary layout. One primary raster and up to two additional
+  compatible archetypes compose atomically using `params.image_layers` and
+  declared IMG resources. Every layer retains its source kind, pixel affine,
+  dimensions, opacity, draw order, filter and sample facts. `overlay_layers`
+  retain their own source IDs, native coordinates and inherited annotations.
+  Bound overlays across visible sources to 60,000 generated vertices, 20,000
+  primitives and 200 labels; allocate complete-source presence before extraction.
+  Segmentation retains nearest class sampling. Filters 1–3 implement nearest,
+  linear and bicubic display. A raster clear must leave surviving child overlays
+  visible: `image_overlay_panel` has no IMG blobs, `overlay_only:true`, an explicit
+  canvas resolution/affine and source-derived viewport bounds. It must never
+  invent replacement sensor pixels. Hidden overlay sources stop drawing, and
+  hidden image views suppress extraction of their associated families.
+
 ### 5.6 Multiple clients
 - **Cursors** are per client unless the clients are linked. **Blobs** are shared, and the fixed rate grid means linked clients with the same caps reuse them.
 - **Write-back** is last-command-wins; the server does not arbitrate.
@@ -1474,9 +1528,10 @@ through visible Unity output and verification, using the same checkpoint rule.
 | Video replay | Finish each negotiated codec end to end, including actual source ingest, GOP/keyframe index, source PTS, seek/cancellation/frame dropping, Editor decoder, Android MediaCodec AAR with bounded/stride-aware Y/UV pools and BT.601/709 range conversion, JPEG fallback at 5 Hz, packaging and recorded-color/seek evidence. Then complete AssetVideo/FrameReference demux/container delivery. A VSMP reader or AAR build alone is not a checkpoint. |
 | Rich plots and logs | Remaining SeriesLines/SeriesPoints styles, Measurements uncertainty bands, axes/cursor/window behavior, bounded/recycled text logs with severity/filter/provenance and unconverted-channel cards. |
 | ROS 2 scan and marker replay | Upstream plus custom LaserScan and Marker/MarkerArray lenses, named TF, namespaces/IDs, replacement, lifetimes, DELETE/DELETEALL and local mesh resources. Accept using an authentic ROS 2 recording; generated messages only supplement lifecycle tests. |
-| Recorded blueprint layouts | BlueprintReader classes/filters/origins/shares/tabs/backgrounds/settings and Horizontal/Vertical/Grid/Tabs containers, independent subscriptions/membership, camera linking and explicit later-milestone view cards, through an actual recorded layout. |
+| Recorded blueprint layouts | BlueprintReader classes/filters/origins/shares/tabs/backgrounds/settings and Horizontal/Vertical/Grid/Tabs containers, independent subscriptions/membership, camera linking and explicit later-milestone view cards, through an actual recorded layout. A Spatial2D view with several image/video sources uses one composed canvas with independent source identities; native YUV and JPEG video share image-coordinate overlays and their transforms/clipping, bounded by visible canvas copies and aligned to the completed video presentation snapshot. |
 
-Calibrated RGB-D and video replay software now pass their full feature gates;
+Calibrated RGB-D, video, native grids/voxels, general geometry/poses and image
+formats/composition software now pass their feature gates;
 see M2_CHECKLIST.md and PROGRESS.md for recording-bound evidence. The full M2 exit
 requires every remaining row and authentic ROS acceptance. Continue through M4–M7
 after the remaining M2 features; M3 software is accepted and its hardware gates

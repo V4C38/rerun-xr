@@ -48,7 +48,7 @@ impl Pose {
         // Zero and negative scales are valid Rerun transforms.
         Ok(())
     }
-    fn write(&self, bytes: &mut Vec<u8>) -> Result<()> {
+    pub(crate) fn write(&self, bytes: &mut Vec<u8>) -> Result<()> {
         self.validate()?;
         for value in self
             .position
@@ -60,7 +60,7 @@ impl Pose {
         }
         Ok(())
     }
-    fn read(bytes: &[u8]) -> Result<Self> {
+    pub(crate) fn read(bytes: &[u8]) -> Result<Self> {
         let f = |i| f32::from_le_bytes(bytes[i..i + 4].try_into().unwrap());
         let pose = Self {
             position: std::array::from_fn(|i| f(i * 4)),

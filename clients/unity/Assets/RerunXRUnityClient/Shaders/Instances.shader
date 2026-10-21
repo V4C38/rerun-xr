@@ -17,14 +17,16 @@ Shader "RerunXR/Instances"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             UNITY_INSTANCING_BUFFER_START(Style)
                 UNITY_DEFINE_INSTANCED_PROP(float4, _InstanceColor)
+                UNITY_DEFINE_INSTANCED_PROP(float, _CapsuleRatio)
             UNITY_INSTANCING_BUFFER_END(Style)
-            float _Opacity;
-            struct Input { float3 position : POSITION; float3 normal : NORMAL; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            float _Opacity,_CapsuleDimensions;
+            struct Input { float3 position : POSITION; float3 normal : NORMAL; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Output { float4 position : SV_POSITION; float3 normal : TEXCOORD0; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
                 Output o = (Output)0; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+                if(_CapsuleDimensions!=0)input.position.z+=input.uv.x*UNITY_ACCESS_INSTANCED_PROP(Style,_CapsuleRatio);
                 o.position = TransformObjectToHClip(input.position);
                 o.normal = TransformObjectToWorldNormal(input.normal);
                 o.color = UNITY_ACCESS_INSTANCED_PROP(Style, _InstanceColor);

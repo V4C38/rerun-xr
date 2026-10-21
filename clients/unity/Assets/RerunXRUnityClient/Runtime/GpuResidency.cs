@@ -12,6 +12,12 @@ namespace RerunXR.Presentation
     {
         public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
+        readonly Dictionary<ulong, Bounds> pointBounds=new Dictionary<ulong,Bounds>();
+        public IEnumerable<ulong> PointIds => resident.Keys;
+        readonly List<ulong> activePoints=new List<ulong>();
+        public IReadOnlyList<ulong> ActivePointIds=>activePoints;
+        public bool TryPointSlot(ulong id,out uint slot){if(resident.TryGetValue(id,out var value)){slot=(uint)value;return true;}slot=0;return false;}
+        public bool TryPointBounds(ulong id,out Vector3 min,out Vector3 max){if(pointBounds.TryGetValue(id,out var bounds)){min=bounds.min;max=bounds.max;return true;}min=max=default;return false;}
         readonly Dictionary<ulong, int> resident = new Dictionary<ulong, int>();
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
         readonly Stack<int> free = new Stack<int>();
@@ -59,7 +65,7 @@ namespace RerunXR.Presentation
         }
         public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
-            var required = new HashSet<ulong>(references); var slots = new List<uint>();
+            var required = new HashSet<ulong>(references); var slots = new List<uint>();activePoints.Clear();
             if (required.Count > capacity) throw new InvalidOperationException("Visible tiles exceed GPU budget; lower the server point budget");
             foreach (var id in required)
             {
@@ -73,15 +79,16 @@ namespace RerunXR.Presentation
                         var victim = lru.First;
                         while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
                         if (victim == null) throw new InvalidOperationException("No evictable GPU slot");
-                        free.Push(resident[victim.Value]); resident.Remove(victim.Value); lru.Remove(victim);
+                        free.Push(resident[victim.Value]); resident.Remove(victim.Value);pointBounds.Remove(victim.Value); lru.Remove(victim);
                     }
                     slot = free.Pop();
                     var mapped = Arena.LockBufferForWrite<uint>(slot * SlotBytes / 4, tile.Header.PayloadLength / 4);
                     NativeArray<byte>.Copy(bytes, BinaryHeader.Size, mapped.Reinterpret<byte>(4), 0, tile.Header.PayloadLength);
                     Arena.UnlockBufferAfterWrite<uint>(tile.Header.PayloadLength / 4);
+                    var min=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var max=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);var bounds=new Bounds();bounds.SetMinMax(min,max);pointBounds.Add(id,bounds);
                     resident.Add(id, slot); uploadBytes -= tile.Header.PayloadLength;
                 }
-                lru.Remove(id); lru.AddLast(id); slots.Add((uint)slot);
+                lru.Remove(id); lru.AddLast(id); slots.Add((uint)slot);activePoints.Add(id);
             }
             if (slots.Count != 0) Slots.SetData(slots.ToArray()); Count = slots.Count;
             return Count == required.Count;

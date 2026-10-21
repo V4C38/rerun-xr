@@ -99,7 +99,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "timeline_density" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "timeline_density", "instance_poses", "capsule_dimensions" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -148,8 +148,13 @@ namespace RerunXR.Client
                             else if(presentation.kind=="depth_panel")DepthPanelParameters.Read(presentation.Parameters).Validate(depthTile);
                         }
                         break;
-                    case "INST": _ = new InstanceWire(bytes); break;
-                    case "POSE": _ = new PoseTile(bytes); break;
+                    case "INST":
+                        _ = new InstanceWire(bytes);
+                        if ((bytes[BinaryHeader.Size+1]&2)!=0 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("capsule_dimensions")!=true)throw new InvalidDataException("Capsule dimensions were not negotiated");
+                        break;
+                    case "POSE":
+                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true)throw new InvalidDataException("Instance poses were not negotiated");
+                        _ = new PoseTile(bytes); break;
                     case "SERS": _ = new SeriesTile(bytes); break;
                     case "VSMP":
                         RequireVideoNegotiation();
@@ -226,6 +231,8 @@ namespace RerunXR.Client
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
+                    foreach(var index in message.SelectTokens("entities[*].labels[*].pose_index").Concat(message.SelectTokens("entities[*].attachments[*].labels[*].pose_index")))
+                        if(StrictJson.Unsigned64(index)>uint.MaxValue)throw new InvalidDataException("Label pose index exceeds source range");
                     var snapshot = message.ToObject<SceneSnapshot>() ?? throw new InvalidDataException("Invalid scene");
                     if(snapshot.entities==null || snapshot.entities.Any(entity=>entity==null))throw new InvalidDataException("Invalid scene entities");
                     if (snapshot.entities.Any(e => e.attachments != null && e.attachments.Length > 0) &&
@@ -233,6 +240,7 @@ namespace RerunXR.Client
                         throw new InvalidDataException("Entity attachments were not negotiated");
                     if(snapshot.entities.Any(entity=>entity!=null&&(entity.kind=="depth_panel"||entity.attachments?.Any(part=>part!=null&&part.kind=="depth_panel")==true)) &&
                         ((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true))throw new InvalidDataException("Depth panels were not negotiated");
+                    if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true && snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.Parameters?["pose_blob_id"]!=null||(part.Parameters?["mesh_draws"] as JArray)?.OfType<JObject>().Any(draw=>draw["pose_blob_id"]!=null)==true))throw new InvalidDataException("Pose presentation was not negotiated");
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)));

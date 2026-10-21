@@ -56,6 +56,21 @@ impl crate::StoreHub {
         request: &GridRequest<'_>,
         cache: &mut GridCache,
     ) -> Result<Vec<GridEntity>> {
+        self.grids_at_with_options(
+            request,
+            cache,
+            &crate::pose_options::GeometryOptions::default(),
+        )
+    }
+    /// Pinned grid visualizers use the first entity-local instance pose only.
+    /// Canonical mesh/point repetition does not apply to raster or voxel grids.
+    pub fn grids_at_with_options(
+        &mut self,
+        request: &GridRequest<'_>,
+        cache: &mut GridCache,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<Vec<GridEntity>> {
+        options.validate()?;
         ensure!(
             (1..=2).contains(&request.mesh_hz),
             "Grid class rate must be 1..=2Hz"
@@ -64,7 +79,8 @@ impl crate::StoreHub {
             request.max_texture_pixels <= rerun_xr_protocol::images::MAX_TEXTURE_PIXELS,
             "Invalid aggregate grid density budgets"
         );
-        let voxel_candidates = self.grid_voxel_candidates_at(request, cache)?;
+        let voxel_candidates =
+            self.grid_voxel_candidates_at_with_options(request, cache, options)?;
         let triangle_quotas = match request.voxel_triangle_quotas {
             Some(quotas) => quotas.clone(),
             None => allocate_voxel_triangle_budget(&voxel_candidates, request.max_triangles)?,
@@ -112,6 +128,14 @@ impl crate::StoreHub {
                 continue;
             }
             for kind in ["VoxelGridMap", "GridMap", "Boxes3D"] {
+                if kind == "Boxes3D"
+                    && options
+                        .poses
+                        .get(&path.to_string())
+                        .is_some_and(|poses| !poses.is_empty())
+                {
+                    continue;
+                }
                 let Some(sample) = sampling::sample(
                     recording,
                     &crate::sampling::SamplingQuery {
@@ -140,7 +164,10 @@ impl crate::StoreHub {
                         )
                         .next()
                         .context("Missing grid transform")?;
-                    let matrix = transform?.target_from_source.to_cols_array();
+                    let matrix = crate::pose_options::compose(
+                        &transform?.target_from_source.to_cols_array(),
+                        options.first(&path.to_string()),
+                    );
                     if kind == "VoxelGridMap" {
                         Ok(extract::extract_voxels(
                             &recording.db,

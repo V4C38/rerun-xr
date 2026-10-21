@@ -7,22 +7,21 @@ Shader "RerunXR/ImagePlane"
     }
     SubShader
     {
-        Tags { "RenderType"="Opaque" "Queue"="Geometry" "RenderPipeline"="UniversalPipeline" }
+        Tags { "RenderType"="Transparent" "Queue"="Transparent" "RenderPipeline"="UniversalPipeline" }
         Pass
         {
             Cull Off
-            ZWrite On
+            ZWrite Off
             ZTest LEqual
-            Blend Off
-            AlphaToMask On
+            Blend One OneMinusSrcAlpha
             HLSLPROGRAM
             #pragma target 4.5
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            TEXTURE2D(_MainTex);
-            SAMPLER(sampler_MainTex);
+            #include "ImageSampling.hlsl"
+            uint _Filter,_MinFilter;
             float _Opacity;
             struct Input { float4 vertex : POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
@@ -38,10 +37,9 @@ Shader "RerunXR/ImagePlane"
             float4 Frag(Output input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float4 color = SAMPLE_TEXTURE2D(_MainTex, sampler_MainTex, input.uv);
-                float coverage = saturate(color.a * _Opacity);
-                if (coverage <= 0) discard;
-                return float4(color.rgb, coverage);
+                float4 color=FilteredImage(input.uv,_Filter,_MinFilter)*saturate(_Opacity);
+                clip(color.a-.000001);
+                return color;
             }
             ENDHLSL
         }

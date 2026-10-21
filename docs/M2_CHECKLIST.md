@@ -59,8 +59,9 @@ and commit-bound evidence are in external `Builds/video/delivery-manifest.json`.
 Physical MediaCodec performance remains open. Native grid/voxel replay is accepted
 through the authentic derived-source demo and signed package. ROS source/wire/Unity
 replay and packaging pass; authentic finite lifetime/DELETEALL evidence remains a
-named acceptance gate. General geometry/poses, images/overlays, rich plots/logs and
-recorded blueprints remain active before M4–M7. Do not interpret a helper, codec reader or build as a feature exit.
+named acceptance gate. General geometry/poses and image-format/overlay software now pass source, wire,
+Unity and signed-package checks. Rich plots/logs and recorded blueprints remain
+the active M2 software features before M4–M7. Do not interpret a helper, codec reader or build as a feature exit.
 
 ## Supporting requirement coverage and remaining M2 catalog
 
@@ -76,7 +77,7 @@ work remains; **verified** applies only to the specific software item named.
 | --- | --- | --- | --- | --- |
 | Go2 camera, odom, recorded cmd_vel, map, costmap, timeline | verified in Editor | full-range transport matrix and authentic Unity assertions/captures | all named streams replay from the supplied unchanged recording | headset demo open |
 | RGB-D calibrated registration, depth delivered at 5 Hz | verified software | all 11 scalar types, independent GPU colormaps, source medians, affine panels, caps and reverse seeks | authentic TUM source/transport/Unity registration and bounded playback pass; signed ARM64 package verified | stereo/performance open |
-| ROS 2 scan and marker demo | in progress | bounded CDR, scan/TF and marker lifecycle lenses under implementation | authentic real-robot scans/TF and EgoViz marker arrays acquired separately; published laser calibration attributed; authentic finite lifetime/DELETEALL still missing | headset demo open |
+| ROS 2 scan and marker demo | software verified; authentic lifecycle evidence partial | bounded CDR, scan/TF and marker lifecycle lenses pass | authentic real-robot scan and EgoViz marker Unity demos pass; authentic finite lifetime/DELETEALL still missing | headset demo open |
 | Corpus checksums, provenance, licensing, stream inventories on SSD | partial | SQLite read-only inventory and replay export | [recordings manifest](recordings/m2.json); recording-specific Go2 redistribution license unverified | — |
 | Shared extraction, membership, encoding, delivery | partial | points/depth/images share sampling | remaining classes pending | — |
 | Compatible archetypes on one entity | partial | transactional compositional snapshots and per-view identity tests | actual camera image+pinhole/frustum and robot fill/wires verified; remaining combinations pending | — |
@@ -84,7 +85,7 @@ work remains; **verified** applies only to the specific software item named.
 | Deterministic grids, minimum rates, static precedence and clear lifetimes | partial | point/image/depth/line/mesh regressions | extend to every new class | — |
 | Minor-0 preservation / negotiated minor-1 layouts and optional flags | verified for Go2 | independent legacy/extended goldens, malformed fields, actual WS legacy fallback | UV/material, signed radii, screen-arrow and series-gap extensions negotiated | — |
 | INST typed Rust/C# framing | verified | independent goldens, malformed records, bounded reader and renderer | actual Go2 frame shafts/heads rendered; other primitive demos open | device rendering open |
-| POSE typed Rust/C# framing | verified | independent Python wire golden and malformed records | pose extraction/rendering pending | rendering open |
+| POSE typed Rust/C# framing | verified software | independent affine/TRS goldens, full-u64 references and malformed admission | whole-cloud/mesh/asset poses, source clears, atomic resets and reverse seeks verified in Unity | physical rendering open |
 | SERS typed Rust/C# framing | verified | envelope/band/gap goldens, exact i64 times, malformed records | four Go2 Scalar channels queried and visibly rendered | — |
 | VSMP delivery and five-codec replay | verified software | independent legacy/minor-1 goldens, malformed fields, source clocks, credits, GOP/EOF/B-frame and stale-generation tests | authentic four-stream original bytes/PTS, eight Unity exact-frame seeks, GPU color, two-native/two-JPEG fallback and bounded playback pass | physical MediaCodec/throughput open |
 | Stable entity identity and per-view presentation identity | partial | `(view_id, entity_idx)` snapshot keys, duplicate rollback, shared blob IDs | Go2 independent spatial/image/plot membership and shared camera verified; remaining classes open | multi-view rendering open |
@@ -93,30 +94,30 @@ work remains; **verified** applies only to the specific software item named.
 | Topology-preserving triangle-budget simplification | source/managed checks pass | meshopt preserves topology and attribute seams; impossible caps roll back | source mesh reductions and public-wire rollback verified | — |
 | GridMap textured quads | verified software; hardware pending | numeric/RGB/YUV/Bayer conversion, calibrated tiled quads, filters, opacity/order and epoch budgets | authentic DimOS sensor-derived replay; exact GPU RGBA and 30 source pixels pass | physical rendering open |
 | VoxelGridMap and uniform voxel boxes, 32³ greedy bricks | verified software; hardware pending | greedy bricks, halo updates, shared placements, whole-cell reductions, clears/reverse and joint budgets | 23 authentic sensor-derived snapshots, 1,778 genuine removed cells, source/GPU colors and bounded replay pass | physical rendering open |
-| Solid primitives and INST rendering | partial | extraction, transformed bounds, wire validation and bounded instanced renderer | Go2 arrows and robot boxes verified; full primitive catalogue open | device rendering open |
-| InstancePoses3D, limits, POSE rendering | open | wire framing verified | extraction and renderer ownership pending | rendering open |
-| Arrows, keypoints, skeletons | partial | instanced shafts/heads, source/default sizing and inherited annotations | actual Go2 frame arrows verified; skeleton rendering remains | device rendering open |
-| Labels, inheritance, world/screen-space radii | partial | signed uniform/per-point radii, annotation palette inheritance and named frame tests | remaining fields pending | nearest-label selection open |
+| Solid primitives and INST rendering | verified software | zip/last-repeat cardinality, all four primitives, default/major/dense fill modes, alpha, transformed bounds and bounded wire/instance delivery | production capsule dimensions/culling and affine primitive draws verified; Go2 robot regression retained | device rendering open |
+| InstancePoses3D, limits, POSE rendering | verified software | negotiated affine layouts, global/per-entity caps, singular/sheared/reflected transforms and transactional budgets | SDK recording through ordinary file server and Unity: 12 seeks, 600 source-position checks and exact GPU pose resources | physical rendering open |
+| Arrows, keypoints, skeletons | verified software | inherited connections/colors, source instance identity, global connection limits and first-pose semantics | recorded Go2 arrows and SDK posed keypoints use shared line/instance renderers | device rendering open |
+| Labels, inheritance, world/screen-space radii | verified software | bounded Unicode, inherited annotations, source/pose attachment identity, singular-height diagnostics and pinned radius semantics | recycled nearest-label presentation and signed font/shader package; Go2 named frames and SDK pose labels verified | physical rendering open |
 | Pinhole semantics, same-entity images/depth, 2D transforms | verified | same-entity/named frames, differing resolutions, current-cursor calibration, source-sample registration, supported affine image transforms | actual Go2 camera and authentic TUM registered cloud/panel verified | stereo open |
 | Depth formats, valid median reduction, units | verified | all 11 scalar types, PNG/TIFF/RVL, exact median source pixels, clears/reverse, unchanged legacy layout | authentic TUM source/transport/Unity demo passes | throughput open |
 | Pinned colormaps, depth panels, frustum/panel linking | verified | all 12 pinned GPU palettes, normalization/alpha and production uGUI/indirect pixels; affine panels and source-linked focus | authentic registered TUM RGB-D cloud/panel, reverse seeks and independent views pass | interaction/stereo open |
 | Local ROS mesh resources | source and shared mesh pipeline implemented | bounded local GLB/glTF/OBJ/MTL/STL, materials and canonical affine placements | source fixtures + independent canonical-mesh GPU proof; authentic mesh-resource recording unavailable | physical rendering open |
-| All SDK image formats: numeric, YUV, Bayer | partial | raw U8 L/RGB/RGBA and JPEG/PNG | remaining formats pending | rendering open |
-| Segmentation annotations, opacity/order/filtering | partial | ordinary image alpha/filter path | segmentation conversion and draw order pending | rendering open |
-| Image-coordinate points/boxes/strips/arrows/ellipses | open | pending | pending | rendering open |
+| All SDK image formats: numeric, YUV, Bayer | verified software | 55 numeric/color models, all 14 packed formats, original GPU pixel/color oracles and I420 edge cases | ordinary SDK RRD through Unity: 69 formats, exact uploaded pixels and reverse seeks; authentic Go2/RGB-D retained as regressions | physical rendering open |
+| Segmentation annotations, opacity/order/filtering | verified software | inherited contexts, transparent unknown classes, per-layer opacity/order/affine and source identity | three cohosted raster layers; actual uGUI alpha/nearest/linear/bicubic pixels verified | physical rendering open |
+| Image-coordinate points/boxes/strips/arrows/ellipses | verified software | all five families, keypoints, clipped geometry, Unicode bounds and weighted multi-canvas admission | actual Unity overlays, independent descendant clears, raster-free canvas, repeated/reverse seeks and hide/reopen | physical rendering open |
 | Scalars/SeriesLines/SeriesPoints/Measurements range queries | partial | indexed Scalar queries, repeated rows, clears, static precedence, exact times and min/max buckets | four recorded Go2 Scalar channels verified; other series archetypes pending | — |
 | Min/max pixel buckets, bands, styles, axes, cursor markers | partial | indexed min/max buckets, gaps, axes and cursor markers; band wire goldens | four Go2 traces visible with independent units; uncertainty-band presentation remains | device rendering open |
 | Recycled logs/entity tree, severity/filter/provenance | partial | bounded 18-row entity browser, filters, source visibility and focus | actual Go2 Unity interaction checks pass; text-log severity/list path pending | headset input open |
 | Unconverted-channel cards | partial | unsupported archetype diagnostics exist | MCAP channel inventory/card path pending | — |
 | Functional uGUI/TextMeshPro panels and pointer input | partial | timeline/image/plot/tree pointer and layout checks | Go2 workspace verified; text-log panel remains | input/ergonomics open |
-| VideoStream and AssetVideo/FrameReference ingest | open | wire framing only | authentic four-stream EgoViz H.264 acquired; complete feature in progress | — |
-| Upstream demux/GOP index/codec negotiation/source PTS | open | wire source PTS only | seeks/delivery pending | decoding open |
-| Video seek cancellation and drop-to-cursor | open | pending | repeated/reverse seeks pending | throughput open |
-| Android MediaCodec AAR, bounded pools and stride/color conversion | open | pending | native implementation/package checks pending | device decode open |
-| JPEG fallback at default 5 Hz and decoder limit | open | pending | pending | throughput open |
-| Editor/software video decoder and playback plumbing | open | pending | pending | — |
-| ROS LaserScan custom lens plus upstream lenses | open | pending | authentic scan source acquired; laser static extrinsic missing | — |
-| Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | open | pending | authentic ADD/DELETE acquired; finite TTL and DELETEALL missing | — |
+| VideoStream and AssetVideo/FrameReference ingest | verified software | upstream source extraction, demuxing and keyframe indexing | authentic four-stream EgoViz replay passes | device decoding open |
+| Upstream demux/GOP index/codec negotiation/source PTS | verified software | exact native integer PTS, GOP credits, codec negotiation and EOF/B-frame tests | authentic source bytes and eight exact-frame seeks pass | decoding open |
+| Video seek cancellation and drop-to-cursor | verified software | epoch cancellation, bounded credits and frame dropping | repeated/reverse seeks and playback pass | throughput open |
+| Android MediaCodec AAR, bounded pools and stride/color conversion | verified software | packaged AAR, pooled Y/UV, stride and four color-standard checks | signed ARM64 package validation passes | device decode open |
+| JPEG fallback at default 5 Hz and decoder limit | verified software | limit/rate/texture admission and stale-job tests | two-native/two-JPEG authentic four-panel replay passes | throughput open |
+| Editor/software video decoder and playback plumbing | verified software | five decoder backends and bounded playback checks | authentic Unity video replay passes | — |
+| ROS LaserScan custom lens plus upstream lenses | verified software | bounded CDR, source-ray oracle, TF and upstream lens tests | authentic scans rendered; published extrinsic retained with explicit provenance | physical demo open |
+| Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | software verified; authentic lifecycle evidence partial | source lifecycle, malformed sibling, replacement and deletion tests | authentic ADD/DELETE Unity replay passes; positive finite TTL and DELETEALL recording still missing | physical demo open |
 | BlueprintReader containers/classes/filters/origins/shares/tabs/settings | open | source inventory can see blueprint stores | recorded blueprint parsing pending | — |
 | Horizontal/Vertical/Grid/Tabs PanelLayout | partial | client container layouts implemented; Go2 Horizontal/Vertical integration verified | arbitrary recorded containers and Grid/Tabs acceptance remain | ergonomics open |
 | Per-view subscriptions, visibility and independent membership | partial | independent view subscriptions, hidden extraction suppression and source toggles | actual Go2 image/spatial hide/reopen verified | — |
@@ -128,5 +129,6 @@ work remains; **verified** applies only to the specific software item named.
 
 Only after every software row and all three authentic-recording demos pass may the
 status become “M2 software complete; hardware gates pending”. Earlier M0/M1 gaps
-remain recorded separately in [PROGRESS.md](PROGRESS.md). M3–M7 remain outside scope
-except dependencies explicitly required by M2.
+remain recorded separately in [PROGRESS.md](PROGRESS.md). The full roadmap remains authorized; finish the remaining M2 software before
+continuing through M4–M7. M3 software is already accepted and its hardware gates
+remain open.

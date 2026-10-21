@@ -1,23 +1,21 @@
-//! Image panels: raw U8 luminance/RGB/RGBA, plus JPEG/PNG EncodedImage pass-through and re-encode.
+//! Image panels: all pinned numeric/channel/YUV/Bayer formats and encoded containers.
 use crate::{
     Recording, StoreHub,
-    sampling::{Sample, SamplingQuery, sample},
+    sampling::{Sample, SamplingQuery},
 };
 use anyhow::{Context, Result, bail, ensure};
 use image::ImageEncoder;
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimelineName};
-use re_sdk_types::{
-    archetypes as a, components as c,
-    encodings::{ChannelDatatype, ColorModel},
-};
+use re_sdk_types::Archetype as _;
+use re_sdk_types::{archetypes as a, components as c};
 use rerun_xr_protocol::images::{
-    FORMAT_JPEG, FORMAT_PNG, FORMAT_RGBA8, ImageTile, MAX_CONTAINER_BYTES, MAX_IMAGE_PIXELS,
-    jpeg_dimensions, png_dimensions,
+    FORMAT_JPEG, FORMAT_PNG, ImageTile, MAX_CONTAINER_BYTES, MAX_IMAGE_PIXELS, jpeg_dimensions,
+    png_dimensions,
 };
 use std::collections::BTreeSet;
 
-const BOX_DENSITY: &str = "integer box average of premultiplied sRGB channels";
+const BOX_DENSITY: &str = "fractional area premultiplied linear RGBA";
 const RAW_ARCHETYPES: &[&str] = &[
     "rerun.archetypes.Image",
     "rerun.archetypes.Pinhole",
@@ -39,7 +37,28 @@ const ENCODED_ARCHETYPES: &[&str] = &[
     "rerun.archetypes.EncodedDepthImage",
 ];
 
+pub struct ImageLayer {
+    pub source_kind: &'static str,
+    pub tile: ImageTile,
+    pub sample_time: i64,
+    pub source_resolution: [usize; 2],
+    pub opacity: f32,
+    pub draw_order: f32,
+    pub filter: u8,
+    pub image_from_pixel: [f64; 6],
+    pub source_hz: f64,
+    pub delivered_hz: f64,
+    pub density_method: String,
+    pub source_range: [f64; 2],
+    pub source_format: String,
+}
 pub struct ImageEntity {
+    pub source_kind: &'static str,
+    pub draw_order: f32,
+    pub image_from_pixel: [f64; 6],
+    pub source_range: [f64; 2],
+    pub source_format: String,
+    pub layers: Vec<ImageLayer>,
     pub path: String,
     pub tile: Option<ImageTile>,
     pub source_resolution: [usize; 2],
@@ -65,76 +84,49 @@ fn extract(
     let format = a::Image::descriptor_format().component;
     let opacity = a::Image::descriptor_opacity().component;
     let filter = a::Image::descriptor_magnification_filter().component;
+    let draw_order = a::Image::descriptor_draw_order().component;
     let query = LatestAtQuery::new(name, sampled.time);
-    let latest = recording
-        .db
-        .latest_at(&query, path, [buffer, format, opacity, filter]);
+    let latest =
+        recording
+            .db
+            .latest_at(&query, path, [buffer, format, opacity, filter, draw_order]);
     let formats = latest
         .component_batch::<c::ImageFormat>(format)
         .context("Missing image format")?;
     ensure!(formats.len() == 1, "Image format must be singular");
     let format = &formats[0];
-    ensure!(
-        format.0.pixel_format.is_none() && format.datatype() == ChannelDatatype::U8,
-        "Only raw U8 L/RGB/RGBA images are implemented; encoded, YUV/Bayer and other numeric images are pending"
-    );
-    let channels = match format.color_model() {
-        ColorModel::L => 1,
-        ColorModel::RGB => 3,
-        ColorModel::RGBA => 4,
-        _ => anyhow::bail!("Only L/RGB/RGBA image color models are implemented"),
-    };
     let (w, h) = (format.0.width as usize, format.0.height as usize);
-    ensure!(
-        w > 0
-            && h > 0
-            && w <= 16384
-            && h <= 16384
-            && w * h * channels <= rerun_xr_protocol::MAX_PAYLOAD,
-        "Source image exceeds dimension or 64 MiB limit"
-    );
     let buffers = latest
         .component_batch::<c::ImageBuffer>(buffer)
         .context("Missing image buffer")?;
-    ensure!(
-        buffers.len() == 1 && buffers[0].0.len() == w * h * channels,
-        "Image buffer length mismatch"
-    );
-    let source: &[u8] = &buffers[0].0;
-    let (dw, dh) = fit_size(w, h, max_pixels);
-    let rgba = box_reduce(source, channels, w, h, dw, dh);
+    ensure!(buffers.len() == 1, "Image buffer must be singular");
+    let converted = crate::image_formats::color(format, &buffers[0].0, max_pixels)?;
     let opacities = latest
         .component_batch::<c::Opacity>(opacity)
         .unwrap_or_default();
     ensure!(opacities.len() <= 1, "Image opacity must be singular");
     entity.opacity = opacities.first().map(|v| v.0.0).unwrap_or(1.);
-    ensure!(
-        entity.opacity.is_finite() && (0.0..=1.0).contains(&entity.opacity),
-        "Invalid image opacity"
-    );
+    ensure!(entity.opacity.is_finite(), "Invalid image opacity");
+    entity.opacity = entity.opacity.clamp(0., 1.);
     let filters = latest
         .component_batch::<c::MagnificationFilter>(filter)
         .unwrap_or_default();
-    ensure!(
-        filters.len() <= 1
-            && filters
-                .first()
-                .is_none_or(|v| matches!(v, c::MagnificationFilter::Nearest)),
-        "Only nearest image filtering is implemented"
-    );
+    ensure!(filters.len() <= 1, "Image filter must be singular");
     entity.filter = filters.first().copied().unwrap_or_default() as u8;
+    let orders = latest
+        .component_batch::<c::DrawOrder>(draw_order)
+        .unwrap_or_default();
+    ensure!(orders.len() <= 1, "Image draw order must be singular");
+    entity.draw_order = orders.first().map_or(-10., |order| order.0.0);
+    ensure!(entity.draw_order.is_finite(), "Nonfinite image draw order");
     entity.source_resolution = [w, h];
     entity.sample_time = sampled.time;
     entity.source_hz = sampled.source_hz;
     entity.delivered_hz = sampled.delivered_hz;
-    entity.density_method = BOX_DENSITY.into();
-    let tile = ImageTile {
-        width: dw as u16,
-        height: dh as u16,
-        format: FORMAT_RGBA8,
-        body: rgba,
-    };
-    tile.encode()?;
+    entity.density_method = converted.density_method.into();
+    entity.source_range = converted.source_range;
+    entity.source_format = converted.source_format;
+    let tile = converted.tile;
     entity.tile = Some(tile);
     Ok(())
 }
@@ -155,41 +147,277 @@ fn fit_size(w: usize, h: usize, max_pixels: usize) -> (usize, usize) {
     (dw, dh)
 }
 fn box_reduce(source: &[u8], channels: usize, w: usize, h: usize, dw: usize, dh: usize) -> Vec<u8> {
-    // Each source pixel contributes to one integer box; no edge pixels are dropped.
-    // Average premultiplied sRGB channels so transparent colors cannot bleed into opaque ones.
-    if dw == w && dh == h && channels == 4 {
-        return source.to_vec();
-    }
-    let mut rgba = Vec::with_capacity(dw * dh * 4);
-    for y in 0..dh {
-        for x in 0..dw {
-            let mut sums = [0_u64; 4];
-            let mut count = 0_u64;
-            for sy in y * h / dh..(y + 1) * h / dh {
-                for sx in x * w / dw..(x + 1) * w / dw {
-                    let at = (sy * w + sx) * channels;
-                    let alpha = if channels == 4 {
-                        source[at + 3] as u64
-                    } else {
-                        255
-                    };
-                    for channel in 0..3 {
-                        sums[channel] +=
-                            source[at + if channels == 1 { 0 } else { channel }] as u64 * alpha;
-                    }
-                    sums[3] += alpha;
-                    count += 1;
+    let rgba = if channels == 4 {
+        source.to_vec()
+    } else {
+        source
+            .chunks_exact(channels)
+            .flat_map(|pixel| {
+                if channels == 1 {
+                    [pixel[0], pixel[0], pixel[0], 255]
+                } else {
+                    [pixel[0], pixel[1], pixel[2], 255]
                 }
-            }
-            for sum in &sums[..3] {
-                rgba.push((sum + sums[3] / 2).checked_div(sums[3]).unwrap_or(0) as u8);
-            }
-            rgba.push(((sums[3] + count / 2) / count) as u8);
+            })
+            .collect()
+    };
+    crate::image_formats::reduce(&rgba, w, h, dw, dh, false)
+}
+/// Resolve the original affine directly, so singular world matrices never require inversion.
+fn posed_image_plane(
+    recording: &Recording,
+    timeline: TimelineName,
+    path: &EntityPath,
+    time: i64,
+    camera_path: &str,
+    size: [usize; 2],
+    pose: &crate::pose_options::Affine,
+) -> Result<[[f32; 3]; 4]> {
+    let query = LatestAtQuery::new(timeline, time);
+    let descriptor = a::Pinhole::descriptor_image_plane_distance().component;
+    let distance = recording
+        .db
+        .latest_at(&query, &EntityPath::from(camera_path), [descriptor])
+        .component_batch::<c::ImagePlaneDistance>(descriptor)
+        .and_then(|values| values.first().map(|v| f64::from(v.0.0)))
+        .unwrap_or(1.);
+    let forest = re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+    let (_, transform) = forest
+        .transform_from_to(
+            re_tf::TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+            std::iter::once(crate::robotics::source_frame(&recording.db, &query, path)),
+            &|_| distance,
+        )
+        .next()
+        .context("Missing image plane transform")?;
+    let world = transform?.target_from_source.to_cols_array();
+    let matrix = crate::pose_options::compose(&world, pose);
+    let corners = [
+        [0., 0.],
+        [size[0] as f64, 0.],
+        [size[0] as f64, size[1] as f64],
+        [0., size[1] as f64],
+    ]
+    .map(|[x, y]| {
+        std::array::from_fn(|a| (matrix[a] * x + matrix[3 + a] * y + matrix[9 + a]) as f32)
+    });
+    ensure!(
+        corners.iter().flatten().all(|v| v.is_finite()),
+        "Posed image plane overflow"
+    );
+    Ok(corners)
+}
+pub type ImageQuotaKey = (String, &'static str);
+#[derive(Clone, Debug)]
+pub struct ImageCandidate {
+    pub path: String,
+    pub source_kind: &'static str,
+    pub source_resolution: [usize; 2],
+    pub static_data: bool,
+    pub source_hz: f64,
+    pub delivered_hz: f64,
+    /// Conservative input identity; actual converted IMG hashes own final residency accounting.
+    pub source_identity: u64,
+    pub reason: Option<String>,
+}
+impl ImageCandidate {
+    pub fn key(&self) -> ImageQuotaKey {
+        (self.path.clone(), self.source_kind)
+    }
+}
+type SampledImageLayer = (
+    &'static str,
+    Sample,
+    Vec<(EntityPath, re_types_core::ComponentIdentifier)>,
+);
+fn layer_samples(
+    recording: &Recording,
+    request: &SamplingQuery,
+    path: &EntityPath,
+) -> Result<Vec<SampledImageLayer>> {
+    let query = LatestAtQuery::new(request.timeline, request.cursor);
+    let mut sampled = Vec::new();
+    for (kind, component, fields) in [
+        (
+            "Image",
+            a::Image::descriptor_buffer().component,
+            a::Image::all_components(),
+        ),
+        (
+            "EncodedImage",
+            a::EncodedImage::descriptor_blob().component,
+            a::EncodedImage::all_components(),
+        ),
+        (
+            "SegmentationImage",
+            a::SegmentationImage::descriptor_buffer().component,
+            a::SegmentationImage::all_components(),
+        ),
+    ] {
+        let mut drivers: Vec<_> = fields
+            .iter()
+            .map(|field| (path.clone(), field.component))
+            .collect();
+        if kind == "SegmentationImage" {
+            crate::image_sampling::annotation_drivers(
+                recording,
+                &query,
+                request.timeline,
+                path,
+                &mut drivers,
+            );
+        }
+        if let Some(value) =
+            crate::image_sampling::sample_driven(recording, request, path, component, &drivers)?
+        {
+            sampled.push((kind, value, drivers));
         }
     }
-    rgba
+    Ok(sampled)
 }
 impl StoreHub {
+    pub fn image_candidates_at(
+        &self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        cap: u32,
+        excluded: &BTreeSet<String>,
+    ) -> Result<Vec<ImageCandidate>> {
+        use std::hash::{Hash, Hasher};
+        ensure!((1..=10).contains(&cap), "Invalid image rate cap");
+        let (_, recording) = self
+            .recordings
+            .iter()
+            .find(|(id, _)| id.is_recording() && id.to_string() == store)
+            .context("Unknown recording")?;
+        let timelines = recording.db.timelines();
+        let (&name, definition) = timelines
+            .iter()
+            .find(|(n, _)| n.as_str() == timeline)
+            .context("Unknown timeline")?;
+        let request = SamplingQuery {
+            timeline: name,
+            cursor: time,
+            cap,
+            temporal: definition.typ().is_temporal(),
+        };
+        let mut out = Vec::new();
+        for path in recording.db.sorted_entity_paths() {
+            if excluded.contains(&path.to_string()) {
+                continue;
+            }
+            for (kind, sampled, drivers) in layer_samples(recording, &request, path)? {
+                let query = LatestAtQuery::new(name, sampled.time);
+                let mut identity = std::collections::hash_map::DefaultHasher::new();
+                kind.hash(&mut identity);
+                let resolution = (|| -> Result<[usize; 2]> {
+                    if kind == "EncodedImage" {
+                        let descriptor = a::EncodedImage::descriptor_blob().component;
+                        let values = recording
+                            .db
+                            .latest_at(&query, path, [descriptor])
+                            .component_batch::<c::Blob>(descriptor)
+                            .context("Missing encoded image")?;
+                        ensure!(values.len() == 1, "Encoded image blob must be singular");
+                        let bytes = &values[0][..];
+                        ensure!(
+                            bytes.len() <= MAX_CONTAINER_BYTES,
+                            "Encoded image exceeds source byte budget"
+                        );
+                        bytes.hash(&mut identity);
+                        let dimensions = if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                            png_dimensions(bytes)?
+                        } else {
+                            jpeg_dimensions(bytes)?
+                        };
+                        Ok([dimensions.0 as usize, dimensions.1 as usize])
+                    } else {
+                        let (buffer, format) = if kind == "Image" {
+                            (
+                                a::Image::descriptor_buffer().component,
+                                a::Image::descriptor_format().component,
+                            )
+                        } else {
+                            (
+                                a::SegmentationImage::descriptor_buffer().component,
+                                a::SegmentationImage::descriptor_format().component,
+                            )
+                        };
+                        let latest = recording.db.latest_at(&query, path, [buffer, format]);
+                        let formats = latest
+                            .component_batch::<c::ImageFormat>(format)
+                            .context("Missing image format")?;
+                        let buffers = latest
+                            .component_batch::<c::ImageBuffer>(buffer)
+                            .context("Missing image buffer")?;
+                        ensure!(
+                            formats.len() == 1 && buffers.len() == 1,
+                            "Image buffer and format must be singular"
+                        );
+                        ensure!(
+                            buffers[0].0.len()
+                                == crate::image_pixels::image_byte_length(&formats[0])?,
+                            "Image byte length does not match ImageFormat"
+                        );
+                        format!("{:?}", formats[0]).hash(&mut identity);
+                        ensure!(
+                            buffers[0].0.len() <= rerun_xr_protocol::MAX_PAYLOAD,
+                            "Image exceeds source byte budget"
+                        );
+                        buffers[0].0.hash(&mut identity);
+                        if kind == "SegmentationImage" {
+                            format!(
+                                "{:?}",
+                                crate::annotations::inherited(&recording.db, &query, path)
+                            )
+                            .hash(&mut identity);
+                        }
+                        Ok([formats[0].0.width as usize, formats[0].0.height as usize])
+                    }
+                })()
+                .and_then(|size| {
+                    ensure!(
+                        size.iter().all(|v| (1..=16384).contains(v)),
+                        "Invalid image dimensions"
+                    );
+                    Ok(size)
+                });
+                let static_data = !drivers.iter().any(|(driver_path, component)| {
+                    recording
+                        .db
+                        .storage_engine()
+                        .store()
+                        .physical_chunks()
+                        .filter(|chunk| chunk.entity_path() == driver_path)
+                        .any(|chunk| {
+                            chunk
+                                .iter_component_indices(name, *component)
+                                .any(|(time, _)| time != re_log_types::TimeInt::STATIC)
+                        })
+                });
+                let (source_resolution, reason) = match resolution {
+                    Ok(size) => (size, None),
+                    Err(error) => ([1, 1], Some(error.to_string())),
+                };
+                out.push(ImageCandidate {
+                    path: path.to_string(),
+                    source_kind: kind,
+                    source_resolution,
+                    static_data,
+                    source_hz: sampled.source_hz,
+                    delivered_hz: sampled.delivered_hz,
+                    source_identity: identity.finish(),
+                    reason,
+                });
+            }
+        }
+        ensure!(
+            out.iter().map(|c| &c.path).collect::<BTreeSet<_>>().len() <= 16,
+            "More than 16 image panels exceed the local replay limit"
+        );
+        Ok(out)
+    }
     pub fn images_at(
         &mut self,
         store: &str,
@@ -199,6 +427,75 @@ impl StoreHub {
         max_pixels: usize,
         excluded: &BTreeSet<String>,
     ) -> Result<Vec<ImageEntity>> {
+        self.images_at_with_options(
+            store,
+            timeline,
+            time,
+            cap,
+            max_pixels,
+            excluded,
+            &crate::pose_options::GeometryOptions::default(),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn images_at_with_options(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        cap: u32,
+        max_pixels: usize,
+        excluded: &BTreeSet<String>,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<Vec<ImageEntity>> {
+        self.images_at_impl(
+            store, timeline, time, cap, max_pixels, excluded, options, None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub fn images_at_with_quotas(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        cap: u32,
+        max_pixels: usize,
+        excluded: &BTreeSet<String>,
+        options: &crate::pose_options::GeometryOptions,
+        quotas: &std::collections::BTreeMap<ImageQuotaKey, usize>,
+    ) -> Result<Vec<ImageEntity>> {
+        let candidates = self.image_candidates_at(store, timeline, time, cap, excluded)?;
+        ensure!(
+            quotas.len() == candidates.len()
+                && candidates.iter().all(|candidate| quotas
+                    .get(&candidate.key())
+                    .is_some_and(|quota| (1..=max_pixels).contains(quota))),
+            "Invalid per-layer image pixel quotas"
+        );
+        self.images_at_impl(
+            store,
+            timeline,
+            time,
+            cap,
+            max_pixels,
+            excluded,
+            options,
+            Some(quotas),
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn images_at_impl(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        time: i64,
+        cap: u32,
+        max_pixels: usize,
+        excluded: &BTreeSet<String>,
+        options: &crate::pose_options::GeometryOptions,
+        quotas: Option<&std::collections::BTreeMap<ImageQuotaKey, usize>>,
+    ) -> Result<Vec<ImageEntity>> {
+        options.validate()?;
         ensure!(
             (1..=10).contains(&cap) && (1..=MAX_IMAGE_PIXELS).contains(&max_pixels),
             "Invalid image cap or pixel budget"
@@ -219,8 +516,6 @@ impl StoreHub {
             cap,
             temporal: definition.typ().is_temporal(),
         };
-        let buffer = a::Image::descriptor_buffer().component;
-        let blob = a::EncodedImage::descriptor_blob().component;
         let query = LatestAtQuery::new(name, time);
         let mut entities = Vec::new();
         let paths: Vec<EntityPath> = recording.db.sorted_entity_paths().cloned().collect();
@@ -228,15 +523,23 @@ impl StoreHub {
             if excluded.contains(&path.to_string()) {
                 continue;
             }
-            let image_sample = sample(recording, &request, path, buffer)?;
-            let encoded_sample = sample(recording, &request, path, blob)?;
-            if image_sample.is_none() && encoded_sample.is_none() {
+            let mut sampled_layers: Vec<_> = layer_samples(recording, &request, path)?
+                .into_iter()
+                .map(|(kind, sampled, _)| (kind, sampled))
+                .collect();
+            if sampled_layers.is_empty() {
                 continue;
             }
-            let both = image_sample.is_some() && encoded_sample.is_some();
-            let encoded = encoded_sample.is_some();
-            let sampled = image_sample.or(encoded_sample).unwrap();
+            let (source_kind, sampled) = sampled_layers.remove(0);
+            let encoded = source_kind == "EncodedImage";
+            let primary_pixels = quotas.map_or(max_pixels, |q| q[&(path.to_string(), source_kind)]);
             let mut entity = ImageEntity {
+                source_kind,
+                draw_order: -10.,
+                image_from_pixel: [1., 0., 0., 1., 0., 0.],
+                source_range: [0., 255.],
+                source_format: String::new(),
+                layers: Vec::new(),
                 path: path.to_string(),
                 tile: None,
                 source_resolution: [0, 0],
@@ -251,9 +554,6 @@ impl StoreHub {
                 reason: None,
             };
             let result = (|| -> Result<()> {
-                if both {
-                    bail!("Image and EncodedImage on one entity are not implemented");
-                }
                 let allowed = if encoded {
                     ENCODED_ARCHETYPES
                 } else {
@@ -279,7 +579,15 @@ impl StoreHub {
                         !allowed.contains(&s.as_str())
                             && !matches!(
                                 s.as_str(),
-                                "rerun.archetypes.Points3D"
+                                "rerun.archetypes.Image"
+                                    | "rerun.archetypes.EncodedImage"
+                                    | "rerun.archetypes.SegmentationImage"
+                                    | "rerun.archetypes.Points2D"
+                                    | "rerun.archetypes.Boxes2D"
+                                    | "rerun.archetypes.LineStrips2D"
+                                    | "rerun.archetypes.Arrows2D"
+                                    | "rerun.archetypes.Ellipses2D"
+                                    | "rerun.archetypes.Points3D"
                                     | "rerun.archetypes.Mesh3D"
                                     | "rerun.archetypes.Asset3D"
                                     | "rerun.archetypes.Boxes3D"
@@ -298,16 +606,107 @@ impl StoreHub {
                     extra.is_empty(),
                     "Additional archetypes on an image entity are not implemented: {extra:?}"
                 );
-                if encoded {
-                    extract_encoded(recording, name, path, sampled, max_pixels, &mut entity)
+                if source_kind == "SegmentationImage" {
+                    extract_segmentation(
+                        recording,
+                        name,
+                        path,
+                        sampled,
+                        primary_pixels,
+                        &mut entity,
+                    )
+                } else if encoded {
+                    extract_encoded(recording, name, path, sampled, primary_pixels, &mut entity)
                 } else {
-                    extract(recording, name, path, sampled, max_pixels, &mut entity)
+                    extract(recording, name, path, sampled, primary_pixels, &mut entity)
                 }
             })();
             if let Err(error) = result {
                 entity.tile = None;
                 entity.reason = Some(error.to_string());
-            } else if entity.tile.is_some() {
+            }
+            for (kind, sampled) in sampled_layers {
+                let mut layer = ImageEntity {
+                    source_kind: kind,
+                    draw_order: if kind == "SegmentationImage" {
+                        0.
+                    } else {
+                        -10.
+                    },
+                    image_from_pixel: entity.image_from_pixel,
+                    source_range: [0., 255.],
+                    source_format: String::new(),
+                    layers: Vec::new(),
+                    path: path.to_string(),
+                    tile: None,
+                    source_resolution: [0, 0],
+                    sample_time: sampled.time,
+                    source_hz: sampled.source_hz,
+                    delivered_hz: sampled.delivered_hz,
+                    opacity: 1.,
+                    filter: 1,
+                    density_method: String::new(),
+                    camera_path: entity.camera_path.clone(),
+                    image_plane: None,
+                    reason: None,
+                };
+                let layer_pixels = quotas.map_or(max_pixels, |q| q[&(path.to_string(), kind)]);
+                let result = if kind == "EncodedImage" {
+                    extract_encoded(recording, name, path, sampled, layer_pixels, &mut layer)
+                } else {
+                    extract_segmentation(recording, name, path, sampled, layer_pixels, &mut layer)
+                };
+                if let Err(error) = result {
+                    entity.reason = Some(format!(
+                        "{}; {kind}: {error}",
+                        entity.reason.take().unwrap_or_default()
+                    ));
+                    continue;
+                }
+                if let Some(tile) = layer.tile {
+                    if entity.tile.is_none() {
+                        entity.tile = Some(tile);
+                        entity.source_kind = kind;
+                        entity.source_resolution = layer.source_resolution;
+                        entity.sample_time = layer.sample_time;
+                        entity.source_hz = layer.source_hz;
+                        entity.delivered_hz = layer.delivered_hz;
+                        entity.opacity = layer.opacity;
+                        entity.draw_order = layer.draw_order;
+                        entity.filter = layer.filter;
+                        entity.density_method = layer.density_method;
+                        entity.source_range = layer.source_range;
+                        entity.source_format = layer.source_format;
+                        continue;
+                    }
+                    entity.layers.push(ImageLayer {
+                        source_kind: kind,
+                        tile,
+                        sample_time: layer.sample_time,
+                        source_resolution: layer.source_resolution,
+                        opacity: layer.opacity,
+                        draw_order: layer.draw_order,
+                        filter: layer.filter,
+                        image_from_pixel: layer.image_from_pixel,
+                        source_hz: layer.source_hz,
+                        delivered_hz: layer.delivered_hz,
+                        density_method: layer.density_method,
+                        source_range: layer.source_range,
+                        source_format: layer.source_format,
+                    });
+                }
+            }
+            if entity.tile.is_some() {
+                recording
+                    .transforms
+                    .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+                let forest =
+                    re_tf::TransformForest::new(&recording.db, &recording.transforms, &query);
+                let frame = crate::robotics::source_frame(&recording.db, &query, path);
+                match crate::depth::image_affine(&forest, frame) {
+                    Ok(affine) => entity.image_from_pixel = affine.map(f64::from),
+                    Err(error) => entity.reason = Some(error.to_string()),
+                };
                 match crate::depth::image_plane_with_size(
                     recording,
                     name,
@@ -316,8 +715,32 @@ impl StoreHub {
                     Some(entity.source_resolution),
                 ) {
                     Ok(Some(plane)) => {
-                        entity.camera_path = Some(plane.camera_path);
+                        entity.camera_path = Some(plane.camera_path.clone());
                         entity.image_plane = Some(plane.corners);
+                        if options
+                            .visible_paths
+                            .as_ref()
+                            .is_some_and(|paths| !paths.contains(&path.to_string()))
+                        {
+                            entity.image_plane = None;
+                            entity.reason = Some("Image 3D plane suppressed by invalid pose or world transform; 2D raster preserved".into());
+                        } else if options.poses.contains_key(&path.to_string()) {
+                            match posed_image_plane(
+                                recording,
+                                name,
+                                path,
+                                time,
+                                &plane.camera_path,
+                                entity.source_resolution,
+                                options.first(&path.to_string()),
+                            ) {
+                                Ok(corners) => entity.image_plane = Some(corners),
+                                Err(error) => {
+                                    entity.image_plane = None;
+                                    entity.reason = Some(error.to_string());
+                                }
+                            }
+                        }
                     }
                     Ok(None) => {}
                     Err(error) => {
@@ -330,10 +753,72 @@ impl StoreHub {
                     }
                 }
             }
+            for layer in &mut entity.layers {
+                layer.image_from_pixel = entity.image_from_pixel;
+            }
             entities.push(entity);
         }
         Ok(entities)
     }
+}
+fn extract_segmentation(
+    recording: &Recording,
+    name: TimelineName,
+    path: &EntityPath,
+    sampled: Sample,
+    max_pixels: usize,
+    entity: &mut ImageEntity,
+) -> Result<()> {
+    let buffer = a::SegmentationImage::descriptor_buffer().component;
+    let format = a::SegmentationImage::descriptor_format().component;
+    let opacity = a::SegmentationImage::descriptor_opacity().component;
+    let order = a::SegmentationImage::descriptor_draw_order().component;
+    let query = LatestAtQuery::new(name, sampled.time);
+    let latest = recording
+        .db
+        .latest_at(&query, path, [buffer, format, opacity, order]);
+    let formats = latest
+        .component_batch::<c::ImageFormat>(format)
+        .context("Missing segmentation format")?;
+    let buffers = latest
+        .component_batch::<c::ImageBuffer>(buffer)
+        .context("Missing segmentation buffer")?;
+    ensure!(
+        formats.len() == 1 && buffers.len() == 1,
+        "Segmentation buffer/format must be singular"
+    );
+    let context = crate::annotations::inherited(&recording.db, &query, path);
+    let converted = crate::image_formats::segmentation(
+        &formats[0],
+        &buffers[0].0,
+        max_pixels,
+        context.as_ref(),
+    )?;
+    let opacities = latest
+        .component_batch::<c::Opacity>(opacity)
+        .unwrap_or_default();
+    let orders = latest
+        .component_batch::<c::DrawOrder>(order)
+        .unwrap_or_default();
+    ensure!(
+        opacities.len() <= 1 && orders.len() <= 1,
+        "Segmentation style must be singular"
+    );
+    entity.opacity = opacities.first().map_or(1., |v| v.0.0);
+    entity.draw_order = orders.first().map_or(0., |v| v.0.0);
+    ensure!(
+        entity.opacity.is_finite() && entity.draw_order.is_finite(),
+        "Nonfinite segmentation style"
+    );
+    entity.opacity = entity.opacity.clamp(0., 1.);
+    entity.filter = 1;
+    entity.source_kind = "SegmentationImage";
+    entity.source_resolution = [formats[0].0.width as usize, formats[0].0.height as usize];
+    entity.source_range = converted.source_range;
+    entity.source_format = converted.source_format;
+    entity.density_method = converted.density_method.into();
+    entity.tile = Some(converted.tile);
+    Ok(())
 }
 fn extract_encoded(
     recording: &Recording,
@@ -386,20 +871,12 @@ fn extract_encoded(
         .unwrap_or_default();
     ensure!(opacities.len() <= 1, "Image opacity must be singular");
     entity.opacity = opacities.first().map(|v| v.0.0).unwrap_or(1.);
-    ensure!(
-        entity.opacity.is_finite() && (0.0..=1.0).contains(&entity.opacity),
-        "Invalid image opacity"
-    );
+    ensure!(entity.opacity.is_finite(), "Invalid image opacity");
+    entity.opacity = entity.opacity.clamp(0., 1.);
     let filters = latest
         .component_batch::<c::MagnificationFilter>(filter)
         .unwrap_or_default();
-    ensure!(
-        filters.len() <= 1
-            && filters
-                .first()
-                .is_none_or(|v| matches!(v, c::MagnificationFilter::Nearest)),
-        "Only nearest image filtering is implemented"
-    );
+    ensure!(filters.len() <= 1, "Image filter must be singular");
     entity.filter = filters.first().copied().unwrap_or_default() as u8;
     let orders = latest
         .component_batch::<c::DrawOrder>(draw_order)
@@ -407,9 +884,7 @@ fn extract_encoded(
     ensure!(orders.len() <= 1, "Image draw order must be singular");
     if let Some(order) = orders.first() {
         ensure!(order.0.0.is_finite(), "Invalid image draw order");
-        if order.0.0 != 0. {
-            entity.reason = Some("draw order is not applied".into());
-        }
+        entity.draw_order = order.0.0;
     }
     entity.source_resolution = [width as usize, height as usize];
     entity.sample_time = sampled.time;
@@ -805,6 +1280,12 @@ impl StoreHub {
                     continue;
                 }
                 let mut entity = ImageEntity {
+                    source_kind: "Image",
+                    draw_order: -10.,
+                    image_from_pixel: [1., 0., 0., 1., 0., 0.],
+                    source_range: [0., 255.],
+                    source_format: String::new(),
+                    layers: Vec::new(),
                     path: path.to_string(),
                     tile: None,
                     source_resolution: [0, 0],
@@ -910,15 +1391,9 @@ mod tests {
             &BTreeSet::new(),
         )?;
         assert_eq!(images[0].tile.as_ref().unwrap().body, [255, 0, 0, 128]);
-        assert!(
-            images[1]
-                .reason
-                .as_ref()
-                .unwrap()
-                .contains("length mismatch")
-        );
+        assert!(images[1].reason.as_ref().unwrap().contains("length"));
         assert!(images[2].reason.as_ref().unwrap().contains("TextDocument"));
-        assert_eq!(images[3].tile.as_ref().unwrap().body, [128, 128, 0, 255]);
+        assert_eq!(images[3].tile.as_ref().unwrap().body, [188, 188, 0, 255]);
         Ok(())
     }
     fn encoded_hub() -> Result<(StoreHub, String)> {
@@ -1015,19 +1490,13 @@ mod tests {
             &BTreeSet::new(),
         )?;
         let ordered = images.iter().find(|e| e.path == "/ordered").unwrap();
-        assert!(ordered.tile.is_some() && ordered.reason.as_ref().unwrap().contains("draw order"));
+        assert!(ordered.tile.is_some() && ordered.reason.is_none());
+        assert_eq!(ordered.draw_order, 2.);
         assert_eq!(ordered.tile.as_ref().unwrap().format, FORMAT_PNG);
         assert_eq!(ordered.density_method, "encoded pass-through");
-        assert!(
-            images
-                .iter()
-                .find(|e| e.path == "/filtered")
-                .unwrap()
-                .reason
-                .as_ref()
-                .unwrap()
-                .contains("nearest")
-        );
+        let filtered = images.iter().find(|e| e.path == "/filtered").unwrap();
+        assert!(filtered.tile.is_some() && filtered.reason.is_none());
+        assert_eq!(filtered.filter, 2);
         assert!(
             images
                 .iter()
@@ -1046,9 +1515,10 @@ mod tests {
             .filter(|e| e.path == "/both")
             .collect::<Vec<_>>();
         assert_eq!(both.len(), 1);
-        assert!(
-            both[0].tile.is_none() && both[0].reason.as_ref().unwrap().contains("EncodedImage")
-        );
+        assert!(both[0].tile.is_some() && both[0].reason.is_none());
+        assert_eq!(both[0].layers.len(), 1);
+        assert_eq!(both[0].layers[0].source_kind, "EncodedImage");
+        assert_eq!(both[0].layers[0].tile.body, alpha_png()?);
         let reduced = h.images_at(
             &h.catalog()[0].store_id,
             "frame",

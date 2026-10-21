@@ -100,7 +100,18 @@ namespace RerunXR.Spikes.Editor
                 var frame=p.Session.Blobs.Get(id);Need(frame!=null,"missing source blob "+id);var header=BinaryHeader.Read(frame);
                 if(header.FourCC=="PNTS")
                 {
-                    var tile=new PointTile(frame);for(int i=0;i<tile.Count;i++)values.Add(new Vector3(tile.Coordinate(i,0),tile.Coordinate(i,1),tile.Coordinate(i,2)));
+                    var tile=new PointTile(frame);var binding=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);
+                    var poses=binding.PoseBlobId.HasValue?new PoseWire(p.Session.Blobs.Get(binding.PoseBlobId.Value)):null;
+                    if(poses!=null)binding.Validate(poses);
+                    var local=new double[12];var world=new double[12];
+                    for(var pose=0;pose<Math.Max(1,poses?.Count??0);pose++){
+                        if(poses==null||poses.Count==0)Array.Copy(PoseDrawParameters.Identity,local,12);else poses.Affine(pose,local);
+                        PoseDrawParameters.Compose(binding.RootFromGeometry,local,world);
+                        for(int i=0;i<tile.Count;i++){
+                            var x=tile.Coordinate(i,0);var y=tile.Coordinate(i,1);var z=tile.Coordinate(i,2);
+                            values.Add(new Vector3((float)(world[0]*x+world[3]*y+world[6]*z+world[9]),(float)(world[1]*x+world[4]*y+world[7]*z+world[10]),(float)(world[2]*x+world[5]*y+world[8]*z+world[11])));
+                        }
+                    }
                     var slots=(IDictionary)typeof(GpuResidency).GetField("resident",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(p.points.Residency);Need(slots.Contains(id),"PNTS not GPU resident");var slot=(int)slots[id];
                     var raw=new uint[header.PayloadLength/4];p.points.Residency.Arena.GetData(raw,0,slot*GpuResidency.SlotBytes/4,raw.Length);Bytes(raw,frame);gpuChecks++;
                 }

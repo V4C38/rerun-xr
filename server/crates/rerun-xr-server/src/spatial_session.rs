@@ -5,6 +5,7 @@ pub fn assets(
     client: &ClientSession,
     assets: Vec<rerun_xr_ingest::assets::AssetEntity>,
     quotas: &mut impl Iterator<Item = usize>,
+    poses: &pose_session::Plan,
     blobs: &mut HashMap<u64, Vec<u8>>,
     decimated: &mut Vec<u32>,
 ) -> Result<Vec<Value>> {
@@ -15,11 +16,18 @@ pub fn assets(
         let mut resources = Vec::new();
         let mut delivered = 0;
         let mut source = 0;
-        for mesh in &entity.meshes {
-            source += mesh.indices.len() / 3;
+        for (mesh_index, mesh) in entity.meshes.iter().enumerate() {
+            let copies = entity
+                .draws
+                .iter()
+                .filter(|draw| draw.mesh_index == mesh_index)
+                .count()
+                .max(1)
+                * poses.copies(&entity.path);
+            source += mesh.indices.len() / 3 * copies;
             let quota = quotas.next().context("Missing asset mesh quota")?;
             let mesh = rerun_xr_scene::simplify_mesh(mesh, quota)?;
-            delivered += mesh.indices.len() / 3;
+            delivered += mesh.indices.len() / 3 * copies;
             let texture = if client.wire_minor >= 1 {
                 if let Some(texture) = &mesh.texture {
                     let id = insert(blobs, *b"IMG ", 1, idx, texture.encode_texture()?)?;
@@ -38,7 +46,17 @@ pub fn assets(
             };
             ids.push(insert(blobs, *b"MESH", client.wire_minor, idx, payload)?);
         }
-        let draws=entity.draws.iter().map(|draw| Ok(json!({"blob_id":ids.get(draw.mesh_index).context("Asset draw references absent mesh")?,"root_from_mesh":draw.root_from_mesh}))).collect::<Result<Vec<_>>>()?;
+        let draws = entity.draws.iter().map(|draw| {
+            let root_from_mesh = entity.root_from_asset.map_or(draw.root_from_mesh, |root| rerun_xr_ingest::pose_options::compose(&root,&draw.asset_from_mesh));
+            let mut value = json!({"blob_id":ids.get(draw.mesh_index).context("Asset draw references absent mesh")?,"root_from_mesh":root_from_mesh,"rate_class":"meshes"});
+            if let Some(root) = entity.root_from_asset && poses.resources.contains_key(&entity.path) {
+                value["root_from_geometry"] = json!(root);
+                value["geometry_from_mesh"] = json!(draw.asset_from_mesh);
+                poses.attach(&entity.path, &mut value, &mut resources);
+            }
+            Ok(value)
+        }).collect::<Result<Vec<_>>>()?;
+        let posed = poses.resources.contains_key(&entity.path);
         if delivered < source || entity.delivered_hz < entity.source_hz {
             decimated.push(idx);
         }
@@ -46,6 +64,13 @@ pub fn assets(
             "params":{"entity_path":entity.path,"archetypes":["rerun.archetypes.Asset3D"],"reason":entity.reason,"sample_time":entity.sample_time,
                 "mesh_draws":draws,"bounds_min":entity.bounds_min,"bounds_max":entity.bounds_max,"density_method":"topology and attribute-aware simplification; material seams retained"},
             "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"triangles"}}));
+        if posed {
+            let params = output.last_mut().unwrap()["params"]
+                .as_object_mut()
+                .unwrap();
+            params.remove("bounds_min");
+            params.remove("bounds_max");
+        }
     }
     Ok(output)
 }
@@ -53,18 +78,20 @@ pub fn assets(
 pub fn annotations(
     client: &ClientSession,
     hub: &mut StoreHub,
+    options: &rerun_xr_ingest::pose_options::GeometryOptions,
     entities: &mut Vec<Value>,
     blobs: &mut HashMap<u64, Vec<u8>>,
     decimated: &mut Vec<u32>,
 ) -> Result<()> {
     let store = client.store.as_deref().context("No recording")?;
-    for entity in hub.skeletons_at(
+    for entity in hub.skeletons_at_with_options(
         store,
         &client.timeline,
         client.time,
         None,
         client.cap,
         65536,
+        options,
     )? {
         let idx = client.entities[&entity.path];
         let ids = if let Some(lines) = entity.lines {
@@ -81,7 +108,15 @@ pub fn annotations(
             "params":{"entity_path":entity.path,"role":"keypoint_skeleton","reason":entity.reason,"sample_time":entity.sample_time},
             "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz},"density":{"source":entity.source_connections,"delivered":entity.delivered_connections,"unit":"connections"}}));
     }
-    let labels = hub.labels_at(store, &client.timeline, client.time, None, client.cap, 4096)?;
+    let labels = hub.labels_at_with_options(
+        store,
+        &client.timeline,
+        client.time,
+        None,
+        client.cap,
+        4096,
+        options,
+    )?;
     for entity in labels.entities {
         let idx = client.entities[&entity.path];
         // A separate part retains annotation rate and diagnostics beside geometry.

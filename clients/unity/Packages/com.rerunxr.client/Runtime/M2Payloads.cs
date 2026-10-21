@@ -50,13 +50,18 @@ namespace RerunXR.Client
     {
         public Pose Pose { get; }
         public byte[] Rgba { get; }
-        internal PrimitiveInstance(BinaryReader reader) { Pose = new Pose(reader); Rgba = reader.ReadBytes(4); }
+        public float CapsuleRatio {get;}
+        internal PrimitiveInstance(BinaryReader reader,bool capsuleDimensions=false) {
+            Pose=new Pose(reader);Rgba=reader.ReadBytes(4);
+            if(capsuleDimensions){CapsuleRatio=PayloadReader.Float(reader);if(CapsuleRatio<0)throw new InvalidDataException("Invalid capsule ratio");}
+        }
     }
     public sealed class InstanceTile
     {
         public BinaryHeader Header { get; }
         public Primitive Primitive { get; }
         public bool ScreenSpace { get; }
+        public bool CapsuleDimensions {get;}
         public PrimitiveInstance[] Instances { get; }
         public const int RecordsOffset = BinaryHeader.Size + 8;
         public const int RecordSize = 44;
@@ -65,20 +70,21 @@ namespace RerunXR.Client
             using var reader = PayloadReader.Open(frame, "INST", 8, out var header); Header = header;
             var primitive = reader.ReadByte();
             var flags = reader.ReadByte();
-            ScreenSpace = flags == 1;
-            if (primitive > 4 || flags > 1 || (Header.Minor == 0 && flags != 0) || reader.ReadByte() != 0 || reader.ReadByte() != 0)
+            ScreenSpace = flags == 1;CapsuleDimensions=flags==2;
+            if (primitive > 4 || flags > 2 || (Header.Minor == 0 && flags != 0) || reader.ReadByte() != 0 || reader.ReadByte() != 0)
                 throw new InvalidDataException("Invalid INST primitive or padding");
             Primitive = (Primitive)primitive;
+            if(CapsuleDimensions&&Primitive!=Primitive.Capsule)throw new InvalidDataException("Capsule dimensions require Capsule primitive");
             if (ScreenSpace && Primitive != Primitive.Cylinder && Primitive != Primitive.Cone) throw new InvalidDataException("Invalid screen-arrow primitive");
             var count = reader.ReadUInt32();
-            if (8L + count * 44L != Header.PayloadLength) throw new InvalidDataException("Invalid INST count");
+            if (8L + count * (CapsuleDimensions?48L:44L) != Header.PayloadLength) throw new InvalidDataException("Invalid INST count");
             // The typed convenience reader owns objects/arrays per record. Reject oversized
             // materialization before allocating; render/network paths use InstanceWire.
             if (8L + count * (44L + 512L) > 32L * 1024 * 1024) throw new InvalidDataException("INST typed materialization exceeds 32 MiB");
             Instances = new PrimitiveInstance[(int)count];
             for (var i = 0; i < Instances.Length; i++)
             {
-                Instances[i] = new PrimitiveInstance(reader);
+                Instances[i] = new PrimitiveInstance(reader,CapsuleDimensions);
                 var scale=Instances[i].Pose.Scale;
                 if(ScreenSpace && (scale[0]<=0 || scale[0]!=scale[1] || scale[2]<0)) throw new InvalidDataException("Invalid screen-arrow dimensions");
             }
@@ -90,13 +96,14 @@ namespace RerunXR.Client
         public Pose[] Poses { get; }
         public const int RecordsOffset = BinaryHeader.Size + 4;
         public const int RecordSize = 40;
+        public PoseWire Wire {get;}
+        public bool IsAffine => Wire.IsAffine;
+        public int Count => Wire.Count;
         public PoseTile(byte[] frame)
         {
-            using var reader = PayloadReader.Open(frame, "POSE", 4, out var header); Header = header;
-            var count = reader.ReadUInt32();
-            if (4L + count * 40L != Header.PayloadLength) throw new InvalidDataException("Invalid POSE count");
-            Poses = new Pose[(int)count];
-            for (var i = 0; i < Poses.Length; i++) Poses[i] = new Pose(reader);
+            Wire=new PoseWire(frame);Header=Wire.Header;
+            Poses=IsAffine?Array.Empty<Pose>():new Pose[Count];
+            if(!IsAffine){using var reader=new BinaryReader(new MemoryStream(frame,false));reader.BaseStream.Position=Wire.ValuesOffset;for(var i=0;i<Count;i++)Poses[i]=new Pose(reader);}
         }
     }
     public sealed class SeriesData

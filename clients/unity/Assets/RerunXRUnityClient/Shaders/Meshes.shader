@@ -21,13 +21,15 @@ Shader "RerunXR/Meshes"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #include "Poses.hlsl"
             ByteAddressBuffer _Mesh;
-            float4x4 _Scene;
+            float4x4 _Scene,_GeometryFromMesh;
+            uint _PoseEnabled;
             float _Opacity;
             uint _MeshFlags, _MeshUvOffset, _MeshFaceMode, _MeshFrontMode;
             float4 _MeshFactor;
             TEXTURE2D(_MeshTexture); SAMPLER(sampler_MeshTexture);
-            struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
+            struct Input { uint vertex : SV_VertexID; uint instanceID : SV_InstanceID; };
             struct Output { float4 position : SV_POSITION; float4 color : COLOR0; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
@@ -36,7 +38,15 @@ Shader "RerunXR/Meshes"
                 uint count = _Mesh.Load(0);
                 uint index = _Mesh.Load(8 + count * 16 + input.vertex * 4);
                 float3 p = asfloat(_Mesh.Load3(8 + index * 12));
-                o.position = TransformWorldToHClip(mul(_Scene, float4(p,1)).xyz);
+                float4x4 scene=_Scene;
+                if(_PoseEnabled!=0){
+                    uint poseIndex=input.instanceID;
+                    #if UNITY_ANY_INSTANCING_ENABLED
+                    poseIndex=unity_InstanceID;
+                    #endif
+                    scene=mul(mul(_Scene,RerunPose(poseIndex)),_GeometryFromMesh);
+                }
+                o.position = TransformWorldToHClip(mul(scene, float4(p,1)).xyz);
                 uint rgba = _Mesh.Load(8 + count * 12 + index * 4);
                 o.color = float4(rgba & 255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.;
                 o.color.rgb = SRGBToLinear(o.color.rgb);

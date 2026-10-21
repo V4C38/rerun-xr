@@ -65,7 +65,15 @@ pub fn decode_yuv_srgb(
                 "Planar YUV420 requires even dimensions"
             );
             let uv = (y / 2) * (w / 2) + x / 2;
-            (at(y * w + x)?, at(n + uv)?, at(n + n / 4 + uv)?)
+            // Preserve pinned viewer's packed-texture row arithmetic, including
+            // its V-plane offset when height is2 modulo4 (no fabricated padding).
+            let uv_col = x / 2 + ((y / 2) % 2) * (w / 2);
+            let uv_row = y / 4;
+            (
+                at(y * w + x)?,
+                at(n + uv)?,
+                at((h + h / 4) * w + uv_row * w + uv_col)?,
+            )
         }
         P::NV12 => {
             ensure!(w % 2 == 0 && h % 2 == 0, "NV12 requires even dimensions");

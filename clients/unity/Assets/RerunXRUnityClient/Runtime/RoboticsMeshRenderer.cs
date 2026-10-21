@@ -23,7 +23,7 @@ namespace RerunXR.Presentation
         sealed class Draw
         {
             public PresentationKey Key; public ulong BlobId; public Matrix4x4 RootFromMesh;
-            public int Rank,Generation; public Group Group;
+            public int Rank,Generation; public Group Group; public MeshDraw Source;
             public readonly MaterialPropertyBlock Properties = new MaterialPropertyBlock();
         }
         readonly Dictionary<(PresentationKey,int),Draw> retained = new Dictionary<(PresentationKey,int),Draw>();
@@ -40,7 +40,7 @@ namespace RerunXR.Presentation
             var staged=new List<(PresentationKey,MeshDraw,Group)>();
             foreach(var entity in values){
                 if(entity.kind!="mesh")continue;
-                var parameters=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids);
+                var parameters=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if(staged.Count+parameters.Draws.Count>MeshDrawParameters.MaximumDraws)throw new InvalidDataException("Visible canonical mesh placements exceed32768");
                 var group=new Group{Parameters=parameters};
                 foreach(var draw in parameters.Draws)staged.Add((entity.Key,draw,group));
@@ -53,7 +53,7 @@ namespace RerunXR.Presentation
                 ordinals.TryGetValue(item.Item1,out var ordinal);ordinals[item.Item1]=ordinal+1;
                 var key=(item.Item1,ordinal);
                 if(!retained.TryGetValue(key,out var state)){state=recycled.Count>0?recycled.Pop():new Draw();retained.Add(key,state);}
-                state.Key=item.Item1;state.BlobId=item.Item2.BlobId;state.RootFromMesh=Matrix(item.Item2.RootFromMesh);state.Rank=item.Item2.LinearRank;state.Group=item.Item3;state.Generation=generation;active.Add(state);
+                state.Key=item.Item1;state.Source=item.Item2;state.BlobId=item.Item2.BlobId;state.RootFromMesh=Matrix(item.Item2.RootFromMesh);state.Rank=item.Item2.LinearRank;state.Group=item.Item3;state.Generation=generation;active.Add(state);
                 if(visibleMembership.Add(state.BlobId))Visible.Add(state.BlobId);
             }
             var stale=new List<(PresentationKey,int)>();foreach(var item in retained)if(item.Value.Generation!=generation)stale.Add(item.Key);
@@ -68,15 +68,25 @@ namespace RerunXR.Presentation
             var scene=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
             UpdateMembership();
             foreach(var draw in active){
-                if(!visibleMembership.Contains(draw.BlobId)||draw.Rank<2)continue;
+                if(!visibleMembership.Contains(draw.BlobId)||(draw.Source.Poses==null&&draw.Rank<2))continue;
                 var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;
-                if(draw.Group.Validated.Add(draw.BlobId))draw.Group.Parameters.ValidateTile(draw.BlobId,resource.Tile);
+                var pose=Resolve(draw);if(draw.Source.Poses!=null&&pose==null)continue;
+                if(!draw.Group.Validated.Contains(draw.BlobId)){
+                    // Wait for every pose used by this immutable geometry before caching validation.
+                    var complete=true;foreach(var placement in draw.Group.Parameters.Draws)if(placement.BlobId==draw.BlobId&&placement.Poses?.PoseBlobId is ulong needed&&points.PoseResources.Get(needed)==null){complete=false;break;}
+                    if(!complete)continue;
+                    draw.Group.Parameters.ValidateTile(draw.BlobId,resource.Tile,id=>points.PoseResources.Get(id)?.Wire);draw.Group.Validated.Add(draw.BlobId);
+                }
                 var texture=resource.Tile.TextureBlobId==0?null:images?.Get(resource.Tile.TextureBlobId)?.Texture;
                 if(resource.Tile.TextureBlobId!=0&&texture==null)continue;
-                BindDraw(draw.Properties,resource,texture,scene*draw.RootFromMesh,motion.Opacity,Mirrored(scene));
-                var bounds=BoundsOf(scene*draw.RootFromMesh,resource.Tile.Min,resource.Tile.Max);
+                var source=draw.Source;var posed=source.Poses!=null;
+                BindDraw(draw.Properties,resource,texture,scene*(posed?Matrix(source.Poses.RootFromGeometry):draw.RootFromMesh),motion.Opacity,Mirrored(scene));
+                draw.Properties.SetInteger("_PoseEnabled",posed?1:0);
+                draw.Properties.SetMatrix("_GeometryFromMesh",posed?Matrix(source.GeometryFromMesh):Matrix4x4.identity);
+                InstancePoseResources.Bind(draw.Properties,points.PoseResources,pose);
+                var bounds=DrawBounds(draw,resource.Tile,pose,scene);
                 var parameters=new RenderParams(material){layer=RenderLayer,camera=points.view,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
-                Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices);LastRenderedDraws++;
+                Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices,Math.Max(1,pose?.Wire.Count??0));LastRenderedDraws++;
             }
         }
         public bool TryRootBounds(out Vector3 min,out Vector3 max)=>TryRootBounds(null,null,out min,out max);
@@ -88,9 +98,29 @@ namespace RerunXR.Presentation
             foreach(var draw in active){
                 if(!visibleMembership.Contains(draw.BlobId)||key.HasValue&&!draw.Key.Equals(key.Value)||entityIndex.HasValue&&draw.Key.EntityIndex!=entityIndex.Value)continue;
                 var resource=points?.Residency.Mesh(draw.BlobId);if(resource==null)continue;
-                var bounds=BoundsOf(draw.RootFromMesh,resource.Tile.Min,resource.Tile.Max);min=Vector3.Min(min,bounds.min);max=Vector3.Max(max,bounds.max);found=true;
+                var pose=Resolve(draw);if(draw.Source.Poses!=null&&pose==null)continue;
+                var bounds=DrawBounds(draw,resource.Tile,pose,Matrix4x4.identity);min=Vector3.Min(min,bounds.min);max=Vector3.Max(max,bounds.max);found=true;
             }
             if(!found)min=max=default;return found;
+        }
+        InstancePoseResources.Resource Resolve(Draw draw)
+        {
+            if(!(draw.Source.Poses?.PoseBlobId is ulong id))return null;
+            var resource=points?.PoseResources.Get(id);if(resource!=null)draw.Source.Poses.Validate(resource.Wire);return resource;
+        }
+        readonly double[] local=new double[12],rootPose=new double[12],composed=new double[12];
+        Bounds DrawBounds(Draw draw,MeshTile tile,InstancePoseResources.Resource resource,Matrix4x4 presentation)
+        {
+            if(draw.Source.Poses==null)return BoundsOf(presentation*draw.RootFromMesh,tile.Min,tile.Max);
+            var result=new Bounds();var first=true;
+            for(var index=0;index<Math.Max(1,resource.Wire.Count);index++){
+                if(resource.Wire.Count==0)Array.Copy(PoseDrawParameters.Identity,local,12);else resource.Wire.Affine(index,local);
+                PoseDrawParameters.Compose(draw.Source.Poses.RootFromGeometry,local,rootPose);
+                PoseDrawParameters.Compose(rootPose,draw.Source.GeometryFromMesh,composed);
+                var bounds=BoundsOf(presentation*Matrix(composed),tile.Min,tile.Max);
+                if(first){result=bounds;first=false;}else result.Encapsulate(bounds);
+            }
+            return result;
         }
         static bool Mirrored(Matrix4x4 value)
         {
@@ -110,12 +140,12 @@ namespace RerunXR.Presentation
                 if(float.IsNaN(p.x)||float.IsInfinity(p.x)||float.IsNaN(p.y)||float.IsInfinity(p.y)||float.IsNaN(p.z)||float.IsInfinity(p.z))throw new InvalidDataException("Transformed mesh bounds exceed render precision");
                 lo=Vector3.Min(lo,p);hi=Vector3.Max(hi,p);
             }
-            var center=lo*.5f+hi*.5f;var size=hi-lo;return new Bounds(center,size);
+            var center=lo*.5f+hi*.5f;var size=hi-lo;if(float.IsInfinity(size.x)||float.IsInfinity(size.y)||float.IsInfinity(size.z))throw new InvalidDataException("Mesh bounds extent exceeds render precision");return new Bounds(center,size);
         }
         /// <summary>Per-placement bindings, shared immutable geometry; basis correction excludes node reflections.</summary>
         public static void BindDraw(MaterialPropertyBlock properties,GpuResidency.MeshResource resource,Texture texture,Matrix4x4 scene,float opacity,bool presentationMirrored)
         {
-            properties.SetBuffer("_Mesh",resource.Buffer);properties.SetMatrix("_Scene",scene);properties.SetFloat("_Opacity",opacity);
+            properties.SetInteger("_PoseEnabled",0);properties.SetInteger("_PoseCount",0);properties.SetBuffer("_Poses",resource.Buffer);properties.SetBuffer("_Mesh",resource.Buffer);properties.SetMatrix("_Scene",scene);properties.SetFloat("_Opacity",opacity);
             properties.SetInteger("_MeshFrontMode",presentationMirrored?2:1);BindMaterial(properties,resource.Tile,texture);
         }
         /// <summary>Production mesh bindings; true integer setters match uint shader uniforms.</summary>

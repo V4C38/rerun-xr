@@ -4,7 +4,7 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: ROS replay and grid/voxel integration**, following Go2, M3
+**Current delivery: general geometry/poses and complete image composition**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -19,7 +19,7 @@ gates are tracked separately.
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Go2, calibrated RGB-D and video software accepted; native grid/voxel and authentic ROS source/Unity gates pass | General instanced geometry/poses, remaining image formats/overlays, rich plots/logs, recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M2 — Robotics data/layout | Go2, calibrated RGB-D, video, grid/voxel, general geometry/poses and image composition software verified; authentic ROS source/Unity gates pass | Rich plots/logs, recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Cache, rate-grid and budget primitives | Follow-live, general playback/scale orchestration, prefetch, integrated paging, reconnects and 30-minute stress run |
 | M5 — Remaining views | Not implemented | Volumes, splats and remaining panel types |
@@ -33,6 +33,78 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## General geometry, poses and image composition (21 October)
+
+The general geometry feature now delivers `InstancePoses3D` through negotiated
+minor-1 affine POSE resources. Whole clouds, raw meshes and local GLB/glTF/OBJ/STL
+assets share immutable geometry across placements. The implementation preserves
+`W * pose * node` under noncommuting, reflected, sheared and singular transforms;
+cleared poses restore identity and quaternion-only updates reset prior matrix data
+atomically. Primitive arrays zip with repeated last values, with bounded global
+instance/pose admission and explicit reductions. All four solid primitive types
+retain default transparent fill plus wire edges and major/dense wire-only modes.
+Capsules retain their source length/radius ratio, including transformed draw bounds.
+Source annotations, keypoint skeletons and bounded nearest labels retain their
+source/pose identities and use the same clear/rate handling.
+
+The ordinary SDK pose recording supplies regression cases absent from the real
+robot corpus. Its independent analytical reference does not call the production
+transform resolver or asset importer. Unity verifies 12 repeated/reverse seeks,
+600 source positions, exact GPU pose bytes and 13 positive rendered pixel probes,
+including singular surface recovery, whole-cloud instancing, textured affine nodes
+and capsule frustum culling. These cases are explicitly synthetic, not authentic
+robot evidence. External `Builds/poses/verification.json` and captures preserve that
+boundary.
+
+Image replay now covers the pinned SDK's 55 numeric/color-model combinations and
+all 14 packed YUV/Bayer formats. Original pinned GPU shaders supply independent
+pixel/color conversion references, including NaN/Inf behavior and I420 edge
+addressing. Segmentation inherits annotation colors and alpha. Several raster
+archetypes can coexist on one entity with independent affine, opacity, filtering
+and draw order. All five image-coordinate overlay families, labels and keypoint
+connections compose in the actual uGUI canvas. Descendant overlays survive a flat
+raster Clear as an explicit pixel-free canvas; no replacement sensor image is made.
+Actual GPU probes verify nearest/alpha, linear and bicubic sampling, clipping and
+clear behavior. The full ordinary-file replay checks 69 formats, 81 seeks, three
+raster layers, five overlay families, shared-resource hide/reopen and five seconds
+of continuous playback.
+
+Texture admission runs before conversion and charges shared source images once,
+including the preceding complete composition during updates/resizing. Grid textures
+participate in the same transactional admission. Overlay geometry and label quotas
+charge every visible canvas copy, preserve whole source shapes, prefer static data
+and reject impossible presence budgets. Metadata, Unicode labels, GPU arenas,
+decode staging and uploads remain bounded. Converted 2D archetypes no longer appear
+as falsely unsupported spatial cards. Minor-0 binary layouts remain unchanged;
+new affine poses and capsule dimensions require explicit minor-1 negotiation.
+
+Verification passes 224 workspace Rust tests (12 explicitly ignored corpus/native
+checks), formatting, strict all-target Clippy, 14 Python checks and all ten managed
+WebSocket replay loopbacks. The complete eight-case Unity sweep passes images,
+poses, authentic Go2, TUM RGB-D, recorded sensor-derived grids, authentic ROS scans
+and markers, and authentic video. The Go2 sustained run observed 139 scene updates
+and 18 camera uploads in 30 seconds; the RGB-D run retained 5 Hz depth and the video
+run completed 164 frames. These are functional/resource checks, not device speed
+claims. `scripts/verify-m2-renderers.py` reproduces the ordinary-file sweep; the
+2.3 MP video corpus explicitly negotiates `max_video_px=2304000` for its two-native/
+two-JPEG test. The product default remains 921600 and correctly uses JPEG fallback
+for these larger sources. Legacy clients receive an explicit unsupported card for
+active poses and resume compatible geometry after poses clear.
+
+The fresh development-signed ARM64 IL2CPP APK is 94,504,429 bytes, SHA-256
+`214854981617dc7c4dc8718a2c5e7259a2816950f0e3a0a5d2c94919f624ef30`.
+Package checks verify signature, ABI, IL2CPP/native decoder, Android MediaCodec
+classes, required image/pose geometry shaders, bounded TMP font atlas and notices;
+Editor FFmpeg is excluded. Evidence and commit/tree bindings are retained in
+external `Builds/{poses,images}/delivery-manifest.json`. Previous accepted artifacts
+were archived before the integrated regression sweep.
+
+Rich plots/logs and recorded blueprint layouts remain M2 software work. Authentic
+positive finite marker lifetime and DELETEALL evidence is still missing. Physical
+PICO execution, stereo, ergonomics and sustained device performance remain open.
+The full M4–M7 roadmap remains authorized; staged external work is not counted as
+implemented application behavior.
 
 ## Recorded grids, voxels and ROS replay (21 October)
 

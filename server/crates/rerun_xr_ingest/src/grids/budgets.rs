@@ -383,6 +383,19 @@ impl crate::StoreHub {
         request: &GridRequest<'_>,
         cache: &mut super::GridCache,
     ) -> Result<Vec<GridVoxelCandidate>> {
+        self.grid_voxel_candidates_at_with_options(
+            request,
+            cache,
+            &crate::pose_options::GeometryOptions::default(),
+        )
+    }
+    pub fn grid_voxel_candidates_at_with_options(
+        &self,
+        request: &GridRequest<'_>,
+        cache: &mut super::GridCache,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<Vec<GridVoxelCandidate>> {
+        options.validate()?;
         ensure!(
             (1..=2).contains(&request.mesh_hz),
             "Grid class rate must be 1..=2Hz"
@@ -414,6 +427,15 @@ impl crate::StoreHub {
                 continue;
             }
             for kind in ["VoxelGridMap", "Boxes3D"] {
+                // Posed Boxes obey zip/clamp solid semantics, never occupancy merging.
+                if kind == "Boxes3D"
+                    && options
+                        .poses
+                        .get(&path.to_string())
+                        .is_some_and(|poses| !poses.is_empty())
+                {
+                    continue;
+                }
                 let Some(sample) = super::sampling::sample(
                     recording,
                     &crate::sampling::SamplingQuery {

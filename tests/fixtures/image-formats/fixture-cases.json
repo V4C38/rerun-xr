@@ -1,0 +1,2143 @@
+{
+  "synthetic": true,
+  "application": "rerun_xr_complete_images",
+  "source": "image_formats::fixture",
+  "raw_display_precision": "Pinned GPU f32 narrowing; original integer datatype remains metadata",
+  "numeric_fixture_values": "Integer channels16/32/64; floating channels divide by256",
+  "cases": [
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 90,
+      "datatype": "U8",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 93,
+      "datatype": "U8",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 96,
+      "datatype": "U8",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 99,
+      "datatype": "U8",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 102,
+      "datatype": "U8",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 105,
+      "datatype": "I8",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 108,
+      "datatype": "I8",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 111,
+      "datatype": "I8",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 114,
+      "datatype": "I8",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 117,
+      "datatype": "I8",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 120,
+      "datatype": "U16",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 123,
+      "datatype": "U16",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 126,
+      "datatype": "U16",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 129,
+      "datatype": "U16",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 132,
+      "datatype": "U16",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 135,
+      "datatype": "I16",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 138,
+      "datatype": "I16",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 141,
+      "datatype": "I16",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 144,
+      "datatype": "I16",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 147,
+      "datatype": "I16",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 150,
+      "datatype": "U32",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 153,
+      "datatype": "U32",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 156,
+      "datatype": "U32",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 159,
+      "datatype": "U32",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 162,
+      "datatype": "U32",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 165,
+      "datatype": "I32",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 168,
+      "datatype": "I32",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 171,
+      "datatype": "I32",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 174,
+      "datatype": "I32",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 177,
+      "datatype": "I32",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 180,
+      "datatype": "U64",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 183,
+      "datatype": "U64",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 186,
+      "datatype": "U64",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 189,
+      "datatype": "U64",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 192,
+      "datatype": "U64",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 195,
+      "datatype": "I64",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 198,
+      "datatype": "I64",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 201,
+      "datatype": "I64",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 204,
+      "datatype": "I64",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 207,
+      "datatype": "I64",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 210,
+      "datatype": "F16",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 213,
+      "datatype": "F16",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 216,
+      "datatype": "F16",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 219,
+      "datatype": "F16",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 222,
+      "datatype": "F16",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 225,
+      "datatype": "F32",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 228,
+      "datatype": "F32",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 231,
+      "datatype": "F32",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 234,
+      "datatype": "F32",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 237,
+      "datatype": "F32",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 240,
+      "datatype": "F64",
+      "color_model": "L",
+      "expected_rgba": [
+        64,
+        64,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 243,
+      "datatype": "F64",
+      "color_model": "RGB",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 246,
+      "datatype": "F64",
+      "color_model": "RGBA",
+      "expected_rgba": [
+        16,
+        32,
+        64,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 249,
+      "datatype": "F64",
+      "color_model": "BGR",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        255
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/formats/numeric",
+      "timeline": "frame",
+      "cursor": 252,
+      "datatype": "F64",
+      "color_model": "BGRA",
+      "expected_rgba": [
+        64,
+        32,
+        16,
+        64
+      ],
+      "value_space": "sRGB straight alpha",
+      "dimensions": [
+        1,
+        1
+      ]
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 300,
+      "pixel_format": "Y_U_V24_FullRange",
+      "expected_rgba": [
+        0,
+        48,
+        84,
+        255,
+        86,
+        74,
+        255,
+        255,
+        255,
+        147,
+        26,
+        255,
+        58,
+        255,
+        234,
+        255,
+        0,
+        61,
+        187,
+        255,
+        178,
+        134,
+        0,
+        255,
+        255,
+        159,
+        129,
+        255,
+        0,
+        48,
+        81,
+        255,
+        83,
+        73,
+        255,
+        255,
+        255,
+        146,
+        23,
+        255,
+        56,
+        255,
+        231,
+        255,
+        0,
+        61,
+        184,
+        255,
+        176,
+        134,
+        0,
+        255,
+        255,
+        159,
+        126,
+        255,
+        0,
+        48,
+        78,
+        255,
+        81,
+        73,
+        255,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 303,
+      "pixel_format": "Y_U_V24_LimitedRange",
+      "expected_rgba": [
+        0,
+        37,
+        77,
+        255,
+        81,
+        68,
+        255,
+        255,
+        255,
+        153,
+        15,
+        255,
+        54,
+        255,
+        254,
+        255,
+        0,
+        52,
+        195,
+        255,
+        188,
+        137,
+        0,
+        255,
+        255,
+        168,
+        133,
+        255,
+        0,
+        37,
+        74,
+        255,
+        78,
+        67,
+        255,
+        255,
+        255,
+        152,
+        12,
+        255,
+        51,
+        255,
+        251,
+        255,
+        0,
+        52,
+        192,
+        255,
+        185,
+        137,
+        0,
+        255,
+        255,
+        167,
+        130,
+        255,
+        0,
+        36,
+        71,
+        255,
+        75,
+        67,
+        255,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 306,
+      "pixel_format": "Y_U_V16_FullRange",
+      "expected_rgba": [
+        188,
+        0,
+        84,
+        255,
+        255,
+        35,
+        157,
+        255,
+        45,
+        180,
+        255,
+        255,
+        118,
+        253,
+        255,
+        255,
+        50,
+        70,
+        0,
+        255,
+        123,
+        143,
+        0,
+        255,
+        255,
+        169,
+        197,
+        255,
+        128,
+        0,
+        14,
+        255,
+        0,
+        131,
+        223,
+        255,
+        0,
+        204,
+        255,
+        255,
+        174,
+        255,
+        29,
+        255,
+        0,
+        94,
+        0,
+        255,
+        179,
+        119,
+        55,
+        255,
+        252,
+        192,
+        128,
+        255,
+        184,
+        0,
+        80,
+        255,
+        255,
+        34,
+        153,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 309,
+      "pixel_format": "Y_U_V16_LimitedRange",
+      "expected_rgba": [
+        195,
+        0,
+        77,
+        255,
+        255,
+        24,
+        162,
+        255,
+        37,
+        191,
+        255,
+        255,
+        122,
+        255,
+        255,
+        255,
+        40,
+        63,
+        0,
+        255,
+        125,
+        148,
+        0,
+        255,
+        255,
+        179,
+        211,
+        255,
+        128,
+        0,
+        0,
+        255,
+        0,
+        132,
+        237,
+        255,
+        0,
+        217,
+        255,
+        255,
+        186,
+        255,
+        21,
+        255,
+        0,
+        89,
+        0,
+        255,
+        188,
+        120,
+        47,
+        255,
+        255,
+        205,
+        132,
+        255,
+        191,
+        0,
+        73,
+        255,
+        255,
+        22,
+        158,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 312,
+      "pixel_format": "Y_U_V12_FullRange",
+      "expected_rgba": [
+        131,
+        0,
+        84,
+        255,
+        204,
+        52,
+        157,
+        255,
+        0,
+        197,
+        255,
+        255,
+        62,
+        255,
+        255,
+        255,
+        167,
+        15,
+        120,
+        255,
+        240,
+        88,
+        193,
+        255,
+        25,
+        233,
+        255,
+        255,
+        0,
+        50,
+        218,
+        255,
+        30,
+        123,
+        0,
+        255,
+        103,
+        196,
+        25,
+        255,
+        255,
+        221,
+        233,
+        255,
+        108,
+        38,
+        50,
+        255,
+        66,
+        159,
+        0,
+        255,
+        139,
+        232,
+        61,
+        255,
+        71,
+        1,
+        13,
+        255,
+        144,
+        74,
+        86,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 315,
+      "pixel_format": "Y_U_V12_LimitedRange",
+      "expected_rgba": [
+        131,
+        0,
+        77,
+        255,
+        216,
+        43,
+        162,
+        255,
+        0,
+        210,
+        255,
+        255,
+        58,
+        255,
+        255,
+        255,
+        173,
+        0,
+        119,
+        255,
+        255,
+        85,
+        204,
+        255,
+        15,
+        252,
+        255,
+        255,
+        0,
+        39,
+        231,
+        255,
+        17,
+        124,
+        0,
+        255,
+        102,
+        209,
+        14,
+        255,
+        255,
+        240,
+        253,
+        255,
+        105,
+        27,
+        40,
+        255,
+        59,
+        166,
+        0,
+        255,
+        144,
+        251,
+        56,
+        255,
+        62,
+        0,
+        0,
+        255,
+        147,
+        68,
+        82,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 318,
+      "pixel_format": "NV12",
+      "expected_rgba": [
+        176,
+        0,
+        74,
+        255,
+        255,
+        0,
+        159,
+        255,
+        170,
+        204,
+        22,
+        255,
+        255,
+        255,
+        107,
+        255,
+        218,
+        0,
+        116,
+        255,
+        255,
+        29,
+        201,
+        255,
+        212,
+        246,
+        64,
+        255,
+        0,
+        33,
+        0,
+        255,
+        0,
+        151,
+        231,
+        255,
+        0,
+        236,
+        255,
+        255,
+        255,
+        245,
+        179,
+        255,
+        99,
+        32,
+        0,
+        255,
+        0,
+        192,
+        255,
+        255,
+        35,
+        255,
+        255,
+        255,
+        55,
+        0,
+        0,
+        255,
+        140,
+        74,
+        7,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 321,
+      "pixel_format": "YUY2",
+      "expected_rgba": [
+        179,
+        0,
+        0,
+        255,
+        255,
+        98,
+        101,
+        255,
+        0,
+        135,
+        45,
+        255,
+        40,
+        255,
+        215,
+        255,
+        0,
+        133,
+        160,
+        255,
+        139,
+        255,
+        255,
+        255,
+        69,
+        132,
+        255,
+        255,
+        0,
+        4,
+        146,
+        255,
+        168,
+        130,
+        255,
+        255,
+        40,
+        2,
+        255,
+        255,
+        255,
+        229,
+        0,
+        255,
+        139,
+        101,
+        0,
+        255,
+        255,
+        228,
+        102,
+        255,
+        239,
+        100,
+        0,
+        255,
+        168,
+        0,
+        0,
+        255,
+        255,
+        98,
+        88,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 324,
+      "pixel_format": "Y8_FullRange",
+      "expected_rgba": [
+        19,
+        19,
+        19,
+        255,
+        92,
+        92,
+        92,
+        255,
+        165,
+        165,
+        165,
+        255,
+        238,
+        238,
+        238,
+        255,
+        55,
+        55,
+        55,
+        255,
+        128,
+        128,
+        128,
+        255,
+        201,
+        201,
+        201,
+        255,
+        18,
+        18,
+        18,
+        255,
+        91,
+        91,
+        91,
+        255,
+        164,
+        164,
+        164,
+        255,
+        237,
+        237,
+        237,
+        255,
+        54,
+        54,
+        54,
+        255,
+        127,
+        127,
+        127,
+        255,
+        200,
+        200,
+        200,
+        255,
+        17,
+        17,
+        17,
+        255,
+        90,
+        90,
+        90,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 327,
+      "pixel_format": "Y8_LimitedRange",
+      "expected_rgba": [
+        3,
+        3,
+        3,
+        255,
+        88,
+        88,
+        88,
+        255,
+        173,
+        173,
+        173,
+        255,
+        255,
+        255,
+        255,
+        255,
+        45,
+        45,
+        45,
+        255,
+        130,
+        130,
+        130,
+        255,
+        215,
+        215,
+        215,
+        255,
+        2,
+        2,
+        2,
+        255,
+        87,
+        87,
+        87,
+        255,
+        172,
+        172,
+        172,
+        255,
+        255,
+        255,
+        255,
+        255,
+        44,
+        44,
+        44,
+        255,
+        129,
+        129,
+        129,
+        255,
+        214,
+        214,
+        214,
+        255,
+        1,
+        1,
+        1,
+        255,
+        86,
+        86,
+        86,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "sRGB"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 330,
+      "pixel_format": "BayerRGGB8",
+      "expected_rgba": [
+        77,
+        146,
+        188,
+        255,
+        162,
+        162,
+        188,
+        255,
+        210,
+        217,
+        146,
+        255,
+        210,
+        247,
+        75,
+        255,
+        128,
+        128,
+        188,
+        255,
+        188,
+        188,
+        188,
+        255,
+        230,
+        230,
+        146,
+        255,
+        230,
+        210,
+        75,
+        255,
+        161,
+        179,
+        210,
+        255,
+        210,
+        210,
+        210,
+        255,
+        247,
+        175,
+        175,
+        255,
+        247,
+        127,
+        127,
+        255,
+        161,
+        187,
+        229,
+        255,
+        210,
+        170,
+        229,
+        255,
+        247,
+        73,
+        199,
+        255,
+        247,
+        104,
+        160,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "linear"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 333,
+      "pixel_format": "BayerBGGR8",
+      "expected_rgba": [
+        188,
+        146,
+        77,
+        255,
+        188,
+        162,
+        162,
+        255,
+        146,
+        217,
+        210,
+        255,
+        75,
+        247,
+        210,
+        255,
+        188,
+        128,
+        128,
+        255,
+        188,
+        188,
+        188,
+        255,
+        146,
+        230,
+        230,
+        255,
+        75,
+        210,
+        230,
+        255,
+        210,
+        179,
+        161,
+        255,
+        210,
+        210,
+        210,
+        255,
+        175,
+        175,
+        247,
+        255,
+        127,
+        127,
+        247,
+        255,
+        229,
+        187,
+        161,
+        255,
+        229,
+        170,
+        210,
+        255,
+        199,
+        73,
+        247,
+        255,
+        160,
+        104,
+        247,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "linear"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 336,
+      "pixel_format": "BayerGBRG8",
+      "expected_rgba": [
+        128,
+        77,
+        162,
+        255,
+        188,
+        171,
+        162,
+        255,
+        230,
+        210,
+        210,
+        255,
+        230,
+        161,
+        247,
+        255,
+        128,
+        151,
+        188,
+        255,
+        188,
+        188,
+        188,
+        255,
+        230,
+        194,
+        194,
+        255,
+        230,
+        75,
+        199,
+        255,
+        161,
+        161,
+        210,
+        255,
+        168,
+        210,
+        210,
+        255,
+        175,
+        247,
+        175,
+        255,
+        175,
+        179,
+        127,
+        255,
+        187,
+        199,
+        210,
+        255,
+        145,
+        229,
+        210,
+        255,
+        73,
+        216,
+        175,
+        255,
+        73,
+        160,
+        127,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "linear"
+    },
+    {
+      "path": "/packed/sample",
+      "timeline": "frame",
+      "cursor": 339,
+      "pixel_format": "BayerGRBG8",
+      "expected_rgba": [
+        162,
+        77,
+        128,
+        255,
+        162,
+        171,
+        188,
+        255,
+        210,
+        210,
+        230,
+        255,
+        247,
+        161,
+        230,
+        255,
+        188,
+        151,
+        128,
+        255,
+        188,
+        188,
+        188,
+        255,
+        194,
+        194,
+        230,
+        255,
+        199,
+        75,
+        230,
+        255,
+        210,
+        161,
+        161,
+        255,
+        210,
+        210,
+        168,
+        255,
+        175,
+        247,
+        175,
+        255,
+        127,
+        179,
+        175,
+        255,
+        210,
+        199,
+        187,
+        255,
+        210,
+        229,
+        145,
+        255,
+        175,
+        216,
+        73,
+        255,
+        127,
+        160,
+        73,
+        255
+      ],
+      "dimensions": [
+        4,
+        4
+      ],
+      "value_space": "sRGB straight alpha",
+      "oracle": "pinned-pixel-formats.json",
+      "original_value_space": "linear"
+    }
+  ],
+  "mixed_layers": {
+    "path": "/camera/layers",
+    "cursors": [
+      0,
+      10,
+      15,
+      18,
+      30
+    ],
+    "raster_archetypes": [
+      "Image",
+      "EncodedImage",
+      "SegmentationImage"
+    ],
+    "overlay_archetypes": [
+      "Points2D",
+      "Boxes2D",
+      "LineStrips2D",
+      "Arrows2D",
+      "Ellipses2D"
+    ],
+    "flat_raster_clear": 15,
+    "descendant_points_clear": 12,
+    "restore": 18,
+    "segmentation_top_left": [
+      0,
+      0,
+      0,
+      0
+    ],
+    "segmentation_bottom_left": [
+      255,
+      0,
+      0,
+      128
+    ],
+    "segmentation_opacity": 0.5
+  }
+}

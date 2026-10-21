@@ -30,11 +30,34 @@ impl Plan {
 
 /// Rasters have a fixed two-triangle cost per bounded texture tile. Voxel
 /// candidates are inspected without generating full meshes before admission.
+pub fn raster_candidates(
+    client: &ClientSession,
+    hub: &StoreHub,
+    visible: bool,
+    options: &rerun_xr_ingest::pose_options::GeometryOptions,
+) -> Result<Vec<rerun_xr_ingest::grids::GridRasterCandidate>> {
+    if !visible {
+        return Ok(Vec::new());
+    }
+    hub.grid_raster_candidates_at(&GridRequest {
+        store: client.store.as_deref().context("No recording")?,
+        timeline: &client.timeline,
+        time: client.time,
+        mesh_hz: client.mesh_cap,
+        max_triangles: client.triangle_budget,
+        voxel_triangle_quotas: None,
+        max_texture_pixels: client.texture_pixels,
+        raster_quotas: None,
+        visible_paths: options.visible_paths.as_ref(),
+    })
+}
 pub fn prepare(
     client: &ClientSession,
     hub: &mut StoreHub,
     visible: bool,
     texture_budget: usize,
+    options: &rerun_xr_ingest::pose_options::GeometryOptions,
+    raster_quotas: Option<&BTreeMap<String, usize>>,
 ) -> Result<Plan> {
     if !visible {
         return Ok(Plan::default());
@@ -48,14 +71,14 @@ pub fn prepare(
         max_triangles: client.triangle_budget,
         voxel_triangle_quotas: None,
         max_texture_pixels: texture_budget,
-        raster_quotas: None,
-        visible_paths: None,
+        raster_quotas,
+        visible_paths: options.visible_paths.as_ref(),
     };
     let cache = Arc::clone(&client.grid_cache);
     let mut cache = cache
         .lock()
         .map_err(|_| anyhow::anyhow!("Grid cache poisoned"))?;
-    let voxels = hub.grid_voxel_candidates_at(&request, &mut cache)?;
+    let voxels = hub.grid_voxel_candidates_at_with_options(&request, &mut cache, options)?;
     let raster_candidates = hub.grid_raster_candidates_at(&request)?;
     let raster_paths = raster_candidates
         .iter()
@@ -75,7 +98,7 @@ pub fn prepare(
     let rasters = if raster_paths.is_empty() {
         Vec::new()
     } else {
-        hub.grids_at(&raster_request, &mut cache)?
+        hub.grids_at_with_options(&raster_request, &mut cache, options)?
             .into_iter()
             .filter(|entity| entity.source_kind == "GridMap")
             .collect::<Vec<_>>()
@@ -97,12 +120,23 @@ pub fn prepare(
 
 /// Joint admission uses each class's complete-presence floor and gives static
 /// geometry precedence. Mesh and voxel allocations share one triangle ceiling.
-pub fn allocate(
+pub fn allocate_with_poses(
     plan: &Plan,
     auxiliary: &[rerun_xr_ingest::robotics::AuxiliaryEntity],
     assets: &[rerun_xr_ingest::assets::AssetEntity],
     budget: usize,
+    poses: &pose_session::Plan,
 ) -> Result<(Vec<usize>, BTreeMap<GridGeometryKey, usize>)> {
+    allocate_impl(plan, auxiliary, assets, budget, Some(poses))
+}
+fn allocate_impl(
+    plan: &Plan,
+    auxiliary: &[rerun_xr_ingest::robotics::AuxiliaryEntity],
+    assets: &[rerun_xr_ingest::assets::AssetEntity],
+    budget: usize,
+    poses: Option<&pose_session::Plan>,
+) -> Result<(Vec<usize>, BTreeMap<GridGeometryKey, usize>)> {
+    let mut multipliers = Vec::new();
     let remaining = budget
         .checked_sub(plan.raster_triangles)
         .context("Triangle budget cannot retain GridMap surfaces")?;
@@ -112,37 +146,58 @@ pub fn allocate(
         .filter(|entity| entity.mesh.is_some())
         .enumerate()
     {
-        let triangles = entity.mesh.as_ref().unwrap().indices.len() / 3;
+        let copies = if entity.root_from_geometry.is_some() {
+            poses.map_or(1, |p| p.copies(&entity.path))
+        } else {
+            1
+        };
+        multipliers.push(copies);
+        let triangles = entity.mesh.as_ref().unwrap().indices.len() / 3 * copies;
         candidates.push(GridVoxelCandidate {
             path: format!("/@mesh/{index}"),
             source_kind: "Mesh3D",
             source_cells: 0,
             static_data: entity.source_hz == 0.,
-            minimum_triangles: usize::from(triangles > 0),
+            minimum_triangles: usize::from(triangles > 0) * copies,
             requested_triangles: triangles,
             reason: None,
         });
     }
     let offset = candidates.len() - plan.voxels.len();
-    for (index, (mesh, hz)) in assets
+    for (index, (mesh, hz, copies)) in assets
         .iter()
-        .flat_map(|asset| asset.meshes.iter().map(move |mesh| (mesh, asset.source_hz)))
+        .flat_map(|asset| {
+            asset.meshes.iter().enumerate().map(move |(i, mesh)| {
+                let nodes = asset
+                    .draws
+                    .iter()
+                    .filter(|d| d.mesh_index == i)
+                    .count()
+                    .max(1);
+                (
+                    mesh,
+                    asset.source_hz,
+                    nodes * poses.map_or(1, |p| p.copies(&asset.path)),
+                )
+            })
+        })
         .enumerate()
     {
-        let triangles = mesh.indices.len() / 3;
+        multipliers.push(copies);
+        let triangles = mesh.indices.len() / 3 * copies;
         candidates.push(GridVoxelCandidate {
             path: format!("/@mesh/{}", offset + index),
             source_kind: "Mesh3D",
             source_cells: 0,
             static_data: hz == 0.,
-            minimum_triangles: usize::from(triangles > 0),
+            minimum_triangles: usize::from(triangles > 0) * copies,
             requested_triangles: triangles,
             reason: None,
         });
     }
     let allocations = allocate_voxel_triangle_budget(&candidates, remaining)?;
     let meshes = (0..candidates.len() - plan.voxels.len())
-        .map(|index| allocations[&(format!("/@mesh/{index}"), "Mesh3D")])
+        .map(|index| allocations[&(format!("/@mesh/{index}"), "Mesh3D")] / multipliers[index])
         .collect();
     let voxels = plan
         .voxels
@@ -156,6 +211,7 @@ pub fn finish(
     client: &mut ClientSession,
     hub: &mut StoreHub,
     plan: Plan,
+    options: &rerun_xr_ingest::pose_options::GeometryOptions,
     quotas: &BTreeMap<GridGeometryKey, usize>,
     blobs: &mut HashMap<u64, Vec<u8>>,
     decimated: &mut Vec<u32>,
@@ -184,7 +240,7 @@ pub fn finish(
             .lock()
             .map_err(|_| anyhow::anyhow!("Grid cache poisoned"))?;
         entities.extend(
-            hub.grids_at(&request, &mut cache)?
+            hub.grids_at_with_options(&request, &mut cache, options)?
                 .into_iter()
                 .filter(|entity| entity.source_kind != "GridMap"),
         );

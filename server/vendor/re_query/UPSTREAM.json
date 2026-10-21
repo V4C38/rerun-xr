@@ -1,0 +1,17 @@
+{
+  "repository": "https://github.com/rerun-io/rerun",
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "original_path": "crates/store_app/re_query",
+  "license": "MIT OR Apache-2.0",
+  "changes": [
+    "Add complete conservative heap charge, including all amortized latest/range payload aliases",
+    "Add result purge preserving might_require_clearing classification",
+    "Optional live-only result-cap enforcement after completed latest-at and range query; zero default leaves finite/paged behavior unchanged",
+    "Normalize workspace-inherited manifest to identical pinned dependency constraints; omit workspace-only hack"
+  ],
+  "original_source_sha256": {
+    "cache.rs": "c2d48c5b088e00f32c1071c2dfd9614aeeb26c3be7f45cb542342a0461e4f096",
+    "latest_at.rs": "62ac75dea0c0eb0fd2142c20eea177e7aa580de3b2926fc93a0900e8899bf081",
+    "range.rs": "e2bb7e9e1a5f2416cc18241f367eb72991f3d0bf345be242a7bd4471420e35c0"
+  }
+}

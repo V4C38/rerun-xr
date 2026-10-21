@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/rerun-io/rerun",
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "original_path": "crates/store_app/re_entity_db",
+  "license": "MIT OR Apache-2.0",
+  "changes": [
+    "Expose gc_with_options wrapping original gc and private on_store_events exactly as existing gc_with_target",
+    "Normalize workspace-inherited manifest to identical pinned dependency constraints; omit workspace-only hack and standalone example"
+  ],
+  "original_entity_db_rs_sha256": "c2a6cc96f3cd8829edc78f0200856f5a996666703afdce55b85a58c3fa1ab11e"
+}

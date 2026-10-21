@@ -98,3 +98,7 @@ required-features = ["splats"]
 [[example]]
 name = "export-table-corpus"
 required-features = ["tables"]
+
+[[example]]
+name = "stream-recorded-soak"
+required-features = ["grids"]

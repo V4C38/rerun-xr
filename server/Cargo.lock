@@ -3710,7 +3710,6 @@ dependencies = [
 [[package]]
 name = "re_entity_db"
 version = "0.39.0"
-source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
 dependencies = [
  "ahash",
  "arrow",
@@ -3738,7 +3737,6 @@ dependencies = [
  "re_tracing",
  "re_types_core",
  "re_uri",
- "re_workspace_hack",
  "serde",
  "static_assertions",
  "tap",
@@ -4196,7 +4194,6 @@ dependencies = [
 [[package]]
 name = "re_query"
 version = "0.39.0"
-source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
 dependencies = [
  "ahash",
  "anyhow",
@@ -4215,7 +4212,6 @@ dependencies = [
  "re_log_types",
  "re_tracing",
  "re_types_core",
- "re_workspace_hack",
  "seq-macro",
  "thiserror 2.0.21",
 ]

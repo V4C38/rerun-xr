@@ -21,7 +21,7 @@ gates are tracked separately.
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | XR multiple-recording selection, physical input refinement and Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Varying line/arrow radii, DAE/PLY assets, compatible mixed-archetype replay, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Live GC/query-cache reconnect fix, contiguous 30-minute live stress and hardware acceptance |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring and GC/query-cache reconnect fix verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
 | M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
@@ -1277,3 +1277,5 @@ Evidence is external `Builds/m2-foundation-{portable,rust,unity,clippy}.log`,
 `Builds/m2-foundation-unity-android.log`, `Builds/m2-foundation-apk.json` and
 `Builds/m2-foundation-android-decoder.json`. The fresh APK is
 `Builds/rgbd/rerun-xr-replay.apk`. This checkpoint does not declare M2 software complete.
+
+Live GC and query-cache qualification: [implementation and measured local 30-minute evidence](LIVE_MEMORY_QUALIFICATION.md). The 24-hour software soak and hardware gates remain open.

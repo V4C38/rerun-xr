@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-exclude = ["vendor/fjadra"]
+exclude = ["vendor/fjadra", "vendor/re_entity_db", "vendor/re_query"]
 members = ["crates/rerun_xr_audio", "crates/rerun_xr_adapters", "crates/rerun_xr_geo", "crates/rerun_xr_connectivity", "crates/rerun_xr_ingest", "crates/rerun_xr_protocol", "crates/rerun_xr_scene", "crates/rerun-xr-server", "spikes/read_path"]
 
 [workspace.package]
@@ -45,3 +45,7 @@ debug = 1
 
 [profile.test]
 debug = 1
+
+[patch."https://github.com/rerun-io/rerun"]
+re_entity_db = { path = "vendor/re_entity_db" }
+re_query = { path = "vendor/re_query" }

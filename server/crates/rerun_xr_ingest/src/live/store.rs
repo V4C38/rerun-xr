@@ -143,7 +143,7 @@ impl LiveRetention {
         let external_bytes = self
             .options
             .external_bytes
-            .saturating_add(hub.live_cache_bytes());
+            .saturating_add(hub.live_residency_cache_bytes());
         let mut result: Vec<_> = self
             .stores
             .iter()
@@ -209,7 +209,7 @@ impl LiveRetention {
             .external_bytes
             .checked_add(incoming)
             .context("Live global reservation overflow")?;
-        let cache_bytes = hub.live_cache_bytes();
+        let cache_bytes = hub.live_residency_cache_bytes();
         let total_chunks = hub
             .recordings
             .values()
@@ -306,6 +306,22 @@ impl LiveRetention {
     }
 }
 impl StoreHub {
+    /// Full live-owner cache charge. Finite paging already reserves query working
+    /// memory separately and continues using the converted-only accessor below.
+    pub fn live_residency_cache_bytes(&self) -> u64 {
+        self.recordings
+            .values()
+            .fold(self.live_cache_bytes(), |bytes, recording| {
+                bytes.saturating_add(
+                    recording
+                        .db
+                        .storage_engine()
+                        .cache()
+                        .conservative_heap_size_bytes(),
+                )
+            })
+    }
+    /// Converted models shared by live admission and finite paging accounting.
     pub fn live_cache_bytes(&self) -> u64 {
         self.recordings
             .values()
@@ -331,6 +347,11 @@ impl StoreHub {
     fn clear_live_caches(&mut self) {
         self.blueprints.get_mut().clear_caches();
         for recording in self.recordings.values_mut() {
+            recording
+                .db
+                .storage_engine()
+                .cache()
+                .purge_results_preserving_clear_knowledge();
             recording.video_cache = Default::default();
             recording.density_cache = Default::default();
             recording.tensor_ranges.clear();
@@ -383,6 +404,15 @@ impl StoreHub {
         // Candidate is already parsed by upstream; reserve its complete size before mutating EntityDb.
         retention.reserve_global(self, bytes)?;
         let events = self.ingest_with_events(message)?;
+        if matches!(message, LogMsg::SetStoreInfo(_)) {
+            // Result histories may grow during paused/failed queries without new sensor rows.
+            // Enable the cutoff inside the SDK query boundary, not merely on later ingestion.
+            self.recordings[&id]
+                .db
+                .storage_engine()
+                .cache()
+                .set_results_capacity_bytes(16 * 1024 * 1024);
+        }
         let state = retention.stores.get_mut(&id).unwrap();
         state
             .dirty

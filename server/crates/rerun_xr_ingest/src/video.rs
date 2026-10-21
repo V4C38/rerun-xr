@@ -1220,6 +1220,17 @@ mod tests {
             )?;
             rec.flush_blocking()?;
             for message in memory.take() {
+                if matches!(message, re_log_msg::LogMsg::SetStoreInfo(_)) {
+                    let id = message.store_id().clone();
+                    let mut config =
+                        re_chunk_store::ChunkStoreConfig::from_env().unwrap_or_default();
+                    config.chunk_max_rows = 0;
+                    h.recordings.entry(id.clone()).or_insert_with(|| {
+                        crate::Recording::from_db(re_entity_db::EntityDb::with_store_config(
+                            id, true, config,
+                        ))
+                    });
+                }
                 h.ingest(&message)?;
             }
         }
@@ -1233,16 +1244,38 @@ mod tests {
         let recording = h.recordings.values_mut().next().unwrap();
         let protected = latest_gop_chunks(&recording.db)?;
         assert!(!protected.is_empty());
-        let events = recording.db.gc(&re_chunk_store::GarbageCollectionOptions {
-            target: re_chunk_store::GarbageCollectionTarget::DropAtLeastBytes(u64::MAX),
-            protect_latest: 1,
-            protected_chunks: protected.into_iter().collect(),
-            ..re_chunk_store::GarbageCollectionOptions::gc_everything()
-        });
+        let events = recording
+            .db
+            .gc_with_options(&re_chunk_store::GarbageCollectionOptions {
+                target: re_chunk_store::GarbageCollectionTarget::DropAtLeastBytes(u64::MAX),
+                protect_latest: 1,
+                protected_chunks: protected.into_iter().collect(),
+                ..re_chunk_store::GarbageCollectionOptions::gc_everything()
+            });
         recording.transforms.process_store_events(events.iter());
+        assert!(!events.is_empty());
         drop(events);
+        let physical_rows: u64 = recording
+            .db
+            .storage_engine()
+            .store()
+            .physical_chunks()
+            .filter(|chunk| chunk.timelines().contains_key(&"frame".into()))
+            .map(|chunk| chunk.num_rows() as u64)
+            .sum();
+        assert_eq!(
+            recording.db.num_temporal_rows_on_timeline(&"frame".into()),
+            physical_rows
+        );
+        assert!(
+            physical_rows < 12,
+            "Old GOPs must be collectible while the latest GOP remains intact"
+        );
         recording.video_cache = VideoCache::default();
         let after = h.video_seek(&id, "frame", "/video", 11, 32, 1024 * 1024)?;
+        assert_eq!(before.source_sample_count, 12);
+        assert_eq!(after.source_sample_count, 4);
+        assert_ne!(after.source_identity, before.source_identity);
         assert_eq!(after.target_pts, before.target_pts);
         assert!(after.samples[0].keyframe);
         assert_eq!(

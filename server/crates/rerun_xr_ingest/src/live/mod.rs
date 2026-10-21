@@ -107,3 +107,6 @@ mod sampling_tests {
 }
 
 pub mod entities;
+
+#[cfg(test)]
+mod query_cache_tests;

@@ -1,0 +1,202 @@
+# Pinned Rerun da3164fcb09437b5b32375460a8626cd3f960ddd; workspace inheritance normalized for local compatibility patch.
+[package]
+"name" = "re_query"
+"authors" = ["rerun.io <opensource@rerun.io>"]
+"description" = "High-level query APIs"
+"edition" = "2024"
+"homepage" = "https://rerun.io"
+"include" = ["src/**", "README.md", "LICENSE*", "Cargo.toml", "UPSTREAM.json"]
+"license" = "MIT OR Apache-2.0"
+"publish" = true
+"readme" = "README.md"
+"repository" = "https://github.com/rerun-io/rerun"
+"rust-version" = "1.96"
+"version" = "0.39.0"
+"metadata" = { "docs" = { "rs" = { "all-features" = true } } }
+
+[features]
+"default" = []
+"codegen" = []
+
+[dependencies]
+"re_byte_size" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_chunk" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_chunk_store" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_error" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_format" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_log" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_log_types" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_tracing" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_types_core" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"ahash" = { "version" = "0.8.12" }
+"anyhow" = { "version" = "1.0", "default-features" = false }
+"arrow" = { "version" = "58.3", "default-features" = false, "features" = ["ffi", "ipc", "json"] }
+"indent" = { "version" = "0.1.1" }
+"itertools" = { "version" = "0.15.0" }
+"nohash-hasher" = { "version" = "0.2.0" }
+"parking_lot" = { "version" = "0.12.5", "features" = ["arc_lock", "serde"] }
+"paste" = { "version" = "1.0" }
+"seq-macro" = { "version" = "0.3.6" }
+"thiserror" = { "version" = "2.0" }
+
+[dev-dependencies]
+"re_log" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd", "features" = ["setup"] }
+"re_arrow_util" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_chunk_index" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"re_sdk_types" = { "version" = "0.39.0", "default-features" = false, "git" = "https://github.com/rerun-io/rerun", "rev" = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+"bytemuck" = { "version" = "1.25", "features" = ["extern_crate_alloc"] }
+"criterion" = { "version" = "0.8.2" }
+"mimalloc" = { "version" = "=0.1.48", "features" = ["v3"] }
+"rand" = { "version" = "0.9.5", "default-features" = false, "features" = ["small_rng", "std", "std_rng", "thread_rng"] }
+"similar-asserts" = { "version" = "1.7" }
+
+[lib]
+"bench" = false
+
+[[bin]]
+"name" = "clamped_zip"
+"required-features" = ["codegen"]
+"bench" = false
+
+[[bin]]
+"name" = "range_zip"
+"required-features" = ["codegen"]
+"bench" = false
+
+[[bench]]
+"name" = "latest_at"
+"harness" = false
+
+[lints.rust]
+"unknown_lints" = "deny"
+"unsafe_code" = "deny"
+"absolute_paths_not_starting_with_crate" = "warn"
+"elided_lifetimes_in_paths" = "warn"
+"future_incompatible" = { "level" = "warn", "priority" = -1 }
+"non_ascii_idents" = "warn"
+"nonstandard_style" = { "level" = "warn", "priority" = -1 }
+"noop_method_call" = "warn"
+"rust_2018_idioms" = { "level" = "warn", "priority" = -1 }
+"rust_2021_prelude_collisions" = "warn"
+"semicolon_in_expressions_from_macros" = "warn"
+"trivial_numeric_casts" = "warn"
+"unsafe_op_in_unsafe_fn" = "warn"
+"unexpected_cfgs" = { "level" = "deny", "check-cfg" = ["cfg(TODO)", "cfg(rerun_workspace_hack)"] }
+"unused_extern_crates" = "warn"
+"unused_import_braces" = "warn"
+"unused_lifetimes" = "warn"
+"trivial_casts" = "allow"
+"unused_qualifications" = "allow"
+
+[lints.rustdoc]
+"all" = "warn"
+"missing_crate_level_docs" = "warn"
+
+[lints.clippy]
+"all" = { "level" = "warn", "priority" = -1 }
+"cargo" = { "level" = "warn", "priority" = -1 }
+"pedantic" = { "level" = "warn", "priority" = -1 }
+"allow_attributes" = "warn"
+"as_ptr_cast_mut" = "warn"
+"branches_sharing_code" = "warn"
+"clear_with_drain" = "warn"
+"coerce_container_to_any" = "warn"
+"dbg_macro" = "warn"
+"debug_assert_with_mut_call" = "warn"
+"default_union_representation" = "warn"
+"derive_partial_eq_without_eq" = "warn"
+"disallowed_script_idents" = "warn"
+"doc_include_without_cfg" = "warn"
+"empty_enum_variants_with_brackets" = "warn"
+"equatable_if_let" = "warn"
+"exit" = "warn"
+"fallible_impl_from" = "warn"
+"float_cmp_const" = "warn"
+"fn_to_numeric_cast_any" = "warn"
+"get_unwrap" = "warn"
+"imprecise_flops" = "warn"
+"infinite_loop" = "warn"
+"iter_on_empty_collections" = "warn"
+"iter_on_single_items" = "warn"
+"iter_over_hash_type" = "warn"
+"large_include_file" = "warn"
+"large_stack_frames" = "warn"
+"let_underscore_must_use" = "warn"
+"literal_string_with_formatting_args" = "warn"
+"lossy_float_literal" = "warn"
+"map_err_ignore" = "warn"
+"mem_forget" = "warn"
+"mutex_integer" = "warn"
+"needless_pass_by_ref_mut" = "warn"
+"needless_type_cast" = "warn"
+"non_zero_suggestions" = "warn"
+"nonstandard_macro_braces" = "warn"
+"or_fun_call" = "warn"
+"path_buf_push_overwrite" = "warn"
+"pathbuf_init_then_push" = "warn"
+"precedence_bits" = "warn"
+"pub_without_shorthand" = "warn"
+"rc_mutex" = "warn"
+"redundant_type_annotations" = "warn"
+"rest_pat_in_fully_bound_structs" = "warn"
+"return_and_then" = "warn"
+"set_contains_or_insert" = "warn"
+"single_option_map" = "warn"
+"str_to_string" = "warn"
+"string_add" = "warn"
+"string_lit_as_bytes" = "warn"
+"string_lit_chars_any" = "warn"
+"suspicious_xor_used_as_pow" = "warn"
+"todo" = "warn"
+"too_long_first_doc_paragraph" = "warn"
+"trailing_empty_array" = "warn"
+"trait_duplication_in_bounds" = "warn"
+"tuple_array_conversions" = "warn"
+"undocumented_unsafe_blocks" = "warn"
+"unimplemented" = "warn"
+"uninhabited_references" = "warn"
+"unnecessary_safety_doc" = "warn"
+"unnecessary_self_imports" = "warn"
+"unnecessary_struct_initialization" = "warn"
+"unused_peekable" = "warn"
+"unused_rounding" = "warn"
+"unused_trait_names" = "warn"
+"unwrap_used" = "warn"
+"use_self" = "warn"
+"useless_let_if_seq" = "warn"
+"verbose_file_reads" = "warn"
+"assigning_clones" = "allow"
+"cast_lossless" = "allow"
+"cast_possible_truncation" = "allow"
+"cast_precision_loss" = "allow"
+"cast_sign_loss" = "allow"
+"default_trait_access" = "allow"
+"float_cmp" = "allow"
+"implicit_hasher" = "allow"
+"inline_always" = "allow"
+"items_after_statements" = "allow"
+"many_single_char_names" = "allow"
+"map_unwrap_or" = "allow"
+"missing_errors_doc" = "allow"
+"missing_panics_doc" = "allow"
+"must_use_candidate" = "allow"
+"needless_raw_string_hashes" = "allow"
+"redundant_closure_for_method_calls" = "allow"
+"return_self_not_must_use" = "allow"
+"similar_names" = "allow"
+"struct_excessive_bools" = "allow"
+"struct_field_names" = "allow"
+"trivially_copy_pass_by_ref" = "allow"
+"unnecessary_debug_formatting" = "allow"
+"unreadable_literal" = "allow"
+"used_underscore_binding" = "allow"
+"cargo_common_metadata" = "allow"
+"manual_range_contains" = "allow"
+"multiple_crate_versions" = "allow"
+"ref_patterns" = "allow"
+"too_many_arguments" = "allow"
+"clone_on_ref_ptr" = "allow"
+"let_underscore_untyped" = "allow"
+"missing_assert_message" = "allow"
+"self_named_module_files" = "allow"
+"significant_drop_tightening" = "allow"

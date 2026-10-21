@@ -98,7 +98,7 @@ impl LiveApplicationLease {
             "Live application caches/staging exceed the shared memory limit; reduce negotiated budgets or increase --live-memory-mib"
         );
         let old_external = retention.options.external_bytes;
-        let old_cache_bytes = hub.live_cache_bytes();
+        let old_cache_bytes = hub.live_residency_cache_bytes();
         retention.options.external_bytes = total;
         if let Err(error) = retention.reserve_global(hub, 0) {
             retention.options.external_bytes = old_external;
@@ -108,7 +108,7 @@ impl LiveApplicationLease {
             return Err(error);
         }
         retention.application_bytes.insert(self.id, bytes);
-        if previous != Some(bytes) || hub.live_cache_bytes() != old_cache_bytes {
+        if previous != Some(bytes) || hub.live_residency_cache_bytes() != old_cache_bytes {
             let mut status = self.source.shared.status.lock().unwrap();
             status.revision = status.revision.saturating_add(1);
         }
@@ -539,7 +539,7 @@ impl LiveSourceHandle {
             .context("Live chunk accounting overflow")?;
         let used = chunks
             .checked_add(retention.options.external_bytes)
-            .and_then(|total| total.checked_add(hub.live_cache_bytes()))
+            .and_then(|total| total.checked_add(hub.live_residency_cache_bytes()))
             .context("Live shared accounting overflow")?;
         Ok((used, retention.options.memory_limit))
     }

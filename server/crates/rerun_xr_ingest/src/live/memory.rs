@@ -68,7 +68,7 @@ impl LiveMemory {
                 break;
             }
             let protected_chunks = crate::video::latest_gop_chunks(db)?.into_iter().collect();
-            let events = db.gc(&GarbageCollectionOptions {
+            let events = db.gc_with_options(&GarbageCollectionOptions {
                 target: GarbageCollectionTarget::DropAtLeastBytes(report.excess_bytes),
                 time_budget: std::time::Duration::from_millis(10),
                 protect_latest: 1,
@@ -127,6 +127,108 @@ mod tests {
     use super::LiveMemory;
     use crate::live::dirty::DirtyTracker;
     use re_sdk_types::archetypes as a;
+    #[test]
+    fn gc_publishes_cached_query_row_count_and_transform_invalidations() -> anyhow::Result<()> {
+        use anyhow::Context;
+        use re_chunk_store::{ChunkStoreConfig, LatestAtQuery};
+        use re_log_types::EntityPath;
+        let (rec, storage) = re_sdk::RecordingStreamBuilder::new("live_cached_gc").memory()?;
+        rec.disable_timeline("log_time");
+        rec.disable_timeline("log_tick");
+        rec.log_static("calibration", &a::Points3D::new([[1., 2., 3.]]))?;
+        for frame in 0..64 {
+            rec.set_time_sequence("frame", frame);
+            rec.log(
+                "sensor/points",
+                &a::Points3D::new((0..4096).map(|i| [i as f32, frame as f32, 0.])),
+            )?;
+            rec.log(
+                "sensor",
+                &a::Transform3D::from_translation([frame as f32, 0., 0.]),
+            )?;
+            if frame == 31 {
+                rec.log("sensor", &a::Clear::recursive())?;
+            }
+            rec.flush_blocking()?;
+        }
+        let messages = storage.take();
+        let id = messages
+            .iter()
+            .find(|m| m.store_id().is_recording())
+            .unwrap()
+            .store_id()
+            .clone();
+        let mut config = ChunkStoreConfig::from_env().unwrap_or_default();
+        config.chunk_max_rows = 0;
+        let mut db = re_entity_db::EntityDb::with_store_config(id.clone(), true, config);
+        for message in &messages {
+            db.add_log_msg(message)?;
+        }
+        let component = a::Points3D::descriptor_positions().component;
+        let path = EntityPath::from("sensor/points");
+        // Populate query-cache entries which must not outlive physical source history.
+        for time in [0, 16, 32, 63] {
+            assert_eq!(
+                db.latest_at(
+                    &LatestAtQuery::new("frame".into(), time),
+                    &path,
+                    [component]
+                )
+                .component_batch_raw(component)
+                .map(|a| a.len()),
+                Some(4096)
+            );
+        }
+        let before_rows = db.num_temporal_rows_on_timeline(&"frame".into());
+        assert_eq!(before_rows, 129);
+        let before_bytes = db.storage_engine().store().stats().total().total_size_bytes;
+        let mut transforms = re_tf::TransformResolutionCache::new(&db);
+        transforms.ensure_timeline_is_initialized(db.storage_engine().store(), "frame".into());
+        let mut dirty = DirtyTracker::new(id.clone(), 64).unwrap();
+        let mut memory = LiveMemory::new(before_bytes / 3, 1024)?;
+        let report = memory.enforce(&mut db, &mut transforms, &mut dirty, 0)?;
+        assert!(report.removed_chunks > 0 && report.history_truncated);
+        let physical_rows: u64 = db
+            .storage_engine()
+            .store()
+            .physical_chunks()
+            .filter(|chunk| chunk.timelines().contains_key(&"frame".into()))
+            .map(|chunk| chunk.num_rows() as u64)
+            .sum();
+        assert!(physical_rows < before_rows);
+        assert_eq!(
+            db.num_temporal_rows_on_timeline(&"frame".into()),
+            physical_rows,
+            "Private EntityDb metadata must consume the same deletion events as the query cache"
+        );
+        assert!(
+            db.latest_at(&LatestAtQuery::new("frame".into(), 0), &path, [component])
+                .component_batch_raw(component)
+                .is_none(),
+            "Collected old row must not be resurrected from cache"
+        );
+        assert_eq!(
+            db.latest_at(&LatestAtQuery::new("frame".into(), 63), &path, [component])
+                .component_batch_raw(component)
+                .map(|a| a.len()),
+            Some(4096)
+        );
+        let mut hub = crate::StoreHub::default();
+        let mut recording = crate::Recording::from_db(db);
+        recording.transforms = transforms;
+        hub.recordings.insert(id, recording);
+        let samples = hub.sample("frame", &[63, 0, 63], &[path], &EntityPath::root())?;
+        assert_eq!(samples[0].point_count, Some(4096));
+        assert_eq!(samples[1].point_count, None);
+        assert_eq!(samples[2].point_count, Some(4096));
+        let matrix = samples[0]
+            .target_from_entity
+            .context("Latest transform missing after GC")?;
+        assert_eq!(&matrix[9..12], &[63., 0., 0.]);
+        assert_eq!(samples[2].target_from_entity, Some(matrix));
+        Ok(())
+    }
+
     #[test]
     fn real_gc_reports_truncation_and_preserves_static_with_atomic_reservations()
     -> anyhow::Result<()> {

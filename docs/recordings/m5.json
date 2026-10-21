@@ -1,0 +1,93 @@
+{
+  "schema": 1,
+  "acceptance": "incomplete",
+  "storage": "RERUN_XR_DATASETS/m5",
+  "recordings": [
+    {
+      "file": "openneuro-ds000114/volumes.rrd",
+      "sha256": "3f7b9997b3b5e7a862bc5ee94fa21ab2deaad5ba3acf62bd2a4d9e3042be7d6b",
+      "bytes": 13446559,
+      "authentic": true,
+      "synthetic": false,
+      "source": "OpenNeuro ds000114",
+      "doi": "10.18112/openneuro.ds000114.v1.0.2",
+      "license": "CC0",
+      "license_url": "https://raw.githubusercontent.com/OpenNeuroDatasets/ds000114/master/dataset_description.json",
+      "citation": "Gorgolewski KJ et al. A test-retest fMRI dataset for motor, language and spatial attention functions. https://www.ncbi.nlm.nih.gov/pmc/articles/PMC3641991/",
+      "retrieved_at": "2026-10-20T23:40:20.729765+00:00",
+      "status": "Static and 4D volume software accepted; hardware gates pending",
+      "original_files": [
+        {
+          "path": "sub-01/ses-test/anat/sub-01_ses-test_T1w.nii.gz",
+          "url": "https://s3.amazonaws.com/openneuro.org/ds000114/sub-01/ses-test/anat/sub-01_ses-test_T1w.nii.gz",
+          "bytes": 8677710,
+          "sha256": "2bbe4430223d9b9ce47d4dab3ff398a69fefbb481cbf3bd136e07f363a73919c"
+        },
+        {
+          "path": "sub-01/ses-test/func/sub-01_ses-test_task-fingerfootlips_bold.nii.gz",
+          "url": "https://s3.amazonaws.com/openneuro.org/ds000114/sub-01/ses-test/func/sub-01_ses-test_task-fingerfootlips_bold.nii.gz",
+          "bytes": 24454931,
+          "sha256": "34f88f0e79f0ea57b8449f3e359ea9cb89608317c295d93389847eb44c203319"
+        }
+      ],
+      "conversion": {
+        "producer": "scripts/prepare-volume-corpus.py and rerun_xr_ingest/examples/export-volume-corpus.rs",
+        "values": "Original NIfTI samples narrowed to SDK-required f16; per-frame precision errors retained in prepared manifest. These f16 bytes are preserved exactly on the negotiated wire.",
+        "calibration": "NIfTI center affine converted to volume corner affine with full reflection/shear and physical units, RAS mapped to Rerun RFU.",
+        "timeline": "capture",
+        "bold_frames": 16,
+        "bold_sample_period_seconds": 2.5,
+        "prepared_manifest": "RERUN_XR_DATASETS/m5/openneuro-ds000114/prepared/manifest.json",
+        "prepared_manifest_sha256": "ceeb0e5f1615d7a7040332f122e11b4a10ffc632ffa1c1918eb5ddc21f3b05eb"
+      },
+      "streams": [
+        {
+          "path": "/mri/t1",
+          "tensor_dimensions_zyx": [
+            256,
+            156,
+            256
+          ],
+          "frames": 1,
+          "source_shape": [
+            256,
+            156,
+            256
+          ],
+          "source_datatype": "float32",
+          "source_units": [
+            "mm",
+            "sec"
+          ]
+        },
+        {
+          "path": "/mri/bold",
+          "tensor_dimensions_zyx": [
+            30,
+            64,
+            64
+          ],
+          "frames": 16,
+          "source_shape": [
+            64,
+            64,
+            30,
+            184
+          ],
+          "source_datatype": "int16",
+          "source_units": [
+            "mm",
+            "sec"
+          ]
+        }
+      ],
+      "software_acceptance": {
+        "evidence": "RERUN_XR_BUILDS/volumes/delivery-manifest.json",
+        "snapshots": 14,
+        "gpu_scalar_checks": 84,
+        "changing_bold_epochs": 4,
+        "hardware_verified": false
+      }
+    }
+  ]
+}

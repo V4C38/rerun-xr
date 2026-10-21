@@ -21,6 +21,11 @@ namespace RerunXR.Client
         readonly ClientWebSocket socket = new ClientWebSocket();
         bool enableTypedDepth=true;
         /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>
+        public bool EnableVolumes {get;set;}
+        public int MaxVolumeVoxels {get;set;}=16777216;
+        public int MaxVolumeEdge {get;set;}=2048;
+        public int MaxVolumeGpuBytes {get;set;}=128*1024*1024;
+        public int VolumeStorageBytesPerVoxel {get;set;}=4;
         public bool EnableTypedDepth
         {
             get => enableTypedDepth;
@@ -114,7 +119,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -154,6 +159,11 @@ namespace RerunXR.Client
                     case "PNTS": _ = new PointTile(bytes); break;
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
+                    case "VOLM":
+                        var volumeTile=new VolumeTile(bytes);
+                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true || (volumeTile.Format==VolumeTile.F16 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("volume_f16")!=true))throw new InvalidDataException("Volume layout was not negotiated");
+                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="volume"&&e.blob_ids.Contains(header.BlobId)))VolumeParameters.Read(presentation.Parameters).Validate(volumeTile);
+                        break;
                     case "DPTH":
                         var depthTile = new DepthTile(bytes);
                         if(depthTile.Format==2 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true)throw new InvalidDataException("Typed depth was not negotiated");
@@ -209,7 +219,7 @@ namespace RerunXR.Client
                     if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
-                    outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
+                    presentationResources.Clear(); outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
                     densities.Clear(); DensityRevision++; logRequests.Clear();
                     StopVideos();
                     Recording = message; Timelines = timelines; LiveRecordingRevision=0; break;
@@ -273,6 +283,7 @@ namespace RerunXR.Client
                 case "blueprint": Blueprint = message; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
+                    if(message["volume_gpu_bytes"]!=null&&message["volume_gpu_bytes"]!.Type!=JTokenType.Integer)throw new InvalidDataException("Volume GPU budget must be an integer");
                     foreach(var index in message.SelectTokens("entities[*].labels[*].pose_index").Concat(message.SelectTokens("entities[*].attachments[*].labels[*].pose_index")))
                         if(StrictJson.Unsigned64(index)>uint.MaxValue)throw new InvalidDataException("Label pose index exceeds source range");
                     if(message.SelectTokens("entities[*].kind").Concat(message.SelectTokens("entities[*].attachments[*].kind")).Any(kind=>(string?)kind=="text_log"||(string?)kind=="text_document"||(string?)kind=="panel_diagnostic")&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich panels were not negotiated");
@@ -284,9 +295,10 @@ namespace RerunXR.Client
                     if(snapshot.entities.Any(entity=>entity!=null&&(entity.kind=="depth_panel"||entity.attachments?.Any(part=>part!=null&&part.kind=="depth_panel")==true)) &&
                         ((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true))throw new InvalidDataException("Depth panels were not negotiated");
                     if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true && snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.Parameters?["pose_blob_id"]!=null||(part.Parameters?["mesh_draws"] as JArray)?.OfType<JObject>().Any(draw=>draw["pose_blob_id"]!=null)==true))throw new InvalidDataException("Pose presentation was not negotiated");
+                    if(snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="volume")&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true)throw new InvalidDataException("Volumes were not negotiated");
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
-                    Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)));
+                    Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));
                     prefetch = snapshot.prefetch;
                     await RequestMissingAsync(cancellation);
                     break;
@@ -305,12 +317,14 @@ namespace RerunXR.Client
             }
             return type;
         }
+        readonly HashSet<ulong> presentationResources=new HashSet<ulong>();
+        public void RetainPresentationResources(IEnumerable<ulong> ids){presentationResources.Clear();presentationResources.UnionWith(ids);if(presentationResources.Count>65536)throw new InvalidDataException("Presentation resource retention exceeds bound");Blobs.SetRequired(Scene.Representations.SelectMany(e=>e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));}
         async Task RequestMissingAsync(CancellationToken cancellation)
         {
             var available = 256 - outstandingBlobs.Count;
             if (available <= 0 || (outstandingBlobs.Count > 0 && available < 16)) return;
             var missing = Scene.Representations.OrderBy(entity => entity.kind == "image" ? 0 : entity.kind == "series" ? 1 : 2)
-                .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(prefetch).Distinct()
+                .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(prefetch).Concat(presentationResources).Distinct()
                 .Where(id => !outstandingBlobs.Contains(id) && Blobs.Get(id) == null).Take(available).ToArray();
             if (missing.Length == 0) return;
             outstandingBlobs.UnionWith(missing);

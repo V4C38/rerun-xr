@@ -16,6 +16,7 @@ mod video_delivery;
 mod video_session;
 mod video_transcode;
 mod views;
+mod volume_session;
 use anyhow::{Context, Result, bail, ensure};
 use axum::{
     Router,
@@ -334,6 +335,9 @@ struct ClientSession {
     depth_cap: u32,
     depth_pixels: usize,
     depth_sources: usize,
+    volume: volume_session::Settings,
+    volume_epochs: std::collections::BTreeMap<String, volume_session::Epoch>,
+    volume_encoded: std::collections::BTreeMap<u64, (u64, Arc<Vec<u8>>)>,
     min_rate: f64,
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
@@ -396,6 +400,9 @@ impl Default for ClientSession {
             depth_cap: 5,
             depth_pixels: 76_800,
             depth_sources: 0,
+            volume: Default::default(),
+            volume_epochs: Default::default(),
+            volume_encoded: Default::default(),
             min_rate: 1.0,
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
@@ -444,6 +451,9 @@ impl Default for ClientSession {
 }
 impl ClientSession {
     fn budget(&mut self, rates: Option<Value>, budgets: Option<Value>) -> Result<()> {
+        let volume = self
+            .volume
+            .updated(rates.as_ref(), budgets.as_ref(), self.min_rate)?;
         let mut pose_budget = self.pose_budget;
         let mut transform_cap = self.transform_cap;
         if let Some(value) = budgets.as_ref().and_then(|v| v.get("max_instance_poses")) {
@@ -614,6 +624,7 @@ impl ClientSession {
             mesh_cap as f64 >= self.min_rate,
             "Mesh cap is below min_rates"
         );
+        self.volume = volume;
         self.pose_budget = pose_budget;
         self.transform_cap = transform_cap;
         self.instance_budget = instance_budget;
@@ -703,6 +714,8 @@ impl ClientSession {
         self.extraction_scope = None;
         self.follow_live = false;
         self.image_epochs.clear();
+        self.volume_epochs.clear();
+        self.volume_encoded.clear();
         self.grid_cache = Arc::new(Mutex::new(rerun_xr_ingest::grids::GridCache::default()));
         self.last_density.clear();
         let source_entities = self.entity_catalog(hub, &store)?;
@@ -789,6 +802,7 @@ impl ClientSession {
                 |scope| scope.geometry_options(&poses.options, classes),
             )
         };
+        let volume_options = options_for(&[scene_parts::Class::Volumes]);
         let points_options = options_for(&[scene_parts::Class::Points]);
         let meshes_options = options_for(&[scene_parts::Class::Meshes]);
         let mut auxiliary_options =
@@ -1707,6 +1721,15 @@ impl ClientSession {
                 &mut decimated,
             )?;
         }
+        volume_session::extract(
+            self,
+            hub,
+            spatial_visible,
+            (&volume_options, &poses.options),
+            &mut entities,
+            &mut blobs,
+            &mut decimated,
+        )?;
         image_session::overlays(self, hub, &mut entities, &all_paths)?;
         entities.extend(video_entities);
         if let Some(layout) = &self.layout {
@@ -2001,6 +2024,10 @@ impl ClientSession {
             aggregate.instances <= self.instance_budget,
             "Merged live primitives exceed max_instances"
         );
+        ensure!(
+            aggregate.volume_bytes <= self.volume.gpu_bytes.saturating_sub(4 * 1024 * 1024),
+            "Merged volume resources exceed GPU texture budget"
+        );
         let pose_bytes: usize = blobs
             .values()
             .filter(|frame| frame.starts_with(b"POSE"))
@@ -2061,7 +2088,7 @@ impl ClientSession {
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","max_labels":self.label_budget,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","max_labels":self.label_budget,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
     }
@@ -2324,6 +2351,14 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "typed_depth"));
+    client.volume.enabled = extensions
+        .as_ref()
+        .is_some_and(|v| v.iter().any(|v| v == "volumes"));
+    client.volume.raw_f16 = client.volume.enabled
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "volume_f16"));
     client.timeline_density = extensions
         .as_ref()
         .is_some_and(|values| values.iter().any(|value| value == "timeline_density"));
@@ -2373,8 +2408,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();

@@ -2,13 +2,15 @@
 """Run complete M2 Unity replay regressions against ordinary SSD recordings.
 
 Run through scripts/dev run after building the server and exporting the explicitly
-synthetic image/pose fixtures. Existing captures/reports are replaced; archive an
+synthetic image/pose fixtures. The volumes case requires websockets==15.0.1 in
+the calling external Python environment. Existing captures/reports are replaced; archive an
 accepted delivery before rerunning. Headset performance is not inferred.
 """
-import argparse,hashlib,json,os,secrets,socket,subprocess,time,urllib.request
+import argparse,hashlib,json,os,secrets,socket,subprocess,sys,time,urllib.request
 from pathlib import Path
 b=Path(os.environ['RERUN_XR_BUILDS']);d=Path(os.environ['RERUN_XR_DATASETS'])
 cases=[
+ ('volumes',d/'m5/openneuro-ds000114/volumes.rrd','VolumeReplayVerification',{}),
  ('load',d/'m2/go2-ar-nyboesgade-1.rrd','LoadReplayVerification',{}),
  ('panels',b/'panels-next/source/panels.rrd','RecordedPanelsReplayVerification',{'RERUN_XR_PANEL_REFERENCE':str(b/'panels-next/source-reference.json')}),
  ('images',b/'image-formats/source/images.rrd','ImageReplayVerification',{}),
@@ -38,6 +40,8 @@ for name,source,entry,extra in cases:
      with urllib.request.urlopen(f'http://127.0.0.1:{port}/health',timeout=1):break
     except OSError:time.sleep(.1)
    else:raise TimeoutError(name+' source readiness')
+   if name=='volumes':
+    subprocess.run([sys.executable,'scripts/verify-volume-replay.py','--url',f'ws://127.0.0.1:{port}/ws','--manifest',str(d/'m5/openneuro-ds000114/prepared/manifest.json'),'--output',str(b/'volumes/transport-verification.json')],env=env,check=True,timeout=300)
    result=subprocess.run(['scripts/dev','unity','-batchmode','-buildTarget','Android','-burst-disable-compilation','-executeMethod',f'RerunXR.Spikes.Editor.{entry}.Run','-logFile',str(unity_log),'--rerun-xr-url',f'ws://127.0.0.1:{port}/ws']+(['--rerun-xr-max-video-px','2304000'] if name=='video' else []),env=env,timeout=900)
    with source.open('rb') as original:source_sha256=hashlib.file_digest(original,'sha256').hexdigest()
    row=dict(name=name,source=str(source),source_sha256=source_sha256,synthetic=name in ('images','poses','panels'),injected_pressure=name=='load',hardware_verified=False,exit=result.returncode,seconds=round(time.monotonic()-started,2),unity_log=str(unity_log));results=[prior for prior in results if prior['name']!=name];results.append(row)

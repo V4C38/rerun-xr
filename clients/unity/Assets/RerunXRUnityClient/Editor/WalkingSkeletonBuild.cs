@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using RerunXR.Presentation;
 using UnityEditor;
 using UnityEditor.Build;
@@ -76,6 +77,10 @@ namespace RerunXR.Spikes.Editor
             if (depthMaterial == null) { depthMaterial = new Material(Shader.Find("RerunXR/Depth")); AssetDatabase.CreateAsset(depthMaterial, Root + "Settings/Depth.mat"); }
             var depths = workspace.AddComponent<DepthCloudRenderer>(); depths.points = renderer; depths.motion = motion; depths.material = depthMaterial;
             presenter.depths = depths;
+            var volumeMaterial=AssetDatabase.LoadAssetAtPath<Material>(Root+"Settings/Volume.mat");
+            if(volumeMaterial==null){volumeMaterial=new Material(Shader.Find("RerunXR/Volume"));AssetDatabase.CreateAsset(volumeMaterial,Root+"Settings/Volume.mat");}
+            var volumes=workspace.AddComponent<VolumeRenderer>();volumes.points=renderer;volumes.motion=motion;volumes.material=volumeMaterial;presenter.volumes=volumes;presenter.volumeUpload=AssetDatabase.LoadAssetAtPath<ComputeShader>(Root+"Shaders/VolumeUpload.compute");
+            if(presenter.volumeUpload==null)throw new InvalidOperationException("Volume upload compute shader is missing");
             var depthPanelMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/DepthPanel.mat");
             if (depthPanelMaterial == null) { depthPanelMaterial = new Material(Shader.Find("RerunXR/DepthPanel")); AssetDatabase.CreateAsset(depthPanelMaterial, Root + "Settings/DepthPanel.mat"); }
             var depthPanels = presenter.gameObject.AddComponent<DepthPanelRenderer>(); depthPanels.points = renderer; depthPanels.motion = motion; depthPanels.theme = theme; depthPanels.material = depthPanelMaterial; presenter.depthPanels = depthPanels;
@@ -131,6 +136,7 @@ namespace RerunXR.Spikes.Editor
         public static void VideoAndroid() { Build("video"); }
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }
+        public static void VolumesAndroid() { Build("volumes"); }
         public static void PanelsAndroid() { Build("panels"); }
         public static void LoadAndroid() { Build("m4-load"); }
         static void Build(string milestone)
@@ -147,8 +153,12 @@ namespace RerunXR.Spikes.Editor
                 PlatformProbeBuild.Validate();
                 EditorSceneManager.OpenScene(ScenePath);
                 Directory.CreateDirectory(Path.Combine(root, milestone));
-                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development);
+                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | (milestone=="volumes"?BuildOptions.DetailedBuildReport:BuildOptions.None));
                 if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Replay Android build failed");
+                if(milestone=="volumes"){
+                    var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);
+                    foreach(var path in new[]{Root+"Shaders/Volume.shader",Root+"Shaders/VolumeUpload.compute"}){if(!packed.Contains(path))throw new InvalidOperationException("Volume asset missing from actual packed build report: "+path);Debug.Log("RERUN_XR_VOLUME_PACKED "+path);}
+                }
             }
             finally
             {

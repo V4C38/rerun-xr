@@ -5,6 +5,8 @@ using RerunXR.Client;
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
 static void RejectControl(Action action,string message){try{action();}catch(ControlRequestException error)when(error.Code=="request_failed"){return;}throw new Exception(message);}
+
+VolumeChecks.Run();
 TransportContextChecks.Run();
 ImageQueueChecks.Run();
 M2WireChecks.Run();

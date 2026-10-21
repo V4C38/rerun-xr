@@ -6,7 +6,7 @@ One WebSocket at `/ws` carries one UTF-8 JSON object per text frame, terminated 
 
 ## Connect and control
 
-Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--image-fixture`, `--encoded-image-fixture`, `--camera-image-fixture`, `--rgbd-fixture`, `--depth-formats-fixture`, `--file PATH`, or `--connect URI --snapshot-seconds 3`. Connect mode captures a bounded source snapshot, then disconnects from upstream. The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
+Start `rerun-xr-server --fixture`, `--robotics-fixture`, `--mesh-fixture`, `--depth-fixture`, `--image-fixture`, `--encoded-image-fixture`, `--camera-image-fixture`, `--rgbd-fixture`, `--depth-formats-fixture`, `--file PATH`, `--connect URI`, or `--serve 127.0.0.1:9876`. Connect mode owns the continuous upstream connection; serve mode accepts ongoing SDK gRPC ingestion. Live source history uses the shared `--live-memory-mib` limit (default 2,048 MiB). The server binds loopback only. The startup token is required; `RERUN_XR_TOKEN` can provide a token of at least 24 characters. Use `adb reverse tcp:8787 tcp:8787` for a physically connected headset.
 
 The first message is `hello_request`:
 
@@ -437,3 +437,20 @@ The authentic Go2 load-feedback check injects pressure explicitly and verifies r
 control transactions, acknowledgement, warning rendering, recovery, manual caps,
 stable membership/cursor and successful requests following rejection. It establishes
 software behavior; physical XR timing availability and throughput remain unverified.
+
+
+
+
+## Volume3D and time-varying scalar volumes
+
+The `volumes` hello extension enables a `volume` spatial presentation with one shared `VOLM` blob. `volume_f16` additionally requires negotiated minor1 and preserves original IEEE754 binary16 samples. Legacy minor0 format1 bytes/layout are unchanged; this normalizedU16 compatibility representation can discard signed/nonfinite/out-of-range scalar information and reports the reduction. The pinned component fallback gamma is1.0 (the upstream archetype prose differs).
+
+VOLM prefix36bytes: u16 width,height,depth;u8 format,colormap;f32 voxel_size[3];f32 value_range[2];f32 gamma;f32 optical_density;then original row-major[z,y,x] u16 values and zero4-byte alignment padding. Values begin at payload36/frame60. Format1 means normalizedU16;format2 means original f16 bits. Width/height/depth are nonzero, count<=16,777,216; finite positive voxel spacing/gamma, finite range (legacy format1 requires increasing endpoints; raw format2 preserves equal/descending ranges and their pinned transparent result), finite nonnegative density and palette1..12 are validated.
+
+`params.world_from_volume` is a full invertible column-major4x4 unit-volume-to-root affine, including original physical extent and the first InstancePoses3D transform. Reflection, shear and anisotropic calibration remain valid. `entity_from_volume` stores local f64 3x4 calibration without W/poses for transform-only updates; it is never reconstructed by inverting W. `source_dimensions`, `source_voxels`, rates, sampled time and nullable original values-row time distinguish static sources and actual temporal epochs. Bounds support linked focus.
+
+Budgets: `max_volume_voxels`1..16,777,216;`max_volume_edge`1..16,384 (negotiated device limit);`max_volume_gpu_bytes`8..128MiB;`volume_storage_bytes_per_voxel`2 or4. Native rawF16 trilinear random-write storage costs2 only when supported; R32 fallback and legacy format1 cost4. The GPU volume budget includes shared4MiB bounded staging. Class rate `volumes` is1..2Hz, minimum-rate validation remains transactional. `scene.volume_gpu_bytes` acknowledges the current admitted ceiling.
+
+Admission is aggregate and static-first. Shared immutable sources count once across views, dynamic epochs reserve overlap, and explicit old epochs including static budget-resize epochs remain charged before conversion. Impossible presence/budgets are rejected before publication. Fractional3D box reduction preserves original physical bounds; density/rate badges report reductions. Live transform-only updates reuse the presented scalar blob at the transforms cap, while scalar conversion remains capped2Hz. The bounded converted-volume cache participates in shared live memory accounting and is evicted before recorded history.
+
+Client GPU uploads copy bounded regions via raw staging buffer+compute into a3D texture; Texture3D.Apply is not used. Actual transfers consume the shared6MiB normal/2MiB manipulation allowance. Partial volumes remain unpublished. Forward playback keeps the last completed scalar/affine snapshot while a pinned next epoch receives bytes/uploads. Explicit paused seeks cancel stale work. Rendering uses pinned palettes/gamma/Beer-Lambert transfer, premultiplied alpha, opaque-depth termination and at most128 steps (64 while manipulating). Physical headset stereo/throughput remain hardware gates.

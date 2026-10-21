@@ -70,6 +70,9 @@ namespace RerunXR.Spikes.Editor
 
             var renderer = Asset<UniversalRendererData>("PlatformProbeRenderer");
             renderer.intermediateTextureMode = IntermediateTextureMode.Auto;
+            // Transparent volume ray marching reads opaque scene depth. Cameras
+            // request depth only while a completed volume is visible.
+            renderer.copyDepthMode = CopyDepthMode.AfterOpaques;
             EditorUtility.SetDirty(renderer);
             var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(SettingsPath + "/PlatformProbeURP.asset");
             if (pipeline == null)

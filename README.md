@@ -42,6 +42,14 @@ Use `--camera-same-entity-fixture` for a JPEG and pinhole on one source entity, 
 
 Use `--rgbd-fixture` for a raw depth cloud colored from the child image that shares its pinhole. The panel and the image plane remain. The app negotiates original scalar depth, all 12 pinned colormaps, registered color and independent depth panels. Legacy fixtures retain their U16 wire layout.
 
+Static and time-varying `Volume3D` recordings use negotiated raw-f16 delivery,
+full physical affine calibration and GPU ray marching. Volume data updates at up to
+2 Hz; transforms remain independent. Compute uploads share the workspace allowance,
+and the previous completed texture remains visible while its replacement uploads.
+The authentic OpenNeuro T1/BOLD replay verifies repeated/reverse seeks, source hiding
+and changing 4D epochs; headset performance remains pending. Evidence and setup are
+tracked in [progress](docs/PROGRESS.md#static-and-4d-mri-volumes-21-october).
+
 Video replay accepts `VideoStream` and `AssetVideo`/`VideoFrameReference` from
 RRD or MCAP files opened with `--file`. The client negotiates actual H.264, H.265,
 AV1, VP8 and VP9 decoder availability, with two 1280×720 decoders by default;

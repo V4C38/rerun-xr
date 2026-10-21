@@ -1,0 +1,23 @@
+#pragma kernel UploadHalf VOLUME_HALF
+#pragma kernel UploadFloat VOLUME_FLOAT
+// The only CPU->GPU transfer is a bounded raw-buffer region. Each dispatch
+// touches _Count output texels; no Texture3D.Apply or full texture copies.
+ByteAddressBuffer _Packed;
+#if defined(VOLUME_HALF)
+RWTexture3D<half> _Output;
+#define UPLOAD_ENTRY UploadHalf
+#else
+RWTexture3D<float> _Output;
+#define UPLOAD_ENTRY UploadFloat
+#endif
+uint _FirstVoxel, _Count, _Width, _Height, _Format;
+[numthreads(64,1,1)]
+void UPLOAD_ENTRY(uint3 thread : SV_DispatchThreadID)
+{
+    if (thread.x >= _Count) return;
+    uint word = _Packed.Load((thread.x >> 1) * 4);
+    uint bits = (word >> ((thread.x & 1) * 16)) & 65535;
+    uint index = _FirstVoxel + thread.x;
+    uint3 xyz = uint3(index % _Width, (index / _Width) % _Height, index / (_Width * _Height));
+    _Output[xyz] = _Format == 2 ? f16tof32(bits) : float(bits) / 65535.0;
+}

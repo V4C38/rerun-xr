@@ -1,0 +1,71 @@
+{
+  "producer": "Independent Python struct.pack, no production encoders",
+  "layout": "VOLM36-byte prefix, row-major [z,y,x], zero alignment padding",
+  "cases": [
+    {
+      "name": "legacy_r16",
+      "minor": 0,
+      "format": 1,
+      "dimensions": [
+        3,
+        1,
+        1
+      ],
+      "voxel_size": [
+        0.001,
+        0.002,
+        0.003
+      ],
+      "value_range": [
+        -1,
+        2
+      ],
+      "colormap": 5,
+      "gamma": 3,
+      "optical_density": 1,
+      "values_bits": [
+        0,
+        32768,
+        65535
+      ],
+      "payload_hex": "03000100010001056f12833a6f12033ba69b443b000080bf00000040000040400000803f00000080ffff0000",
+      "frame_hex": "564f4c4d00000000ffffffffffffffff070000002c00000003000100010001056f12833a6f12033ba69b443b000080bf00000040000040400000803f00000080ffff0000",
+      "values_offset": 36
+    },
+    {
+      "name": "raw_f16",
+      "minor": 1,
+      "format": 2,
+      "dimensions": [
+        2,
+        2,
+        2
+      ],
+      "voxel_size": [
+        0.001,
+        0.002,
+        0.003
+      ],
+      "value_range": [
+        -1,
+        2
+      ],
+      "colormap": 5,
+      "gamma": 3,
+      "optical_density": 1,
+      "values_bits": [
+        0,
+        14336,
+        15360,
+        48128,
+        31744,
+        64512,
+        32257,
+        1
+      ],
+      "payload_hex": "02000200020002056f12833a6f12033ba69b443b000080bf00000040000040400000803f00000038003c00bc007c00fc017e0100",
+      "frame_hex": "564f4c4d01000000ffffffffffffffff070000003400000002000200020002056f12833a6f12033ba69b443b000080bf00000040000040400000803f00000038003c00bc007c00fc017e0100",
+      "values_offset": 36
+    }
+  ]
+}

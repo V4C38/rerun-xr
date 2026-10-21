@@ -95,6 +95,7 @@ pub fn prepare(
             "Arrows3D",
             "GridMap",
             "VoxelGridMap",
+            "Volume3D",
             "Image",
             "EncodedImage",
             "SegmentationImage",

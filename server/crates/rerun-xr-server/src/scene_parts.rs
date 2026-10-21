@@ -129,9 +129,23 @@ impl SceneParts {
         let mut result = Footprint::default();
         let mut ids = BTreeSet::new();
         let mut primitive_owners = BTreeMap::new();
+        let mut volume_storage = BTreeMap::new();
         for (key, parts) in self.groups.iter().filter(|(key, _)| !due.contains(key)) {
             for part in parts {
                 resource_ids(part, &mut ids)?;
+                if part["kind"] == "volume" {
+                    let cost = part["params"]["storage_bytes_per_voxel"]
+                        .as_u64()
+                        .unwrap_or(4) as usize;
+                    ensure!(cost == 2 || cost == 4, "Invalid volume storage cost");
+                    for id in part["blob_ids"]
+                        .as_array()
+                        .context("Invalid volume resources")?
+                    {
+                        volume_storage
+                            .insert(id.as_u64().context("Invalid volume identity")?, cost);
+                    }
+                }
                 if part["kind"] == "points" {
                     result.points = result
                         .points
@@ -190,6 +204,22 @@ impl SceneParts {
             let bytes = blobs
                 .get(&id)
                 .context("Retained scene resource unavailable")?;
+            if bytes.starts_with(b"VOLM") {
+                ensure!(bytes.len() >= 60, "Truncated retained volume");
+                let count = (0..3)
+                    .map(|a| {
+                        usize::from(u16::from_le_bytes([bytes[24 + a * 2], bytes[25 + a * 2]]))
+                    })
+                    .product::<usize>();
+                result.volume_bytes = result
+                    .volume_bytes
+                    .checked_add(
+                        count
+                            .checked_mul(*volume_storage.get(&id).unwrap_or(&4))
+                            .context("Volume GPU bytes overflow")?,
+                    )
+                    .context("Aggregate volume GPU bytes overflow")?;
+            }
             if bytes.starts_with(b"IMG ") {
                 ensure!(bytes.len() >= 28, "Truncated retained image");
                 let pixels = usize::from(u16::from_le_bytes([bytes[24], bytes[25]]))
@@ -243,6 +273,7 @@ pub struct Footprint {
     pub points: usize,
     pub triangles: usize,
     pub texture_pixels: usize,
+    pub volume_bytes: usize,
     pub instances: usize,
 }
 fn resource_ids(value: &Value, result: &mut BTreeSet<u64>) -> Result<()> {

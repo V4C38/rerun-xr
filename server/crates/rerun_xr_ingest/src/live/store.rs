@@ -314,6 +314,8 @@ impl StoreHub {
                     .video_cache
                     .resident_bytes()
                     .saturating_add(recording.density_cache.resident_bytes());
+                #[cfg(feature = "volumes")]
+                let bytes = bytes.saturating_add(recording.volume_cache.bytes());
                 #[cfg(feature = "ros")]
                 let bytes = bytes.saturating_add(recording.asset_cache.resident_bytes());
                 bytes as u64
@@ -324,6 +326,8 @@ impl StoreHub {
         for recording in self.recordings.values_mut() {
             recording.video_cache = Default::default();
             recording.density_cache = Default::default();
+            #[cfg(feature = "volumes")]
+            recording.volume_cache.clear();
             #[cfg(feature = "ros")]
             {
                 recording.asset_cache = Default::default();
@@ -473,6 +477,58 @@ mod tests {
 #[cfg(test)]
 mod global_memory_tests {
     use super::*;
+    #[cfg(feature = "volumes")]
+    #[test]
+    fn converted_volume_cache_is_charged_and_evicted_before_recorded_history() -> Result<()> {
+        let mut options = LiveOptions {
+            max_stores: 1,
+            dedup_chunks: 128,
+            dirty_paths: 64,
+            max_message_bytes: 1024 * 1024,
+            ..Default::default()
+        };
+        options.external_bytes = options.fixed_external_floor()?;
+        options.memory_limit = options.external_bytes + 3 * 1024 * 1024;
+        let mut retention = LiveRetention::new(options)?;
+        let mut hub = StoreHub::default();
+        let (rec, memory) =
+            re_sdk::RecordingStreamBuilder::new("volume_cache_admission").memory()?;
+        rec.set_time_sequence("frame", 0);
+        rec.log(
+            "points",
+            &re_sdk_types::archetypes::Points3D::new([[1., 2., 3.]]),
+        )?;
+        rec.flush_blocking()?;
+        for message in memory.take() {
+            hub.ingest_live(&message, &mut retention)?;
+        }
+        let before = retention.snapshots(&hub)[0].memory.chunk_bytes;
+        hub.recordings
+            .values_mut()
+            .next()
+            .unwrap()
+            .volume_cache
+            .insert(
+                1,
+                std::sync::Arc::new(rerun_xr_protocol::volumes::VolumeTile {
+                    dimensions: [128; 3],
+                    format: 2,
+                    colormap: 1,
+                    voxel_size: [1.; 3],
+                    value_range: [0., 1.],
+                    gamma: 1.,
+                    optical_density: 1.,
+                    values: vec![0; 128 * 128 * 128],
+                }),
+            );
+        assert!(hub.live_cache_bytes() > 4 * 1024 * 1024);
+        retention.reserve_global(&mut hub, 0)?;
+        assert_eq!(hub.live_cache_bytes(), 0);
+        let after = retention.snapshots(&hub);
+        assert_eq!(after[0].memory.chunk_bytes, before);
+        assert!(!after[0].memory.history_truncated);
+        Ok(())
+    }
     #[test]
     fn all_recordings_share_one_retention_budget_with_sticky_actual_gc() -> Result<()> {
         let mut options = LiveOptions {

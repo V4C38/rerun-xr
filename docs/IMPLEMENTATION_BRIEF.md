@@ -171,7 +171,7 @@ Repository `rerun-io/rerun`: `main` is at 0.40.0-alpha; the latest release is 0.
 |---|---|
 | `Points3D` | positions, radii (negative = screen-space), colours, labels, `class_ids`, `keypoint_ids`; "If there are multiple instance poses, the entire point cloud will be repeated for each of the poses" |
 | `DepthImage`, `EncodedDepthImage` † | `meter` ("how long a meter is in the native depth units"; default 1000 for integer formats), `colormap`, `depth_range`, `point_fill_ratio`. With a `Pinhole`, "the depth gets automatically back-projected to 3D". `EncodedDepthImage` is RVL, PNG or TIFF. |
-| `Volume3D` † | "A dense 3D scalar field, rendered by ray marching … CT/MRI scans, signed distance fields, or occupancy probabilities". Values are an `[z, y, x]` tensor; "Currently only `f16` are supported". Other fields: `voxel_size` (anisotropic allowed), translation, quaternion, `value_range`, `gamma` (default 3.0), `colormap` (default Turbo), `optical_density` (default 1.0). |
+| `Volume3D` † | "A dense 3D scalar field, rendered by ray marching … CT/MRI scans, signed distance fields, or occupancy probabilities". Values are an `[z, y, x]` tensor; "Currently only `f16` are supported". Other fields: `voxel_size` (anisotropic allowed), translation, quaternion, `value_range`, `gamma` (pinned component fallback default 1.0), `colormap` (default Turbo), `optical_density` (default 1.0). |
 | `VoxelGridMap` † | Sparse `voxel_indices`, `voxel_size`, `values` or `colors`, pose, `opacity`, `value_range`, `colormap` |
 | `GridMap` | 2D raster (`data`, `format`), `cell_size`, pose, `opacity`, `draw_order`, `colormap`; "occupancy maps or navigation costmaps" |
 | `GaussianSplats3D` † | `centers`, `scales` (standard deviations, linear), `quaternions`, `colors` (RGBA), `sh_coefficients` (degrees 1–3, 15 RGB coefficients per splat at degree 3), `spherical_harmonics_degree` |
@@ -426,7 +426,7 @@ The grid is fixed in recording time, so the same cursor always yields the same r
 | Resident points | `max_points` 8M; live `max_live_points` 100k per scan | Voxel downsample of the largest entities |
 | Depth images | `max_depth_px` 76 800 (320 × 240) per stream | Block downsample keeping the median of valid depths per block, so edges do not produce flying pixels |
 | Images | `max_image_px` 1 280 × 720 per image; `max_texture_px` 16.7M total | Area downscale, then JPEG |
-| Volumes | `max_volume_voxels` 16.7M (256³) per volume | Box-filter resample per axis, keeping the aspect from `voxel_size` |
+| Volumes | Aggregate `max_volume_voxels` 16.7M and 128 MiB GPU storage, including 4 MiB staging and current/pending epochs | Fractional box-filter resample per axis with static precedence and shared-source accounting, preserving original physical extent and anisotropic spacing |
 | Splats | `max_splats` 1M; `max_splat_sh_degree` 0 | Keep the splats with the largest opacity × projected volume; truncate SH coefficients |
 | Triangles | `max_triangles` 2M | `meshopt` simplification of the largest meshes |
 | Voxels | — | Greedy-meshed into bricks (4.6); triangles count against `max_triangles` |
@@ -449,7 +449,7 @@ The grid is fixed in recording time, so the same cursor always yields the same r
 | `DepthImage`, `EncodedDepthImage` (3D, with `Pinhole`) | Decode RVL/PNG/TIFF; convert to `u16` at the stream's `meter`; downsample to `max_depth_px` | `DPTH` | GPU back-projection (6.6) |
 | `Boxes3D` (uniform half-size, e.g. DimOS voxels), `VoxelGridMap` | Values → colours through `colormap` and `value_range`. Bricks of 32³ cells, each greedy-meshed separately, so an update re-sends only changed bricks. | `MESH` per brick | Mesh; `opacity` < 1 by alpha-to-coverage |
 | `GridMap` | Raster through `colormap` to RGBA; quad from `cell_size`, pose, `opacity`, `draw_order` | `IMG ` + quad params in `scene` | Textured quad |
-| `Volume3D` | Resample to `max_volume_voxels`; normalize `f16` values over `value_range` into `r16`; send `gamma`, `colormap`, `optical_density` | `VOLM` | Ray marching (6.6) |
+| `Volume3D` | Resample to aggregate `max_volume_voxels`; negotiated minor-1 raw `f16` retains scalar bits; legacy minor-0 normalized `r16` remains available with explicit reduction; send `gamma`, `colormap`, `optical_density` | `VOLM` | Ray marching (6.6) |
 | `GaussianSplats3D` | Reduce to `max_splats` and `max_splat_sh_degree`; tile into ≤ 65 536 splats with AABBs; quantize centres per tile | `SPLT` per tile | Sorted splat renderer (6.6) |
 | `Boxes3D` (general), `Ellipsoids3D`, `Capsules3D`, `Cylinders3D` | Instance list | `INST` | GPU instancing |
 | `Mesh3D` (incl. DimOS costmap quad) | Pass through; albedo texture as PNG/JPEG; simplify above the triangle budget. Multiple instance poses → `POSE`. | `MESH` + `IMG ` (+ `POSE`) | Mesh, instanced per pose |
@@ -634,7 +634,7 @@ Every binary frame starts with this 24-byte header:
 | `INST` | `u8 primitive` (box, ellipsoid, capsule, cylinder, cone), 3 bytes padding, `u32 n`, per instance `f32 pos[3]`, `f32 quat[4]`, `f32 scale[3]`, `u8 rgba[4]` (44 bytes) |
 | `POSE` | `u32 n`, per pose `f32 pos[3]`, `f32 quat[4]`, `f32 scale[3]` (40 bytes) |
 | `IMG ` | `u16 w`, `u16 h`, `u8 format` (jpeg / png / r8 / rgba8), `u8 colorspace`, 2 bytes padding, bytes |
-| `VOLM` | `u16 w`, `u16 h`, `u16 d`, `u8 format` (`r16` normalized over `value_range`), `u8 colormap`, `f32 voxel_size[3]`, `f32 value_range[2]`, `f32 gamma`, `f32 optical_density`, `u16 voxels[w·h·d]` in `[z, y, x]` order |
+| `VOLM` | `u16 w`, `u16 h`, `u16 d`, `u8 format` (1 = legacy normalized `r16`, 2 = minor-1 raw `f16`), `u8 colormap`, `f32 voxel_size[3]`, `f32 value_range[2]`, `f32 gamma`, `f32 optical_density`, `u16 voxels[w·h·d]` in `[z, y, x]` order |
 | `VSMP` | `u32 stream_id`, `u8 codec`, `u8 keyframe`, 2 bytes padding, `i64 pts`, sample bytes |
 | `PCM ` | `u32 sample_rate`, `u16 channels`, 2 bytes padding, `i64 t_start`, `i16 samples[…]` (interleaved, 1 s per chunk) |
 | `ASST` | `u8 media_type`, 3 bytes padding, glb bytes |
@@ -857,7 +857,7 @@ The fragment shader shades the point like Rerun's point renderer, as a sphere im
   - SH evaluation runs in the vertex shader when degree > 0.
   - `ninjamode/Unity-VR-Gaussian-Splatting` is the reference implementation for sort and projection on this stack (open decision 8).
 - **Volumes (`VOLM`, `VolumeRenderer`):**
-  - Uploaded to an R16 `Texture3D`.
+  - Uploaded incrementally through bounded compute staging into an R16-float 3D render texture where typed random-write sampling is supported, otherwise an explicitly charged R32-float texture. Legacy normalized R16 uses R32 storage to preserve its precision. No full-texture `Apply` per upload chunk.
   - A box proxy runs a front-to-back ray march with Rerun's transfer: the value is normalized over `value_range`, raised to `gamma`, mapped through `colormap` and integrated with `optical_density`.
   - The march uses early exit, a fixed maximum of 128 steps, and termination at the scene depth from the depth texture, so points and meshes inside the volume occlude correctly.
   - During a grab, the step count halves.

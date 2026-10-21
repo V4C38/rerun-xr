@@ -47,6 +47,8 @@ pub mod source;
 pub mod temporal;
 pub mod text_panels;
 pub mod video;
+#[cfg(feature = "volumes")]
+pub mod volumes;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, ensure};
@@ -78,6 +80,8 @@ pub struct CatalogEntry {
 }
 
 pub struct Recording {
+    #[cfg(feature = "volumes")]
+    pub(crate) volume_cache: volumes::cache::VolumeCache,
     pub db: EntityDb,
     pub transforms: TransformResolutionCache,
     pub(crate) density_cache: density::DensityCache,
@@ -109,6 +113,8 @@ impl StoreHub {
                 Recording {
                     db,
                     transforms,
+                    #[cfg(feature = "volumes")]
+                    volume_cache: Default::default(),
                     density_cache: Default::default(),
                     video_cache: Default::default(),
                     #[cfg(feature = "ros")]

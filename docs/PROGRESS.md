@@ -4,7 +4,7 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: live replay and rich recorded panels**, following Go2, M3
+**Current delivery: static/4D volumes and remaining views**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -22,7 +22,7 @@ gates are tracked separately.
 | M2 — Robotics data/layout | Go2, calibrated RGB-D, video, grid/voxel, general geometry/poses and image composition software verified; authentic ROS source/Unity gates pass | Recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
-| M5 — Remaining views | Volume feature staged; text/Markdown and CJK/emoji integrated with recorded panels | Unity/package acceptance, splats and remaining panel types |
+| M5 — Remaining views | Static/4D volume software verified; text/Markdown and CJK/emoji integrated with recorded panels | Splats, tensor and remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
@@ -33,6 +33,26 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Static and 4D MRI volumes (21 October)
+
+The complete Volume3D path is integrated: ordinary SDK sources, negotiated raw-f16
+VOLM resources, aggregate static-first admission, current affine placement, bounded
+compute uploads, retained completed playback epochs, ray marching and workspace
+controls. Authentic CC0 OpenNeuro ds000114 T1 and sixteen BOLD frames provide
+source/transport evidence with original scalar bytes and full physical calibration.
+Production Unity passes all twelve palettes, bounded uploads, reflection,
+camera-inside, opaque-depth termination and epoch/disposal checks. Authentic replay
+passes fourteen snapshots, 84 original-scalar GPU checks, four changing BOLD epochs,
+reverse/repeated seeks and source/workspace hide/reopen. Peak volume residency is
+26,853,376 bytes. Captures show the MRI in the actual workspace after its fade settles.
+The checks caught and fixed categorical-palette precision at gamma 1 and opaque-depth
+copy ordering. All eleven recorded renderer cases pass. A fresh development-signed ARM64 IL2CPP
+package passes plugin, font, license and actual packed volume shader/compute checks.
+The full Rust workspace passes 294 tests (13 ignored); final server tests, the new
+shared-cache pressure regression, strict Clippy, managed tests, all ten portable
+loopbacks and fourteen Python tests pass. Evidence is in `Builds/volumes` and
+`Builds/volumes-next`; headset rendering and throughput remain unverified.
 
 ## Measured-load feedback (21 October)
 

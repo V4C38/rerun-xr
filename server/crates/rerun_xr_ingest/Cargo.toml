@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+half = { version = "=2.7.1", optional = true }
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }
 rerun_xr_scene = { path = "../rerun_xr_scene" }
 anyhow.workspace = true
@@ -57,9 +58,14 @@ futures.workspace = true
 tempfile.workspace = true
 
 [features]
+volumes = ["dep:half", "dep:sha2"]
 grids = ["dep:sha2"]
 ros = ["dep:mcap", "dep:sha2", "dep:gltf", "dep:tobj", "dep:stl_io", "dep:base64", "dep:hexasphere"]
 
 [[example]]
 name = "export-dimos-grids"
 required-features = ["grids"]
+
+[[example]]
+name = "export-volume-corpus"
+required-features = ["volumes"]

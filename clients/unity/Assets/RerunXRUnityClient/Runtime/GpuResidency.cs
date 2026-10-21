@@ -11,6 +11,8 @@ namespace RerunXR.Presentation
     /// <summary>Fixed PNTS slots; copies wire payloads once, without decoding point records.</summary>
     public sealed class GpuResidency : IDisposable
     {
+        public VolumeResidency Volumes {get;private set;}
+        public VolumeResidency ConfigureVolumes(ComputeShader upload,long budget){if(Volumes==null)Volumes=new VolumeResidency(upload);Volumes.BudgetBytes=budget;return Volumes;}
         public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
         readonly Dictionary<ulong, Bounds> pointBounds=new Dictionary<ulong,Bounds>();
@@ -245,6 +247,6 @@ namespace RerunXR.Presentation
             var keep = new HashSet<PresentationKey>(entities);
             foreach (var key in depthDraws.Keys.Where(k => !keep.Contains(k)).ToArray()) { depthDraws[key].Dispose(); depthDraws.Remove(key); }
         }
-        public void Dispose() { Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); foreach (var depth in depths.Values) depth.Buffer.Dispose(); foreach (var draw in depthDraws.Values) draw.Dispose(); }
+        public void Dispose() { Volumes?.Dispose(); Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); foreach (var depth in depths.Values) depth.Buffer.Dispose(); foreach (var draw in depthDraws.Values) draw.Dispose(); }
     }
 }

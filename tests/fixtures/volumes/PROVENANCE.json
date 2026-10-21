@@ -1,0 +1,22 @@
+{
+  "revision": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "volume_source": "/Volumes/M2_EXT_1/Development/SDKs/rerun-0.39.0/crates/viewer_support/re_renderer/shader/volume.wgsl",
+  "volume_source_sha256": "c82e8a68fa43d972149db529f9b84d5337a91d8f53daf5fb9926444737fe533a",
+  "extracted_functions": [
+    "ray_box_intersection",
+    "sample_density",
+    "dither",
+    "raymarch"
+  ],
+  "extracted_functions_sha256": "40baa10737e7ecbc049fc73ef86e0157fe95a2d61eb1256b80c0c71edf719c44",
+  "max_steps": 512,
+  "production_cap": 128,
+  "production_manipulation_cap": 64,
+  "changes": "Harness supplies rays/style and calls exact original functions. No edits to extracted functions. Texture sampling is actual R16Float/trilinear. Production intentionally caps128 steps per brief; these16cubed goldens never exceed128.",
+  "oracle_shader_sha256": "8fa68d11febeb8d9eb839031af60a0a144b43b74b69c2df22868f84856f96508",
+  "golden_sha256": "3a2dcf89c9f27b7c4c88083f7b188e146189247ea488f5281511bcd9df13cdb6",
+  "cases": 432,
+  "adapter": "Apple M2 / Metal",
+  "authentic_demo_evidence": false,
+  "synthetic_regression_fixture": true
+}

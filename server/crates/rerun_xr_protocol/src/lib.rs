@@ -11,6 +11,7 @@ pub mod point_style;
 pub mod poses;
 pub mod series;
 pub mod video;
+pub mod volumes;
 
 pub const PROTOCOL: &str = "rerun-xr/1";
 pub const HEADER_SIZE: usize = 24;

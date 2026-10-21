@@ -276,6 +276,22 @@ impl LiveClient {
                 {
                     add(0, path, scene_parts::Class::Points, client.cap, true);
                 }
+                if client.volume.enabled && has("Volume3D") {
+                    add(
+                        0,
+                        path,
+                        scene_parts::Class::Volumes,
+                        client.volume.cap,
+                        true,
+                    );
+                    add(
+                        0,
+                        path,
+                        scene_parts::Class::Transforms,
+                        client.transform_cap,
+                        true,
+                    );
+                }
                 if ["Mesh3D", "Asset3D", "GridMap", "VoxelGridMap"]
                     .iter()
                     .any(|kind| has(kind))
@@ -448,6 +464,7 @@ impl LiveClient {
                             scene_parts::Class::Meshes => client.mesh_cap,
                             scene_parts::Class::Images => client.image_cap,
                             scene_parts::Class::Depth => client.depth_cap,
+                            scene_parts::Class::Volumes => client.volume.cap,
                             scene_parts::Class::Video
                                 if part["params"]["rate_class"] == "video_transcoded" =>
                             {
@@ -585,6 +602,16 @@ impl LiveClient {
                 .or_default()
                 .insert((*path).clone());
         }
+        let volume_transform_keys = scope
+            .due
+            .iter()
+            .filter(|key| key.class == scene_parts::Class::Transforms as u16)
+            .map(|key| DeliveryKey {
+                class: scene_parts::Class::Volumes as u16,
+                ..*key
+            })
+            .collect::<Vec<_>>();
+        scope.due.extend(volume_transform_keys);
         for part in client.scene_parts.values() {
             if scope.due.contains(&scene_parts::SceneParts::key(&part)?)
                 && let Some(origin) = part["params"]["canvas_origin"].as_str()

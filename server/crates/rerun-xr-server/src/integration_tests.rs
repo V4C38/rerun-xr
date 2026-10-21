@@ -276,7 +276,7 @@ fn scene_reports_authoritative_class_caps_after_success_and_failed_budget() -> R
     let scene = frames.iter().find(|f| f["type"] == "scene").unwrap();
     assert_eq!(
         scene["class_rates"],
-        json!({"points":9,"images":10,"depth":5,"meshes":2,"splats":5,"volumes":2,"transforms":30,"video_transcoded":5})
+        json!({"graphs":5,"points":9,"images":10,"depth":5,"meshes":2,"splats":5,"volumes":2,"transforms":30,"video_transcoded":5})
     );
     assert_eq!(scene["min_rate"], 1.0);
     assert!(

@@ -583,3 +583,39 @@ snapshot while a pinned pending source arrives/uploads; paused seeks cancel
 obsolete work. Source failures release prearrival pins; clears remove draws and
 sort arenas; immutable completed geometry remains bounded by LRU residency.
 Sorting/throughput/stereo execution on the headset remain physical hardware gates.
+
+## Graph panels (`graph_panels`, minor 1)
+
+Negotiate `graph_panels` with `multi_view` and minor 1. Graphs use an atomic scene
+part (`kind:"graph"`, empty binary-resource arrays), with the complete graph in
+`params.graph`. They do not send a separate asynchronous `graph` message: source
+queries, layout progress, seeks and clears commit with the same scene transaction.
+Legacy clients retain explicit unsupported cards. `rates.graphs` is an integer
+between the negotiated minimum and 5 Hz. Source updates and derived layout progress
+share this clock. Paused, unsettled graphs can progress; hidden or settled graphs
+stop. A derived tick advances cached topology, preserving its original source times.
+
+`params.graph` contains:
+
+- `version:1`, unsigned `revision`, Boolean `settled`;
+- `nodes`: `{entity_idx,instance,id,label,position:[x,y],rgba:[r,g,b,a],radius,
+  fixed,implicit,interactive}`. IDs are scoped by original source entity; label may
+  be null. Implicit endpoints retain their source identity. Positions are finite
+  layout coordinates, with original fixed positions preserved;
+- `edges`: `{entity_idx,instance,source,target,directed}`. Endpoints are zero-based
+  indices into this snapshot's node array and belong to the same source entity.
+  Parallel, self and directed edges remain distinct original instances;
+- `sample_times`: canonical source-entity integer keys mapped to exact signed-i64
+  source times, or null for static data;
+- optional `background:[r,g,b,a]` and `visual_bounds:[min_x,max_x,min_y,max_y]`.
+
+Per panel admission is 2,048 nodes, 1,536 edges and 256 KiB of UTF-8 IDs/labels.
+IDs have 1–1,024 bytes; labels have at most 4,096 bytes. A session admits at most
+16 active graph views and 2 MiB of complete graph JSON. The entire candidate is
+validated before scene replacement. Invalid IDs, missing/cross-source endpoints,
+nonfinite numbers and exhausted budgets preserve the previous scene. Over-budget
+sources report a bound diagnostic rather than truncating source identities silently.
+Immutable source IDs are shared across
+views; layout, styling and presentation remain per view. The client recycles at
+most 64 labels and a bounded mesh per panel. Source selection retains original
+entity/instance provenance.

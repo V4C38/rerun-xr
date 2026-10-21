@@ -1,3 +1,4 @@
+mod graph_session;
 mod grid_session;
 mod image_admission;
 mod image_session;
@@ -397,6 +398,7 @@ struct ClientSession {
     splat_epochs: std::collections::BTreeMap<String, splat_session::Epoch>,
     tensor_encoded: std::collections::BTreeMap<(u64, usize), tensor_session::Encoded>,
     tensor_slices: bool,
+    graph: graph_session::State,
     tensor_controls: std::collections::BTreeMap<(u32, u32), tensor_session::Controls>,
     tensor_epochs: std::collections::BTreeMap<(u32, u32), tensor_session::Epoch>,
     volume: volume_session::Settings,
@@ -475,6 +477,10 @@ impl Default for ClientSession {
             splat_epochs: Default::default(),
             tensor_encoded: Default::default(),
             tensor_slices: false,
+            graph: graph_session::State {
+                cap: 5,
+                ..Default::default()
+            },
             tensor_controls: Default::default(),
             tensor_epochs: Default::default(),
             volume: Default::default(),
@@ -541,6 +547,15 @@ impl ClientSession {
         let volume = self
             .volume
             .updated(rates.as_ref(), budgets.as_ref(), self.min_rate)?;
+        let mut graph_cap = self.graph.cap.max(1);
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("graphs")) {
+            let hz = value.as_u64().context("Graph rate must be unsigned")?;
+            ensure!(
+                (1..=5).contains(&hz) && hz as f64 >= self.min_rate,
+                "Graph rate must be min_rates..=5Hz"
+            );
+            graph_cap = hz as u32;
+        }
         let mut pose_budget = self.pose_budget;
         let mut transform_cap = self.transform_cap;
         if let Some(value) = budgets.as_ref().and_then(|v| v.get("max_instance_poses")) {
@@ -716,6 +731,7 @@ impl ClientSession {
         self.pose_budget = pose_budget;
         self.transform_cap = transform_cap;
         self.instance_budget = instance_budget;
+        self.graph.cap = graph_cap;
         self.mesh_cap = mesh_cap;
         self.image_cap = image_cap;
         self.image_pixels = image_pixels;
@@ -808,6 +824,7 @@ impl ClientSession {
         self.follow_live = false;
         self.image_epochs.clear();
         self.splat_epochs.clear();
+        self.graph.clear();
         self.tensor_encoded.clear();
         self.tensor_controls.clear();
         self.tensor_epochs.clear();
@@ -2091,6 +2108,7 @@ impl ClientSession {
             }
         }
         tensor_session::extract(self, hub, &mut entities, &mut blobs, &mut decimated)?;
+        graph_session::extract(self, hub, &mut entities)?;
         recorded_views::prepare_parts(
             self,
             hub,
@@ -2124,6 +2142,7 @@ impl ClientSession {
             .prepare(entities, scope.as_ref().map(|scope| &scope.due))?;
         parts.retain_resources(&mut blobs, &self.blobs)?;
         let entities = parts.values();
+        graph_session::validate(&entities)?;
         let texture_pixels: usize = blobs
             .values()
             .filter(|frame| frame.starts_with(b"IMG ") && frame.get(28) != Some(&5))
@@ -2260,7 +2279,7 @@ impl ClientSession {
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"graphs":self.graph.cap,"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
     }
@@ -2554,6 +2573,11 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     client.splat.enabled = extensions
         .as_ref()
         .is_some_and(|v| v.iter().any(|v| v == "splats"));
+    client.graph.enabled = client.multi_view
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "graph_panels"));
     client.tensor_slices = client.multi_view
         && extensions
             .as_ref()
@@ -2615,8 +2639,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
@@ -2675,6 +2699,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let mut playback_metadata = playback::MetadataGate::default();
     let mut live_client = live_session::LiveClient::new()?;
     let mut source_version = (u64::MAX, u64::MAX);
+    let mut graph_tick = tokio::time::interval(Duration::from_millis(200));
+    graph_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut source_poll = tokio::time::interval(Duration::from_millis(33));
     source_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tick = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
@@ -2740,6 +2766,15 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         Err(error)=>failure(&mut socket,"transcode_scene_failed",error).await?,
                     }
                     {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
+                }
+                continue;
+            },
+            _ = graph_tick.tick(), if client.graph.enabled && graph_session::pending(&client) && !(client.follow_live && live_client.graph_pending()) => {
+                if let Some(scope)=graph_session::scope(&client){
+                    let old=client.scene_parts.values().into_iter().filter(|p|scene_parts::Class::of(p)==scene_parts::Class::Graphs).collect::<Vec<_>>();
+                    let mut candidate=client.clone();candidate.extraction_scope=Some(scope);candidate.graph.advance_only=true;
+                    let result={let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;candidate.scene(&mut hub)};
+                    match result{Ok(frames)=>{candidate.extraction_scope=None;candidate.graph.advance_only=false;let next=candidate.scene_parts.values().into_iter().filter(|p|scene_parts::Class::of(p)==scene_parts::Class::Graphs).collect::<Vec<_>>();if old!=next{if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;}client=candidate;for frame in frames{if playback_metadata.include(&frame)?{send_negotiated(&mut socket,frame,client.metadata_chunks).await?;}}}},Err(error)=>{failure(&mut socket,"graph_layout_failed",error).await?;}}
                 }
                 continue;
             },

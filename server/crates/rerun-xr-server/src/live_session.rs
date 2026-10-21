@@ -53,6 +53,7 @@ impl ClientSession {
         // The fixed allowance covers bounded decoder, control, per-view and JPEG working sets.
         blobs
             .checked_mul(4)
+            .and_then(|n| n.checked_add(self.graph.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(grid))
             .and_then(|n| {
                 n.checked_add(
@@ -205,13 +206,15 @@ use rerun_xr_ingest::live::{
     caps::DeliveryKey,
     session::{CursorMode, LiveSessionScheduler, Membership, PreparedLive},
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The pending scheduler belongs to this socket. Source dirty snapshots can be acknowledged only
 /// after their bounded pending membership has been accepted, independently of the socket's speed.
 pub(crate) struct LiveClient {
     pub revisions: BTreeMap<re_log_types::StoreId, u64>,
     scheduler: LiveSessionScheduler,
+    pending_graphs: BTreeMap<u32, u64>,
+    acknowledged_graphs: BTreeMap<u32, u64>,
     source: Option<(String, String)>,
     latest: Option<LiveSnapshot>,
     started: std::time::Instant,
@@ -221,6 +224,8 @@ impl LiveClient {
         Ok(Self {
             revisions: BTreeMap::new(),
             scheduler: LiveSessionScheduler::new(65536)?,
+            pending_graphs: BTreeMap::new(),
+            acknowledged_graphs: BTreeMap::new(),
             source: None,
             latest: None,
             started: std::time::Instant::now(),
@@ -237,6 +242,8 @@ impl LiveClient {
         if identity != self.source {
             self.scheduler = LiveSessionScheduler::new(65536)?;
             self.source = identity;
+            self.pending_graphs.clear();
+            self.acknowledged_graphs.clear();
         }
         let mut members = BTreeMap::new();
         let inventory = hub.inventory();
@@ -487,6 +494,22 @@ impl LiveClient {
                 }
             }
         }
+        if client.graph.enabled
+            && let Some(layout) = &client.layout
+        {
+            let mut views = BTreeSet::new();
+            for view in layout.data_views.iter().filter(|v| v.class == "Graph") {
+                if views.insert(view.view_id) {
+                    add(
+                        view.view_id,
+                        &view.path,
+                        scene_parts::Class::Graphs,
+                        client.graph.cap,
+                        false,
+                    );
+                }
+            }
+        }
         // Include source diagnostic cards and other negotiated parts in the same bounded scheduler.
         for part in client.scene_parts.values() {
             let key = scene_parts::SceneParts::key(&part)?;
@@ -507,6 +530,7 @@ impl LiveClient {
                             scene_parts::Class::Depth => client.depth_cap,
                             scene_parts::Class::Splats => client.splat.cap,
                             scene_parts::Class::Volumes => client.volume.cap,
+                            scene_parts::Class::Graphs => client.graph.cap,
                             scene_parts::Class::Video
                                 if part["params"]["rate_class"] == "video_transcoded" =>
                             {
@@ -518,6 +542,10 @@ impl LiveClient {
                 );
             }
         }
+        self.pending_graphs
+            .retain(|view, _| client.visible && client.subscribed.contains(view));
+        self.acknowledged_graphs
+            .retain(|view, _| client.subscribed.contains(view));
         self.scheduler.set_membership(members.into_values())?;
         self.scheduler.set_mode(if client.follow_live {
             CursorMode::FollowLive
@@ -567,6 +595,18 @@ impl LiveClient {
                         }
                     }
                 }
+                for view in mark_graph_dirty(client, &mut dirty) {
+                    if self
+                        .acknowledged_graphs
+                        .get(&view)
+                        .is_none_or(|ack| *ack < dirty.revision)
+                    {
+                        self.pending_graphs
+                            .entry(view)
+                            .and_modify(|r| *r = (*r).max(dirty.revision))
+                            .or_insert(dirty.revision);
+                    }
+                }
                 let changed = dirty.clone();
                 for part in client.scene_parts.values().iter().filter(|part| {
                     matches!(
@@ -613,9 +653,19 @@ impl LiveClient {
         &mut self,
         client: &ClientSession,
     ) -> Result<Option<(PreparedLive, scene_parts::ExtractionScope)>> {
-        let Some(prepared) = self.scheduler.prepare(self.wall_ns(), 65536)? else {
+        let Some(mut prepared) = self.scheduler.prepare(self.wall_ns(), 65536)? else {
             return Ok(None);
         };
+        // Source and derived layout updates share one actual presentation clock.
+        // Filtering a prepared token does not acknowledge it: pending source work
+        // survives the cap, budget rejection and failed candidate preparation.
+        prepared.deliveries.retain(|d| {
+            d.key.class != scene_parts::Class::Graphs as u16
+                || graph_session::due(client, d.key.view_id)
+        });
+        if prepared.deliveries.is_empty() {
+            return Ok(None);
+        }
         let reverse = client
             .entities
             .iter()
@@ -634,6 +684,7 @@ impl LiveClient {
                 7 => scene_parts::Class::Logs,
                 10 => scene_parts::Class::Splats,
                 8 => scene_parts::Class::Volumes,
+                11 => scene_parts::Class::Graphs,
                 _ => scene_parts::Class::Transforms,
             };
             let path = reverse
@@ -678,9 +729,54 @@ impl LiveClient {
         }
         Ok(Some((prepared, scope)))
     }
-    pub fn commit(&mut self, prepared: &PreparedLive) -> Result<bool> {
-        self.scheduler.commit(self.wall_ns(), prepared)
+    pub fn graph_pending(&self) -> bool {
+        !self.pending_graphs.is_empty()
     }
+    pub fn commit(&mut self, prepared: &PreparedLive) -> Result<bool> {
+        let committed = self.scheduler.commit(self.wall_ns(), prepared)?;
+        if committed {
+            for delivery in &prepared.deliveries {
+                if delivery.key.class == scene_parts::Class::Graphs as u16
+                    && self
+                        .pending_graphs
+                        .get(&delivery.key.view_id)
+                        .is_some_and(|revision| *revision <= delivery.revision)
+                {
+                    self.pending_graphs.remove(&delivery.key.view_id);
+                    self.acknowledged_graphs
+                        .insert(delivery.key.view_id, delivery.revision);
+                }
+            }
+        }
+        Ok(committed)
+    }
+}
+
+fn mark_graph_dirty(
+    client: &ClientSession,
+    dirty: &mut rerun_xr_ingest::live::dirty::DirtySnapshot,
+) -> Vec<u32> {
+    let mut changed = Vec::new();
+    if client.graph.enabled
+        && let Some(layout) = &client.layout
+    {
+        let original = dirty.clone();
+        let mut groups = BTreeMap::<u32, Vec<&str>>::new();
+        for view in layout
+            .data_views
+            .iter()
+            .filter(|v| v.class == "Graph" && client.subscribed.contains(&v.view_id))
+        {
+            groups.entry(view.view_id).or_default().push(&view.path);
+        }
+        for (view, paths) in groups {
+            if paths.iter().any(|p| original.contains(&(*p).into(), false)) {
+                dirty.entities.insert(paths[0].into());
+                changed.push(view);
+            }
+        }
+    }
+    changed
 }
 
 #[cfg(test)]
@@ -689,6 +785,82 @@ mod tests {
     use re_sdk_types::archetypes::Points3D;
     use rerun_xr_ingest::live::{owner::LiveSource, store::LiveOptions};
 
+    #[test]
+    fn graph_nonowner_dirty_and_shared_delivery_clock_are_transactional() -> Result<()> {
+        use rerun_xr_ingest::live::dirty::DirtySnapshot;
+        let (rec, memory) = re_sdk::RecordingStreamBuilder::new("graph_live_group").memory()?;
+        rec.set_time_sequence("frame", 0);
+        for path in ["g/a", "g/b"] {
+            rec.log(path, &re_sdk_types::archetypes::GraphNodes::new(["node"]))?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for msg in memory.take() {
+            hub.ingest(&msg)?;
+        }
+        let mut client = ClientSession {
+            multi_view: true,
+            follow_live: true,
+            graph: graph_session::State {
+                enabled: true,
+                cap: 5,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        client.activate(&hub, hub.catalog()[0].store_id.clone())?;
+        client.follow_live = true;
+        let layout = client.layout.as_mut().unwrap();
+        let graph_views = layout
+            .data_views
+            .iter_mut()
+            .filter(|v| v.class == "Graph")
+            .collect::<Vec<_>>();
+        assert_eq!(graph_views.len(), 2);
+        let view = graph_views[0].view_id;
+        for v in graph_views {
+            v.view_id = view;
+        }
+        client.subscribed.insert(view);
+        let mut dirty = DirtySnapshot {
+            revision: 9,
+            full: false,
+            spatial: false,
+            urgent: false,
+            entities: ["/g/b".into()].into_iter().collect(),
+            subtrees: Default::default(),
+        };
+        assert_eq!(mark_graph_dirty(&client, &mut dirty), vec![view]);
+        assert!(dirty.entities.contains(&"/g/a".into()));
+        let mut live = LiveClient::new()?;
+        live.configure(&client, &hub)?;
+        live.pending_graphs.insert(view, 9);
+        live.scheduler.offer(&dirty, Some(0))?;
+        client
+            .graph
+            .last_advance
+            .insert(view, std::time::Instant::now());
+        assert!(
+            live.prepare(&client)?.is_none(),
+            "source may not exceed the derived update cap"
+        );
+        assert!(live.graph_pending(), "capped work must stay pending");
+        client.graph.last_advance.clear();
+        let (prepared, _) = live
+            .prepare(&client)?
+            .context("pending Graph disappeared")?;
+        assert!(
+            live.graph_pending(),
+            "preparation must not acknowledge source work"
+        );
+        let (again, _) = live
+            .prepare(&client)?
+            .context("failed candidate lost source work")?;
+        assert_eq!(prepared.deliveries[0].key, again.deliveries[0].key);
+        assert!(live.commit(&again)?);
+        assert!(!live.graph_pending());
+        Ok(())
+    }
     #[test]
     fn partial_point_delivery_retains_mesh_archetype_and_failed_delivery_does_not_commit()
     -> Result<()> {

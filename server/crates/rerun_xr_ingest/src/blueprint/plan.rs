@@ -113,6 +113,7 @@ impl StoreHub {
                 && count("Spatial2D") <= 32
                 && count("TimeSeries") <= 32
                 && count("Tensor") <= 32
+                && count("Graph") <= 16
                 && count("TextLog") + count("TextDocument") <= 32,
             "Recorded visible panel class budget exceeded"
         );
@@ -227,7 +228,10 @@ impl ViewPlan {
     /// Enables a future-class provider only after its client capability is negotiated.
     /// Authored settings/membership remain unchanged and unsupported peers retain cards.
     pub fn enable_provider(&mut self, class: &str) -> Result<()> {
-        ensure!(class == "Tensor", "Unknown recorded view provider");
+        ensure!(
+            ["Tensor", "Graph"].contains(&class),
+            "Unknown recorded view provider"
+        );
         for (id, planned) in &mut self.views {
             if planned.view.wire_class == class {
                 planned.reason = None;

@@ -59,6 +59,7 @@ impl Layout {
             .as_object()
             .context("Missing source inventory entities")?;
         let mut tensors = BTreeSet::new();
+        let mut graphs = BTreeSet::new();
         let mut images = BTreeSet::new();
         let mut depths = BTreeSet::new();
         let mut videos = BTreeSet::new();
@@ -67,6 +68,12 @@ impl Layout {
             let descriptors = descriptors
                 .as_array()
                 .context("Invalid component inventory")?;
+            if descriptors.iter().filter_map(Value::as_str).any(|d| {
+                d.starts_with("rerun.archetypes.GraphNodes:")
+                    || d.starts_with("rerun.archetypes.GraphEdges:")
+            }) {
+                graphs.insert(path.clone());
+            }
             if descriptors
                 .iter()
                 .filter_map(Value::as_str)
@@ -218,12 +225,14 @@ impl Layout {
             .collect();
         let data_views = tensors
             .into_iter()
-            .map(|path| {
+            .map(|path| ("Tensor", path))
+            .chain(graphs.into_iter().map(|path| ("Graph", path)))
+            .map(|(class, path)| {
                 let id = next;
                 next += 1;
                 DataView {
                     view_id: id,
-                    class: "Tensor".into(),
+                    class: class.into(),
                     settings: json!({}),
                     path,
                 }
@@ -520,6 +529,7 @@ impl Layout {
             let limit = match class {
                 "Spatial3D" => 8,
                 "Spatial2D" | "TimeSeries" | "Tensor" => 32,
+                "Graph" => 16,
                 "TextLog" | "TextDocument" => 32,
                 _ => 64,
             };
@@ -567,6 +577,7 @@ impl Layout {
         );
         ensure!(count("TimeSeries") <= 32, "Visible plot panel budget is32");
         ensure!(count("Tensor") <= 32, "Visible Tensor panel budget is32");
+        ensure!(count("Graph") <= 16, "Visible Graph panel budget is16");
         ensure!(
             count("TextLog") + count("TextDocument") <= 32,
             "Visible text panel budget is32"
@@ -676,13 +687,26 @@ impl Layout {
     }
 }
 
-fn recorded_data_settings(view: &rerun_xr_ingest::blueprint::View, path: &str) -> Value {
+pub(crate) fn recorded_data_settings(view: &rerun_xr_ingest::blueprint::View, path: &str) -> Value {
     let mut settings = view.settings.as_ref().clone();
     if let Some(tensor) = view
         .entity_settings(&path.into())
         .and_then(|overrides| overrides.get("Tensor"))
     {
         settings["Tensor"] = tensor.clone();
+    }
+    settings["$interactive"] = json!(
+        view.entity_behavior(&path.into())
+            .map(|(_, hit)| hit)
+            .unwrap_or(true)
+    );
+    for archetype in ["GraphNodes", "GraphEdges"] {
+        if let Some(value) = view
+            .entity_settings(&path.into())
+            .and_then(|v| v.get(archetype))
+        {
+            settings[archetype] = value.clone();
+        }
     }
     settings
 }

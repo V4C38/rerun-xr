@@ -229,6 +229,35 @@
         "synthetic_lifecycle_seeks": 11,
         "hardware_verified": false
       }
+    },
+    {
+      "file": "zachary-karate-club/zachary-observed.rrd",
+      "sha256": "79cbb6dfe2364a1149e8ae5875d24fac03532798bb05e4a42cffcb50b74452a8",
+      "bytes": 62319,
+      "authentic_topology": true,
+      "synthetic_supplement": true,
+      "source": "Zachary karate club observed social network (1977)",
+      "license": "BSD-3-Clause (NetworkX source distribution)",
+      "license_sha256": "5b433b90f755eb9bbd06feff1d1a4f5f232c5208a185694199e45fa95d762792",
+      "upstream": "https://raw.githubusercontent.com/networkx/networkx/networkx-3.4.2/networkx/generators/social.py",
+      "upstream_sha256": "2145605953149916941b6f14d0acc1fbed03b4a2dd0850f3e78b6427af56e26b",
+      "status": "Software accepted: original empirical topology, source/wire/Unity, all regressions and signed ARM64 package; hardware gates pending",
+      "conversion": {
+        "producer": "rerun_xr_ingest/examples/export-graph-corpus.rs",
+        "observed_nodes": 34,
+        "observed_edges": 78,
+        "positions": "Derived force layout; no observed coordinates invented",
+        "styles": "Derived presentation by source club labels, plus SDK-authored per-view overrides",
+        "synthetic_supplement": "Separate entity with directed, parallel, self, fixed-position and clear/reverse regressions; not authentic observed lifecycle"
+      },
+      "verification": {
+        "source_nodes": 34,
+        "source_edges": 78,
+        "progressive_wire_snapshots": 25,
+        "actual_gpu_pixel_checks": 41,
+        "production_pointer_capture": true,
+        "hardware_verified": false
+      }
     }
   ]
 }

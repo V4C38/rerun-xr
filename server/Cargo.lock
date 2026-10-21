@@ -1352,6 +1352,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "fjadra"
+version = "0.2.1"
+
+[[package]]
 name = "flatbuffers"
 version = "25.12.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4434,6 +4438,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "ecolor",
+ "fjadra",
  "futures",
  "glam",
  "gltf",

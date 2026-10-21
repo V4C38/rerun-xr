@@ -1,0 +1,30 @@
+{
+  "crate": "fjadra",
+  "version": "0.2.1",
+  "source": "https://crates.io/api/v1/crates/fjadra/0.2.1/download",
+  "patch": "derive Clone on Force, Simulation, ManyBodyForce, LinkForce for transactional scene candidates; remove one redundant pair of parentheses to silence upstream compiler warning. No numerical changes. Workspace rustfmt normalizes whitespace and combines adjacent derives.",
+  "original_source_sha256": {
+    "src/lib.rs": "823c942c105d7578d8b3571e30c03feacde82edd3516c637ef4a41fa3e2eb27c",
+    "src/lcg.rs": "e6dd75465c99f7e68119ddf64e30bc1bc30adc5a4bbabc0ccb3282265073b678",
+    "src/extent.rs": "5686c6a7b8fe39180760da2b1e8d6fac6a84154ea32f35ae9cd804fbaa83615a",
+    "src/force/center.rs": "59f0b04c196475bd1784a006c2600d20d34cd86095d6aaffcbad6dffec6a9972",
+    "src/force/jiggle.rs": "ea8444ffbe4ecaebc0a504495337f0b03b2da3a2d2a9d46190401de821430bf3",
+    "src/force/link.rs": "90f019ef19b6a7006178c43919cb3d36c75f97d188818d30ff6162e2cb4adee5",
+    "src/force/simulation.rs": "6b3444859680bd39aabd6176da677bb88b587c803271925b2dfabcd95406b95d",
+    "src/force/mod.rs": "2b83959a853943530571f4d925bc2dd7eddaadeecd11788fb3dd1dddb61fcfea",
+    "src/force/node.rs": "93cb85c6cf57be2a120e618ef3f577d0d2232da4e52837f57ca80a033b329cad",
+    "src/force/particle.rs": "d7c63c94af6dbdac4e871223174ff9220659b3100b31069799b98e23357b5bd4",
+    "src/force/position.rs": "ff365a8cdbe49f6697b69e53969a5fb9a705c9c7b9b6e30f189c0c6e5856eb07",
+    "src/force/collide.rs": "727b5dcdba4563cd1a6001002428103fa2e464de7b3a18a76e830430fcdc0b49",
+    "src/force/many_body.rs": "01df87f0cc3658c54c6e1aea988ca7495b42766c6c564d0723acfd4c6b5cec69",
+    "src/quadtree/add.rs": "07424b097ee749a34b43e4f182a019cf409cc183828ccdc6634156a4bd1ece3d",
+    "src/quadtree/visit.rs": "b6d8c18577be7c85902600c18397f6ac012faf6fd1673231dbe1b7255f19a1f7",
+    "src/quadtree/store.rs": "2f0f9d5c417e97798f63f066f1f066f32b5bd0e95fafe23a52d246ed2093f233",
+    "src/quadtree/cover.rs": "9b5b737bfe7e616ec4426ef889fe66324f3ad306a06e89d50441d41b173067ab",
+    "src/quadtree/quad.rs": "aad40ef3999dfe832606caf049449d0365a7382f42bc6b14e895de790568e05a",
+    "src/quadtree/add_all.rs": "e7c8eda0bc73072a991818861b555e7abd6f2ee7556e3133e1358a83b4f790cb",
+    "src/quadtree/mod.rs": "1c98cf01f84f8df7856b09d978cbd870c9ed922f13e45073d8d630a1ad46a8e3",
+    "src/quadtree/visit_after.rs": "ab41bc4596ef9133d458d2dd3cd888b32dac3ce57ce7e2ac03e6d5fba0f6bf11",
+    "src/quadtree/indexer.rs": "300622eb658c71d152ee27d4c94f5b560e15df59bedbc55c68ed6cf93341387c"
+  }
+}

@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+fjadra = { version = "=0.2.1", path = "../../vendor/fjadra" }
 re_arrow_json.workspace = true
 half = { version = "=2.7.1", optional = true }
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }

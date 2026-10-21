@@ -22,7 +22,7 @@ gates are tracked separately.
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
-| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
@@ -33,6 +33,38 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Graph views (21 October, software accepted)
+
+Ordinary GraphNodes/GraphEdges sources now replay through source-scoped IDs,
+transactional pinned fjadra0.2.1 layouts, atomic negotiated graph scene parts and
+functional uGUI panels. Recorded forces, fixed positions, bounds, backgrounds,
+source colors and per-view overrides are retained. Panels support pan, zoom, fit,
+source selection, parallel/directed/self edges and 64 recycled labels. Admission
+is 2,048 nodes/1,536 edges per panel, 16 active panels and 2 MiB aggregate JSON;
+invalid or over-budget candidates retain the previous scene with explicit errors.
+Source and derived updates share the actual 5 Hz cap. Paused layout ticks reuse the
+original source snapshot, and grouped live-source updates commit transactionally.
+
+Authentic observed topology comes from the published Zachary karate-club network:
+34 original people and 78 relationships, independently extracted from the pinned
+NetworkX source. Coordinates, colors and authored blueprint overrides are derived
+presentation. Separate synthetic data covers directed/parallel/self edges and
+clear/reverse events; it is not labelled an authentic observed lifecycle.
+Public WebSocket acceptance passes 25 progressive snapshots, original identities,
+styles, multiple views, clear/reverse/repeated seeks, hidden extraction and invalid
+budget rollback. Actual Unity passes 41 GPU pixel checks, source topology, pointer
+capture, reverse/clear and hidden-view behavior. The pixel oracle checks the theme's
+actual linear framebuffer color, rather than an assumed brighter gray.
+
+360 Rust tests pass (14 ignored), strict Clippy, managed tests, all ten portable
+loopbacks and fourteen Python tests pass. All seventeen recorded-renderer cases
+pass. The fresh signed ARM64 IL2CPP APK retains the actual graph types and all
+seven existing rendering assets; decoder/font/license checks pass (SHA256
+`32d450f3bfa2c84403b6713440a2e38eb3ba28d547481c454bf8ca9357cd6448`). External evidence/captures are in `Builds/graph` and
+`Builds/graph-next`, with a commit/tree-bound immutable delivery manifest.
+This completes graph software acceptance; remaining M5 views and physical-device
+performance/ergonomics remain open.
 
 ## Gaussian splats (21 October, software accepted)
 

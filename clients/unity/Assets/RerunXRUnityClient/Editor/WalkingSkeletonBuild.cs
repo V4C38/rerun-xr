@@ -143,6 +143,7 @@ namespace RerunXR.Spikes.Editor
         public static void VideoAndroid() { Build("video"); }
         public static void Go2Android() { Build("go2"); }
         public static void PresentationAndroid() { Build("m3"); }
+        public static void GraphsAndroid(){Build("graph");}
         public static void SplatsAndroid(){Build("splats");}
         public static void VolumesAndroid() { Build("volumes"); }
         public static void TensorsAndroid() { Build("tensors"); }
@@ -162,10 +163,10 @@ namespace RerunXR.Spikes.Editor
                 PlatformProbeBuild.Validate();
                 EditorSceneManager.OpenScene(ScenePath);
                 Directory.CreateDirectory(Path.Combine(root, milestone));
-                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | ((milestone=="volumes"||milestone=="splats"||milestone=="tensors")?BuildOptions.DetailedBuildReport:BuildOptions.None));
+                var result = BuildPipeline.BuildPlayer(new[] { ScenePath }, Path.Combine(root, milestone, "rerun-xr-replay.apk"), BuildTarget.Android, BuildOptions.Development | ((milestone=="volumes"||milestone=="splats"||milestone=="tensors"||milestone=="graph")?BuildOptions.DetailedBuildReport:BuildOptions.None));
                 if (result.summary.result != BuildResult.Succeeded) throw new InvalidOperationException("Replay Android build failed");
-                if(milestone=="splats"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);foreach(var path in new[]{Root+"Shaders/Splats.shader",Root+"Shaders/SplatSort.compute"}){if(!packed.Contains(path))throw new InvalidOperationException("Splat asset missing from packed build: "+path);Debug.Log("RERUN_XR_SPLAT_PACKED "+path);}}
-                if(milestone=="volumes"||milestone=="tensors"||milestone=="splats"){
+                if(milestone=="splats"||milestone=="graph"){var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);foreach(var path in new[]{Root+"Shaders/Splats.shader",Root+"Shaders/SplatSort.compute"}){if(!packed.Contains(path))throw new InvalidOperationException("Splat asset missing from packed build: "+path);Debug.Log("RERUN_XR_SPLAT_PACKED "+path);}}
+                if(milestone=="volumes"||milestone=="tensors"||milestone=="splats"||milestone=="graph"){
                     var packed=result.packedAssets.SelectMany(entry=>entry.contents).Select(entry=>entry.sourceAssetPath).ToHashSet(StringComparer.Ordinal);
                     var assets=new List<string>{Root+"Shaders/Volume.shader",Root+"Shaders/VolumeUpload.compute"};
                     if(milestone!="volumes")assets.AddRange(new[]{Root+"Shaders/TensorPanel.shader",Root+"Shaders/RecordedViewBackground.shader",Root+"Shaders/RecordedViewGrid.shader"});

@@ -7,6 +7,7 @@ pub mod density;
 pub mod depth;
 mod depth_decode;
 pub mod geometry;
+pub mod graphs;
 #[cfg(feature = "grids")]
 pub mod grids;
 pub mod image_canvas;

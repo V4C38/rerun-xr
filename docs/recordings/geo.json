@@ -1,0 +1,83 @@
+{
+  "feature": "GeoMap/tiles",
+  "status": "software accepted: original-source/wire, actual Unity GPU and controls, compatibility regressions and signed ARM64 package pass",
+  "dataset_root": "$RERUN_XR_DATASETS/m5/geo",
+  "original_sources": [
+    {
+      "path": "hurdat2-1851-2025-092326.txt",
+      "url": "https://www.nhc.noaa.gov/data/hurdat/hurdat2-1851-2025-092326.txt",
+      "bytes": 7071568,
+      "sha256": "75202780ce56c8458f16fbef5fb8a026b99b00878dbb95c458211b3e6ef125b4",
+      "license": "NOAA/NHC public domain; https://www.weather.gov/disclaimer"
+    },
+    {
+      "path": "ne_110m_land.geojson",
+      "url": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_land.geojson",
+      "bytes": 138160,
+      "sha256": "9e0729ee253ca7d7a5c4ae9395fb1902264c5377c52e224d13dd85010e2835d9",
+      "license": "Natural Earth public domain; https://www.naturalearthdata.com/about/terms-of-use/"
+    }
+  ],
+  "derived_recording": {
+    "path": "derived-katrina/noaa-katrina.rrd",
+    "bytes": 59744,
+    "sha256": "1117a9f25df6138ef575fbe88eb5da11ba46f415574a7dbedc78acc36b32658d",
+    "original_observations": 34,
+    "source": "NOAA/NHC Katrina AL122005 best-track rows",
+    "streams": [
+      {
+        "path": "/original/observations",
+        "kind": "GeoPoints",
+        "semantics": "34 unchanged original positions, static archive"
+      },
+      {
+        "path": "/original/current_position",
+        "kind": "GeoPoints",
+        "semantics": "original positions at unchanged native original times"
+      },
+      {
+        "path": "/derived/observed_track_prefix",
+        "kind": "GeoLineStrings",
+        "semantics": "derived prefix composed only of unchanged original observations"
+      }
+    ],
+    "derived_configuration": [
+      "SDK RRD container",
+      "point styles",
+      "recorded Horizontal/Tabs/Map blueprint",
+      "line prefix visualization",
+      "357 Natural Earth raster XYZ tiles"
+    ],
+    "not_an_original_robot_recording": true
+  },
+  "source_reference": {
+    "path": "derived-katrina/source-reference.json",
+    "sha256": "0fa166dd8dea58f3a2f181350e6187923670606cc754d57b66774b3be2456d47",
+    "preserves": [
+      "original text line",
+      "native i64 time as decimal string",
+      "original lat/lon ordering",
+      "f64 byte patterns"
+    ]
+  },
+  "public_provider_test_requests": 0,
+  "hardware_verified": false,
+  "acceptance": {
+    "rust_passed": 502,
+    "rust_ignored": 17,
+    "strict_all_target_clippy": "passed",
+    "actual_unity": "passed",
+    "gpu_pixel_assertions": 41,
+    "shared_graphic_batches": 2,
+    "compatibility_replays": [
+      "go2",
+      "ros-scan",
+      "graph",
+      "table"
+    ],
+    "portable_loopbacks": 10,
+    "apk_sha256": "bee2402058af2ed541a811c008127e561953a2e7c330bd873de03531836f9ebe",
+    "hardware_verified": false,
+    "public_provider_requests": 0
+  }
+}

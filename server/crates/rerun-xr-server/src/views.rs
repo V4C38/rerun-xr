@@ -60,6 +60,7 @@ impl Layout {
             .context("Missing source inventory entities")?;
         let mut tensors = BTreeSet::new();
         let mut graphs = BTreeSet::new();
+        let mut geo = BTreeSet::new();
         let mut states = BTreeSet::new();
         let mut bars = BTreeSet::new();
         let mut images = BTreeSet::new();
@@ -83,6 +84,12 @@ impl Layout {
                 .any(|d| d.starts_with("rerun.archetypes.BarChart:"))
             {
                 bars.insert(path.clone());
+            }
+            if descriptors.iter().filter_map(Value::as_str).any(|d| {
+                d.starts_with("rerun.archetypes.GeoPoints:")
+                    || d.starts_with("rerun.archetypes.GeoLineStrings:")
+            }) {
+                geo.insert(path.clone());
             }
             if descriptors.iter().filter_map(Value::as_str).any(|d| {
                 d.starts_with("rerun.archetypes.GraphNodes:")
@@ -239,7 +246,7 @@ impl Layout {
                 (id, path)
             })
             .collect();
-        let data_views = tensors
+        let mut data_views: Vec<DataView> = tensors
             .into_iter()
             .map(|path| ("Tensor", path))
             .chain(graphs.into_iter().map(|path| ("Graph", path)))
@@ -256,6 +263,16 @@ impl Layout {
                 }
             })
             .collect();
+        if !geo.is_empty() {
+            let view_id = next;
+            next += 1;
+            data_views.extend(geo.into_iter().map(|path| DataView {
+                view_id,
+                class: "Map".into(),
+                settings: json!({}),
+                path,
+            }));
+        }
         let mut result = Self {
             data_views,
             text_log_views,
@@ -473,6 +490,19 @@ impl Layout {
                         });
                     }
                 }
+                "Map" => {
+                    layout
+                        .data_views
+                        .extend(members.iter().map(|path| DataView {
+                            view_id: *id,
+                            class: "Map".into(),
+                            path: path.to_string(),
+                            settings: recorded_data_settings(
+                                &recorded.views[id],
+                                &path.to_string(),
+                            ),
+                        }));
+                }
                 "Dataframe" => {
                     layout
                         .data_views
@@ -561,7 +591,7 @@ impl Layout {
                 "Spatial3D" => 8,
                 "Spatial2D" | "TimeSeries" | "Tensor" => 32,
                 "Graph" => 16,
-                "Dataframe" | "StateTimeline" | "BarChart" => 8,
+                "Map" | "Dataframe" | "StateTimeline" | "BarChart" => 8,
                 "TextLog" | "TextDocument" => 32,
                 _ => 64,
             };
@@ -615,6 +645,7 @@ impl Layout {
             count("Dataframe") <= 8,
             "Visible Dataframe panel budget is8"
         );
+        ensure!(count("Map") <= 8, "Visible Map panel budget is8");
         ensure!(count("Graph") <= 16, "Visible Graph panel budget is16");
         ensure!(
             count("StateTimeline") + count("BarChart") <= 8,
@@ -695,8 +726,18 @@ impl Layout {
             json!({"view_id":0,"class":"Spatial3D","name":"Spatial scene","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(0)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}),
         ];
         let mut panels = Vec::new();
+        let mut data_ids = BTreeSet::new();
         for view in &self.data_views {
-            views.push(json!({"view_id":view.view_id,"class":view.class,"name":view.path,"space_origin":"/","filter":[view.path],"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(view.view_id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
+            if !data_ids.insert(view.view_id) {
+                continue;
+            }
+            let paths = self
+                .data_views
+                .iter()
+                .filter(|v| v.view_id == view.view_id)
+                .map(|v| v.path.clone())
+                .collect::<Vec<_>>();
+            views.push(json!({"view_id":view.view_id,"class":view.class,"name":if view.class=="Map"{"Geographic recording"}else{&view.path},"space_origin":"/","filter":paths,"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(view.view_id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
             panels.push(json!({"view_id":view.view_id,"share":1}));
         }
         for (id, path) in &self.image_views {

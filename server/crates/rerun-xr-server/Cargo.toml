@@ -19,6 +19,8 @@ re_log_types.workspace = true
 rerun_xr_ingest = { path = "../rerun_xr_ingest", features = ["paging", "ros", "grids", "volumes", "splats", "tables"] }
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }
 rerun_xr_scene = { path = "../rerun_xr_scene" }
+rerun_xr_geo = { path = "../rerun_xr_geo" }
+tokio-util = {version="0.7",features=["rt"]}
 
 [dev-dependencies]
 tempfile.workspace = true

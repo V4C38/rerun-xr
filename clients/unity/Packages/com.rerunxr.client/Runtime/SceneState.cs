@@ -79,13 +79,13 @@ namespace RerunXR.Client
             if(snapshot.volume_gpu_bytes<8*1024*1024||snapshot.volume_gpu_bytes>128*1024*1024)throw new InvalidDataException("Invalid volume GPU budget");
             if(snapshot.splat_gpu_bytes<8*1024*1024||snapshot.splat_gpu_bytes>256*1024*1024||snapshot.max_splats<1||snapshot.max_splats>1000000||snapshot.max_splat_sh_degree<0||snapshot.max_splat_sh_degree>3)throw new InvalidDataException("Invalid splat budget acknowledgement");
             long renderedSplats=0;
-            var labelCount=0; var labelBytes=0;var documentBytes=0;var graphBytes=0;var graphViews=new HashSet<uint>();var tableViews=new HashSet<uint>();var categoryViews=new HashSet<uint>();int categoryBytes=0,barVertices=0;
+            var labelCount=0; var labelBytes=0;var documentBytes=0;var graphBytes=0;var graphViews=new HashSet<uint>();var tableViews=new HashSet<uint>();var geoViews=new HashSet<uint>();var categoryViews=new HashSet<uint>();int categoryBytes=0,barVertices=0;
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
-            foreach (var name in new[] { "points", "images", "depth", "meshes", "splats", "volumes", "transforms", "video_transcoded", "graphs" })
+            foreach (var name in new[] { "points", "images", "depth", "meshes", "splats", "volumes", "transforms", "video_transcoded", "graphs", "geo" })
             {
                 var value = snapshot.class_rates[name]; if (value == null) continue;
-                var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "depth" || name == "splats" || name == "graphs" || name == "video_transcoded") ? 5 : 10;
+                var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "depth" || name == "splats" || name == "graphs" || name=="geo" || name == "video_transcoded") ? 5 : 10;
                 if (value.Type != JTokenType.Integer || !int.TryParse(value.ToString(Formatting.None), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) || cap < snapshot.min_rate || cap > maximum) throw new InvalidDataException("Invalid scene class rate");
                 caps[name] = cap;
             }
@@ -113,6 +113,7 @@ namespace RerunXR.Client
                 if(entity.kind=="series" && entity.Parameters["channels"]?.Type!=JTokenType.Null && entity.Parameters["channels"]!=null){var channels=PlotChannelStyle.Read(entity.Parameters["channels"]!);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null){var tile=new SeriesTile(bytes);if(tile.ViewId!=entity.view_id||!tile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("Plot source metadata does not match SERS resource");}}}
                 if(entity.kind=="splats"){var p=SplatParameters.Read(entity.Parameters);renderedSplats+=p.rendered_splats;if(renderedSplats>snapshot.max_splats||p.delivered_degree>snapshot.max_splat_sh_degree||entity.blob_ids.Length<1||entity.blob_ids.Length>16)throw new InvalidDataException("Splat scene exceeds acknowledged admission");if(blobs!=null&&entity.blob_ids.All(id=>blobs.Get(id)!=null))p.Validate(entity.blob_ids.Select(id=>new SplatTile(blobs.Get(id)!)).ToArray());}
                 if(entity.kind=="table"){if(!tableViews.Add(entity.view_id)||tableViews.Count>8||entity.blob_ids.Length!=0||entity.resource_blob_ids.Length!=0)throw new InvalidDataException("Table panel resource/admission invalid");_=TablePanel.Read(entity.view_id,entity.entity_idx,entity.Parameters["table"]as JObject);}
+                if(entity.kind=="geo"){if(!geoViews.Add(entity.view_id)||geoViews.Count>8||entity.blob_ids.Length!=0||entity.resource_blob_ids.Length!=0)throw new InvalidDataException("Invalid map presentation admission");_=StrictJson.Unsigned64(entity.Parameters["geo_revision"]);if(!(entity.Parameters["member_ids"]is JArray ids)||ids.Count==0||ids.Count>8192||ids.Select(v=>GeoPanel.UInt(v,"member")).Distinct().Count()!=ids.Count||!ids.Any(v=>GeoPanel.UInt(v,"member")==entity.entity_idx))throw new InvalidDataException("Invalid map source membership");}
                 if(entity.kind=="states"||entity.kind=="bars"){
                     if(!categoryViews.Add(entity.view_id)||categoryViews.Count>8||entity.blob_ids.Length!=0||entity.resource_blob_ids.Length!=0)throw new InvalidDataException("Categorical resource/admission invalid");
                     var data=entity.Parameters["categorical"]as JObject;categoryBytes+=PanelJson.Utf8Size(data?.ToString(Formatting.None)??"");if(categoryBytes>4*1024*1024)throw new InvalidDataException("Categorical metadata exceeds4MiB");

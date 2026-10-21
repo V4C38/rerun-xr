@@ -646,7 +646,20 @@ pub(crate) fn plan(
                 paths.entry(view.path.clone()).or_insert(PageEntity {
                     path: view.path.clone(),
                     spatial: false,
-                    range: None,
+                    range: if view.class == "Map" {
+                        client
+                            .recorded_plan
+                            .as_ref()
+                            .and_then(|p| {
+                                p.views
+                                    .get(&crate::recorded_views::delivery_view(view.view_id))
+                            })
+                            .and_then(|v| v.entity_ranges.get(&view.path))
+                            .copied()
+                            .flatten()
+                    } else {
+                        None
+                    },
                     sample_times: vec![],
                 });
             }
@@ -1196,6 +1209,7 @@ fn retained_application_bytes(client: &ClientSession, hub: &StoreHub) -> Result<
                 .checked_mul(4)
                 .and_then(|graph| bytes.checked_add(graph))
         })
+        .and_then(|bytes| bytes.checked_add(client.geo.estimated_bytes().saturating_mul(2)))
         .and_then(|bytes| bytes.checked_add(client.selection_offers.estimated_bytes()))
         .and_then(|bytes| bytes.checked_add(hub.live_cache_bytes()))
         .and_then(|bytes| bytes.checked_add(64 * 1024 * 1024))
@@ -1217,6 +1231,9 @@ pub(crate) fn inherit_delivery(candidate: &mut ClientSession, previous: &ClientS
     candidate.image_epochs = previous.image_epochs.clone();
     candidate.volume_epochs = previous.volume_epochs.clone();
     candidate.splat_epochs = previous.splat_epochs.clone();
+    candidate
+        .geo
+        .inherit_delivery(&previous.geo, &candidate.subscribed);
     candidate.graph.layouts = previous.graph.layouts.clone();
     candidate.graph.last_advance = previous.graph.last_advance.clone();
     candidate.volume_encoded = previous.volume_encoded.clone();
@@ -1257,6 +1274,9 @@ fn recorded_plan(
     if client.tensor_slices {
         planned.enable_provider("Tensor")?;
     }
+    if client.geo.enabled {
+        planned.enable_provider("Map")?;
+    }
     if client.graph.enabled {
         planned.enable_provider("Graph")?;
     }
@@ -1278,6 +1298,7 @@ fn recorded_plan(
         if view.view.reason.is_some()
             && !(client.tensor_slices && view.view.wire_class == "Tensor"
                 || client.graph.enabled && view.view.wire_class == "Graph"
+                || client.geo.enabled && view.view.wire_class == "Map"
                 || client.categories.states_enabled && view.view.wire_class == "StateTimeline"
                 || client.categories.bars_enabled && view.view.wire_class == "BarChart")
         {
@@ -1403,6 +1424,7 @@ fn paging_caps(client: &ClientSession) -> Vec<u32> {
         client.splat.cap,
         client.video_transcoded_cap,
         client.graph.cap,
+        client.geo.cap,
     ]
     .into_iter()
     .collect::<BTreeSet<_>>()

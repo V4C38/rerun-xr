@@ -7,6 +7,7 @@ type Socket =
 const TOKEN: &str = "integration-test-token-long-enough";
 async fn start(hub: StoreHub) -> Result<(String, tokio::task::JoinHandle<()>)> {
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        geo_tiles: None,
         paged: None,
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: true,
@@ -277,7 +278,7 @@ fn scene_reports_authoritative_class_caps_after_success_and_failed_budget() -> R
     let scene = frames.iter().find(|f| f["type"] == "scene").unwrap();
     assert_eq!(
         scene["class_rates"],
-        json!({"graphs":5,"points":9,"images":10,"depth":5,"meshes":2,"splats":5,"volumes":2,"transforms":30,"video_transcoded":5})
+        json!({"geo":5,"graphs":5,"points":9,"images":10,"depth":5,"meshes":2,"splats":5,"volumes":2,"transforms":30,"video_transcoded":5})
     );
     assert_eq!(scene["min_rate"], 1.0);
     assert!(

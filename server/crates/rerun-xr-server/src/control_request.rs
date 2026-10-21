@@ -146,7 +146,7 @@ pub(crate) fn apply(
                 tan_half_fov,
             });
         }
-        Request::TextLog(_) | Request::Table(_) => unreachable!(),
+        Request::TextLog(_) | Request::Table(_) | Request::GeoView(_) => unreachable!(),
         Request::VideoFailed {
             stream_id,
             entity_idx,
@@ -210,6 +210,7 @@ pub(crate) fn apply(
             }
             candidate.visible = !views.is_empty();
             candidate.subscribed = views.iter().copied().collect();
+            candidate.geo.retain_views(&candidate.subscribed, changed);
             frames.push(json!({"type":"subscription","views":views}));
         }
         Request::Hello { .. } => bail!("Session is already authenticated"),

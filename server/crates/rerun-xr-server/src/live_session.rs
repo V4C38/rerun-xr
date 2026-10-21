@@ -54,6 +54,7 @@ impl ClientSession {
         blobs
             .checked_mul(4)
             .and_then(|n| n.checked_add(self.graph.estimated_bytes().saturating_mul(2)))
+            .and_then(|n| n.checked_add(self.geo.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(self.selection_offers.estimated_bytes()))
             .and_then(|n| n.checked_add(self.tables.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(grid))
@@ -273,6 +274,7 @@ impl LiveClient {
                     scene_parts::Class::Splats => Some("splats"),
                     scene_parts::Class::Volumes => Some("volumes"),
                     scene_parts::Class::Graphs => Some("graphs"),
+                    scene_parts::Class::Geo => Some("geo"),
                     scene_parts::Class::Video if cap_hz < 30 => Some("video_transcoded"),
                     _ => None,
                 };
@@ -531,6 +533,22 @@ impl LiveClient {
                 }
             }
         }
+        if client.geo.enabled
+            && let Some(layout) = &client.layout
+        {
+            let mut views = BTreeSet::new();
+            for view in layout.data_views.iter().filter(|v| v.class == "Map") {
+                if views.insert(view.view_id) {
+                    add(
+                        view.view_id,
+                        &view.path,
+                        scene_parts::Class::Geo,
+                        client.geo.cap,
+                        false,
+                    );
+                }
+            }
+        }
         if let Some(layout) = &client.layout {
             let mut seen = BTreeSet::new();
             for view in &layout.data_views {
@@ -569,6 +587,7 @@ impl LiveClient {
                             scene_parts::Class::Splats => client.splat.cap,
                             scene_parts::Class::Volumes => client.volume.cap,
                             scene_parts::Class::Graphs => client.graph.cap,
+                            scene_parts::Class::Geo => client.geo.cap,
                             scene_parts::Class::Tables => 5,
                             scene_parts::Class::Video
                                 if part["params"]["rate_class"] == "video_transcoded" =>
@@ -626,6 +645,7 @@ impl LiveClient {
                 9 => Some("transforms"),
                 10 => Some("splats"),
                 11 => Some("graphs"),
+                16 => Some("geo"),
                 5 if membership.cap_hz < 30 => Some("video_transcoded"),
                 _ => None,
             };
@@ -690,6 +710,7 @@ impl LiveClient {
                         }
                     }
                 }
+                mark_geo_dirty(client, &mut dirty);
                 for view in mark_graph_dirty(client, &mut dirty) {
                     if self
                         .acknowledged_graphs
@@ -780,6 +801,7 @@ impl LiveClient {
                 10 => scene_parts::Class::Splats,
                 8 => scene_parts::Class::Volumes,
                 11 => scene_parts::Class::Graphs,
+                16 => scene_parts::Class::Geo,
                 12 => scene_parts::Class::Tables,
                 14 => scene_parts::Class::States,
                 15 => scene_parts::Class::Bars,
@@ -875,6 +897,27 @@ fn mark_graph_dirty(
         }
     }
     changed
+}
+
+fn mark_geo_dirty(client: &ClientSession, dirty: &mut rerun_xr_ingest::live::dirty::DirtySnapshot) {
+    if !client.geo.enabled {
+        return;
+    }
+    let Some(layout) = &client.layout else { return };
+    let original = dirty.clone();
+    let mut groups = BTreeMap::<u32, Vec<&str>>::new();
+    for view in layout
+        .data_views
+        .iter()
+        .filter(|v| v.class == "Map" && client.subscribed.contains(&v.view_id))
+    {
+        groups.entry(view.view_id).or_default().push(&view.path);
+    }
+    for paths in groups.values() {
+        if paths.iter().any(|p| original.contains(&(*p).into(), false)) {
+            dirty.entities.insert(paths[0].into());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1045,6 +1088,7 @@ mod tests {
             LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
         let token = "live-websocket-test-token-long-enough";
         let app = App {
+            geo_tiles: None,
             paged: None,
             hub,
             token: Arc::new(token.into()),
@@ -1331,6 +1375,7 @@ mod tests {
         let (mut source, address) =
             LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
         let app = App {
+            geo_tiles: None,
             paged: None,
             hub,
             token: Arc::new("live-metadata-test-token-long-enough".into()),

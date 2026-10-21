@@ -22,7 +22,7 @@ gates are tracked separately.
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Network adaptation and 30-minute live/device stress acceptance |
-| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, text/Markdown and CJK/emoji software verified | Geo/audio, complex blueprint mappings, plus hardware gates |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown and CJK/emoji software verified | Audio, complex blueprint mappings, plus hardware gates |
 | M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution, persistent settings, performance, hardware connectivity and store submission |
 
@@ -33,6 +33,29 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Geographic maps and tiles (software accepted)
+
+Recorded Map views now retain original f64 latitude/longitude, native source clocks
+and RowIds through indexed replay, source inspection, independent viewports and
+production clipped geographic rendering. Original NOAA Katrina observations and
+explicitly derived Natural Earth tiles provide authentic public-source evidence;
+the RRD layout, observed-track prefixes and styles are derived visualizations.
+Actual Unity verifies 41 independent GPU pixels, pointer18 pan/reset, two-ray zoom,
+independent shared-source views, reverse seeks and hide/reopen with two shared
+graphic batches. No public-provider requests were made during acceptance.
+
+The shared image cache's top-row texture origin is honored by map UVs. Normal and
+rapid reactivation resend full source arrays; queued limits survive background
+delivery, and late tile growth rejects transactionally without closing the source
+session. Source, licensed tile bytes, malformed input, bounded service/cache,
+original member inspection and budget rollback pass ordinary-RRD wire checks.
+All 502 Rust tests (17 ignored), strict Clippy, formatting, managed checks, focused renderer/portable regressions
+and a fresh signed Android package pass. See [Geo protocol and bounds](PROTOCOL-GEO.md)
+and [source provenance](recordings/geo.json). Public-provider/account behavior and
+physical headset rendering, ergonomics and throughput remain unverified.
+
+APK SHA256: `bee2402058af2ed541a811c008127e561953a2e7c330bd873de03531836f9ebe`.
 
 ## State timeline and bar chart panels (software accepted)
 

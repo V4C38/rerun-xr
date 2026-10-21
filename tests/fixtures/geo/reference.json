@@ -1,0 +1,11 @@
+{
+  "producer": "scripts/build-geo-wire-golden.py; independent Python stdlib",
+  "source_latlon_bits": [
+    "75a39b6ecd8f4b40",
+    "77bec1d3adf92940"
+  ],
+  "dateline_dx": 1.6090607642999635,
+  "metre_radius_pixels": 0.07338710896754383,
+  "native_time": "1792330155551222001",
+  "tile_u64": "18446744073709551615"
+}

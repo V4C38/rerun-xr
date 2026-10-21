@@ -4759,6 +4759,7 @@ dependencies = [
  "re_sdk_types",
  "re_video",
  "rerun_xr_connectivity",
+ "rerun_xr_geo",
  "rerun_xr_ingest",
  "rerun_xr_protocol",
  "rerun_xr_scene",
@@ -4767,6 +4768,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
 ]
 
 [[package]]
@@ -4795,6 +4797,23 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "url",
+]
+
+[[package]]
+name = "rerun_xr_geo"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "httpdate",
+ "image",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -5641,6 +5660,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

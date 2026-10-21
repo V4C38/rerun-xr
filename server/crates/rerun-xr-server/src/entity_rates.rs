@@ -22,7 +22,8 @@ impl EntityRates {
                 "video_transcoded",
                 "splats",
                 "volumes",
-                "graphs"
+                "graphs",
+                "geo"
             ]
             .contains(&class),
             "Unknown entity rate class"

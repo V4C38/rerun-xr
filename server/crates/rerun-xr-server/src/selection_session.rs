@@ -142,6 +142,7 @@ impl ClientSession {
             "splats" => self.splat.cap,
             "volumes" => self.volume.cap,
             "graphs" => self.graph.cap,
+            "geo" => self.geo.cap,
             _ => anyhow::bail!("Unknown source rate class"),
         })
     }
@@ -491,7 +492,10 @@ impl ClientSession {
         let classes = available_classes(parts, request.entity_idx);
         let class = request.rate_class.as_deref().unwrap_or_else(|| {
             if part["entity_idx"].as_u64() != Some(u64::from(request.entity_idx))
-                && !matches!(part["kind"].as_str(), Some("graph" | "states" | "bars"))
+                && !matches!(
+                    part["kind"].as_str(),
+                    Some("geo" | "graph" | "states" | "bars")
+                )
             {
                 "transforms"
             } else {
@@ -514,7 +518,7 @@ impl ClientSession {
         } else {
             &part["rate"]
         };
-        let rate=self.rate_cap(class).ok().filter(|_|classes.iter().any(|allowed|allowed==class)).map(|cap|json!({"rate_class":class,"class_cap":cap,"hz":self.entity_rates.desired(&path,class),"effective_hz":self.entity_rates.effective(&path,class,cap),"source_hz":delivery["source_hz"].as_f64().unwrap_or(0.),"delivered_hz":delivery["delivered_hz"].as_f64().unwrap_or(0.).min(delivery["source_hz"].as_f64().unwrap_or(0.)),"reason":if class=="graphs"{json!("Graph rates describe the aggregate panel; each source is sampled at its own entity cap")}else{part["params"]["reason"].clone()}}));
+        let rate=self.rate_cap(class).ok().filter(|_|classes.iter().any(|allowed|allowed==class)).map(|cap|json!({"rate_class":class,"class_cap":cap,"hz":self.entity_rates.desired(&path,class),"effective_hz":self.entity_rates.effective(&path,class,cap),"source_hz":delivery["source_hz"].as_f64().unwrap_or(0.),"delivered_hz":delivery["delivered_hz"].as_f64().unwrap_or(0.).min(delivery["source_hz"].as_f64().unwrap_or(0.)),"reason":if class=="graphs"{json!("Graph rates describe the aggregate panel; each source is sampled at its own entity cap")}else if class=="geo"{json!("Geographic rates describe the aggregate panel; each source is sampled at its own entity cap")}else{part["params"]["reason"].clone()}}));
         if let Some(hit) = &request.hit {
             self.selection_offers
                 .record_hit(crate::selection_offers::ValidatedHit {
@@ -537,7 +541,10 @@ fn component_query_time(part: &Value, request: &Select) -> Result<i64> {
     let tree = request.rate_class.as_deref() == Some("transforms")
         || request.rate_class.is_none()
             && part["entity_idx"].as_u64() != Some(u64::from(request.entity_idx))
-            && !matches!(part["kind"].as_str(), Some("graph" | "states" | "bars"));
+            && !matches!(
+                part["kind"].as_str(),
+                Some("geo" | "graph" | "states" | "bars")
+            );
     if request.hit.is_none()
         && tree
         && let Some(clock) = part["params"]["transform_sources"]
@@ -565,8 +572,9 @@ pub(crate) fn available_classes(parts: &[Value], entity_idx: u32) -> Vec<String>
         .iter()
         .filter(|part| contains_source(part, entity_idx))
     {
-        let direct =
-            part["entity_idx"].as_u64() == Some(u64::from(entity_idx)) || part["kind"] == "graph";
+        let direct = part["entity_idx"].as_u64() == Some(u64::from(entity_idx))
+            || part["kind"] == "graph"
+            || part["kind"] == "geo";
         if direct
             && matches!(
                 part["kind"].as_str(),
@@ -587,6 +595,7 @@ pub(crate) fn available_classes(parts: &[Value], entity_idx: u32) -> Vec<String>
                         | "volume"
                         | "splats"
                         | "graph"
+                        | "geo"
                 )
             )
         {
@@ -642,6 +651,10 @@ pub(crate) fn describe_rates(
 
 fn contains_source(part: &Value, entity: u32) -> bool {
     part["entity_idx"].as_u64() == Some(u64::from(entity))
+        || part["kind"] == "geo"
+            && part["params"]["member_ids"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id.as_u64() == Some(u64::from(entity))))
         || part["params"]["transform_sources"]
             .as_array()
             .is_some_and(|sources| {

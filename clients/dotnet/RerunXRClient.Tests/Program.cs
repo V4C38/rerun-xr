@@ -8,7 +8,7 @@ static void RejectControl(Action action,string message){try{action();}catch(Cont
 
 CategoricalChecks.Run();
 await ConnectivityChecks.Run(Array.Empty<string>());
-PagingChecks.Run(); GraphChecks.Run(); TableChecks.Run(); await NavigationChecks.Run();
+GeoChecks.Run(); PagingChecks.Run(); GraphChecks.Run(); TableChecks.Run(); await NavigationChecks.Run();
 RasterCanvasSnapshotChecks.Run();
 TensorChecks.Run();
 VolumeChecks.Run();

@@ -78,6 +78,7 @@ pub(crate) fn valid_class(class: &str) -> bool {
             | "splats"
             | "volumes"
             | "graphs"
+            | "geo"
     )
 }
 pub(crate) fn entity_cap(path: &EntityPath, class_cap: u32, class: &str) -> u32 {

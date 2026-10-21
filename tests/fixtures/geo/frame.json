@@ -1,0 +1,86 @@
+{
+  "type": "geo",
+  "version": 1,
+  "view_id": 8,
+  "feature_revision": 18446744073709551615,
+  "viewport_revision": 9223372036854775808,
+  "control_id": 0,
+  "source_store_id": "original-source",
+  "timeline": "recording",
+  "center": [
+    10.0,
+    179.9
+  ],
+  "zoom": 3.5,
+  "default_center": [
+    10.0,
+    179.9
+  ],
+  "default_zoom": 3.5,
+  "requested_provider": "OpenStreetMap",
+  "provider": "Explicit local fixture",
+  "provider_reason": null,
+  "source_reason": null,
+  "attribution": "Explicit synthetic wire fixture; source recordings are separate",
+  "mercator_clamped": 1,
+  "longitude_wrapped": 1,
+  "tiles": [
+    {
+      "z": 3,
+      "x": 0,
+      "y": 3,
+      "wrap": 1,
+      "blob_id": 18446744073709551615
+    }
+  ],
+  "features": [
+    {
+      "entity_idx": 7,
+      "instance": 0,
+      "kind": "points",
+      "latlon": [
+        [
+          55.1234567890123,
+          12.9876543210987
+        ]
+      ],
+      "rgba": [
+        10,
+        20,
+        30,
+        40
+      ],
+      "radius": -3.5,
+      "sample_time": 1792330155551222001,
+      "source_row_id": "row_182342300C5F8C327a7b4a6e5a379ac4"
+    },
+    {
+      "entity_idx": 9,
+      "instance": 4,
+      "kind": "line",
+      "latlon": [
+        [
+          10.0,
+          179.9
+        ],
+        [
+          10.0,
+          -179.9
+        ],
+        [
+          90.0,
+          540.0
+        ]
+      ],
+      "rgba": [
+        41,
+        42,
+        43,
+        44
+      ],
+      "radius": 1000.0,
+      "sample_time": null,
+      "source_row_id": "row_182342300C5F8C327a7b4a6e5a379ac5"
+    }
+  ]
+}

@@ -80,6 +80,7 @@ async fn open_peer(
         PageBudget::new(2 * 1024 * 1024 * 1024)?,
     );
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        geo_tiles: None,
         paged: Some(owner.clone()),
         hub: owner.metadata.clone(),
         auto_layout: true,

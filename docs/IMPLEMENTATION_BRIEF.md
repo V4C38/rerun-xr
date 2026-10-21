@@ -1640,7 +1640,13 @@ original Zachary observations, derived degree bars, 24 seeks, hide/restore,
 playback and signed ARM64 package gates. Eleven native numeric formats and
 million-bin temporal density use explicitly authored supplements. Complex
 selectors/replacement mappings remain software coverage gaps with visible
-diagnostics; GeoMap and audio remain separate whole features. See
+diagnostics; audio remains a separate whole feature. Geographic maps now pass
+original NOAA source/wire/GPU/pointer/viewport/reverse/hide/reopen checks, 502 Rust
+tests (17 ignored), strict checks, compatibility replay and a signed ARM64 package.
+Map UVs honor the shared image origin; normal/rapid reopen resends original
+features, and queued limits/late tile growth retain transactional delivery.
+Licensed offline Natural Earth tiles are explicitly derived; public-provider
+account/network execution and physical headset gates remain open. See
 [implementation details](STATE_TIMELINE_BAR_CHART.md).
 
 Whole-feature delivery status: static/4D MRI volumes are software accepted.

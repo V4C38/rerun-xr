@@ -3,6 +3,10 @@ mod connectivity_clock;
 #[cfg(test)]
 mod connectivity_tests;
 mod control_request;
+#[cfg(test)]
+mod geo_integration_tests;
+mod geo_session;
+mod geo_tiles;
 mod graph_session;
 mod grid_session;
 mod image_admission;
@@ -74,7 +78,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Parser)]
+#[derive(Parser, Clone)]
 #[command(
     name = "RerunXRServer",
     about = "Rerun XR recording replay and live source server",
@@ -142,9 +146,23 @@ struct Args {
     /// Local root for recorded ROS package/file mesh resources. No network fetching.
     #[arg(long)]
     ros_resource_root: Option<PathBuf>,
+    #[arg(long)]
+    no_map_tiles: bool,
+    #[arg(long)]
+    map_tile_cache: Option<PathBuf>,
+    #[arg(long)]
+    map_tile_directory: Option<PathBuf>,
+    #[arg(long)]
+    map_tile_url: Option<String>,
+    #[arg(
+        long,
+        default_value = "rerun-xr/0.1 (recording viewer; current viewport tiles)"
+    )]
+    map_user_agent: String,
 }
 #[derive(Clone)]
 struct App {
+    geo_tiles: Option<Arc<geo_tiles::Service>>,
     paged: Option<Arc<paging_session::FileOwner>>,
     hub: Arc<Mutex<StoreHub>>,
     token: Arc<String>,
@@ -256,6 +274,7 @@ async fn run() -> Result<()> {
     } else {
         None
     };
+    let geo_args = args.clone();
     let preparing = paged.is_some();
     let hub = tokio::task::spawn_blocking(move || -> Result<_> {
         if preparing {Ok(StoreHub::default())} else if let Some(path) = args.file {
@@ -331,6 +350,7 @@ async fn run() -> Result<()> {
     };
     let status_live = live.clone();
     let network_lease: Arc<dyn Send + Sync> = Arc::new((_network_memory, _network_replay_memory));
+    let geo_tiles = geo_tiles::configure(&geo_args, paged.clone(), live.clone())?;
     let server = rerun_xr_connectivity::server::Server::start(network_config, |binding| {
         binding.gate.retain_network_lease(network_lease.clone());
         Router::new()
@@ -338,6 +358,7 @@ async fn run() -> Result<()> {
             .route("/rerun-xr", get(upgrade))
             .route("/health", get(|| async { "RerunXRServer\n" }))
             .with_state(App {
+                geo_tiles,
                 paged: paged.clone(),
                 hub,
                 token: Arc::new(binding.token.expose().into()),
@@ -524,6 +545,8 @@ enum Request {
     TextLog(panels_session::TextLogRequest),
     #[serde(rename = "tensor_slice_request")]
     TensorSlice(tensor_session::Request),
+    #[serde(rename = "geo_view_request")]
+    GeoView(geo_session::Request),
     #[serde(rename = "categorical_view_request")]
     CategoricalView(categorical_session::Request),
     #[serde(rename = "table_request")]
@@ -616,6 +639,7 @@ struct ClientSession {
     tensor_encoded: std::collections::BTreeMap<(u64, usize), tensor_session::Encoded>,
     tensor_slices: bool,
     graph: graph_session::State,
+    geo: geo_session::State,
     categories: categorical_session::State,
     tables: table_session::State,
     tensor_controls: std::collections::BTreeMap<(u32, u32), tensor_session::Controls>,
@@ -704,6 +728,7 @@ impl Default for ClientSession {
             splat_epochs: Default::default(),
             tensor_encoded: Default::default(),
             tensor_slices: false,
+            geo: geo_session::State::default(),
             tables: table_session::State::default(),
             categories: categorical_session::State::default(),
             graph: graph_session::State {
@@ -781,6 +806,17 @@ impl ClientSession {
         let volume = self
             .volume
             .updated(rates.as_ref(), budgets.as_ref(), self.min_rate)?;
+        let mut geo_cap = self.geo.cap;
+        if let Some(value) = rates.as_ref().and_then(|v| v.get("geo")) {
+            geo_cap = value
+                .as_u64()
+                .context("geo cap must be an integer")?
+                .try_into()?;
+            ensure!(
+                (1..=5).contains(&geo_cap) && f64::from(geo_cap) >= self.min_rate,
+                "geo cap must be1..5Hz and respect min_rates"
+            );
+        }
         let mut graph_cap = self.graph.cap.max(1);
         if let Some(value) = rates.as_ref().and_then(|v| v.get("graphs")) {
             let hz = value.as_u64().context("Graph rate must be unsigned")?;
@@ -966,10 +1002,12 @@ impl ClientSession {
         self.transform_cap = transform_cap;
         self.instance_budget = instance_budget;
         self.graph.cap = graph_cap;
+        self.geo.cap = geo_cap;
         self.mesh_cap = mesh_cap;
         self.image_cap = image_cap;
         self.image_pixels = image_pixels;
         self.texture_pixels = texture_pixels;
+        self.geo.pixel_limit = (texture_pixels / 4).min(4 * 1024 * 1024);
         self.triangle_budget = triangle_budget;
         self.label_budget = label_budget;
         self.depth_cap = depth_cap;
@@ -1068,6 +1106,7 @@ impl ClientSession {
         self.image_epochs.clear();
         self.splat_epochs.clear();
         self.graph.clear();
+        self.geo.clear();
         self.tensor_encoded.clear();
         self.tensor_controls.clear();
         self.tensor_epochs.clear();
@@ -1479,13 +1518,15 @@ impl ClientSession {
                     * usize::from(u16::from_le_bytes([frame[26], frame[27]]))
             })
             .sum();
+        let geo_texture_reservation = geo_session::texture_reservation(self)?;
         let texture_available = self
             .texture_pixels
             .checked_sub(
                 material_texture_pixels
                     + video_pixels
                     + self.video_texture_reservation
-                    + retained.texture_pixels,
+                    + retained.texture_pixels
+                    + geo_texture_reservation,
             )
             .context("Material and video textures exceed max_texture_px")?;
         let grid_candidates =
@@ -2428,6 +2469,7 @@ impl ClientSession {
         }
         tensor_session::extract(self, hub, &mut entities, &mut blobs, &mut decimated)?;
         graph_session::extract(self, hub, &mut entities)?;
+        geo_session::extract(self, hub, &mut entities)?;
         table_session::extract(self, hub, &mut entities)?;
         categorical_session::extract(self, hub, &mut entities)?;
         recorded_views::prepare_parts(
@@ -2580,6 +2622,7 @@ impl ClientSession {
                 .saturating_add(self.video_texture_reservation)
                 .saturating_add(self.grid_texture_overlap)
                 .saturating_add(self.image_texture_overlap)
+                .saturating_add(geo_texture_reservation)
                 <= self.texture_pixels,
             "Visible camera, registration and material textures exceed max_texture_px; lower image resolution"
         );
@@ -2725,8 +2768,9 @@ impl ClientSession {
         }
         density_frames.extend([
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","selection_offer":selection_offer,"max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"graphs":self.graph.cap,"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","selection_offer":selection_offer,"max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"geo":self.geo.cap,"graphs":self.graph.cap,"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
+        density_frames.extend(self.geo.messages()?);
         Ok(density_frames)
     }
 }
@@ -3042,6 +3086,11 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|v| v.iter().any(|v| v == "table_panels"));
+    client.geo.background = geo_tiles::background(app.geo_tiles.as_deref());
+    client.geo.enabled = client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|s| s == "geo_maps"));
     client.graph.enabled = client.multi_view
         && client.wire_minor >= 1
         && extensions
@@ -3121,9 +3170,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     rerun_xr_connectivity::session::authenticated(device)?;
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
-            "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
+        "minor":client.wire_minor,"extensions":([if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+            "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
     let mut transcodes = video_transcode::VideoTranscodes::default();
@@ -3178,6 +3227,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             }
         }
     }
+    let mut geo_jobs = geo_tiles::Jobs::new(app.geo_tiles.clone());
+    let mut geo_cleanup = tokio::time::interval(Duration::from_millis(100));
+    geo_cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut playback_metadata = playback::MetadataGate::default();
     let mut live_client = live_session::LiveClient::new()?;
     let mut source_version = (u64::MAX, u64::MAX);
@@ -3188,7 +3240,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let mut tick = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        geo_jobs.sync(&client.geo)?;
         let message = tokio::select! {
+            _=geo_cleanup.tick(),if geo_jobs.pending_cleanup()=>{continue;},
+            Some(completion)=geo_jobs.rx.recv()=>{match geo_jobs.complete(&mut client.geo,completion,usize::MAX){Ok(true)=>{for frame in client.geo.messages()?{send_negotiated(&mut socket,frame,client.metadata_chunks).await?;}},Ok(false)=>{},Err(error)=>failure(&mut socket,"geo_tiles_failed",error).await?,}continue;},
             _ =rerun_xr_connectivity::session::cancelled()=>break,
             message = socket.recv() => { let Some(message) = message else { break; }; message? },
             _ = source_poll.tick(), if app.live.is_some() => {
@@ -3315,6 +3370,20 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 continue;
             }
         }
+        if let Request::GeoView(request) = request {
+            let mut candidate = client.clone();
+            match candidate.geo.request(&request, &candidate.subscribed) {
+                Ok(frames) => {
+                    geo_jobs.retry(request.view_id);
+                    client = candidate;
+                    for frame in frames {
+                        send_negotiated(&mut socket, frame, client.metadata_chunks).await?;
+                    }
+                }
+                Err(error) => failure(&mut socket, "geo_view_failed", error).await?,
+            }
+            continue;
+        }
         if let Request::Table(request) = request {
             let mut candidate = client.clone();
             let result = (|| -> Result<Value> {
@@ -3391,7 +3460,11 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 if !seen.insert(id) {
                     continue;
                 }
-                if let Some(bytes) = client.blobs.get(&id) {
+                if let Some(encoded) = client.geo.encoded.get(&id) {
+                    socket
+                        .send(Message::Binary(encoded.bytes.as_ref().clone().into()))
+                        .await?;
+                } else if let Some(bytes) = client.blobs.get(&id) {
                     socket.send(Message::Binary(bytes.clone().into())).await?;
                 } else {
                     send(&mut socket, json!({"type":"error","code":"blob_unavailable","blob_id":id,"message":format!("Blob {id} is outside the retained scene history")})).await?;
@@ -3553,7 +3626,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         tan_half_fov,
                     });
                 }
-                Request::TextLog(_) | Request::Table(_) => unreachable!(),
+                Request::TextLog(_) | Request::Table(_) | Request::GeoView(_) => unreachable!(),
                 Request::VideoFailed {
                     stream_id,
                     entity_idx,
@@ -3619,6 +3692,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     }
                     candidate.visible = !views.is_empty();
                     candidate.subscribed = views.iter().copied().collect();
+                    candidate.geo.retain_views(&candidate.subscribed, changed);
                     frames.push(json!({"type":"subscription","views":views}));
                 }
                 Request::Hello { .. } => bail!("Session is already authenticated"),
@@ -3701,6 +3775,7 @@ mod tests {
             hub.ingest(&message)?;
         }
         let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+            geo_tiles: None,
             paged: None,
             hub: Arc::new(Mutex::new(hub)),
             auto_layout: false,

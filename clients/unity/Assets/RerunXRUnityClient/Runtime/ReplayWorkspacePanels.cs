@@ -134,8 +134,8 @@ namespace RerunXR.Presentation
             foreach(var id in tabs.Keys.Where(id=>!containers.TryGetValue(id,out var container)||(string)container["kind"]!="Tabs").ToArray()){Destroy(tabs[id].Root);tabs.Remove(id);activeTabs.Remove(id);}
             var groups=representations.GroupBy(e=>e.entity_idx).ToDictionary(g=>g.Key,g=>g.ToArray());source.Clear();
             if(catalog?["entities"] is JArray entities)foreach(var entity in entities.OfType<JObject>()){
-                var id=(uint?)entity["entity_idx"]??0;groups.TryGetValue(id,out var matches);var rep=matches?.FirstOrDefault();
-                source.Add(new Row {Id=id,Path=(string)entity["path"]??"/",Source=(string)entity["source"]??"recording",Unsupported=matches!=null&&matches.Any(v=>v.kind=="unsupported"),Reason=matches==null?"":string.Join("; ",matches.Select(v=>(string)v.Parameters["reason"]).Where(v=>!string.IsNullOrEmpty(v)).Distinct()),Key=rep?.Key??new PresentationKey(0,id)});
+                var id=(uint?)entity["entity_idx"]??0;groups.TryGetValue(id,out var matches);var rep=matches?.FirstOrDefault()??representations.FirstOrDefault(e=>e.kind=="geo"&&(e.Parameters["member_ids"]as JArray)?.Any(member=>StrictJson.Unsigned64(member)==id)==true);
+                source.Add(new Row {Id=id,Path=(string)entity["path"]??"/",Source=(string)entity["source"]??"recording",Unsupported=matches!=null&&matches.Any(v=>v.kind=="unsupported"),Reason=matches==null?"":string.Join("; ",matches.Select(v=>(string)v.Parameters["reason"]).Where(v=>!string.IsNullOrEmpty(v)).Distinct()),Key=new PresentationKey(rep?.view_id??0,id)});
             } else foreach(var entity in groups.Values.Select(group=>group.First()))source.Add(new Row {Id=entity.entity_idx,Path=(string)entity.Parameters["entity_path"]??entity.entity_idx.ToString(),Source="recording",Reason=(string)entity.Parameters["reason"]??"",Unsupported=entity.kind=="unsupported",Key=entity.Key});
             source.Sort((a,b)=>StringComparer.Ordinal.Compare(a.Path,b.Path));RebuildViews();Refilter();
             if(!previous.SetEquals(VisibleViews))VisibilityChanged?.Invoke();

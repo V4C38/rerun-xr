@@ -104,6 +104,11 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         && extensions
             .as_ref()
             .is_some_and(|v| v.iter().any(|v| v == "table_panels"));
+    client.geo.background = geo_tiles::background(app.geo_tiles.as_deref());
+    client.geo.enabled = client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|s| s == "geo_maps"));
     client.graph.enabled = client.multi_view
         && client.wire_minor >= 1
         && extensions
@@ -191,9 +196,9 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     rerun_xr_connectivity::session::authenticated(device)?;
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.replay_prefetch {Some("replay_prefetch")} else {None},if paged_negotiated {Some("paged_replay")} else {None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","replay_prefetch","paged_replay","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":json!({"available":true,"state":"preparing","requires_rrd_footer":true}),
-            "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
+        "minor":client.wire_minor,"extensions":([if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.replay_prefetch {Some("replay_prefetch")} else {None},if paged_negotiated {Some("paged_replay")} else {None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","replay_prefetch","paged_replay","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":json!({"available":true,"state":"preparing","requires_rrd_footer":true}),
+            "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut connection = Connection {
         metadata_gate: crate::playback::MetadataGate::default(),
@@ -205,6 +210,9 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         transcodes: video_transcode::VideoTranscodes::default(),
         owner: owner.clone(),
     };
+    let mut geo_jobs = geo_tiles::Jobs::new(app.geo_tiles.clone());
+    let mut geo_cleanup = tokio::time::interval(Duration::from_millis(100));
+    geo_cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut initialized = false;
     let mut previous_status = Value::Null;
     let mut graph_tick = tokio::time::interval(Duration::from_millis(200));
@@ -220,20 +228,33 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     let mut log_task = None::<tokio::task::JoinHandle<Result<Value>>>;
     let mut pending_log = None::<panels_session::TextLogRequest>;
     loop {
+        geo_jobs.sync(&connection.client.geo)?;
         let playing = connection
             .desired()
             .playback
             .as_ref()
             .is_some_and(|clock| clock.playing());
         let message = tokio::select! {
+            _=geo_cleanup.tick(),if geo_jobs.pending_cleanup()=>{continue;},
+            Some(completion)=geo_jobs.rx.recv()=>{let pending_limit=connection.desired().geo.pixel_limit;match geo_jobs.complete(&mut connection.client.geo,completion,pending_limit){Ok(true)=>{for frame in connection.client.geo.messages()?{send_negotiated(&mut socket,frame,connection.client.metadata_chunks).await?;}},Ok(false)=>{},Err(error)=>failure(&mut socket,"geo_tiles_failed",error).await?,}continue;},
             _ =rerun_xr_connectivity::session::cancelled()=>break,
             message=socket.recv()=>{let Some(message)=message else{break};message?},
             event=next_worker(&mut connection.worker)=>{
                 match event.context("Finite source extraction worker stopped")? {
                     WorkerEvent::PrefetchCleared=>{connection.prefetched=None;},
                     WorkerEvent::Prefetch(batch)=>{if batch.matches(&connection.client)&&batch.matches(connection.desired()){send(&mut socket,batch.control()).await?;connection.prefetched=Some(batch);}},
-                    WorkerEvent::Scene(completed)=>{
+                    WorkerEvent::Scene(mut completed)=>{
                         if completed.ticket.check().is_err(){connection.worker.as_ref().unwrap().discard(*completed);continue;}
+                        // Tile completion can grow delivery while this source job runs.
+                        // Validate the final borrowed epoch before committing its source pages.
+                        if let Ok(prepared)=&mut completed.result
+                            && let Err(error)=prepared.candidate.geo.inherit(&connection.client.geo) {
+                            let rate_request=completed.rate_request;
+                            let worker=connection.worker.as_mut().unwrap();
+                            worker.reject();worker.discard(*completed);
+                            request_failure(&mut socket,rate_request,error).await?;
+                            continue;
+                        }
                         match completed.result {
                             Ok(prepared)=>{let worker=connection.worker.as_mut().unwrap();let(candidate,frames)=worker.commit(prepared)?;let reset=worker.take_video_reset();connection.publish(candidate,frames,reset,&mut socket).await?;},
                             Err(error)=>{connection.worker.as_mut().unwrap().reject();request_failure(&mut socket,completed.rate_request,error).await?;}
@@ -322,7 +343,11 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                 if !seen.insert(id) {
                     continue;
                 }
-                if let Some(bytes) = connection.client.blobs.get(&id).or_else(|| {
+                if let Some(encoded) = connection.client.geo.encoded.get(&id) {
+                    socket
+                        .send(Message::Binary(encoded.bytes.as_ref().clone().into()))
+                        .await?;
+                } else if let Some(bytes) = connection.client.blobs.get(&id).or_else(|| {
                     connection
                         .prefetched
                         .as_ref()
@@ -343,6 +368,21 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                 "Finite recording is still preparing its bounded source index",
             )
             .await?;
+            continue;
+        }
+        if let Request::GeoView(request) = request {
+            let mut candidate = connection.client.clone();
+            match candidate.geo.request(&request, &candidate.subscribed) {
+                Ok(frames) => {
+                    geo_jobs.retry(request.view_id);
+                    connection.client = candidate;
+                    for frame in frames {
+                        send_negotiated(&mut socket, frame, connection.client.metadata_chunks)
+                            .await?;
+                    }
+                }
+                Err(error) => failure(&mut socket, "geo_view_failed", error).await?,
+            }
             continue;
         }
         if let Request::Table(request) = request {
@@ -644,13 +684,20 @@ impl Connection {
     }
     async fn publish(
         &mut self,
-        candidate: ClientSession,
-        frames: Vec<Value>,
+        mut candidate: ClientSession,
+        mut frames: Vec<Value>,
         reset: bool,
         socket: &mut WebSocket,
     ) -> Result<()> {
         // Admission must finish before publishing the scene that promises these
         // decoder queues. A rejected growth keeps the previous scene intact.
+        if candidate.store == self.client.store && candidate.timeline == self.client.timeline {
+            candidate.geo.inherit(&self.client.geo)?;
+        } else {
+            candidate.geo.reset_outbound();
+        }
+        frames.retain(|f| f["type"] != "geo");
+        frames.extend(candidate.geo.messages()?);
         self.video_pages.configure(&self.owner, &candidate)?;
         self.client = candidate;
         if let Some(worker) = &self.worker {

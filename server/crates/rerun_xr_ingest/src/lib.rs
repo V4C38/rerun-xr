@@ -6,6 +6,7 @@ pub mod blueprint;
 pub mod density;
 pub mod depth;
 mod depth_decode;
+pub mod geo;
 pub mod geometry;
 pub mod graphs;
 #[cfg(feature = "grids")]

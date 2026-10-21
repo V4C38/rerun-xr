@@ -20,6 +20,7 @@ pub enum Class {
     Splats = 10,
     Graphs = 11,
     Tables = 12,
+    Geo = 16,
     States = 14,
     Bars = 15,
 }
@@ -41,6 +42,7 @@ impl Class {
             "transforms" => Self::Transforms,
             "graph" | "graphs" => Self::Graphs,
             "table" | "tables" => Self::Tables,
+            "geo" => Self::Geo,
             "states" => Self::States,
             "bars" => Self::Bars,
             _ => Self::Points,

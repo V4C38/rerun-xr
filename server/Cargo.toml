@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 exclude = ["vendor/fjadra"]
-members = ["crates/rerun_xr_connectivity", "crates/rerun_xr_ingest", "crates/rerun_xr_protocol", "crates/rerun_xr_scene", "crates/rerun-xr-server", "spikes/read_path"]
+members = ["crates/rerun_xr_geo", "crates/rerun_xr_connectivity", "crates/rerun_xr_ingest", "crates/rerun_xr_protocol", "crates/rerun_xr_scene", "crates/rerun-xr-server", "spikes/read_path"]
 
 [workspace.package]
 version = "0.1.0"

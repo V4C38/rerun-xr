@@ -21,21 +21,25 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--existing-build", action="store_true", help="Run managed loopbacks against already verified server/plugins without rebuilding Unity assets")
     parser.add_argument("--dotnet-artifacts", type=Path, help="Isolated managed build directory on the external SSD")
+    parser.add_argument("--cargo-target-dir", type=Path, help="Existing compiler cache on the external SSD")
     args = parser.parse_args()
     if not os.environ.get("RERUN_XR_BUILDS"):
         sys.exit("Run scripts/dev run -- python3 scripts/verify-local.py")
+    target = args.cargo_target_dir or Path(os.environ["CARGO_TARGET_DIR"])
     if not args.existing_build:
         run("python3", "scripts/build-image-decoder.py", "macos")
-        run("cargo", "test", "--manifest-path", "server/Cargo.toml", "-j", "2")
+        # Run every actual library, binary and integration test; strict all-target Clippy checks the
+        # export examples without linking all of their SDK copies for each run.
+        run("cargo", "test", "--target-dir", str(target), "--manifest-path", "server/Cargo.toml", "--workspace", "--lib", "--bins", "--tests", "-j", "2")
         run("python3", "-m", "unittest", "discover", "-s", "tests")
-        run("cargo", "build", "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
+        run("cargo", "build", "--target-dir", str(target), "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
     for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture", "--image-fixture", "--encoded-image-fixture", "--camera-image-fixture", "--rgbd-fixture", "--depth-formats-fixture", "--camera-same-entity-fixture"):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
         token = secrets.token_urlsafe(24)
         env = dict(os.environ, RERUN_XR_TOKEN=token)
-        binary = Path(os.environ.get("RERUN_XR_SERVER", str(Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server")))
+        binary = Path(os.environ.get("RERUN_XR_SERVER", str(target / "debug/rerun-xr-server")))
         with subprocess.Popen([str(binary), fixture, "--bind", f"127.0.0.1:{port}", "--status-bind", "127.0.0.1:0", "--no-discovery"], env=env, stdout=subprocess.DEVNULL) as server:
             try:
                 for attempt in range(600):

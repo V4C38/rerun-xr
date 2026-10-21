@@ -45,6 +45,17 @@ acceptance passes:
 - Negotiated zstd transport and persistent immutable-resource disk caching.
 - Producer SDK file/gRPC compatibility matrix and final distribution qualification.
 
+## SDK producer matrix (local software accepted)
+
+Actual SDK 0.32.0, 0.36.0, 0.38.0 and pinned 0.39.0 producers each pass
+file and gRPC ingestion against the same merged host: eight cases, 216 public-wire
+checks and 56 exact-clock seeks. Original StoreIDs, source IDs, parent transforms,
+image texels, points/colors, documents, recursive Clear and reverse/repeat seeks
+are checked. The fixtures are synthetic, explicitly separate from authentic demo
+acceptance. The portable runner preserves failures and reaps every owned host.
+See [SDK_COMPATIBILITY.md](SDK_COMPATIBILITY.md). Linux CI execution remains open;
+the checked-in manual workflow is a repeatable recipe, not a claimed run.
+
 ## Recording and spatial workflows (software accepted)
 
 XR recording selection/switch/reopen/cancel passes source activation fencing,

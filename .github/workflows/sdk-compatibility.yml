@@ -1,0 +1,46 @@
+name: SDK file and gRPC compatibility
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+      - name: Install build and verification dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm pkg-config libssl-dev
+          rustup toolchain install 1.96.0 --profile minimal
+          rustup default 1.96.0
+          python -m venv "$RUNNER_TEMP/driver"
+          "$RUNNER_TEMP/driver/bin/python" -m pip install websockets==16.0 Pillow==13.0.0
+          for version in 0.32.0 0.36.0 0.38.0; do
+            python -m venv "$RUNNER_TEMP/sdk-$version"
+            "$RUNNER_TEMP/sdk-$version/bin/python" -m pip install "rerun-sdk==$version"
+          done
+      - name: Build the host and pinned native SDK producer
+        working-directory: server
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/cargo-target
+        run: cargo build --locked --workspace --bins --example produce-sdk-compat --jobs 2
+      - name: Verify all eight public transport cases
+        run: |
+          "$RUNNER_TEMP/driver/bin/python" scripts/verify-sdk-compatibility.py \
+            --server "$RUNNER_TEMP/cargo-target/debug/rerun-xr-server" \
+            --native-producer "$RUNNER_TEMP/cargo-target/debug/examples/produce-sdk-compat" \
+            --sdk-python "0.32.0=$RUNNER_TEMP/sdk-0.32.0/bin/python" \
+            --sdk-python "0.36.0=$RUNNER_TEMP/sdk-0.36.0/bin/python" \
+            --sdk-python "0.38.0=$RUNNER_TEMP/sdk-0.38.0/bin/python" \
+            --output "$RUNNER_TEMP/sdk-matrix"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sdk-compatibility
+          path: ${{ runner.temp }}/sdk-matrix
+          if-no-files-found: warn

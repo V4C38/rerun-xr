@@ -102,3 +102,7 @@ required-features = ["tables"]
 [[example]]
 name = "stream-recorded-soak"
 required-features = ["grids"]
+
+[[example]]
+name = "produce-sdk-compat"
+required-features = ["grids"]

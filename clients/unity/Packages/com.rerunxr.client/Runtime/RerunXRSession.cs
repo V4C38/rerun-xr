@@ -24,6 +24,21 @@ namespace RerunXR.Client
         public int MaxPoints {get=>maxPoints;set{BeforeConnection();if(value<1||value>8000000)throw new ArgumentOutOfRangeException(nameof(value));maxPoints=value;}}
         WebSocket socket = new ClientWebSocket();
         bool connectionStarted;
+        double? maxBitrateMbps=120;
+        /// <summary>Normal app default120Mbps. Null is an explicit uncapped local/test profile.</summary>
+        public double? MaxBitrateMbps {get=>maxBitrateMbps;set{BeforeConnection();ValidateNetworkLimit(value);maxBitrateMbps=value;}}
+        static void ValidateNetworkLimit(double? value){if(value.HasValue&&(double.IsNaN(value.Value)||double.IsInfinity(value.Value)||value<1||value>1024))throw new ArgumentOutOfRangeException(nameof(value));}
+        public bool NetworkNegotiated=>(Hello?["extensions"]as JArray)?.Values<string>().Contains("network_budget")==true;
+        public JObject? NetworkStatus {get;private set;}
+        readonly NetworkRateWindow networkRate=new NetworkRateWindow();
+        public double? NetworkMegabitsPerSecond=>networkRate.MegabitsPerSecond;
+        ulong networkRequestId,pendingNetworkRequest;
+        public bool NetworkBudgetPending=>pendingNetworkRequest!=0;
+        public ulong LastNetworkRequestId=>networkRequestId;
+        public async Task SetNetworkBudgetAsync(double? mbps,CancellationToken cancellation){ValidateNetworkLimit(mbps);if(!NetworkNegotiated)throw new InvalidOperationException("Network budgets were not negotiated");if(NetworkBudgetPending)throw new InvalidOperationException("A network budget is awaiting transactional admission");var id=checked(++networkRequestId);pendingNetworkRequest=id;try{await SendAsync(new{type="network_budget_request",request_id=id,max_bitrate_mbps=mbps},cancellation);}catch{if(pendingNetworkRequest==id)pendingNetworkRequest=0;throw;}}
+        public Task UpdateNetworkPoseAsync(object[] views,CancellationToken cancellation){if(!NetworkNegotiated)return Task.CompletedTask;if(views==null||views.Length>8)throw new ArgumentException("At most8 active spatial view poses");return SendAsync(new{type="client_pose",views},cancellation);}
+        readonly NetworkSegments networkSegments=new NetworkSegments();
+        readonly Dictionary<ulong,double> deferredBlobs=new Dictionary<ulong,double>();
         int disposed;
         readonly CancellationTokenSource connectionLifetime=new CancellationTokenSource();
         Connectivity.ConnectionCredentials? verifiedConnection;
@@ -40,6 +55,14 @@ namespace RerunXR.Client
         public bool EnableSplats{get;set;}
         public int MaxSplats{get;set;}=1000000;public int MaxSplatShDegree{get;set;}
         public int MaxSplatGpuBytes{get;set;}=256*1024*1024;
+        public bool EnableAudio {get;set;}=true;
+        public AudioExtent? AudioNavigation{get;private set;}
+        public event Action<AudioTarget,long>? AudioTargetReceived;
+        public event Action? AudioStopped;
+        readonly Dictionary<PresentationKey,(AudioTarget Target,long Ticks)> audioTargets=new Dictionary<PresentationKey,(AudioTarget,long)>();
+        public IReadOnlyDictionary<PresentationKey,(AudioTarget Target,long Ticks)> AudioTargets=>audioTargets;
+        public Task RequestAudioWindowAsync(PresentationKey key,long first,long end,CancellationToken cancellation)=>SendAsync(new{type="audio_window_request",view_id=key.ViewId,entity_idx=key.EntityIndex,first_frame=first,end_frame=end},cancellation);
+        void StopAudio(){audioTargets.Clear();AudioNavigation=null;AudioStopped?.Invoke();}
         public bool EnableVolumes {get;set;}
         public SourceReplayState? ReplayState {get;private set;}
         public int MaxVolumeVoxels {get;set;}=16777216;
@@ -91,6 +114,7 @@ namespace RerunXR.Client
         }
         public async Task FlushVideoAcksAsync(CancellationToken cancellation)
         {
+            if(deferredBlobs.Any(pair=>pair.Value<=Now)){foreach(var id in deferredBlobs.Where(pair=>pair.Value<=Now).Select(pair=>pair.Key).ToArray())deferredBlobs.Remove(id);await RequestMissingAsync(cancellation);}
             while(videoAcks.TryDequeue(out var ack))
                 if(Videos.Acknowledge(ack.StreamId,ack.SampleId))
                     await SendAsync(new{type="video_ack",stream_id=ack.StreamId,sample_id=ack.SampleId},cancellation);
@@ -166,7 +190,15 @@ namespace RerunXR.Client
         public long SceneRevision { get; private set; }
         public TimelineDefinition? ActiveTimeline => Timelines.FirstOrDefault(t => t.name == Timeline.Current.timeline);
         public double Now => epoch + clock.Elapsed.TotalSeconds;
-        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { Blobs = new BlobCache(blobBudget); }
+        public WritebackCommands Writeback {get;}
+        public LinkCommands Links {get;}
+        public event Action? LocalNavigationRequested;
+        public async Task StopControlsAsync(CancellationToken cancellation)
+        {
+            if(!Writeback.Supports("stop"))return;
+            try {await Writeback.StopAsync(cancellation);}catch(Exception error)when(error is OperationCanceledException||error is InvalidOperationException||error is IOException){}
+        }
+        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Links=new LinkCommands(SendAsync); }
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
         {
             if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
@@ -180,11 +212,18 @@ namespace RerunXR.Client
             if(Volatile.Read(ref disposed)!=0){socket.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "geo_maps", "retained_placements", "state_timelines", "bar_charts", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
-            var bytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(message) + "\n");
+            var control=message as JObject??JObject.FromObject(message);
+            var controlType=(string?)control["type"];
+            if(controlType=="recording_request"||controlType=="time_request"||controlType=="step_request"||controlType=="subscribe_request")
+            {
+                LocalNavigationRequested?.Invoke();Writeback.SourceChanged();
+                await StopControlsAsync(cancellation);
+            }
+            var bytes = Encoding.UTF8.GetBytes(control.ToString(Formatting.None) + "\n");
             await sender.WaitAsync(cancellation);
             try { await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellation); }
             finally { sender.Release(); }
@@ -207,9 +246,19 @@ namespace RerunXR.Client
             } while (!received.EndOfMessage);
             return (kind!.Value, stream.ToArray());
         }
+        async Task<(WebSocketMessageType Kind,byte[] Bytes)> ReadTransportAsync(CancellationToken cancellation)
+        {
+            try {
+                while(true){var frame=await ReadFrameAsync(cancellation);
+                    if(frame.Kind!=WebSocketMessageType.Binary||!NetworkSegments.IsSegment(frame.Bytes))return frame;
+                    var complete=networkSegments.Accept(frame.Bytes,NetworkNegotiated);
+                    if(complete.HasValue)return(complete.Value.Text?WebSocketMessageType.Text:WebSocketMessageType.Binary,complete.Value.Bytes);
+                }
+            }catch{networkSegments.Clear();throw;}
+        }
         public async Task<string> ReceiveAsync(CancellationToken cancellation)
         {
-            var frame = await ReadFrameAsync(cancellation);
+            var frame=await ReadTransportAsync(cancellation);
             var bytes = frame.Bytes;
             if (frame.Kind == WebSocketMessageType.Binary)
             {
@@ -217,6 +266,11 @@ namespace RerunXR.Client
                 if (header.Minor > ((int?)Hello?["minor"] ?? 0)) throw new InvalidDataException("Unnegotiated binary minor");
                 switch (header.FourCC)
                 {
+                    case "PCM ":
+                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("PCM was not negotiated");
+                        var pcm=new PcmTile(bytes);
+                        foreach(var representation in Scene.Representations.Where(v=>v.kind=="audio"&&v.blob_ids.Contains(header.BlobId))){var source=new RecordedAudio(representation.view_id,representation.entity_idx,representation.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));var part=source.Chunks.Single(c=>c.BlobId==header.BlobId);if(pcm.FrameCount!=part.Frames)throw new InvalidDataException("PCM frame count differs from source");_=new PcmChunk(part.Index,source.StartNs,pcm);}
+                        break;
                     case "PNTS": _ = new PointTile(bytes); break;
                     case "LINE": _ = new LineTile(bytes); break;
                     case "MESH": _ = new MeshTile(bytes); break;
@@ -247,7 +301,9 @@ namespace RerunXR.Client
                         if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true)throw new InvalidDataException("Instance poses were not negotiated");
                         _ = new PoseTile(bytes); break;
                     case "SERS":
+                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId&&bytes.Length>24+20+640*16)throw new InvalidDataException("Audio waveform exceeds640buckets");}
                         var seriesTile=new SeriesTile(bytes);
+                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId)a.ValidateWaveform(seriesTile);}
                         if(seriesTile.Series.Any(series=>series.Values!=null)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich series layout was not negotiated");
                         foreach(var plot in Scene.Representations.Where(entity=>entity.kind=="series"&&entity.blob_ids.Contains(header.BlobId)))
                             if(plot.Parameters["channels"] is JArray channelMetadata) {
@@ -288,9 +344,40 @@ namespace RerunXR.Client
             var type=(string?)message["type"]??throw new InvalidDataException("Control frame has no type");
             switch (type)
             {
+                case "network_cancel":
+                    if(!NetworkNegotiated)throw new InvalidDataException("Network cancellation was not negotiated");
+                    var cancelledFrame=new NetworkCancellation(message);
+                    if(cancelledFrame.Started)networkSegments.Cancel(cancelledFrame.TransferId);
+                    if(cancelledFrame.BlobId.HasValue){var cancelled=cancelledFrame.BlobId.Value;outstandingBlobs.Remove(cancelled);if(deferredBlobs.Count<256||deferredBlobs.ContainsKey(cancelled))deferredBlobs[cancelled]=Now+.25;}
+                    break;
+                case "blob_deferred":
+                    if(!NetworkNegotiated)throw new InvalidDataException("Network deferral was not negotiated");
+                    var deferred=StrictJson.Unsigned64(message["blob_id"]);var retry=(int?)message["retry_after_ms"];
+                    if(retry!=250||!outstandingBlobs.Remove(deferred)||deferredBlobs.Count>=256&&!deferredBlobs.ContainsKey(deferred))throw new InvalidDataException("Invalid blob deferral");
+                    deferredBlobs[deferred]=Now+.25;break;
+                case "network_status":
+                    if(!NetworkNegotiated)throw new InvalidDataException("Network telemetry was not negotiated");
+                    foreach(var key in new[]{"wire_bytes","messages","segments","queued_bytes","peak_queue_bytes"})_ = StrictJson.Unsigned64(message[key]);
+                    if(message["budget"]?.Type!=JTokenType.Object||message["ts_server"]?.Type!=JTokenType.Float&&message["ts_server"]?.Type!=JTokenType.Integer)throw new InvalidDataException("Invalid network telemetry");
+                    if(message["budget"]?["request_id"]?.Type==JTokenType.Integer){var networkAck=StrictJson.Unsigned64(message["budget"]!["request_id"]);if(networkAck>networkRequestId)throw new InvalidDataException("Unknown network acknowledgement");}
+                    var measuredNetwork=new NetworkTelemetry(message);networkRate.Apply(measuredNetwork);NetworkStatus=message;
+                    if(message["budget"]?["request_id"]?.Type==JTokenType.Integer&&StrictJson.Unsigned64(message["budget"]!["request_id"])==pendingNetworkRequest)pendingNetworkRequest=0;break;
+                case "network_budget_ack":
+                    if(!NetworkNegotiated||StrictJson.Unsigned64(message["request_id"])==0||StrictJson.Unsigned64(message["request_id"])>networkRequestId)throw new InvalidDataException("Unknown network transaction");break;
+                case "writeback":Writeback.Receive(message);break;
+                case "link_result":Links.ReceiveResult(message);break;
+                case "link_revoked":Links.Revoke((string?)message["reason"]??"Link revoked");break;
+                case "link_update":
+                    if(!Links.ReceiveFrame(message))break;
+                    // An imported explicit navigation also revoked the server actor lease.
+                    // Clear held local input so the next UI frame cannot resume old motion.
+                    LocalNavigationRequested?.Invoke();Writeback.SourceChanged();break;
+                case "capabilities":
+                    if(message["capabilities"] is JObject changes){if(changes["writeback"] is JObject robot)Writeback.Configure(robot);if(changes["viewer_sync"] is JObject link)Links.Configure(link);}break;
                 case "hello":
                     verifiedConnection?.ValidateHello(message);
                     Hello = message;
+                    Writeback.Configure(message["capabilities"]?["writeback"] as JObject);Links.Configure(message["capabilities"]?["viewer_sync"] as JObject);
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
                     Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
                 case "replay_state":
@@ -301,6 +388,12 @@ namespace RerunXR.Client
                     var future=ReplayPrefetchNotice.Read(message);
                     if(future.Matches(Recording,Scene)){boundedPrefetch.SetHints(future.Resources);await RequestMissingAsync(cancellation);}
                     break;
+                case "audio_extent":
+                    if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("Audio extent was not negotiated");
+                    var audioExtent=new AudioExtent(message);var audioClock=Timelines.FirstOrDefault(t=>t.name==audioExtent.Timeline)??throw new InvalidDataException("Unknown audio clock");if(audioClock.IsNavigation||audioClock.Bounds.Start!=audioExtent.NativeStart||audioClock.Bounds.End!=audioExtent.NativeEnd)throw new InvalidDataException("Derived audio extent differs from original clock");AudioNavigation=audioExtent;break;
+                case "audio_target":
+                    if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("Audio target was not negotiated");
+                    var audioTarget=new AudioTarget(message);var audioSource=Scene.Representations.FirstOrDefault(v=>v.kind=="audio"&&v.Key.Equals(audioTarget.Key));if(audioSource==null)break;var typedAudio=new RecordedAudio(audioSource.view_id,audioSource.entity_idx,audioSource.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));if(audioTarget.Epoch!=typedAudio.Epoch)break;if(audioTargets.TryGetValue(audioTarget.Key,out var priorAudio)&&priorAudio.Target.Epoch==audioTarget.Epoch&&priorAudio.Target.Sequence>=audioTarget.Sequence)break;long targetTicks=Stopwatch.GetTimestamp();audioTargets[audioTarget.Key]=(audioTarget,targetTicks);AudioTargetReceived?.Invoke(audioTarget,targetTicks);break;
                 case "recordings": Recordings = message["recordings"] as JArray ?? throw new InvalidDataException("Invalid recording catalog"); break;
                 case "recording":
                     foreach(var definition in (message["timelines"] as JArray)??throw new InvalidDataException("Missing timeline metadata"))TimelineDefinition.ValidateNavigationToken(definition);
@@ -313,7 +406,7 @@ namespace RerunXR.Client
                     Maps.Clear();
                     presentationLoans.Clear(); outstandingBlobs.Clear(); boundedPrefetch.Clear();
                     densities.Clear(); DensityRevision++; logRequests.Clear(); tableRequests.Clear();
-                    StopVideos();
+                    StopVideos();StopAudio();
                     Recording = message; Timelines = timelines; LiveRecordingRevision=0; break;
                 case "source_state":
                     if(!LiveSourceCatalog.Negotiated(Hello))throw new InvalidDataException("Live source state was not negotiated");
@@ -399,7 +492,7 @@ namespace RerunXR.Client
                 case "time":
                     var authoritativeTime=message.ToObject<TimeSnapshot>()??throw new InvalidDataException("Invalid time");
                     if(Timelines.Any(d=>d.IsNavigation)&&(Timelines[0].name!=authoritativeTime.timeline||(authoritativeTime.t!=0||authoritativeTime.mode!="paused"||authoritativeTime.speed!=1)))throw new InvalidDataException("Derived static navigation received temporal playback");
-                    Timeline.Apply(authoritativeTime);break;
+                    Timeline.Apply(authoritativeTime);if(Recording?["store_id"] is JToken source)Links.SetSource((string)source!,authoritativeTime.timeline);break;
                 case "geo":
                     if((int?)Hello?["minor"]!=1||(Hello?["extensions"]as JArray)?.Values<string>().Contains("geo_maps")!=true)throw new InvalidDataException("Geo maps were not negotiated");
                     Maps.Apply(message,(string?)Recording?["store_id"]??throw new InvalidDataException("Geo arrived before recording"));
@@ -431,6 +524,7 @@ namespace RerunXR.Client
                         if(!tableViews.Add(tableEntity.view_id)||tableViews.Count>8)throw new InvalidDataException("Table panel admission exceeded");
                         _=TablePanel.Read(tableEntity.view_id,tableEntity.entity_idx,part.Parameters["table"]as JObject);
                     }}
+                    var audioCount=0;foreach(var entity in snapshot.entities)foreach(var part in new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>()).Where(p=>p.kind=="audio")){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true||++audioCount>8)throw new InvalidDataException("Audio voice admission/negotiation invalid");_=new RecordedAudio(entity.view_id,entity.entity_idx,part.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));}
                     var graphCount=0;var graphBytes=0;var graphViews=new HashSet<uint>();
                     foreach(var entity in snapshot.entities){foreach(var part in new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>()).Where(p=>p.kind=="graph")){
                         if((Hello?["extensions"] as JArray)?.Values<string>().Contains("graph_panels")!=true)throw new InvalidDataException("Graphs were not negotiated");
@@ -446,6 +540,7 @@ namespace RerunXR.Client
                     Scene.Apply(snapshot,Blobs);
                     Maps.Expect(Scene.Representations.Where(e=>e.kind=="geo").Select(e=>new KeyValuePair<uint,ulong>(e.view_id,StrictJson.Unsigned64(e.Parameters["geo_revision"]))));
                     SceneRevision++;
+                    var audioKeys=new HashSet<PresentationKey>(Scene.Representations.Where(v=>v.kind=="audio").Select(v=>v.Key));foreach(var oldAudio in audioTargets.Keys.Where(k=>!audioKeys.Contains(k)).ToArray())audioTargets.Remove(oldAudio);
                     if(pendingRate!=null){var ack=pendingRate;pendingRate=null;var entity=StrictJson.Unsigned64(ack["entity_idx"]);if(entity>uint.MaxValue)throw new InvalidDataException("Invalid rate source identity");EntityRateReceived?.Invoke(StrictJson.Unsigned64(ack["request_id"]),(uint)entity,new EntityRate(ack));}
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
                     boundedPrefetch.SetHints(prefetchHints);
@@ -461,8 +556,9 @@ namespace RerunXR.Client
                     if ((string?)message["code"] == "blob_unavailable" && message["blob_id"]?.Type == JTokenType.Integer &&
                         !Scene.Representations.SelectMany(entity => entity.blob_ids.Concat(entity.resource_blob_ids)).Concat(Maps.RequiredBlobIds).Contains(StrictJson.Unsigned64(message["blob_id"]))) { await RequestMissingAsync(cancellation); break; }
                     var errorCode=(string?)message["code"]??"";
+                    if(errorCode=="network_budget_failed"){var failedNetwork=StrictJson.Unsigned64(message["request_id"]);if(failedNetwork>networkRequestId)throw new InvalidDataException("Unknown failed network request");if(failedNetwork==pendingNetworkRequest){pendingNetworkRequest=0;throw new ControlRequestException(errorCode,(string?)message["message"]??"");}break;}
                     if(errorCode=="selection_request_failed"||errorCode=="rate_request_failed"){var failed=StrictJson.Unsigned64(message["request_id"]);SelectionControlRejected?.Invoke(errorCode,failed,(string?)message["message"]??"");throw new ControlRequestException(errorCode,(string?)message["message"]??"");}
-                    if(errorCode=="geo_view_failed"||errorCode=="geo_tiles_failed"||errorCode=="request_failed"||errorCode=="textlog_request_failed"||errorCode=="application_memory_limit"||errorCode=="live_delivery_pending"||errorCode=="live_memory_pending")throw new ControlRequestException(errorCode,(string?)message["message"]??"");
+                    if(errorCode=="audio_memory_pending"||errorCode=="audio_scene_pending"||errorCode=="geo_view_failed"||errorCode=="geo_tiles_failed"||errorCode=="network_budget_unsatisfiable"||errorCode=="request_failed"||errorCode=="textlog_request_failed"||errorCode=="application_memory_limit"||errorCode=="live_delivery_pending"||errorCode=="live_memory_pending")throw new ControlRequestException(errorCode,(string?)message["message"]??"");
                     throw new InvalidDataException(errorCode + ": " + (string?)message["message"]);
             }
             return type;
@@ -484,13 +580,13 @@ namespace RerunXR.Client
             var required=new HashSet<ulong>(Scene.Representations.SelectMany(entity=>entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
             var missing = Scene.Representations.OrderBy(entity => entity.kind == "image" ? 0 : entity.kind == "series" ? 1 : 2)
                 .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds).Distinct()
-                .Where(id => !outstandingBlobs.Contains(id) && Blobs.Get(id) == null).Take(available).ToArray();
+                .Where(id => !outstandingBlobs.Contains(id) && !deferredBlobs.ContainsKey(id) && Blobs.Get(id) == null).Take(available).ToArray();
             if(missing.Length==0)missing=boundedPrefetch.Take(required,outstandingBlobs,id=>Blobs.Get(id)!=null,available);
             if (missing.Length == 0) return;
             outstandingBlobs.UnionWith(missing);
             await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
-        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;connectionLifetime.Cancel();metadataTransfer.Clear(); StopVideos(); socket.Dispose(); sender.Dispose();connectionLifetime.Dispose(); }
+        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;connectionLifetime.Cancel();Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); socket.Dispose(); sender.Dispose();connectionLifetime.Dispose(); }
         public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)
         {
             if(!EnableSplats)throw new InvalidOperationException("Splats are disabled");if(viewFromRoot.Length!=16||focal.Length!=2||tanHalfFov.Length!=2)throw new ArgumentException("Invalid splat view dimensions");return SendAsync(new{type="splat_view_request",view_from_root=viewFromRoot,focal=focal,tan_half_fov=tanHalfFov},cancellation);

@@ -818,6 +818,8 @@ Connectivity transport, pairing, source/certificate binding and discovery are
 defined in [the connectivity protocol](docs/PROTOCOL_CONNECTIVITY.md). Explicit
 loopback WS token connections remain available for local development.
 
+Optional robot delivery, validated goal credentials, XR link groups and explicit
+native desktop StoreID mapping are specified in [the controls protocol](docs/PROTOCOL_CONTROLS.md).
 
 ### State timelines and bar charts (minor 1 extensions)
 
@@ -878,3 +880,9 @@ degrees derived from the original adjacency separate from authored transition,
 clear, numeric-type and million-bin stress cases. It does not claim empirical
 state transitions or authentic million-bin observations. Unity rendering and
 signed-package acceptance remain required after portable/source checks.
+
+For a locally issued clock intent, the server echoes the committed group fact as
+`link_update` with `local_commit:true`. Its update/revision matches peers. This
+updates issuer link metadata only; it does not import navigation, reset command
+leases, prepare source pages again, or emit another intent. Remote updates omit
+the flag. If present the flag must be boolean; stale revisions remain ignored.

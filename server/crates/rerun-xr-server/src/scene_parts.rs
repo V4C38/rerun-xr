@@ -23,6 +23,7 @@ pub enum Class {
     Geo = 16,
     States = 14,
     Bars = 15,
+    Audio = 13,
 }
 impl Class {
     pub fn of(part: &Value) -> Self {
@@ -45,6 +46,7 @@ impl Class {
             "geo" => Self::Geo,
             "states" => Self::States,
             "bars" => Self::Bars,
+            "audio" => Self::Audio,
             _ => Self::Points,
         }
     }
@@ -291,6 +293,9 @@ impl SceneParts {
             }
         }
         Ok(result)
+    }
+    pub fn iter_values(&self) -> impl Iterator<Item = &Value> {
+        self.groups.values().flatten()
     }
     pub fn values(&self) -> Vec<Value> {
         self.groups.values().flatten().cloned().collect()

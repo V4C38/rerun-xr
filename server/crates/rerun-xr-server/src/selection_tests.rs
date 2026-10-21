@@ -190,6 +190,7 @@ async fn public_websocket_selection_rate_ack_and_rejected_transaction_recovery()
     let (mut hub, _) = fixture()?;
     // Use the same production authenticated upgrade/transport path as app clients.
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        adapters: Default::default(),
         geo_tiles: None,
         paged: None,
         hub: Arc::new(Mutex::new(std::mem::take(&mut hub))),
@@ -333,6 +334,7 @@ async fn public_playback_accepts_original_offer_and_idempotent_subscription_then
     use tokio_tungstenite::{connect_async, tungstenite::Message};
     let (hub, _) = fixture()?;
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        adapters: Default::default(),
         geo_tiles: None,
         paged: None,
         hub: Arc::new(Mutex::new(hub)),

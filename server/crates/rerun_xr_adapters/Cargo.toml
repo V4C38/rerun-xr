@@ -1,0 +1,27 @@
+[package]
+name = "rerun_xr_adapters"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+serde = {version="1", features=["derive"]}
+serde_json = "1"
+tokio = {version="1", features=["rt-multi-thread","macros","time","sync","net"]}
+tokio-tungstenite = "0.29"
+
+re_protos = {git="https://github.com/rerun-io/rerun",rev="da3164fcb09437b5b32375460a8626cd3f960ddd",default-features=false,optional=true}
+tonic = {version="0.14.6",default-features=false,features=["transport","codegen"],optional=true}
+[features]
+viewer = ["dep:re_protos","dep:tonic"]
+
+[dev-dependencies]
+tokio-stream = {version="0.1",features=["net"]}
+
+[[example]]
+name="viewer-contract"
+required-features=["viewer"]
+
+[[example]]
+name="viewer-probe"
+required-features=["viewer"]

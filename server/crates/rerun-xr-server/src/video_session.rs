@@ -237,7 +237,26 @@ impl VideoSessions {
 pub async fn send_frames(socket: &mut WebSocket, frames: Vec<VideoFrame>) -> Result<()> {
     for frame in frames {
         match frame {
-            VideoFrame::Control(value) => send(socket, value).await?,
+            VideoFrame::Control(value) => {
+                if value["type"] == "video_end" {
+                    let id = value["stream_id"]
+                        .as_u64()
+                        .context("Missing video EOF stream")?;
+                    socket
+                        .video_end(
+                            id.try_into()?,
+                            Message::Text((serde_json::to_string(&value)? + "\n").into()),
+                        )
+                        .await?;
+                } else {
+                    if value["type"] == "video_stop"
+                        && let Some(id) = value["stream_id"].as_u64()
+                    {
+                        socket.stop_stream(id as u32);
+                    }
+                    send(socket, value).await?;
+                }
+            }
             VideoFrame::Sample(bytes) => socket.send(Message::Binary(bytes.into())).await?,
         }
     }
@@ -251,7 +270,8 @@ pub fn scene_videos(
     hub: &mut StoreHub,
     blobs: &mut HashMap<u64, Vec<u8>>,
 ) -> Result<Vec<Value>> {
-    let store = client.store.as_deref().context("No active recording")?;
+    let source_store = client.store.clone().context("No active recording")?;
+    let store = source_store.as_str();
     let mut excluded = std::collections::BTreeSet::new();
     if let Some(layout) = &client.layout {
         for (_, path) in &layout.video_views {
@@ -331,6 +351,13 @@ pub fn scene_videos(
                 .is_some_and(|codec| client.video_codecs.contains(codec))
             && client.native_videos.len() < client.video_limit
             && usize::from(source.width) * usize::from(source.height) <= client.video_pixels;
+        let network_native = if native {
+            network::allow_native(client, hub, &source, entity_idx)?
+        } else {
+            false
+        };
+        let network_fallback = native && !network_native;
+        let native = native && network_native;
         let mut reason = source.reason.clone();
         let mut frame = None;
         if native {
@@ -415,6 +442,12 @@ pub fn scene_videos(
         }
         for view in views {
             let mut params = json!({"entity_path":source.path,"source_path":source.source_path,"video":true,"transcoded":!native,"decoder_failure":client.failed_video_entities.get(&entity_idx),"codec":codec,"source_identity":source.source_identity,"width":source.width,"height":source.height,"timescale":source.timescale,"target_pts":source.target_pts,"reason":reason,"panel_visible":true,"source_resolution":[source.width,source.height],"opacity":1,"filter":1});
+            params["network_transcoded"] = json!(network_fallback);
+            params["network_reason"] = json!(if network_fallback {
+                Some("Native packet window exceeds network bitrate allowance")
+            } else {
+                None
+            });
             params["preparing"] =
                 json!(reason.as_deref() == Some("Preparing server-transcoded video frame"));
             params["rate_class"] = json!(if native { "video" } else { "video_transcoded" });

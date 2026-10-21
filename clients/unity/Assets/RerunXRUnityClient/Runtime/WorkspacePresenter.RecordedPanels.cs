@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
         }
         void ApplyRecordedTextPanels(IEnumerable<SceneEntity> entities)
         {
-            var parts=entities.Where(entity=>entity.kind=="text_log"||entity.kind=="text_document"||entity.kind=="panel_diagnostic").ToArray();var groups=parts.GroupBy(entity=>entity.view_id).ToArray();if(groups.Length>32||groups.Any(group=>group.Count()>64))throw new System.IO.InvalidDataException("Visible text panel/source admission exceeded:32 panels,64 sources per panel");var keep=new HashSet<uint>(parts.Select(entity=>entity.view_id));
+            var parts=entities.Where(entity=>(entity.kind=="text_log"||entity.kind=="text_document"||entity.kind=="panel_diagnostic")&&(string)entity.Parameters["rate_class"]!="audio").ToArray();var groups=parts.GroupBy(entity=>entity.view_id).ToArray();if(groups.Length>32||groups.Any(group=>group.Count()>64))throw new System.IO.InvalidDataException("Visible text panel/source admission exceeded:32 panels,64 sources per panel");var keep=new HashSet<uint>(parts.Select(entity=>entity.view_id));
             foreach(var id in textPanels.Keys.Where(id=>!keep.Contains(id)).ToArray()){Destroy(textPanels[id].gameObject);textPanels.Remove(id);logCursors.Remove(id);}
             foreach(var group in groups) {
                 var entity=group.FirstOrDefault(part=>part.kind=="text_log")??group.First();
@@ -31,7 +31,7 @@ namespace RerunXR.Presentation
                     panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??"Recorded text",logs,theme,labels.font);
                     panel.SelectionRequested+=key=>SetSelection(key);var viewId=entity.view_id;
                     panel.PageRequested+=(request,severity,search,token,before)=>RequestRecordedTextPage(viewId,request,severity,search,token,before);
-                    textPanels.Add(viewId,panel);PanelMotion.SetPersistenceKey(panel.transform,"text."+(string)Session.Recording?["store_id"]+"."+viewId);
+                    textPanels.Add(viewId,panel);PanelMotion.SetViewPersistenceKey(panel.transform,viewId,"text",null,"text."+(string)Session.Recording?["store_id"]+"."+viewId);
                     if(logs){logCursors[viewId]=Session.Timeline.Current.t;panel.Request(null,false);}
                 }
                 if(Session.Layout!=null&&Session.Layout.Views.TryGetValue(entity.view_id,out var definition))panel.GetComponent<RerunPanelChrome>()?.SetTitleVisible(definition.Titlebar);

@@ -87,3 +87,10 @@ The source links, hashes, licenses and inventories are in the manifest and refer
 SSD provenance reports. Do not combine independent captures and describe them as one
 bag. Authentic finite-lifetime/DELETEALL events and the missing laser extrinsic remain
 named acceptance inputs. Synthetic messages supplement software regression coverage.
+
+The [Audio corpus](audio.json) records the CC0 Musopen performance preserved as
+the pinned upstream AAC asset, original and converted checksums, authored
+placement, exact decoder inventory and separately labelled derived codec excerpts.
+Its assets and reports remain on the external SSD. The original Commons Ogg was
+not downloaded; acceptance uses the unchanged pinned AAC bytes. Physical audio
+output is a separate headset gate.

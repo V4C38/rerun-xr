@@ -7,6 +7,7 @@ type Socket =
 const TOKEN: &str = "integration-test-token-long-enough";
 async fn start(hub: StoreHub) -> Result<(String, tokio::task::JoinHandle<()>)> {
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        adapters: Default::default(),
         geo_tiles: None,
         paged: None,
         hub: Arc::new(Mutex::new(hub)),

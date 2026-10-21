@@ -58,6 +58,7 @@ impl Layout {
         let entities = source["entities"]
             .as_object()
             .context("Missing source inventory entities")?;
+        let mut audios = BTreeSet::new();
         let mut tensors = BTreeSet::new();
         let mut graphs = BTreeSet::new();
         let mut geo = BTreeSet::new();
@@ -84,6 +85,13 @@ impl Layout {
                 .any(|d| d.starts_with("rerun.archetypes.BarChart:"))
             {
                 bars.insert(path.clone());
+            }
+            if descriptors
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|d| d.starts_with("rerun.archetypes.AssetAudio:"))
+            {
+                audios.insert(path.clone());
             }
             if descriptors.iter().filter_map(Value::as_str).any(|d| {
                 d.starts_with("rerun.archetypes.GeoPoints:")
@@ -252,6 +260,7 @@ impl Layout {
             .chain(graphs.into_iter().map(|path| ("Graph", path)))
             .chain(states.into_iter().map(|path| ("StateTimeline", path)))
             .chain(bars.into_iter().map(|path| ("BarChart", path)))
+            .chain(audios.into_iter().map(|path| ("Audio", path)))
             .map(|(class, path)| {
                 let id = next;
                 next += 1;
@@ -591,7 +600,7 @@ impl Layout {
                 "Spatial3D" => 8,
                 "Spatial2D" | "TimeSeries" | "Tensor" => 32,
                 "Graph" => 16,
-                "Map" | "Dataframe" | "StateTimeline" | "BarChart" => 8,
+                "Map" | "Dataframe" | "StateTimeline" | "BarChart" | "Audio" => 8,
                 "TextLog" | "TextDocument" => 32,
                 _ => 64,
             };
@@ -647,6 +656,7 @@ impl Layout {
         );
         ensure!(count("Map") <= 8, "Visible Map panel budget is8");
         ensure!(count("Graph") <= 16, "Visible Graph panel budget is16");
+        ensure!(count("Audio") <= 8, "Visible Audio voice budget is8");
         ensure!(
             count("StateTimeline") + count("BarChart") <= 8,
             "Visible categorical panel budget is8"

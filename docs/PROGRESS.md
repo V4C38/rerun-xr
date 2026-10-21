@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: remaining views, robot control and desktop linking**, following Go2, M3
+**Current delivery: complex blueprint mappings, live GC/reconnect qualification and distribution**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -17,14 +17,14 @@ gates are tracked separately.
 
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
-| M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
+| M0 — Spikes | Local/remote read paths, SDK0.32 direct/proxy, standalone0.39 proxy and actual DimOS dispatcher verified | Physical DimOS runtime and S2–S6 device measurements |
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Network adaptation and 30-minute live/device stress acceptance |
-| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown and CJK/emoji software verified | Audio, complex blueprint mappings, plus hardware gates |
-| M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
-| M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution, persistent settings, performance, hardware connectivity and store submission |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Live GC/query-cache reconnect fix, contiguous 30-minute live stress and hardware acceptance |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Complex blueprint mappings, plus hardware gates |
+| M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
+| M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
 
 M3 software is accepted; remaining software work continues through M4–M7 while
 the named M2 evidence gaps stay open. Earlier M0/M1 and M3 hardware gates stay open. No calendar ETA or total completion percentage is
@@ -33,6 +33,63 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Controls, Audio, Network and saved settings (software accepted)
+
+The combined implementation passes 577 Rust tests (18 intentionally ignored),
+14 Python checks and all ten portable Rust-to-managed replay cases. Independent
+managed checks pass the bounded network assembler and saved-settings recovery,
+count limits, credential rejection and nonfatal storage failures. These results
+are bound to the combined server executable, not inferred from earlier hosts.
+
+Actual Unity Audio replay passes original CC0 Musopen source checks, production
+waveform rendering (2,644 GPU pixels), reverse seeks, captured waveform input,
+non-1x silence and hide/reopen disposal. Source PCM and waveform probes retain
+original source provenance. Continuous PCM admission is separately verified over
+Network segmentation, including fixed-rate rejection and recovery.
+
+The combined controls wire proof passes all six shared-clock mode/speed cases,
+a selected original Go2 point through the unmodified DimOS dispatcher, exclusive
+motion ownership and watchdog Stop delivery. Actual Unity also passes 13 Twist
+and five Stop acknowledgements, group join/leave, validated original-source goal
+selection, 4,180 production goal-ring pixels and hidden stale-ack suppression.
+A regression fixes immediate leave after an acknowledged join without letting the
+old sender continuation erase the newer request. Camera hints require a real visible spatial hero and pause across subscription changes; the actual table-only hide/reopen regression passes without invented view0 camera feedback. The unmodified pinned native
+Viewer passes exact repeated/reverse cursor synchronization and desktop cursor-only
+import through the combined broker. No robot is connected.
+
+Actual Unity preferences pass real PlayerPrefs reload, production title grabs,
+scale restoration, fresh panels after reconnect, pointer20 reset/forget controls,
+unchanged source cursor and preservation of the linked group clock on reset.
+Initial no-scene network rejection and real pointer recovery also pass with an
+explicitly synthetic depth-floor fixture. Fresh authentic Go2/RGB-D network checks
+and a development-signed Android ARM64 IL2CPP package pass, including retained
+controls/settings/network/Audio types, shaders, fonts, plugins and all earlier
+package prerequisites. APK SHA256: `380d86fecf128668008104cc19a50098edb83f19b96652e941576009c5e01b41`.
+Complex blueprint mappings and installed distribution routes are being qualified
+independently. The live soak exposed missing upstream store-event publication
+after GC, leaving latest-at caches referencing collected chunks on reconnect. A
+causal fix and fresh contiguous 30-minute run are required; no partial soak is
+counted as a pass. Physical audibility, robot arrival, calibration,
+headset performance and the authentic ROS finite-TTL/DELETEALL gap remain open.
+
+## SDK0.32 live compatibility (local software verified)
+
+The actual DimOS environment's rerun-sdk0.32.0 passes both direct `connect_grpc`
+and `RecordingStream.serve_grpc` upstream-proxy delivery into the pinned0.39 host.
+Each direction checks three entities at three sequence times, repeated/reverse,
+with original Go2 vertex/RGBA values and independently authored transform placements
+(18 entity checks per direction). New clocks, RowIds and placements are explicitly
+derived. This does not establish a physical DimOS/robot session or claim a separate
+standalone0.39 Viewer CLI was executed by that fixture. Separately, the frozen
+pinned native Viewer actually serves the official0.39 DNA example through
+`--serve-grpc`; host `--connect` passes 15 exact point-count checks including
+reverse/repeat. Direct official public-URL EntityDb inspection also passes nine
+counts and nine independently predicted TransformForest matrices. The 647,168-byte
+example is explicitly synthetic and validates the S1 read path, not an authentic
+robotics demo. Checksums, original HTTP headers and provenance stay on the SSD.
+Evidence remains under `Builds/m4-soak-next/{compat032,proxy039}`. Physical DimOS
+`:9877` and S2–S6 hardware measurements remain unverified.
 
 ## Geographic maps and tiles (software accepted)
 

@@ -9,6 +9,7 @@ publish.workspace = true
 thiserror = "=2.0.21"
 itertools = "=0.15.0"
 
+rerun_xr_audio = { path = "../rerun_xr_audio" }
 re_dataframe = { workspace = true, optional = true }
 re_sorbet = { workspace = true, optional = true }
 fjadra = { version = "=0.2.1", path = "../../vendor/fjadra" }

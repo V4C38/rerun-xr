@@ -25,6 +25,7 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Verify(string output)
         {
+            using var preferences=new PreferenceVerificationScope();
             var manifest=XDocument.Parse("<manifest xmlns:android='http://schemas.android.com/apk/res/android'><application><activity android:name='ActualPicoUnityActivity'><intent-filter><action android:name='android.intent.action.MAIN'/></intent-filter></activity></application></manifest>");
             Need(ConnectivityAndroidBuild.AddConnectIntent(manifest),"actual launcher manifest connect intent");var once=manifest.ToString();Need(ConnectivityAndroidBuild.AddConnectIntent(manifest)&&manifest.ToString()==once,"connect intent must be idempotent");
             var missing=XDocument.Parse("<manifest><application><activity name='Other'/></application></manifest>");Need(!ConnectivityAndroidBuild.AddConnectIntent(missing),"never invent a launcher when generated manifest has none");

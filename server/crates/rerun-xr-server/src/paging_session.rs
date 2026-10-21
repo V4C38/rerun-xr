@@ -173,6 +173,7 @@ pub struct Prepared {
     memory: Arc<PageCharge>,
 }
 pub struct Completed {
+    pub network_request: Option<u64>,
     pub rate_request: Option<u64>,
     pub ticket: PageTicket,
     pub result: Result<Prepared>,
@@ -224,7 +225,11 @@ impl Worker {
                 // Hints belong to their anchor, not to the next authoritative query.
                 // Withdraw the watch-owned copy before reserving its conversion.
                 prefetch.send_if_modified(|value| value.take().is_some());
-                let result = async {
+                let mut planned_job = job.clone();
+                let mut _network_retry_memory = None;
+                let result = loop {
+                    let job = planned_job.clone();
+                    let result = async {
                     ticket.check()?;
                     // The latest completed delivery may be newer than the queued
                     // cursor. Its retained shape rows must be materialized before
@@ -258,6 +263,7 @@ impl Worker {
                     let latest = latest.clone();
                     tokio::task::spawn_blocking(move || {
                         let mut candidate = job.candidate.clone();
+                        candidate.network.paged_sampling=true;
                         // Historical wire frames are optional. Bound them to a small
                         // share of the source budget so sustained playback cannot
                         // consume the arena needed by the next complete scene.
@@ -276,6 +282,7 @@ impl Worker {
                             snapshot.run(|hub| scene_admitted(&mut candidate, hub, &source))?,
                         );
                         candidate.extraction_scope = None;
+                        candidate.network.paged_sampling=false;
                         candidate.graph.advance_only = false;
                         job.ticket.check()?;
                         let retained = retained_application_bytes(&candidate, &snapshot.hub)?;
@@ -297,8 +304,44 @@ impl Worker {
                         })
                     })
                     .await?
-                }
-                .await;
+                  }.await;
+                    if let Err(error) = &result
+                        && crate::network::paged_retry_allowed(&planned_job.candidate, error)
+                    {
+                        // Account the replacement Job before cloning its owned caches.
+                        // The previous private snapshot has already been dropped.
+                        let bytes = match worker_owner.with_metadata(|hub| {
+                            retained_application_bytes(&planned_job.candidate, hub)
+                        }) {
+                            Ok(bytes) => bytes,
+                            Err(error) => break Err(error),
+                        };
+                        let charge = match cache.reserve_working(bytes, &ticket) {
+                            Ok(charge) => charge,
+                            Err(error) => break Err(error),
+                        };
+                        let mut next = (*planned_job).clone();
+                        if crate::network::reduce_paged(&mut next.candidate) {
+                            next.plan = match worker_owner
+                                .with_metadata(|hub| plan(&next.candidate, hub, &worker_source))
+                            {
+                                Ok(plan) => plan,
+                                Err(error) => break Err(error),
+                            };
+                            planned_job = Arc::new(next);
+                            _network_retry_memory = Some(charge);
+                            continue;
+                        }
+                    }
+                    break result;
+                };
+                let result = result.and_then(|prepared| {
+                    let headroom = crate::network::delivery_headroom(&prepared.candidate)?;
+                    if headroom > 0 {
+                        drop(cache.reserve_working(headroom, &ticket)?);
+                    }
+                    Ok(prepared)
+                });
                 let publication_lease =
                     result.as_ref().ok().map(|prepared| prepared.memory.clone());
                 let speculative = result
@@ -309,8 +352,14 @@ impl Worker {
                 if ticket.check().is_err() {
                     continue;
                 }
+                let network_request = job.candidate.network.request_id.filter(|id| {
+                    latest.lock().ok().and_then(|state| {
+                        state.as_ref().and_then(|client| client.network.request_id)
+                    }) != Some(*id)
+                });
                 if results
                     .send(Completed {
+                        network_request,
                         rate_request: job
                             .leading
                             .iter()
@@ -1176,7 +1225,7 @@ pub(crate) fn working_admission(snapshot: &QuerySnapshot, client: &ClientSession
     }
     Ok(bytes)
 }
-fn retained_application_bytes(client: &ClientSession, hub: &StoreHub) -> Result<u64> {
+pub(super) fn retained_application_bytes(client: &ClientSession, hub: &StoreHub) -> Result<u64> {
     let blobs = client
         .blobs
         .values()
@@ -1210,6 +1259,7 @@ fn retained_application_bytes(client: &ClientSession, hub: &StoreHub) -> Result<
                 .and_then(|graph| bytes.checked_add(graph))
         })
         .and_then(|bytes| bytes.checked_add(client.geo.estimated_bytes().saturating_mul(2)))
+        .and_then(|bytes| bytes.checked_add(client.audio.estimated_bytes()))
         .and_then(|bytes| bytes.checked_add(client.selection_offers.estimated_bytes()))
         .and_then(|bytes| bytes.checked_add(hub.live_cache_bytes()))
         .and_then(|bytes| bytes.checked_add(64 * 1024 * 1024))
@@ -1223,6 +1273,9 @@ pub(crate) fn inherit_delivery(candidate: &mut ClientSession, previous: &ClientS
     candidate
         .selection_offers
         .inherit_replay(&previous.selection_offers);
+    if candidate.timeline == previous.timeline {
+        candidate.audio.inherit_delivery(&previous.audio);
+    }
     candidate.blobs = previous.blobs.clone();
     candidate.blob_recency = previous.blob_recency.clone();
     candidate.subscription_announced = previous.subscription_announced;
@@ -1271,6 +1324,9 @@ fn recorded_plan(
             &layout.view_state,
         )?
         .context("Missing recorded view plan")?;
+    if client.audio.enabled {
+        planned.enable_provider("Audio")?;
+    }
     if client.tensor_slices {
         planned.enable_provider("Tensor")?;
     }
@@ -1300,7 +1356,8 @@ fn recorded_plan(
                 || client.graph.enabled && view.view.wire_class == "Graph"
                 || client.geo.enabled && view.view.wire_class == "Map"
                 || client.categories.states_enabled && view.view.wire_class == "StateTimeline"
-                || client.categories.bars_enabled && view.view.wire_class == "BarChart")
+                || client.categories.bars_enabled && view.view.wire_class == "BarChart"
+                || client.audio.enabled && view.view.wire_class == "Audio")
         {
             continue;
         }
@@ -1786,6 +1843,131 @@ mod tests {
             result(&mut worker).await?.snapshot.resident_chunk_bytes(),
             0
         );
+        Ok(())
+    }
+    #[tokio::test]
+    async fn network_rate_cut_replans_exact_older_depth_dependency() -> Result<()> {
+        use re_sdk_types::archetypes as a;
+        const BASE: i64 = 1_700_000_000_000_000_001;
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("network-rate.rrd");
+        let (rec, storage) =
+            re_sdk::RecordingStreamBuilder::new("synthetic_network_rate_dependency").memory()?;
+        rec.log_static(
+            "camera",
+            &a::Pinhole::from_focal_length_and_resolution([320., 320.], [320., 240.]),
+        )?;
+        for frame in 0..=10u16 {
+            rec.set_time(
+                "recording",
+                re_log_types::TimeCell::from_timestamp_nanos_since_epoch(
+                    BASE + i64::from(frame) * 100_000_000,
+                ),
+            );
+            rec.log(
+                "camera/depth",
+                &a::DepthImage::from_gray16(
+                    (1000 + frame).to_le_bytes().repeat(320 * 240),
+                    [320, 240],
+                )
+                .with_meter(1000.),
+            )?;
+            rec.flush_blocking()?; // one source chunk per frame, not accidental co-residency
+        }
+        let messages = storage.take();
+        std::fs::write(
+            &path,
+            re_log_encoding::rrd::Encoder::encode(messages.iter().map(Ok))?,
+        )?;
+        if let Some(export) = std::env::var_os("RERUN_XR_NETWORK_FIXTURE") {
+            std::fs::copy(&path, std::path::PathBuf::from(export))?;
+        }
+        let owner = FileOwner::start(
+            path,
+            directory.path().join("cache"),
+            PageBudget::new(1024 * 1024 * 1024)?,
+        );
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while !owner.finished() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await?;
+        let source = owner.source().context("Source preparation failed")?;
+        let mut client = owner.with_metadata(|hub| {
+            let store = hub
+                .catalog()
+                .into_iter()
+                .find(|e| e.recording)
+                .context("No source")?
+                .store_id;
+            let mut client = ClientSession::default();
+            client.activate(hub, store)?;
+            client.timeline = "recording".into();
+            client.time = BASE + 750_000_000;
+            client.wire_minor = 1;
+            client.typed_depth = true;
+            client.network.negotiated = true;
+            client.budget(None, Some(json!({"max_bitrate_mbps":2})))?;
+            Ok(client)
+        })?;
+        let app = crate::App {
+            adapters: Default::default(),
+            geo_tiles: None,
+            paged: Some(owner.clone()),
+            hub: owner.metadata.clone(),
+            auto_layout: false,
+            live: None,
+            token: Arc::new("network-source-test-local-only-token".into()),
+        };
+        let account = crate::network::Account::new(&app)?;
+        client.network.admission = Some(account.outbound());
+        client.network.account = Some(account);
+        let initial = owner.with_metadata(|hub| plan(&client, hub, &source))?;
+        let mut worker = Worker::new(owner.clone())?;
+        worker.submit(client.clone(), vec![])?;
+        let prepared = result(&mut worker).await?;
+        assert_eq!(prepared.candidate.depth_cap, 1);
+        assert!(prepared.candidate.network.reductions > 0);
+        assert!(!prepared.candidate.network.paged_sampling);
+        let final_plan = owner.with_metadata(|hub| plan(&prepared.candidate, hub, &source))?;
+        assert_ne!(
+            initial.chunks, final_plan.chunks,
+            "Rate cut reused the old dependency plan"
+        );
+        let scene = prepared
+            .frames
+            .iter()
+            .find(|f| f["type"] == "scene")
+            .context("No scene")?;
+        let depth = scene["entities"]
+            .as_array()
+            .context("No entities")?
+            .iter()
+            .find(|e| e["kind"] == "depth")
+            .context("No depth")?;
+        assert_eq!(depth["params"]["sample_time"], BASE);
+        let id = depth["blob_ids"][0].as_u64().context("No depth blob")?;
+        let tile = rerun_xr_protocol::depth::ScalarDepthTile::decode(
+            &prepared.candidate.blobs[&id][24..],
+            1,
+        )?;
+        assert_eq!(&tile.values[..2], &1000u16.to_le_bytes());
+        let (committed, _) = worker.commit(prepared)?;
+        worker.publication_ready();
+        client = committed;
+        crate::network::budget(
+            &mut client,
+            crate::network::BudgetRequest {
+                request_id: 1,
+                max_bitrate_mbps: json!(120),
+            },
+        )?;
+        assert_eq!(
+            client.depth_cap, 5,
+            "Raised budget did not restore requested source rate before planning"
+        );
+        owner.cancel();
         Ok(())
     }
 }

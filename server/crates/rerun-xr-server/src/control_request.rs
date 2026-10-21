@@ -11,6 +11,7 @@ pub(crate) fn apply(
     videos: &video_session::VideoSessions,
 ) -> Result<Vec<Value>> {
     crate::navigation_session::validate(hub, candidate, &request)?;
+    crate::adapters_session::local_intent(candidate, &request)?;
     let mut frames = Vec::new();
     match request {
         Request::Recording { store_id } => {
@@ -30,6 +31,7 @@ pub(crate) fn apply(
                 "Unknown playback mode"
             );
             if t.is_some() || timeline.is_some() {
+                candidate.audio.invalidate();
                 candidate.selection_offers.clear();
             }
             let follow = mode.as_deref() == Some("follow_live");
@@ -46,6 +48,7 @@ pub(crate) fn apply(
                 .iter()
                 .find(|i| i.name == selected)
                 .context("Unknown timeline")?;
+            let playback_bounds = crate::audio_session::bounds(candidate, &selected, info.range);
             let current = if was_following {
                 candidate.time
             } else {
@@ -61,13 +64,14 @@ pub(crate) fn apply(
                 t.unwrap_or(current)
             };
             ensure!(
-                (info.range[0]..=info.range[1]).contains(&time),
+                (playback_bounds[0]..=playback_bounds[1]).contains(&time),
                 "Cursor is outside recording range"
             );
             let now = std::time::Instant::now();
             if selected != candidate.timeline {
                 candidate.plot_windows.clear();
                 candidate.categories.clear_controls();
+                candidate.audio.reset();
                 candidate.playback = Some(playback::PlaybackClock::new(
                     info.range,
                     time,
@@ -79,6 +83,7 @@ pub(crate) fn apply(
                 .playback
                 .as_mut()
                 .context("Playback is inactive")?;
+            clock.update_bounds(playback_bounds, now)?;
             clock.seek(time, now);
             if let Some(speed) = speed {
                 clock.set_speed(speed, now)?;
@@ -146,7 +151,13 @@ pub(crate) fn apply(
                 tan_half_fov,
             });
         }
-        Request::TextLog(_) | Request::Table(_) | Request::GeoView(_) => unreachable!(),
+        Request::TextLog(_)
+        | Request::Table(_)
+        | Request::GeoView(_)
+        | Request::Writeback(_)
+        | Request::Link { .. } => {
+            unreachable!()
+        }
         Request::VideoFailed {
             stream_id,
             entity_idx,
@@ -162,11 +173,13 @@ pub(crate) fn apply(
             );
             candidate.failed_video_entities.insert(entity_idx, reason);
         }
+        Request::AudioWindow(request) => crate::audio_session::window(candidate, request)?,
         Request::TensorSlice(request) => candidate.tensor_request(hub, request)?,
         Request::CategoricalView(request) => frames.extend(candidate.categorical_request(request)?),
         Request::Select(request) => frames.push(candidate.selection(hub, request)?),
         Request::Rate(request) => frames.push(candidate.source_rate(request)?),
         Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
+        Request::NetworkBudget(request) => frames.push(crate::network::budget(candidate, request)?),
         Request::Subscribe {
             views,
             active_tabs,
@@ -214,7 +227,7 @@ pub(crate) fn apply(
             frames.push(json!({"type":"subscription","views":views}));
         }
         Request::Hello { .. } => bail!("Session is already authenticated"),
-        Request::Blob { .. } | Request::VideoAck { .. } => unreachable!(),
+        Request::Blob { .. } | Request::VideoAck { .. } | Request::ClientPose(_) => unreachable!(),
     }
     Ok(frames)
 }

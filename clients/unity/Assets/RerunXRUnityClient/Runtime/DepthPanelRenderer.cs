@@ -77,7 +77,7 @@ namespace RerunXR.Presentation
                 panel.Resource=points.Residency.Depth(panel.Entity.blob_ids[0]);
                 var visible=panel.Resource!=null;var position=new Vector3(0,.35f,0);var scale=.000625f*theme.xrScale;
                 if(rectangles.TryGetValue(panel.Entity.view_id,out var rectangle)){visible&=rectangle.width>0&&rectangle.height>0;position=new Vector3((rectangle.center.x-.5f)*1.6f,.35f+(.5f-rectangle.center.y)*.9f,0);scale=Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);}
-                PanelMotion.SetPersistenceKey(panel.Canvas.transform,"depth:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
+                PanelMotion.SetViewPersistenceKey(panel.Canvas.transform,panel.Entity.view_id,"depth",(string)panel.Entity.Parameters["entity_path"],"depth:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.Canvas.transform,motion,world,rotation,scale,visible&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,order++);
                 panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;
                 if(panel.Resource==null)continue;

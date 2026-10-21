@@ -58,7 +58,7 @@ namespace RerunXR.Presentation
                 var resource=TensorResources.Get(pair.Value.Blob);if(resource==null)continue;
                 if(!tensorPanels.TryGetValue(pair.Key,out var panel)){
                     var root=new GameObject("Tensor slice panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);panel=root.AddComponent<TensorPanelRenderer>();panel.Initialize(theme,labels.font,tensorMaterial);panel.ControlsRequested+=RequestTensorControls;panel.SelectionRequested+=key=>SetSelection(key);tensorPanels.Add(pair.Key,panel);
-                    PanelMotion.SetPersistenceKey(root.transform,"tensor:"+(string)Session.Recording?["store_id"]+":"+pair.Key);
+                    PanelMotion.SetViewPersistenceKey(root.transform,pair.Key.ViewId,"tensor",null,"tensor:"+(string)Session.Recording?["store_id"]+":"+pair.Key);
                 }
                 panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,resource);panel.SetSelected(SelectedEntity);tensorPending.Remove(pair.Key);tensorDiagnostics.Remove(pair.Value.Blob);
             }

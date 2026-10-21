@@ -44,6 +44,7 @@ async fn panels_public_source_wire_bands_log_paging_hiding_and_reverse_documents
         hub.ingest(&message)?;
     }
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        adapters: Default::default(),
         geo_tiles: None,
         paged: None,
         hub: Arc::new(Mutex::new(hub)),

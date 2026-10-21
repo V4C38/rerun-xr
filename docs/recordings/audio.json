@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "storage": "RERUN_XR_BUILDS/audio-next/corpus",
+  "acceptance": "Source/wire/managed/Unity and combined signed package verified; hardware gates pending",
+  "kind": "Authentic human musical performance; no generated audio samples",
+  "title": "Bizet Carmen Toreador Song",
+  "performer": "Musopen",
+  "license": "CC0-1.0",
+  "license_page": "https://commons.wikimedia.org/wiki/File:Bizet_-_Carmen_-_Toreador_Song_(French,_Musopen).ogg",
+  "upstream_sdk_commit": "da3164fcb09437b5b32375460a8626cd3f960ddd",
+  "conversion": "Pinned upstream stereo 44.1 kHz AAC-LC ADTS at 128 kb/s; preserved byte-for-byte",
+  "files": [
+    {
+      "file": "toreador_song.aac",
+      "url": "https://media.githubusercontent.com/media/rerun-io/rerun/da3164fcb09437b5b32375460a8626cd3f960ddd/tests/assets/audio/toreador_song.aac",
+      "bytes": 4417384,
+      "sha256": "ed371d45933c5aaf95e705fb95ce37410727b96b2b3aaf6ad3cdb9f2bae54d43"
+    }
+  ],
+  "original_ogg": {
+    "expected_bytes": 3761681,
+    "expected_sha1": "b848a2be88f089e7363b12e14e5c23174733d525",
+    "downloaded": false,
+    "note": "Original Commons metadata verifies CC0 source. CDN download returned HTTP403; acceptance uses the exact pinned upstream AAC derived from this performance."
+  },
+  "derived_recording": {
+    "file": "toreador-audio.rrd",
+    "bytes": 4167371,
+    "sha256": "0a4b54bdb1481fc44e1675da713b25852873985a0967dc2ec5b7e360a0ef0692",
+    "exporter_sha256": "70e5193f68d634c4557fa7f382c056c5ea8da3f95efb4f786ee88fa74c18e9fe",
+    "native_audio_bytes": "Unchanged original AAC",
+    "authored_metadata": "SDK Audio blueprint and temporal placement at1700000000000000001; not original performance wall clock",
+    "original_performance_timestamp_available": false
+  },
+  "derived_codec_regressions": {
+    "report": "../formats-2/verification.json",
+    "sha256": "12ef632688249a81694f04c3c9fb12873941e6b160a15239e09f960057b6be2a",
+    "policy": "Seven re-encoded one-second excerpts of authentic performance; supplementary format regressions, not independent authentic recordings. Actual pinned re_audio decoder is primary oracle; FFmpeg count differences retained."
+  },
+  "stream_inventory": {
+    "archetype": "AssetAudio",
+    "source_format": "AAC-LC ADTS",
+    "source_rate_hz": 44100,
+    "source_channels": 2,
+    "decoded_source_frames": 11934720,
+    "delivery_rate_hz": 48000,
+    "delivery_channels": 2,
+    "waveform": "Exact original-frame min/max buckets",
+    "source_time": "Explicit SDK-authored nanosecond origin; not original performance wall clock"
+  }
+}

@@ -1,7 +1,9 @@
 //! Own the upstream receiver and async runtime for the complete live-source lifetime.
+mod application;
 use super::store::{LiveOptions, LiveRetention, RecordingUpdate};
 use crate::StoreHub;
 use anyhow::{Context, Result, ensure};
+pub use application::{ApplicationArena, ApplicationCharge};
 use re_log_channel::{DataSourceMessage, LogReceiver, RecvTimeoutError, SmartMessagePayload};
 use re_log_types::StoreId;
 use std::{
@@ -65,11 +67,15 @@ pub struct LiveApplicationLease {
 }
 impl LiveApplicationLease {
     pub fn update(&mut self, bytes: u64) -> Result<()> {
-        let mut hub = self
-            .source
+        let source = self.source.clone();
+        let mut hub = source
             .hub
             .lock()
             .map_err(|_| anyhow::anyhow!("StoreHub poisoned"))?;
+        self.update_with_hub(&mut hub, bytes)
+    }
+    /// The caller already owns this source's StoreHub lock. No recursive lock.
+    fn update_with_hub(&self, hub: &mut StoreHub, bytes: u64) -> Result<()> {
         let mut retention = self.source.shared.retention.lock().unwrap();
         let previous = retention.application_bytes.get(&self.id).copied();
         ensure!(
@@ -94,7 +100,7 @@ impl LiveApplicationLease {
         let old_external = retention.options.external_bytes;
         let old_cache_bytes = hub.live_cache_bytes();
         retention.options.external_bytes = total;
-        if let Err(error) = retention.reserve_global(&mut hub, 0) {
+        if let Err(error) = retention.reserve_global(hub, 0) {
             retention.options.external_bytes = old_external;
             // GC may already have trimmed history before discovering a protected-data floor.
             let mut status = self.source.shared.status.lock().unwrap();

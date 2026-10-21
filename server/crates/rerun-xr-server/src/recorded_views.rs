@@ -46,8 +46,15 @@ fn worker_layout(layout: &views::Layout, plan: &ViewPlan) -> views::Layout {
             view_id: ALIAS + view.view_id,
             class: view.class.clone(),
             path: view.path.clone(),
-            settings: if ["Graph", "Map", "Dataframe", "StateTimeline", "BarChart"]
-                .contains(&view.class.as_str())
+            settings: if [
+                "Graph",
+                "Map",
+                "Dataframe",
+                "StateTimeline",
+                "BarChart",
+                "Audio",
+            ]
+            .contains(&view.class.as_str())
             {
                 views::recorded_data_settings(&plan.views[&view.view_id].view, &view.path)
             } else {
@@ -117,6 +124,9 @@ pub fn scene(client: &mut ClientSession, hub: &mut StoreHub) -> Result<Vec<Value
     }
     if client.categories.bars_enabled {
         plan.enable_provider("BarChart")?;
+    }
+    if client.audio.enabled {
+        plan.enable_provider("Audio")?;
     }
     if client.tables.enabled {
         plan.enable_provider("Dataframe")?;

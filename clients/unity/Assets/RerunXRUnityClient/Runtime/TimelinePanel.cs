@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network }
         public static readonly Rect PreviousRect = new Rect(-310, -71, 40, 32);
         public static readonly Rect NextRect = new Rect(-264, -71, 40, 32);
         public static readonly Rect RailRect = new Rect(-210, -66, 474, 22);
@@ -19,12 +19,13 @@ namespace RerunXR.Presentation
         public static readonly Rect SpeedRect = new Rect(-220, -28, 76, 30);
         public static readonly Rect FollowRect = new Rect(-132,-28,82,30);
         public static readonly Rect ReducedRect = new Rect(-88, 16, 144, 28);
+        public static readonly Rect NetworkRect=new Rect(-20,44,152,26);
         public static readonly Rect ConnectRect=new Rect(142,44,84,26);
         public static readonly Rect ViewsRect = new Rect(234, 44, 32, 26);
         public static readonly Rect HideRect = new Rect(274, 44, 38, 26);
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
-        public bool Interactive => owner != null && owner.Ready && owner.motion.requested && opacity.alpha > .8f;
+        public bool Interactive => owner != null && (owner.Ready||owner.NetworkRecovery) && owner.motion.requested && opacity.alpha > .8f;
         WorkspacePresenter owner;
         RerunTheme theme;
         CanvasGroup opacity;
@@ -33,7 +34,7 @@ namespace RerunXR.Presentation
         Image playIcon;
         RerunPanelChrome chrome;
         TimelineDensityGraphic densityGraph;
-        Graphic viewsButton,connectButton;
+        Graphic viewsButton,connectButton,networkButton; Text networkText;
         string highlightTimeline;
         TimelineRange? densityHighlight;
         public TimelineDensityGraphic DensityGraph => densityGraph;
@@ -52,6 +53,7 @@ namespace RerunXR.Presentation
             previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 18, TextAnchor.MiddleCenter);
             next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 18, TextAnchor.MiddleCenter);
             selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 13);
+            networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
             connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,ViewsRect,theme.text);
             hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "x", HideRect, 16, TextAnchor.MiddleCenter);
@@ -79,6 +81,8 @@ namespace RerunXR.Presentation
                 ? "+" + (((decimal)owner.Session.Timeline.Current.t-definition.range[0])/1_000_000_000m).ToString("0.000", CultureInfo.InvariantCulture) + " s"
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
             status.text = owner.LoadStatusText.Length==0?owner.LiveStatusText:owner.LoadStatusText+"\n"+owner.LiveStatusText;
+            if(owner.NetworkStatusText.Length>0)status.text=(owner.LoadStatusText.Length>0?owner.LoadStatusText:owner.LiveStatusText)+"\n"+owner.NetworkStatusText;
+            networkText.text=owner.NetworkButtonText;networkButton.color=Tint(Control.Network);
             status.color=owner.LoadReduced?theme.warning:theme.text;
             playText.text = definition?.IsNavigation==true?"Static":owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
             playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
@@ -89,7 +93,7 @@ namespace RerunXR.Presentation
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
-            var fraction = definition == null ? 0 : (float)definition.Bounds.Fraction(owner.Session.Timeline.Current.t);
+            var fraction = definition == null ? 0 : (float)owner.AudioNavigationBounds.Fraction(owner.Session.Timeline.Current.t);
             SetRect(fill.rectTransform, new Rect(RailRect.x, -58, RailRect.width * fraction, 6));
             SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - .5f, -67, 1, 26));
             RefreshDensity(definition);
@@ -107,9 +111,9 @@ namespace RerunXR.Presentation
             densityGraph.gameObject.SetActive(available);fill.gameObject.SetActive(!available);
             if(!available){chrome.Metadata.text="";return;}
             var data=owner.Session.Densities[definition.name];
-            var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:definition.Bounds;
-            densityGraph.Configure(data,selected,new Rect(RailRect.x,-66,RailRect.width,22),theme);
-            chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+" rows";
+            var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:owner.AudioNavigationBounds;
+            densityGraph.Configure(data,selected,new Rect(RailRect.x,-66,RailRect.width,22),theme,owner.AudioNavigationBounds);
+            chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+" source rows"+(owner.HasAudioNavigation?" · derived audio extent":"");
         }
         void RefreshActivity(TimelineDefinition definition)
         {
@@ -123,10 +127,10 @@ namespace RerunXR.Presentation
                     {
                         if(used==128)break;
                         if(range is not JArray pair || pair.Count!=2 || pair[0].Type!=JTokenType.Integer || pair[1].Type!=JTokenType.Integer)continue;
-                        var lo=System.Math.Max(definition.Bounds.Start,pair[0].Value<long>());
-                        var hi=System.Math.Min(definition.Bounds.End,pair[1].Value<long>());
+                        var lo=System.Math.Max(owner.AudioNavigationBounds.Start,pair[0].Value<long>());
+                        var hi=System.Math.Min(owner.AudioNavigationBounds.End,pair[1].Value<long>());
                         if(lo>hi)continue;
-                        var start=(float)definition.Bounds.Fraction(lo);var end=(float)definition.Bounds.Fraction(hi);
+                        var start=(float)owner.AudioNavigationBounds.Fraction(lo);var end=(float)owner.AudioNavigationBounds.Fraction(hi);
                         var width=Mathf.Max(2,(end-start)*RailRect.width);
                         var left=Mathf.Min(RailRect.x+start*RailRect.width,RailRect.xMax-width);
                         if(activityBands.Count<=used)activityBands.Add(Surface("Recorded camera activity",new Rect(0,0,2,3),theme.warning));
@@ -142,6 +146,7 @@ namespace RerunXR.Presentation
         Color Tint(Control control) => active == control ? theme.selection : hover == control ? theme.hover : theme.title;
         Control Hit(Vector2 p)
         {
+            if(owner!=null&&!owner.Ready)return owner.NetworkRecovery?(NetworkRect.Contains(p)?Control.Network:ConnectRect.Contains(p)?Control.Connect:Control.None):Control.None;
             if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||TimelineRect.Contains(p)||new Rect(RailRect.x-6,-73,RailRect.width+12,36).Contains(p)))return Control.None;
             if(ConnectRect.Contains(p))return Control.Connect;
             if (ViewsRect.Contains(p)) return Control.Views;
@@ -150,6 +155,7 @@ namespace RerunXR.Presentation
             if (PlayRect.Contains(p)) return Control.Play;
             if (SpeedRect.Contains(p)) return Control.Speed;
             if (PreviousRect.Contains(p)) return Control.Previous;
+            if(NetworkRect.Contains(p))return Control.Network;
             if (NextRect.Contains(p)) return Control.Next;
             if (new Rect(RailRect.x - 6, -73, RailRect.width + 12, 36).Contains(p)) return Control.Rail;
             if (TimelineRect.Contains(p)) return Control.Timeline;
@@ -175,6 +181,7 @@ namespace RerunXR.Presentation
                 active = Hit(local); Captured = active != Control.None;
                 switch (active)
                 {
+                    case Control.Network: owner.CycleNetworkBudget();break;
                     case Control.Connect: owner.ShowConnectionWizard();break;
                     case Control.Views: owner.RestoreViews(); break;
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;

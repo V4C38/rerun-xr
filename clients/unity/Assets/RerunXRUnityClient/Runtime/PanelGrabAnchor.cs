@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using RerunXR.Client;
 using UnityEngine;
 namespace RerunXR.Presentation
 {
@@ -12,23 +14,42 @@ namespace RerunXR.Presentation
         Quaternion sourceRotation;
         Vector2 startOffset;
         Plane grabPlane;
-        string persistenceKey;
+        string persistenceKey,applicationIdentity,panelIdentity;
         internal MotionSystem Workspace=>workspace;
         internal MotionSystem Driver=>motion;
         internal string PersistenceKey=>persistenceKey??"";
         internal Vector3 SourcePosition=>sourcePosition;
         internal bool TargetVisible;
         internal int ExplicitOrder;
+        public string PreferenceApplication=>applicationIdentity??"";
+        public string PreferenceIdentity=>panelIdentity??"";
         public Vector2 ArcOffset {get;private set;}
         public bool Grabbed {get;private set;}
         public bool Interactive=>motion!=null && motion.Interactive;
         void OnEnable(){if(!Active.Contains(this))Active.Add(this);Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;EndGrab();Active.Remove(this);}
         internal void Configure(MotionSystem owner,MotionSystem driver){workspace=owner;motion=driver;}
-        public void SetPersistenceKey(string key)
+        public void SetPersistenceKey(string key)=>ConfigureIdentity(PanelMotion.PersistenceScope,key,key);
+        public void SetPersistenceIdentity(string application,string panel)=>ConfigureIdentity(application,panel,application+":"+panel);
+        public void SetPersistenceIdentity(string application,string panel,string legacyKey)=>ConfigureIdentity(application,panel,legacyKey);
+        void ConfigureIdentity(string application,string panel,string legacyKey)
         {
-            if(persistenceKey==key)return;persistenceKey=key;
-            ArcOffset=string.IsNullOrEmpty(key)?Vector2.zero:new Vector2(PlayerPrefs.GetFloat("rerunxr.panel."+key+".x",0),PlayerPrefs.GetFloat("rerunxr.panel."+key+".y",0));
+            if(applicationIdentity==application&&panelIdentity==panel)return;
+            applicationIdentity=application;panelIdentity=panel;persistenceKey=legacyKey;
+            ReloadSavedOffset();
+        }
+        public void ReloadSavedOffset()
+        {
+            var preferences=UnityWorkspacePreferences.Current;
+            if(string.IsNullOrEmpty(applicationIdentity)||string.IsNullOrEmpty(panelIdentity)){SetArcOffset(Vector2.zero);return;}
+            if(preferences.TryPanelOffset(applicationIdentity,panelIdentity,out var saved)){SetArcOffset(new Vector2(saved.X,saved.Y));return;}
+            var x=float.NaN;var y=float.NaN;
+            if(preferences.CanMigrateLegacy(applicationIdentity)&&!string.IsNullOrEmpty(persistenceKey)){x=PlayerPrefs.GetFloat("rerunxr.panel."+persistenceKey+".x",float.NaN);y=PlayerPrefs.GetFloat("rerunxr.panel."+persistenceKey+".y",float.NaN);}
+            if(!float.IsNaN(x)&&!float.IsInfinity(x)&&!float.IsNaN(y)&&!float.IsInfinity(y))
+            {
+                saved=new SavedPanelOffset(x,y);preferences.SavePanelOffset(applicationIdentity,panelIdentity,saved);SetArcOffset(new Vector2(saved.X,saved.Y));
+            }
+            else SetArcOffset(Vector2.zero);
         }
         internal void SetSlot(Vector3 position,Quaternion orientation)
         {
@@ -70,11 +91,11 @@ namespace RerunXR.Presentation
             var delta=ray.GetPoint(distance)-grabPoint;var facing=Quaternion.Euler(0,workspace.targetYaw,0);
             SetArcOffset(startOffset+new Vector2(Vector3.Dot(delta,facing*Vector3.right),delta.y));motion.manipulating=true;
         }
-        public void SetArcOffset(Vector2 value){ArcOffset=new Vector2(Mathf.Clamp(value.x,-1.1f,1.1f),Mathf.Clamp(value.y,-.5f,.5f));if(motion!=null && workspace!=null){Resolve(out var p,out var q);motion.SetFullPose(p,q,motion.targetScale);}}
+        public void SetArcOffset(Vector2 value){if(float.IsNaN(value.x)||float.IsInfinity(value.x)||float.IsNaN(value.y)||float.IsInfinity(value.y))value=Vector2.zero;ArcOffset=new Vector2(Mathf.Clamp(value.x,-1.1f,1.1f),Mathf.Clamp(value.y,-.5f,.5f));if(motion!=null && workspace!=null){Resolve(out var p,out var q);motion.SetFullPose(p,q,motion.targetScale);}}
         public void EndGrab()
         {
             if(!Grabbed)return;Grabbed=false;if(motion!=null)motion.manipulating=false;
-            if(!string.IsNullOrEmpty(persistenceKey)){PlayerPrefs.SetFloat("rerunxr.panel."+persistenceKey+".x",ArcOffset.x);PlayerPrefs.SetFloat("rerunxr.panel."+persistenceKey+".y",ArcOffset.y);}
+            if(!string.IsNullOrEmpty(applicationIdentity)&&!string.IsNullOrEmpty(panelIdentity))UnityWorkspacePreferences.Current.SavePanelOffset(applicationIdentity,panelIdentity,new SavedPanelOffset(ArcOffset.x,ArcOffset.y));
         }
     }
 }

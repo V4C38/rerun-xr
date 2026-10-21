@@ -117,6 +117,7 @@ impl StoreHub {
                 && count("Dataframe") <= 8
                 && count("Map") <= 8
                 && count("StateTimeline") + count("BarChart") <= 8
+                && count("Audio") <= 8
                 && count("TextLog") + count("TextDocument") <= 32,
             "Recorded visible panel class budget exceeded"
         );
@@ -238,7 +239,8 @@ impl ViewPlan {
                 "Map",
                 "Dataframe",
                 "StateTimeline",
-                "BarChart"
+                "BarChart",
+                "Audio"
             ]
             .contains(&class),
             "Unknown recorded view provider"

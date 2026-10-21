@@ -61,6 +61,15 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         .map(|source| source.reserve_application(128 * 1024 * 1024))
         .transpose()?;
     client.wire_minor = max_minor.unwrap_or(0).min(1);
+    client.network.negotiated = client.wire_minor == 1
+        && extensions
+            .as_ref()
+            .is_some_and(|items| items.iter().any(|v| v == "network_budget"));
+    if client.network.negotiated {
+        let account = network::Account::new(&app)?;
+        client.network.admission = Some(account.outbound());
+        client.network.account = Some(account);
+    }
     client.entity_attachments = extensions
         .as_ref()
         .is_some_and(|values| values.iter().any(|v| v == "entity_attachments"));
@@ -104,6 +113,11 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         && extensions
             .as_ref()
             .is_some_and(|v| v.iter().any(|v| v == "table_panels"));
+    client.audio.enabled = client.wire_minor == 1
+        && client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|e| e.iter().any(|v| v == "audio_pcm"));
     client.geo.background = geo_tiles::background(app.geo_tiles.as_deref());
     client.geo.enabled = client.multi_view
         && extensions
@@ -194,12 +208,19 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         "Invalid client device name"
     );
     rerun_xr_connectivity::session::authenticated(device)?;
+    let mut writeback = app.adapters.writeback()?;
+    let mut writeback_status = writeback.as_ref().map(|a| a.status.clone());
+    let mut link = adapters_session::Link::new(app.adapters.clone())?;
+    let mut link_updates = link.controller.member.updates.clone();
+    let mut desktop_status = app.adapters.desktop_status();
+    let mut previous_link_capability = app.adapters.link_capability();
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.replay_prefetch {Some("replay_prefetch")} else {None},if paged_negotiated {Some("paged_replay")} else {None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","replay_prefetch","paged_replay","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":json!({"available":true,"state":"preparing","requires_rrd_footer":true}),
-            "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
+        "minor":client.wire_minor,"extensions":([if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.replay_prefetch {Some("replay_prefetch")} else {None},if paged_negotiated {Some("paged_replay")} else {None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","replay_prefetch","paged_replay","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":json!({"available":true,"state":"preparing","requires_rrd_footer":true}),
+            "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":writeback.as_ref().map(|a|a.capability()).unwrap_or_else(||unavailable("DimOS adapter not configured")),"viewer_sync":app.adapters.link_capability(),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
+    network::configure(&socket, &client);
     let mut connection = Connection {
         metadata_gate: crate::playback::MetadataGate::default(),
         prefetched: None,
@@ -215,6 +236,9 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     geo_cleanup.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut initialized = false;
     let mut previous_status = Value::Null;
+    let mut audio_runtime = crate::audio_socket::Runtime::default();
+    let mut audio_tick = tokio::time::interval(Duration::from_millis(33));
+    audio_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut graph_tick = tokio::time::interval(Duration::from_millis(200));
     graph_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut progress = tokio::time::interval(Duration::from_millis(100));
@@ -228,6 +252,31 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     let mut log_task = None::<tokio::task::JoinHandle<Result<Value>>>;
     let mut pending_log = None::<panels_session::TextLogRequest>;
     loop {
+        if link.committed(&connection.client)? {
+            send(
+                &mut socket,
+                json!({"type":"link_revoked","reason":"Recording or timeline changed"}),
+            )
+            .await?;
+        }
+        if let Some(update) = link.take_committed_update() {
+            send(
+                &mut socket,
+                json!({"type":"link_update","local_commit":true,"update":update}),
+            )
+            .await?;
+        }
+        let link_capability = app
+            .adapters
+            .capability_for(connection.client.store.as_deref());
+        if link_capability != previous_link_capability {
+            send(
+                &mut socket,
+                json!({"type":"capabilities","capabilities":{"viewer_sync":link_capability}}),
+            )
+            .await?;
+            previous_link_capability = link_capability;
+        }
         geo_jobs.sync(&connection.client.geo)?;
         let playing = connection
             .desired()
@@ -235,6 +284,33 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
             .as_ref()
             .is_some_and(|clock| clock.playing());
         let message = tokio::select! {
+            completion=async{match writeback.as_mut(){Some(a)=>a.rx.recv().await,None=>std::future::pending().await}}=>{
+                if let Some(c)=completion && let Some(a)=writeback.as_mut() && let Some(frame)=a.complete(c){send(&mut socket,frame).await?;}
+                continue;
+            },
+            changed=async{match writeback_status.as_mut(){Some(s)=>s.changed().await,None=>std::future::pending().await}}=>{
+                if changed.is_err(){writeback_status=None;}
+                if let Some(a)=writeback.as_ref(){send(&mut socket,json!({"type":"capabilities","capabilities":{"writeback":a.capability()}})).await?;}
+                continue;
+            },
+
+            changed=async{match desktop_status.as_mut(){Some(s)=>s.changed().await,None=>std::future::pending().await}}=>{if changed.is_err(){desktop_status=None;}continue;},
+            changed=link_updates.changed(), if adapters_session::Link::can_import(connection.desired(),&connection.client)=>{
+                if changed.is_err(){break;}
+                let update=link_updates.borrow_and_update().clone();
+                if let Some(update)=update && update.revision>link.revision{
+                    link.revision=update.revision;
+                    let mut candidate=connection.desired().clone();
+                    crate::paging_session::inherit_delivery(&mut candidate,&connection.client);
+                    let result=owner.with_metadata(|hub|adapters_session::import(&mut candidate,&update,hub));
+                    match result{
+                        Ok(frames)=>{link.imported(&candidate);if let Some(a)=writeback.as_mut(){a.reset_source()?;}
+                            if let Some((candidate,frames))=connection.offer(candidate,frames,true,true)?{connection.publish(candidate,frames,true,&mut socket).await?;}send(&mut socket,json!({"type":"link_update","update":rerun_xr_adapters::link_control::encode(&update)})).await?;},
+                        Err(error)=>{link.revoke();send(&mut socket,json!({"type":"link_revoked","reason":error.to_string()})).await?;},
+                    }
+                }
+                continue;
+            },
             _=geo_cleanup.tick(),if geo_jobs.pending_cleanup()=>{continue;},
             Some(completion)=geo_jobs.rx.recv()=>{let pending_limit=connection.desired().geo.pixel_limit;match geo_jobs.complete(&mut connection.client.geo,completion,pending_limit){Ok(true)=>{for frame in connection.client.geo.messages()?{send_negotiated(&mut socket,frame,connection.client.metadata_chunks).await?;}},Ok(false)=>{},Err(error)=>failure(&mut socket,"geo_tiles_failed",error).await?,}continue;},
             _ =rerun_xr_connectivity::session::cancelled()=>break,
@@ -250,14 +326,15 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                         if let Ok(prepared)=&mut completed.result
                             && let Err(error)=prepared.candidate.geo.inherit(&connection.client.geo) {
                             let rate_request=completed.rate_request;
+                            let network_request=completed.network_request;
                             let worker=connection.worker.as_mut().unwrap();
                             worker.reject();worker.discard(*completed);
-                            request_failure(&mut socket,rate_request,error).await?;
+                            request_failure(&mut socket,rate_request,network_request,error).await?;
                             continue;
                         }
                         match completed.result {
                             Ok(prepared)=>{let worker=connection.worker.as_mut().unwrap();let(candidate,frames)=worker.commit(prepared)?;let reset=worker.take_video_reset();connection.publish(candidate,frames,reset,&mut socket).await?;},
-                            Err(error)=>{connection.worker.as_mut().unwrap().reject();request_failure(&mut socket,completed.rate_request,error).await?;}
+                            Err(error)=>{connection.worker.as_mut().unwrap().reject();request_failure(&mut socket,completed.rate_request,completed.network_request,error).await?;}
                         }
                     }
                 }
@@ -290,10 +367,27 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                     send(&mut socket,json!({"type":"recordings","recordings":catalog.iter().filter(|entry|entry.recording).map(|entry|json!({"store_id":entry.store_id,"name":entry.store_id,"source":"snapshot","state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
                     if catalog.iter().filter(|entry|entry.recording).count()==1 {
                         let store=catalog.iter().find(|entry|entry.recording).unwrap().store_id.clone();let mut candidate=connection.client.clone();
-                        let frames=owner.with_metadata(|hub|candidate.activate(hub,store))?;
+                        let mut frames=owner.with_metadata(|hub|candidate.activate(hub,store))?;
+                        // A first source has no prior presentation to replace. Publish its
+                        // metadata so an unsatisfiable default cap remains adjustable;
+                        // private scene/page admission still precedes every scene commit.
+                        if candidate.network.negotiated && connection.client.store.is_none() {
+                            for frame in frames.drain(..){send_negotiated(&mut socket,frame,candidate.metadata_chunks).await?;}
+                            connection.client=candidate.clone();
+                        }
                         if let Some((candidate,frames))=connection.offer(candidate,frames,true,true)?{connection.publish(candidate,frames,true,&mut socket).await?;}
                     }
                 }continue;
+            },
+            _=audio_tick.tick(),if initialized&&connection.client.audio.enabled=>{
+                let guard=match crate::audio_socket::paged_guard(&audio_runtime,&connection.client,&connection.owner,connection.worker.as_ref()){Ok(guard)=>guard,Err(error)=>{audio_runtime.blocked(&mut connection.client,error.to_string());failure(&mut socket,"audio_memory_pending",error).await?;continue;}};
+                if audio_runtime.synchronize(&mut connection.client,guard)? {
+                    let mut candidate=connection.desired().clone();
+                    if candidate.time==connection.client.time&&candidate.timeline==connection.client.timeline&&candidate.store==connection.client.store{candidate.extraction_scope=Some(crate::audio_session::scope(&candidate));}
+                    if let Some((candidate,frames))=connection.offer(candidate,vec![],false,false)?{connection.publish(candidate,frames,false,&mut socket).await?;}
+                }
+                for target in crate::audio_session::targets(&mut connection.client)?{send_negotiated(&mut socket,target,connection.client.metadata_chunks).await?;}
+                continue;
             },
             _=graph_tick.tick(),if connection.client.graph.enabled&&connection.worker.as_ref().is_none_or(Worker::presentation_current)&&crate::graph_session::pending(&connection.client)=>{
                 if let Some(scope)=crate::graph_session::scope(&connection.client) {
@@ -328,6 +422,26 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                 continue;
             }
         };
+        if let Request::ClientPose(pose) = request {
+            if !connection.client.network.negotiated
+                || pose
+                    .views
+                    .iter()
+                    .any(|view| !connection.client.subscribed.contains(&view.view_id))
+            {
+                failure(
+                    &mut socket,
+                    "invalid_request",
+                    "Network pose must reference subscribed views",
+                )
+                .await?;
+                continue;
+            }
+            if let Err(error) = connection.client.network.poses.update(pose) {
+                failure(&mut socket, "invalid_request", error).await?;
+            }
+            continue;
+        }
         if let Request::Blob { blob_ids } = request {
             if blob_ids.len() > 256 {
                 failure(
@@ -344,9 +458,15 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                     continue;
                 }
                 if let Some(encoded) = connection.client.geo.encoded.get(&id) {
-                    socket
-                        .send(Message::Binary(encoded.bytes.as_ref().clone().into()))
-                        .await?;
+                    if socket.network_enabled() {
+                        if !socket.try_blob(encoded.bytes.as_slice())? {
+                            send(&mut socket,json!({"type":"blob_deferred","blob_id":id,"retry_after_ms":250,"reason":"Bounded network queue is busy"})).await?;
+                        }
+                    } else {
+                        socket
+                            .send(Message::Binary(encoded.bytes.as_ref().clone().into()))
+                            .await?;
+                    }
                 } else if let Some(bytes) = connection.client.blobs.get(&id).or_else(|| {
                     connection
                         .prefetched
@@ -354,7 +474,13 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                         .filter(|batch| batch.matches(&connection.client))
                         .and_then(|batch| batch.blobs.get(&id))
                 }) {
-                    socket.send(Message::Binary(bytes.clone().into())).await?;
+                    if socket.network_enabled() {
+                        if !socket.try_blob(bytes)? {
+                            send(&mut socket,json!({"type":"blob_deferred","blob_id":id,"retry_after_ms":250,"reason":"Bounded network queue is busy"})).await?;
+                        }
+                    } else {
+                        socket.send(Message::Binary(bytes.clone().into())).await?;
+                    }
                 } else {
                     send(&mut socket,json!({"type":"error","code":"blob_unavailable","blob_id":id,"message":"Blob is outside retained scene history"})).await?;
                 }
@@ -368,6 +494,57 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                 "Finite recording is still preparing its bounded source index",
             )
             .await?;
+            continue;
+        }
+        if let Request::Writeback(request) = request {
+            let id = request.id();
+            let kind = request.kind();
+            if let Err(error) = writeback
+                .as_mut()
+                .ok_or_else(|| anyhow::anyhow!("DimOS adapter not configured"))
+                .and_then(|a| {
+                    a.request(
+                        connection.desired(),
+                        request,
+                        (now() * 1000.).max(0.) as u64,
+                    )
+                })
+            {
+                send(&mut socket,json!({"type":"writeback","request_id":id,"kind":kind,"ok":false,"reason":error.to_string()})).await?;
+            }
+            continue;
+        }
+        if let Request::Link {
+            request_id,
+            action,
+            group,
+            authority,
+            desktop,
+        } = request
+        {
+            let result = link.request(
+                &connection.client,
+                request_id,
+                action,
+                group,
+                authority,
+                desktop,
+            );
+            send(&mut socket,result.unwrap_or_else(|e|json!({"type":"link_result","request_id":request_id,"ok":false,"reason":e.to_string()}))).await?;
+            continue;
+        }
+        if matches!(
+            &request,
+            Request::Recording { .. }
+                | Request::Subscribe { .. }
+                | Request::Time { .. }
+                | Request::Step { .. }
+        ) && let Some(a) = writeback.as_mut()
+        {
+            a.reset_source()?;
+        }
+        if let Err(error) = link.permits_local(&request) {
+            failure(&mut socket, "request_failed", error).await?;
             continue;
         }
         if let Request::GeoView(request) = request {
@@ -470,6 +647,11 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         } else {
             None
         };
+        let network_request = if let Request::NetworkBudget(request) = &request {
+            Some(request.request_id)
+        } else {
+            None
+        };
         let mut candidate = connection.desired().clone();
         crate::paging_session::inherit_delivery(&mut candidate, &connection.client);
         let result = if matches!(&request, Request::TensorSlice(_)) {
@@ -496,9 +678,13 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                         .await?
                 }
                 Ok(None) => {}
-                Err(error) => request_failure(&mut socket, rate_request, error).await?,
+                Err(error) => {
+                    request_failure(&mut socket, rate_request, network_request, error).await?
+                }
             },
-            Err(error) => request_failure(&mut socket, rate_request, error).await?,
+            Err(error) => {
+                request_failure(&mut socket, rate_request, network_request, error).await?
+            }
         }
     }
     if let Some(worker) = &connection.worker {
@@ -699,6 +885,15 @@ impl Connection {
         frames.retain(|f| f["type"] != "geo");
         frames.extend(candidate.geo.messages()?);
         self.video_pages.configure(&self.owner, &candidate)?;
+        if candidate.subscribed != self.client.subscribed
+            || candidate.network.limit != self.client.network.limit
+        {
+            socket.cancel_blobs();
+        }
+        network::configure(socket, &candidate);
+        if reset {
+            socket.advance_epoch();
+        }
         self.client = candidate;
         if let Some(worker) = &self.worker {
             worker.publication_ready();
@@ -744,14 +939,33 @@ fn source_query<T>(
 async fn request_failure(
     socket: &mut WebSocket,
     rate_request: Option<u64>,
+    network_request: Option<u64>,
     error: anyhow::Error,
 ) -> Result<()> {
-    if let Some(request_id) = rate_request {
-        send(socket,json!({"type":"error","code":"rate_request_failed","request_id":request_id,"message":format!("{error:#}")})).await
+    send(
+        socket,
+        request_failure_frame(rate_request, network_request, error),
+    )
+    .await
+}
+fn request_failure_frame(
+    rate_request: Option<u64>,
+    network_request: Option<u64>,
+    error: anyhow::Error,
+) -> Value {
+    if let Some(request_id) = network_request {
+        json!({"type":"error","code":"network_budget_failed","request_id":request_id,"message":format!("{error:#}")})
+    } else if let Some(request_id) = rate_request {
+        json!({"type":"error","code":"rate_request_failed","request_id":request_id,"message":format!("{error:#}")})
+    } else if error.is::<network::state::AdmissionError>() {
+        // Initial paged scenes have no correlated request yet. Keep the typed floor
+        // failure so the existing pre-scene client recovery UI can become visible.
+        json!({"type":"error","code":"network_budget_unsatisfiable","message":format!("{error:#}")})
     } else {
-        failure(socket, "request_failed", error).await
+        json!({"type":"error","code":"request_failed","message":format!("{error:#}")})
     }
 }
+
 enum WorkerEvent {
     Scene(Box<crate::paging_session::Completed>),
     Prefetch(Arc<crate::paging_prefetch::Prefetched>),
@@ -796,5 +1010,45 @@ fn start_log(
         Ok(tokio::task::spawn_blocking(move || {
             owner.with_metadata(|hub| client.textlog(hub, &request))
         }))
+    }
+}
+
+#[cfg(test)]
+mod initial_network_error_tests {
+    use super::*;
+    fn floor() -> anyhow::Error {
+        anyhow::Error::new(network::state::AdmissionError(
+            "Minimum source rates exceed bitrate",
+        ))
+        .context("Preparing initial paged scene")
+    }
+    #[test]
+    fn initial_paged_network_floor_keeps_type_and_context() {
+        let frame = request_failure_frame(None, None, floor());
+        assert_eq!(frame["code"], "network_budget_unsatisfiable");
+        assert!(frame["request_id"].is_null());
+        assert!(
+            frame["message"]
+                .as_str()
+                .unwrap()
+                .contains("Minimum source rates")
+        );
+        assert!(
+            frame["message"]
+                .as_str()
+                .unwrap()
+                .contains("Preparing initial")
+        );
+    }
+    #[test]
+    fn correlated_failures_keep_network_then_rate_priority() {
+        let network = request_failure_frame(Some(7), Some(9), floor());
+        assert_eq!(network["code"], "network_budget_failed");
+        assert_eq!(network["request_id"], 9);
+        let rate = request_failure_frame(Some(7), None, floor());
+        assert_eq!(rate["code"], "rate_request_failed");
+        assert_eq!(rate["request_id"], 7);
+        let ordinary = request_failure_frame(None, None, anyhow::anyhow!("Malformed source"));
+        assert_eq!(ordinary["code"], "request_failed");
     }
 }

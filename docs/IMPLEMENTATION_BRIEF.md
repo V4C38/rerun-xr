@@ -517,7 +517,7 @@ The grid is fixed in recording time, so the same cursor always yields the same r
 ### 4.9 Adapters
 - **`DimOSAdapter`** is a WebSocket client to the URL given with `--dimos` (DimOS default `ws://127.0.0.1:3030/ws`). It sends DimOS's own message shapes (`click`, `twist`, `stop`, `heartbeat`), using the same frame and semantics as `dimos-viewer`.
   - `RerunWebSocketServer` binds `127.0.0.1` unless DimOS's `rerun_host` is set, so `RerunXRServer` runs on the DimOS machine. Running it elsewhere requires setting `rerun_host`; there is no silent fallback.
-  - `click` coordinates are the hit position in the 3D view's `space_origin` frame (DimOS default `world`), plus the hit entity path.
+  - A click uses the server-validated hit in the 3D view's `space_origin` frame, with its original basis/units and selected entity path retained as provenance. An explicit host `planner_from_origin` calibration maps the position to the planner frame in metres. DimOS's JSON `entity_path` field becomes `PointStamped.frame_id`, so the adapter sends the calibrated planner frame there; it never substitutes the selected geometry path for a coordinate frame or infers calibration.
   - Whether a click moves the robot depends on the DimOS blueprint (`unitree-go2` yes, `unitree-go2-basic` no). The adapter cannot observe this, so a `writeback` result with `ok:true` only means the message was delivered.
   - Clicks are debounced at 100 ms and `twist` is rate-limited.
   - `stop` is sent when the teleoperating client disconnects or is silent for 500 ms.
@@ -1200,18 +1200,18 @@ Each session is capped at `max_bitrate_mbps` (default 120).
 
 ### M2 — Robotics data and layout: complete Go2 replay first
 
-**Active delivery target:** fully replay the user's `go2-ar-nyboesgade-1.rrd` in the
-Unity client, with its camera, textured costmap, complete spatial scene, recorded
-plots, usable workspace and working playback. Finish the six features below in
-order, carrying each from recorded data through server, protocol, client, Unity
-rendering and verification. Protocol readers, component decoders, refactors and
-individual regression fixes are implementation tasks inside these features.
+**Accepted replay baseline:** the user's `go2-ar-nyboesgade-1.rrd` now replays in the
+Unity client with its camera, textured costmap, complete spatial scene, recorded
+plots, workspace and playback. Preserve all six whole-feature contracts below
+while completing the remaining catalogue and M4–M7. Each feature runs from recorded
+data through server, protocol, client, Unity rendering and verification. Protocol
+readers, decoders, refactors and individual regressions are tasks inside a feature.
 
-The broader M2 catalog remains planned under **Remaining M2 feature backlog**
-below. Those additional formats, sources and views do not block the active Go2
-replay target. Report its completion as **“Go2 replay software complete; hardware
-gates pending”** when appropriate. Reserve **“M2 software complete”** for the full
-catalog and its Go2, RGB-D and ROS acceptance gates; do not conflate these statuses.
+The **Remaining M2 feature backlog** below retains the broader acceptance contract.
+Go2's status is **“Go2 replay software complete; hardware gates pending”**. Reserve
+**“M2 software complete”** for the full catalogue and its Go2, RGB-D and authentic
+ROS acceptance gates, including the named finite-TTL/DELETEALL recording gap.
+Do not restart accepted Go2 work or treat its completion as completing all M2.
 
 #### Recording and source contract
 
@@ -1630,8 +1630,9 @@ scene cursor from the delivered component query time. The negotiated minor-1
 extension preserves binary layouts and legacy behavior. See
 [retained placement acceptance](RETAINED_PLACEMENTS.md). All 463 Rust checks,
 strict Clippy, managed/Python checks, eleven M2 and seven M5 renderer cases and ten
-portable loopbacks pass. Network bitrate/pose adaptation remains separate M4
-software work; physical live/headset gates remain open.
+portable loopbacks pass. Network bitrate/pose adaptation now passes combined
+source/wire/managed/Unity and signed Android gates. Contiguous live GC/reconnect
+qualification and physical live/headset gates remain open.
 
 ### M5 — Volumes, splats and remaining views
 
@@ -1640,7 +1641,9 @@ original Zachary observations, derived degree bars, 24 seeks, hide/restore,
 playback and signed ARM64 package gates. Eleven native numeric formats and
 million-bin temporal density use explicitly authored supplements. Complex
 selectors/replacement mappings remain software coverage gaps with visible
-diagnostics; audio remains a separate whole feature. Geographic maps now pass
+diagnostics. Audio now passes source/wire/managed/Unity and signed Android gates;
+see [Audio semantics and corpus](AUDIO.md). Complex blueprint mappings remain a
+separate whole feature. Geographic maps now pass
 original NOAA source/wire/GPU/pointer/viewport/reverse/hide/reopen checks, 502 Rust
 tests (17 ignored), strict checks, compatibility replay and a signed ARM64 package.
 Map UVs honor the shared image origin; normal/rapid reopen resends original
@@ -1675,17 +1678,18 @@ synthetic lifecycle tests.
 
 ### M6 — Interaction and write-back
 
-Selection, bounded original-source inspection and per-entity/class rates are software accepted through authentic Go2, calibrated RGB-D and ROS line-marker replay, production GPU/lifecycle checks, all renderer regressions and a signed ARM64 package. DimOS control and desktop synchronization remain in implementation. Physical tap latency and the Go2 navigation/synchronized-headset demonstration remain hardware gates; the complete M6 exit has not passed.
+Selection, bounded original-source inspection and per-entity/class rates are software accepted through authentic Go2, calibrated RGB-D and ROS line-marker replay, production GPU/lifecycle checks, all renderer regressions and a signed ARM64 package. DimOS control and desktop synchronization now pass combined source/wire, actual Unity and unmodified native Viewer verification; their fresh combined development-signed Android ARM64 IL2CPP package also passes. Physical tap latency and the Go2 navigation/synchronized-headset demonstration remain hardware gates; the complete M6 exit has not passed. See [control semantics and limits](PROTOCOL_CONTROLS.md).
 
 - **Selection:** complete `PickPass` (points, depth clouds, lines), affine mesh/voxel-brick picking and the bounded source selection panel, including negotiated per-entity/class `rate_request{entity_idx,rate_class,hz}`. Verify actual completed presentations, visible LOD, transparent surface rejection, recorded view-origin coordinates, cancellation, hidden membership, and resource disposal end to end. Delivered tile/LOD indices are not original source instance indices; show bounded Arrow source previews unless an original mapping exists. Preserve class caps, static precedence, minimum rates and transactional rollback. Label the current transform override “Instance poses”; general retained tree-W placement scheduling remains its separate M4 dependency. Desktop/Editor functional proofs supplement authentic Go2, RGB-D and ROS replay; headset tap latency and physical write-back remain hardware gates.
-- **DimOS:** `DimOSAdapter` (click, teleop pad, stop on disconnect).
-- **Sync:** `ViewerControlAdapter` time sync and link groups.
+- **DimOS:** finish the whole selected-point/teleop delivery feature through `DimOSAdapter`, source-bound explicit navigation calibration, validated original hit credentials, exclusive motion ownership, bounded queues, input leases and priority Stop on release/silence/loss/navigation/disconnect. Delivery acknowledgements must never imply arrival. The actual unmodified DimOS dispatcher and original Go2 source now pass the loopback wire and Unity pointer/GPU gates, including hidden late-ack suppression; no physical robot is connected.
+- **Sync:** finish shared XR clock groups and the pinned native `ViewerControlAdapter` together. Preserve exact original StoreID/timeline, explicit desktop namespace mapping, authoritative mode/speed anchors, repeated/reverse seeks, source revocation and no-echo imports. Issuer commit updates refresh metadata without another navigation. Matching join/leave acknowledgements synchronously free admission; an old async completion cannot erase a newer request. Native desktop import is cursor-only; non-1x/follow-live mirroring is explicitly sampled at most10Hz. Actual combined-host/native Viewer proofs pass; physical synchronized-headset execution remains open.
 - **Demo:** tap the floor in the headset and the Go2 walks there, while the desktop viewer scrubs in sync.
 
 ### M7 — Release
 - **Connectivity:** mDNS, PIN pairing, token, TLS, status page with per-entity rates.
 - **Distribution:** pip / cargo / Homebrew packaging, optional ffmpeg.
-- **Polish:** persisted panel layouts and map scale, performance pass.
+- **Saved workspace:** deliver persisted layouts, scale and playback preference through real title grabs, reconnect and Preferences pointer controls. Key by application and authored/semantic view identity; retain bounded checksummed slots, backup recovery, strict schema/size/count checks, nonfatal storage diagnostics, reset tombstones and credential-free HTTPS origins. Reset/restore must preserve joined group clocks, source cursor and current room position. Combined managed and actual Unity PlayerPrefs/reset/reconnect gates pass; device storage/input remain hardware gates. See [saved settings](presentation-settings.md).
+- **Performance:** complete local bounded live/replay stress and archive measured source/client/queue/residency data with exact profiles, provenance and unknown samples. A local producer or injected pressure is not a physical headset/Wi-Fi/thermal measurement. The 30-minute local replay-derived Go2 live soak is running; sustained device profiling remains open.
 - **Docs:** README, `PROTOCOL.md`, setup guide including the rate and density defaults.
 - **Store:** submission assets.
 

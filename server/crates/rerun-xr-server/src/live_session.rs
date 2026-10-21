@@ -53,6 +53,7 @@ impl ClientSession {
         // The fixed allowance covers bounded decoder, control, per-view and JPEG working sets.
         blobs
             .checked_mul(4)
+            .and_then(|n| n.checked_add(self.audio.estimated_bytes()))
             .and_then(|n| n.checked_add(self.graph.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(self.geo.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(self.selection_offers.estimated_bytes()))
@@ -566,6 +567,19 @@ impl LiveClient {
                 }
             }
         }
+        if client.audio.enabled
+            && let Some(layout) = &client.layout
+        {
+            for view in layout.data_views.iter().filter(|v| v.class == "Audio") {
+                add(
+                    view.view_id,
+                    &view.path,
+                    scene_parts::Class::Audio,
+                    1,
+                    false,
+                );
+            }
+        }
         // Include source diagnostic cards and other negotiated parts in the same bounded scheduler.
         for part in client.scene_parts.values() {
             let key = scene_parts::SceneParts::key(&part)?;
@@ -589,6 +603,7 @@ impl LiveClient {
                             scene_parts::Class::Graphs => client.graph.cap,
                             scene_parts::Class::Geo => client.geo.cap,
                             scene_parts::Class::Tables => 5,
+                            scene_parts::Class::Audio => 1,
                             scene_parts::Class::Video
                                 if part["params"]["rate_class"] == "video_transcoded" =>
                             {
@@ -805,6 +820,7 @@ impl LiveClient {
                 12 => scene_parts::Class::Tables,
                 14 => scene_parts::Class::States,
                 15 => scene_parts::Class::Bars,
+                13 => scene_parts::Class::Audio,
                 _ => scene_parts::Class::Transforms,
             };
             let path = reverse
@@ -1088,6 +1104,7 @@ mod tests {
             LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
         let token = "live-websocket-test-token-long-enough";
         let app = App {
+            adapters: Default::default(),
             geo_tiles: None,
             paged: None,
             hub,
@@ -1375,6 +1392,7 @@ mod tests {
         let (mut source, address) =
             LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
         let app = App {
+            adapters: Default::default(),
             geo_tiles: None,
             paged: None,
             hub,

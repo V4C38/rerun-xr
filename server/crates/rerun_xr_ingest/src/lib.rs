@@ -2,6 +2,7 @@
 mod annotations;
 #[cfg(feature = "ros")]
 pub mod assets;
+pub mod audio;
 pub mod blueprint;
 pub mod density;
 pub mod depth;

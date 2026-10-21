@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using RerunXR.Client;
 using RerunXR.Client.Connectivity;
 using UnityEngine;
 using UnityEngine.UI;
@@ -13,6 +14,11 @@ namespace RerunXR.Presentation.Connectivity
     {
         sealed class Control{internal string Name;internal Rect Rect;internal Graphic Background;internal Action Action;}
         readonly List<Uri> recent=new List<Uri>();
+        Func<bool> reducedMotion,dominantRight;Action<bool> setReducedMotion,setDominantRight;Action resetCurrent,resetAll;Func<string> settingsContext;int recentPage;
+        public void ConfigureSettings(Func<bool> reduced,Action<bool> setReduced,Func<bool> dominant,Action<bool> setDominant,Action current,Action all,Func<string> context){reducedMotion=reduced;setReducedMotion=setReduced;dominantRight=dominant;setDominantRight=setDominant;resetCurrent=current;resetAll=all;settingsContext=context;}
+        void ReloadRecent(){recent.Clear();foreach(var origin in UnityWorkspacePreferences.Current.RecentHosts)recent.Add(new Uri(origin));}
+        public bool TryControlRect(string name,out Rect rect){var control=controls.FirstOrDefault(item=>item.Name==name);rect=control==null?default:control.Rect;return control!=null;}
+        public void ShowSettings(){Reopen();Show("settings");}
         readonly List<Control> controls=new List<Control>();readonly List<GameObject> pageObjects=new List<GameObject>();
         RerunTheme theme;RectTransform content;Text message,entry;CameraQrScanner scanner;RawImage preview;LanDiscovery discovery;
         Func<ConnectionCredentials,CancellationToken,Task> connect;CancellationTokenSource operation;int generation,attempts;bool busy;string page="home",host="",pin="",input="host";float nextDiscovery;int discoveredPage;string discoverySignature="";
@@ -25,7 +31,7 @@ namespace RerunXR.Presentation.Connectivity
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
         {
-            theme=style;connect=connectVerified??throw new ArgumentNullException(nameof(connectVerified));
+            theme=style;ReloadRecent();connect=connectVerified??throw new ArgumentNullException(nameof(connectVerified));
             var canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;gameObject.AddComponent<CanvasScaler>();
             var rect=GetComponent<RectTransform>();if(rect==null)rect=gameObject.AddComponent<RectTransform>();rect.sizeDelta=new Vector2(640,570);transform.localScale=Vector3.one*.001f;
             var chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Connect to RerunXR",new Vector2(640,570));content=rect;
@@ -60,7 +66,22 @@ namespace RerunXR.Presentation.Connectivity
                 SetMessage("Open the host status page to view its PIN or QR code. Pairing requires matching codes on both devices.");
                 Button("manual","Enter host IP + PIN",new Rect(-300,124,290,42),()=>{input="host";Show("manual");});Button("scan","Scan QR code",new Rect(10,124,290,42),()=>{Show("scan");scanner.Begin();});
                 Button("paste","Paste connect code",new Rect(-300,72,290,42),PasteCode);Button("relay","Find host by PIN",new Rect(10,72,290,42),()=>{input="pin";Show("relay");});
-                DrawHosts();
+                DrawHosts();Button("preferences","Workspace settings",new Rect(-300,-208,600,30),()=>Show("settings"));
+            }
+            else if(target=="settings")
+            {
+                var preferences=UnityWorkspacePreferences.Current;
+                SetMessage((settingsContext?.Invoke()??"No recording open")+"\nOnly panel placement, scale, selected playback speed and host origins are saved. Pairing credentials are never saved. Retains 16 apps, 128 panel moves per app and 8 origins."+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
+                Button("reduced-motion","Reduced motion: "+((reducedMotion?.Invoke()??false)?"On":"Off"),new Rect(-300,134,290,32),()=>{setReducedMotion?.Invoke(!(reducedMotion?.Invoke()??false));Show("settings");});
+                Button("dominant-hand","Dominant hand: "+((dominantRight?.Invoke()??true)?"Right":"Left"),new Rect(10,134,290,32),()=>{setDominantRight?.Invoke(!(dominantRight?.Invoke()??true));Show("settings");});
+                Button("reset-current","Reset this app's settings",new Rect(-300,88,290,34),()=>{resetCurrent?.Invoke();Show("settings");});
+                Button("reset-all","Reset all app settings",new Rect(10,88,290,34),()=>{resetAll?.Invoke();Show("settings");});
+                Label("Recent host origins · pairing required",new Rect(-300,43,600,30));ReloadRecent();int start=Math.Min(recentPage*4,Math.Max(0,recent.Count-1));
+                for(int i=0;i<4&&start+i<recent.Count;i++){var origin=recent[start+i];Label(origin.Authority,new Rect(-300,-i*40,460,30),true);Button("forget-"+i,"Forget",new Rect(170,-i*40,130,30),()=>{preferences.ForgetHost(origin.AbsoluteUri);ReloadRecent();Show("settings");});}
+                if(recent.Count==0)Label("No saved hosts. Tokens, PINs and certificates remain session-only.",new Rect(-300,-40,600,56));
+                if(recent.Count>4)Button("recent-page","Next recent hosts",new Rect(-300,-200,290,30),()=>{recentPage=(recentPage+1)%((recent.Count+3)/4);Show("settings");});
+                Button("forget-all","Forget all recent hosts",new Rect(10,-200,290,30),()=>{preferences.ForgetHosts();ReloadRecent();recentPage=0;Show("settings");});
+                Button("back","Back",new Rect(-300,-248,600,38),()=>Show("home"));
             }
             else if(target=="manual"||target=="relay")
             {
@@ -129,11 +150,11 @@ namespace RerunXR.Presentation.Connectivity
             try{await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;gameObject.SetActive(false);}}
             catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;Show("home");SetMessage(error.Message);}}
         }
-        void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;recent.RemoveAll(uri=>uri==origin);recent.Insert(0,origin);if(recent.Count>8)recent.RemoveAt(8);}
+        void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
         int BeginOperation(){operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(TimeSpan.FromSeconds(75));busy=true;return++generation;}
         void CancelOperation(){generation++;operation?.Cancel();busy=false;Show("home");}
         public void ReportFailure(string reason){Reopen();SetMessage(reason);}
-        public void Reopen(){CancelOperation();attempts=0;gameObject.SetActive(true);}
+        public void Reopen(){ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);}
         void Update()
         {
             if(page=="scan"&&preview!=null&&scanner.Preview!=null)preview.texture=scanner.Preview;
@@ -148,10 +169,10 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(!TryDistance(ray,out _)){if(!held)Captured=false;return false;}var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Rect.Contains(new Vector2(hit.x,hit.y)));
             foreach(var control in controls)control.Background.color=control==target?theme.hover:theme.dataWell;
-            if(pressed&&target!=null){Captured=true;target.Action();}if(!held)Captured=false;return true;
+            if(pressed&&target!=null){target.Action();Captured=Interactive;}if(!held)Captured=false;return true;
         }
         public void Release()=>Captured=false;
-        void OnDisable(){generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
+        void OnDisable(){Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
         void OnDestroy(){operation?.Cancel();operation?.Dispose();discovery?.Dispose();
 #if UNITY_ANDROID && !UNITY_EDITOR
             try{multicastLock?.Call("release");}catch(Exception){}multicastLock?.Dispose();

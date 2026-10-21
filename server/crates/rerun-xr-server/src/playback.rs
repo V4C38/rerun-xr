@@ -36,6 +36,26 @@ impl PlaybackClock {
         }
         Ok(())
     }
+    pub fn anchor(&self) -> (i64, Instant) {
+        (self.anchor_time, self.anchor)
+    }
+    pub fn from_shared(
+        bounds: [i64; 2],
+        cursor: i64,
+        temporal: bool,
+        anchor: Instant,
+        playing: bool,
+        speed: f64,
+    ) -> Result<Self> {
+        let mut clock = Self::new(bounds, cursor, temporal, anchor)?;
+        ensure!(
+            [0.5, 1., 2.].contains(&speed),
+            "Invalid shared playback speed"
+        );
+        clock.speed_halves = (speed * 2.) as u8;
+        clock.playing = playing && clock.anchor_time < bounds[1];
+        Ok(clock)
+    }
     pub fn playing(&self) -> bool {
         self.playing
     }

@@ -1,11 +1,37 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using RerunXR.Client;
+using Newtonsoft.Json.Linq;
+using System.Linq;
 namespace RerunXR.Presentation
 {
     public static class PanelMotion
     {
         public static string PersistenceScope="default";
+        static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
+        static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();
+        public static int PreferenceKeyCacheCount=>preferenceViewKeys.Count;
+        public static void SetPreferenceViews(JObject blueprint)
+        {
+            if(blueprint==null){preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
+            preferenceViews.Clear();preferenceViewKeys.Clear();
+            if(!(blueprint?["views"]is JArray views))return;if(views.Count>65536)throw new InvalidOperationException("View metadata exceeds preference inventory bound");
+            foreach(var node in views.OfType<JObject>()){var id=node["view_id"];if(id?.Type==JTokenType.Integer&&uint.TryParse(id.ToString(),out var value))preferenceViews[value]=node;}
+        }
+        public static void SetViewPersistenceKey(Transform panel,uint viewId,string role,string sourcePath=null,string legacyKey=null)
+        {
+            if(!preferenceViewKeys.TryGetValue(viewId,out var viewKey))
+            {
+                viewKey=preferenceViews.TryGetValue(viewId,out var view)?PanelPreferenceIdentity.ForView(view):"unresolved:"+viewId;
+                // Active panel admission is64; this independent cache remains bounded during catalog growth.
+                if(preferenceViewKeys.Count>=128)preferenceViewKeys.Clear();preferenceViewKeys[viewId]=viewKey;
+            }
+            var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
+            var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
+            anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
+        }
+
         static readonly List<PanelGrabAnchor> visibleAnchors=new List<PanelGrabAnchor>();
         static MotionSystem sortingWorkspace;
         static float DistanceFromCenter(PanelGrabAnchor anchor)
@@ -43,7 +69,7 @@ namespace RerunXR.Presentation
             rotation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):facing;
         }
 
-        public static void SetPersistenceKey(Transform panel,string key){var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();anchor.SetPersistenceKey(PersistenceScope+":"+key);}
+        public static void SetPersistenceKey(Transform panel,string key){var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();anchor.SetPersistenceIdentity(PersistenceScope,key);}
         public static bool TryTitleHit(Ray ray,out PanelGrabAnchor panel,out float distance)
         {
             panel=null;distance=float.PositiveInfinity;

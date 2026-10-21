@@ -372,7 +372,7 @@ namespace RerunXR.Presentation
                     panelScale=Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);
                     layoutVisible=rectangle.width>0&&rectangle.height>0;
                 }
-                PanelMotion.SetPersistenceKey(panel.Root.transform,"image:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
+                PanelMotion.SetViewPersistenceKey(panel.Root.transform,panel.Entity.view_id,"image",(string)panel.Entity.Parameters["entity_path"],"image:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
                 var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
                 panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;

@@ -438,8 +438,7 @@ mod source_tests {
             .find(|(id, _)| id.is_recording())
             .unwrap();
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|name| name.as_str() == "frame")
             .unwrap();

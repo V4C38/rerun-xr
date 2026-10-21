@@ -29,8 +29,8 @@ struct Cached {
     value: Arc<TimelineDensity>,
 }
 /// At most one bounded snapshot per source timeline; changing requested resolution replaces it.
-#[derive(Default)]
-pub(crate) struct DensityCache(Mutex<HashMap<TimelineName, Cached>>);
+#[derive(Default, Clone)]
+pub(crate) struct DensityCache(Arc<Mutex<HashMap<TimelineName, Cached>>>);
 
 impl DensityCache {
     pub(crate) fn resident_bytes(&self) -> usize {
@@ -95,12 +95,17 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown density timeline")?;
         let generation = recording.db.generation();
+        #[cfg(feature = "paging")]
+        let generation = if crate::paging::context::current(store).is_some() {
+            ChunkStoreGeneration::default()
+        } else {
+            generation
+        };
         let mut cache = recording
             .density_cache
             .0
@@ -120,24 +125,39 @@ impl StoreHub {
         // Count globally unique recorded RowIds, not component cells or unique times.
         // Projected chunks may repeat the same row across component columns; those
         // references contribute once. Distinct RowIds at the same timestamp each count.
-        let mut seen = HashMap::new();
-        for chunk in recording.db.storage_engine().store().physical_chunks() {
-            for (time, row) in chunk.iter_indices(&name) {
-                if time == TimeInt::STATIC {
-                    continue;
-                }
-                if let Some(previous) = seen.get(&row) {
-                    ensure!(
-                        *previous == time.as_i64(),
-                        "Projected density row has inconsistent timestamps"
-                    );
-                } else {
-                    ensure!(
-                        seen.len() < MAX_UNIQUE_ROWS,
-                        "Density metadata exceeds the bounded two-million-row index"
-                    );
-                    seen.insert(row, time.as_i64());
-                    add(&mut bins, time.as_i64())?;
+        #[cfg(feature = "paging")]
+        let indexed = if let Some(scope) = crate::paging::context::current(store) {
+            scope.index.rows(
+                &crate::paging::index::TimeKey::rows(store, timeline),
+                &scope.ticket,
+                |row| add(&mut bins, row.time),
+            )?;
+            true
+        } else {
+            false
+        };
+        #[cfg(not(feature = "paging"))]
+        let indexed = false;
+        if !indexed {
+            let mut seen = HashMap::new();
+            for chunk in recording.db.storage_engine().store().physical_chunks() {
+                for (time, row) in chunk.iter_indices(&name) {
+                    if time == TimeInt::STATIC {
+                        continue;
+                    }
+                    if let Some(previous) = seen.get(&row) {
+                        ensure!(
+                            *previous == time.as_i64(),
+                            "Projected density row has inconsistent timestamps"
+                        );
+                    } else {
+                        ensure!(
+                            seen.len() < MAX_UNIQUE_ROWS,
+                            "Density metadata exceeds the bounded two-million-row index"
+                        );
+                        seen.insert(row, time.as_i64());
+                        add(&mut bins, time.as_i64())?;
+                    }
                 }
             }
         }

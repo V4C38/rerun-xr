@@ -88,8 +88,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let (name, kind) = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_iter()
             .find(|(name, _)| name.as_str() == timeline)
             .context("Unknown tensor timeline")?;

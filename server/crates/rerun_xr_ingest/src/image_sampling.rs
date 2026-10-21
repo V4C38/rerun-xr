@@ -6,7 +6,6 @@ use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::archetypes;
 use re_types_core::ComponentIdentifier;
-use std::collections::BTreeSet;
 
 use crate::sampling::{Sample, SamplingQuery};
 pub(crate) fn sample_driven(
@@ -33,7 +32,7 @@ pub(crate) fn sample_driven(
     {
         return Ok(None);
     }
-    let mut times = BTreeSet::new();
+    let mut active_drivers = Vec::new();
     for (driver_path, driver_component) in drivers
         .iter()
         .chain(std::iter::once(&(path.clone(), component)))
@@ -48,22 +47,9 @@ pub(crate) fn sample_driven(
         {
             continue;
         }
-        for chunk in recording
-            .db
-            .storage_engine()
-            .store()
-            .physical_chunks()
-            .filter(|chunk| chunk.entity_path() == driver_path)
-        {
-            times.extend(
-                chunk
-                    .iter_component_indices(name, *driver_component)
-                    .map(|(time, _)| time)
-                    .filter(|time| *time != TimeInt::STATIC)
-                    .map(|time| time.as_i64()),
-            );
-        }
+        active_drivers.push((driver_path.clone(), *driver_component));
     }
+    let times = recording.component_times_union(name, &active_drivers)?;
     let static_data = times.is_empty();
     let source_hz = crate::sampling::source_rate(&times, time, temporal, static_data);
     let mut sample_time =

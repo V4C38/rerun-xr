@@ -114,6 +114,7 @@ impl StoreHub {
                 && count("TimeSeries") <= 32
                 && count("Tensor") <= 32
                 && count("Graph") <= 16
+                && count("Dataframe") <= 8
                 && count("TextLog") + count("TextDocument") <= 32,
             "Recorded visible panel class budget exceeded"
         );
@@ -229,7 +230,7 @@ impl ViewPlan {
     /// Authored settings/membership remain unchanged and unsupported peers retain cards.
     pub fn enable_provider(&mut self, class: &str) -> Result<()> {
         ensure!(
-            ["Tensor", "Graph"].contains(&class),
+            ["Tensor", "Graph", "Dataframe"].contains(&class),
             "Unknown recorded view provider"
         );
         for (id, planned) in &mut self.views {

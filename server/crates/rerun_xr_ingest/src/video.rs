@@ -88,6 +88,7 @@ struct Asset {
     blob: c::Blob,
     bytes: usize,
 }
+#[derive(Clone, Copy)]
 struct StreamRow {
     time: i64,
     pts: i64,
@@ -103,6 +104,8 @@ struct Index {
     timescale: u64,
     target: i64,
     asset: Option<Arc<Asset>>,
+    #[cfg(feature = "paging")]
+    paged: Option<Arc<crate::paging::video_index::VideoSelection>>,
     rows: Arc<Vec<StreamRow>>,
 }
 /// Decoder-ready Annex-B parameter sets, not AVCC/HVCC container records.
@@ -596,6 +599,8 @@ fn index(
             timescale,
             target,
             asset: Some(asset),
+            #[cfg(feature = "paging")]
+            paged: None,
             rows: Arc::new(Vec::new()),
         });
     }
@@ -616,6 +621,41 @@ fn index(
         .context("VideoStream needs codec")?;
     ensure!(codes.len() == 1, "Video codec must be singular");
     let codec = source_codec(codes[0]);
+    #[cfg(feature = "paging")]
+    if let Some(scope) = crate::paging::context::current(&recording.db.store_id().to_string()) {
+        let selected = scope
+            .video
+            .select(
+                &recording.db.store_id().to_string(),
+                name.as_str(),
+                &source_path.to_string(),
+                cursor,
+                reference_time,
+                &scope.ticket,
+            )?
+            .context("Video stream unavailable at cursor (not present or cleared)")?;
+        let selected = Arc::new(selected);
+        ensure!(
+            wire_codec(&codec)? as u8 == selected.codec,
+            "Indexed codec differs from source component"
+        );
+        return Ok(Index {
+            path: path.to_string(),
+            source_path: source_path.to_string(),
+            kind: "stream".into(),
+            identity: format!(
+                "stream:{source_path}:{}:{}:{codec:?}",
+                selected.first_row, selected.clock
+            ),
+            codec: wire_codec(&codec)?,
+            details: selected.details.clone(),
+            timescale: if selected.temporal { 1_000_000_000 } else { 0 },
+            target: selected.target_pts,
+            asset: None,
+            rows: Arc::new(Vec::new()),
+            paged: Some(selected),
+        });
+    }
     let (low, high) = clear_bounds(recording, name, &source_path, cursor)?;
     let target = reference_time.unwrap_or(cursor);
     let generation = recording.db.generation();
@@ -778,17 +818,53 @@ fn index(
         timescale: if stream.temporal { 1_000_000_000 } else { 0 },
         target,
         asset: None,
+        #[cfg(feature = "paging")]
+        paged: None,
         rows: stream.rows.clone(),
     })
 }
 impl Index {
+    fn row(&self, ordinal: usize) -> Result<StreamRow> {
+        #[cfg(feature = "paging")]
+        if let Some(index) = &self.paged {
+            let row = index.row(ordinal)?;
+            return Ok(StreamRow {
+                time: row.time,
+                pts: row.pts,
+                keyframe: row.keyframe,
+            });
+        }
+        self.rows
+            .get(ordinal)
+            .copied()
+            .context("Video ordinal outside source")
+    }
+    fn target_ordinal(&self) -> Result<usize> {
+        #[cfg(feature = "paging")]
+        if let Some(index) = &self.paged {
+            return Ok(index.target_index);
+        }
+        let i = self.rows.partition_point(|s| s.pts <= self.target);
+        ensure!(i > 0, "Video target precedes source");
+        Ok(i - 1)
+    }
     fn count(&self) -> usize {
+        #[cfg(feature = "paging")]
+        if let Some(index) = &self.paged {
+            return index.len();
+        }
+
         self.asset
             .as_ref()
             .map(|a| a.description.samples.iter().count())
             .unwrap_or(self.rows.len())
     }
     fn seek_start(&self) -> Result<usize> {
+        #[cfg(feature = "paging")]
+        if let Some(index) = &self.paged {
+            return index.seek_start();
+        }
+
         if let Some(a) = &self.asset {
             let key = a
                 .description
@@ -824,6 +900,19 @@ impl Index {
         let mut samples = Vec::new();
         let mut bytes = 0;
         for i in start..self.count().min(start.saturating_add(max_samples)) {
+            #[cfg(feature = "paging")]
+            if let Some(index) = &self.paged {
+                let needed = usize::try_from(index.row(i)?.bytes)?
+                    .checked_add(16)
+                    .context("Video packet size overflow")?;
+                if needed > max_bytes.saturating_sub(bytes) {
+                    ensure!(
+                        !samples.is_empty(),
+                        "Single encoded sample exceeds video delivery byte budget"
+                    );
+                    break;
+                }
+            }
             let sample = if let Some(asset) = &self.asset {
                 let metadata = asset.description.samples[i]
                     .sample()
@@ -844,13 +933,31 @@ impl Index {
                     data: asset.description.sample_data_in_stream_format(&chunk)?,
                 }
             } else {
-                let row = &self.rows[i];
+                let row = self.row(i)?;
                 let component = a::VideoStream::descriptor_sample().component;
                 let q = recording.db.latest_at(
                     &LatestAtQuery::new(name, row.time),
                     &EntityPath::from(self.source_path.as_str()),
                     [component],
                 );
+                #[cfg(feature = "paging")]
+                if let Some(index) = &self.paged {
+                    let expected = index.row(i)?;
+                    let actual = q
+                        .get(component)
+                        .and_then(|c| c.index(Some(&name)))
+                        .map(|(_, id)| id);
+                    ensure!(
+                        actual == Some(expected.row_id),
+                        "Paged video dependency is missing the exact indexed source packet: path={} timeline={} cursor={} ordinal={} packet_time={} expected={} actual={actual:?}",
+                        self.source_path,
+                        name,
+                        self.target,
+                        i,
+                        row.time,
+                        expected.row_id
+                    );
+                }
                 let values = q
                     .component_batch::<c::VideoSample>(component)
                     .context("Video sample was evicted during delivery")?;
@@ -977,11 +1084,11 @@ impl StoreHub {
                     e.source_sample_count = i.count();
                     e.source_hz = if let Some(asset) = &i.asset {
                         asset.description.average_fps().map(f64::from).unwrap_or(0.)
-                    } else if i.timescale > 0 && i.rows.len() > 1 {
+                    } else if i.timescale > 0 && i.count() > 1 {
                         let duration =
-                            i128::from(i.rows.last().unwrap().time) - i128::from(i.rows[0].time);
+                            i128::from(i.row(i.count() - 1)?.pts) - i128::from(i.row(0)?.pts);
                         if duration > 0 {
-                            (i.rows.len() - 1) as f64 * i.timescale as f64 / duration as f64
+                            (i.count() - 1) as f64 * i.timescale as f64 / duration as f64
                         } else {
                             0.
                         }

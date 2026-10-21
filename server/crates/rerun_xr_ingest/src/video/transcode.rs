@@ -89,15 +89,32 @@ fn target_sample(index: &Index) -> Result<(usize, i64)> {
             .context("Requested video PTS precedes first frame")?;
         Ok((i, s.presentation_timestamp.0))
     } else {
-        let i = index.rows.partition_point(|s| s.pts <= index.target);
-        ensure!(i > 0, "Requested video PTS precedes first sample");
-        Ok((i - 1, index.rows[i - 1].pts))
+        let i = index.target_ordinal()?;
+        Ok((i, index.row(i)?.pts))
     }
 }
 fn key(index: &Index, pts: i64, pixels: usize) -> String {
     format!("{}:{}:{}:{}", index.identity, index.timescale, pts, pixels)
 }
 impl StoreHub {
+    /// Exact source row selected by the fallback sampling policy. Page/decode
+    /// dependencies must use this clock rather than an independently floored cursor.
+    pub fn video_frame_source_time(
+        &mut self,
+        store: &str,
+        timeline_name: &str,
+        path: &str,
+        cursor: i64,
+        cap_hz: u32,
+    ) -> Result<i64> {
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .context("Unknown recording")?;
+        let (name, temporal) = timeline(recording, timeline_name)?;
+        Ok(sampled_index(recording, name, temporal, &path.into(), cursor, cap_hz)?.1)
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn video_frame_key(
         &mut self,

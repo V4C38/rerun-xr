@@ -46,7 +46,7 @@ fn worker_layout(layout: &views::Layout, plan: &ViewPlan) -> views::Layout {
             view_id: ALIAS + view.view_id,
             class: view.class.clone(),
             path: view.path.clone(),
-            settings: if view.class == "Graph" {
+            settings: if ["Graph", "Dataframe"].contains(&view.class.as_str()) {
                 views::recorded_data_settings(&plan.views[&view.view_id].view, &view.path)
             } else {
                 view.settings.clone()
@@ -110,6 +110,9 @@ pub fn scene(client: &mut ClientSession, hub: &mut StoreHub) -> Result<Vec<Value
             &original.view_state,
         )?
         .context("Missing recorded view plan")?;
+    if client.tables.enabled {
+        plan.enable_provider("Dataframe")?;
+    }
     if client.graph.enabled {
         plan.enable_provider("Graph")?;
     }
@@ -487,6 +490,23 @@ mod tests {
         for time in [15, 4, 15, 16, 0, 15] {
             client.time = time;
             let frames = client.scene(&mut hub)?;
+            if let Some(subscription) = frames.iter().find(|frame| frame["type"] == "subscription")
+            {
+                let blueprint = frames
+                    .iter()
+                    .find(|frame| frame["type"] == "blueprint")
+                    .unwrap();
+                for id in subscription["views"].as_array().unwrap() {
+                    assert!(
+                        blueprint["views"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .any(|view| &view["view_id"] == id),
+                        "Internal extraction aliases escaped into subscription membership"
+                    );
+                }
+            }
             let values = parts(&frames);
             for image in values.iter().filter(|part| part["kind"] == "image") {
                 for key in ["image_layers", "overlay_layers"] {

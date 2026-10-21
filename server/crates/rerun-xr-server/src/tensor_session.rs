@@ -174,16 +174,17 @@ impl ClientSession {
             "Tensor view is hidden"
         );
         request.controls.validate()?;
-        let source = hub
-            .tensor_source_at(
+        let source = rerun_xr_ingest::with_entity_rate_overrides(self.entity_rates.all(), || {
+            hub.tensor_source_at(
                 self.store.as_deref().context("No recording")?,
                 &self.timeline,
                 self.time,
                 self.image_cap,
                 &view.path,
                 &Selection::default(),
-            )?
-            .context("No tensor at cursor")?;
+            )
+        })?
+        .context("No tensor at cursor")?;
         selection::validate_request(&source.dimensions, &request.controls.selection)?;
         self.tensor_controls
             .insert((request.view_id, request.entity_idx), request.controls);

@@ -5,6 +5,7 @@ use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::archetypes;
 use re_types_core::ComponentIdentifier;
+#[cfg(test)]
 use std::collections::BTreeSet;
 
 thread_local! {static ENTITY_CAPS:std::cell::RefCell<std::collections::BTreeMap<(String,String),u32>>=const {std::cell::RefCell::new(std::collections::BTreeMap::new())};}
@@ -113,7 +114,7 @@ pub(crate) fn sample_time(cursor: i64, cap: u32, source_hz: f64, temporal: bool)
 
 /// Recorded diagnostics describe the full source; live diagnostics use the trailing two seconds.
 pub(crate) fn source_rate(
-    times: &BTreeSet<i64>,
+    times: &impl crate::source_times::TimeStats,
     cursor: i64,
     temporal: bool,
     static_data: bool,
@@ -122,19 +123,17 @@ pub(crate) fn source_rate(
         return 0.0;
     }
     let window = if temporal { 2_000_000_000 } else { 60 };
-    let recent = if is_latest() {
-        times
-            .range(cursor.saturating_sub(window)..=cursor)
-            .copied()
-            .collect::<Vec<_>>()
+    let (count, first, last) = if is_latest() {
+        times.window_stats(cursor.saturating_sub(window), cursor)
     } else {
-        times.iter().copied().collect::<Vec<_>>()
+        times.all_stats()
     };
-    if recent.len() < 2 {
+    if count < 2 {
         return 0.0;
     }
-    let duration = (recent[recent.len() - 1] as i128 - recent[0] as i128) as f64;
-    (recent.len() - 1) as f64 / duration * if temporal { 1e9 } else { 30.0 }
+    let duration = (last.expect("multiple timestamps") as i128
+        - first.expect("multiple timestamps") as i128) as f64;
+    (count - 1) as f64 / duration * if temporal { 1e9 } else { 30.0 }
 }
 
 pub(crate) struct SamplingQuery {
@@ -176,20 +175,7 @@ pub(crate) fn sample(
         .get(component)
         .and_then(|chunk| chunk.index(Some(&name)))
         .is_some_and(|(t, _)| t == TimeInt::STATIC);
-    let times: BTreeSet<i64> = recording
-        .db
-        .storage_engine()
-        .store()
-        .physical_chunks()
-        .filter(|chunk| chunk.entity_path() == path)
-        .flat_map(|chunk| {
-            chunk
-                .iter_component_indices(name, component)
-                .map(|(t, _)| t)
-        })
-        .filter(|t| *t != TimeInt::STATIC)
-        .map(|t| t.as_i64())
-        .collect();
+    let times = recording.component_times(name, path, component)?;
     let source_hz = source_rate(&times, time, temporal, static_data);
     let mut sample_time = sample_time_for(path, time, class_cap, class, source_hz, temporal)?;
     if let Some(&first) = times
@@ -275,7 +261,7 @@ mod rate_tests {
     use super::*;
     #[test]
     fn live_rate_uses_trailing_two_seconds_and_excludes_future_rows() -> Result<()> {
-        let times = [
+        let times: BTreeSet<i64> = [
             0,
             1_000_000_000,
             8_000_000_000,

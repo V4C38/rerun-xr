@@ -22,35 +22,17 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
-        let query = RangeQuery::new(name, AbsoluteTimeRange::EVERYTHING);
         let component = archetypes::Scalars::descriptor_scalars().component;
-        let engine = recording.db.storage_engine();
         let mut result: Option<[i64; 2]> = None;
         for (_, path) in paths {
-            for chunk in engine
-                .store()
-                .range_relevant_chunks(
-                    ChunkTrackingMode::Report,
-                    &query,
-                    &EntityPath::from(path.as_str()),
-                    component,
-                )
-                .chunks
+            if let Some([lo, hi]) =
+                recording.component_extent(name, &EntityPath::from(path.as_str()), component)?
             {
-                if let Some(column) = chunk.timelines().get(&name)
-                    && let Some(range) = column
-                        .time_range_per_component(chunk.components())
-                        .get(&component)
-                {
-                    let lo = range.min().as_i64();
-                    let hi = range.max().as_i64();
-                    result = Some(result.map_or([lo, hi], |r| [r[0].min(lo), r[1].max(hi)]));
-                }
+                result = Some(result.map_or([lo, hi], |r| [r[0].min(lo), r[1].max(hi)]));
             }
         }
         Ok(result)
@@ -76,8 +58,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown plot timeline")?;

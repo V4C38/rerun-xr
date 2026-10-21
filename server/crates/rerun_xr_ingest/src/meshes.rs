@@ -365,8 +365,7 @@ mod tests {
             .unwrap()
             .1;
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == "frame")
             .unwrap();

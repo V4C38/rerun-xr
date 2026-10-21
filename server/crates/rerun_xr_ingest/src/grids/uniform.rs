@@ -7,10 +7,10 @@ use re_log_types::EntityPath;
 use re_sdk_types::{archetypes::Boxes3D as B, components as c};
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
-pub(super) struct Lattice {
-    size: DVec3,
-    rotation: DQuat,
-    anchor: DVec3,
+pub(crate) struct Lattice {
+    pub(crate) size: DVec3,
+    pub(crate) rotation: DQuat,
+    pub(crate) anchor: DVec3,
 }
 #[derive(Default)]
 pub(super) struct LatticeCache {
@@ -31,10 +31,10 @@ fn rotation(quaternion: Option<[f32; 4]>, axis: Option<c::RotationAxisAngle>) ->
         &super::extract::pose(None, quaternion, axis)?.matrix3,
     ))
 }
-fn compatible(a: &Lattice, b: &Lattice) -> bool {
+pub(crate) fn compatible(a: &Lattice, b: &Lattice) -> bool {
     a.size == b.size && a.rotation.dot(b.rotation).abs() > 1. - 1e-10
 }
-fn cell(lattice: &Lattice, center: [f32; 3]) -> Option<[i32; 3]> {
+pub(crate) fn cell(lattice: &Lattice, center: [f32; 3]) -> Option<[i32; 3]> {
     let center = DVec3::from_array(center.map(f64::from));
     if !center.is_finite() {
         return None;
@@ -50,7 +50,7 @@ fn cell(lattice: &Lattice, center: [f32; 3]) -> Option<[i32; 3]> {
     }
     Some(rounded.to_array().map(|value| value as i32))
 }
-fn candidate(
+pub(crate) fn candidate(
     db: &re_entity_db::EntityDb,
     query: &LatestAtQuery,
     path: &EntityPath,
@@ -151,6 +151,19 @@ pub(super) fn read_cells(
             })
         })
         .cloned();
+    #[cfg(feature = "paging")]
+    if let Some(scope) = crate::paging::context::current(store) {
+        recorded = scope.uniform.find(
+            store,
+            timeline.as_str(),
+            &path.to_string(),
+            &current,
+            centers[0].0.0,
+        )?;
+        // A complete source-derived seed catalog is authoritative even on a
+        // miss. Resident pages must never redefine the recorded lattice.
+        return finish_cells(recording, query, path, recorded, centers);
+    }
     if recorded.is_none() {
         let component = B::descriptor_centers().component;
         let times: BTreeSet<_> = recording
@@ -191,6 +204,15 @@ pub(super) fn read_cells(
             }
         }
     }
+    finish_cells(recording, query, path, recorded, centers)
+}
+fn finish_cells(
+    recording: &crate::Recording,
+    query: &LatestAtQuery,
+    path: &EntityPath,
+    recorded: Option<Lattice>,
+    centers: Vec<c::Position3D>,
+) -> Result<Option<UniformData>> {
     let Some(lattice) = recorded else {
         return Ok(None);
     };

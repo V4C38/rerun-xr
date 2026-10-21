@@ -14,6 +14,8 @@ pub struct TimelineInfo {
     pub time_type: &'static str,
     pub range: [i64; 2],
     pub playback_rate: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub navigation: Option<crate::navigation::NavigationClock>,
 }
 #[derive(Debug)]
 pub struct PointEntity {
@@ -82,8 +84,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|name| name.as_str() == timeline)
             .context("Unknown timeline")?;
@@ -106,7 +107,7 @@ impl StoreHub {
             .iter()
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
-        Ok(recording
+        let clocks = recording
             .db
             .timelines()
             .iter()
@@ -120,9 +121,21 @@ impl StoreHub {
                     },
                     range: [range.min.as_i64(), range.max.as_i64()],
                     playback_rate: 30,
+                    navigation: None,
                 })
             })
-            .collect())
+            .collect::<Vec<_>>();
+        if clocks.is_empty() {
+            Ok(vec![TimelineInfo {
+                name: crate::navigation::STATIC_TIMELINE.into(),
+                time_type: "sequence",
+                range: [0, 0],
+                playback_rate: 0,
+                navigation: Some(crate::navigation::NavigationClock::static_recording()),
+            }])
+        } else {
+            Ok(clocks)
+        }
     }
 
     pub fn points_at(
@@ -203,7 +216,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, timeline_value) = timelines
             .iter()
             .find(|(name, _)| name.as_str() == timeline)

@@ -2,8 +2,8 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: recording paging, remaining views and interaction.** Go2,
-M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats and graph views pass their
+**Active work: remaining views, connectivity and interaction.** Go2,
+M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay and dataframe tables pass their
 software gates. Authentic ROS scan/marker replay passes source/wire/Unity and
 package checks; real finite-lifetime/DELETEALL evidence remains missing. Continue through the full [implementation brief](docs/IMPLEMENTATION_BRIEF.md)
 and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
@@ -26,6 +26,16 @@ Finder: open `~/Applications/Rerun XR Workspace.app` to start the existing Unity
 See [development progress](docs/PROGRESS.md) for implemented local checkpoints, reproduction commands and the remaining device gates. Setup smoke builds are separate from product milestone verification.
 
 Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --robotics-fixture`. Open the Unity `Replay` scene, press Play and enter the server's printed token. The fixture shows points, a wireframe box, a trajectory and an unsupported-data diagnostic. Space toggles the workspace and arrow keys scrub. The [protocol](PROTOCOL.md) describes this implemented subset. Run `scripts/dev run -- python3 scripts/verify-local.py` for portable verification.
+
+Ordinary RRD files now use indexed, bounded replay by default. `--replay-memory-mib`
+sets the shared 512–16384 MiB allowance (default 2048); `--paging-cache` selects the
+SSD index directory. `--replay-chunk-mib` sets the explicit per-chunk decode cap
+(default 256, maximum 512 MiB); oversized chunks require a larger cap and sufficient
+shared memory. `--eager-file` retains the compatibility loader. Full source
+metadata and original clocks remain available while only required chunks are resident.
+Recorded Dataframe views provide recycled tables, exact source provenance, filtering
+and independent query windows; see [table replay](docs/TABLE_REPLAY.md). Source,
+Unity rendering and signed Android package checks pass; headset gates remain open.
 
 The floating timeline accepts pointer input: drag its rail, step between actual recorded updates, play/pause, select 0.5×/1×/2× speed, or switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 

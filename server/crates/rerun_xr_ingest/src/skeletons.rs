@@ -133,8 +133,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
@@ -153,16 +152,9 @@ impl StoreHub {
                 continue;
             }
             if !recording
-                .db
-                .storage_engine()
-                .store()
-                .physical_chunks()
-                .any(|chunk| {
-                    chunk.entity_path() == path
-                        && chunk
-                            .component_descriptors()
-                            .any(|d| d.component == keypoint)
-                })
+                .source_descriptors(path)
+                .iter()
+                .any(|d| d.component == keypoint)
             {
                 continue;
             }

@@ -63,8 +63,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown graph recording")?;
         let (name, kind) = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_iter()
             .find(|(n, _)| n.as_str() == timeline)
             .context("Unknown graph timeline")?;

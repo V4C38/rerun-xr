@@ -1,0 +1,706 @@
+//! Ordinary finite-file WebSocket path; eager fixtures/live keep the existing path.
+use crate::paging_session::{FileOwner, Worker};
+use crate::*;
+pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> Result<()> {
+    ensure!(
+        app.live.is_none(),
+        "Finite source route cannot own live ingress"
+    );
+    let first = tokio::time::timeout(Duration::from_secs(60), socket.recv())
+        .await?
+        .context("Closed before hello")??;
+    let request = parse(first)?;
+    let mut client = ClientSession {
+        live_source: app.live.clone(),
+        ..Default::default()
+    };
+    let Request::Hello {
+        protocol,
+        token,
+        ts_client,
+        rates,
+        budgets,
+        min_rates,
+        extensions,
+        max_minor,
+        decoders,
+    } = request
+    else {
+        failure(
+            &mut socket,
+            "hello_required",
+            "First command must be hello_request",
+        )
+        .await?;
+        return Ok(());
+    };
+    if protocol != PROTOCOL || token != *app.token || !ts_client.is_finite() {
+        failure(
+            &mut socket,
+            if protocol != PROTOCOL {
+                "protocol_mismatch"
+            } else if token != *app.token {
+                "unauthorized"
+            } else {
+                "invalid_request"
+            },
+            "Protocol or session token is invalid",
+        )
+        .await?;
+        socket.close().await?;
+        return Ok(());
+    }
+    let _live_reservation = app
+        .live
+        .as_ref()
+        .map(|source| source.reserve_application(128 * 1024 * 1024))
+        .transpose()?;
+    client.wire_minor = max_minor.unwrap_or(0).min(1);
+    client.entity_attachments = extensions
+        .as_ref()
+        .is_some_and(|values| values.iter().any(|v| v == "entity_attachments"));
+    client.multi_view = client.wire_minor >= 1
+        && app.auto_layout
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "multi_view"));
+    client.recorded_blueprints = client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "recorded_blueprint"));
+    client.replay_prefetch = client.wire_minor == 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "replay_prefetch"));
+    client.metadata_chunks = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "metadata_chunks"));
+    client.typed_depth = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "typed_depth"));
+    client.selection_enabled = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "selection"));
+    client.tables.enabled = client.multi_view
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "table_panels"));
+    client.graph.enabled = client.multi_view
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "graph_panels"));
+    client.tensor_slices = client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "tensor_slices"));
+    client.splat.enabled = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "splats"));
+    client.volume.enabled = extensions
+        .as_ref()
+        .is_some_and(|v| v.iter().any(|v| v == "volumes"));
+    client.volume.raw_f16 = client.volume.enabled
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "volume_f16"));
+    client.timeline_density = extensions
+        .as_ref()
+        .is_some_and(|values| values.iter().any(|value| value == "timeline_density"));
+    client.video_streams = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "video_streams"));
+    client.instance_poses = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|v| v == "instance_poses"));
+    client.rich_series = client.wire_minor >= 1
+        && client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "rich_series"));
+    client.capsule_dimensions = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|v| v == "capsule_dimensions"));
+    client.live_negotiated = client.wire_minor >= 1
+        && app.live.is_some()
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "live"));
+    client.video_codecs = decoders.unwrap_or_default().into_iter().collect();
+    client.min_rate = min_rates.unwrap_or(1.0);
+    let negotiation = (|| -> Result<()> {
+        ensure!(
+            client.min_rate.is_finite() && (1.0..=2.0).contains(&client.min_rate),
+            "min_rates must be 1..=2 Hz (the mesh class cap)"
+        );
+        ensure!(
+            client.video_codecs.len() <= 5
+                && client
+                    .video_codecs
+                    .iter()
+                    .all(|codec| matches!(codec.as_str(), "h264" | "h265" | "av1" | "vp8" | "vp9")),
+            "Invalid video decoder list"
+        );
+        client.budget(rates, budgets)
+    })();
+    if let Err(error) = negotiation {
+        failure(&mut socket, "invalid_request", error).await?;
+        socket.close().await?;
+        return Ok(());
+    }
+    let paged_negotiated = client.wire_minor == 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "paged_replay"));
+    let unavailable = |reason: &str| json!({"available":false,"reason":reason});
+    send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
+        "minor":client.wire_minor,"extensions":([if client.tables.enabled{Some("table_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.replay_prefetch {Some("replay_prefetch")} else {None},if paged_negotiated {Some("paged_replay")} else {None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["table_panels","selection","graph_panels","splats","replay_prefetch","paged_replay","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":json!({"available":true,"state":"preparing","requires_rrd_footer":true}),
+            "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
+            "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
+    let mut connection = Connection {
+        metadata_gate: crate::playback::MetadataGate::default(),
+        prefetched: None,
+        video_pages: crate::paging_video::VideoPages::default(),
+        client,
+        worker: None,
+        videos: video_session::VideoSessions::default(),
+        transcodes: video_transcode::VideoTranscodes::default(),
+        owner: owner.clone(),
+    };
+    let mut initialized = false;
+    let mut previous_status = Value::Null;
+    let mut graph_tick = tokio::time::interval(Duration::from_millis(200));
+    graph_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut progress = tokio::time::interval(Duration::from_millis(100));
+    progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut playback = tokio::time::interval(Duration::from_nanos(1_000_000_000 / 30));
+    playback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_table_view = 0u32;
+    let mut table_task = None::<crate::paging_tables::Job>;
+    let mut pending_tables =
+        std::collections::BTreeMap::<u32, crate::table_session::Request>::new();
+    let mut log_task = None::<tokio::task::JoinHandle<Result<Value>>>;
+    let mut pending_log = None::<panels_session::TextLogRequest>;
+    loop {
+        let playing = connection
+            .desired()
+            .playback
+            .as_ref()
+            .is_some_and(|clock| clock.playing());
+        let message = tokio::select! {
+            message=socket.recv()=>{let Some(message)=message else{break};message?},
+            event=next_worker(&mut connection.worker)=>{
+                match event.context("Finite source extraction worker stopped")? {
+                    WorkerEvent::PrefetchCleared=>{connection.prefetched=None;},
+                    WorkerEvent::Prefetch(batch)=>{if batch.matches(&connection.client)&&batch.matches(connection.desired()){send(&mut socket,batch.control()).await?;connection.prefetched=Some(batch);}},
+                    WorkerEvent::Scene(completed)=>{
+                        if completed.ticket.check().is_err(){connection.worker.as_ref().unwrap().discard(*completed);continue;}
+                        match completed.result {
+                            Ok(prepared)=>{let worker=connection.worker.as_mut().unwrap();let(candidate,frames)=worker.commit(prepared)?;let reset=worker.take_video_reset();connection.publish(candidate,frames,reset,&mut socket).await?;},
+                            Err(error)=>{connection.worker.as_mut().unwrap().reject();request_failure(&mut socket,completed.rate_request,error).await?;}
+                        }
+                    }
+                }
+                continue;
+            },
+            completed=crate::paging_tables::next(&mut table_task)=>{
+                table_task=None;
+                match completed {Ok(mut completed)=>{last_table_view=completed.request.view_id;if let Some(frame)=completed.publish(&mut connection.client){send(&mut socket,frame).await?;}},Err(error)if error.is_cancelled()=>{},Err(error)=>failure(&mut socket,"table_request_failed",error).await?}
+                if let Some(id)=pending_tables.range((std::ops::Bound::Excluded(last_table_view),std::ops::Bound::Unbounded)).next().map(|(id,_)|*id).or_else(||pending_tables.keys().next().copied()){let request=pending_tables.remove(&id).unwrap();table_task=Some(crate::paging_tables::start(connection.owner.clone(),connection.client.clone(),request));}
+                continue;
+            },
+            completed=next_log(&mut log_task)=>{
+                log_task=None;
+                match completed {Ok(Ok(frame))=>send(&mut socket,frame).await?,Ok(Err(error))=>failure(&mut socket,"textlog_request_failed",error).await?,Err(error)if error.is_cancelled()=>{},Err(error)=>failure(&mut socket,"textlog_request_failed",error).await?}
+                if let Some(request)=pending_log.take(){log_task=Some(start_log(&connection,request)?);}
+                continue;
+            },
+            _=progress.tick()=>{
+                let state=owner.state();if state!=previous_status {if paged_negotiated{send(&mut socket,state.clone()).await?;}previous_status=state;}
+                if owner.finished()&&!initialized {
+                    if owner.state()["state"]=="failed" {
+                        initialized=true;
+                        let reason=owner.state()["progress"]["reason"].as_str().unwrap_or("Recording preparation failed").to_owned();
+                        failure(&mut socket,"recording_failed",anyhow::anyhow!(reason)).await?;
+                        continue;
+                    }
+                    initialized=true;
+                    if owner.source().is_some(){connection.worker=Some(Worker::new(owner.clone())?);}
+                    let catalog=owner.with_metadata(|hub|Ok(hub.catalog()))?;
+                    send(&mut socket,json!({"type":"recordings","recordings":catalog.iter().filter(|entry|entry.recording).map(|entry|json!({"store_id":entry.store_id,"name":entry.store_id,"source":"snapshot","state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
+                    if catalog.iter().filter(|entry|entry.recording).count()==1 {
+                        let store=catalog.iter().find(|entry|entry.recording).unwrap().store_id.clone();let mut candidate=connection.client.clone();
+                        let frames=owner.with_metadata(|hub|candidate.activate(hub,store))?;
+                        if let Some((candidate,frames))=connection.offer(candidate,frames,true,true)?{connection.publish(candidate,frames,true,&mut socket).await?;}
+                    }
+                }continue;
+            },
+            _=graph_tick.tick(),if connection.client.graph.enabled&&connection.worker.as_ref().is_none_or(Worker::presentation_current)&&crate::graph_session::pending(&connection.client)=>{
+                if let Some(scope)=crate::graph_session::scope(&connection.client) {
+                    let mut candidate=connection.desired().clone();candidate.extraction_scope=Some(scope);candidate.graph.advance_only=true;
+                    if let Some((mut candidate,frames))=connection.offer(candidate,vec![],false,false)? {candidate.extraction_scope=None;candidate.graph.advance_only=false;connection.publish(candidate,frames,false,&mut socket).await?;}
+                }continue;
+            },
+            _=playback.tick(),if playing=>{
+                let mut candidate=connection.desired().clone();let time=candidate.playback.as_mut().unwrap().cursor(std::time::Instant::now());
+                if time!=candidate.time {candidate.time=time;if let Some((candidate,frames))=connection.offer(candidate,vec![],false,false)?{connection.publish(candidate,frames,false,&mut socket).await?;}}
+                continue;
+            },
+            completion=connection.transcodes.rx.recv()=>{
+                if let Some(completion)=completion {connection.transcodes.complete(completion);let mut candidate=connection.desired().clone();candidate.video_frames=connection.transcodes.snapshot();
+                    if let Some((candidate,frames))=connection.offer(candidate,vec![],false,false)?{connection.publish(candidate,frames,false,&mut socket).await?;}
+                }continue;
+            }
+        };
+        match message {
+            Message::Close(_) => break,
+            Message::Ping(bytes) => {
+                socket.send(Message::Pong(bytes)).await?;
+                continue;
+            }
+            Message::Pong(_) => continue,
+            _ => {}
+        }
+        let request = match parse(message) {
+            Ok(request) => request,
+            Err(error) => {
+                failure(&mut socket, "invalid_request", error).await?;
+                continue;
+            }
+        };
+        if let Request::Blob { blob_ids } = request {
+            if blob_ids.len() > 256 {
+                failure(
+                    &mut socket,
+                    "invalid_request",
+                    "At most256 blobs per request",
+                )
+                .await?;
+                continue;
+            }
+            let mut seen = HashSet::new();
+            for id in blob_ids {
+                if !seen.insert(id) {
+                    continue;
+                }
+                if let Some(bytes) = connection.client.blobs.get(&id).or_else(|| {
+                    connection
+                        .prefetched
+                        .as_ref()
+                        .filter(|batch| batch.matches(&connection.client))
+                        .and_then(|batch| batch.blobs.get(&id))
+                }) {
+                    socket.send(Message::Binary(bytes.clone().into())).await?;
+                } else {
+                    send(&mut socket,json!({"type":"error","code":"blob_unavailable","blob_id":id,"message":"Blob is outside retained scene history"})).await?;
+                }
+            }
+            continue;
+        }
+        if !initialized {
+            failure(
+                &mut socket,
+                "request_failed",
+                "Finite recording is still preparing its bounded source index",
+            )
+            .await?;
+            continue;
+        }
+        if let Request::Table(request) = request {
+            if let Err(error) = crate::table_session::query(&connection.client, &request) {
+                send(&mut socket,json!({"type":"table_error","view_id":request.view_id,"request_id":request.request_id,"epoch":request.epoch,"message":error.to_string().chars().take(1024).collect::<String>()})).await?;
+                continue;
+            }
+            if table_task.is_some() {
+                if pending_tables.len() >= 8 && !pending_tables.contains_key(&request.view_id) {
+                    send(&mut socket,json!({"type":"table_error","view_id":request.view_id,"request_id":request.request_id,"epoch":request.epoch,"message":"Table waiting-view admission is8"})).await?;
+                } else {
+                    pending_tables.insert(request.view_id, request);
+                }
+            } else {
+                table_task = Some(crate::paging_tables::start(
+                    connection.owner.clone(),
+                    connection.client.clone(),
+                    request,
+                ));
+            }
+            continue;
+        }
+        if let Request::TextLog(request) = request {
+            // Latest waiting request replaces only that pending request. Never
+            // abort an admitted native decode future: its allocation lease must
+            // remain alive until the provider and blocking parser have joined.
+            if log_task.is_some() {
+                pending_log = Some(request);
+            } else {
+                log_task = Some(start_log(&connection, request)?);
+            }
+            continue;
+        }
+        if let Request::Select(request) = request {
+            let request_id = request.request_id;
+            let result = async {
+                connection.client.validate_selection_offer(&request)?;
+                let store = connection
+                    .client
+                    .store
+                    .clone()
+                    .context("No selected recording")?;
+                let timeline = connection.client.timeline.clone();
+                let sample_time = request.sample_time;
+                let path = request.entity_path.clone();
+                if owner.source().is_some() {
+                    crate::paging_inspection::query(
+                        &owner,
+                        &store,
+                        &timeline,
+                        sample_time,
+                        &path,
+                        |hub| connection.client.selection(hub, request),
+                    )
+                    .await
+                } else {
+                    owner.with_metadata(|hub| connection.client.selection(hub, request))
+                }
+            }
+            .await;
+            match result {
+                Ok(frame)=>{if let Some(worker)=connection.worker.as_mut(){worker.synchronize_selection(&connection.client)?;}send(&mut socket,frame).await?;},
+                Err(error)=>send(&mut socket,json!({"type":"error","code":"selection_request_failed","request_id":request_id,"message":format!("{error:#}")})).await?,
+            }
+            continue;
+        }
+        if let Request::VideoAck {
+            stream_id,
+            sample_id,
+        } = request
+        {
+            let result = connection.acknowledge_video(stream_id, sample_id).await;
+            match result {
+                Ok(frames) => video_session::send_frames(&mut socket, frames).await?,
+                Err(error) => failure(&mut socket, "invalid_video_ack", error).await?,
+            }
+            continue;
+        }
+        let reset = matches!(
+            &request,
+            Request::Recording { .. } | Request::Step { .. } | Request::Time { t: Some(_), .. }
+        );
+        let rate_request = if let Request::Rate(request) = &request {
+            Some(request.request_id)
+        } else {
+            None
+        };
+        let mut candidate = connection.desired().clone();
+        crate::paging_session::inherit_delivery(&mut candidate, &connection.client);
+        let result = if matches!(&request, Request::TensorSlice(_)) {
+            // Dimensions belong to the currently presented original tensor row.
+            // Metadata-only manifests cannot validate a slice; queued playing
+            // targets may also be ahead of the committed dependency snapshot.
+            let desired_time = candidate.time;
+            candidate.time = connection.client.time;
+            let result = source_query(&owner, &mut connection.worker, |hub| {
+                crate::control_request::apply(&mut candidate, request, hub, &connection.videos)
+            });
+            candidate.time = desired_time;
+            result
+        } else {
+            owner.with_metadata(|hub| {
+                crate::control_request::apply(&mut candidate, request, hub, &connection.videos)
+            })
+        };
+        match result {
+            Ok(frames) => match connection.offer(candidate, frames, true, reset) {
+                Ok(Some((candidate, frames))) => {
+                    connection
+                        .publish(candidate, frames, reset, &mut socket)
+                        .await?
+                }
+                Ok(None) => {}
+                Err(error) => request_failure(&mut socket, rate_request, error).await?,
+            },
+            Err(error) => request_failure(&mut socket, rate_request, error).await?,
+        }
+    }
+    if let Some(worker) = &connection.worker {
+        worker.cancel();
+    }
+    if let Some(mut job) = table_task {
+        let _ = (&mut job.task).await;
+    }
+    if let Some(task) = log_task {
+        let _ = task.await;
+    }
+    Ok(())
+}
+struct Connection {
+    client: ClientSession,
+    worker: Option<Worker>,
+    videos: video_session::VideoSessions,
+    transcodes: video_transcode::VideoTranscodes,
+    owner: Arc<FileOwner>,
+    metadata_gate: crate::playback::MetadataGate,
+    prefetched: Option<Arc<crate::paging_prefetch::Prefetched>>,
+    video_pages: crate::paging_video::VideoPages,
+}
+impl Connection {
+    async fn acknowledge_video(
+        &mut self,
+        stream_id: u32,
+        sample_id: u64,
+    ) -> Result<Vec<video_session::VideoFrame>> {
+        if let Some((path, from)) = self.videos.continuation(stream_id, sample_id)?
+            && let Some(worker) = &self.worker
+        {
+            let active = worker.active_page_loan(&[&path])?;
+            if let Some(mut read) = self
+                .video_pages
+                .prepare(
+                    &self.owner,
+                    &self.client,
+                    &path,
+                    Some(from),
+                    false,
+                    self.client.time,
+                    active,
+                )
+                .await?
+                && let Some(snapshot) = &mut read.snapshot
+            {
+                return snapshot.run(|hub| {
+                    self.videos
+                        .acknowledge(hub, &self.client, stream_id, sample_id)
+                });
+            }
+        }
+        source_query(&self.owner, &mut self.worker, |hub| {
+            self.videos
+                .acknowledge(hub, &self.client, stream_id, sample_id)
+        })
+    }
+    async fn synchronize_transcodes(&mut self, reset: bool) -> Result<()> {
+        let path = self.transcodes.next_source_path(&self.client);
+        if let Some(path) = path
+            && self.worker.is_some()
+        {
+            let sampled = source_query(&self.owner, &mut self.worker, |hub| {
+                rerun_xr_ingest::with_entity_rate_overrides(self.client.entity_rates.all(), || {
+                    hub.video_frame_source_time(
+                        self.client
+                            .store
+                            .as_deref()
+                            .context("No transcode source")?,
+                        &self.client.timeline,
+                        &path,
+                        self.client.time,
+                        self.client.video_transcoded_cap,
+                    )
+                })
+            })?;
+            let source_path = self
+                .client
+                .fallback_videos
+                .iter()
+                .find(|video| video.source.path == path)
+                .map(|video| video.source.source_path.as_str())
+                .unwrap_or(&path);
+            let active = self
+                .worker
+                .as_ref()
+                .expect("paged")
+                .active_page_loan(&[&path, source_path])?;
+            if let Some(mut read) = self
+                .video_pages
+                .prepare(
+                    &self.owner,
+                    &self.client,
+                    &path,
+                    None,
+                    true,
+                    sampled,
+                    active,
+                )
+                .await?
+            {
+                self.transcodes.set_source_loan(Some(read.loan.clone()));
+                let result = if let Some(snapshot) = &mut read.snapshot {
+                    snapshot.run(|hub| {
+                        rerun_xr_ingest::with_entity_rate_overrides(
+                            self.client.entity_rates.all(),
+                            || self.transcodes.synchronize(hub, &self.client, reset),
+                        )
+                    })
+                } else {
+                    source_query(&self.owner, &mut self.worker, |hub| {
+                        rerun_xr_ingest::with_entity_rate_overrides(
+                            self.client.entity_rates.all(),
+                            || self.transcodes.synchronize(hub, &self.client, reset),
+                        )
+                    })
+                };
+                self.transcodes.set_source_loan(None);
+                return result;
+            }
+        }
+        source_query(&self.owner, &mut self.worker, |hub| {
+            rerun_xr_ingest::with_entity_rate_overrides(self.client.entity_rates.all(), || {
+                self.transcodes.synchronize(hub, &self.client, reset)
+            })
+        })
+    }
+    fn desired(&self) -> &ClientSession {
+        self.worker
+            .as_ref()
+            .and_then(Worker::desired)
+            .unwrap_or(&self.client)
+    }
+    fn offer(
+        &mut self,
+        mut candidate: ClientSession,
+        mut leading: Vec<Value>,
+        explicit: bool,
+        reset: bool,
+    ) -> Result<Option<(ClientSession, Vec<Value>)>> {
+        if let Some(worker) = &mut self.worker {
+            self.prefetched = None;
+            let admission = if explicit {
+                worker.submit(candidate, leading)
+            } else {
+                worker.advance(candidate, leading)
+            };
+            if let Err(error) = admission {
+                // Automatic ticks retry the latest cursor after the active
+                // conversion releases its arena. Preserve the current scene.
+                if !explicit && error.is::<rerun_xr_ingest::paging::budget::PageAdmissionError>() {
+                    return Ok(None);
+                }
+                return Err(error);
+            }
+            if reset {
+                worker.request_video_reset();
+            }
+            Ok(None)
+        } else {
+            leading.extend(self.owner.with_metadata(|hub| candidate.scene(hub))?);
+            Ok(Some((candidate, leading)))
+        }
+    }
+    async fn publish(
+        &mut self,
+        candidate: ClientSession,
+        frames: Vec<Value>,
+        reset: bool,
+        socket: &mut WebSocket,
+    ) -> Result<()> {
+        // Admission must finish before publishing the scene that promises these
+        // decoder queues. A rejected growth keeps the previous scene intact.
+        self.video_pages.configure(&self.owner, &candidate)?;
+        self.client = candidate;
+        if let Some(worker) = &self.worker {
+            worker.publication_ready();
+        }
+        if self
+            .prefetched
+            .as_ref()
+            .is_some_and(|batch| !batch.matches(&self.client))
+        {
+            self.prefetched = None;
+        }
+        for frame in frames {
+            if self.metadata_gate.include(&frame)?
+                || reset
+                || !self
+                    .client
+                    .playback
+                    .as_ref()
+                    .is_some_and(|clock| clock.playing())
+            {
+                send_negotiated(socket, frame, self.client.metadata_chunks).await?;
+            }
+        }
+        let frames = source_query(&self.owner, &mut self.worker, |hub| {
+            self.videos.synchronize(hub, &self.client, reset)
+        })?;
+        video_session::send_frames(socket, frames).await?;
+        self.synchronize_transcodes(reset).await?;
+        Ok(())
+    }
+}
+fn source_query<T>(
+    owner: &FileOwner,
+    worker: &mut Option<Worker>,
+    operation: impl FnOnce(&mut StoreHub) -> Result<T>,
+) -> Result<T> {
+    if let Some(worker) = worker {
+        worker.with_active(operation)
+    } else {
+        owner.with_metadata(operation)
+    }
+}
+async fn request_failure(
+    socket: &mut WebSocket,
+    rate_request: Option<u64>,
+    error: anyhow::Error,
+) -> Result<()> {
+    if let Some(request_id) = rate_request {
+        send(socket,json!({"type":"error","code":"rate_request_failed","request_id":request_id,"message":format!("{error:#}")})).await
+    } else {
+        failure(socket, "request_failed", error).await
+    }
+}
+enum WorkerEvent {
+    Scene(Box<crate::paging_session::Completed>),
+    Prefetch(Arc<crate::paging_prefetch::Prefetched>),
+    PrefetchCleared,
+}
+async fn next_worker(worker: &mut Option<Worker>) -> Option<WorkerEvent> {
+    if let Some(worker) = worker {
+        tokio::select! {
+            scene=worker.results.recv()=>scene.map(|completed|WorkerEvent::Scene(Box::new(completed))),
+            changed=worker.prefetch.changed()=>{if changed.is_ok(){Some(worker.prefetch.borrow_and_update().clone().map_or(WorkerEvent::PrefetchCleared,WorkerEvent::Prefetch))}else{None}},
+        }
+    } else {
+        std::future::pending().await
+    }
+}
+async fn next_log(
+    task: &mut Option<tokio::task::JoinHandle<Result<Value>>>,
+) -> std::result::Result<Result<Value>, tokio::task::JoinError> {
+    if let Some(task) = task {
+        task.await
+    } else {
+        std::future::pending().await
+    }
+}
+
+fn start_log(
+    connection: &Connection,
+    request: panels_session::TextLogRequest,
+) -> Result<tokio::task::JoinHandle<Result<Value>>> {
+    let client = connection.client.clone();
+    if let Some(source) = connection.owner.source() {
+        let ticket = connection
+            .worker
+            .as_ref()
+            .context("Source not ready")?
+            .ticket();
+        Ok(tokio::spawn(crate::paging_requests::textlog(
+            source, client, request, ticket,
+        )))
+    } else {
+        let owner = connection.owner.clone();
+        Ok(tokio::task::spawn_blocking(move || {
+            owner.with_metadata(|hub| client.textlog(hub, &request))
+        }))
+    }
+}

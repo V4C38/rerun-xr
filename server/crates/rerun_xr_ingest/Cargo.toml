@@ -6,6 +6,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+re_dataframe = { workspace = true, optional = true }
+re_sorbet = { workspace = true, optional = true }
 fjadra = { version = "=0.2.1", path = "../../vendor/fjadra" }
 re_arrow_json.workspace = true
 half = { version = "=2.7.1", optional = true }
@@ -56,10 +58,16 @@ re_uri = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32
 tonic = { version = "=0.14.6", default-features = false, features = ["transport", "router"] }
 futures.workspace = true
 
+re_byte_size = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
+memmap2 = { version = "0.9", optional = true }
+tempfile = { version = "3", optional = true }
+
 [dev-dependencies]
 tempfile.workspace = true
 
 [features]
+paging = ["grids", "dep:sha2", "dep:memmap2", "dep:tempfile"]
+tables = ["dep:re_dataframe", "dep:re_sorbet", "dep:sha2"]
 splats = ["dep:half", "dep:sha2"]
 volumes = ["dep:half", "dep:sha2"]
 grids = ["dep:sha2"]
@@ -80,3 +88,7 @@ required-features = ["splats"]
 [[example]]
 name = "export-splat-lifecycle"
 required-features = ["splats"]
+
+[[example]]
+name = "export-table-corpus"
+required-features = ["tables"]

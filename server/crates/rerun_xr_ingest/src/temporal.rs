@@ -34,11 +34,35 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
+        #[cfg(feature = "paging")]
+        if let Some(scope) = crate::paging::context::current(store) {
+            let keys = [
+                archetypes::Image::descriptor_buffer().component,
+                archetypes::EncodedImage::descriptor_blob().component,
+            ]
+            .into_iter()
+            .map(|component| crate::paging::index::TimeKey {
+                store: store.into(),
+                entity: path.into(),
+                timeline: timeline.into(),
+                component: format!("{}#nonempty", component),
+            })
+            .collect::<Vec<_>>();
+            return match scope.index.union(&keys, &scope.ticket)? {
+                Some(times) => {
+                    ensure!(
+                        times.len() <= 2_000_000,
+                        "Image timestamp cache limit exceeded"
+                    );
+                    Ok(times.iter().copied().collect())
+                }
+                None => Ok(Vec::new()),
+            };
+        }
         let query = RangeQuery::new(name, AbsoluteTimeRange::EVERYTHING);
         let engine = recording.db.storage_engine();
         let mut times = BTreeSet::new();
@@ -122,11 +146,20 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
+        #[cfg(feature = "paging")]
+        if let Some(scope) = crate::paging::context::current(store) {
+            return scope.index.neighbor(
+                &crate::paging::index::TimeKey::timeline(store, timeline),
+                cursor,
+                direction,
+                &scope.ticket,
+            );
+        }
+
         Ok(if direction < 0 {
             recording
                 .db
@@ -150,11 +183,26 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
+        #[cfg(feature = "paging")]
+        if let Some(scope) = crate::paging::context::current(store) {
+            let key = crate::paging::index::TimeKey::rows(store, timeline);
+            let mut times = Vec::new();
+            scope.index.rows(&key, &scope.ticket, |row| {
+                if times.last() != Some(&row.time) {
+                    ensure!(
+                        times.len() < limit,
+                        "Recorded time cache exceeds limit; use indexed step navigation"
+                    );
+                    times.push(row.time);
+                }
+                Ok(())
+            })?;
+            return Ok(times);
+        }
         let mut times = BTreeSet::new();
         for chunk in recording.db.storage_engine().store().physical_chunks() {
             for (time, _) in chunk.iter_indices(&name) {

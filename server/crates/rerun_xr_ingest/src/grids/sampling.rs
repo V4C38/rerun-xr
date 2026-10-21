@@ -6,7 +6,6 @@ use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt};
 use re_sdk_types::archetypes as a;
 use re_sdk_types::archetypes;
-use std::collections::BTreeSet;
 pub(super) struct Sample {
     pub time: i64,
     pub source_hz: f64,
@@ -147,24 +146,7 @@ pub(super) fn sample(
             ancestor = current.parent();
         }
     }
-    let mut times = BTreeSet::new();
-    for (driver_path, driver_component) in drivers {
-        for chunk in recording
-            .db
-            .storage_engine()
-            .store()
-            .physical_chunks()
-            .filter(|chunk| chunk.entity_path() == &driver_path)
-        {
-            times.extend(
-                chunk
-                    .iter_component_indices(name, driver_component)
-                    .map(|(t, _)| t)
-                    .filter(|t| *t != TimeInt::STATIC)
-                    .map(|t| t.as_i64()),
-            );
-        }
-    }
+    let times = recording.component_times_union(name, &drivers)?;
     let static_data = times.is_empty();
     let source_hz = if static_data || times.len() < 2 {
         0.0

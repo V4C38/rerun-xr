@@ -19,7 +19,7 @@ namespace RerunXR.Presentation
         {
             public BlueprintView Definition;public uint? FocusedSource;public ViewContext Context;public SceneEntity[] Entities;
             public Canvas Canvas;public CanvasGroup Group;public RawImage Pixels;public RerunPanelChrome Chrome;
-            public RenderTexture Target;public Vector3 GridCenter;public Matrix4x4 Matrix,GridMatrix;public MaterialPropertyBlock Properties=new MaterialPropertyBlock();
+            public RenderTexture Target;public Vector3 GridCenter;public Matrix4x4 FitFromView=Matrix4x4.identity; public Matrix4x4 Matrix,GridMatrix;public MaterialPropertyBlock Properties=new MaterialPropertyBlock();
         }
         readonly Dictionary<uint,View> views=new Dictionary<uint,View>();
         readonly Dictionary<uint,ViewContext> contexts=new Dictionary<uint,ViewContext>();
@@ -56,6 +56,15 @@ namespace RerunXR.Presentation
         public bool FocusEntity(PresentationKey key){if(views.TryGetValue(key.ViewId,out var view)&&view.Canvas!=null&&view.Entities.Any(entity=>entity.entity_idx==key.EntityIndex)){view.FocusedSource=key.EntityIndex;return true;}return false;}
         public void ResetFocus(uint viewId){if(views.TryGetValue(viewId,out var view))view.FocusedSource=null;}
         public bool Allows(uint id)=>layout?.Recorded!=true||id==(current??hero);
+        // Retained complete geometry keeps its authored view basis until its
+        // replacement is ready; camera/workspace placement remains current.
+        public Matrix4x4 SceneMatrixFor(uint id,Matrix4x4 presentedBasis)
+        {
+            var points=owner.points;
+            if(Offscreen&&views.TryGetValue(id,out var view))return view.FitFromView*presentedBasis;
+            var center=presentedBasis.MultiplyPoint3x4(points.recordingCenter);
+            return points.transform.localToWorldMatrix*Matrix4x4.Translate(-center)*presentedBasis;
+        }
         public Matrix4x4 SceneMatrixFor(uint id)
         {
             var points=owner.points;var legacy=points.transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
@@ -97,7 +106,7 @@ namespace RerunXR.Presentation
                 if(!owner.motion.ContentReady||!view.Canvas.enabled)continue;
                 var basis=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates)*RoboticsMeshRenderer.Matrix(view.Context.ViewFromRoot);
                 var fitted=new Bounds();var first=true;if(RootBounds(view,out var bounds))for(var corner=0;corner<8;corner++){var point=basis.MultiplyPoint3x4(bounds.center+Vector3.Scale(bounds.extents,new Vector3((corner&1)==0?-1:1,(corner&2)==0?-1:1,(corner&4)==0?-1:1)));if(first){fitted=new Bounds(point,Vector3.zero);first=false;}else fitted.Encapsulate(point);}
-                var extent=first?1:Mathf.Max(.001f,Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z)));view.Matrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*basis;view.GridMatrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*(view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates));var gridAxes=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates);view.GridCenter=gridAxes.inverse.MultiplyPoint3x4(fitted.center);
+                var extent=first?1:Mathf.Max(.001f,Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z)));view.FitFromView=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center);view.Matrix=view.FitFromView*basis;view.GridMatrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*(view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates));var gridAxes=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates);view.GridCenter=gridAxes.inverse.MultiplyPoint3x4(fitted.center);
                 renderCamera.transform.SetPositionAndRotation(new Vector3(2,1.6f,-3),Quaternion.LookRotation(new Vector3(-2,-1.6f,3),Vector3.up));renderCamera.targetTexture=view.Target;renderCamera.backgroundColor=Background(view.Definition.Settings);
                 current=id;
                 try{owner.depths.RenderPass();owner.volumes?.RenderPass();owner.splats?.RenderPass();owner.points.RenderPass();owner.lines.RenderPass();owner.meshes.RenderPass();owner.instances.RenderPass();owner.grids.RenderPass();owner.voxels.RenderPass();owner.images.RenderSpatialPass();owner.videos.RenderSpatialPass();owner.labels.RenderPass();owner.picking?.RenderPreparedView(id,renderCamera);DrawBackground(view);DrawGrid(view);renderCamera.Render();CompletedPasses++;}

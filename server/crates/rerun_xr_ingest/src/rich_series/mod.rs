@@ -150,21 +150,16 @@ impl StoreHub {
         timeline: &str,
         sources: &[PlotSource],
     ) -> Result<Option<[i64; 2]>> {
-        use re_chunk_store::{ChunkTrackingMode, RangeQuery};
-        use re_log_types::AbsoluteTimeRange;
         let (_, recording) = self
             .recordings
             .iter()
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|t| t.as_str() == timeline)
             .context("Unknown plot timeline")?;
-        let query = RangeQuery::new(name, AbsoluteTimeRange::EVERYTHING);
-        let engine = recording.db.storage_engine();
         let mut range: Option<[i64; 2]> = None;
         for source in sources {
             let component = if source.kind == PlotKind::Measurements {
@@ -172,25 +167,12 @@ impl StoreHub {
             } else {
                 archetypes::Scalars::descriptor_scalars().component
             };
-            for chunk in engine
-                .store()
-                .range_relevant_chunks(
-                    ChunkTrackingMode::Report,
-                    &query,
-                    &EntityPath::from(source.path.as_str()),
-                    component,
-                )
-                .chunks
-            {
-                if let Some(times) = chunk.timelines().get(&name)
-                    && let Some(bounds) = times
-                        .time_range_per_component(chunk.components())
-                        .get(&component)
-                {
-                    let lo = bounds.min().as_i64();
-                    let hi = bounds.max().as_i64();
-                    range = Some(range.map_or([lo, hi], |r| [r[0].min(lo), r[1].max(hi)]));
-                }
+            if let Some([lo, hi]) = recording.component_extent(
+                name,
+                &EntityPath::from(source.path.as_str()),
+                component,
+            )? {
+                range = Some(range.map_or([lo, hi], |r| [r[0].min(lo), r[1].max(hi)]));
             }
         }
         Ok(range)
@@ -216,8 +198,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|t| t.as_str() == timeline)
             .context("Unknown plot timeline")?;

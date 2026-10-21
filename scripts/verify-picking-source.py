@@ -17,17 +17,20 @@ async def main(a):
     report={'result':'running','authentic':True,'recording':str(a.recording.resolve()),'recording_sha256':a.sha256,'store_id':a.store_id,'origin':a.origin,'license':a.license,'gpu_hit_verified':False,'cases':[]}
     async with websockets.connect(a.endpoint,max_size=64*1024*1024,open_timeout=10) as ws:
         async def send(value): await ws.send(json.dumps(value,separators=(',',':'))+'\n')
-        async def read():
-            value=await asyncio.wait_for(ws.recv(),20)
+        async def read(timeout):
+            value=await asyncio.wait_for(ws.recv(),timeout)
             if isinstance(value,bytes): return {'type':'binary','bytes':len(value)}
             return json.loads(value)
         async def until(kind,request=None):
+            deadline=asyncio.get_running_loop().time()+(180 if kind=='recording' else 60)
             for _ in range(512):
-                value=await read()
+                remaining=deadline-asyncio.get_running_loop().time()
+                if remaining<=0: raise TimeoutError('Missing '+kind)
+                value=await read(min(60,remaining))
                 if value['type']=='error': raise RuntimeError(value)
                 if value['type']==kind and (request is None or value.get('request_id')==request): return value
             raise RuntimeError('Bounded receive limit exhausted')
-        await send({'type':'hello_request','protocol':'rerun-xr/1','token':a.token,'max_minor':1,'ts_client':1,'extensions':['selection','entity_attachments','multi_view','typed_depth','instance_poses','capsule_dimensions','recorded_blueprint']})
+        await send({'type':'hello_request','protocol':'rerun-xr/1','token':a.token,'max_minor':1,'ts_client':1,'extensions':['paged_replay','selection','entity_attachments','multi_view','typed_depth','instance_poses','capsule_dimensions','recorded_blueprint']})
         hello=await until('hello')
         if 'selection' not in hello['extensions']: raise RuntimeError('Selection not negotiated')
         recording=await until('recording')
@@ -49,7 +52,9 @@ async def main(a):
             if not candidates: continue
             entity=candidates[0];serial+=1
             await send({'type':'select_request','request_id':serial,'view_id':entity['view_id'],'entity_idx':entity['entity_idx'],'entity_path':entity['params']['entity_path'],'sample_time':t,'hit':None})
-            selected=await until('selection',serial);scene=await until('scene')
+            # Inspection is an out-of-band source query; it need not replace the
+            # committed scene or disturb its video/presentation epoch.
+            selected=await until('selection',serial)
             if len(selected['components'])>64 or len(json.dumps(selected['components'],separators=(',',':')).encode())>65536: raise RuntimeError('Component bounds violated')
             for row in selected['components']:
                 if len(json.dumps(row,separators=(',',':')).encode())>8192: raise RuntimeError('Component row bounds violated')

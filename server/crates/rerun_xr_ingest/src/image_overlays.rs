@@ -175,7 +175,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.is_recording() && id.to_string() == request.store)
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, definition) = timelines
             .iter()
             .find(|(name, _)| name.as_str() == request.timeline)

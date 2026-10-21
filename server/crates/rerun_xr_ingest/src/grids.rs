@@ -5,7 +5,7 @@ mod extract;
 mod greedy;
 mod raster;
 mod sampling;
-mod uniform;
+pub(crate) mod uniform;
 pub use crate::palettes;
 pub use budgets::{
     GridGeometryKey, GridRasterCandidate, GridVoxelCandidate, allocate_raster_budget,
@@ -109,8 +109,7 @@ impl crate::StoreHub {
             .find(|(id, _)| id.is_recording() && id.to_string() == request.store)
             .context("Unknown grid recording")?;
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|name| name.as_str() == request.timeline)
             .context("Unknown grid timeline")?;

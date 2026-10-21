@@ -62,8 +62,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
@@ -88,22 +87,11 @@ impl StoreHub {
             let Some(poses) = cache.pose_transforms(path.hash()) else {
                 continue;
             };
-            let times = recording
-                .db
-                .storage_engine()
-                .store()
-                .physical_chunks()
-                .filter(|chunk| chunk.entity_path() == path)
-                .flat_map(|chunk| {
-                    components.iter().flat_map(move |component| {
-                        chunk
-                            .iter_component_indices(name, *component)
-                            .map(|(time, _)| time)
-                    })
-                })
-                .filter(|time| !time.is_static())
-                .map(|t| t.as_i64())
-                .collect::<BTreeSet<_>>();
+            let drivers = components
+                .iter()
+                .map(|component| (path.clone(), *component))
+                .collect::<Vec<_>>();
+            let times = recording.component_times_union(name, &drivers)?;
             let class_cap = cap;
             let cap = crate::sampling::entity_cap(path, cap, "transforms");
             let hz = crate::sampling::source_rate(&times, cursor, temporal, times.is_empty());

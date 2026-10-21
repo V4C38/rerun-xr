@@ -50,6 +50,22 @@ fn encoded(batch: VideoBatch, stream_id: u32) -> Vec<VideoSample> {
         .collect()
 }
 impl VideoSessions {
+    /// Read-only planning before an ACK can request another bounded packet page.
+    pub fn continuation(&self, stream_id: u32, sample_id: u64) -> Result<Option<(String, usize)>> {
+        let Some(active) = self
+            .streams
+            .values()
+            .find(|active| active.delivery.config.stream_id == stream_id)
+        else {
+            return Ok(None);
+        };
+        ensure!(
+            sample_id >> 32 == u64::from(stream_id),
+            "Acknowledgement belongs to another generation"
+        );
+        Ok((!active.eof && active.delivery.pending_samples() < 16)
+            .then(|| (active.path.clone(), active.next)))
+    }
     pub fn owns(&self, stream_id: u32, entity_idx: u32) -> bool {
         self.streams
             .get(&entity_idx)

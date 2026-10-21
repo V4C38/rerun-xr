@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: recording paging, remaining views and interaction**, following Go2, M3
+**Current delivery: remaining views, connectivity and interaction**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -18,21 +18,67 @@ gates are tracked separately.
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
-| M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
+| M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, input refinement, Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
-| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, partial class delivery and fixed GPU ring software verified | Independent retained transform scheduling and 30-minute live/device stress acceptance |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
-M3 software is accepted; the remaining M2 catalogue is active before continuing
-M4–M7. Earlier M0/M1 and M3 hardware gates stay open. No calendar ETA or total completion percentage is
+M3 software is accepted; remaining software work continues through M4–M7 while
+the named M2 evidence gaps stay open. Earlier M0/M1 and M3 hardware gates stay open. No calendar ETA or total completion percentage is
 established here.
 
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Bounded recording replay and dataframe tables (21 October, software accepted)
+
+Ordinary RRD replay now uses checksum-bound indexed paging with exact source
+clocks and dependency snapshots. Source chunks, metadata, conversion, old/current
+models, decoder work and speculative resources share the configured memory bound.
+Current work takes precedence; complete point/pose epochs remain visible during
+normal playback. Explicit seeks, source changes and hidden views cancel obsolete
+work. Optional history and prefetch release before new conversion; publication
+acknowledgements prevent three overlapping scene working sets. Query headroom
+keeps bounded control/index requests possible while conversion runs.
+Native-video continuation pages resolve the pinned query engine's overlapping
+manifest dependencies at each packet cursor. A 160-packet SDK regression fails
+at packet 128 without the fix and passes with it; original H264 transport and
+production recorded-video canvases also pass. Slice validation uses the committed
+source snapshot and its entity-rate overrides.
+The authentic cactus recording has a single chunk above the default decode cap.
+Its explicit 512 MiB chunk / 4096 MiB shared profile passes paged replay, checking
+48 original samples across five repeated states with 2,156,873,124 peak charged
+bytes. Default caps remain unchanged. Source preparation failures reach legacy
+clients as ordinary errors instead of leaving them waiting for a scene.
+Negotiated recorded Graph views include topology pages before extraction; a
+separately flushed SDK graph regression checks static nodes/edges and hidden-view
+page release. Derived layout scopes/flags remain local to one job; request and
+commit revisions prevent layout ticks from replacing a pending source seek. The
+independent graph wire verifier passes progressive layouts, clear/restart/reverse,
+styles, hidden views and transactional controls. Unsupported peers retain cards.
+
+The integrated source passes 422 Rust tests (15 existing ignored checks), strict
+Clippy and managed/API checks. Original Go2 and over-budget TUM RGB-D wire proofs
+pass. A 617,538,780-byte synthetic recording plays for 30 seconds under 576 MiB,
+with complete scenes in every second, bounded residency and paused prefetch;
+playing speculation defers under pressure. This supplements authentic replay.
+
+Dataframe views use 12 recycled rows by 5 columns and independent bounded query
+windows. Eager and paged source proofs each verify 318 exact Go2 values/RowIds/clocks.
+Actual production Unity verifies 172 scalar proofs, 47 glyph GPU checks, pointer 14,
+filtering, reverse/auto scrolling, stale replies and hide/restore. The rows are
+original Go2 data; the two-table layout is SDK-authored, not a recorded Go2 layout.
+See [the table contract](TABLE_REPLAY.md). All 11 M2 and seven M5 renderer cases,
+four authentic picking cases, ten portable loopbacks and 14 Python tests pass.
+The fresh signed ARM64 IL2CPP package and retained-type/plugin checks pass.
+Its SHA256 is `cad799c9459aa368752eaf78e53fcda18f86624334e858ab64fa4975dfff4273`.
+Per-case server hashes and the source-change audit preserve verified regression
+reuse across immutable binaries; see external `Builds/combined-next/source-impact.json`.
+Hardware gates and authentic ROS finite-lifetime/DELETEALL evidence remain open.
 
 ## Picking, source inspection and entity rates (21 October, software accepted)
 

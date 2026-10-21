@@ -72,18 +72,18 @@ namespace RerunXR.Presentation
         {
             if (owner == null) return;
             var definition = owner.Session?.ActiveTimeline;
-            timeline.text = definition == null ? "Timeline" : definition.name + " >";
-            time.text = definition == null ? "" : definition.time_type == "temporal"
+            timeline.text = definition == null ? "Timeline" : definition.IsNavigation?definition.navigation.label:definition.name + " >";
+            time.text = definition == null ? "" : definition.IsNavigation?"No recorded temporal samples":definition.time_type == "temporal"
                 ? "+" + (((decimal)owner.Session.Timeline.Current.t-definition.range[0])/1_000_000_000m).ToString("0.000", CultureInfo.InvariantCulture) + " s"
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
             status.text = owner.LoadStatusText.Length==0?owner.LiveStatusText:owner.LoadStatusText+"\n"+owner.LiveStatusText;
             status.color=owner.LoadReduced?theme.warning:theme.text;
-            playText.text = owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
+            playText.text = definition?.IsNavigation==true?"Static":owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
             playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
             chrome.SetState(hover!=Control.None,Captured);
-            speedText.text = (owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
+            speedText.text = definition?.IsNavigation==true?"UI only":(owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
@@ -139,6 +139,7 @@ namespace RerunXR.Presentation
         Color Tint(Control control) => active == control ? theme.selection : hover == control ? theme.hover : theme.title;
         Control Hit(Vector2 p)
         {
+            if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||TimelineRect.Contains(p)||new Rect(RailRect.x-6,-73,RailRect.width+12,36).Contains(p)))return Control.None;
             if (ViewsRect.Contains(p)) return Control.Views;
             if (ReducedRect.Contains(p)) return Control.Reduced;
             if (FollowRect.Contains(p)&&LiveSourceCatalog.Negotiated(owner?.Session?.Hello)) return Control.Follow;

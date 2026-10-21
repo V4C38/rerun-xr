@@ -455,6 +455,19 @@ impl Layout {
                         });
                     }
                 }
+                "Dataframe" => {
+                    layout
+                        .data_views
+                        .extend(members.iter().map(|path| DataView {
+                            view_id: *id,
+                            class: "Dataframe".into(),
+                            path: path.to_string(),
+                            settings: recorded_data_settings(
+                                &recorded.views[id],
+                                &path.to_string(),
+                            ),
+                        }));
+                }
                 class => {
                     layout.data_views.extend(
                         auto.data_views
@@ -530,6 +543,7 @@ impl Layout {
                 "Spatial3D" => 8,
                 "Spatial2D" | "TimeSeries" | "Tensor" => 32,
                 "Graph" => 16,
+                "Dataframe" => 8,
                 "TextLog" | "TextDocument" => 32,
                 _ => 64,
             };
@@ -577,6 +591,10 @@ impl Layout {
         );
         ensure!(count("TimeSeries") <= 32, "Visible plot panel budget is32");
         ensure!(count("Tensor") <= 32, "Visible Tensor panel budget is32");
+        ensure!(
+            count("Dataframe") <= 8,
+            "Visible Dataframe panel budget is8"
+        );
         ensure!(count("Graph") <= 16, "Visible Graph panel budget is16");
         ensure!(
             count("TextLog") + count("TextDocument") <= 32,

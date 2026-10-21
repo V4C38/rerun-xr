@@ -268,7 +268,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.is_recording() && id.to_string() == request.store)
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, _) = timelines
             .iter()
             .find(|(name, _)| name.as_str() == request.timeline)
@@ -344,7 +344,8 @@ impl StoreHub {
                     path,
                     &mut drivers,
                 );
-                let static_data = !drivers.iter().any(|(driver, component)| {
+                let mut static_data = true;
+                for (driver, component) in &drivers {
                     if recording
                         .db
                         .latest_at(&query, driver, [*component])
@@ -352,20 +353,16 @@ impl StoreHub {
                         .and_then(|chunk| chunk.index(Some(&name)))
                         .is_some_and(|(time, _)| time == TimeInt::STATIC)
                     {
-                        return false;
+                        continue;
                     }
-                    recording
-                        .db
-                        .storage_engine()
-                        .store()
-                        .physical_chunks()
-                        .filter(|chunk| chunk.entity_path() == driver)
-                        .any(|chunk| {
-                            chunk
-                                .iter_component_indices(name, *component)
-                                .any(|(time, _)| time != TimeInt::STATIC)
-                        })
-                });
+                    if !recording
+                        .component_times(name, driver, *component)?
+                        .is_empty()
+                    {
+                        static_data = false;
+                        break;
+                    }
+                }
                 let metadata =
                     recording
                         .db

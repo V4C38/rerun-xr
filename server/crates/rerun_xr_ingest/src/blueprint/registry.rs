@@ -8,7 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BlueprintRegistry {
     active: BTreeMap<String, StoreId>,
     defaults: BTreeMap<String, StoreId>,

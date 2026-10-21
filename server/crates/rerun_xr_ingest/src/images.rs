@@ -291,7 +291,7 @@ impl StoreHub {
             .iter()
             .find(|(id, _)| id.is_recording() && id.to_string() == store)
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, definition) = timelines
             .iter()
             .find(|(n, _)| n.as_str() == timeline)
@@ -384,19 +384,16 @@ impl StoreHub {
                     );
                     Ok(size)
                 });
-                let static_data = !drivers.iter().any(|(driver_path, component)| {
-                    recording
-                        .db
-                        .storage_engine()
-                        .store()
-                        .physical_chunks()
-                        .filter(|chunk| chunk.entity_path() == driver_path)
-                        .any(|chunk| {
-                            chunk
-                                .iter_component_indices(name, *component)
-                                .any(|(time, _)| time != re_log_types::TimeInt::STATIC)
-                        })
-                });
+                let mut static_data = true;
+                for (driver_path, component) in &drivers {
+                    if !recording
+                        .component_times(name, driver_path, *component)?
+                        .is_empty()
+                    {
+                        static_data = false;
+                        break;
+                    }
+                }
                 let (source_resolution, reason) = match resolution {
                     Ok(size) => (size, None),
                     Err(error) => ([1, 1], Some(error.to_string())),
@@ -506,7 +503,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, definition) = timelines
             .iter()
             .find(|(n, _)| n.as_str() == timeline)
@@ -562,12 +559,8 @@ impl StoreHub {
                     RAW_ARCHETYPES
                 };
                 let extra: BTreeSet<_> = recording
-                    .db
-                    .storage_engine()
-                    .store()
-                    .physical_chunks()
-                    .filter(|chunk| chunk.entity_path() == path)
-                    .flat_map(|chunk| chunk.component_descriptors())
+                    .source_descriptors(path)
+                    .into_iter()
                     .filter(|d| {
                         recording
                             .db
@@ -575,8 +568,7 @@ impl StoreHub {
                             .component_batch_raw(d.component)
                             .is_some_and(|v| !v.is_empty())
                     })
-                    .filter_map(|d| d.archetype.as_ref())
-                    .map(ToString::to_string)
+                    .filter_map(|d| d.archetype.map(|a| a.to_string()))
                     .filter(|s| {
                         !allowed.contains(&s.as_str())
                             && !matches!(
@@ -1198,7 +1190,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, definition) = timelines
             .iter()
             .find(|(n, _)| n.as_str() == timeline)
@@ -1216,16 +1208,7 @@ impl StoreHub {
         for path in recording.db.sorted_entity_paths() {
             let mut candidates = Vec::new();
             for (component, encoded) in [(raw, false), (blob, true)] {
-                let times: BTreeSet<i64> = recording
-                    .db
-                    .storage_engine()
-                    .store()
-                    .physical_chunks()
-                    .filter(|c| c.entity_path() == path)
-                    .flat_map(|c| c.iter_component_indices(name, component).map(|(t, _)| t))
-                    .filter(|t| *t != re_log_types::TimeInt::STATIC)
-                    .map(|t| t.as_i64())
-                    .collect();
+                let times = recording.component_times(name, path, component)?;
                 if let Some(&t) = times.range(..=depth_time).next_back() {
                     candidates.push((t, encoded, component));
                 }

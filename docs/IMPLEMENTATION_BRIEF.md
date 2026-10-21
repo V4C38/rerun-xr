@@ -1604,6 +1604,26 @@ APK does not satisfy the physical live/refresh/stereo/thermal gate. Keep named
 software gaps distinct from hardware-only gates and continue independent roadmap
 features while hardware is unavailable.
 
+Current whole-feature integration: bounded ordinary-RRD paging/prefetch and
+recorded dataframe tables are implemented on main. The merged source passes 422 Rust
+checks, strict Clippy, managed/API checks, original Go2/TUM wire comparisons,
+30-second over-budget playback and actual dataframe GPU/pointer/lifecycle checks.
+All recorded renderer regressions, authentic picking, portable checks and a fresh
+signed ARM64 IL2CPP package pass. Hardware and named recording gates remain open. Treat
+conversion publication, query headroom and optional history as one shared-budget
+contract: completed extraction waits for socket commit/discard, stale hints release
+their leases, and automatic ticks retry transient pressure without discarding the
+current scene. Initial subscriptions use public blueprint IDs before panels query.
+Preserve exact sequence-tick RGB-D pairing with zero tolerance; temporal tolerances
+must never be applied to sequence ticks.
+The source decode cap is explicit (`--replay-chunk-mib`, default 256, maximum
+512 MiB) and stays within the separately configured shared allowance. The
+authentic single-chunk cactus needs the 512 MiB / 4096 MiB profile; oversized
+sources must return a visible failure to legacy peers as well as progress-aware
+peers. Never silently increase either cap.
+Independent retained tree-W scheduling remains open until its source, Unity and
+package acceptance passes.
+
 ### M5 — Volumes, splats and remaining views
 
 Whole-feature delivery status: static/4D MRI volumes are software accepted.

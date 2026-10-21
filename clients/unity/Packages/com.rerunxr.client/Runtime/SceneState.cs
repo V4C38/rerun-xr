@@ -79,7 +79,7 @@ namespace RerunXR.Client
             if(snapshot.volume_gpu_bytes<8*1024*1024||snapshot.volume_gpu_bytes>128*1024*1024)throw new InvalidDataException("Invalid volume GPU budget");
             if(snapshot.splat_gpu_bytes<8*1024*1024||snapshot.splat_gpu_bytes>256*1024*1024||snapshot.max_splats<1||snapshot.max_splats>1000000||snapshot.max_splat_sh_degree<0||snapshot.max_splat_sh_degree>3)throw new InvalidDataException("Invalid splat budget acknowledgement");
             long renderedSplats=0;
-            var labelCount=0; var labelBytes=0;var documentBytes=0;var graphBytes=0;var graphViews=new HashSet<uint>();
+            var labelCount=0; var labelBytes=0;var documentBytes=0;var graphBytes=0;var graphViews=new HashSet<uint>();var tableViews=new HashSet<uint>();
             var caps = new Dictionary<string,int>();
             if (snapshot.class_rates == null || double.IsNaN(snapshot.min_rate) || double.IsInfinity(snapshot.min_rate) || snapshot.min_rate < 1 || snapshot.min_rate > 2) throw new InvalidDataException("Invalid scene rate floor");
             foreach (var name in new[] { "points", "images", "depth", "meshes", "splats", "volumes", "transforms", "video_transcoded", "graphs" })
@@ -112,6 +112,7 @@ namespace RerunXR.Client
                 if(entity.kind=="text_document" && entity.Parameters["document"]?.Type!=JTokenType.Null && entity.Parameters["document"]!=null) {var doc=RecordedDocument.Read(entity.Parameters["document"]!);if(doc.EntityIndex!=entity.entity_idx)throw new InvalidDataException("Document source identity differs");documentBytes+=System.Text.Encoding.UTF8.GetByteCount(doc.Text);if(documentBytes>1024*1024)throw new InvalidDataException("Visible documents exceed1MiB");}
                 if(entity.kind=="series" && entity.Parameters["channels"]?.Type!=JTokenType.Null && entity.Parameters["channels"]!=null){var channels=PlotChannelStyle.Read(entity.Parameters["channels"]!);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null){var tile=new SeriesTile(bytes);if(tile.ViewId!=entity.view_id||!tile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("Plot source metadata does not match SERS resource");}}}
                 if(entity.kind=="splats"){var p=SplatParameters.Read(entity.Parameters);renderedSplats+=p.rendered_splats;if(renderedSplats>snapshot.max_splats||p.delivered_degree>snapshot.max_splat_sh_degree||entity.blob_ids.Length<1||entity.blob_ids.Length>16)throw new InvalidDataException("Splat scene exceeds acknowledged admission");if(blobs!=null&&entity.blob_ids.All(id=>blobs.Get(id)!=null))p.Validate(entity.blob_ids.Select(id=>new SplatTile(blobs.Get(id)!)).ToArray());}
+                if(entity.kind=="table"){if(!tableViews.Add(entity.view_id)||tableViews.Count>8||entity.blob_ids.Length!=0||entity.resource_blob_ids.Length!=0)throw new InvalidDataException("Table panel resource/admission invalid");_=TablePanel.Read(entity.view_id,entity.entity_idx,entity.Parameters["table"]as JObject);}
                 if(entity.kind=="graph"){if(!graphViews.Add(entity.view_id)||graphViews.Count>16||entity.blob_ids.Length!=0||entity.resource_blob_ids.Length!=0)throw new InvalidDataException("Graph panel resource/admission invalid");var graph=entity.Parameters["graph"] as JObject;graphBytes+=System.Text.Encoding.UTF8.GetByteCount(graph?.ToString(Formatting.None)??"");if(graphBytes>2*1024*1024)throw new InvalidDataException("Graph metadata exceeds2MiB");_=GraphPanel.Parse(entity.view_id,entity.entity_idx,graph);}
                 if(entity.kind=="tensor_panel"){if(entity.blob_ids.Length!=1)throw new InvalidDataException("Tensor needs one scalar IMG resource");var tensor=new TensorParameters(entity.Parameters);var scalarBytes=blobs?.Get(entity.blob_ids[0]);if(scalarBytes!=null)tensor.Validate(new ScalarImageTile(scalarBytes));}
                 if(entity.kind=="volume"){if(entity.blob_ids.Length!=1)throw new InvalidDataException("Volume presentation needs one VOLM blob");var volume=VolumeParameters.Read(entity.Parameters);var bytes=blobs?.Get(entity.blob_ids[0]);if(bytes!=null)volume.Validate(new VolumeTile(bytes));}
@@ -175,31 +176,31 @@ namespace RerunXR.Client
     }
     public sealed class BlobCache
     {
-        sealed class Entry { public byte[] Bytes = Array.Empty<byte>(); public LinkedListNode<ulong> Node = null!; }
-        readonly long limit; readonly Dictionary<ulong, Entry> entries = new Dictionary<ulong, Entry>();
-        readonly LinkedList<ulong> lru = new LinkedList<ulong>(); readonly HashSet<ulong> required = new HashSet<ulong>();
-        public long Bytes { get; private set; }
-        public BlobCache(long maxBytes) { if (maxBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxBytes)); limit = maxBytes; }
-        public void SetRequired(IEnumerable<ulong> ids) { required.Clear(); required.UnionWith(ids); }
-        public byte[]? Get(ulong id)
+        sealed class Entry { public byte[] Bytes=Array.Empty<byte>();public LinkedListNode<ulong> Node=null!; }
+        readonly long limit;readonly Dictionary<ulong,Entry> entries=new Dictionary<ulong,Entry>();
+        readonly LinkedList<ulong> lru=new LinkedList<ulong>();readonly HashSet<ulong> required=new HashSet<ulong>(),speculative=new HashSet<ulong>();
+        public long Bytes{get;private set;}public long SpeculativeBytes{get;private set;}
+        public BlobCache(long maxBytes){if(maxBytes<=0)throw new ArgumentOutOfRangeException(nameof(maxBytes));limit=maxBytes;}
+        public void SetRequired(IEnumerable<ulong> ids){required.Clear();required.UnionWith(ids);foreach(var id in speculative.Where(required.Contains).ToArray()){SpeculativeBytes-=entries[id].Bytes.LongLength;speculative.Remove(id);}}
+        public byte[]? Get(ulong id){if(!entries.TryGetValue(id,out var entry))return null;lru.Remove(entry.Node);lru.AddLast(entry.Node);return entry.Bytes;}
+        void Remove(ulong id){var entry=entries[id];Bytes-=entry.Bytes.LongLength;if(speculative.Remove(id))SpeculativeBytes-=entry.Bytes.LongLength;lru.Remove(entry.Node);entries.Remove(id);}
+        void Insert(ulong id,byte[] bytes){entries.Add(id,new Entry{Bytes=bytes,Node=lru.AddLast(id)});Bytes+=bytes.LongLength;}
+        public bool TryAddPrefetch(ulong id,byte[] bytes,long allowance=BoundedPrefetch.MaximumBytes)
         {
-            if (!entries.TryGetValue(id, out var entry)) return null;
-            lru.Remove(entry.Node); lru.AddLast(entry.Node); return entry.Bytes;
+            if(allowance<0||allowance>BoundedPrefetch.MaximumBytes)throw new ArgumentOutOfRangeException(nameof(allowance));
+            if(required.Contains(id)){Add(id,bytes);return true;}if(entries.ContainsKey(id))return true;if(bytes.LongLength>allowance||bytes.LongLength>limit)return false;
+            // Speculation can recycle speculation; it cannot evict a retained
+            // source/static/current blob simply to fill a future query window.
+            if(Bytes+bytes.LongLength-SpeculativeBytes>limit)return false;
+            for(var node=lru.First;(SpeculativeBytes+bytes.LongLength>allowance||Bytes+bytes.LongLength>limit)&&node!=null;){var next=node.Next;if(speculative.Contains(node.Value))Remove(node.Value);node=next;}
+            Insert(id,bytes);speculative.Add(id);SpeculativeBytes+=bytes.LongLength;return true;
         }
-        public void Add(ulong id, byte[] bytes)
+        public void Add(ulong id,byte[] bytes)
         {
-            if (entries.ContainsKey(id)) return;
-            if (bytes.LongLength > limit) throw new InvalidDataException("Blob exceeds cache budget");
-            long reclaimable = 0;
-            foreach (var item in entries) if (!required.Contains(item.Key)) reclaimable += item.Value.Bytes.LongLength;
-            if (Bytes + bytes.LongLength - reclaimable > limit) throw new InvalidDataException("Visible blobs exceed cache budget; request a lower server budget");
-            for (var node = lru.First; Bytes + bytes.LongLength > limit && node != null;)
-            {
-                var next = node.Next;
-                if (!required.Contains(node.Value)) { Bytes -= entries[node.Value].Bytes.LongLength; entries.Remove(node.Value); lru.Remove(node); }
-                node = next;
-            }
-            entries.Add(id, new Entry { Bytes = bytes, Node = lru.AddLast(id) }); Bytes += bytes.LongLength;
+            if(entries.TryGetValue(id,out var existing)){if(speculative.Remove(id))SpeculativeBytes-=existing.Bytes.LongLength;return;}
+            if(bytes.LongLength>limit)throw new InvalidDataException("Blob exceeds cache budget");long reclaimable=0;foreach(var item in entries)if(!required.Contains(item.Key))reclaimable+=item.Value.Bytes.LongLength;
+            if(Bytes+bytes.LongLength-reclaimable>limit)throw new InvalidDataException("Visible blobs exceed cache budget; request a lower server budget");
+            for(var node=lru.First;Bytes+bytes.LongLength>limit&&node!=null;){var next=node.Next;if(!required.Contains(node.Value))Remove(node.Value);node=next;}Insert(id,bytes);
         }
     }
     public sealed class TimeSnapshot

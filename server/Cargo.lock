@@ -3406,6 +3406,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "re_dataframe"
+version = "0.39.0"
+source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
+dependencies = [
+ "anyhow",
+ "arrow",
+ "itertools 0.15.0",
+ "nohash-hasher",
+ "rayon",
+ "re_arrow_util",
+ "re_chunk",
+ "re_chunk_store",
+ "re_log",
+ "re_log_types",
+ "re_query",
+ "re_sorbet",
+ "re_span",
+ "re_tracing",
+ "re_types_core",
+ "re_workspace_hack",
+ "tracing",
+]
+
+[[package]]
 name = "re_entity_db"
 version = "0.39.0"
 source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
@@ -4419,14 +4443,17 @@ dependencies = [
  "clap",
  "futures",
  "half",
+ "re_log_encoding",
  "re_log_types",
  "re_sdk",
  "re_sdk_types",
+ "re_video",
  "rerun_xr_ingest",
  "rerun_xr_protocol",
  "rerun_xr_scene",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "tokio-tungstenite",
 ]
@@ -4446,14 +4473,17 @@ dependencies = [
  "hexasphere",
  "image",
  "mcap",
+ "memmap2",
  "png",
  "re_arrow_json",
  "re_async",
  "re_backoff",
+ "re_byte_size",
  "re_chunk",
  "re_chunk_index",
  "re_chunk_store",
  "re_data_source",
+ "re_dataframe",
  "re_entity_db",
  "re_grpc_server",
  "re_importer",
@@ -4467,6 +4497,7 @@ dependencies = [
  "re_rvl",
  "re_sdk",
  "re_sdk_types",
+ "re_sorbet",
  "re_tf",
  "re_types_core",
  "re_uri",

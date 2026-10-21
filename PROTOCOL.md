@@ -715,3 +715,24 @@ selection_request_id,offer_id}`; actuator capability/permission handling remains
 owned by the adapter and is not implied by source selection negotiation.
 
 Identical `subscribe_request` membership and recorded layout state are idempotent: they retain offered selection credentials. An actual membership, tab or visibility change invalidates them transactionally.
+
+## Finite-file replay readiness and speculative resources (optional minor1)
+
+Hello extensions `paged_replay` and `replay_prefetch` are additive. No minor0 binary layout changes. A negotiated paged session can authenticate before finite-file indexing completes; no source scene is published until its dependency snapshot is ready.
+
+`replay_state` carries `state` (`loading`, `ready`, `failed`), `mode` (`discovering`, `paged`, `eager`), and `progress`: `phase`, exact unsigned64 `indexed_chunks`, `total_chunks`, `resident_bytes`, `peak_bytes`, boolean `cache_reused`, and optional bounded `reason`. Counts must be ordered (`indexed<=total`, `resident<=peak`). A failed state includes a reason. UI shows preparation independently from cursor playback and keeps the last complete visible epoch while normal playing advances.
+
+Optional `prefetch` carries `store_id`, `timeline`, exact signed64 anchor `t`, and up to16 `resources` of `{blob_id:u64,bytes:u64}`, at most8MiB total. Resources are immutable existing wire frames and are fetched through ordinary `blob_request`; they do not update scene/cursor/subscriptions. Publication is current-first, anchor/source checked, and superseded hints cannot publish. The client bounds speculative CPU cache separately and promotes a matching resource when an authoritative scene references it. Current data always takes priority; source clear/hide/manual seek invalidates obsolete speculative/presentation dependencies.
+
+A multi-view session announces its initial `subscription` after the blueprint and before its first scene, using the same public view IDs as that blueprint. Source switches announce their new initial membership; ordinary cursor updates do not reset it. Internal extraction aliases never appear in subscription controls.
+
+Ordinary paused/repeated/reverse queries retain exact recorded source IDs, native timestamps and payload bytes. Source-generated IDs remain stable across views. Source indexing, page caches, metadata mappings, conversion arenas, retained session models and native/JPEG video job loans share one process memory bound. Page-cache eviction only removes unloaned history; it cannot uncharge an active snapshot or submitted GPU resource. Invalid budget/control/page admission leaves the published model unchanged and sends the existing correlated control error. Automatic playback ticks defer on temporary memory pressure and retry the latest cursor. Conversion admission evicts unloaned history with bounded query headroom; stale prefetch is withdrawn before the next query. Every completed extraction waits for socket commit/discard acknowledgement before another conversion, avoiding three overlapping working sets. The acknowledgement holds only a weak lease reference. Optional wire history is capped independently of the current scene.
+
+## Recorded dataframe tables (optional minor1)
+
+`table_panels` requires `multi_view`. Scene descriptors, strict keyset page controls, original RowId/time provenance, derived-clear labels, static navigation and bounded server/client queues are specified in [TABLE_REPLAY.md](docs/TABLE_REPLAY.md). Table replies remain JSON; existing minor0 binary layouts are unchanged. Static navigation is explicit read-only query context and never inserts source data.
+
+Video continuation dependency pages resolve latest-at dependencies at every
+admitted packet's source cursor, including overlapping virtual chunk ranges.
+The packet's original indexed RowId remains mandatory. Planner scratch remains
+charged through page preparation; ACK queries do not replace the active scene.

@@ -22,6 +22,7 @@ async fn open_options(
         hub.ingest(&message)?;
     }
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        paged: None,
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: true,
         live: None,

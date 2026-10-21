@@ -143,8 +143,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
@@ -163,12 +162,9 @@ impl StoreHub {
                 continue;
             }
             let present = recording
-                .db
-                .storage_engine()
-                .store()
-                .physical_chunks()
-                .filter(|chunk| chunk.entity_path() == path)
-                .flat_map(|chunk| chunk.component_descriptors().map(|d| d.component))
+                .source_descriptors(path)
+                .into_iter()
+                .map(|d| d.component)
                 .collect::<BTreeSet<_>>();
             let prefixes = [
                 "Points3D",

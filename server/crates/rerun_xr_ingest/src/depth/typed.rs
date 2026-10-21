@@ -438,7 +438,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown depth history recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let name = *timelines
             .keys()
             .find(|name| name.as_str() == timeline)
@@ -530,7 +530,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, definition) = timelines
             .iter()
             .find(|(n, _)| n.as_str() == timeline)

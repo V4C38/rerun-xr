@@ -7,6 +7,7 @@ type Socket =
 const TOKEN: &str = "integration-test-token-long-enough";
 async fn start(hub: StoreHub) -> Result<(String, tokio::task::JoinHandle<()>)> {
     let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+        paged: None,
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: true,
         live: None,
@@ -713,5 +714,67 @@ async fn typed_depth_failed_scene_budget_rolls_back_rates_and_keeps_published_bl
     rerun_xr_protocol::depth::ScalarDepthTile::decode(&bytes[24..], 1)?;
     socket.close(None).await?;
     task.abort();
+    Ok(())
+}
+
+#[test]
+fn history_pressure_discards_only_old_frames_and_preserves_current_scene() -> Result<()> {
+    let (mut hub, ids) = sources(1)?;
+    let mut client = ClientSession::default();
+    client.activate(&hub, ids[0].clone())?;
+    client.scene(&mut hub)?;
+    let current = (*client.blobs).clone();
+    let mut frames = current.clone();
+    frames.insert(0, vec![1; 4096]);
+    client.blobs = Arc::new(frames);
+    client.blob_recency.push(0);
+    client.blob_history_limit = 0;
+    client.scene(&mut hub)?;
+    assert!(!client.blobs.contains_key(&0));
+    assert_eq!(*client.blobs, current);
+    Ok(())
+}
+
+#[test]
+fn initial_multi_view_membership_is_announced_before_panel_scene() -> Result<()> {
+    let (mut hub, ids) = sources(1)?;
+    let mut client = ClientSession {
+        multi_view: true,
+        wire_minor: 1,
+        ..Default::default()
+    };
+    client.activate(&hub, ids[0].clone())?;
+    let frames = client.scene(&mut hub)?;
+    let at = frames
+        .iter()
+        .position(|frame| frame["type"] == "subscription")
+        .context("Missing initial membership")?;
+    assert!(
+        at > frames
+            .iter()
+            .position(|frame| frame["type"] == "blueprint")
+            .unwrap()
+    );
+    assert!(
+        at < frames
+            .iter()
+            .position(|frame| frame["type"] == "scene")
+            .unwrap()
+    );
+    let announced: HashSet<u32> = serde_json::from_value(frames[at]["views"].clone())?;
+    assert_eq!(announced, client.subscribed);
+    assert!(
+        !client
+            .scene(&mut hub)?
+            .iter()
+            .any(|frame| frame["type"] == "subscription")
+    );
+    client.activate(&hub, ids[0].clone())?;
+    assert!(
+        client
+            .scene(&mut hub)?
+            .iter()
+            .any(|frame| frame["type"] == "subscription")
+    );
     Ok(())
 }

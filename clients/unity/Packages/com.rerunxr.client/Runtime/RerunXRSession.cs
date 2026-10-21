@@ -18,6 +18,8 @@ namespace RerunXR.Client
     public sealed class RerunXRSession : IDisposable
     {
         public const string Protocol = "rerun-xr/1";
+        int maxPoints=8000000;
+        public int MaxPoints {get=>maxPoints;set{BeforeConnection();if(value<1||value>8000000)throw new ArgumentOutOfRangeException(nameof(value));maxPoints=value;}}
         readonly ClientWebSocket socket = new ClientWebSocket();
         bool enableTypedDepth=true;
         /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>
@@ -25,6 +27,7 @@ namespace RerunXR.Client
         public int MaxSplats{get;set;}=1000000;public int MaxSplatShDegree{get;set;}
         public int MaxSplatGpuBytes{get;set;}=256*1024*1024;
         public bool EnableVolumes {get;set;}
+        public SourceReplayState? ReplayState {get;private set;}
         public int MaxVolumeVoxels {get;set;}=16777216;
         public int MaxVolumeEdge {get;set;}=2048;
         public int MaxVolumeGpuBytes {get;set;}=128*1024*1024;
@@ -36,7 +39,7 @@ namespace RerunXR.Client
         }
         string[] videoDecoderCodecs=Array.Empty<string>();
         int maxVideoStreams=2,maxVideoPixels=921600;
-        void BeforeConnection(){if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Configure video before connecting");}
+        void BeforeConnection(){if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Configure session before connecting");}
         public string[] VideoDecoderCodecs
         {
             get=>(string[])videoDecoderCodecs.Clone();
@@ -81,7 +84,7 @@ namespace RerunXR.Client
         readonly SemaphoreSlim sender = new SemaphoreSlim(1, 1);
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly HashSet<ulong> outstandingBlobs = new HashSet<ulong>();
-        ulong[] prefetch = Array.Empty<ulong>();
+        readonly BoundedPrefetch boundedPrefetch=new BoundedPrefetch();
         readonly double epoch = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
         readonly Dictionary<string,TimelineDensity> densities = new Dictionary<string,TimelineDensity>();
         public IReadOnlyDictionary<string,TimelineDensity> Densities => densities;
@@ -92,6 +95,19 @@ namespace RerunXR.Client
         public LiveSourceCatalog LiveSources {get;}=new LiveSourceCatalog();
         public ulong LiveRecordingRevision {get;private set;}
         public Task SetFollowLiveAsync(bool enabled,CancellationToken cancellation)=>SendAsync(LiveSourceCatalog.FollowRequest(Hello,enabled),cancellation);
+        readonly Dictionary<uint,(ulong Request,string Epoch)> tableRequests=new Dictionary<uint,(ulong,string)>();
+        public ulong TableRequestSequence(uint view)=>tableRequests.TryGetValue(view,out var value)?value.Request:0;
+        public event Action<TablePage>? TableReceived;
+        public event Action<uint,ulong,string>? TableFailed;
+        public async Task RequestTableAsync(uint view,ulong request,string epoch,JObject window,JObject? controls,CancellationToken cancellation)
+        {
+            if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidOperationException("Table panels were not negotiated");
+            if(!SubscribedViews.Contains(view)||request==0||string.IsNullOrEmpty(epoch)||epoch.Length>64)throw new ArgumentException("Invalid table request");
+            if(tableRequests.TryGetValue(view,out var previous)&&request<=previous.Request)throw new ArgumentException("Table request IDs must increase");
+            if(tableRequests.Count>=64&&!tableRequests.ContainsKey(view)){var obsolete=tableRequests.Keys.Where(id=>!SubscribedViews.Contains(id)).ToArray();foreach(var id in obsolete)tableRequests.Remove(id);if(tableRequests.Count>=64)throw new InvalidOperationException("Table request identity admission exceeded");}
+            tableRequests[view]=(request,epoch);
+            await SendAsync(new{type="table_request",view_id=view,request_id=request,epoch,window,controls},cancellation);
+        }
         readonly Dictionary<uint,ulong> logRequests=new Dictionary<uint,ulong>();
         public event Action<RecordedLogPage>? TextLogReceived;
         public async Task RequestTextLogsAsync(uint viewId,ulong requestId,string severity,string search,JObject? before,JObject? after,CancellationToken cancellation)
@@ -136,7 +152,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -226,15 +242,19 @@ namespace RerunXR.Client
                         break;
                     default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }
-                outstandingBlobs.Remove(header.BlobId);
-                Blobs.Add(header.BlobId, bytes);
+                var wasRequested=outstandingBlobs.Remove(header.BlobId);
+                var requiredNow=Scene.Representations.Any(entity=>entity.blob_ids.Contains(header.BlobId)||entity.resource_blob_ids.Contains(header.BlobId))||presentationResources.Contains(header.BlobId);
+                var speculative=boundedPrefetch.IsSpeculative(header.BlobId);
+                if(boundedPrefetch.Complete(header.BlobId,bytes.Length,requiredNow)&&(wasRequested||requiredNow)){
+                    if(speculative&&!requiredNow)Blobs.TryAddPrefetch(header.BlobId,bytes);else Blobs.Add(header.BlobId,bytes);
+                }
                 await RequestMissingAsync(cancellation);
                 return header.FourCC;
             }
             if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Control frame exceeds session limit");
             var text = new UTF8Encoding(false, true).GetString(bytes);
             if (!text.EndsWith("\n", StringComparison.Ordinal)) throw new InvalidDataException("Control frame is missing newline");
-            var receivedMessage=JObject.Parse(text);var receivedType=(string?)receivedMessage["type"]??throw new InvalidDataException("Control frame has no type");
+            var receivedMessage=StrictJson.ControlObject(text);var receivedType=(string?)receivedMessage["type"]??throw new InvalidDataException("Control frame has no type");
             if(receivedType.StartsWith("metadata_",StringComparison.Ordinal)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("metadata_chunks")!=true)throw new InvalidDataException("Catalog chunks were not negotiated");
             var message=metadataTransfer.Accept(receivedMessage);if(message==null)return receivedType;
             var type=(string?)message["type"]??throw new InvalidDataException("Control frame has no type");
@@ -244,15 +264,25 @@ namespace RerunXR.Client
                     Hello = message;
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
                     Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
+                case "replay_state":
+                    if((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("paged_replay")!=true)throw new InvalidDataException("Paged replay progress was not negotiated");
+                    ReplayState=SourceReplayState.Read(message);break;
+                case "prefetch":
+                    if((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("replay_prefetch")!=true)throw new InvalidDataException("Replay prefetch was not negotiated");
+                    var future=ReplayPrefetchNotice.Read(message);
+                    if(future.Matches(Recording,Scene)){boundedPrefetch.SetHints(future.Resources);await RequestMissingAsync(cancellation);}
+                    break;
                 case "recordings": Recordings = message["recordings"] as JArray ?? throw new InvalidDataException("Invalid recording catalog"); break;
                 case "recording":
+                    foreach(var definition in (message["timelines"] as JArray)??throw new InvalidDataException("Missing timeline metadata"))TimelineDefinition.ValidateNavigationToken(definition);
                     var timelines = message["timelines"]?.ToObject<TimelineDefinition[]>() ?? throw new InvalidDataException("Missing timeline metadata");
                     if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
+                    if(timelines.Any(d=>d.IsNavigation)&&timelines.Length!=1)throw new InvalidDataException("Static navigation cannot masquerade as a recorded source clock");
                     Selection=null;selectionRequest=selectionReserved=rateRequest=0;pendingRate=null;
-                    presentationLoans.Clear(); outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
-                    densities.Clear(); DensityRevision++; logRequests.Clear();
+                    presentationLoans.Clear(); outstandingBlobs.Clear(); boundedPrefetch.Clear();
+                    densities.Clear(); DensityRevision++; logRequests.Clear(); tableRequests.Clear();
                     StopVideos();
                     Recording = message; Timelines = timelines; LiveRecordingRevision=0; break;
                 case "source_state":
@@ -306,6 +336,19 @@ namespace RerunXR.Client
                     var stopped=VideoStreamConfiguration.UInt(message["stream_id"]);
                     if(Videos.Stop(stopped))VideoStopped?.Invoke(stopped);
                     break;
+                case "table_page":
+                    if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidDataException("Tables were not negotiated");
+                    var tablePage=TablePage.Read(message);
+                    if(tableRequests.TryGetValue(tablePage.ViewId,out var tableExpected)&&tableExpected.Request==tablePage.RequestId&&tableExpected.Epoch==tablePage.Epoch&&SubscribedViews.Contains(tablePage.ViewId)) {
+                        var tableEntity=Scene.Representations.SingleOrDefault(e=>e.view_id==tablePage.ViewId&&e.kind=="table");
+                        if(tableEntity!=null){var tableDescriptor=TablePanel.Read(tableEntity.view_id,tableEntity.entity_idx,tableEntity.Parameters["table"]as JObject);if(tableDescriptor.NavigationOnly&&(tablePage.Rows.Any(row=>row.Time.HasValue)||tablePage.Columns.Any(column=>column.Timeline!=null)||tablePage.Rows.SelectMany(row=>row.Cells).Any(cell=>cell.SourceTime.HasValue)))throw new InvalidDataException("Static table fabricated temporal rows");if(tablePage.Columns.Any(column=>column.EntityIndex.HasValue&&!tableDescriptor.Sources.Contains(column.EntityIndex.Value)))throw new InvalidDataException("Table page source is outside recorded membership");if(tableDescriptor.Epoch==tablePage.Epoch)TableReceived?.Invoke(tablePage);}
+                    }
+                    break;
+                case "table_error":
+                    if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidDataException("Tables were not negotiated");
+                    var tableView=TablePanel.UInt(message["view_id"],"view");var tableId=StrictJson.Unsigned64(message["request_id"]);var tableEpoch=TablePanel.Text(message["epoch"],64,"epoch");var tableError=TablePanel.Text(message["message"],4096,"error");
+                    if(tableRequests.TryGetValue(tableView,out var tableRejected)&&tableRejected.Request==tableId&&tableRejected.Epoch==tableEpoch&&SubscribedViews.Contains(tableView))TableFailed?.Invoke(tableView,tableId,tableError);
+                    break;
                 case "textlog":
                     if((Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich panels were not negotiated");
                     if((string?)message["store_id"]!=(string?)Recording?["store_id"]||(string?)message["timeline"]!=Timeline.Current.timeline)break;
@@ -321,7 +364,10 @@ namespace RerunXR.Client
                 case "blueprint":
                     var layout=BlueprintLayout.Read(message);
                     Blueprint=message; Layout=layout; BlueprintRevision++; break;
-                case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
+                case "time":
+                    var authoritativeTime=message.ToObject<TimeSnapshot>()??throw new InvalidDataException("Invalid time");
+                    if(Timelines.Any(d=>d.IsNavigation)&&(Timelines[0].name!=authoritativeTime.timeline||(authoritativeTime.t!=0||authoritativeTime.mode!="paused"||authoritativeTime.speed!=1)))throw new InvalidDataException("Derived static navigation received temporal playback");
+                    Timeline.Apply(authoritativeTime);break;
                 case "scene":
                     foreach(var name in new[]{"splat_gpu_bytes","max_splats","max_splat_sh_degree"})if(message[name]!=null&&message[name]!.Type!=JTokenType.Integer)throw new InvalidDataException("Splat budget must be an integer");
                     if(message["volume_gpu_bytes"]!=null&&message["volume_gpu_bytes"]!.Type!=JTokenType.Integer)throw new InvalidDataException("Volume GPU budget must be an integer");
@@ -342,6 +388,12 @@ namespace RerunXR.Client
                     }
                     if(snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="volume")&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true)throw new InvalidDataException("Volumes were not negotiated");
                     if(snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="splats")&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("Splats were not negotiated");
+                    var tableViews=new HashSet<uint>();
+                    foreach(var tableEntity in snapshot.entities){foreach(var part in new ScenePart[]{tableEntity}.Concat(tableEntity.attachments??Array.Empty<ScenePart>()).Where(p=>p.kind=="table")){
+                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidDataException("Tables were not negotiated");
+                        if(!tableViews.Add(tableEntity.view_id)||tableViews.Count>8)throw new InvalidDataException("Table panel admission exceeded");
+                        _=TablePanel.Read(tableEntity.view_id,tableEntity.entity_idx,part.Parameters["table"]as JObject);
+                    }}
                     var graphCount=0;var graphBytes=0;var graphViews=new HashSet<uint>();
                     foreach(var entity in snapshot.entities){foreach(var part in new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>()).Where(p=>p.kind=="graph")){
                         if((Hello?["extensions"] as JArray)?.Values<string>().Contains("graph_panels")!=true)throw new InvalidDataException("Graphs were not negotiated");
@@ -349,17 +401,18 @@ namespace RerunXR.Client
                         var graphValue=part.Parameters?["graph"] as JObject;graphBytes+=System.Text.Encoding.UTF8.GetByteCount(graphValue?.ToString(Formatting.None)??"");if(graphBytes>2*1024*1024)throw new InvalidDataException("Aggregate graph metadata exceeds2MiB");
                         _=GraphPanel.Parse(entity.view_id,entity.entity_idx,graphValue);
                     }}
+                    var prefetchHints=BoundedPrefetch.Read(message["prefetch_sizes"],snapshot.prefetch);
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
                     if(pendingRate!=null){var ack=pendingRate;pendingRate=null;var entity=StrictJson.Unsigned64(ack["entity_idx"]);if(entity>uint.MaxValue)throw new InvalidDataException("Invalid rate source identity");EntityRateReceived?.Invoke(StrictJson.Unsigned64(ack["request_id"]),(uint)entity,new EntityRate(ack));}
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));
-                    prefetch = snapshot.prefetch;
+                    boundedPrefetch.SetHints(prefetchHints);
                     await RequestMissingAsync(cancellation);
                     break;
                 case "error":
                     if (message["blob_id"]?.Type == JTokenType.Integer) {
                         var unavailable = StrictJson.Unsigned64(message["blob_id"]);
-                        outstandingBlobs.Remove(unavailable);
+                        outstandingBlobs.Remove(unavailable);boundedPrefetch.Unavailable(unavailable);
                         if((string?)message["code"]=="blob_unavailable") BlobUnavailable?.Invoke(unavailable);
                     }
                     if ((string?)message["code"] == "playback_paused") { PlaybackDiagnostic = (string?)message["message"]; break; }
@@ -386,9 +439,11 @@ namespace RerunXR.Client
         {
             var available = 256 - outstandingBlobs.Count;
             if (available <= 0 || (outstandingBlobs.Count > 0 && available < 16)) return;
+            var required=new HashSet<ulong>(Scene.Representations.SelectMany(entity=>entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(presentationResources));
             var missing = Scene.Representations.OrderBy(entity => entity.kind == "image" ? 0 : entity.kind == "series" ? 1 : 2)
-                .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(prefetch).Concat(presentationResources).Distinct()
+                .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(presentationResources).Distinct()
                 .Where(id => !outstandingBlobs.Contains(id) && Blobs.Get(id) == null).Take(available).ToArray();
+            if(missing.Length==0)missing=boundedPrefetch.Take(required,outstandingBlobs,id=>Blobs.Get(id)!=null,available);
             if (missing.Length == 0) return;
             outstandingBlobs.UnionWith(missing);
             await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);

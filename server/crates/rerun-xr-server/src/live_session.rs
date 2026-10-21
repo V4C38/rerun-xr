@@ -55,6 +55,7 @@ impl ClientSession {
             .checked_mul(4)
             .and_then(|n| n.checked_add(self.graph.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(self.selection_offers.estimated_bytes()))
+            .and_then(|n| n.checked_add(self.tables.estimated_bytes().saturating_mul(2)))
             .and_then(|n| n.checked_add(grid))
             .and_then(|n| {
                 n.checked_add(
@@ -547,6 +548,7 @@ impl LiveClient {
                             scene_parts::Class::Splats => client.splat.cap,
                             scene_parts::Class::Volumes => client.volume.cap,
                             scene_parts::Class::Graphs => client.graph.cap,
+                            scene_parts::Class::Tables => 5,
                             scene_parts::Class::Video
                                 if part["params"]["rate_class"] == "video_transcoded" =>
                             {
@@ -722,6 +724,7 @@ impl LiveClient {
                 10 => scene_parts::Class::Splats,
                 8 => scene_parts::Class::Volumes,
                 11 => scene_parts::Class::Graphs,
+                12 => scene_parts::Class::Tables,
                 _ => scene_parts::Class::Transforms,
             };
             let path = reverse
@@ -984,6 +987,7 @@ mod tests {
             LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
         let token = "live-websocket-test-token-long-enough";
         let app = App {
+            paged: None,
             hub,
             token: Arc::new(token.into()),
             auto_layout: true,
@@ -1198,6 +1202,7 @@ mod tests {
         let (mut source, address) =
             LiveSource::serve("127.0.0.1:0".parse()?, hub.clone(), LiveOptions::default())?;
         let app = App {
+            paged: None,
             hub,
             token: Arc::new("live-metadata-test-token-long-enough".into()),
             auto_layout: true,

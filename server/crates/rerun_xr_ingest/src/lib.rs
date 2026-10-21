@@ -26,6 +26,9 @@ pub mod live;
 #[cfg(feature = "ros")]
 mod marker_styles;
 pub mod meshes;
+pub mod navigation;
+#[cfg(feature = "paging")]
+pub mod paging;
 pub mod palettes;
 mod panel_query;
 #[cfg(feature = "ros")]
@@ -47,6 +50,8 @@ pub mod series;
 #[cfg(feature = "ros")]
 pub mod skeletons;
 pub mod source;
+mod source_time_access;
+pub mod source_times;
 pub mod temporal;
 pub mod tensors;
 pub mod text_panels;
@@ -421,3 +426,5 @@ pub mod splats;
 pub mod selection;
 
 pub use sampling::with_entity_rate_overrides;
+#[cfg(feature = "tables")]
+pub mod tables;

@@ -49,8 +49,7 @@ impl StoreHub {
             .map(|(_, r)| r)
             .context("Selected recording is absent")?;
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|t| t.as_str() == timeline)
             .context("Selected timeline is absent")?;

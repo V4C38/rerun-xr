@@ -217,8 +217,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;
@@ -243,23 +242,16 @@ impl StoreHub {
                 continue;
             }
             let mut archetypes: BTreeSet<String> = recording
-                .db
-                .storage_engine()
-                .store()
-                .physical_chunks()
-                .filter(|chunk| chunk.entity_path() == path)
-                .flat_map(|chunk| {
-                    chunk
-                        .component_descriptors()
-                        .filter(|d| {
-                            recording
-                                .db
-                                .latest_at(&query, path, [d.component])
-                                .component_batch_raw(d.component)
-                                .is_some_and(|v| !v.is_empty())
-                        })
-                        .filter_map(|d| d.archetype.as_ref().map(ToString::to_string))
+                .source_descriptors(path)
+                .into_iter()
+                .filter(|d| {
+                    recording
+                        .db
+                        .latest_at(&query, path, [d.component])
+                        .component_batch_raw(d.component)
+                        .is_some_and(|v| !v.is_empty())
                 })
+                .filter_map(|d| d.archetype.map(|a| a.to_string()))
                 .filter(|name| {
                     !matches!(
                         name.as_str(),

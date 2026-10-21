@@ -138,8 +138,7 @@ impl crate::StoreHub {
             .find(|(id, _)| id.is_recording() && id.to_string() == request.store)
             .context("Unknown grid recording")?;
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == request.timeline)
             .context("Unknown grid timeline")?;
@@ -414,8 +413,7 @@ impl crate::StoreHub {
             .find(|(id, _)| id.is_recording() && id.to_string() == request.store)
             .context("Unknown grid recording")?;
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == request.timeline)
             .context("Unknown grid timeline")?;

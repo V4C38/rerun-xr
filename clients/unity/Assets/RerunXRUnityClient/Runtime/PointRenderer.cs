@@ -40,17 +40,25 @@ namespace RerunXR.Presentation
         {
             public PresentationKey Key;
             public SceneEntity Source;
+            public Matrix4x4? ViewBasis;
             public ulong[] Ids;
             public PoseDrawParameters Pose;
             public readonly MaterialPropertyBlock Properties=new MaterialPropertyBlock();
             public int SlotBase,TileCount,DrawBase,DrawCount;
             public InstancePoseResources.Resource Resource;
+            public bool Live;
             public bool BoundsValid;
             public Vector3 Min,Max;
         }
-        readonly List<Group> groups=new List<Group>();
+        readonly PointPresentationEpochs<Group> epochs=new PointPresentationEpochs<Group>();
+        bool retainComplete;
+        public IEnumerable<ulong> RequiredPointPoseIds=>epochs.RequiredPoses;
+        public IEnumerable<ulong> RetainedPointResources=>epochs.RequiredPoints.Concat(epochs.RequiredPoses).Distinct();
+        public int PendingPresentations=>epochs.PendingCount;
+        public void SetPresentationContinuity(bool retain){retainComplete=retain;}
+        public void ClearPresentationEpochs(){epochs.Clear();draws.Clear();sourceScene=null;sceneIdentity=null;}
         readonly List<Group> draws=new List<Group>();
-        IEnumerable<SceneEntity> sourceScene;
+        IEnumerable<SceneEntity> sourceScene;object sceneIdentity;
         bool hasScene;
         Group legacy;
         void Awake()
@@ -78,26 +86,42 @@ namespace RerunXR.Presentation
                 // All camera work for this frame is now submitted (or cancelled
                 // because its camera was disabled). A new fence is ordered after
                 // every submitted draw; existing in-flight reads remain covered.
-                Residency?.CompletePointDraws();
+                Residency?.CompletePointDraws();PoseResources?.CompleteReads();
             }
         }
         bool followLive;
         readonly HashSet<ulong> livePointIds=new HashSet<ulong>();
         public void SetLiveMode(bool value){if(followLive==value)return;followLive=value;RefreshLivePoints();}
-        void RefreshLivePoints(){livePointIds.Clear();if(sourceScene==null)return;foreach(var id in LivePointClassification.Collect(sourceScene,followLive))livePointIds.Add(id);}
-        public bool Apply(IEnumerable<ulong> ids,BlobCache cache,int bytes)=>Residency.ApplyPoints(ids,livePointIds,cache,bytes);
+        void RefreshLivePoints(){livePointIds.Clear();if(sourceScene==null)return;foreach(var id in LivePointClassification.Collect(sourceScene,followLive))livePointIds.Add(id);if(followLive)foreach(var group in epochs.Visible)if(group.Value.Live)foreach(var id in group.Points)livePointIds.Add(id);}
+        public bool Apply(IEnumerable<ulong> ids,BlobCache cache,int bytes){
+            RefreshLivePoints();var ready=Residency.ApplyPoints(ids.Concat(epochs.RequiredPoints).Distinct(),livePointIds,cache,bytes);
+            var committed=epochs.Commit(id=>Residency.TryPointSlot(id,out _),id=>PoseResources.Get(id)!=null);return ready&&committed;
+        }
         public void SetScene(IEnumerable<SceneEntity> entities)
         {
-            if(ReferenceEquals(sourceScene,entities))return;
-            sourceScene=entities;hasScene=true;groups.Clear();draws.Clear();RefreshLivePoints();
-            foreach(var entity in entities.Where(entity=>entity.kind=="points"))groups.Add(new Group{Key=entity.Key,Source=entity,Ids=entity.blob_ids,Pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids)});
+            if(ReferenceEquals(sceneIdentity,entities))return;
+            draws.Clear();
+            var source=entities.ToArray();var next=new List<PointPresentationEpochs<Group>.Candidate>();
+            foreach(var entity in source.Where(entity=>entity.kind=="points")){
+                var pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);var group=new Group{Key=entity.Key,Source=entity,ViewBasis=PresentedBasis(entity),Ids=entity.blob_ids,Pose=pose,Live=LivePointClassification.Collect(new[]{entity},followLive).Any()};
+                next.Add(new PointPresentationEpochs<Group>.Candidate(group.Key,group,group.Ids,pose.PoseBlobId.HasValue?new[]{pose.PoseBlobId.Value}:Array.Empty<ulong>()));
+            }
+            epochs.Set(next,retainComplete,Residency.PointCapacity);sourceScene=source;sceneIdentity=entities;hasScene=true;RefreshLivePoints();
         }
         IEnumerable<Group> CurrentGroups()
         {
-            if(hasScene)return groups;
+            if(hasScene)return epochs.Visible.Select(epoch=>epoch.Value);
             if(legacy==null)legacy=new Group{Pose=PoseDrawParameters.Read(new Newtonsoft.Json.Linq.JObject(),Array.Empty<ulong>())};
             legacy.Ids=Residency.ActivePointIds.ToArray();legacy.BoundsValid=false;return new[]{legacy};
         }
+        static Matrix4x4? PresentedBasis(SceneEntity entity)
+        {
+            var values=entity.Parameters["view_from_root"] as Newtonsoft.Json.Linq.JArray;
+            if(values==null)return null;
+            var affine=values.Select(value=>(double)value).ToArray();
+            return WorkspacePresenter.Axes((string)entity.Parameters["view_coordinates"])*RoboticsMeshRenderer.Matrix(affine);
+        }
+        Matrix4x4 GroupScene(Group group)=>SpatialViews!=null&&group.ViewBasis.HasValue?SpatialViews.SceneMatrixFor(group.Key.ViewId,group.ViewBasis.Value):SceneMatrixFor(group.Key.ViewId);
         public IEnumerable<PickDraw> PickDraws(uint viewId)
         {
             foreach(var group in draws){if(group.Key.ViewId!=viewId||group.Source==null)continue;
@@ -105,7 +129,7 @@ namespace RerunXR.Presentation
                     if(group.Resource!=null&&group.Resource.Wire.Count>0)group.Resource.Wire.Affine(pose,poseAffine);else Array.Copy(PoseDrawParameters.Identity,poseAffine,12);
                     PoseDrawParameters.Compose(group.Pose.RootFromGeometry,poseAffine,rootPose);
                     var localTile=0;foreach(var id in group.Ids){if(!Residency.TryPointSlot(id,out var slot)||!Residency.TryPointPick(id,out var metadata))continue;
-                        if(Residency.TryPointBounds(id,out var lo,out var hi))yield return new PickDraw{Entity=group.Source,BlobId=id,Kind=PickPrimitiveKind.Point,Buffer=Residency.Arena,Arguments=args,HasArgumentCount=true,ArgumentIndex=group.DrawBase+pose*group.TileCount+localTile,Count=metadata.Count,BaseOffset=(int)slot*GpuResidency.SlotBytes,RootFromGeometry=RoboticsMeshRenderer.Matrix(rootPose),Scene=SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),PoseIndex=(uint)pose,MaxWorldRadius=metadata.WorldRadius,MaxScreenRadius=metadata.ScreenRadius};localTile++;
+                        if(Residency.TryPointBounds(id,out var lo,out var hi))yield return new PickDraw{Entity=group.Source,BlobId=id,Kind=PickPrimitiveKind.Point,Buffer=Residency.Arena,Arguments=args,HasArgumentCount=true,ArgumentIndex=group.DrawBase+pose*group.TileCount+localTile,Count=metadata.Count,BaseOffset=(int)slot*GpuResidency.SlotBytes,RootFromGeometry=RoboticsMeshRenderer.Matrix(rootPose),Scene=GroupScene(group),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),PoseIndex=(uint)pose,MaxWorldRadius=metadata.WorldRadius,MaxScreenRadius=metadata.ScreenRadius};localTile++;
                     }
                 }
             }
@@ -175,27 +199,27 @@ namespace RerunXR.Presentation
             lod.SetMatrix("_LeftVP",left);lod.SetMatrix("_RightVP",right);lod.SetVector("_Camera",view.transform.position);lod.SetFloat("_Pixels",view.pixelHeight);
             lod.SetFloat("_TargetPixels",targetPixelsPerPoint);lod.SetInt("_MaxVisible",Math.Max(0,maxVisiblePoints-ReservedDepthPoints));lod.SetInt("_EyeInstances",eyeInstances);
             lod.Dispatch(reset,1,1,1);
-            foreach(var group in draws){BindLod(group,SceneMatrixFor(group.Key.ViewId),count);lod.Dispatch(count,(group.DrawCount+63)/64,1,1);}
+            foreach(var group in draws){BindLod(group,GroupScene(group),count);lod.Dispatch(count,(group.DrawCount+63)/64,1,1);}
             foreach(var group in draws){
-                BindLod(group,SceneMatrixFor(group.Key.ViewId),finalize);lod.Dispatch(finalize,(group.DrawCount+63)/64,1,1);
-                var properties=group.Properties;properties.SetMatrix("_Scene",SceneMatrixFor(group.Key.ViewId)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
+                BindLod(group,GroupScene(group),finalize);lod.Dispatch(finalize,(group.DrawCount+63)/64,1,1);
+                var properties=group.Properties;properties.SetMatrix("_Scene",GroupScene(group)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
                 var parameters=new RenderParams(material){matProps=properties,camera=view,layer=DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args,group.DrawCount,group.DrawBase);
             }
             Residency.QueuePointDraws();
         }
-        void AfterBuiltinCamera(Camera camera){if(camera==view)Residency?.CompletePointDraws();}
+        void AfterBuiltinCamera(Camera camera){if(camera==view){Residency?.CompletePointDraws();PoseResources?.CompleteReads();}}
         void AfterScriptableCamera(ScriptableRenderContext context,Camera camera){if(camera==view)RetireScriptablePointDraws(context);}
         void AfterScriptableFrame(ScriptableRenderContext context,List<Camera> cameras){RetireScriptablePointDraws(context);}
         void RetireScriptablePointDraws(ScriptableRenderContext context)
         {
-            if(Residency==null||!Residency.HasQueuedPointDraws||!SystemInfo.supportsGraphicsFence)return;
+            if(Residency==null||(!Residency.HasQueuedPointDraws&&!PoseResources.HasQueuedReads)||!SystemInfo.supportsGraphicsFence)return;
             var commands=CommandBufferPool.Get("RerunXR point arena read completion");
-            try{var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);context.ExecuteCommandBuffer(commands);Residency.CompletePointDraws(fence);}finally{CommandBufferPool.Release(commands);}
+            try{var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);context.ExecuteCommandBuffer(commands);Residency.CompletePointDraws(fence);PoseResources.CompleteReads(fence);}finally{CommandBufferPool.Release(commands);}
         }
         void BindLod(Group group,Matrix4x4 presentation,int kernel)
         {
-            lod.SetMatrix("_Scene",SceneMatrixFor(group.Key.ViewId)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));lod.SetInt("_Count",group.DrawCount);lod.SetInt("_TileCount",group.TileCount);lod.SetInt("_SlotBase",group.SlotBase);lod.SetInt("_BaseIndex",group.DrawBase);InstancePoseResources.Bind(lod,kernel,PoseResources,group.Resource);
+            lod.SetMatrix("_Scene",presentation*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));lod.SetInt("_Count",group.DrawCount);lod.SetInt("_TileCount",group.TileCount);lod.SetInt("_SlotBase",group.SlotBase);lod.SetInt("_BaseIndex",group.DrawBase);InstancePoseResources.Bind(lod,kernel,PoseResources,group.Resource);
         }
         void OnDestroy(){Camera.onPostRender-=AfterBuiltinCamera;RenderPipelineManager.endCameraRendering-=AfterScriptableCamera;RenderPipelineManager.endContextRendering-=AfterScriptableFrame;Residency?.Dispose();PoseResources?.Dispose();args?.Dispose();wanted?.Dispose();total?.Dispose();groupSlots?.Dispose();Destroy(lod);Destroy(material);}
     }

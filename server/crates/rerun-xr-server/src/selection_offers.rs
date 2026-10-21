@@ -34,6 +34,7 @@ pub(crate) struct ValidatedHit {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Offers {
     serial: u64,
+    invalidation_epoch: u64,
     scenes: VecDeque<Offer>,
     bytes: usize,
     hits: VecDeque<(ValidatedHit, Instant)>,
@@ -44,9 +45,20 @@ impl Offers {
         self.scenes.back().map(|offer| offer.id)
     }
     pub fn clear(&mut self) {
+        self.invalidation_epoch = self.invalidation_epoch.wrapping_add(1);
         self.scenes.clear();
         self.hits.clear();
         self.bytes = 0;
+    }
+    /// Async replay candidates may predate the last published scene or hit.
+    /// Keep that bounded history only within the same explicit-seek/view epoch,
+    /// and never reuse a credential serial after an invalidation.
+    pub fn inherit_replay(&mut self, previous: &Self) {
+        let serial = self.serial.max(previous.serial);
+        if self.invalidation_epoch == previous.invalidation_epoch {
+            *self = previous.clone();
+        }
+        self.serial = serial;
     }
     pub fn estimated_bytes(&self) -> u64 {
         self.bytes as u64 + 16 * 16384
@@ -287,6 +299,22 @@ mod tests {
         assert!(offers.get(second).is_err());
         let new = offers.capture(&parts(), &blobs(), "frame", 0)?.unwrap();
         assert!(new > second);
+        Ok(())
+    }
+    #[test]
+    fn paging_replay_inherits_current_offers_but_explicit_clear_rejects_history_and_serial_reuse()
+    -> Result<()> {
+        let mut latest = Offers::default();
+        let first = latest.capture(&parts(), &blobs(), "frame", 0)?.unwrap();
+        let mut queued = latest.clone();
+        let second = latest.capture(&parts(), &blobs(), "frame", 1)?.unwrap();
+        queued.inherit_replay(&latest);
+        assert!(queued.get(second).is_ok());
+        queued.clear();
+        queued.inherit_replay(&latest);
+        assert!(queued.get(first).is_err() && queued.get(second).is_err());
+        let next = queued.capture(&parts(), &blobs(), "frame", 0)?.unwrap();
+        assert!(next > second);
         Ok(())
     }
 }

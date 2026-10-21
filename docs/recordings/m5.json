@@ -258,6 +258,40 @@
         "production_pointer_capture": true,
         "hardware_verified": false
       }
+    },
+    {
+      "file": "RERUN_XR_BUILDS/table-next/go2-source-tables.rrd",
+      "sha256": "ca5aa58b6db0d54a520421042fa420e91d39c6eb9578a1e0af3c1a1890c0f5be",
+      "bytes": 562280,
+      "authentic": true,
+      "synthetic": false,
+      "source": "User-supplied Go2 recorded scalar chunks; SDK-authored table presentation only",
+      "original_file": "RERUN_XR_DATASETS/m2/go2-ar-nyboesgade-1.rrd",
+      "original_sha256": "af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864",
+      "license": "User provided; redistribution license not supplied",
+      "source_rows": 17378,
+      "source_channels": [
+        "/plots/cmd_vel/angular_z",
+        "/plots/cmd_vel/linear_x",
+        "/plots/odom/x",
+        "/plots/odom/y"
+      ],
+      "provenance_note": "SDK-authored Dataframe blueprint; selected original scalar chunks and row identities unchanged; no generated sensor values",
+      "status": "Software accepted: source, eager/paged wire, managed, production Unity GPU/pointer/lifecycle, renderer regressions and signed ARM64 IL2CPP package pass; hardware pending",
+      "hardware_verified": false,
+      "authentic_source_rows": true,
+      "authored_sdk_blueprint": true,
+      "original_recorded_table_layout": false,
+      "verification": {
+        "exact_eager_cell_proofs": 318,
+        "exact_paged_cell_proofs": 318,
+        "actual_unity_scalar_proofs": 172,
+        "actual_gpu_cell_checks": 47,
+        "recycled_cell_pool": 60,
+        "production_pointer_capture": true,
+        "hardware_verified": false,
+        "signed_apk_sha256": "cad799c9459aa368752eaf78e53fcda18f86624334e858ab64fa4975dfff4273"
+      }
     }
   ]
 }

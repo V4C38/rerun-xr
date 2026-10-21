@@ -37,6 +37,7 @@ pub struct VideoTranscodes {
     source: Option<(String, String)>,
     snapshot: Arc<Snapshot>,
     last_entity: Option<u32>,
+    source_loan: Option<Arc<dyn Send + Sync>>,
 }
 impl Default for VideoTranscodes {
     fn default() -> Self {
@@ -49,6 +50,7 @@ impl Default for VideoTranscodes {
             source: None,
             snapshot: Arc::new(Snapshot::default()),
             last_entity: None,
+            source_loan: None,
         }
     }
 }
@@ -60,6 +62,31 @@ impl Drop for VideoTranscodes {
     }
 }
 impl VideoTranscodes {
+    /// The worker captures this opaque loan before any source buffer escapes
+    /// its query snapshot. Eager callers do not need a loan.
+    pub fn set_source_loan(&mut self, loan: Option<Arc<dyn Send + Sync>>) {
+        self.source_loan = loan;
+    }
+    pub fn next_source_path(&self, client: &ClientSession) -> Option<String> {
+        if self.running.is_some() {
+            return None;
+        }
+        client
+            .fallback_videos
+            .iter()
+            .filter(|video| {
+                !self.snapshot.frames.contains_key(&video.cache_key)
+                    && !self.snapshot.errors.contains_key(&video.cache_key)
+            })
+            .min_by_key(|video| {
+                (
+                    self.last_entity
+                        .is_some_and(|last| video.entity_idx <= last),
+                    video.entity_idx,
+                )
+            })
+            .map(|video| video.source.path.clone())
+    }
     pub fn snapshot(&self) -> Arc<Snapshot> {
         self.snapshot.clone()
     }
@@ -118,6 +145,16 @@ impl VideoTranscodes {
         self.snapshot = Arc::new(snapshot);
     }
     pub fn synchronize(
+        &mut self,
+        hub: &mut StoreHub,
+        client: &ClientSession,
+        reset: bool,
+    ) -> Result<()> {
+        rerun_xr_ingest::with_entity_rate_overrides(client.entity_rates.all(), || {
+            self.synchronize_source(hub, client, reset)
+        })
+    }
+    fn synchronize_source(
         &mut self,
         hub: &mut StoreHub,
         client: &ClientSession,
@@ -206,7 +243,9 @@ impl VideoTranscodes {
         let tx = self.tx.clone();
         let worker_cancel = cancel.clone();
         let worker_key = key.clone();
+        let source_loan = self.source_loan.clone();
         tokio::task::spawn_blocking(move || {
+            let _source_loan = source_loan;
             let result = job
                 .and_then(|job| {
                     ensure!(

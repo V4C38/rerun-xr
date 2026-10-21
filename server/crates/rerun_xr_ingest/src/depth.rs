@@ -12,7 +12,7 @@ use re_tf::{TransformForest, TransformFrameIdHash};
 use rerun_xr_protocol::{depth::DepthTile, lines::LineTile};
 use serde::Serialize;
 use std::collections::BTreeSet;
-pub use typed::{DepthHistory, DepthPanel, TypedCameraEntity, typed_rate_fixture};
+pub use typed::{DepthPanel, TypedCameraEntity, typed_rate_fixture};
 pub(crate) use typed::{camera_path as typed_camera_path, image_affine};
 
 #[derive(Clone, Debug, Serialize)]
@@ -648,7 +648,7 @@ impl StoreHub {
             .iter_mut()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
-        let timelines = recording.db.timelines();
+        let timelines = recording.query_timelines();
         let (&name, definition) = timelines
             .iter()
             .find(|(n, _)| n.as_str() == timeline)
@@ -699,12 +699,8 @@ impl StoreHub {
             };
             let result = (|| -> Result<()> {
                 let archetypes: BTreeSet<String> = recording
-                    .db
-                    .storage_engine()
-                    .store()
-                    .physical_chunks()
-                    .filter(|chunk| chunk.entity_path() == path)
-                    .flat_map(|chunk| chunk.component_descriptors())
+                    .source_descriptors(path)
+                    .into_iter()
                     .filter(|d| {
                         recording
                             .db
@@ -712,7 +708,7 @@ impl StoreHub {
                             .component_batch_raw(d.component)
                             .is_some_and(|v| !v.is_empty())
                     })
-                    .filter_map(|d| d.archetype.as_ref())
+                    .filter_map(|d| d.archetype)
                     .filter(|a| {
                         !matches!(
                             a.as_str(),
@@ -721,7 +717,7 @@ impl StoreHub {
                                 | "rerun.archetypes.Clear"
                         )
                     })
-                    .map(ToString::to_string)
+                    .map(|a| a.to_string())
                     .collect();
                 entity.archetypes = archetypes.into_iter().collect();
                 let extra = entity.archetypes.iter().any(|a| {

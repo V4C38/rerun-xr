@@ -1,3 +1,4 @@
+mod control_request;
 mod graph_session;
 mod grid_session;
 mod image_admission;
@@ -6,6 +7,16 @@ mod image_session;
 mod integration_tests;
 mod live_session;
 mod metadata_chunks;
+mod navigation_session;
+mod paging_inspection;
+mod paging_prefetch;
+mod paging_requests;
+mod paging_session;
+mod paging_socket;
+mod paging_tables;
+mod paging_video;
+#[cfg(test)]
+mod paging_video_tests;
 #[cfg(test)]
 mod panels_integration_tests;
 mod panels_session;
@@ -23,6 +34,7 @@ mod retained_placements;
 mod scene_parts;
 mod spatial_session;
 mod splat_session;
+mod table_session;
 mod tensor_session;
 mod video_delivery;
 mod video_session;
@@ -63,6 +75,18 @@ use std::{
 struct Args {
     #[arg(long, conflicts_with_all = ["connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     file: Option<PathBuf>,
+    /// Preserve the original eager finite-file path explicitly.
+    #[arg(long)]
+    eager_file: bool,
+    /// Explicit external cache location; scripts/dev defaults under Builds.
+    #[arg(long)]
+    paging_cache: Option<PathBuf>,
+    /// Shared source pages, metadata, conversion and session models.
+    #[arg(long, default_value_t = 2048)]
+    replay_memory_mib: u64,
+    /// Maximum encoded or decoded source chunk; all allocations still share replay memory.
+    #[arg(long, default_value_t = 256, value_parser = clap::value_parser!(u64).range(1..=512))]
+    replay_chunk_mib: u64,
     #[arg(long, conflicts_with_all = ["file", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
     connect: Option<String>,
     #[arg(long, conflicts_with_all = ["robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture"])]
@@ -99,6 +123,7 @@ struct Args {
 }
 #[derive(Clone)]
 struct App {
+    paged: Option<Arc<paging_session::FileOwner>>,
     hub: Arc<Mutex<StoreHub>>,
     token: Arc<String>,
     auto_layout: bool,
@@ -138,8 +163,41 @@ async fn main() -> Result<()> {
     if live_input {
         live_options.validate()?;
     }
+    let cache = args.paging_cache.take().or_else(|| {
+        std::env::var_os("RERUN_XR_BUILDS").map(|path| PathBuf::from(path).join("paging-cache"))
+    });
+    let paged = if !args.eager_file
+        && args.serve.is_none()
+        && args.connect.is_none()
+        && args.file.as_ref().is_some_and(|path| {
+            path.extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("rrd"))
+        })
+        && let Some(cache) = cache
+    {
+        ensure!(
+            (512..=16384).contains(&args.replay_memory_mib),
+            "Replay process memory must be512..16384MiB"
+        );
+        let bytes = args
+            .replay_memory_mib
+            .checked_mul(1024 * 1024)
+            .context("Replay memory bound overflow")?;
+        Some(paging_session::FileOwner::start_with_limits(
+            args.file.take().unwrap(),
+            cache,
+            rerun_xr_ingest::paging::budget::PageBudget::new(bytes)?,
+            rerun_xr_ingest::paging::source::PagingLimits {
+                chunk_bytes: args.replay_chunk_mib * 1024 * 1024,
+                ..Default::default()
+            },
+        ))
+    } else {
+        None
+    };
+    let preparing = paged.is_some();
     let hub = tokio::task::spawn_blocking(move || -> Result<_> {
-        if let Some(path) = args.file {
+        if preparing {Ok(StoreHub::default())} else if let Some(path) = args.file {
             if path.extension().is_some_and(|extension|extension.eq_ignore_ascii_case("mcap")) {
                 let (hub,report) = rerun_xr_ingest::source::load_with_resources(path.to_str().context("Source path must be UTF-8")?,Duration::from_secs(300),false,args.ros_resource_root.clone())?;
                 eprintln!("Imported source: {}",serde_json::to_string(&report)?);
@@ -179,7 +237,10 @@ async fn main() -> Result<()> {
         }
     })
     .await??;
-    let hub = Arc::new(Mutex::new(hub));
+    let hub = paged
+        .as_ref()
+        .map(|source| source.metadata.clone())
+        .unwrap_or_else(|| Arc::new(Mutex::new(hub)));
     // Keep the owner alive until the WebSocket server has shut down. Handles never own its worker.
     let mut live_owner = if let Some(uri) = connect {
         Some(rerun_xr_ingest::live::owner::LiveSource::connect(
@@ -218,6 +279,7 @@ async fn main() -> Result<()> {
             get(|| async { "RerunXRServer local checkpoint\n" }),
         )
         .with_state(App {
+            paged: paged.clone(),
             hub,
             token: Arc::new(token.clone()),
             auto_layout,
@@ -231,6 +293,9 @@ async fn main() -> Result<()> {
             let _ = tokio::signal::ctrl_c().await;
         })
         .await?;
+    if let Some(owner) = &paged {
+        owner.cancel();
+    }
     if let Some(owner) = live_owner.as_mut() {
         owner.close()?;
     }
@@ -241,7 +306,12 @@ async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
     ws.max_message_size(max_frame)
         .max_frame_size(max_frame)
         .on_upgrade(move |socket| async move {
-            if let Err(error) = session(socket, app).await {
+            let result = if let Some(source) = app.paged.clone() {
+                paging_socket::session(socket, app, source).await
+            } else {
+                session(socket, app).await
+            };
+            if let Err(error) = result {
                 eprintln!("Session ended: {error:#}");
             }
         })
@@ -318,6 +388,8 @@ enum Request {
     TextLog(panels_session::TextLogRequest),
     #[serde(rename = "tensor_slice_request")]
     TensorSlice(tensor_session::Request),
+    #[serde(rename = "table_request")]
+    Table(table_session::Request),
     #[serde(rename = "video_failed")]
     VideoFailed {
         stream_id: u32,
@@ -406,6 +478,7 @@ struct ClientSession {
     tensor_encoded: std::collections::BTreeMap<(u64, usize), tensor_session::Encoded>,
     tensor_slices: bool,
     graph: graph_session::State,
+    tables: table_session::State,
     tensor_controls: std::collections::BTreeMap<(u32, u32), tensor_session::Controls>,
     tensor_epochs: std::collections::BTreeMap<(u32, u32), tensor_session::Epoch>,
     volume: volume_session::Settings,
@@ -414,7 +487,11 @@ struct ClientSession {
     min_rate: f64,
     entities: HashMap<String, u32>,
     blobs: Arc<HashMap<u64, Vec<u8>>>,
+    paging_lease: Option<Arc<rerun_xr_ingest::paging::budget::PageCharge>>,
+    replay_prefetch: bool,
     blob_recency: Vec<u64>,
+    blob_history_limit: usize,
+    subscription_announced: bool,
     visible: bool,
     entity_attachments: bool,
     wire_minor: u16,
@@ -487,6 +564,7 @@ impl Default for ClientSession {
             splat_epochs: Default::default(),
             tensor_encoded: Default::default(),
             tensor_slices: false,
+            tables: table_session::State::default(),
             graph: graph_session::State {
                 cap: 5,
                 ..Default::default()
@@ -499,7 +577,11 @@ impl Default for ClientSession {
             min_rate: 1.0,
             entities: HashMap::new(),
             blobs: Arc::new(HashMap::new()),
+            paging_lease: None,
+            replay_prefetch: false,
             blob_recency: Vec::new(),
+            blob_history_limit: 256 * 1024 * 1024,
+            subscription_announced: false,
             visible: true,
             entity_attachments: false,
             wire_minor: 0,
@@ -821,12 +903,14 @@ impl ClientSession {
             .map(|layout| layout.initial_subscriptions())
             .transpose()?
             .unwrap_or_else(|| HashSet::from([0]));
+        self.subscription_announced = false;
         self.plot_windows.clear();
         self.series_registry = Default::default();
         self.store = Some(store.clone());
         self.visible = true;
         self.blob_recency.clear();
         self.blobs = Arc::new(HashMap::new());
+        self.paging_lease = None;
         self.selection_offers.clear();
         self.entities.clear();
         self.entity_rates = Default::default();
@@ -2125,6 +2209,7 @@ impl ClientSession {
         }
         tensor_session::extract(self, hub, &mut entities, &mut blobs, &mut decimated)?;
         graph_session::extract(self, hub, &mut entities)?;
+        table_session::extract(self, hub, &mut entities)?;
         recorded_views::prepare_parts(
             self,
             hub,
@@ -2270,7 +2355,7 @@ impl ClientSession {
                 continue;
             }
             if let Some(frame) = self.blobs.get(id) {
-                if retained_bytes + frame.len() > 256 * 1024 * 1024 {
+                if retained_bytes + frame.len() > self.blob_history_limit {
                     continue;
                 }
                 retained_bytes += frame.len();
@@ -2309,6 +2394,18 @@ impl ClientSession {
         };
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
+        ]);
+        if self.multi_view && !self.subscription_announced {
+            let mut views = self
+                .recorded_plan
+                .as_ref()
+                .map(|plan| plan.subscribed.iter().copied().collect::<Vec<_>>())
+                .unwrap_or_else(|| self.subscribed.iter().copied().collect());
+            views.sort_unstable();
+            density_frames.push(json!({"type":"subscription","views":views}));
+            self.subscription_announced = true;
+        }
+        density_frames.extend([
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
             json!({"type":"scene","selection_offer":selection_offer,"max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"graphs":self.graph.cap,"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
@@ -2607,6 +2704,11 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     client.splat.enabled = extensions
         .as_ref()
         .is_some_and(|v| v.iter().any(|v| v == "splats"));
+    client.tables.enabled = client.multi_view
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "table_panels"));
     client.graph.enabled = client.multi_view
         && client.wire_minor >= 1
         && extensions
@@ -2673,8 +2775,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
@@ -2853,6 +2955,44 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 continue;
             }
         };
+        if matches!(&request, Request::Time { .. } | Request::Step { .. }) {
+            let result = {
+                let hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                navigation_session::validate(&hub, &client, &request)
+            };
+            if let Err(error) = result {
+                failure(&mut socket, "request_failed", error).await?;
+                continue;
+            }
+        }
+        if let Request::Table(request) = request {
+            let mut candidate = client.clone();
+            let result = (|| -> Result<Value> {
+                let hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                let frame = candidate.table_request(&hub, &request)?;
+                if let Some(reservation) = live_reservation.as_mut() {
+                    reservation.update(candidate.live_memory_reservation()?)?;
+                }
+                Ok(frame)
+            })();
+            let frame = match result {
+                Ok(frame) => {
+                    client = candidate;
+                    frame
+                }
+                Err(error) => {
+                    json!({"type":"table_error","view_id":request.view_id,"request_id":request.request_id,"epoch":request.epoch,"message":error.to_string().chars().take(1024).collect::<String>()})
+                }
+            };
+            send_negotiated(&mut socket, frame, client.metadata_chunks).await?;
+            continue;
+        }
         if let Request::TextLog(request) = request {
             let result = {
                 let hub = app
@@ -3065,7 +3205,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                         tan_half_fov,
                     });
                 }
-                Request::TextLog(_) => unreachable!(),
+                Request::TextLog(_) | Request::Table(_) => unreachable!(),
                 Request::VideoFailed {
                     stream_id,
                     entity_idx,
@@ -3203,6 +3343,7 @@ mod tests {
             hub.ingest(&message)?;
         }
         let app = Router::new().route("/ws", get(upgrade)).with_state(App {
+            paged: None,
             hub: Arc::new(Mutex::new(hub)),
             auto_layout: false,
             live: None,

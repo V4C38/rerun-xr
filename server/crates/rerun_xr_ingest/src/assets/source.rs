@@ -133,8 +133,7 @@ impl StoreHub {
             .find(|(id, _)| id.is_recording() && id.to_string() == store)
             .context("Unknown recording")?;
         let name = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown timeline")?;

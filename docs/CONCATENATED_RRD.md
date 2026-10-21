@@ -1,0 +1,11 @@
+# Indexed replay of concatenated RRD streams
+
+A finite file may contain multiple independent, byte-concatenated RRD containers. Each stream retains its own header, End message, CRC-protected footer and byte-offset origin. Indexed replay discovers container boundaries by traversing pinned frame headers while skipping Arrow payloads. It validates each header/version, checked frame length, End/footer span and CRC before admitting the footer metadata.
+
+Only the manifest physical byte-offset column is translated by that container's starting file offset. StoreIDs, chunk IDs, RowIds, component descriptors, values, timelines and source timestamps remain original. The pinned SDK merges manifest parts belonging to the same original StoreID; distinct stores remain distinct. Metadata controls are decoded across all containers with the pinned migrations/application injector, preserving active/default blueprint provenance. The source file is never rewritten or repacked.
+
+Admission is shared across the whole finite file: at most 128 stream containers and 128 manifest stores; the existing decoded-manifest allowance applies in aggregate. Footer transport, decoded manifests, relocation and merge scratch remain charged against the source page budget. Chunk payloads use the existing bounded admitted provider and PageCache; references are also checked against an Arrow frame inside their original container. Source fingerprint validation and cancellation remain active. A genuinely footerless source retains explicit eager compatibility.
+
+Regression evidence must distinguish the authored SDK supplement from authentic recordings. The browser supplement at `recording-browser-next/source/two-recordings.rrd` is the untouched byte concatenation (SHA256 `1525b8191a8093ad044066d768489d67792aea5bf67302fdbd79be84a72f4ac1`). Its indexed repack exists separately for the earlier browser proof and is not substituted for this feature's source test.
+
+The implementation uses pinned SDK framing, footer/protobuf decoding, `RawRrdManifest::merge`, and `RrdChunkProvider`; it adds no alternate wire codec or global SDK modifications. Pin: Rerun `da3164fcb09437b5b32375460a8626cd3f960ddd`, `re_log_encoding/src/rrd/{frames.rs,rrd_chunk_provider.rs}` and `re_chunk_index/src/raw_rrd_manifest.rs`.

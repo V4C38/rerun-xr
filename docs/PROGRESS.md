@@ -45,6 +45,23 @@ acceptance passes:
 - Negotiated zstd transport and persistent immutable-resource disk caching.
 - Producer SDK file/gRPC compatibility matrix and final distribution qualification.
 
+## Concatenated recording browser replay (software accepted)
+
+Indexed paging now accepts independent byte-concatenated RRD containers without
+rewriting the recording. Footer CRCs, frame boundaries and chunk offsets are
+validated within each original container; pinned SDK manifest merging preserves
+original StoreIDs, RowIds, descriptors and values. Aggregate metadata/page budgets
+and cancellation apply across the complete file.
+
+Seven focused container regressions and 25 paging checks pass. The production
+Unity browser passes switch/reopen/reverse/cancel against the original untouched
+4,169,852-byte two-recording fixture (SHA256
+`1525b8191a8093ad044066d768489d67792aea5bf67302fdbd79be84a72f4ac1`),
+using the merged host, not the earlier repacked supplement. Evidence:
+`Builds/concatenated-rrd-next/root-unity/acceptance.json`. The SDK-authored browser
+fixture is synthetic; authentic Go2 regression acceptance remains separate.
+See [CONCATENATED_RRD.md](CONCATENATED_RRD.md).
+
 ## SDK producer matrix (local software accepted)
 
 Actual SDK 0.32.0, 0.36.0, 0.38.0 and pinned 0.39.0 producers each pass

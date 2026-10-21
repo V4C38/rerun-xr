@@ -25,3 +25,7 @@ mod video_source_tests;
 mod inspection;
 
 mod placement;
+
+#[cfg(test)]
+mod concatenated_tests;
+mod streams;

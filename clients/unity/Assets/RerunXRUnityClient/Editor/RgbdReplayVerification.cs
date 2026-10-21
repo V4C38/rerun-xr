@@ -133,10 +133,10 @@ namespace RerunXR.Spikes.Editor
         static void VerifyRenderedCloud(WorkspacePresenter p,JObject sample)
         {
             var root=new GameObject("Authentic isolated cloud camera",typeof(Camera));var camera=root.GetComponent<Camera>();camera.CopyFrom(p.view);camera.transform.SetPositionAndRotation(p.view.transform.position,p.view.transform.rotation);camera.cullingMask=1<<31;camera.aspect=4f/3;camera.clearFlags=CameraClearFlags.SolidColor;var clear=new Color(.123f,.456f,.789f,1);camera.backgroundColor=clear;
-            var target=new RenderTexture(1600,1200,24,RenderTextureFormat.ARGBFloat,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;var capture=new Texture2D(1600,1200,TextureFormat.RGBAFloat,false,true);var layer=p.depths.RenderLayer;
+            var target=new RenderTexture(1600,1200,24,RenderTextureFormat.ARGBFloat,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;var capture=new Texture2D(1600,1200,TextureFormat.RGBAFloat,false,true);var layer=p.depths.RenderLayer;var previousCamera=p.depths.RenderCamera;
             try
             {
-                p.depths.RenderLayer=31;p.depths.SendMessage("LateUpdate");camera.Render();var active=RenderTexture.active;try{RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,1600,1200),0,0);capture.Apply();}finally{RenderTexture.active=active;}
+                p.depths.RenderLayer=31;p.depths.RenderCamera=camera;p.depths.SendMessage("LateUpdate");camera.Render();var active=RenderTexture.active;try{RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,1600,1200),0,0);capture.Apply();}finally{RenderTexture.active=active;}
                 var cloud=p.depths.Visible.Single();var matrix=p.points.transform.localToWorldMatrix*p.points.wireToUnity*Matrix4x4.Translate(-p.points.recordingCenter);var candidates=0;var matched=0;
                 foreach(var entry in ((JArray)sample["gpu_samples"]).OfType<JObject>())
                 {
@@ -152,7 +152,7 @@ namespace RerunXR.Spikes.Editor
                 Require(candidates>=3&&matched>=3&&drawn>100,"actual cloud production draw did not match projected original RGB pixels: "+matched+"/"+candidates+" drawn "+drawn);
                 Debug.Log("RERUN_XR_AUTHENTIC_RGBD_DRAW_PASS pixels="+drawn+" matched_source_colors="+matched);
             }
-            finally{p.depths.RenderLayer=layer;camera.targetTexture=null;target.Release();UnityEngine.Object.DestroyImmediate(capture);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(root);}
+            finally{p.depths.RenderLayer=layer;p.depths.RenderCamera=previousCamera;camera.targetTexture=null;target.Release();UnityEngine.Object.DestroyImmediate(capture);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(root);}
         }
         static void VerifySample(WorkspacePresenter p,JObject sample)
         {

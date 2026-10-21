@@ -1,0 +1,14 @@
+{
+  "producer": "Independent Python struct.pack; no Rust/C# encoder used",
+  "minor": 1,
+  "format": 5,
+  "width": 2,
+  "height": 2,
+  "bits": [
+    2147483648,
+    3212836864,
+    2143289635,
+    2139095040
+  ],
+  "frame_hex": "494d472001000000ffffffffffffffff1100000018000000020002000500000000000080000080bf2301c07f0000807f"
+}

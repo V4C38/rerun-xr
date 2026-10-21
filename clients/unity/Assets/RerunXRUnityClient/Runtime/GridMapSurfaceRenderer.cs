@@ -14,6 +14,7 @@ namespace RerunXR.Presentation
         public PointRenderer points;
         public MotionSystem motion;
         public int RenderLayer;
+        public Camera RenderCamera;
         public long Revision{get;private set;}=-1;
         public long CompletedPresentationCount{get;private set;}
         public int VisibleDrawCount{get;private set;}
@@ -118,15 +119,17 @@ namespace RerunXR.Presentation
             foreach(var corner in tile.Quad.Skip(1))bounds.Encapsulate(display.MultiplyPoint3x4(Point(corner)));
             bounds.Expand(.001f);return bounds;
         }
-        void LateUpdate()
+        void LateUpdate(){RenderPass();}
+        public void RenderPass()
         {
             VisibleDrawCount=0;if(images!=null)ApplyTextures(images);
             if(material==null||points==null||motion==null||!motion.ContentReady||motion.Visibility==WorkspaceVisibility.Hidden)return;
-            var display=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+
             var orders=presented.Values.Select(frame=>frame.Parameters.DrawOrder).Distinct().OrderBy(order=>order).ToArray();
             var zero=orders.Count(order=>order<0);
             foreach(var frame in presented.Values.OrderBy(frame=>frame.Parameters.DrawOrder))
             {
+                if(!points.Allows(frame.Entity.view_id))continue;var display=points.SceneMatrixFor(frame.Entity.view_id);
                 var p=frame.Parameters;
                 var depthRank=p.DepthOffset??(p.DrawOrder==0?0:Array.IndexOf(orders,p.DrawOrder)-zero+(p.DrawOrder>0&&!orders.Contains(0)?1:0));
                 for(int index=0;index<p.Tiles.Length;index++)
@@ -138,7 +141,7 @@ namespace RerunXR.Presentation
                     props.SetTexture("_MainTex",resource.Texture);props.SetVector("_TextureSize",new Vector4(resource.Texture.width,resource.Texture.height,0,0));
                     props.SetInteger("_FilterMin",p.FilterMin);props.SetInteger("_FilterMag",p.FilterMag);
                     props.SetFloat("_Opacity",p.Opacity*motion.Opacity);props.SetFloat("_DrawOrder",depthRank);
-                    Graphics.RenderPrimitives(new RenderParams(material){matProps=props,worldBounds=BoundsFor(tile,display),layer=RenderLayer,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false},MeshTopology.Triangles,6);VisibleDrawCount++;
+                    Graphics.RenderPrimitives(new RenderParams(material){matProps=props,worldBounds=BoundsFor(tile,display),camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false},MeshTopology.Triangles,6);VisibleDrawCount++;
                 }
             }
         }

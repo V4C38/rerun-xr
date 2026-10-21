@@ -1202,8 +1202,8 @@ impl StoreHub {
             .find(|(n, _)| n.as_str() == timeline)
             .context("Unknown timeline")?;
         ensure!(
-            definition.typ().is_temporal(),
-            "Registered RGB-D pairing requires temporal source timestamps"
+            definition.typ().is_temporal() || max_delta_ns == 0,
+            "Sequence RGB-D pairing requires exactly matching source ticks"
         );
         recording
             .transforms

@@ -95,6 +95,13 @@ impl DirtyTracker {
             subtrees,
         }
     }
+    /// Blueprint activation/settings changes invalidate same-application recording views.
+    /// Each consumer still acknowledges only its successfully committed transaction.
+    pub fn invalidate_full(&mut self) {
+        self.snapshot.revision = self.snapshot.revision.saturating_add(1);
+        self.snapshot.urgent = true;
+        self.full();
+    }
     fn full(&mut self) {
         self.full_revision = self.snapshot.revision;
         self.tracked_path_bytes = 0;

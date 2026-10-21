@@ -61,14 +61,16 @@ namespace RerunXR.Presentation
         }
         void Awake() { material=material==null?new Material(Shader.Find("RerunXR/Meshes")):Instantiate(material);material.enableInstancing=true; }
         void UpdateMembership(){visibleMembership.Clear();foreach(var id in Visible)visibleMembership.Add(id);}
-        void LateUpdate()
+        void LateUpdate(){RenderPass();}
+        public void RenderPass()
         {
             LastRenderedDraws=0;
             if(points==null||motion==null||motion.Visibility==WorkspaceVisibility.Hidden)return;
-            var scene=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+
             UpdateMembership();
             foreach(var draw in active){
-                if(!visibleMembership.Contains(draw.BlobId)||(draw.Source.Poses==null&&draw.Rank<2))continue;
+                if(!points.Allows(draw.Key.ViewId)||!visibleMembership.Contains(draw.BlobId)||(draw.Source.Poses==null&&draw.Rank<2))continue;
+                var scene=points.SceneMatrixFor(draw.Key.ViewId);
                 var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;
                 var pose=Resolve(draw);if(draw.Source.Poses!=null&&pose==null)continue;
                 if(!draw.Group.Validated.Contains(draw.BlobId)){
@@ -85,7 +87,7 @@ namespace RerunXR.Presentation
                 draw.Properties.SetMatrix("_GeometryFromMesh",posed?Matrix(source.GeometryFromMesh):Matrix4x4.identity);
                 InstancePoseResources.Bind(draw.Properties,points.PoseResources,pose);
                 var bounds=DrawBounds(draw,resource.Tile,pose,scene);
-                var parameters=new RenderParams(material){layer=RenderLayer,camera=points.view,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                var parameters=new RenderParams(material){layer=points.DrawLayer,camera=points.RenderCamera,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices,Math.Max(1,pose?.Wire.Count??0));LastRenderedDraws++;
             }
         }

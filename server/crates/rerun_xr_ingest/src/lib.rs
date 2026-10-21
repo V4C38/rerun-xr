@@ -2,12 +2,14 @@
 mod annotations;
 #[cfg(feature = "ros")]
 pub mod assets;
+pub mod blueprint;
 pub mod density;
 pub mod depth;
 mod depth_decode;
 pub mod geometry;
 #[cfg(feature = "grids")]
 pub mod grids;
+pub mod image_canvas;
 pub mod image_color;
 pub mod image_formats;
 pub mod image_overlays;
@@ -45,6 +47,7 @@ pub mod series;
 pub mod skeletons;
 pub mod source;
 pub mod temporal;
+pub mod tensors;
 pub mod text_panels;
 pub mod video;
 #[cfg(feature = "volumes")]
@@ -80,6 +83,7 @@ pub struct CatalogEntry {
 }
 
 pub struct Recording {
+    pub(crate) tensor_ranges: tensors::RangeCache,
     #[cfg(feature = "volumes")]
     pub(crate) volume_cache: volumes::cache::VolumeCache,
     pub db: EntityDb,
@@ -90,9 +94,28 @@ pub struct Recording {
     pub(crate) asset_cache: assets::AssetCache,
 }
 
+impl Recording {
+    /// Keep all source/cache families initialized identically for live and paged queries.
+    pub(crate) fn from_db(db: EntityDb) -> Self {
+        let transforms = TransformResolutionCache::new(&db);
+        Self {
+            db,
+            transforms,
+            #[cfg(feature = "volumes")]
+            volume_cache: Default::default(),
+            tensor_ranges: Default::default(),
+            density_cache: Default::default(),
+            video_cache: Default::default(),
+            #[cfg(feature = "ros")]
+            asset_cache: Default::default(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct StoreHub {
     recordings: HashMap<StoreId, Recording>,
+    blueprints: std::cell::RefCell<blueprint::BlueprintRegistry>,
 }
 
 impl StoreHub {
@@ -105,22 +128,15 @@ impl StoreHub {
         &mut self,
         message: &LogMsg,
     ) -> Result<Vec<re_chunk_store::ChunkStoreEvent>> {
+        self.blueprints.get_mut().observe(message)?;
+        if matches!(message, LogMsg::BlueprintActivationCommand(_)) {
+            return Ok(vec![]);
+        }
         let store_id = message.store_id().clone();
         if matches!(message, LogMsg::SetStoreInfo(..)) {
-            self.recordings.entry(store_id.clone()).or_insert_with(|| {
-                let db = EntityDb::new(store_id.clone());
-                let transforms = TransformResolutionCache::new(&db);
-                Recording {
-                    db,
-                    transforms,
-                    #[cfg(feature = "volumes")]
-                    volume_cache: Default::default(),
-                    density_cache: Default::default(),
-                    video_cache: Default::default(),
-                    #[cfg(feature = "ros")]
-                    asset_cache: Default::default(),
-                }
-            });
+            self.recordings
+                .entry(store_id.clone())
+                .or_insert_with(|| Recording::from_db(EntityDb::new(store_id.clone())));
         }
         let recording = self
             .recordings
@@ -392,3 +408,5 @@ mod tests {
         Ok(())
     }
 }
+
+pub mod placement_refresh;

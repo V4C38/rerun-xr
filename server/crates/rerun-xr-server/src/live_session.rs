@@ -54,6 +54,22 @@ impl ClientSession {
         blobs
             .checked_mul(4)
             .and_then(|n| n.checked_add(grid))
+            .and_then(|n| {
+                n.checked_add(
+                    self.tensor_encoded
+                        .values()
+                        .map(|e| e.frame.len() as u64)
+                        .sum::<u64>(),
+                )
+            })
+            .and_then(|n| {
+                n.checked_add(
+                    self.layout
+                        .as_ref()
+                        .and_then(|layout| layout.recorded.as_ref())
+                        .map_or(0, |model| model.estimated_heap_bytes.saturating_mul(2)),
+                )
+            })
             .and_then(|n| n.checked_add(128 * 1024 * 1024))
             .context("Live application residency overflow")
     }
@@ -443,6 +459,21 @@ impl LiveClient {
             for (view, paths) in &layout.text_log_views {
                 if let Some(owner) = paths.first() {
                     add(*view, owner, scene_parts::Class::Logs, 30, false);
+                }
+            }
+        }
+        if client.tensor_slices
+            && let Some(layout) = &client.layout
+        {
+            for view in &layout.data_views {
+                if view.class == "Tensor" {
+                    add(
+                        view.view_id,
+                        &view.path,
+                        scene_parts::Class::Images,
+                        client.image_cap,
+                        false,
+                    );
                 }
             }
         }

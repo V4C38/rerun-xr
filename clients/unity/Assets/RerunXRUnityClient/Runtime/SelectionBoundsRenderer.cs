@@ -39,7 +39,7 @@ namespace RerunXR.Presentation
             for (var i = 0; i < corners.Length; i++)
             {
                 var source = new Vector3((i & 1) == 0 ? min.x : max.x, (i & 2) == 0 ? min.y : max.y, (i & 4) == 0 ? min.z : max.z);
-                corners[i] = owner.points.transform.TransformPoint(owner.points.wireToUnity.MultiplyPoint3x4(source - owner.points.recordingCenter));
+                corners[i] = owner.points.SceneMatrixFor(owner.points.SpatialViews?.HeroView??0).MultiplyPoint3x4(source);
             }
             var color = owner.theme.selection; color.a *= owner.motion.Opacity;
             for (var i = 0; i < edges.Length; i++)

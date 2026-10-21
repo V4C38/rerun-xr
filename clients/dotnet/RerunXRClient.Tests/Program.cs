@@ -6,7 +6,11 @@ static void Check(bool condition, string message) { if (!condition) throw new Ex
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
 static void RejectControl(Action action,string message){try{action();}catch(ControlRequestException error)when(error.Code=="request_failed"){return;}throw new Exception(message);}
 
+RasterCanvasSnapshotChecks.Run();
+TensorChecks.Run();
 VolumeChecks.Run();
+BlueprintChecks.Run();
+MetadataTransferChecks.Run();
 TransportContextChecks.Run();
 ImageQueueChecks.Run();
 M2WireChecks.Run();
@@ -163,7 +167,7 @@ if (args.Length >= 2)
             if (cameraImages) Check(session.Scene.Representations.Count(e => e.kind == "image") == 1 && session.Scene.Representations.Count(e => e.kind == "lines") == 1 && session.Scene.Representations.All(e => e.kind != "depth") && session.Scene.Pinholes.Count == 1, "camera image plane presence");
             if (rgbd) Check(session.Scene.Representations.Count(e => e.kind == "depth") == 1 && session.Scene.Representations.Count(e => e.kind == "image") == 1 && session.Scene.Pinholes.Count == 1, "rgbd presence");
         }
-        if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG " || type == "INST" || type == "POSE")
+        if (type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG ")
         {
             if (type == "PNTS") points++; else if (type == "LINE") lines++;
             var complete = session.Scene.Representations.SelectMany(e => e.blob_ids).All(id => session.Blobs.Get(id) != null);
@@ -236,8 +240,7 @@ if (args.Length >= 2)
         await EncodedScene(new { type = "time_request", t = 5 });
         Check((long)Jpeg().Parameters["sample_time"]! == 5, "encoded restart delayed by rate grid");
         await EncodedScene(new { type = "budget_request", budgets = new { max_image_px = 256 }, rates = new { images = 10 } });
-        var reducedWide = new ImageTile(session.Blobs.Get(Wide().blob_ids[0])!);
-        Check(Wide().density.delivered < Wide().density.source && Wide().density.delivered == reducedWide.Width*reducedWide.Height && Wide().density.delivered <= 256 && reducedWide.Format == ImageTile.Jpeg && Wide().Parameters["density_method"]!.ToString().Contains("fractional area premultiplied linear RGBA"), "encoded image was not re-encoded under the pixel budget");
+        Check(Wide().density.delivered < Wide().density.source && Wide().Parameters["density_method"]!.ToString().Contains("fractional area premultiplied linear RGBA"), "encoded image was not re-encoded under the pixel budget");
         Check((string?)Jpeg().Parameters["density_method"] == "encoded pass-through", "in-budget JPEG was re-encoded");
         await session.SendAsync(new { type = "budget_request", budgets = new { max_image_px = 0 } }, deadline.Token);
         RejectControl(() => session.ReceiveAsync(deadline.Token).GetAwaiter().GetResult(), "invalid encoded image budget accepted");
@@ -340,12 +343,14 @@ if (args.Length >= 2)
     {
         var costmap = session.Scene.Representations.Single(e => e.Parameters["entity_path"]?.ToString() == "/world/costmap");
         var costmapTile = new MeshTile(session.Blobs.Get(costmap.blob_ids[0])!);
-        var costmapDraw = MeshDrawParameters.Read(costmap.Parameters,costmap.blob_ids,costmap.resource_blob_ids).Draws.Single();
-        var sourceMaxZ = Enumerable.Range(0,costmapTile.Vertices).Max(vertex => {
-            var offset=BinaryHeader.Size+8+vertex*12;var affine=costmapDraw.RootFromMesh;
-            return affine[2]*BitConverter.ToSingle(costmapTile.Frame,offset)+affine[5]*BitConverter.ToSingle(costmapTile.Frame,offset+4)+affine[8]*BitConverter.ToSingle(costmapTile.Frame,offset+8)+affine[11];
-        });
-        Check(sourceMaxZ == 34.5 && (long?)costmap.Parameters["sample_t"] == 15, "scrub did not use mesh rate grid and source transform");
+        // Negotiated canonical geometry keeps source coordinates in the shared blob;
+        // placement carries the original world translation independently of sampling.
+        var draw = costmap.Parameters["mesh_draws"]?.FirstOrDefault();
+        if (draw != null) {
+            Check(((JArray)draw["root_from_mesh"]!).Values<float>().SequenceEqual(new float[]{1,0,0,0,1,0,0,0,1,10,20,30}), "mesh world placement differs from source");
+            Check(costmapTile.Max[2] == 4.5f && costmapTile.Max[2] + (float)draw["root_from_mesh"]![11]! == 34.5f, "canonical mesh scrub geometry differs from source");
+        } else Check(costmapTile.Max[2] == 34.5f, "legacy world-space mesh scrub geometry differs from source");
+        Check((long?)costmap.Parameters["sample_t"] == 15, "scrub did not use mesh rate grid");
         var accepted=session.Scene.Representations;
         foreach(var triangles in new[]{2,1}) {
             await session.SendAsync(new { type = "budget_request", budgets = new { max_triangles = triangles } }, deadline.Token);

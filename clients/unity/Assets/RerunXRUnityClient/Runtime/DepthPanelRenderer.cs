@@ -10,6 +10,7 @@ namespace RerunXR.Presentation
     /// <summary>Independent 2D depth presentations sharing the cloud's resident scalar buffer.</summary>
     public sealed class DepthPanelRenderer:MonoBehaviour
     {
+        public readonly HashSet<uint> ComposedViews=new HashSet<uint>();
         public PointRenderer points;
         public MotionSystem motion;
         public RerunTheme theme;
@@ -78,7 +79,7 @@ namespace RerunXR.Presentation
                 if(rectangles.TryGetValue(panel.Entity.view_id,out var rectangle)){visible&=rectangle.width>0&&rectangle.height>0;position=new Vector3((rectangle.center.x-.5f)*1.6f,.35f+(.5f-rectangle.center.y)*.9f,0);scale=Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);}
                 PanelMotion.SetPersistenceKey(panel.Canvas.transform,"depth:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.Canvas.transform,motion,world,rotation,scale,visible&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,order++);
-                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;panel.Group.alpha=animated.Opacity;
+                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;
                 if(panel.Resource==null)continue;
                 if(panel.ValidatedResource!=panel.Resource){panel.Parameters.Validate(panel.Resource.Tile);panel.ValidatedResource=panel.Resource;panel.MaterialDirty=true;}DepthGpu.Bind(panel.Material,panel.Resource);
                 // Pinned Rerun GPU narrows scalar samples and range endpoints directly to f32.
@@ -115,11 +116,12 @@ namespace RerunXR.Presentation
     public sealed class DepthPanelGraphic:MaskableGraphic
     {
         readonly Vector2[] corners=new Vector2[4];
-        public void SetGeometry(DepthPanelParameters parameters,Rect chrome)
+        public void SetGeometry(DepthPanelParameters parameters,Rect chrome,Rect? viewport=null)
         {
             var matrix=parameters.image_from_pixel;var size=parameters.source_resolution;
             var source=new[]{Vector2.zero,new Vector2(size[0],0),new Vector2(size[0],size[1]),new Vector2(0,size[1])};var min=new Vector2(float.PositiveInfinity,float.PositiveInfinity);var max=new Vector2(float.NegativeInfinity,float.NegativeInfinity);
             for(var i=0;i<4;i++){var p=source[i];corners[i]=new Vector2(matrix[0]*p.x+matrix[2]*p.y+matrix[4],matrix[1]*p.x+matrix[3]*p.y+matrix[5]);min=Vector2.Min(min,corners[i]);max=Vector2.Max(max,corners[i]);}
+            if(viewport is Rect bounds){min=bounds.min;max=bounds.max;}
             var extent=max-min;var scale=Mathf.Min(chrome.width/extent.x,chrome.height/extent.y);var center=(min+max)*.5f;
             for(var i=0;i<4;i++){var point=(corners[i]-center)*scale;corners[i]=chrome.center+new Vector2(point.x,-point.y);}SetVerticesDirty();
         }

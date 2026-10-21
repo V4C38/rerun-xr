@@ -60,7 +60,7 @@ Physical MediaCodec performance remains open. Native grid/voxel replay is accept
 through the authentic derived-source demo and signed package. ROS source/wire/Unity
 replay and packaging pass; authentic finite lifetime/DELETEALL evidence remains a
 named acceptance gate. General geometry/poses and image-format/overlay software now pass source, wire,
-Unity and signed-package checks. Rich recorded panels pass source/wire/managed/Unity, all renderer regressions and signed-package checks. Recorded blueprints remain an active M2 feature alongside M4 live/scale work. Do not interpret a helper, codec reader or build as a feature exit.
+Unity and signed-package checks. Rich recorded panels pass source/wire/managed/Unity, all renderer regressions and signed-package checks. Recorded blueprints pass source/wire/Unity, mixed native/JPEG canvas, integrated regression and signed-package checks. M4 live/scale work remains active. Do not interpret a helper, codec reader or build as a feature exit.
 
 ## Supporting requirement coverage and remaining M2 catalog
 
@@ -117,10 +117,10 @@ work remains; **verified** applies only to the specific software item named.
 | Editor/software video decoder and playback plumbing | verified software | five decoder backends and bounded playback checks | authentic Unity video replay passes | — |
 | ROS LaserScan custom lens plus upstream lenses | verified software | bounded CDR, source-ray oracle, TF and upstream lens tests | authentic scans rendered; published extrinsic retained with explicit provenance | physical demo open |
 | Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | software verified; authentic lifecycle evidence partial | source lifecycle, malformed sibling, replacement and deletion tests | authentic ADD/DELETE Unity replay passes; positive finite TTL and DELETEALL recording still missing | physical demo open |
-| BlueprintReader containers/classes/filters/origins/shares/tabs/settings | open | source inventory can see blueprint stores | recorded blueprint parsing pending | — |
-| Horizontal/Vertical/Grid/Tabs PanelLayout | partial | client container layouts implemented; Go2 Horizontal/Vertical integration verified | arbitrary recorded containers and Grid/Tabs acceptance remain | ergonomics open |
-| Per-view subscriptions, visibility and independent membership | partial | independent view subscriptions, hidden extraction suppression and source toggles | actual Go2 image/spatial hide/reopen verified | — |
-| M2 auto layout and later-view explicit cards | partial | source-derived Go2 spatial/camera/plot/tree workspace | actual Go2 auto layout verified; later-view cards remain | — |
+| BlueprintReader containers/classes/filters/origins/shares/tabs/settings | verified software | pinned SDK reflection/activation, strict bounded metadata, independent source/wire tests | recorded layout and mixed native/JPEG canvas Unity replay pass | device layout open |
+| Horizontal/Vertical/Grid/Tabs PanelLayout | verified software | authored shares, tabs, visibility, maximization and independent origins | actual recorded H/V/Grid/Tabs Unity replay passes | ergonomics open |
+| Per-view subscriptions, visibility and independent membership | verified software | stable source IDs, per-view presentations, hidden extraction suppression, typed tab/visibility maps | recorded shared resources, multiple origins and hide/reopen pass | — |
+| M2 auto layout and later-view explicit cards | verified software | source-derived workspace, bounded active panels, unsupported recorded classes retain cards | Go2 auto layout and recorded later-map card pass Unity | — |
 | Unity captures/assertions for every M2 renderer and panel | partial | existing point/line/mesh/image/depth captures | new classes and real demo captures pending | stereo open |
 | Bounded queues/residency/allocations/uploads/cancellation/disposal | partial | existing image decode queue/native lifecycle and geometry budgets | new classes and representative corpus stress pending | sustained performance open |
 | Portable, formatting, strict Clippy, managed, Unity checks | partial | feature-level regression suite; see PROGRESS | full milestone suite pending | — |

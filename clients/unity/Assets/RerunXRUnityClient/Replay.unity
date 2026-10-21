@@ -755,6 +755,7 @@ MonoBehaviour:
   selection: {fileID: 2146561858}
   depths: {fileID: 250314767}
   volumes: {fileID: 250314766}
+  tensorMaterial: {fileID: 2100000, guid: f0bb55f0b53f04650afd7dd39db757e0, type: 2}
   volumeUpload: {fileID: 7200000, guid: a00dc452b39871620a94ac4a11624519, type: 3}
   VolumeGpuBytes: 134217728
   depthPanels: {fileID: 2146561856}

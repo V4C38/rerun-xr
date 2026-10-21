@@ -4,7 +4,7 @@ Local development is authorized. No PICO headset or DimOS robot session is conne
 
 ## Overall plan status
 
-**Current delivery: static/4D volumes and remaining views**, following Go2, M3
+**Current delivery: splats, recording paging and remaining views**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -19,10 +19,10 @@ gates are tracked separately.
 | --- | --- | --- |
 | M0 — Spikes | Partial local read-path/platform setup | Live producer compatibility, mock robot adapter and S2–S6 device measurements; authentic MCAP source replay now passes |
 | M1 — Walking skeleton | Substantial local replay implementation | QR/headset connect wizard, prefetch, input refinement, Go2 headset demo |
-| M2 — Robotics data/layout | Go2, calibrated RGB-D, video, grid/voxel, general geometry/poses and image composition software verified; authentic ROS source/Unity gates pass | Recorded blueprints, authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
-| M5 — Remaining views | Static/4D volume software verified; text/Markdown and CJK/emoji integrated with recorded panels | Splats, tensor and remaining panel types, plus hardware gates |
+| M5 — Remaining views | Static/4D volumes, tensor slices, text/Markdown and CJK/emoji software verified | Splats and remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
@@ -33,6 +33,42 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Tensor slices and recorded layouts (21 October, software accepted)
+
+Tensor sources now use negotiated minor-1 raw-f32 scalar images, preserving source
+bits through bounded GPU uploads. Independent NumPy source oracles, all twelve
+pinned palettes, nearest/linear/bicubic scalar filtering, gamma, ranges and strict
+transactional slice controls pass. Authentic OpenNeuro MRI replay passes nine
+snapshots, 1,345,536 exact GPU values, three independent orthogonal views of the
+same source, five changing BOLD epochs and pointer controls. Peak scalar-buffer
+residency is 856,064 bytes. The original NIfTI data has no Rerun blueprint; the
+four-view regression layout was authored with the pinned SDK and is labelled as such.
+
+Recorded blueprints now drive Horizontal, Vertical, Grid and Tabs containers,
+origins, filters, shares, backgrounds, active/maximized tabs, source overrides,
+visible history and independent view membership. The ordinary SDK fixture passes
+public-wire reverse/repeated seeks and actual Unity checks, including three exact
+RGB/depth GPU histories, shared immutable resources, multiple spatial origins,
+hide/reopen and document clearing. Unsupported later views retain explicit cards.
+Metadata is bounded, chunked and published atomically. Playing suppresses unchanged
+blueprints while retaining scene/time delivery; the original MRI playback deadline
+passes without relaxing the test.
+
+Mixed native/JPEG recorded canvases pass actual Unity validation: sixteen source
+frames, 96 original-video GPU pixel checks, sixteen affine overlay tags, held-frame
+metadata/pixel fault injection, pointer capture and hide/disposal.
+Their original EgoViz packets and PTS are authentic; layout, green overlays and
+pending-resource fault injection are explicitly synthetic. This fixture does not
+replace missing authentic ROS lifecycle evidence. All ten portable loopbacks,
+337 Rust tests (13 ignored), fourteen Python tests and strict Clippy pass. The fresh signed ARM64 IL2CPP package passes plugin, font,
+license and all five actual packed rendering asset checks (SHA256
+`d450de784a8709cac4f6a3a360dfa64d9e60db1e49328c5b744b6041cf33db2c`).
+All eleven existing recorded renderer cases and the three new tensor/layout/canvas
+cases pass. This completes tensor and recorded-layout software acceptance; full
+M2/M5 and hardware exits are not claimed.
+Evidence: external `Builds/tensors`, `Builds/blueprint`, `Builds/blueprint-video`
+and `Builds/tensors-next`. Physical execution and performance remain open.
 
 ## Static and 4D MRI volumes (21 October)
 

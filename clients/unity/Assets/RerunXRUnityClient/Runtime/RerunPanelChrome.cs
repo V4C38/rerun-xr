@@ -40,6 +40,7 @@ namespace RerunXR.Presentation
     {
         RerunTheme theme;
         RoundedPanelGraphic rim,titleSurface;
+        Image titleIcon; Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
         public Text Title {get;private set;}
         public Text Metadata {get;private set;}
         public Rect ContentRect {get;private set;}
@@ -54,13 +55,15 @@ namespace RerunXR.Presentation
             rim=Surface(transform,"Panel hairline",rect,theme.stroke,theme.radiusPanel);
             Surface(transform,"Panel surface",Inset(rect,theme.hairline),theme.panel,theme.radiusPanel-theme.hairline);
             TitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);
+            fullTitleRect=TitleRect;
             titleSurface=Surface(transform,"Title row",TitleRect,theme.title,theme.radiusPanel-1);
-            Icon(transform,icon,new Rect(rect.x+theme.viewPadding,TitleRect.center.y-7,14,14),theme.text);
+            titleIcon=Icon(transform,icon,new Rect(rect.x+theme.viewPadding,TitleRect.center.y-7,14,14),theme.text);
             Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,theme.eyebrowSize);
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
         }
+        public void SetTitleVisible(bool visible){if(TitleVisible==visible)return;TitleVisible=visible;TitleRect=visible?fullTitleRect:Rect.zero;titleSurface?.gameObject.SetActive(visible);titleIcon?.gameObject.SetActive(visible);Title?.gameObject.SetActive(visible);Metadata?.gameObject.SetActive(visible);}
         public void SetState(bool hover,bool selected)
         {
             Hovered=hover;Selected=selected;

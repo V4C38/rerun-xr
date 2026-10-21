@@ -313,19 +313,25 @@ impl StoreHub {
                 let bytes = recording
                     .video_cache
                     .resident_bytes()
-                    .saturating_add(recording.density_cache.resident_bytes());
+                    .saturating_add(recording.density_cache.resident_bytes())
+                    .saturating_add(recording.tensor_ranges.bytes());
                 #[cfg(feature = "volumes")]
                 let bytes = bytes.saturating_add(recording.volume_cache.bytes());
                 #[cfg(feature = "ros")]
                 let bytes = bytes.saturating_add(recording.asset_cache.resident_bytes());
                 bytes as u64
             })
-            .fold(0u64, u64::saturating_add)
+            .fold(
+                self.blueprints.borrow().cached_heap_bytes(),
+                u64::saturating_add,
+            )
     }
     fn clear_live_caches(&mut self) {
+        self.blueprints.get_mut().clear_caches();
         for recording in self.recordings.values_mut() {
             recording.video_cache = Default::default();
             recording.density_cache = Default::default();
+            recording.tensor_ranges.clear();
             #[cfg(feature = "volumes")]
             recording.volume_cache.clear();
             #[cfg(feature = "ros")]
@@ -384,6 +390,17 @@ impl StoreHub {
             state.ids.committed(chunk);
         }
         let revision = state.dirty.snapshot().revision;
+        // Blueprint chunks have their own StoreId and activation emits no ChunkStoreEvents.
+        // Invalidate sibling recordings explicitly, never unrelated applications.
+        if !id.is_recording() {
+            for (recording_id, sibling) in &mut retention.stores {
+                if recording_id.is_recording()
+                    && recording_id.application_id() == id.application_id()
+                {
+                    sibling.dirty.invalidate_full();
+                }
+            }
+        }
         // Release event Arcs before measuring actual resident storage.
         drop(events);
         retention.reserve_global(self, 0)?;
@@ -410,6 +427,51 @@ mod tests {
             rec.flush_blocking()?;
         }
         Ok(storage.take())
+    }
+    #[test]
+    fn actual_sdk_blueprint_activation_invalidates_only_same_application_recordings() -> Result<()>
+    {
+        let mut hub = StoreHub::default();
+        let mut retention = LiveRetention::new(LiveOptions::default())?;
+        for message in messages()? {
+            hub.ingest_live(&message, &mut retention)?;
+        }
+        let fixture = crate::blueprint::fixture::messages()?;
+        for message in &fixture {
+            hub.ingest_live(message, &mut retention)?;
+        }
+        let activation = fixture
+            .iter()
+            .find(|message| matches!(message, LogMsg::BlueprintActivationCommand(_)))
+            .context("Missing SDK blueprint activation")?;
+        let app = activation.store_id().application_id();
+        let before = retention
+            .stores
+            .iter()
+            .map(|(id, state)| (id.clone(), state.dirty.snapshot().revision))
+            .collect::<HashMap<_, _>>();
+        for (id, revision) in &before {
+            assert!(retention.acknowledge(id, *revision));
+        }
+        hub.ingest_live(activation, &mut retention)?;
+        let mut affected = 0;
+        let mut unaffected = 0;
+        for (id, revision) in before {
+            if !id.is_recording() {
+                continue;
+            }
+            let dirty = retention.stores[&id].dirty.snapshot_since(revision);
+            if id.application_id() == app {
+                assert!(dirty.full && dirty.urgent);
+                assert!(dirty.revision > revision);
+                affected += 1;
+            } else {
+                assert!(dirty.is_empty());
+                unaffected += 1;
+            }
+        }
+        assert!(affected > 0 && unaffected > 0);
+        Ok(())
     }
     #[test]
     fn actual_sdk_reconnect_deduplicates_exact_chunkids_and_expired_history_requires_resync()

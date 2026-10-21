@@ -20,10 +20,12 @@ namespace RerunXR.Presentation
         }
         void ApplyRecordedTextPanels(IEnumerable<SceneEntity> entities)
         {
-            var parts=entities.Where(entity=>entity.kind=="text_log"||entity.kind=="text_document"||entity.kind=="panel_diagnostic").ToArray();var keep=new HashSet<uint>(parts.Select(entity=>entity.view_id));
+            var parts=entities.Where(entity=>entity.kind=="text_log"||entity.kind=="text_document"||entity.kind=="panel_diagnostic").ToArray();var groups=parts.GroupBy(entity=>entity.view_id).ToArray();if(groups.Length>32||groups.Any(group=>group.Count()>64))throw new System.IO.InvalidDataException("Visible text panel/source admission exceeded:32 panels,64 sources per panel");var keep=new HashSet<uint>(parts.Select(entity=>entity.view_id));
             foreach(var id in textPanels.Keys.Where(id=>!keep.Contains(id)).ToArray()){Destroy(textPanels[id].gameObject);textPanels.Remove(id);logCursors.Remove(id);}
-            foreach(var entity in parts) {
+            foreach(var group in groups) {
+                var entity=group.FirstOrDefault(part=>part.kind=="text_log")??group.First();
                 bool logs=entity.kind=="text_log";
+                if(textPanels.TryGetValue(entity.view_id,out var previous)&&previous.LogMode!=logs){Destroy(previous.gameObject);textPanels.Remove(entity.view_id);logCursors.Remove(entity.view_id);}
                 if(!textPanels.TryGetValue(entity.view_id,out var panel)) {
                     var root=new GameObject("Recorded text panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;root.transform.localScale=Vector3.one*.000625f*theme.xrScale;
                     panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??"Recorded text",logs,theme,labels.font);
@@ -32,8 +34,11 @@ namespace RerunXR.Presentation
                     textPanels.Add(viewId,panel);PanelMotion.SetPersistenceKey(panel.transform,"text."+(string)Session.Recording?["store_id"]+"."+viewId);
                     if(logs){logCursors[viewId]=Session.Timeline.Current.t;panel.Request(null,false);}
                 }
-                if(entity.kind=="panel_diagnostic")panel.ShowDiagnostic((string)entity.Parameters["reason"]??"Source unavailable");
-                else if(!logs){var document=entity.Parameters["document"];if(document==null||document.Type==JTokenType.Null)panel.ClearDocument();else panel.Apply(RecordedDocument.Read(document));}
+                if(Session.Layout!=null&&Session.Layout.Views.TryGetValue(entity.view_id,out var definition))panel.GetComponent<RerunPanelChrome>()?.SetTitleVisible(definition.Titlebar);
+                var documents=group.Where(part=>part.kind=="text_document").ToArray();
+                if(documents.Length>1){panel.ApplyDocuments(documents.Select(part=>new DocumentSource(part.entity_idx,(string)part.Parameters["entity_path"]??"/",part.Parameters["document"]==null||part.Parameters["document"].Type==JTokenType.Null?null:RecordedDocument.Read(part.Parameters["document"]))));}
+                else if(documents.Length==1){var document=documents[0].Parameters["document"];if(document==null||document.Type==JTokenType.Null)panel.ClearDocument();else panel.Apply(RecordedDocument.Read(document));}
+                else if(entity.kind=="panel_diagnostic")panel.ShowDiagnostic((string)entity.Parameters["reason"]??"Source unavailable");
             }
         }
         async void RequestRecordedTextPage(uint viewId,ulong request,string severity,string search,RecordedLogRow token,bool before)

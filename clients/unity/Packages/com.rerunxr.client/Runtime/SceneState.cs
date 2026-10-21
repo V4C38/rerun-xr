@@ -97,12 +97,14 @@ namespace RerunXR.Client
                         entity.pos.Length != 3 || entity.quat.Length != 4 || entity.scale.Length != 3 ||
                         entity.pos.Concat(entity.quat).Concat(entity.scale).Any(value => float.IsNaN(value) || float.IsInfinity(value)))
                         throw new InvalidDataException("Invalid scene representation");
+                _ = ViewContext.Read(entity.Parameters);
                 if(entity.labels==null)throw new InvalidDataException("Invalid label collection");
                 foreach(var label in entity.labels){if(label==null)throw new InvalidDataException("Null label");labelBytes+=label.Validate();labelCount++;}
                 if(labelCount>4096||labelBytes>1024*1024)throw new InvalidDataException("Label candidates exceed scene residency limit");
                 if(entity.kind=="panel_diagnostic")PanelJson.Text(entity.Parameters["reason"],4096);
                 if(entity.kind=="text_document" && entity.Parameters["document"]?.Type!=JTokenType.Null && entity.Parameters["document"]!=null) {var doc=RecordedDocument.Read(entity.Parameters["document"]!);if(doc.EntityIndex!=entity.entity_idx)throw new InvalidDataException("Document source identity differs");documentBytes+=System.Text.Encoding.UTF8.GetByteCount(doc.Text);if(documentBytes>1024*1024)throw new InvalidDataException("Visible documents exceed1MiB");}
                 if(entity.kind=="series" && entity.Parameters["channels"]?.Type!=JTokenType.Null && entity.Parameters["channels"]!=null){var channels=PlotChannelStyle.Read(entity.Parameters["channels"]!);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null){var tile=new SeriesTile(bytes);if(tile.ViewId!=entity.view_id||!tile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("Plot source metadata does not match SERS resource");}}}
+                if(entity.kind=="tensor_panel"){if(entity.blob_ids.Length!=1)throw new InvalidDataException("Tensor needs one scalar IMG resource");var tensor=new TensorParameters(entity.Parameters);var scalarBytes=blobs?.Get(entity.blob_ids[0]);if(scalarBytes!=null)tensor.Validate(new ScalarImageTile(scalarBytes));}
                 if(entity.kind=="volume"){if(entity.blob_ids.Length!=1)throw new InvalidDataException("Volume presentation needs one VOLM blob");var volume=VolumeParameters.Read(entity.Parameters);var bytes=blobs?.Get(entity.blob_ids[0]);if(bytes!=null)volume.Validate(new VolumeTile(bytes));}
                 if (entity.kind == "voxel_grid") VoxelParameters.Read(entity.Parameters).ValidateReferences(entity.blob_ids);
                 if (entity.kind == "grid_map") GridParameters.Read(entity.Parameters, entity.blob_ids);
@@ -111,6 +113,8 @@ namespace RerunXR.Client
                 if((entity.kind=="image"||entity.kind=="image_overlay_panel")&&(entity.Parameters["image_layers"]!=null||entity.Parameters["overlay_layers"]!=null)) ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if (entity.kind == "depth" || entity.kind == "depth_panel")
                 {
+                    if(entity.kind=="depth"&&entity.Parameters["depth_samples"]!=null){foreach(var sample in DepthSamples.Read(entity)){var projection=DepthProjection.Read(sample.Parameters);var data=blobs?.Get(sample.Blob);if(data!=null)projection.Validate(new DepthTile(data));}}
+                    else {
                     if(entity.blob_ids.Length!=1)throw new InvalidDataException("Depth presentation needs one DPTH blob");
                     var depth=entity.kind=="depth"?DepthProjection.Read(entity.Parameters):null;
                     if(entity.Parameters["color_blob_id"] is JToken reference && reference.Type!=JTokenType.Null)
@@ -121,6 +125,7 @@ namespace RerunXR.Client
                     var panel=entity.kind=="depth_panel"?DepthPanelParameters.Read(entity.Parameters):null;
                     var bytes=blobs?.Get(entity.blob_ids[0]);
                     if(bytes!=null) {var tile=new DepthTile(bytes);depth?.Validate(tile);panel?.Validate(tile);}
+                    }
                 }
                 if (entity.kind == "image")
                 {

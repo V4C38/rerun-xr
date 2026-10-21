@@ -27,6 +27,7 @@ namespace RerunXR.Presentation
         public bool ReducedMotion { get; private set; }
         public string PresentationError { get; private set; }
         public ReplayWorkspacePanels WorkspacePanels { get; private set; }
+        public RecordedCanvasRenderer RecordedCanvases {get;private set;}
         public IEnumerable<SeriesPanelRenderer> PlotPanels => plotPanels.Values;
         readonly Dictionary<uint, SeriesPanelRenderer> plotPanels = new Dictionary<uint, SeriesPanelRenderer>();
         public DepthCloudRenderer depths;
@@ -58,6 +59,7 @@ namespace RerunXR.Presentation
                 if(Session==null||videos==null)return false;
                 var playing=Session.Timeline.Current.mode=="playing";
                 foreach(var entity in Session.Scene.Representations) {
+                    if(entity.kind=="unsupported"&&entity.Parameters["preparing"]?.Value<bool>()==true)return true;
                     if(entity.kind!="video")continue;
                     var configuration=Session.Videos.Configurations.FirstOrDefault(value=>value.EntityIdx==entity.entity_idx);
                     if(configuration==null)return true;
@@ -117,7 +119,7 @@ namespace RerunXR.Presentation
             depthPanels.points = points; depthPanels.motion = motion; depthPanels.theme = theme;
             depthPanels.FocusRequested += FocusEntity; depthPanels.SelectionRequested += key => SetSelection(key);
             if(videos==null)videos=gameObject.AddComponent<VideoPanelRenderer>();
-            videos.motion=motion;videos.theme=theme;
+            videos.motion=motion;videos.theme=theme;videos.Images=images;videos.points=points;
             videos.FocusRequested+=FocusEntity;videos.SelectionRequested+=key=>SetSelection(key);
             if(voxels==null)voxels=points.gameObject.AddComponent<VoxelBrickRenderer>();
             voxels.points=points;voxels.motion=motion;
@@ -146,8 +148,8 @@ namespace RerunXR.Presentation
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
             var session = new RerunXRSession();
-            session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session; ConfigureRecordedTextPanels(session); Ready = fitted = hasFittedGeometry = false;
-            points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); depths.ResetScene(); volumes?.ResetScene(); points.Residency?.Volumes?.Clear(); depthPanels.ResetScene(); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); videos.ResetScene();failedVideoStreams.Clear();
+            session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session; ConfigureRecordedTextPanels(session); Ready = fitted = hasFittedGeometry = false;
+            ResetTensors(); points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); RecordedCanvases?.ResetScene(); depths.ResetScene(); volumes?.ResetScene(); points.Residency?.Volumes?.Clear(); depthPanels.ResetScene(); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); videos.ResetScene();failedVideoStreams.Clear();
             session.VideoDecoderCodecs=VideoDecoderCapabilities.GetSupportedCodecs();session.MaxVideoStreams=2;
             var arguments=Environment.GetCommandLineArgs();
             for(var i=0;i+1<arguments.Length;i++)if(arguments[i]=="--rerun-xr-max-video-px"&&int.TryParse(arguments[i+1],out var pixels))session.MaxVideoPixels=pixels;
@@ -175,7 +177,8 @@ namespace RerunXR.Presentation
                     if (type == "error" && session.PlaybackDiagnostic != null) Status = "Playback paused: " + session.PlaybackDiagnostic;
                     if (type == "blueprint")
                     {
-                        var coordinates = (string)session.Blueprint["views"]?[0]?["view_coordinates"];
+                        var spatial=(session.Blueprint["views"] as JArray)?.FirstOrDefault(value=>(string)value["class"]=="Spatial3D"&&value["view_coordinates"]!=null);
+                        var coordinates = (string)spatial?["view_coordinates"]??"RDF";
                         points.wireToUnity = Axes(coordinates);
                     }
                     if (type == "recording")
@@ -186,7 +189,7 @@ namespace RerunXR.Presentation
                         PanelMotion.PersistenceScope = (string)session.Recording?["application_id"] ?? (string)session.Recording?["store_id"] ?? "rerun-xr";
                         presentationPreferences=new PresentationPreferences(new UnityPresentationPreferenceStore(),PanelMotion.PersistenceScope);
                         foreach (var oldPlot in plotPanels.Values) Destroy(oldPlot.gameObject); plotPanels.Clear(); ResetRecordedTextPanels();
-                        points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); depths.ResetScene(); volumes?.ResetScene(); points.Residency?.Volumes?.Clear(); depthPanels.ResetScene(); videos.ResetScene();
+                        ResetTensors(); points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); RecordedCanvases?.ResetScene(); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); depths.ResetScene(); volumes?.ResetScene(); points.Residency?.Volumes?.Clear(); depthPanels.ResetScene(); videos.ResetScene();
                     }
                     if (type == "scene" || type == "PNTS" || type == "LINE" || type == "MESH" || type == "DPTH" || type == "IMG " || type == "INST" || type == "SERS" || type == "VOLM") dirty = true;
                     if (type == "scene" && !Ready)
@@ -255,7 +258,7 @@ namespace RerunXR.Presentation
                 var depthPanelEntities = representations.Where(e => e.kind == "depth_panel").ToArray();
                 var depthIds = depthEntities.Concat(depthPanelEntities).SelectMany(e => e.blob_ids).Concat(depths.PendingDepthBlobIds).Concat(depths.RetainedDepthBlobIds).Distinct().ToArray();
                 var volumeEntities=representations.Where(e=>e.kind=="volume").ToArray();
-                if(volumes!=null&&(volumeEntities.Length>0||volumes.Residency!=null)){if(volumes.Residency==null)volumes.Initialize(points.Residency.ConfigureVolumes(volumeUpload,VolumeGpuBytes));volumes.SetScene(volumeEntities,Session.SceneRevision);VolumeGpuBytes=Session.Scene.VolumeGpuBytes;if(volumes.Residency.BudgetBytes!=VolumeGpuBytes)volumes.Residency.BudgetBytes=VolumeGpuBytes;Session.RetainPresentationResources(volumes.RequiredBlobIds);}
+                if(volumes!=null&&(volumeEntities.Length>0||volumes.Residency!=null)){if(volumes.Residency==null)volumes.Initialize(points.Residency.ConfigureVolumes(volumeUpload,VolumeGpuBytes));volumes.SetScene(volumeEntities,Session.SceneRevision);VolumeGpuBytes=Session.Scene.VolumeGpuBytes;if(volumes.Residency.BudgetBytes!=VolumeGpuBytes)volumes.Residency.BudgetBytes=VolumeGpuBytes;Session.RetainPresentationResources("volume",volumes.RequiredBlobIds);}
                 var imageEntities = representations.Where(e => e.kind == "image" || e.kind == "image_overlay_panel").ToArray();
                 var poseIds = representations.SelectMany(PoseResourceIds).Distinct().ToArray();
                 var imageIds = imageEntities.SelectMany(e => e.blob_ids).Concat(representations.SelectMany(e => e.resource_blob_ids).Except(poseIds)).Concat(depths.RetainedColorBlobIds).Concat(gridEntities.SelectMany(e=>e.blob_ids)).Concat(grids.ImageBlobIds).Distinct().ToArray();
@@ -266,6 +269,11 @@ namespace RerunXR.Presentation
                     var presentationChanged=meshSceneRevision!=Session.SceneRevision || meshMembershipDirty;
                     if(presentationChanged){
                         points.SetScene(representations);
+                        lines.SetScene(representations);instances.SetScene(representations);
+                        if(points.SpatialViews==null){var spatial=gameObject.AddComponent<SpatialViewPresentation>();spatial.Initialize(this);points.SpatialViews=spatial;}
+                        points.SpatialViews.SetScene(Session.Layout,representations);
+                        if(RecordedCanvases==null){RecordedCanvases=gameObject.AddComponent<RecordedCanvasRenderer>();RecordedCanvases.Initialize(this);RecordedCanvases.FocusRequested+=FocusEntity;RecordedCanvases.SelectionRequested+=key=>SetSelection(key);}
+                        RecordedCanvases.SetScene(Session.Layout,representations);
                         // Release previous material loans before admitting replacement textures.
                         meshes.SetScene(representations,images);meshSceneRevision=Session.SceneRevision;
                     }
@@ -287,6 +295,8 @@ namespace RerunXR.Presentation
                     LastVolumeUploadBytes=0;
                     if(volumes!=null&&volumes.Residency!=null){LastVolumeUploadBytes=volumes.Apply(Session.Blobs.Get,Math.Max(0,uploadRemaining),motion.manipulating?.5:1.5);uploadRemaining-=LastVolumeUploadBytes;}
                     var volumesReady=volumes==null||!volumes.Loading;
+                    LastTensorUploadBytes=ApplyTensors(representations,Math.Max(0,uploadRemaining));uploadRemaining-=LastTensorUploadBytes;
+                    var tensorsReady=!TensorsLoading;
                     if (images.Revision != Session.SceneRevision || meshMembershipDirty) images.SetScene(imageEntities.Select(VisibleImageOverlays), Session.SceneRevision);
                     if (depths.Revision != Session.SceneRevision) depths.SetScene(depthEntities, Session.SceneRevision);
                     if (depthPanels.Revision != Session.SceneRevision) depthPanels.SetScene(depthPanelEntities, Session.SceneRevision);
@@ -295,7 +305,7 @@ namespace RerunXR.Presentation
                     grids.ApplyTextures(images);voxels.ApplyResources();
                     lines.Visible.Clear(); lines.Visible.AddRange(lineIds);
                     if(presentationChanged)meshMembershipDirty=false;
-                    meshes.Visible.Clear(); meshes.Visible.AddRange(plainMeshIds); dirty = !posesReady || !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady || !instancesReady || !volumesReady;
+                    meshes.Visible.Clear(); meshes.Visible.AddRange(plainMeshIds); dirty = !posesReady || !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady || !instancesReady || !volumesReady || !tensorsReady;
                     var plotsReady = ApplyPlots(representations);
                     dirty |= !plotsReady;
                                         if (geometry.Length > 0 && pointsReady && linesReady && meshesReady && depthsReady && instancesReady && imagesReady && posesReady && volumesReady && geometry.All(id => Session.Blobs.Get(id) != null))
@@ -351,7 +361,7 @@ namespace RerunXR.Presentation
                     var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
-                        string.Join("\n", reductions) + "\n" + string.Join("\n", images.Diagnostics(imageEntities)) + string.Concat((volumes?.Diagnostics??Enumerable.Empty<string>()).Select(reason=>"\n"+reason)) + (dirty ? "\nLoading visible tiles…" : "") +
+                        string.Join("\n", reductions) + "\n" + string.Join("\n", images.Diagnostics(imageEntities)) + string.Concat((volumes?.Diagnostics??Enumerable.Empty<string>()).Concat(tensorDiagnostics.Values).Select(reason=>"\n"+reason)) + (dirty ? "\nLoading visible tiles…" : "") +
                         string.Join("", Session.Scene.Representations.Where(e => e.Parameters["reason"]?.Type == JTokenType.String).Select(e => "\n" + (string)e.Parameters["entity_path"] + ": " + (string)e.Parameters["reason"]));
                 }
                 catch (Exception error) { PresentationError = Status = error.Message; dirty = false; }
@@ -375,6 +385,7 @@ namespace RerunXR.Presentation
                 plot.GetComponent<Canvas>().enabled &= plotMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             UpdateRecordedTextPanels();
+            UpdateTensorPanels();
             UpdateLoadGovernor();
             if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive(motion.Visibility != WorkspaceVisibility.Hidden || !Ready);
             if (panel != null)
@@ -402,7 +413,7 @@ namespace RerunXR.Presentation
             if (!Ready || Session == null || Time.unscaledTime - lastScrub < .1f) return;
             lastScrub = Time.unscaledTime;
             var definition = Session.ActiveTimeline; if (definition == null) return;
-            volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback(); grids.CancelObsoletePlayback(); voxels.CancelObsoletePlayback();
+            CancelObsoleteTensors(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback(); grids.CancelObsoletePlayback(); voxels.CancelObsoletePlayback();
             SendReplayControl(new { type = "step_request", direction = direction < 0 ? -1 : 1 });
         }
         void PumpVideo()
@@ -449,7 +460,7 @@ namespace RerunXR.Presentation
         {
             if(!Ready||Session==null||!LiveSourceCatalog.Negotiated(Session.Hello))return;
             pendingTime=null;
-            volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
+            CancelObsoleteTensors(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
             SendReplayControl(LiveSourceCatalog.FollowRequest(Session.Hello,Session.Timeline.Current.mode!="follow_live"));
         }
         public void TogglePlayback()
@@ -485,7 +496,7 @@ namespace RerunXR.Presentation
             var next = Session.Timelines[(index + 1) % Session.Timelines.Count];
             QueueTime(next.name, next.Bounds.Start);
         }
-        void QueueTime(string timeline, long time) { volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback(); grids.CancelObsoletePlayback(); voxels.CancelObsoletePlayback(); pendingTimeline = timeline; pendingTime = time; }
+        void QueueTime(string timeline, long time) { CancelObsoleteTensors(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback(); grids.CancelObsoletePlayback(); voxels.CancelObsoletePlayback(); pendingTimeline = timeline; pendingTime = time; }
         async void FlushTimeRequest()
         {
             if (!pendingTime.HasValue || Time.unscaledTime < nextTimeRequest || Session == null || lifetime == null) return;
@@ -498,7 +509,7 @@ namespace RerunXR.Presentation
         async void SetSubscription(bool visible)
         {
             var session = Session; var cancellation = lifetime.Token; subscriptionRequested = visible;
-            try { await session.SendAsync(new { type = "subscribe_request", views = visible ? (WorkspacePanels?.VisibleViews ?? new uint[] { 0 }) : Array.Empty<uint>() }, cancellation); }
+            try { await session.SendAsync(new { type = "subscribe_request", views = visible ? (WorkspacePanels?.VisibleViews ?? new uint[] { 0 }) : Array.Empty<uint>(), active_tabs = WorkspacePanels?.ActiveTabOverrides, visibility = WorkspacePanels?.VisibilityOverrides }, cancellation); }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
         }
@@ -547,7 +558,9 @@ namespace RerunXR.Presentation
         }
         public void FocusEntity(PresentationKey key)
         {
+            if(Session?.Scene.Representations.Any(entity=>entity.Key.Equals(key)&&entity.Parameters["interactive"]?.Value<bool>()==false)==true)return;
             SetSelection(key);
+            if(points.SpatialViews?.FocusEntity(key)==true)return;
             if (!TryGetSourceBounds(key.EntityIndex, out var bounds)) return;
             workspaceBounds = bounds; haveWorkspaceBounds = true;
             points.recordingCenter=bounds.center;
@@ -587,7 +600,7 @@ namespace RerunXR.Presentation
         public void SetSelection(PresentationKey? key)
         {
             SelectedEntity = key; selectionRevision = selectionDetailsRevision = -1;
-            WorkspacePanels?.SetSelected(key); images?.SetSelected(key); depthPanels?.SetSelected(key); videos?.SetSelected(key);
+            foreach(var tensor in TensorPanels)tensor.SetSelected(key); WorkspacePanels?.SetSelected(key); images?.SetSelected(key); depthPanels?.SetSelected(key); videos?.SetSelected(key);
             foreach (var plot in plotPanels.Values) plot.SetSelected(key);
             if (!key.HasValue) selection?.Clear();
         }
@@ -611,7 +624,7 @@ namespace RerunXR.Presentation
             if (Session == null || !SelectedEntity.HasValue) return null;
             var rep = Session.Scene.Representations.FirstOrDefault(e => e.entity_idx == SelectedEntity.Value.EntityIndex && e.kind != "unsupported");
             if(rep?.Parameters["rate_class"]?.Type==JTokenType.String)return rep.Parameters["rate_class"].Value<string>();
-            return rep?.kind == "image" ? ((bool?)rep.Parameters["transcoded"]==true?"video_transcoded":"images") : (rep?.kind == "mesh" || rep?.kind == "voxel_grid" || rep?.kind == "grid_map") ? "meshes" : (rep?.kind == "depth" || rep?.kind == "depth_panel") ? "depth" : rep?.kind == "points" || rep?.kind == "lines" || rep?.kind == "skeleton" || rep?.kind == "labels" || rep?.kind == "instances" ? "points" : null;
+            return (rep?.kind == "image"||rep?.kind=="tensor_panel") ? ((bool?)rep.Parameters["transcoded"]==true?"video_transcoded":"images") : (rep?.kind == "mesh" || rep?.kind == "voxel_grid" || rep?.kind == "grid_map") ? "meshes" : (rep?.kind == "depth" || rep?.kind == "depth_panel") ? "depth" : rep?.kind == "points" || rep?.kind == "lines" || rep?.kind == "skeleton" || rep?.kind == "labels" || rep?.kind == "instances" ? "points" : null;
         }
         public void RestoreViews() => WorkspacePanels?.RestoreViews();
         public void ChangeSelectedClassRate(int direction)
@@ -684,7 +697,7 @@ namespace RerunXR.Presentation
         bool TryWorkspaceWorldBounds(out Bounds world)
         {
             world=default;if(!haveWorkspaceBounds)return false;
-            var matrix=points.transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+            var matrix=points.SceneMatrixFor(points.SpatialViews?.HeroView??0);
             var min=workspaceBounds.min;var max=workspaceBounds.max;
             for(var i=0;i<8;i++)
             {
@@ -758,6 +771,6 @@ namespace RerunXR.Presentation
             WorkspacePanels.RateStepRequested += ChangeSelectedClassRate;
             var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
-        void OnDestroy() { lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
+        void OnDestroy() { ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
     }
 }

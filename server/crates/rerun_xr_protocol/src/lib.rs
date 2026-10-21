@@ -9,6 +9,7 @@ pub mod lines;
 pub mod meshes;
 pub mod point_style;
 pub mod poses;
+pub mod scalar_images;
 pub mod series;
 pub mod video;
 pub mod volumes;

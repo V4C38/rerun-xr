@@ -15,8 +15,13 @@ namespace RerunXR.Presentation
         readonly List<ImageOverlayGraphic> overlays=new List<ImageOverlayGraphic>();
         readonly List<TextMeshProUGUI> labels=new List<TextMeshProUGUI>();
         readonly List<(float,string,Transform)> ordered=new List<(float,string,Transform)>();
+        ImageComposition shownComposition;
+        Rect? sharedViewport;
+        readonly List<(MaskableGraphic Graphic,float Order,string Identity)> externalGraphics=new List<(MaskableGraphic,float,string)>();
+        public void SetViewport(Rect? value){if(sharedViewport==value)return;sharedViewport=value;shown=null;}
+        public void SetExternalGraphics(IEnumerable<(MaskableGraphic Graphic,float Order,string Identity)> values){var incoming=values.ToArray();if(incoming.Length==externalGraphics.Count&&incoming.Zip(externalGraphics,(a,b)=>ReferenceEquals(a.Graphic,b.Graphic)&&a.Order==b.Order&&a.Identity==b.Identity).All(equal=>equal))return;externalGraphics.Clear();externalGraphics.AddRange(incoming);foreach(var value in externalGraphics)value.Graphic.transform.SetParent(clip,false);shown=null;}
         RectTransform clip;RerunTheme theme;Material shared;ImagePanelRenderer images;SceneEntity shown;Rect rectangle;
-        Vector2 center;float scale;TMP_FontAsset font;
+        Vector2 center;float scale;TMP_FontAsset font;RawImage external;float externalOrder=-10;
         public int RasterCount{get;private set;}
         public int OverlayCount{get;private set;}
         public int LabelCount{get;private set;}
@@ -29,19 +34,23 @@ namespace RerunXR.Presentation
             primary.transform.SetParent(clip,false);primary.Initialize(shared);rasters.Add(primary);
             font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");if(font==null)throw new InvalidOperationException("Packaged Inter overlay font missing");
         }
+        public void InitializeExternal(RawImage raster,RerunTheme colors){external=raster;theme=colors;var root=new GameObject("Clipped native raster",typeof(RectTransform),typeof(RectMask2D));root.transform.SetParent(transform,false);clip=root.GetComponent<RectTransform>();raster.transform.SetParent(clip,false);font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");if(font==null)throw new InvalidOperationException("Packaged Inter overlay font missing");}
+        public void SetExternalOrder(float value){externalOrder=value;shown=null;}
+        public void HideOverlays(){foreach(var graphic in overlays)graphic.gameObject.SetActive(false);foreach(var label in labels)label.gameObject.SetActive(false);OverlayCount=LabelCount=0;shown=null;}
         Vector2 Map(double[] affine,Vector2 point){var x=affine[0]*point.x+affine[2]*point.y+affine[4];var y=affine[1]*point.x+affine[3]*point.y+affine[5];return new Vector2(((float)x-center.x)*scale,(center.y-(float)y)*scale);}
         static Vector2[] Corners(ImageRasterLayer layer)=>new[]{Vector2.zero,new Vector2(layer.SourceResolution[0],0),new Vector2(layer.SourceResolution[0],layer.SourceResolution[1]),new Vector2(0,layer.SourceResolution[1])};
         public bool Present(SceneEntity entity,ImageComposition composition,ImagePanelRenderer source,Rect content)
         {
-            if(composition.Rasters.Any(layer=>source.Get(layer.BlobId)==null))return false;
-            if(ReferenceEquals(shown,entity)&&rectangle==content)return true;
+            if(composition.Rasters.Any(layer=>(source==null||source.Get(layer.BlobId)==null)))return false;
+            if(ReferenceEquals(shown,entity)&&ReferenceEquals(shownComposition,composition)&&rectangle==content)return true;
             if(images!=null)images.ReleaseBorrowed(this);images=source;foreach(var layer in composition.Rasters)source.Borrow(this,layer.BlobId);
-            shown=entity;rectangle=content;clip.sizeDelta=content.size;clip.anchoredPosition=content.center;
+            shown=entity;shownComposition=composition;rectangle=content;clip.sizeDelta=content.size;clip.anchoredPosition=content.center;
             var sourceKind=(string)entity.Parameters["source_kind"]??"Image";var primary=composition.Rasters.FirstOrDefault(layer=>entity.blob_ids.Length>0&&layer.BlobId==entity.blob_ids[0]&&layer.SourceKind==sourceKind);
+            if(primary==null&&composition.Rasters.Length>0)primary=composition.Rasters[0];
             var size=primary?.SourceResolution??composition.CanvasResolution;var a=primary?.ImageFromPixel??composition.CanvasFromPixel;
             var corners=new[]{Vector2.zero,new Vector2(size[0],0),new Vector2(size[0],size[1]),new Vector2(0,size[1])};
-            var points=corners.Select(p=>new Vector2((float)(a[0]*p.x+a[2]*p.y+a[4]),(float)(a[1]*p.x+a[3]*p.y+a[5]))).ToArray();var min=points.Aggregate(Vector2.Min);var max=points.Aggregate(Vector2.Max);center=(min+max)*.5f;scale=Mathf.Min(content.width/Mathf.Max(.000001f,max.x-min.x),content.height/Mathf.Max(.000001f,max.y-min.y));
-            ordered.Clear();RasterCount=composition.Rasters.Length;OverlayCount=composition.Overlays.Length;LabelCount=0;
+            var points=corners.Select(p=>new Vector2((float)(a[0]*p.x+a[2]*p.y+a[4]),(float)(a[1]*p.x+a[3]*p.y+a[5]))).ToArray();var min=points.Aggregate(Vector2.Min);var max=points.Aggregate(Vector2.Max);if(sharedViewport is Rect viewport){min=viewport.min;max=viewport.max;}center=(min+max)*.5f;scale=Mathf.Min(content.width/Mathf.Max(.000001f,max.x-min.x),content.height/Mathf.Max(.000001f,max.y-min.y));
+            ordered.Clear();foreach(var item in externalGraphics)ordered.Add((item.Order,item.Identity,item.Graphic.transform));if(external!=null){external.rectTransform.anchoredPosition=Vector2.zero;external.rectTransform.sizeDelta=content.size;var quad=corners.Select(point=>Map(a,point)).ToArray();if(external is AffineVideoGraphic native)native.SetQuad(quad);ordered.Add((externalOrder,"raster:Video",external.transform));}RasterCount=composition.Rasters.Length;OverlayCount=composition.Overlays.Length;LabelCount=0;
             while(rasters.Count<RasterCount){var root=new GameObject("Image source layer",typeof(RectTransform),typeof(CanvasRenderer),typeof(FilteredImageGraphic));root.transform.SetParent(clip,false);var graphic=root.GetComponent<FilteredImageGraphic>();graphic.Initialize(shared);rasters.Add(graphic);}
             // Keep the legacy primary graphic identity while sorting all layers by source draw order.
             foreach(var graphic in rasters)graphic.gameObject.SetActive(false);
@@ -70,7 +79,7 @@ namespace RerunXR.Presentation
             ordered.Sort((left,right)=>{var order=left.Item1.CompareTo(right.Item1);return order!=0?order:StringComparer.Ordinal.Compare(left.Item2,right.Item2);});for(int i=0;i<ordered.Count;i++)ordered[i].Item3.SetSiblingIndex(i);
             return true;
         }
-        public void ResetPresentation(){shown=null;if(images!=null)images.ReleaseBorrowed(this);images=null;foreach(var graphic in rasters)graphic.gameObject.SetActive(false);foreach(var graphic in overlays)graphic.gameObject.SetActive(false);foreach(var label in labels)label.gameObject.SetActive(false);RasterCount=OverlayCount=LabelCount=0;}
+        public void ResetPresentation(){shown=null;shownComposition=null;if(images!=null)images.ReleaseBorrowed(this);images=null;foreach(var graphic in rasters)graphic.gameObject.SetActive(false);foreach(var graphic in overlays)graphic.gameObject.SetActive(false);foreach(var label in labels)label.gameObject.SetActive(false);RasterCount=OverlayCount=LabelCount=0;}
         void OnDestroy(){if(images!=null)images.ReleaseBorrowed(this);}
     }
 }

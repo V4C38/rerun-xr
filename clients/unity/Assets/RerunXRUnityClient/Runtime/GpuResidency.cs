@@ -82,7 +82,7 @@ namespace RerunXR.Presentation
         }
         readonly Dictionary<ulong, DepthResource> depths = new Dictionary<ulong, DepthResource>();
         readonly LinkedList<ulong> depthLru = new LinkedList<ulong>();
-        readonly Dictionary<PresentationKey, GraphicsBuffer> depthDraws = new Dictionary<PresentationKey, GraphicsBuffer>();
+        readonly Dictionary<DepthSampleKey, GraphicsBuffer> depthDraws = new Dictionary<DepthSampleKey, GraphicsBuffer>();
         long depthBytes;
         long lineBytes;
         readonly int capacity;
@@ -233,10 +233,12 @@ namespace RerunXR.Presentation
             }
             return required.All(id => Depth(id) != null);
         }
-        public GraphicsBuffer DepthDraw(PresentationKey entity)
+        public GraphicsBuffer DepthDraw(PresentationKey entity)=>DepthDraw(new DepthSampleKey(entity,0));
+        public GraphicsBuffer DepthDraw(DepthSampleKey entity)
         {
             if (!depthDraws.TryGetValue(entity, out var buffer))
             {
+                if(depthDraws.Count>=DepthSamples.Maximum)throw new InvalidOperationException("Depth draw admission exceeds4096samples");
                 buffer = new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments | GraphicsBuffer.Target.Raw, 1, GraphicsBuffer.IndirectDrawArgs.size);
                 depthDraws.Add(entity, buffer);
             }
@@ -245,8 +247,10 @@ namespace RerunXR.Presentation
         public void KeepDepthDraws(IEnumerable<PresentationKey> entities)
         {
             var keep = new HashSet<PresentationKey>(entities);
-            foreach (var key in depthDraws.Keys.Where(k => !keep.Contains(k)).ToArray()) { depthDraws[key].Dispose(); depthDraws.Remove(key); }
+            foreach (var key in depthDraws.Keys.Where(k => !keep.Contains(k.Entity)).ToArray()) { depthDraws[key].Dispose(); depthDraws.Remove(key); }
         }
+        public int DepthDrawCount=>depthDraws.Count;
+        public void KeepDepthSampleDraws(IEnumerable<DepthSampleKey> samples){var keep=new HashSet<DepthSampleKey>(samples);foreach(var key in depthDraws.Keys.Where(key=>!keep.Contains(key)).ToArray()){depthDraws[key].Dispose();depthDraws.Remove(key);}}
         public void Dispose() { Volumes?.Dispose(); Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); foreach (var depth in depths.Values) depth.Buffer.Dispose(); foreach (var draw in depthDraws.Values) draw.Dispose(); }
     }
 }

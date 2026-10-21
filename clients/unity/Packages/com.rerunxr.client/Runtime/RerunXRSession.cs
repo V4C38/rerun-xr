@@ -106,6 +106,8 @@ namespace RerunXR.Client
         public JObject? Hello { get; private set; }
         public JObject? Recording { get; private set; }
         public JObject? Blueprint { get; private set; }
+        public BlueprintLayout? Layout { get; private set; }
+        public long BlueprintRevision { get; private set; }
         public JArray Recordings { get; private set; } = new JArray();
         public IReadOnlyList<TimelineDefinition> Timelines { get; private set; } = Array.Empty<TimelineDefinition>();
         public IReadOnlyList<uint> SubscribedViews { get; private set; } = new uint[] { 0 };
@@ -119,7 +121,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -195,7 +197,13 @@ namespace RerunXR.Client
                         var videoSample=new VideoSample(bytes);
                         if(Videos.Receive(videoSample))VideoSampleAvailable?.Invoke(videoSample.StreamId);
                         return "VSMP";
-                    case "IMG ": _ = new ImageTile(bytes); break;
+                    case "IMG ":
+                        if(bytes.Length>BinaryHeader.Size+4 && bytes[BinaryHeader.Size+4]==ScalarImageTile.Format) {
+                            if((Hello?["extensions"] as JArray)?.Values<string>().Contains("tensor_slices")!=true)throw new InvalidDataException("Scalar tensors were not negotiated");
+                            var scalar=new ScalarImageTile(bytes);
+                            foreach(var entity in Scene.Representations.Where(e=>e.kind=="tensor_panel"&&e.blob_ids.Contains(header.BlobId)))new TensorParameters(entity.Parameters).Validate(scalar);
+                        } else _ = new ImageTile(bytes);
+                        break;
                     default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }
                 outstandingBlobs.Remove(header.BlobId);
@@ -206,7 +214,10 @@ namespace RerunXR.Client
             if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Control frame exceeds session limit");
             var text = new UTF8Encoding(false, true).GetString(bytes);
             if (!text.EndsWith("\n", StringComparison.Ordinal)) throw new InvalidDataException("Control frame is missing newline");
-            var message = JObject.Parse(text); var type = (string?)message["type"] ?? throw new InvalidDataException("Control frame has no type");
+            var receivedMessage=JObject.Parse(text);var receivedType=(string?)receivedMessage["type"]??throw new InvalidDataException("Control frame has no type");
+            if(receivedType.StartsWith("metadata_",StringComparison.Ordinal)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("metadata_chunks")!=true)throw new InvalidDataException("Catalog chunks were not negotiated");
+            var message=metadataTransfer.Accept(receivedMessage);if(message==null)return receivedType;
+            var type=(string?)message["type"]??throw new InvalidDataException("Control frame has no type");
             switch (type)
             {
                 case "hello":
@@ -219,7 +230,7 @@ namespace RerunXR.Client
                     if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
-                    presentationResources.Clear(); outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
+                    presentationLoans.Clear(); outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
                     densities.Clear(); DensityRevision++; logRequests.Clear();
                     StopVideos();
                     Recording = message; Timelines = timelines; LiveRecordingRevision=0; break;
@@ -280,7 +291,9 @@ namespace RerunXR.Client
                     var logPage=RecordedLogPage.Read(message);
                     if(logRequests.TryGetValue(logPage.ViewId,out var expected)&&expected==logPage.RequestId&&SubscribedViews.Contains(logPage.ViewId))TextLogReceived?.Invoke(logPage);
                     break;
-                case "blueprint": Blueprint = message; break;
+                case "blueprint":
+                    var layout=BlueprintLayout.Read(message);
+                    Blueprint=message; Layout=layout; BlueprintRevision++; break;
                 case "time": Timeline.Apply(message.ToObject<TimeSnapshot>() ?? throw new InvalidDataException("Invalid time")); break;
                 case "scene":
                     if(message["volume_gpu_bytes"]!=null&&message["volume_gpu_bytes"]!.Type!=JTokenType.Integer)throw new InvalidDataException("Volume GPU budget must be an integer");
@@ -295,6 +308,10 @@ namespace RerunXR.Client
                     if(snapshot.entities.Any(entity=>entity!=null&&(entity.kind=="depth_panel"||entity.attachments?.Any(part=>part!=null&&part.kind=="depth_panel")==true)) &&
                         ((int?)Hello?["minor"]!=1 || (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true))throw new InvalidDataException("Depth panels were not negotiated");
                     if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true && snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.Parameters?["pose_blob_id"]!=null||(part.Parameters?["mesh_draws"] as JArray)?.OfType<JObject>().Any(draw=>draw["pose_blob_id"]!=null)==true))throw new InvalidDataException("Pose presentation was not negotiated");
+                    foreach(var tensor in snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Where(part=>part.kind=="tensor_panel")) {
+                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("tensor_slices")!=true)throw new InvalidDataException("Tensor panels were not negotiated");
+                        _=new TensorParameters(tensor.Parameters);
+                    }
                     if(snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="volume")&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true)throw new InvalidDataException("Volumes were not negotiated");
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
@@ -317,8 +334,16 @@ namespace RerunXR.Client
             }
             return type;
         }
-        readonly HashSet<ulong> presentationResources=new HashSet<ulong>();
-        public void RetainPresentationResources(IEnumerable<ulong> ids){presentationResources.Clear();presentationResources.UnionWith(ids);if(presentationResources.Count>65536)throw new InvalidDataException("Presentation resource retention exceeds bound");Blobs.SetRequired(Scene.Representations.SelectMany(e=>e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));}
+        readonly MetadataTransfer metadataTransfer=new MetadataTransfer();
+        readonly PresentationResourceLoans presentationLoans = new PresentationResourceLoans();
+        IEnumerable<ulong> presentationResources => presentationLoans.Ids;
+        public void RetainPresentationResources(IEnumerable<ulong> ids) => RetainPresentationResources("legacy", ids);
+        public void RetainPresentationResources(string owner, IEnumerable<ulong> ids)
+        {
+            presentationLoans.Set(owner, ids);
+            Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));
+        }
+        public void ReleasePresentationResources(string owner) => RetainPresentationResources(owner, Array.Empty<ulong>());
         async Task RequestMissingAsync(CancellationToken cancellation)
         {
             var available = 256 - outstandingBlobs.Count;
@@ -330,6 +355,6 @@ namespace RerunXR.Client
             outstandingBlobs.UnionWith(missing);
             await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
-        public void Dispose() { StopVideos(); socket.Dispose(); sender.Dispose(); }
+        public void Dispose() { metadataTransfer.Clear(); StopVideos(); socket.Dispose(); sender.Dispose(); }
     }
 }

@@ -12,7 +12,7 @@ use re_tf::{TransformForest, TransformFrameIdHash};
 use rerun_xr_protocol::{depth::DepthTile, lines::LineTile};
 use serde::Serialize;
 use std::collections::BTreeSet;
-pub use typed::{DepthPanel, TypedCameraEntity, typed_rate_fixture};
+pub use typed::{DepthHistory, DepthPanel, TypedCameraEntity, typed_rate_fixture};
 pub(crate) use typed::{camera_path as typed_camera_path, image_affine};
 
 #[derive(Clone, Debug, Serialize)]

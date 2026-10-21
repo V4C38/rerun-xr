@@ -387,6 +387,116 @@ fn panel(
         registration_image_from_pixel,
     })
 }
+pub struct DepthHistory {
+    pub panels: Vec<DepthPanel>,
+    pub reasons: Vec<String>,
+}
+impl StoreHub {
+    /// Original selected scalar rows with sample-time calibration and current-cursor camera TF.
+    #[allow(clippy::too_many_arguments)]
+    pub fn depth_history(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        path: &str,
+        window: [i64; 2],
+        cap: u32,
+        max_pixels: usize,
+        maximum: usize,
+    ) -> Result<DepthHistory> {
+        ensure!(
+            (1..=5).contains(&cap)
+                && (1..=rerun_xr_protocol::depth::MAX_DEPTH_PIXELS).contains(&max_pixels),
+            "Invalid depth history admission"
+        );
+        let mut samples = Vec::new();
+        for (encoded, component) in [
+            (false, a::DepthImage::descriptor_buffer().component),
+            (true, a::EncodedDepthImage::descriptor_blob().component),
+        ] {
+            let plan = self.history_plan(
+                store, timeline, cursor, path, component, window, cap, maximum,
+            )?;
+            for sample in plan.samples {
+                samples.push((
+                    sample.time,
+                    sample.row_id,
+                    encoded,
+                    plan.source_hz,
+                    plan.delivered_hz,
+                ));
+            }
+        }
+        samples.sort_by_key(|sample| (sample.0, sample.1));
+        ensure!(
+            samples.len() <= maximum,
+            "Depth history exceeds selected row admission"
+        );
+        let (_, recording) = self
+            .recordings
+            .iter_mut()
+            .find(|(id, _)| id.to_string() == store)
+            .context("Unknown depth history recording")?;
+        let timelines = recording.db.timelines();
+        let name = *timelines
+            .keys()
+            .find(|name| name.as_str() == timeline)
+            .context("Unknown depth history timeline")?;
+        recording
+            .transforms
+            .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
+        let path = EntityPath::from(path);
+        let mut panels = Vec::new();
+        let mut reasons = Vec::new();
+        let mut bytes = 0usize;
+        for (time, _, encoded, source_hz, delivered_hz) in samples {
+            match panel(
+                recording,
+                name,
+                &path,
+                Sample {
+                    time,
+                    source_hz,
+                    delivered_hz,
+                },
+                max_pixels,
+                encoded,
+                (cursor, true),
+            ) {
+                Ok(sample) => {
+                    if sample.projection.is_none()
+                        && reasons.len() < 16
+                        && let Some(reason) = &sample.cloud_reason
+                    {
+                        reasons.push(reason.clone());
+                    }
+                    bytes = bytes
+                        .checked_add(
+                            sample.tile.values.len()
+                                + sample
+                                    .tile
+                                    .source_indices
+                                    .as_ref()
+                                    .map_or(0, |indices| indices.len() * 4),
+                        )
+                        .context("Depth history residency overflow")?;
+                    ensure!(
+                        bytes <= 64 * 1024 * 1024,
+                        "Depth history exceeds64MiBCPU admission; narrow visible range"
+                    );
+                    panels.push(sample);
+                }
+                Err(error) => {
+                    if reasons.len() < 16 {
+                        reasons.push(error.to_string());
+                    }
+                }
+            }
+        }
+        Ok(DepthHistory { panels, reasons })
+    }
+}
 impl StoreHub {
     pub fn cameras_at_typed(
         &mut self,

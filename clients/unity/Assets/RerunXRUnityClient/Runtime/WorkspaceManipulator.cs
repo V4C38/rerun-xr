@@ -35,7 +35,7 @@ namespace RerunXR.Presentation
         void Update(){Poll(true);}
         [BeforeRenderOrder(-100)]
         void BeforeRender(){Poll(false);}
-        bool Captured=>presenter!=null && ((presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured));
+        bool Captured=>presenter!=null && ((presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured));
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;

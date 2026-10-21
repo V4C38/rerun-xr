@@ -37,6 +37,7 @@ namespace RerunXR.Presentation
             public bool Truncated;
             public PresentationKey Key;
             public uint Instance,PoseIndex;
+            public Transform[] Layers;
         }
         readonly List<Candidate> candidates = new List<Candidate>(4096);
         readonly List<Candidate> nearest = new List<Candidate>(4096);
@@ -98,8 +99,10 @@ namespace RerunXR.Presentation
         }
 
         [BeforeRenderOrder(300)]
+        public void RenderPass(){selectionDirty=true;Present();}
         void Present()
         {
+            var view=points?.RenderCamera??this.view;
             if (points == null || motion == null || view == null || !motion.ContentReady ||
                 motion.Visibility == WorkspaceVisibility.Hidden || candidates.Count == 0)
             { Hide(); return; }
@@ -112,9 +115,10 @@ namespace RerunXR.Presentation
                 nearest.Clear();
                 foreach (var source in candidates)
                 {
+                    if(!points.Allows(source.Key.ViewId))continue;
                     var candidate = source;
                     var anchor = source.Label.anchor;
-                    var position = matrix.MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
+                    var position = points.SceneMatrixFor(source.Key.ViewId).MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
                     candidate.Distance = (position - cameraPosition).sqrMagnitude;
                     nearest.Add(candidate);
                 }
@@ -142,10 +146,12 @@ namespace RerunXR.Presentation
                 item.Text.color = new Color32(label.rgba[0], label.rgba[1], label.rgba[2], 255);
                 item.Group.alpha = motion.Opacity * label.rgba[3] / 255f;
                 var anchor = label.anchor;
-                item.Root.position = matrix.MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
+                var scene=points.SceneMatrixFor(candidate.Key.ViewId);
+                item.Root.position = scene.MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
+                if(item.Layers==null)item.Layers=item.Root.GetComponentsInChildren<Transform>(true);foreach(var child in item.Layers)child.gameObject.layer=points.DrawLayer;
                 // Source-height text scales with the recording. Ordinary annotation chips retain room-scale legibility.
                 var parentScale = Mathf.Max(.000001f, Mathf.Abs(transform.lossyScale.y));
-                var sourceScale = Mathf.Max(matrix.GetColumn(0).magnitude, Mathf.Max(matrix.GetColumn(1).magnitude, matrix.GetColumn(2).magnitude));
+                var sourceScale = Mathf.Max(scene.GetColumn(0).magnitude, Mathf.Max(scene.GetColumn(1).magnitude, scene.GetColumn(2).magnitude));
                 var height = label.height_world.HasValue ? label.height_world.Value * sourceScale : .016f;
                 item.Root.localScale = Vector3.one * (height / 32 / parentScale);
                 var forward = item.Root.position - cameraPosition;

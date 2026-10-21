@@ -293,6 +293,13 @@ pub fn scene_videos(
         if views.is_empty() {
             continue;
         }
+        let canvas = hub.image_canvas_context(
+            store,
+            &client.timeline,
+            client.time,
+            &source.path,
+            [usize::from(source.width), usize::from(source.height)],
+        );
         let codec = source.codec.map(|codec| {
             serde_json::to_value(codec)
                 .unwrap()
@@ -392,7 +399,22 @@ pub fn scene_videos(
         }
         for view in views {
             let mut params = json!({"entity_path":source.path,"source_path":source.source_path,"video":true,"transcoded":!native,"decoder_failure":client.failed_video_entities.get(&entity_idx),"codec":codec,"source_identity":source.source_identity,"width":source.width,"height":source.height,"timescale":source.timescale,"target_pts":source.target_pts,"reason":reason,"panel_visible":true,"source_resolution":[source.width,source.height],"opacity":1,"filter":1});
+            params["preparing"] =
+                json!(reason.as_deref() == Some("Preparing server-transcoded video frame"));
             params["rate_class"] = json!(if native { "video" } else { "video_transcoded" });
+            params["panel_visible"] = json!(!client.spatial_video_views.contains(&view));
+            match &canvas {
+                Ok(canvas) => {
+                    params["image_from_pixel"] = json!(canvas.image_from_pixel);
+                    params["camera_path"] = json!(canvas.camera_path);
+                    params["image_plane"] = json!(canvas.plane.as_ref().map(|plane| plane.corners));
+                    params["canvas_reason"] = json!(canvas.reason);
+                }
+                Err(error) => {
+                    params["canvas_invalid"] = json!(true);
+                    params["canvas_reason"] = json!(error.to_string());
+                }
+            }
             let delivered = if let Some(frame) = &frame {
                 params["resolution"] = json!([frame.tile.width, frame.tile.height]);
                 params["sample_time"] = json!(frame.sample_time);

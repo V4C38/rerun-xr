@@ -21,6 +21,7 @@ namespace RerunXR.Client
         public int Filter{get;internal set;}=1;
         public int MinFilter{get;internal set;}=2;
         public long? SampleTime{get;internal set;}
+        public long? SourcePts{get;internal set;}
     }
     public sealed class ImageOverlayPrimitive
     {
@@ -54,6 +55,14 @@ namespace RerunXR.Client
         public ImageOverlayLayer[] Overlays{get;private set;}=Array.Empty<ImageOverlayLayer>();
         public ulong[] RequiredIds{get;private set;}=Array.Empty<ulong>();
         public int OverlayVertices{get;private set;}
+        /// <summary>Compose independently validated source snapshots without re-encoding pixels.</summary>
+        public static ImageComposition Combine(IEnumerable<ImageComposition> snapshots){
+            var inputs=snapshots.Take(65).ToArray();if(inputs.Length==0||inputs.Length>64)throw new InvalidDataException("Recorded canvas source count exceeds bound");
+            var rasters=inputs.SelectMany(input=>input.Rasters).ToArray();if(rasters.Length>192)throw new InvalidDataException("Recorded canvas raster count exceeds bound");
+            var overlays=new Dictionary<(uint,string),ImageOverlayLayer>();foreach(var input in inputs)foreach(var layer in input.Overlays){var key=(layer.EntityIndex,layer.SourceKind);if(!overlays.ContainsKey(key))overlays.Add(key,layer);}
+            var vertices=overlays.Values.Sum(layer=>layer.Primitives.Sum(primitive=>primitive.VertexCost));var labels=overlays.Values.Sum(layer=>layer.Primitives.Count(primitive=>primitive.Label!=null));if(vertices>MaximumOverlayVertices||labels>MaximumOverlayLabels)throw new InvalidDataException("Recorded canvas aggregate overlay budget exceeded");
+            return new ImageComposition{CanvasResolution=inputs[0].CanvasResolution,CanvasFromPixel=inputs[0].CanvasFromPixel,OverlayOnly=rasters.Length==0,Rasters=rasters.OrderBy(layer=>layer.DrawOrder).ThenBy(layer=>layer.SourceKind,StringComparer.Ordinal).ThenBy(layer=>layer.BlobId).ToArray(),Overlays=overlays.Values.OrderBy(layer=>layer.DrawOrder).ThenBy(layer=>layer.EntityPath,StringComparer.Ordinal).ThenBy(layer=>layer.SourceKind,StringComparer.Ordinal).ToArray(),RequiredIds=rasters.Select(layer=>layer.BlobId).Distinct().ToArray(),OverlayVertices=vertices};
+        }
         public static double[] Identity()=>new double[]{1,0,0,1,0,0};
         static double Number(JToken? token)
         {
@@ -80,12 +89,14 @@ namespace RerunXR.Client
         {
             var kind=Text(data["source_kind"],64,"Image");if(kind!="Image"&&kind!="EncodedImage"&&kind!="SegmentationImage"&&kind!="VideoTranscode")throw new InvalidDataException("Invalid image source kind");
             var opacity=Scalar(data,"opacity",1);if(opacity<0||opacity>1)throw new InvalidDataException("Invalid image opacity");var filter=data["filter"]==null?1:(int)Integer(data["filter"],1,3);if(kind=="SegmentationImage"&&filter!=1)throw new InvalidDataException("Segmentation filtering must preserve classes");
-            return new ImageRasterLayer{BlobId=id,SourceKind=kind,SourceResolution=Resolution(data["source_resolution"]??data["resolution"]),ImageFromPixel=Affine(data["image_from_pixel"]),Opacity=opacity,DrawOrder=Scalar(data,"draw_order",kind=="SegmentationImage"?0:-10),Filter=filter,MinFilter=kind=="SegmentationImage"?1:2,SampleTime=data["sample_time"]==null?null:Integer(data["sample_time"],long.MinValue,long.MaxValue)};
+            return new ImageRasterLayer{BlobId=id,SourceKind=kind,SourceResolution=Resolution(data["source_resolution"]??data["resolution"]),ImageFromPixel=Affine(data["image_from_pixel"]),Opacity=opacity,DrawOrder=Scalar(data,"draw_order",kind=="SegmentationImage"?0:-10),Filter=filter,MinFilter=kind=="SegmentationImage"?1:2,SampleTime=data["sample_time"]==null?null:Integer(data["sample_time"],long.MinValue,long.MaxValue),SourcePts=data["source_pts"]==null?null:Integer(data["source_pts"],long.MinValue,long.MaxValue)};
         }
-        public static ImageComposition Read(JObject parameters,IEnumerable<ulong> primary,IEnumerable<ulong> resources)
+        public static ImageComposition Read(JObject parameters,IEnumerable<ulong> primary,IEnumerable<ulong> resources)=>ReadCanvas(parameters,primary,resources,false);
+        public static ImageComposition ReadNative(JObject parameters)=>ReadCanvas(parameters,Array.Empty<ulong>(),Array.Empty<ulong>(),true);
+        static ImageComposition ReadCanvas(JObject parameters,IEnumerable<ulong> primary,IEnumerable<ulong> resources,bool native)
         {
             if(parameters["overlay_only"]!=null&&parameters["overlay_only"]!.Type!=JTokenType.Boolean)throw new InvalidDataException("Invalid overlay-only flag");
-            var ids=primary.ToArray();var overlayOnly=parameters["overlay_only"]?.Type==JTokenType.Boolean&&(bool)parameters["overlay_only"]!;
+            var ids=primary.ToArray();var overlayOnly=native||(parameters["overlay_only"]?.Type==JTokenType.Boolean&&(bool)parameters["overlay_only"]!);
             if(ids.Length!=(overlayOnly?0:1))throw new InvalidDataException("Invalid raster/overlay canvas resources");
             var canvasResolution=Resolution(parameters["source_resolution"]??parameters["resolution"]);var canvasAffine=Affine(parameters["image_from_pixel"]);
             var declared=new HashSet<ulong>(resources);var layers=new List<ImageRasterLayer>();if(!overlayOnly)layers.Add(Raster(parameters,ids[0]));

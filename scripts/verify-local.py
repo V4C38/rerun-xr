@@ -12,7 +12,9 @@ import urllib.request
 
 
 def run(*args):
-    subprocess.run(args, check=True)
+    result = subprocess.run(args)
+    if result.returncode:
+        raise RuntimeError(f"{Path(args[0]).name} verification exited {result.returncode}")
 
 
 def main():

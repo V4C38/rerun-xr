@@ -127,22 +127,22 @@ namespace RerunXR.Presentation
                 if(!failed.Contains(pair.Value.Blob)&&!pending.ContainsKey(pair.Key)&&!Visible.Any(v=>v.Entity.Key.Equals(pair.Key)&&v.Blob==pair.Value.Blob))pending[pair.Key]=pair.Value;
             Residency.Retain(RequiredBlobIds);return uploaded;
         }
-        void LateUpdate()
+        void LateUpdate()=>RenderPass();
+        public void RenderPass()
         {
             DrawnVolumes=0;
-            var camera=RenderCamera!=null?RenderCamera:points.view;
-            var canDraw=cube!=null&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&Visible.Any(v=>Residency.Get(v.Blob)!=null);
+            var camera=RenderCamera!=null?RenderCamera:points.RenderCamera;
+            var canDraw=cube!=null&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&Visible.Any(v=>points.Allows(v.Entity.view_id)&&Residency.Get(v.Blob)!=null);
             VolumeDepthRequirement.Set(this,camera,canDraw);
             if(!canDraw)return;
-            var scene=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
             foreach(var volume in Visible)
             {
-                var resource=Residency.Get(volume.Blob);if(resource==null)continue;
-                var matrix=scene*Matrix(volume.Parameters.world_from_volume);
+                if(!points.Allows(volume.Entity.view_id))continue;var resource=Residency.Get(volume.Blob);if(resource==null)continue;
+                var matrix=points.SceneMatrixFor(volume.Entity.view_id)*Matrix(volume.Parameters.world_from_volume);
                 var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,Manipulating);
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));
-                var render=new RenderParams(material){camera=camera,layer=RenderLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                var render=new RenderParams(material){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);DrawnVolumes++;
             }
         }

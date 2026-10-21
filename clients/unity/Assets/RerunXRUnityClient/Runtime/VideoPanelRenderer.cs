@@ -10,6 +10,8 @@ namespace RerunXR.Presentation
     /// <summary>One bounded decoder and immutable completed Y/UV pair per source; views share textures.</summary>
     public sealed class VideoPanelRenderer:MonoBehaviour
     {
+        public readonly HashSet<uint> ComposedViews=new HashSet<uint>();
+        public PointRenderer points;
         public MotionSystem motion;public RerunTheme theme;public Material material;public int MaxVideoPixels=921600;public int MaxUploadBytesPerFrame=4*1024*1024;
         int lastPumpFrame=-1,nextSource;
         public event Action<uint,ulong> SampleConsumed;
@@ -17,13 +19,15 @@ namespace RerunXR.Presentation
         public event Action<PresentationKey?> HoverChanged;
         public bool Captured{get;private set;}public long Revision{get;private set;}=-1;
         public bool Playing;
+        public ImagePanelRenderer Images;
+        readonly VideoCanvasSnapshots snapshots=new VideoCanvasSnapshots();public long OverlaySnapshotBytes=>snapshots.Bytes;
         public long CompletedFrames{get;private set;}public int VisibleCount=>panels.Count;
         sealed class Source
         {
             public VideoStreamConfiguration Config;public IVideoDecoder Decoder;public DecodedVideoFrame Future,Pending;
-            public Texture2D Y,UV;public Material Material;public long PresentedPts;public bool Presented;public bool Known;public int Matrix,Range;
+            public Texture2D Y,UV;public Material Material,PlaneMaterial;public long PresentedPts;public bool Presented;public bool Known;public int Matrix,Range;
         }
-        sealed class Panel{public SceneEntity Entity;public Canvas Canvas;public CanvasGroup Group;public RerunPanelChrome Chrome;public RawImage Pixels;}
+        sealed class Panel{public ImageLayerPresenter Layers;public SceneEntity OverlayIdentity;public SceneEntity Entity;public Canvas Canvas;public CanvasGroup Group;public RerunPanelChrome Chrome;public RawImage Pixels;}
         readonly Dictionary<uint,Source> sources=new Dictionary<uint,Source>();readonly Dictionary<PresentationKey,Panel> panels=new Dictionary<PresentationKey,Panel>();readonly Dictionary<uint,Rect> rectangles=new Dictionary<uint,Rect>();
         PresentationKey? selected,hovered;
         public void Configure(VideoStreamConfiguration configuration)
@@ -39,7 +43,8 @@ namespace RerunXR.Presentation
 #endif
             decoder.SampleConsumed+=id=>SampleConsumed?.Invoke(configuration.StreamId,id);
             var shader=material!=null?material.shader:Shader.Find("RerunXR/VideoYuv");if(shader==null){decoder.Dispose();throw new InvalidOperationException("VideoYuv shader missing");}
-            sources.Add(configuration.StreamId,new Source{Config=configuration,Decoder=decoder,Material=new Material(shader){name="Shared video YUV"}});
+            sources.Add(configuration.StreamId,new Source{Config=configuration,Decoder=decoder,Material=new Material(shader){name="Shared video YUV"},PlaneMaterial=new Material(shader){name="Shared video YUV frustum"}});
+            foreach(var panel in panels.Values.Where(panel=>panel.Entity.entity_idx==configuration.EntityIdx))if((long)panel.Entity.Parameters["target_pts"]==configuration.TargetPts)AddSnapshot(panel,panel.Entity);
         }
         public bool Enqueue(VideoSample sample)=>sources.TryGetValue(sample.StreamId,out var source)&&source.Decoder.Enqueue(sample);
         public void End(uint streamId){if(sources.TryGetValue(streamId,out var source))source.Decoder.End();}
@@ -52,24 +57,27 @@ namespace RerunXR.Presentation
         public Texture2D PresentedUV(uint streamId)=>sources.TryGetValue(streamId,out var source)?source.UV:null;
         public Material PresentedMaterial(uint streamId)=>sources.TryGetValue(streamId,out var source)?source.Material:null;
         public int ResidentTextureBytes=>sources.Values.Sum(source=>source.Y==null?0:source.Y.width*source.Y.height+source.UV.width*source.UV.height*2);
-        public void Stop(uint streamId){if(!sources.TryGetValue(streamId,out var source))return;source.Decoder.Dispose();if(source.Y!=null)Destroy(source.Y);if(source.UV!=null)Destroy(source.UV);Destroy(source.Material);sources.Remove(streamId);foreach(var panel in panels.Values.Where(panel=>panel.Entity.entity_idx==source.Config.EntityIdx))panel.Pixels.enabled=false;}
+        public void Stop(uint streamId){if(!sources.TryGetValue(streamId,out var source))return;source.Decoder.Dispose();if(source.Y!=null)Destroy(source.Y);if(source.UV!=null)Destroy(source.UV);Destroy(source.Material);Destroy(source.PlaneMaterial);sources.Remove(streamId);foreach(var panel in panels.Values.Where(panel=>panel.Entity.entity_idx==source.Config.EntityIdx)){panel.Pixels.enabled=false;RemoveSnapshots(panel);}}
         public void SetScene(IEnumerable<SceneEntity> entities,long revision)
         {
             var visible=entities.ToArray();var keep=new HashSet<PresentationKey>(visible.Select(entity=>entity.Key));
-            foreach(var key in panels.Keys.Where(key=>!keep.Contains(key)).ToArray()){Destroy(panels[key].Canvas.gameObject);panels.Remove(key);}
+            foreach(var key in planes.Keys.Where(key=>!keep.Contains(key)).ToArray()){Destroy(planes[key]);planes.Remove(key);}
+            foreach(var key in panels.Keys.Where(key=>!keep.Contains(key)).ToArray()){RemoveSnapshots(panels[key]);Destroy(panels[key].Canvas.gameObject);panels.Remove(key);}
             foreach(var entity in visible)
             {
                 if(!panels.TryGetValue(entity.Key,out var panel))
                 {
                     var root=new GameObject("Video panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.enabled=false;root.GetComponent<RectTransform>().sizeDelta=new Vector2(640,480);
                     var chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"Video",new Vector2(640,480));
-                    var pixels=new GameObject("YUV pixels",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));pixels.transform.SetParent(root.transform,false);var image=pixels.GetComponent<RawImage>();image.raycastTarget=false;image.uvRect=new Rect(0,1,1,-1);
-                    panel=new Panel{Canvas=canvas,Group=root.GetComponent<CanvasGroup>(),Chrome=chrome,Pixels=image};panels.Add(entity.Key,panel);
+                    var pixels=new GameObject("YUV pixels",typeof(RectTransform),typeof(CanvasRenderer),typeof(AffineVideoGraphic));pixels.transform.SetParent(root.transform,false);var image=pixels.GetComponent<RawImage>();image.raycastTarget=false;image.uvRect=new Rect(0,1,1,-1);
+                    panel=new Panel{Canvas=canvas,Group=root.GetComponent<CanvasGroup>(),Chrome=chrome,Pixels=image};panel.Layers=root.AddComponent<ImageLayerPresenter>();panel.Layers.InitializeExternal(image,theme);panels.Add(entity.Key,panel);
                 }
-                panel.Entity=entity;panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
+                AddSnapshot(panel,entity);panel.Entity=entity;panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
             }
             Revision=revision;RefreshChrome();
         }
+        void RemoveSnapshots(Panel panel){if(panel.Entity!=null)snapshots.Remove(panel.Entity.Key);panel.Layers?.ResetPresentation();}
+        void AddSnapshot(Panel panel,SceneEntity entity){var composition=ImageComposition.ReadNative(entity.Parameters);snapshots.Add(entity.Key,(long)entity.Parameters["target_pts"],composition);panel.OverlayIdentity=new SceneEntity{view_id=entity.view_id,entity_idx=entity.entity_idx,kind="video",Parameters=new JObject()};}
         Source For(Panel panel)=>sources.Values.FirstOrDefault(source=>source.Config.EntityIdx==panel.Entity.entity_idx);
         public int Pump()
         {
@@ -107,6 +115,7 @@ namespace RerunXR.Presentation
             }
             source.Y.LoadRawTextureData(frame.Y,width*height);source.UV.LoadRawTextureData(frame.UV,cw*ch*2);source.Y.Apply(false,false);source.UV.Apply(false,false);
             VideoColor.Resolve(source.Config,frame,out var matrix,out var range,out var known);
+            source.PlaneMaterial.SetTexture("_MainTex",source.Y);source.PlaneMaterial.SetTexture("_UvTex",source.UV);source.PlaneMaterial.SetInteger("_Matrix",matrix);source.PlaneMaterial.SetInteger("_FullRange",range);
             source.Material.SetTexture("_MainTex",source.Y);source.Material.SetTexture("_UvTex",source.UV);source.Material.SetInteger("_Matrix",matrix);source.Material.SetInteger("_FullRange",range);
             source.Known=known;source.Matrix=matrix;source.Range=range;source.PresentedPts=frame.Pts;source.Presented=true;CompletedFrames++;
             foreach(var panel in panels.Values.Where(panel=>panel.Entity.entity_idx==source.Config.EntityIdx))
@@ -117,19 +126,29 @@ namespace RerunXR.Presentation
         }
         void LateUpdate()
         {
-            Pump();var order=0;foreach(var panel in panels.Values.OrderBy(panel=>panel.Entity.view_id).ThenBy(panel=>panel.Entity.entity_idx))
+            Pump();RenderSpatialPass();var order=0;foreach(var panel in panels.Values.OrderBy(panel=>panel.Entity.view_id).ThenBy(panel=>panel.Entity.entity_idx))
             {
                 var source=For(panel);var visible=source!=null&&source.Presented;
                 if(visible&&!Playing){var expected=(long)panel.Entity.Parameters["target_pts"];visible=source.Config.TargetPts==expected&&source.PresentedPts==expected;}var position=new Vector3(0,.35f,0);var scale=.000625f*theme.xrScale;
                 if(rectangles.TryGetValue(panel.Entity.view_id,out var rectangle)){visible&=rectangle.width>0&&rectangle.height>0;position=new Vector3((rectangle.center.x-.5f)*1.6f,.35f+(.5f-rectangle.center.y)*.9f,0);scale=Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);}
-                PanelMotion.SetPersistenceKey(panel.Canvas.transform,"video:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.Canvas.transform,motion,world,rotation,scale,visible&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,order++);panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;panel.Group.alpha=animated.Opacity;
-                if(source==null)continue;panel.Pixels.enabled=visible;var content=panel.Chrome.ContentRect;var aspect=(float)source.Config.Width/source.Config.Height;var size=new Vector2(content.width,content.width/aspect);if(size.y>content.height)size=new Vector2(content.height*aspect,content.height);panel.Pixels.rectTransform.sizeDelta=size;panel.Pixels.rectTransform.anchoredPosition=content.center;
+                PanelMotion.SetPersistenceKey(panel.Canvas.transform,"video:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.Canvas.transform,motion,world,rotation,scale,visible&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,order++);panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;
+                if(source==null)continue;panel.Pixels.enabled=visible;var content=panel.Chrome.ContentRect;var aspect=(float)source.Config.Width/source.Config.Height;var size=new Vector2(content.width,content.width/aspect);if(size.y>content.height)size=new Vector2(content.height*aspect,content.height);if(!ComposedViews.Contains(panel.Entity.view_id)&&source.Presented&&snapshots.TryGet(panel.Entity.Key,source.PresentedPts,out var snapshot))panel.Layers.Present(panel.OverlayIdentity,snapshot.Composition,Images,content);else{panel.Layers.HideOverlays();((AffineVideoGraphic)panel.Pixels).ResetQuad();panel.Pixels.rectTransform.sizeDelta=size;panel.Pixels.rectTransform.anchoredPosition=Vector2.zero;}
                 if(source.Presented&&panel.Pixels.texture!=source.Y){panel.Pixels.texture=source.Y;panel.Pixels.material=source.Material;}
+            }
+        }
+        readonly Dictionary<PresentationKey,Mesh> planes=new Dictionary<PresentationKey,Mesh>();
+        readonly Vector3[] planeVertices=new Vector3[4];readonly Color[] planeColors=new Color[4];
+        public void RenderSpatialPass(){if(points==null||!motion.ContentReady||motion.Visibility==WorkspaceVisibility.Hidden)return;
+            foreach(var panel in panels.Values){if(!points.Allows(panel.Entity.view_id)||panel.Entity.Parameters["plane_visible"]?.Value<bool>()==false||panel.Entity.Parameters["image_plane"] is not JArray corners||corners.Count!=4)continue;var source=For(panel);if(source==null||!source.Presented)continue;
+                if(!planes.TryGetValue(panel.Entity.Key,out var mesh)){mesh=new Mesh{name="Native video calibrated plane"};mesh.MarkDynamic();mesh.vertices=new Vector3[4];mesh.uv=new[]{Vector2.up,Vector2.one,Vector2.right,Vector2.zero};mesh.triangles=new[]{0,1,2,0,2,3};planes.Add(panel.Entity.Key,mesh);}
+                for(var i=0;i<4;i++){planeVertices[i]=new Vector3((float)corners[i][0],(float)corners[i][1],(float)corners[i][2]);planeColors[i]=new Color(1,1,1,motion.Opacity);}mesh.vertices=planeVertices;mesh.colors=planeColors;mesh.RecalculateBounds();Graphics.RenderMesh(new RenderParams(source.PlaneMaterial){camera=points.RenderCamera,layer=points.DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off,receiveShadows=false},mesh,0,points.SceneMatrixFor(panel.Entity.view_id));
             }
         }
         public void SetViewRect(uint viewId,Rect rectangle)=>rectangles[viewId]=rectangle;
         public void SetSelected(PresentationKey? key){selected=key;RefreshChrome();}
         public bool PanelVisible(PresentationKey key)=>panels.TryGetValue(key,out var panel)&&panel.Canvas.enabled;
+        public bool TryPresentedComposition(PresentationKey key,out ImageComposition composition,out RawImage graphic)=>TryPresentedComposition(key,out composition,out graphic,out _);
+        public bool TryPresentedComposition(PresentationKey key,out ImageComposition composition,out RawImage graphic,out long pts){composition=null;graphic=null;pts=0;if(!panels.TryGetValue(key,out var panel))return false;var source=For(panel);if(source==null||!source.Presented||!snapshots.TryGet(key,source.PresentedPts,out var snapshot))return false;if(!Playing&&((long)panel.Entity.Parameters["target_pts"]!=source.Config.TargetPts||source.PresentedPts!=source.Config.TargetPts))return false;composition=snapshot.Composition;graphic=panel.Pixels;pts=source.PresentedPts;return true;}
         public RawImage PanelGraphic(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.Pixels:null;
         public RerunPanelChrome PanelChrome(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.Chrome:null;
         public Vector3[] PanelWorldCorners(PresentationKey key){if(!panels.TryGetValue(key,out var panel))return Array.Empty<Vector3>();var corners=new Vector3[4];panel.Canvas.GetComponent<RectTransform>().GetWorldCorners(corners);return corners;}
@@ -140,7 +159,7 @@ namespace RerunXR.Presentation
         public void Release(){Captured=false;hovered=null;RefreshChrome();HoverChanged?.Invoke(null);}
         void RefreshChrome(){foreach(var panel in panels.Values)panel.Chrome.SetState(hovered.HasValue&&hovered.Value.Equals(panel.Entity.Key),selected.HasValue&&selected.Value.EntityIndex==panel.Entity.entity_idx);}
         public void HidePresentation(){foreach(var panel in panels.Values)panel.Canvas.enabled=false;}
-        public void ResetScene(){Release();foreach(var id in sources.Keys.ToArray())Stop(id);foreach(var panel in panels.Values)Destroy(panel.Canvas.gameObject);panels.Clear();rectangles.Clear();Revision=-1;}
+        public void ResetScene(){Release();foreach(var mesh in planes.Values)Destroy(mesh);planes.Clear();foreach(var id in sources.Keys.ToArray())Stop(id);foreach(var panel in panels.Values){RemoveSnapshots(panel);Destroy(panel.Canvas.gameObject);}panels.Clear();snapshots.Clear();rectangles.Clear();Revision=-1;}
         void OnDestroy()=>ResetScene();
     }
 }

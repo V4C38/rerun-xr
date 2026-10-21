@@ -108,6 +108,7 @@ impl StoreHub {
             mesh_cap,
             None,
             &BTreeSet::new(),
+            None,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -131,6 +132,7 @@ impl StoreHub {
             mesh_cap,
             Some(options),
             &BTreeSet::new(),
+            None,
         )
     }
     /// Suppress only ordinary panel parts actually extracted by this negotiated
@@ -159,6 +161,30 @@ impl StoreHub {
             mesh_cap,
             options,
             converted_panels,
+            None,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn auxiliary_at_exact_sample(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        archetype: &str,
+        sample: i64,
+        options: &crate::pose_options::GeometryOptions,
+    ) -> Result<Vec<AuxiliaryEntity>> {
+        options.validate()?;
+        self.auxiliary_at_impl(
+            store,
+            timeline,
+            cursor,
+            &BTreeSet::new(),
+            10,
+            2,
+            Some(options),
+            &BTreeSet::new(),
+            Some((archetype, sample)),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -172,6 +198,7 @@ impl StoreHub {
         mesh_cap: u32,
         options: Option<&crate::pose_options::GeometryOptions>,
         converted_panels: &BTreeSet<String>,
+        history: Option<(&str, i64)>,
     ) -> Result<Vec<AuxiliaryEntity>> {
         ensure!(
             (1..=10).contains(&geometry_cap) && (1..=2).contains(&mesh_cap),
@@ -338,6 +365,9 @@ impl StoreHub {
                 .into_iter()
                 .filter(|name| archetypes.contains(*name))
             {
+                if history.is_some_and(|(selected, _)| selected != archetype) {
+                    continue;
+                }
                 let allowed = options.and_then(|options| {
                     if archetype == "rerun.archetypes.Mesh3D" {
                         options.mesh_paths.as_ref()
@@ -369,7 +399,13 @@ impl StoreHub {
                 } else {
                     None
                 };
-                let sampled = if let Some((component, cap)) = primary {
+                let sampled = if let Some((_, time)) = history {
+                    crate::sampling::Sample {
+                        time,
+                        source_hz: 0.,
+                        delivered_hz: 0.,
+                    }
+                } else if let Some((component, cap)) = primary {
                     let request = crate::sampling::SamplingQuery {
                         timeline: name,
                         cursor: time,

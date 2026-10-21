@@ -206,7 +206,7 @@ RvizCostmap and Costmap (IDs 1–12). Palette alpha and pinned sRGB-to-linear tr
 are preserved without artificial lighting. GPU goldens execute the original pinned
 WGSL on Metal; fixtures and provenance are in `tests/fixtures/colormaps`.
 
-`IMG ` payload: uint16 width, height; uint8 format, uint8 colorspace (1 = sRGB), two zero reserved bytes, then the body. Dimensions are 1–4,096 and pixels are 1–921,600. Format 4 is straight-alpha RGBA8, row-major from the top left, with exact length `8 + 4*width*height`. Format 1 is a JPEG container and format 2 is a PNG container; the body is the container, length `8 + container`, at most 4 MiB, and the JPEG SOF or PNG IHDR dimensions must match the header. Format 3 (R8) and every other format stay rejected, as do other color spaces and nonzero reserved bytes. `blob_id` still hashes the FourCC plus this whole payload, prefix included. Shared fixtures: [tests/fixtures/images.json](tests/fixtures/images.json) and [tests/fixtures/encoded-images.json](tests/fixtures/encoded-images.json).
+`IMG ` payload: uint16 width, height; uint8 format, uint8 colorspace (1 = sRGB), two zero reserved bytes, then the body. Dimensions are 1–4,096 and pixels are 1–921,600. Format 4 is straight-alpha RGBA8, row-major from the top left, with exact length `8 + 4*width*height`. Format 1 is a JPEG container and format 2 is a PNG container; the body is the container, length `8 + container`, at most 4 MiB, and the JPEG SOF or PNG IHDR dimensions must match the header. Legacy readers reject format 3 (R8) and other formats, other color spaces and nonzero reserved bytes. Negotiated minor-1 tensor slices additionally permit scalar format 5 with colorspace 0, as specified below. `blob_id` still hashes the FourCC plus this whole payload, prefix included. Shared fixtures: [tests/fixtures/images.json](tests/fixtures/images.json) and [tests/fixtures/encoded-images.json](tests/fixtures/encoded-images.json).
 
 Raw U8 `Image` with L, RGB or RGBA color model uses `kind:"image"`, exactly one IMG blob and pixel density counts. Params include `resolution:[w,h]`, `source_resolution:[w,h]`, `sample_time`, `opacity` (0–1), `filter` (1 = nearest), and `entity_path`. Source buffers must have an exact length, each dimension at most 16,384 and at most 64 MiB. L expands to RGB; missing alpha is opaque. Unchanged RGBA dimensions preserve every source byte. Reduction partitions source pixels into integer boxes and averages alpha-weighted sRGB channels and alpha, retaining the full image extent. This is an initial box reducer, not a linear-light area filter. The shared sampling grid handles static images, first appearance, flat/recursive clears and reverse scrubs. Source/delivered counts and `scene.decimated` identify reductions.
 
@@ -454,3 +454,74 @@ Budgets: `max_volume_voxels`1..16,777,216;`max_volume_edge`1..16,384 (negotiated
 Admission is aggregate and static-first. Shared immutable sources count once across views, dynamic epochs reserve overlap, and explicit old epochs including static budget-resize epochs remain charged before conversion. Impossible presence/budgets are rejected before publication. Fractional3D box reduction preserves original physical bounds; density/rate badges report reductions. Live transform-only updates reuse the presented scalar blob at the transforms cap, while scalar conversion remains capped2Hz. The bounded converted-volume cache participates in shared live memory accounting and is evicted before recorded history.
 
 Client GPU uploads copy bounded regions via raw staging buffer+compute into a3D texture; Texture3D.Apply is not used. Actual transfers consume the shared6MiB normal/2MiB manipulation allowance. Partial volumes remain unpublished. Forward playback keeps the last completed scalar/affine snapshot while a pinned next epoch receives bytes/uploads. Explicit paused seeks cancel stale work. Rendering uses pinned palettes/gamma/Beer-Lambert transfer, premultiplied alpha, opaque-depth termination and at most128 steps (64 while manipulating). Physical headset stereo/throughput remain hardware gates.
+
+## Recorded blueprint workspaces
+
+Negotiate `recorded_blueprint` with minor 1, `multi_view` and
+`entity_attachments` to replay the recording's active/default SDK blueprint.
+Blueprint views preserve source IDs, filters, origins, authored settings,
+Horizontal/Vertical/Grid/Tabs containers, shares, backgrounds and grid settings.
+The source-derived automatic layout remains the fallback when no blueprint exists.
+Unsupported view classes remain explicit cards. Original sampled history rows can
+share immutable resources while retaining independent per-view placements and
+per-sample depth calibration/RGB pairing.
+
+`subscribe_request` retains its `views` array and accepts optional `active_tabs`
+(container ID to child index) and `visibility` (view ID to boolean) JSON objects.
+Their keys are decimal ID strings. Unknown/duplicate IDs, invalid tabs and budgets
+reject the complete transaction. Limits are 64 active views, 8 Spatial3D, 32
+Spatial2D, 32 Tensor, 32 TimeSeries and 32 combined text panels; each document view
+has at most 64 source sections. Hidden views suppress extraction. Extra Spatial3D
+views use bounded 512×384 targets while sharing source GPU resources.
+
+Negotiated `metadata_chunks` transfers large `recording.entities` and
+`blueprint.views` inventories without enlarging the 4 MiB control-frame bound:
+
+- `metadata_begin {transfer_id,target,field,count,header}` begins one transfer.
+- `metadata_rows {transfer_id,offset,rows}` supplies ordered pages of at most 512 rows.
+- `metadata_end {transfer_id}` completes it; only then does the client validate and
+  replace the previous complete model.
+
+A transfer is bounded to 65,536 rows and 16 MiB. Mismatched IDs, offsets, totals,
+unknown transfer messages and incomplete replacement are rejected. Runtime panel
+pools and visible-view admission remain independent of retained catalog metadata.
+
+## Tensor slices
+
+`tensor_slices` requires minor 1 and `multi_view`. Each `tensor_panel` is keyed by
+`(view_id, entity_idx)` and references one immutable scalar IMG. The new explicit
+format 5 keeps IMG's eight-byte prefix: `u16 width,height; u8 format=5;
+u8 colorspace=0; u16 reserved=0`, followed by exactly `width*height` little-endian
+f32 samples in top-down row order. Dimensions are 1–4096 with at most 921,600
+pixels. Existing minor-0 and other IMG formats remain unchanged; legacy image
+readers reject format 5. Nonfinite samples and signed zero retain their bits.
+The shader filters scalar values before range normalization, clamping, gamma and
+one of the twelve pinned Rerun colormaps.
+
+Tensor metadata includes `dimensions` (size/name), resolved `selection`
+(width/height dimension and inversion, dimension-keyed indices, slider dimensions,
+source width/height), delivered width/height, `source_dtype`, source row/time,
+`static_data`, `value_range`, nullable `value_range_override`, `gamma`, `colormap`
+and `filter` (`Nearest`, `Linear`, `Bicubic`). The override remains nullable so a
+style-only change does not freeze an automatically changing source range.
+Recorded TensorSliceSelection/TensorScalarMapping and per-source Tensor value-range
+overrides seed each independent view. More than one present tensor in a recorded
+Tensor view yields the pinned viewer's explicit query diagnostic.
+
+`tensor_slice_request {view_id,entity_idx,controls}` sets the complete view-local
+controls object: `selection`, `colormap`, `gamma`, `filter`, and nullable
+`value_range`. Selection uses optional width/height objects
+`{dimension,invert}`, `indices` with decimal dimension-string keys, and optional
+`sliders`. Display axes must differ; dimensions/indices must fit the current shape.
+A supplied range needs distinct finite f32 endpoints; gamma is 0.01–100.
+Invalid requests return `request_failed` and preserve the accepted scene/settings.
+
+All eleven SDK numeric families are supported. In-budget slices narrow directly to
+GPU f32; reductions use finite fractional-area scalar means. Aggregate admission
+precedes conversion, gives static sources precedence, shares identical slices and
+reserves old/pending epochs. Scalar GPU buffers are separately bounded to 16 MiB;
+per-frame uploads are at most 1 MiB within the workspace's shared upload allowance.
+A playing view retains its last complete slice while a pinned replacement uploads;
+exact seeks cancel obsolete input. Four recycled dimension-slider controls page
+through all non-displayed dimensions. Axes/inversion, palette, filter, gamma and
+range controls use the existing nearest-panel pointer path.

@@ -115,13 +115,18 @@ namespace RerunXR.Presentation
             if(resources.TryGetValue(id,out var resource) && resource.Complete && resource.Built>0){min=resource.Min;max=resource.Max;return true;}
             min=max=default;return false;
         }
-        void LateUpdate()
+        SceneEntity[] presentations;
+        public void SetScene(IEnumerable<SceneEntity> entities){presentations=entities.Where(entity=>entity.kind=="instances").ToArray();}
+        IEnumerable<(uint,ulong)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)if(Visible.Contains(id))yield return (entity.view_id,id);}
+        void LateUpdate(){RenderPass();}
+        public void RenderPass()
         {
             if(points==null || motion==null || motion.Visibility==WorkspaceVisibility.Hidden)return;
-            var scene=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+
             properties.SetFloat("_Opacity",motion.Opacity);
-            foreach(var id in Visible)
+            foreach(var draw in Draws())
             {
+                if(!points.Allows(draw.Item1))continue;var id=draw.Item2;var scene=points.SceneMatrixFor(draw.Item1);
                 if(!resources.TryGetValue(id,out var resource) || !resource.Complete)continue;
                 foreach(var batch in resource.Batches)
                 {
@@ -133,7 +138,7 @@ namespace RerunXR.Presentation
                             var index=batch.Offset+i;var source=batch.Matrices[i];
                             var origin=scene.MultiplyPoint3x4(source.MultiplyPoint3x4(Vector3.zero));
                             var end=scene.MultiplyPoint3x4(source.MultiplyPoint3x4(Vector3.forward));
-                            var length=Vector3.Distance(origin,end);var camera=points.view;
+                            var length=Vector3.Distance(origin,end);var camera=(RenderCamera!=null?RenderCamera:points.RenderCamera);
                             var depth=Mathf.Max(.001f,Mathf.Abs(Vector3.Dot(origin-camera.transform.position,camera.transform.forward)));
                             var worldPerPixel=camera.orthographic?2*camera.orthographicSize/Mathf.Max(1,camera.pixelHeight):2*depth*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f)/Mathf.Max(1,camera.pixelHeight);
                             var radius=resource.Wire.Float(index,7)*worldPerPixel;
@@ -157,7 +162,7 @@ namespace RerunXR.Presentation
                     }
                     // Explicit bounds include shader-expanded Capsule segments. Automatic
                     // mesh bounds only describe the unit hemispheres and would cull long bodies.
-                    var render=new RenderParams(material){camera=RenderCamera??points.view,layer=RenderLayer,matProps=properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false,lightProbeUsage=LightProbeUsage.Off};
+                    var render=new RenderParams(material){camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer,matProps=properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false,lightProbeUsage=LightProbeUsage.Off};
                     Graphics.RenderMeshInstanced(render,resource.Wire.CapsuleDimensions?dimensionalCapsule:meshes[resource.Wire.Primitive],0,instanceData,batch.Matrices.Length);
                 }
             }

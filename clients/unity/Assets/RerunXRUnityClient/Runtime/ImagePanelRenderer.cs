@@ -15,6 +15,7 @@ namespace RerunXR.Presentation
     /// <summary>Bounded texture LRU. Row uploads stay hidden until the complete image is resident.</summary>
     public sealed class ImagePanelRenderer : MonoBehaviour
     {
+        public readonly HashSet<uint> ComposedViews=new HashSet<uint>();
         public MotionSystem motion;
         public RerunTheme theme;
         public PointRenderer points;
@@ -64,6 +65,7 @@ namespace RerunXR.Presentation
             if(!borrowers.TryGetValue(owner,out var ids))borrowers[owner]=ids=new HashSet<ulong>();ids.Add(id);return resource;
         }
         public void ReleaseBorrowed(object owner)=>borrowers.Remove(owner);
+        public bool TryPresentedComposition(PresentationKey key,out ImageComposition composition){composition=panels.TryGetValue(key,out var panel)?panel.PresentedComposition:null;return composition!=null;}
         public bool TryPresentedCanvas(PresentationKey key,out SceneEntity snapshot){snapshot=panels.TryGetValue(key,out var panel)?panel.PresentedEntity:null;return snapshot!=null;}
         public bool TryPresented(PresentationKey key,out ulong id,out Resource resource,out SceneEntity snapshot)
         {
@@ -373,12 +375,13 @@ namespace RerunXR.Presentation
                 PanelMotion.SetPersistenceKey(panel.Root.transform,"image:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
                 var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
-                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;panel.Group.alpha=animated.Opacity;
-                panel.Layers.Present(panel.PresentedEntity,panel.PresentedComposition,this,panel.Chrome.ContentRect);
+                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;
+                if(!ComposedViews.Contains(panel.Entity.view_id))panel.Layers.Present(panel.PresentedEntity,panel.PresentedComposition,this,panel.Chrome.ContentRect);else panel.Layers.ResetPresentation();
                 if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?"transcoded · ":"")+(panel.PresentedComposition.OverlayOnly?"2D overlays":ReferenceEquals(panel.PresentedEntity,panel.Entity)?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
                 if(r!=null)DrawPlane(panel,r);else{panel.RasterPlanes.Hide();panel.PlaneRenderer=null;panel.PlaneTexture=null;}
             }
         }
+        public void RenderSpatialPass(){foreach(var panel in panels.Values){var id=panel.PresentedId;var resource=id==0?null:Get(id);if(resource!=null)DrawPlane(panel,resource);}}
         void DrawPlane(Panel panel, Resource resource)
         {
             if (points == null) points = FindFirstObjectByType<PointRenderer>();
@@ -389,7 +392,7 @@ namespace RerunXR.Presentation
                 ownedMaterial = material = new Material(shader) { name = "RerunXR image plane" };
             }
             var shown=panel.PresentedEntity??panel.Entity;
-            var visible=points!=null&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&panel.Entity.Parameters["plane_visible"]?.Value<bool>()!=false;
+            var visible=points!=null&&points.Allows(panel.Entity.view_id)&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&panel.Entity.Parameters["plane_visible"]?.Value<bool>()!=false;
             panel.RasterPlanes.Apply(shown,panel.PresentedComposition,this,points,material,visible,motion.Opacity,drawOrder=>planeOrders.TryGetValue(drawOrder,out var order)?order:0);
             panel.PlaneRenderer=panel.RasterPlanes.PrimaryRenderer;panel.PlaneTexture=panel.RasterPlanes.PrimaryTexture;
         }

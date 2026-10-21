@@ -145,7 +145,7 @@ impl StoreHub {
         cap: u32,
         canonical: bool,
     ) -> Result<(String, Vec<PointEntity>)> {
-        self.points_at_impl(store, timeline, time, cap, canonical, None)
+        self.points_at_impl(store, timeline, time, cap, canonical, None, None)
     }
     pub fn points_at_with_options(
         &mut self,
@@ -163,6 +163,28 @@ impl StoreHub {
             cap,
             options.canonical_meshes,
             options.visible_paths.as_ref(),
+            None,
+        )
+    }
+    /// Exact admitted history row with current-cursor transforms and annotations.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn points_at_exact_sample(
+        &mut self,
+        store: &str,
+        timeline: &str,
+        cursor: i64,
+        sample: i64,
+        canonical: bool,
+        visible: Option<&std::collections::BTreeSet<String>>,
+    ) -> Result<(String, Vec<PointEntity>)> {
+        self.points_at_impl(
+            store,
+            timeline,
+            cursor,
+            30,
+            canonical,
+            visible,
+            Some(sample),
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -174,6 +196,7 @@ impl StoreHub {
         cap: u32,
         canonical: bool,
         visible: Option<&std::collections::BTreeSet<String>>,
+        exact_sample: Option<i64>,
     ) -> Result<(String, Vec<PointEntity>)> {
         let (_, recording) = self
             .recordings
@@ -205,18 +228,26 @@ impl StoreHub {
             if visible.is_some_and(|visible| !visible.contains(&path.to_string())) {
                 continue;
             }
-            let Some(sample) = crate::sampling::sample(
-                recording,
-                &crate::sampling::SamplingQuery {
-                    timeline: name,
-                    cursor: time,
-                    cap,
-                    temporal,
-                },
-                path,
-                positions,
-            )?
-            else {
+            let sample = if let Some(time) = exact_sample {
+                Some(crate::sampling::Sample {
+                    time,
+                    source_hz: 0.,
+                    delivered_hz: 0.,
+                })
+            } else {
+                crate::sampling::sample(
+                    recording,
+                    &crate::sampling::SamplingQuery {
+                        timeline: name,
+                        cursor: time,
+                        cap,
+                        temporal,
+                    },
+                    path,
+                    positions,
+                )?
+            };
+            let Some(sample) = sample else {
                 continue;
             };
             let sample_time = sample.time;

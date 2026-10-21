@@ -18,16 +18,27 @@ pub fn overlays(
     entities: &mut Vec<Value>,
     paths: &[String],
 ) -> Result<()> {
+    if client.shared_image_canvas && client.canvas_memberships.is_empty() {
+        return Ok(());
+    }
     // Query only image families that will actually be presented this snapshot.
     let mut receivers = entities
         .iter()
-        .filter(|e| e["kind"] == "image")
+        .filter(|e| {
+            (e["kind"] == "image" || e["kind"] == "video")
+                && e["params"]["canvas_invalid"] != true
+                && e["params"]["panel_visible"] != false
+        })
         .filter(|e| {
             client.layout.as_ref().is_none_or(|layout| {
-                layout.image_views.iter().any(|(id, path)| {
-                    client.subscribed.contains(id)
-                        && e["params"]["entity_path"].as_str() == Some(path)
-                })
+                layout
+                    .image_views
+                    .iter()
+                    .chain(&layout.video_views)
+                    .any(|(id, path)| {
+                        client.subscribed.contains(id)
+                            && e["params"]["entity_path"].as_str() == Some(path)
+                    })
             })
         })
         .map(|e| {
@@ -40,6 +51,8 @@ pub fn overlays(
             )
         })
         .collect::<Vec<_>>();
+    receivers.sort();
+    receivers.dedup();
     let inventory = hub.inventory();
     let camera_paths = inventory
         .as_array()
@@ -79,15 +92,16 @@ pub fn overlays(
             receivers.push((origin.clone(), camera));
         }
     }
-    if receivers.is_empty() {
+    if receivers.is_empty() && !client.shared_image_canvas {
         return Ok(());
     }
     let visible = paths
         .iter()
         .filter(|path| {
-            receivers
-                .iter()
-                .any(|(image, camera)| within(path, camera.as_deref().unwrap_or(image)))
+            client.shared_image_canvas
+                || receivers
+                    .iter()
+                    .any(|(image, camera)| within(path, camera.as_deref().unwrap_or(image)))
         })
         .cloned()
         .collect::<BTreeSet<_>>();
@@ -111,26 +125,40 @@ pub fn overlays(
     let copies = candidates
         .iter()
         .map(|candidate| {
-            let count = receivers
-                .iter()
-                .filter(|(origin, camera)| {
-                    matches_family(
-                        origin,
-                        camera.as_deref(),
-                        &candidate.path,
-                        candidate.camera_path.as_deref(),
-                    )
-                })
-                .map(|(origin, _)| {
-                    client.layout.as_ref().map_or(1, |layout| {
+            if client.shared_image_canvas {
+                return (
+                    candidate.key(),
+                    client
+                        .canvas_memberships
+                        .values()
+                        .filter(|members| members.contains(&candidate.path))
+                        .count(),
+                );
+            }
+            let mut view_ids = BTreeSet::new();
+            for (origin, camera) in &receivers {
+                if !matches_family(
+                    origin,
+                    camera.as_deref(),
+                    &candidate.path,
+                    candidate.camera_path.as_deref(),
+                ) {
+                    continue;
+                }
+                if let Some(layout) = &client.layout {
+                    view_ids.extend(
                         layout
                             .image_views
                             .iter()
+                            .chain(&layout.video_views)
                             .filter(|(id, path)| path == origin && client.subscribed.contains(id))
-                            .count()
-                    })
-                })
-                .sum::<usize>();
+                            .map(|(id, _)| *id),
+                    );
+                } else {
+                    view_ids.insert(0);
+                }
+            }
+            let count = view_ids.len();
             (candidate.key(), count)
         })
         .filter(|(_, count)| *count > 0)
@@ -171,10 +199,13 @@ pub fn overlays(
         }
     }
     for (origin, camera) in &receivers {
-        if entities
-            .iter()
-            .any(|e| e["kind"] == "image" && e["params"]["entity_path"].as_str() == Some(origin))
-        {
+        if client.shared_image_canvas {
+            continue;
+        }
+        if entities.iter().any(|e| {
+            (e["kind"] == "image" || e["kind"] == "video")
+                && e["params"]["entity_path"].as_str() == Some(origin)
+        }) {
             continue;
         }
         let sources = overlays
@@ -191,10 +222,12 @@ pub fn overlays(
         entities.push(json!({"entity_idx":client.entities[&first.path],"view_id":0,"kind":"image_overlay_panel","blob_ids":[],"resource_blob_ids":[],
             "params":{"entity_path":first.path,"canvas_origin":origin,"camera_path":camera,"overlay_only":true,"source_resolution":resolution,"resolution":resolution,"image_from_pixel":affine,"opacity":1,"filter":1,"image_layers":[],"rate_class":"images","presentation":"overlay-only canvas; source raster absent"}}));
     }
-    for image in entities
-        .iter_mut()
-        .filter(|e| e["kind"] == "image" || e["kind"] == "image_overlay_panel")
-    {
+    for image in entities.iter_mut().filter(|e| {
+        e["kind"] == "image" || e["kind"] == "video" || e["kind"] == "image_overlay_panel"
+    }) {
+        if client.shared_image_canvas {
+            continue;
+        }
         let path = image["params"]["canvas_origin"]
             .as_str()
             .or_else(|| image["params"]["entity_path"].as_str())
@@ -211,11 +244,44 @@ pub fn overlays(
             .collect::<Result<Vec<_>>>()?;
         image["params"]["overlay_layers"] = json!(layers);
     }
+    let mut grouped = BTreeMap::<String, Vec<_>>::new();
     for overlay in overlays {
-        let idx = client.entities[&overlay.path];
-        entities.push(json!({"entity_idx":idx,"view_id":0,"kind":"image_overlay","blob_ids":[],
-            "params":{"entity_path":overlay.path,"source_kind":overlay.source_kind,"camera_path":overlay.camera_path,"sample_time":overlay.sample_time,"reason":overlay.reason,"rate_class":"images"},
-            "rate":{"source_hz":overlay.source_hz,"delivered_hz":overlay.delivered_hz},"density":{"source":overlay.source_primitives,"delivered":overlay.primitives.len(),"unit":"primitives"}}));
+        grouped
+            .entry(overlay.path.clone())
+            .or_default()
+            .push(overlay);
+    }
+    for (path, overlays) in grouped {
+        let idx = client.entities[&path];
+        let first = &overlays[0];
+        let source = overlays
+            .iter()
+            .map(|overlay| overlay.source_primitives)
+            .sum::<usize>();
+        let delivered = overlays
+            .iter()
+            .map(|overlay| overlay.primitives.len())
+            .sum::<usize>();
+        let mut params = json!({"entity_path":path,"source_kind":first.source_kind,"camera_path":first.camera_path,"sample_time":first.sample_time,"reason":first.reason,"rate_class":"images"});
+        if client.shared_image_canvas {
+            let refs = overlays.iter().collect::<Vec<_>>();
+            let (resolution, affine) = if delivered == 0 {
+                ([1, 1], [1., 0., 0., 1., 0., 0.])
+            } else {
+                canvas(&refs)?
+            };
+            let mut layers = Vec::new();
+            for overlay in &overlays {
+                let mut value = serde_json::to_value(overlay)?;
+                value["entity_idx"] = json!(idx);
+                layers.push(value);
+            }
+            params["overlay_layers"] = json!(layers);
+            params["overlay_only"] = json!(true);
+            params["source_resolution"] = json!(resolution);
+            params["image_from_pixel"] = json!(affine);
+        }
+        entities.push(json!({"entity_idx":idx,"view_id":0,"kind":"image_overlay","blob_ids":[],"params":params,"rate":{"source_hz":first.source_hz,"delivered_hz":first.delivered_hz},"density":{"source":source,"delivered":delivered,"unit":"primitives"}}));
     }
     Ok(())
 }

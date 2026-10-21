@@ -33,6 +33,8 @@ re_async = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b
 re_redap_client = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
 re_log_channel = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
 
+re_arrow_json = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
+
 [profile.dev]
 debug = 1
 

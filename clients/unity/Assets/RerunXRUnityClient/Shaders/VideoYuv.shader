@@ -13,11 +13,15 @@ Shader "RerunXR/VideoYuv"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
+            #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
             #include "UnityCG.cginc"
+            #include "UnityUI.cginc"
+            float4 _ClipRect;
             sampler2D _MainTex,_UvTex;uint _Matrix,_FullRange;
             struct Input{float4 vertex:POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
-            struct Output{float4 vertex:SV_POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;UNITY_VERTEX_OUTPUT_STEREO};
-            Output Vert(Input input){UNITY_SETUP_INSTANCE_ID(input);Output output=(Output)0;UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);output.vertex=UnityObjectToClipPos(input.vertex);output.uv=input.uv;output.color=input.color;return output;}
+            struct Output{float4 vertex:SV_POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;float4 local:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
+            Output Vert(Input input){UNITY_SETUP_INSTANCE_ID(input);Output output=(Output)0;UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);output.vertex=UnityObjectToClipPos(input.vertex);output.uv=input.uv;output.color=input.color;output.local=input.vertex;return output;}
             float4 Frag(Output input):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -29,7 +33,14 @@ Shader "RerunXR/VideoYuv"
 #ifndef UNITY_COLORSPACE_GAMMA
                 rgb=float3(GammaToLinearSpaceExact(rgb.r),GammaToLinearSpaceExact(rgb.g),GammaToLinearSpaceExact(rgb.b));
 #endif
-                return float4(rgb,1)*input.color;
+                float4 result=float4(rgb,1)*input.color;
+#ifdef UNITY_UI_CLIP_RECT
+                result.a*=UnityGet2DClipping(input.local.xy,_ClipRect);
+#endif
+#ifdef UNITY_UI_ALPHACLIP
+                clip(result.a-.001);
+#endif
+                return result;
             }
             ENDHLSL
         }

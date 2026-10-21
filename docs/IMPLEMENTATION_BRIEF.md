@@ -16,7 +16,8 @@
 The active delivery is **adaptive replay, recorded layouts, paging and remaining views**, following
 accepted Go2, calibrated RGB-D, video, grid/voxel, affine geometry and image-composition
 features. Preserve the supplied Go2 recording as the regression baseline. Recorded
-blueprints, volume rendering and large-recording paging are being implemented in
+blueprints, tensor slices and static/4D MRI volumes are software accepted. Splats,
+large-recording paging and remaining panel features are being implemented in
 parallel. Implementation does not count as acceptance until ordinary-source, wire,
 Unity and package checks pass. Evidence is recorded in [PROGRESS.md](PROGRESS.md).
 Complete remaining M2 software dependencies and continue through M4–M7. M3 software
@@ -35,9 +36,10 @@ is accepted; all physical-device gates remain open.
 - Complete each feature against its required authentic recording, then continue to the next
   without another scope-selection discussion. Keep implementation tests focused and
   do broad build/regression runs at feature/integration boundaries.
-- Video formats, voxel grids, RGB-D, ROS lenses and general recorded blueprints remain
-  a named expansion backlog after Go2 acceptance. They do not gate this recording's
-  replay. Preserve the distinction between Go2 completion and the full M2 catalog.
+- Video formats, voxel grids, RGB-D and ROS lenses have passed their software checks.
+  Recorded blueprints have passed their software checks. Authentic finite-lifetime and
+  DELETEALL ROS evidence remains missing. Preserve the distinction between Go2
+  completion and the full M2 catalog.
 - Hardware verification remains separate. Do not use a hardware-only gate to hide
   unfinished software, or a synthetic fixture to replace real recording evidence.
 
@@ -605,7 +607,7 @@ Then the server sends `recordings`. Once a recording is active it sends `recordi
 | `rate_request` | `{entity_idx, hz \| null}`: a per-entity rate override; `null` returns to the class cap |
 | `blob_request` | `{blob_ids:[…]}`: blobs referenced by `scene` or `scene.prefetch` and missing from `BlobCache` |
 | `select_request` | `{entity_idx, instance?}` |
-| `tensor_slice_request` | `{view_id, indices:{dim: index}}` |
+| `tensor_slice_request` | negotiated minor 1: `{view_id, entity_idx, controls:{selection, colormap, gamma, filter, value_range}}`; complete typed selection and nullable range override are specified in `PROTOCOL.md` |
 | `table_request` | `{view_id, offset, limit, sort?}` |
 | `geo_view_request` | `{view_id, center:[lat, lon], zoom}` |
 | `writeback_request` | `{kind:"click", pos:[x,y,z], view_id, entity_path}` \| `{kind:"twist", linear:[3], angular:[3]}` \| `{kind:"stop"}` |
@@ -1603,6 +1605,16 @@ software gaps distinct from hardware-only gates and continue independent roadmap
 features while hardware is unavailable.
 
 ### M5 — Volumes, splats and remaining views
+
+Whole-feature delivery status: static/4D MRI volumes are software accepted.
+Tensor slices and recorded layouts are software accepted through source/wire,
+production GPU checks, authentic MRI replay, mixed native/JPEG canvases, all
+renderer regressions and a fresh signed ARM64 package. Splats and
+recording paging are being implemented independently. Continue through every
+remaining view and M6–M7; do not turn individual readers or tests into checkpoints.
+Keep original-source evidence distinct from SDK-authored regression layouts and
+synthetic lifecycle tests.
+
 - **3D:** `Volume3D` ray marching (static and 4D), `GaussianSplats3D` with `SplatSortPass`.
 - **Panels:**
   - tensor (slice selection, scalar mapping);

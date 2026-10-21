@@ -11,6 +11,7 @@ namespace RerunXR.Presentation
     public sealed class VoxelBrickRenderer:MonoBehaviour
     {
         public Material material;public PointRenderer points;public MotionSystem motion;public int RenderLayer;
+        public Camera RenderCamera;
         public int VisibleDrawCount{get;private set;}
         public int PresentationCount=>presented.Values.Sum(frame=>frame.Draws.Length);
         public long Revision{get;private set;}=-1;
@@ -79,16 +80,18 @@ namespace RerunXR.Presentation
             }
             return any;
         }
-        void LateUpdate()
+        void LateUpdate(){RenderPass();}
+        public void RenderPass()
         {
             VisibleDrawCount=0;if(points==null||motion==null)return;ApplyResources();
             if(material==null||!motion.ContentReady||motion.Visibility==WorkspaceVisibility.Hidden)return;
-            var display=transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
+
             foreach(var frame in presented.Values)foreach(var draw in frame.Draws)
             {
+                if(!points.Allows(frame.Entity.view_id))continue;
                 var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;
-                var matrix=display*draw.RootFromBrick;draw.Properties.SetBuffer("_Mesh",resource.Buffer);draw.Properties.SetMatrix("_Scene",matrix);draw.Properties.SetFloat("_Opacity",motion.Opacity*frame.Parameters.Opacity);
-                Graphics.RenderPrimitives(new RenderParams(material){matProps=draw.Properties,worldBounds=BoundsFor(resource.Tile,matrix),layer=RenderLayer,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false},MeshTopology.Triangles,resource.Tile.Indices);VisibleDrawCount++;
+                var matrix=points.SceneMatrixFor(frame.Entity.view_id)*draw.RootFromBrick;draw.Properties.SetBuffer("_Mesh",resource.Buffer);draw.Properties.SetMatrix("_Scene",matrix);draw.Properties.SetFloat("_Opacity",motion.Opacity*frame.Parameters.Opacity);
+                Graphics.RenderPrimitives(new RenderParams(material){matProps=draw.Properties,worldBounds=BoundsFor(resource.Tile,matrix),camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false},MeshTopology.Triangles,resource.Tile.Indices);VisibleDrawCount++;
             }
         }
         public void InvalidateScene(){Revision=-1;}

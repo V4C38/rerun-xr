@@ -148,3 +148,41 @@ mod tests {
         Ok(())
     }
 }
+
+/// Stable layout metadata is not a clock stream. Repeating it on every playback
+/// tick can starve blob requests behind dozens of redundant UI model replacements.
+#[derive(Default)]
+pub struct MetadataGate {
+    last_blueprint: Option<u64>,
+}
+impl MetadataGate {
+    pub fn include(&mut self, frame: &serde_json::Value) -> anyhow::Result<bool> {
+        if frame["type"] != "blueprint" {
+            return Ok(true);
+        }
+        let identity = super::blob_id(*b"BPLN", &serde_json::to_vec(frame)?);
+        if self.last_blueprint == Some(identity) {
+            return Ok(false);
+        }
+        self.last_blueprint = Some(identity);
+        Ok(true)
+    }
+}
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+    #[test]
+    fn playback_suppresses_only_unchanged_blueprints() -> anyhow::Result<()> {
+        let mut gate = MetadataGate::default();
+        let mut frame = serde_json::json!({"type":"blueprint","views":[{"view_id":1,"view_from_root":[1,0,0,0,1,0,0,0,1,0,0,0]}]});
+        assert!(gate.include(&frame)?);
+        assert!(!gate.include(&frame)?);
+        frame["views"][0]["view_from_root"][9] = serde_json::json!(1);
+        assert!(gate.include(&frame)?);
+        for kind in ["scene", "time", "subscription", "error"] {
+            let frame = serde_json::json!({"type":kind});
+            assert!(gate.include(&frame)? && gate.include(&frame)?);
+        }
+        Ok(())
+    }
+}

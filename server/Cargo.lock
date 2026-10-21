@@ -3108,6 +3108,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "re_arrow_json"
+version = "0.39.0"
+source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
+dependencies = [
+ "arrow",
+ "re_chunk",
+ "re_chunk_store",
+ "re_log",
+ "re_log_types",
+ "re_sdk_types",
+ "re_tracing",
+ "re_tuid",
+ "re_workspace_hack",
+ "serde_json",
+ "thiserror 2.0.21",
+ "uuid",
+]
+
+[[package]]
 name = "re_arrow_util"
 version = "0.39.0"
 source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
@@ -4423,6 +4442,7 @@ dependencies = [
  "image",
  "mcap",
  "png",
+ "re_arrow_json",
  "re_async",
  "re_backoff",
  "re_chunk",

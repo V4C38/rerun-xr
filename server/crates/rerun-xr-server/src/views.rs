@@ -2,7 +2,7 @@
 use anyhow::{Context, Result, ensure};
 use rerun_xr_ingest::StoreHub;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 #[derive(Clone, Debug)]
 pub struct PlotView {
@@ -14,6 +14,7 @@ pub struct PlotView {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum ViewIdentity {
     Spatial,
+    Data(String, String),
     Image(String),
     Depth(String),
     Video(String),
@@ -24,7 +25,15 @@ enum ViewIdentity {
 }
 
 #[derive(Clone, Debug)]
+pub struct DataView {
+    pub settings: Value,
+    pub view_id: u32,
+    pub class: String,
+    pub path: String,
+}
+#[derive(Clone, Debug, Default)]
 pub struct Layout {
+    pub data_views: Vec<DataView>,
     pub image_views: Vec<(u32, String)>,
     pub depth_views: Vec<(u32, String)>,
     pub video_views: Vec<(u32, String)>,
@@ -32,6 +41,8 @@ pub struct Layout {
     pub text_log_views: Vec<(u32, Vec<String>)>,
     pub document_views: Vec<(u32, String)>,
     pub tree_view: u32,
+    pub recorded: Option<std::sync::Arc<rerun_xr_ingest::blueprint::RecordedBlueprint>>,
+    pub view_state: rerun_xr_ingest::blueprint::ViewState,
     // Append-only for this recording activation: removed sources retain their IDs.
     identities: BTreeMap<ViewIdentity, u32>,
 }
@@ -47,6 +58,7 @@ impl Layout {
         let entities = source["entities"]
             .as_object()
             .context("Missing source inventory entities")?;
+        let mut tensors = BTreeSet::new();
         let mut images = BTreeSet::new();
         let mut depths = BTreeSet::new();
         let mut videos = BTreeSet::new();
@@ -55,6 +67,13 @@ impl Layout {
             let descriptors = descriptors
                 .as_array()
                 .context("Invalid component inventory")?;
+            if descriptors
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|d| d.starts_with("rerun.archetypes.Tensor:"))
+            {
+                tensors.insert(path.clone());
+            }
             if descriptors.iter().filter_map(Value::as_str).any(|d| {
                 d.starts_with("rerun.archetypes.SegmentationImage:")
                     || d.starts_with("rerun.archetypes.Image:")
@@ -197,7 +216,21 @@ impl Layout {
                 (id, path)
             })
             .collect();
+        let data_views = tensors
+            .into_iter()
+            .map(|path| {
+                let id = next;
+                next += 1;
+                DataView {
+                    view_id: id,
+                    class: "Tensor".into(),
+                    settings: json!({}),
+                    path,
+                }
+            })
+            .collect();
         let mut result = Self {
+            data_views,
             text_log_views,
             document_views,
             image_views,
@@ -206,11 +239,19 @@ impl Layout {
             plot_views,
             tree_view: next,
             identities: BTreeMap::new(),
+            recorded: None,
+            view_state: Default::default(),
         };
         result.seed_identities();
         Ok(result)
     }
     fn seed_identities(&mut self) {
+        for view in &self.data_views {
+            self.identities.insert(
+                ViewIdentity::Data(view.class.clone(), view.path.clone()),
+                view.view_id,
+            );
+        }
         for (id, _) in &self.text_log_views {
             self.identities.insert(ViewIdentity::TextLog, *id);
         }
@@ -241,6 +282,31 @@ impl Layout {
     /// Rebuild membership after source growth without changing retained view IDs or subscriptions.
     /// Identity reservations survive disappearance/reappearance until recording activation ends.
     pub fn refreshed(&self, hub: &StoreHub, store: &str) -> Result<Self> {
+        if self.recorded.is_some() {
+            let mut layout = Self::recorded_from_hub(hub, store)?;
+            if let Some(model) = &layout.recorded {
+                layout.view_state.active_tabs = self
+                    .view_state
+                    .active_tabs
+                    .iter()
+                    .filter(|(id, index)| {
+                        model.containers.get(id).is_some_and(|container| {
+                            container.kind == rerun_xr_ingest::blueprint::ContainerKind::Tabs
+                                && **index < container.children.len()
+                        })
+                    })
+                    .map(|(id, index)| (*id, *index))
+                    .collect();
+                layout.view_state.visibility = self
+                    .view_state
+                    .visibility
+                    .iter()
+                    .filter(|(id, _)| model.views.contains_key(id))
+                    .map(|(id, visible)| (*id, *visible))
+                    .collect();
+            }
+            return Ok(layout);
+        }
         Self::from_hub(hub, store)?.reconcile_ids(self)
     }
     fn reconcile_ids(mut self, previous: &Self) -> Result<Self> {
@@ -262,6 +328,9 @@ impl Layout {
             registry.insert(key, id);
             Ok(id)
         };
+        for view in &mut self.data_views {
+            view.view_id = identify(ViewIdentity::Data(view.class.clone(), view.path.clone()))?;
+        }
         for (id, path) in &mut self.image_views {
             *id = identify(ViewIdentity::Image(path.clone()))?;
         }
@@ -284,8 +353,278 @@ impl Layout {
         self.identities = registry;
         Ok(self)
     }
+    pub fn recorded_from_hub(hub: &StoreHub, store: &str) -> Result<Self> {
+        let auto = Self::from_hub(hub, store)?;
+        let Some(recorded) = hub.recorded_blueprint(store)? else {
+            return Ok(auto);
+        };
+        if recorded.views.is_empty() && recorded.auto_views {
+            return Ok(auto);
+        }
+        let db = &hub
+            .recordings()
+            .find(|(id, _)| id.to_string() == store)
+            .context("Unknown recorded layout store")?
+            .1
+            .db;
+        let memberships = recorded.memberships(db, false)?;
+        let mut layout = Self {
+            data_views: Vec::new(),
+            text_log_views: Vec::new(),
+            document_views: Vec::new(),
+            identities: BTreeMap::new(),
+            image_views: Vec::new(),
+            depth_views: Vec::new(),
+            video_views: Vec::new(),
+            plot_views: Vec::new(),
+            tree_view: u32::MAX,
+            recorded: Some(recorded.clone()),
+            view_state: Default::default(),
+        };
+        for (id, view) in &recorded.views {
+            let members = &memberships[id];
+            let has = |path: &str| members.iter().any(|member| member.to_string() == path);
+            match view.wire_class.as_str() {
+                "Spatial2D" => {
+                    layout.image_views.extend(
+                        auto.image_views
+                            .iter()
+                            .filter(|(_, p)| has(p))
+                            .map(|(_, p)| (*id, p.clone())),
+                    );
+                    layout.depth_views.extend(
+                        auto.depth_views
+                            .iter()
+                            .filter(|(_, p)| has(p))
+                            .map(|(_, p)| (*id, p.clone())),
+                    );
+                    layout.video_views.extend(
+                        auto.video_views
+                            .iter()
+                            .filter(|(_, p)| has(p))
+                            .map(|(_, p)| (*id, p.clone())),
+                    );
+                }
+                "TextLog" => {
+                    let paths = auto
+                        .text_log_views
+                        .iter()
+                        .flat_map(|(_, paths)| paths)
+                        .filter(|p| has(p))
+                        .cloned()
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    if !paths.is_empty() {
+                        layout.text_log_views.push((*id, paths));
+                    }
+                }
+                "TextDocument" => {
+                    layout.document_views.extend(
+                        auto.document_views
+                            .iter()
+                            .filter(|(_, p)| has(p))
+                            .map(|(_, p)| (*id, p.clone())),
+                    );
+                }
+                "TimeSeries" => {
+                    let paths = auto
+                        .plot_views
+                        .iter()
+                        .flat_map(|v| &v.paths)
+                        .filter(|p| has(p))
+                        .cloned()
+                        .collect::<BTreeSet<_>>()
+                        .into_iter()
+                        .collect::<Vec<_>>();
+                    if !paths.is_empty() {
+                        layout.plot_views.push(PlotView {
+                            view_id: *id,
+                            name: view.name.clone(),
+                            units: String::new(),
+                            paths,
+                        });
+                    }
+                }
+                class => {
+                    layout.data_views.extend(
+                        auto.data_views
+                            .iter()
+                            .filter(|view| view.class == class && has(&view.path))
+                            .map(|view| DataView {
+                                view_id: *id,
+                                class: view.class.clone(),
+                                path: view.path.clone(),
+                                settings: recorded_data_settings(&recorded.views[id], &view.path),
+                            }),
+                    );
+                }
+            }
+        }
+        Ok(layout)
+    }
+    fn view_class(&self, id: u32) -> &str {
+        if let Some(view) = self.data_views.iter().find(|view| view.view_id == id) {
+            return &view.class;
+        }
+        if let Some(model) = &self.recorded {
+            return model
+                .views
+                .get(&id)
+                .map_or("Unknown", |view| view.wire_class.as_str());
+        }
+        if id == 0 {
+            return "Spatial3D";
+        }
+        if id == self.tree_view {
+            return "EntityTree";
+        }
+        if self.text_log_views.iter().any(|(view, _)| *view == id) {
+            return "TextLog";
+        }
+        if self.document_views.iter().any(|(view, _)| *view == id) {
+            return "TextDocument";
+        }
+        if self.plot_views.iter().any(|view| view.view_id == id) {
+            return "TimeSeries";
+        }
+        "Spatial2D"
+    }
+    /// All source views stay in metadata. Only this bounded initial subset extracts/allocates.
+    pub fn initial_subscriptions(&self) -> Result<HashSet<u32>> {
+        let available = if let Some(model) = &self.recorded {
+            model.active_views()?
+        } else {
+            self.known_views().into_iter().collect()
+        };
+        let mut result = HashSet::new();
+        let mut available = available.into_iter().collect::<Vec<_>>();
+        available.sort_by_key(|id| {
+            let priority = match self.view_class(*id) {
+                "Spatial3D" => 0,
+                "EntityTree" => 1,
+                "Spatial2D" => 2,
+                "TimeSeries" => 3,
+                "TextLog" => 4,
+                "TextDocument" => 5,
+                _ => 6,
+            };
+            (priority, *id)
+        });
+        let mut counts = BTreeMap::<&str, usize>::new();
+        for id in available {
+            if result.len() >= 64 {
+                break;
+            }
+            let class = self.view_class(id);
+            let limit = match class {
+                "Spatial3D" => 8,
+                "Spatial2D" | "TimeSeries" | "Tensor" => 32,
+                "TextLog" | "TextDocument" => 32,
+                _ => 64,
+            };
+            let bucket = if class == "TextLog" || class == "TextDocument" {
+                "Text"
+            } else {
+                class
+            };
+            if counts.get(bucket).copied().unwrap_or(0) >= limit {
+                continue;
+            }
+            if self
+                .document_views
+                .iter()
+                .filter(|(view, _)| *view == id)
+                .count()
+                > 64
+            {
+                continue;
+            }
+            result.insert(id);
+            *counts.entry(bucket).or_default() += 1;
+        }
+        self.validate_subscriptions(&result)?;
+        Ok(result)
+    }
+    pub fn validate_subscriptions(&self, subscribed: &HashSet<u32>) -> Result<()> {
+        ensure!(
+            subscribed.len() <= 64,
+            "Visible panel budget is64; hide a view before showing another"
+        );
+        let count = |class: &str| {
+            subscribed
+                .iter()
+                .filter(|id| self.view_class(**id) == class)
+                .count()
+        };
+        ensure!(
+            count("Spatial3D") <= 8,
+            "Visible Spatial3D budget is8; hide a spatial view first"
+        );
+        ensure!(
+            count("Spatial2D") <= 32,
+            "Visible image/depth/video panel budget is32"
+        );
+        ensure!(count("TimeSeries") <= 32, "Visible plot panel budget is32");
+        ensure!(count("Tensor") <= 32, "Visible Tensor panel budget is32");
+        ensure!(
+            count("TextLog") + count("TextDocument") <= 32,
+            "Visible text panel budget is32"
+        );
+        ensure!(
+            subscribed.iter().all(|id| self
+                .document_views
+                .iter()
+                .filter(|(view, _)| view == id)
+                .count()
+                <= 64),
+            "A recorded text panel exceeds64 source documents; narrow its view filter"
+        );
+        Ok(())
+    }
+    pub fn subscribed_blueprint(
+        &self,
+        coordinates: Value,
+        entities: &[Value],
+        subscribed: &HashSet<u32>,
+    ) -> Value {
+        let mut wire = self.blueprint(coordinates, entities);
+        if let Some(views) = wire["views"].as_array_mut() {
+            for view in views {
+                view["visible"] = json!(
+                    view["view_id"]
+                        .as_u64()
+                        .is_some_and(|id| subscribed.contains(&(id as u32)))
+                );
+            }
+        }
+        // Inactive inventory does not create thousands of layout children or TMP controls.
+        if let Some(containers) = wire["containers"].as_array_mut() {
+            for container in containers {
+                if let Some(children) = container["children"].as_array_mut() {
+                    children.retain(|child| {
+                        child["view_id"]
+                            .as_u64()
+                            .is_none_or(|id| subscribed.contains(&(id as u32)))
+                    });
+                }
+            }
+        }
+        let total = self.known_views().len();
+        if total > subscribed.len() {
+            wire["budget_notice"] = json!(format!(
+                "{}of{total}views shown. Panel budgets:64 total,32 text,32 image,32 plot,8 spatial. Page view controls to replace the visible subset; all source entities remain in the browser.",
+                subscribed.len()
+            ));
+        }
+        wire
+    }
     pub fn known_views(&self) -> Vec<u32> {
+        if let Some(recorded) = &self.recorded {
+            return recorded.views.keys().copied().collect();
+        }
         let mut ids = BTreeSet::from([0, self.tree_view]);
+        ids.extend(self.data_views.iter().map(|view| view.view_id));
         ids.extend(
             self.image_views
                 .iter()
@@ -303,6 +642,10 @@ impl Layout {
             json!({"view_id":0,"class":"Spatial3D","name":"Spatial scene","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(0)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}),
         ];
         let mut panels = Vec::new();
+        for view in &self.data_views {
+            views.push(json!({"view_id":view.view_id,"class":view.class,"name":view.path,"space_origin":"/","filter":[view.path],"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(view.view_id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
+            panels.push(json!({"view_id":view.view_id,"share":1}));
+        }
         for (id, path) in &self.image_views {
             views.push(json!({"view_id":id,"class":"Spatial2D","name":path,"space_origin":path,"filter":[path],"entity_idx":entities.iter().filter(|e|e["view_id"].as_u64()==Some(*id as u64)).map(|e|e["entity_idx"].clone()).collect::<Vec<_>>()}));
             panels.push(json!({"view_id":id,"share":1}));
@@ -333,13 +676,75 @@ impl Layout {
     }
 }
 
+fn recorded_data_settings(view: &rerun_xr_ingest::blueprint::View, path: &str) -> Value {
+    let mut settings = view.settings.as_ref().clone();
+    if let Some(tensor) = view
+        .entity_settings(&path.into())
+        .and_then(|overrides| overrides.get("Tensor"))
+    {
+        settings["Tensor"] = tensor.clone();
+    }
+    settings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
+    fn recorded_tensor_provider_keeps_full_settings_and_per_source_override() -> Result<()> {
+        let mut hub = StoreHub::default();
+        for message in rerun_xr_ingest::blueprint::fixture::messages()? {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        let model = hub.recorded_blueprint(&store)?.unwrap();
+        let mut view = model.views.values().next().unwrap().clone();
+        view.settings = std::sync::Arc::new(json!({
+            "TensorSliceSelection":{"width":{"dimension":2,"invert":true}},
+            "TensorScalarMapping":{"colormap":"Turbo","gamma":0.75},
+            "$entities":{"ViewContents/overrides/mri/t1/visualizers":{"Tensor":{"value_range":[0.0,1000.0]}}}
+        }));
+        let settings = recorded_data_settings(&view, "/mri/t1");
+        assert_eq!(settings["Tensor"]["value_range"], json!([0.0, 1000.0]));
+        assert_eq!(settings["TensorSliceSelection"]["width"]["invert"], true);
+        assert!(
+            recorded_data_settings(&view, "/mri/other")
+                .get("Tensor")
+                .is_none()
+        );
+        let mut plan = hub
+            .recorded_view_plan(
+                &store,
+                "frame",
+                15,
+                &model.active_views()?,
+                &Default::default(),
+            )?
+            .unwrap();
+        let id = *plan.subscribed.iter().next().unwrap();
+        let member = "/tensor/provider-only".to_owned();
+        let planned = plan.views.get_mut(&id).unwrap();
+        planned.view.wire_class = "Tensor".into();
+        planned.reason = Some("unnegotiated Tensor provider".into());
+        planned.members.insert(member.clone());
+        assert!(plan.views[&id].reason.is_some());
+        assert!(!plan.extraction_paths.contains(&member));
+        plan.enable_provider("Tensor")?;
+        assert!(plan.views[&id].reason.is_none());
+        assert!(plan.extraction_paths.contains(&member));
+        assert!(plan.enable_provider("UnimplementedMap").is_err());
+        Ok(())
+    }
+    #[test]
     fn growing_and_reappearing_sources_keep_view_ids_and_tree() -> Result<()> {
         let make = |images: Vec<(u32, &str)>, depths: Vec<(u32, &str)>, tree| {
             let mut layout = Layout {
+                data_views: vec![],
                 image_views: images.into_iter().map(|(i, p)| (i, p.into())).collect(),
                 depth_views: depths.into_iter().map(|(i, p)| (i, p.into())).collect(),
                 video_views: vec![],
@@ -353,6 +758,8 @@ mod tests {
                 }],
                 tree_view: tree,
                 identities: BTreeMap::new(),
+                recorded: None,
+                view_state: Default::default(),
             };
             layout.seed_identities();
             layout
@@ -396,6 +803,42 @@ mod tests {
         assert_eq!(blueprint["containers"][1]["kind"], "Vertical");
         assert_eq!(Layout::from_hub(&hub, &id)?.image_views, layout.image_views);
         assert!(Layout::from_hub(&hub, "missing").is_err());
+        Ok(())
+    }
+    #[test]
+    fn many_document_sources_keep_metadata_but_bound_initial_panel_admission() -> Result<()> {
+        let layout = Layout {
+            tree_view: 10001,
+            document_views: (1..=10000).map(|id| (id, format!("/docs/{id}"))).collect(),
+            ..Default::default()
+        };
+        let selected = layout.initial_subscriptions()?;
+        assert_eq!(selected.len(), 34);
+        assert!(selected.contains(&0) && selected.contains(&10001));
+        assert_eq!(
+            selected
+                .iter()
+                .filter(|id| layout.view_class(**id) == "TextDocument")
+                .count(),
+            32
+        );
+        let wire = layout.subscribed_blueprint(json!("RDF"), &[], &selected);
+        assert_eq!(wire["views"].as_array().unwrap().len(), 10002);
+        assert!(wire["budget_notice"].as_str().unwrap().contains("10002"));
+        assert!(
+            wire["containers"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|container| container["children"].as_array().unwrap().len() <= 64)
+        );
+        let mut invalid = selected.clone();
+        invalid.insert(9999);
+        assert!(layout.validate_subscriptions(&invalid).is_err());
+        let mut replacement = selected;
+        replacement.remove(&1);
+        replacement.insert(9999);
+        layout.validate_subscriptions(&replacement)?;
         Ok(())
     }
 }

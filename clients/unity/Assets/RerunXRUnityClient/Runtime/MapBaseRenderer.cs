@@ -24,6 +24,10 @@ namespace RerunXR.Presentation
         float radius=.3f,boundsRadius=-1;
         bool hovered,grabbed;
         string status;
+        RecordedViewStyle? recordedStyle;
+        public void SetRecordedStyle(RecordedViewStyle? style){recordedStyle=style;}
+        public bool AuthoredGridVisible=>recordedStyle?.GridVisible??true;
+        public int AuthoredBackgroundKind=>recordedStyle?.BackgroundKind??-1;
         public bool Loading {get;private set;}
         public string Error {get;private set;}
         public bool BaseVisible=>surface!=null && surface.enabled;
@@ -109,7 +113,7 @@ namespace RerunXR.Presentation
             anchor.SetTargetPose(center,workspace.targetYaw,1);
             if(!Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
             surface.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;
-            properties.SetColor("_BaseColor",theme.panel.linear);properties.SetColor("_GridColor",theme.stroke.linear);properties.SetColor("_HoverColor",theme.text.linear);properties.SetColor("_SelectionColor",theme.selection.linear);
+            properties.SetColor("_BaseColor",recordedStyle?.Background.linear??theme.panel.linear);properties.SetColor("_GridColor",recordedStyle?.Grid.linear??theme.stroke.linear);properties.SetInteger("_BackgroundKind",recordedStyle?.BackgroundKind??0);properties.SetFloat("_GridVisible",recordedStyle?.GridVisible==false?0:1);properties.SetColor("_EdgeColor",theme.stroke.linear);properties.SetColor("_HoverColor",theme.text.linear);properties.SetColor("_SelectionColor",theme.selection.linear);
             properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);
             properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity);properties.SetFloat("_Hovered",hovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
             properties.SetFloat("_Loading",Loading && !workspace.reducedMotion?theme.loadingEdgeAmplitude:0);properties.SetFloat("_Phase",(float)(Time.realtimeSinceStartupAsDouble*theme.loadingEdgeSpeed));surface.SetPropertyBlock(properties);

@@ -220,7 +220,7 @@ impl SceneParts {
                     )
                     .context("Aggregate volume GPU bytes overflow")?;
             }
-            if bytes.starts_with(b"IMG ") {
+            if bytes.starts_with(b"IMG ") && bytes.get(28) != Some(&5) {
                 ensure!(bytes.len() >= 28, "Truncated retained image");
                 let pixels = usize::from(u16::from_le_bytes([bytes[24], bytes[25]]))
                     * usize::from(u16::from_le_bytes([bytes[26], bytes[27]]));

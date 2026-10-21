@@ -4,14 +4,24 @@ mod image_session;
 #[cfg(test)]
 mod integration_tests;
 mod live_session;
+mod metadata_chunks;
 #[cfg(test)]
 mod panels_integration_tests;
 mod panels_session;
 mod playback;
 mod pose_session;
 mod primitive_counts;
+#[cfg(test)]
+mod recorded_2d_tests;
+mod recorded_auxiliary;
+mod recorded_depth;
+mod recorded_history;
+mod recorded_views;
+#[allow(dead_code)]
+mod retained_placements;
 mod scene_parts;
 mod spatial_session;
+mod tensor_session;
 mod video_delivery;
 mod video_session;
 mod video_transcode;
@@ -243,6 +253,19 @@ async fn send(socket: &mut WebSocket, value: Value) -> Result<()> {
     socket.send(Message::Text(encoded.into())).await?;
     Ok(())
 }
+async fn send_negotiated(socket: &mut WebSocket, value: Value, enabled: bool) -> Result<()> {
+    let frames = match metadata_chunks::encode(value, enabled) {
+        Ok(frames) => frames,
+        Err(error) => {
+            failure(socket, "metadata_limit", &error).await?;
+            return Err(error);
+        }
+    };
+    for frame in frames {
+        send(socket, frame).await?;
+    }
+    Ok(())
+}
 async fn failure(socket: &mut WebSocket, code: &str, error: impl std::fmt::Display) -> Result<()> {
     send(
         socket,
@@ -285,6 +308,8 @@ enum Request {
     },
     #[serde(rename = "textlog_request")]
     TextLog(panels_session::TextLogRequest),
+    #[serde(rename = "tensor_slice_request")]
+    TensorSlice(tensor_session::Request),
     #[serde(rename = "video_failed")]
     VideoFailed {
         stream_id: u32,
@@ -301,7 +326,33 @@ enum Request {
         budgets: Option<Value>,
     },
     #[serde(rename = "subscribe_request")]
-    Subscribe { views: Vec<u32> },
+    Subscribe {
+        views: Vec<u32>,
+        #[serde(default, deserialize_with = "u32_key_map")]
+        active_tabs: std::collections::BTreeMap<u32, usize>,
+        #[serde(default, deserialize_with = "u32_key_map")]
+        visibility: std::collections::BTreeMap<u32, bool>,
+    },
+}
+// Internally tagged enum buffering exposes JSON object keys as strings, not numeric
+// map-key deserializers. Parse these explicitly so actual UI tab requests work.
+fn u32_key_map<'de, D, V>(
+    deserializer: D,
+) -> std::result::Result<std::collections::BTreeMap<u32, V>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    V: serde::Deserialize<'de>,
+{
+    let values =
+        <std::collections::BTreeMap<String, V> as serde::Deserialize>::deserialize(deserializer)?;
+    values
+        .into_iter()
+        .map(|(key, value)| {
+            key.parse::<u32>()
+                .map(|key| (key, value))
+                .map_err(serde::de::Error::custom)
+        })
+        .collect()
 }
 fn parse(message: Message) -> Result<Request> {
     let Message::Text(text) = message else {
@@ -335,6 +386,10 @@ struct ClientSession {
     depth_cap: u32,
     depth_pixels: usize,
     depth_sources: usize,
+    tensor_encoded: std::collections::BTreeMap<(u64, usize), tensor_session::Encoded>,
+    tensor_slices: bool,
+    tensor_controls: std::collections::BTreeMap<(u32, u32), tensor_session::Controls>,
+    tensor_epochs: std::collections::BTreeMap<(u32, u32), tensor_session::Epoch>,
     volume: volume_session::Settings,
     volume_epochs: std::collections::BTreeMap<String, volume_session::Epoch>,
     volume_encoded: std::collections::BTreeMap<u64, (u64, Arc<Vec<u8>>)>,
@@ -372,6 +427,13 @@ struct ClientSession {
     video_transcoded_cap: u32,
     last_density: HashMap<String, Arc<rerun_xr_ingest::density::TimelineDensity>>,
     multi_view: bool,
+    metadata_chunks: bool,
+    recorded_blueprints: bool,
+    recorded_plan: Option<Arc<rerun_xr_ingest::blueprint::ViewPlan>>,
+    scope_paths: Option<std::collections::BTreeSet<String>>,
+    spatial_video_views: std::collections::BTreeSet<u32>,
+    shared_image_canvas: bool,
+    canvas_memberships: std::collections::BTreeMap<u32, std::collections::BTreeSet<String>>,
     layout: Option<views::Layout>,
     subscribed: HashSet<u32>,
     plot_windows: HashMap<u32, ([i64; 2], u32)>,
@@ -400,6 +462,10 @@ impl Default for ClientSession {
             depth_cap: 5,
             depth_pixels: 76_800,
             depth_sources: 0,
+            tensor_encoded: Default::default(),
+            tensor_slices: false,
+            tensor_controls: Default::default(),
+            tensor_epochs: Default::default(),
             volume: Default::default(),
             volume_epochs: Default::default(),
             volume_encoded: Default::default(),
@@ -436,6 +502,13 @@ impl Default for ClientSession {
             video_transcoded_cap: 5,
             last_density: HashMap::new(),
             multi_view: false,
+            metadata_chunks: false,
+            recorded_blueprints: false,
+            recorded_plan: None,
+            scope_paths: None,
+            spatial_video_views: Default::default(),
+            shared_image_canvas: false,
+            canvas_memberships: Default::default(),
             layout: None,
             subscribed: HashSet::new(),
             plot_windows: HashMap::new(),
@@ -689,7 +762,11 @@ impl ClientSession {
             timeline.time_type == "temporal",
             std::time::Instant::now(),
         )?);
-        let layout = views::Layout::from_hub(hub, &store)?;
+        let layout = if self.recorded_blueprints {
+            views::Layout::recorded_from_hub(hub, &store)?
+        } else {
+            views::Layout::from_hub(hub, &store)?
+        };
         self.depth_sources = layout.depth_views.len();
         self.image_origins = layout
             .image_views
@@ -700,7 +777,8 @@ impl ClientSession {
         self.subscribed = self
             .layout
             .as_ref()
-            .map(|layout| layout.known_views().into_iter().collect())
+            .map(|layout| layout.initial_subscriptions())
+            .transpose()?
             .unwrap_or_else(|| HashSet::from([0]));
         self.plot_windows.clear();
         self.series_registry = Default::default();
@@ -714,6 +792,9 @@ impl ClientSession {
         self.extraction_scope = None;
         self.follow_live = false;
         self.image_epochs.clear();
+        self.tensor_encoded.clear();
+        self.tensor_controls.clear();
+        self.tensor_epochs.clear();
         self.volume_epochs.clear();
         self.volume_encoded.clear();
         self.grid_cache = Arc::new(Mutex::new(rerun_xr_ingest::grids::GridCache::default()));
@@ -736,6 +817,19 @@ impl ClientSession {
         Ok(frames)
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
+        if self
+            .layout
+            .as_ref()
+            .is_some_and(|layout| layout.recorded.is_some())
+        {
+            return recorded_views::scene(self, hub);
+        }
+        self.scene_auto(hub)
+    }
+    fn scene_auto(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
+        if let Some(layout) = &self.layout {
+            layout.validate_subscriptions(&self.subscribed)?;
+        }
         let mut density_frames = self.density_frames(hub)?;
         let selected_store = self.store.clone();
         let store = selected_store.as_ref().context("No active recording")?;
@@ -776,6 +870,14 @@ impl ClientSession {
             .context("Unknown active recording")?
             .entities;
         self.refresh_entity_ids(hub, store, &all_paths)?;
+        let all_paths = all_paths
+            .into_iter()
+            .filter(|path| {
+                self.scope_paths
+                    .as_ref()
+                    .is_none_or(|scope| scope.contains(path))
+            })
+            .collect::<Vec<_>>();
         let retained = if let Some(scope) = &self.extraction_scope {
             self.scene_parts
                 .retained_footprint(&scope.due, &self.blobs)?
@@ -785,15 +887,27 @@ impl ClientSession {
         let point_available = self
             .budget
             .checked_sub(retained.points)
-            .context("Retained point views exceed budget")?;
+            .context("Retained point views exceed budget")?
+            / self
+                .recorded_plan
+                .as_ref()
+                .map_or(1, |plan| plan.spatial().count().max(1));
         let triangle_available = self
             .triangle_budget
             .checked_sub(retained.triangles)
-            .context("Retained mesh views exceed budget")?;
+            .context("Retained mesh views exceed budget")?
+            / self
+                .recorded_plan
+                .as_ref()
+                .map_or(1, |plan| plan.spatial().count().max(1));
         let instance_available = self
             .instance_budget
             .checked_sub(retained.instances)
-            .context("Retained primitive views exceed budget")?;
+            .context("Retained primitive views exceed budget")?
+            / self
+                .recorded_plan
+                .as_ref()
+                .map_or(1, |plan| plan.spatial().count().max(1));
         let poses = pose_session::prepare(self, hub, spatial_visible, &all_paths, &mut blobs)?;
         let scope = self.extraction_scope.clone();
         let options_for = |classes: &[scene_parts::Class]| {
@@ -871,7 +985,7 @@ impl ClientSession {
                         .iter()
                         .any(|(view, _)| self.subscribed.contains(view))
                 })) {
-            let mut excluded = std::collections::BTreeSet::new();
+            let mut excluded = recorded_views::excluded(self, hub);
             if !spatial_visible && let Some(layout) = &self.layout {
                 for (view, path) in &layout.depth_views {
                     if !self.subscribed.contains(view) {
@@ -907,7 +1021,7 @@ impl ClientSession {
                     self.time,
                     self.image_cap,
                     typed_pixels,
-                    &std::collections::BTreeSet::new(),
+                    &recorded_views::excluded(self, hub),
                 )?
                 .into_iter()
                 .filter_map(|entity| entity.panel.map(|panel| (entity.path, panel)))
@@ -1069,7 +1183,7 @@ impl ClientSession {
         let material_texture_pixels: usize = material_textures.values().sum();
         let video_pixels: usize = blobs
             .values()
-            .filter(|frame| frame.starts_with(b"IMG "))
+            .filter(|frame| frame.starts_with(b"IMG ") && frame.get(28) != Some(&5))
             .map(|frame| {
                 usize::from(u16::from_le_bytes([frame[24], frame[25]]))
                     * usize::from(u16::from_le_bytes([frame[26], frame[27]]))
@@ -1680,8 +1794,7 @@ impl ClientSession {
                     let draws = ids.iter().map(|id| {
                         let mut draw = json!({"blob_id":id,"root_from_mesh":root,"source_root_from_geometry":root,"source_geometry_from_mesh":rerun_xr_ingest::pose_options::IDENTITY,"rate_class":entity.rate_class});
                         if poses.resources.contains_key(&entity.path) {
-                            draw["root_from_geometry"] = json!(root);
-                            draw["geometry_from_mesh"] = json!(rerun_xr_ingest::pose_options::IDENTITY);
+                            draw["root_from_geometry"]=json!(root);draw["geometry_from_mesh"]=json!(rerun_xr_ingest::pose_options::IDENTITY);
                             poses.attach(&entity.path, &mut draw, &mut draw_resources);
                         }
                         draw
@@ -1730,8 +1843,8 @@ impl ClientSession {
             &mut blobs,
             &mut decimated,
         )?;
-        image_session::overlays(self, hub, &mut entities, &all_paths)?;
         entities.extend(video_entities);
+        image_session::overlays(self, hub, &mut entities, &all_paths)?;
         if let Some(layout) = &self.layout {
             let mut panels = Vec::new();
             for entity in &mut entities {
@@ -1768,7 +1881,12 @@ impl ClientSession {
                 }
             }
             if !self.subscribed.contains(&0) {
-                entities.retain(|entity| entity["view_id"].as_u64() != Some(0));
+                // Recorded 2D workers have no synthetic spatial subscription. Canonical
+                // overlays still need their view membership projected below.
+                entities.retain(|entity| {
+                    entity["view_id"].as_u64() != Some(0)
+                        || (self.shared_image_canvas && entity["kind"] == "image_overlay")
+                });
             } else {
                 entities.retain(|entity| entity["kind"] != "depth_panel");
             }
@@ -1817,7 +1935,7 @@ impl ClientSession {
                     if !scope
                         .due
                         .contains(&rerun_xr_ingest::live::caps::DeliveryKey {
-                            view_id: view.view_id,
+                            view_id: recorded_views::delivery_view(view.view_id),
                             entity_idx: owner,
                             class: scene_parts::Class::Series as u16,
                         })
@@ -1882,7 +2000,7 @@ impl ClientSession {
                     }
                     .encode(&payload)?,
                 );
-                entities.push(json!({"entity_idx":entity_idx,"view_id":view.view_id,"kind":"series","blob_ids":[id],"params":{"rate_class":"series","entity_path":view.name,"name":view.name,"units":view.units,"time_type":info.time_type,"window":window,"channels":channels,"diagnostics":diagnostics,"series":paths.iter().map(|(idx,path)|json!({"entity_idx":idx,"name":path})).collect::<Vec<_>>()},"density":{"source":source_count.unwrap_or_else(||tile.series.iter().map(|series|series.times.len()).sum::<usize>()),"delivered":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"unit":"samples"}}));
+                entities.push(json!({"entity_idx":entity_idx,"view_id":view.view_id,"kind":"series","blob_ids":[id],"params":{"rate_class":"series","entity_path":paths.first().map(|(_,path)|path.as_str()).unwrap_or("/"),"name":view.name,"units":view.units,"time_type":info.time_type,"window":window,"channels":channels,"diagnostics":diagnostics,"series":paths.iter().map(|(idx,path)|json!({"entity_idx":idx,"name":path})).collect::<Vec<_>>()},"density":{"source":source_count.unwrap_or_else(||tile.series.iter().map(|series|series.times.len()).sum::<usize>()),"delivered":tile.series.iter().map(|series|series.times.len()).sum::<usize>(),"unit":"samples"}}));
             }
         }
         if self.rich_series
@@ -1895,7 +2013,7 @@ impl ClientSession {
                         !scope
                             .due
                             .contains(&rerun_xr_ingest::live::caps::DeliveryKey {
-                                view_id: *view_id,
+                                view_id: recorded_views::delivery_view(*view_id),
                                 entity_idx: self.entities[path],
                                 class: scene_parts::Class::Logs as u16,
                             })
@@ -1946,6 +2064,18 @@ impl ClientSession {
                 }
             }
         }
+        tensor_session::extract(self, hub, &mut entities, &mut blobs, &mut decimated)?;
+        recorded_views::prepare_parts(
+            self,
+            hub,
+            &mut entities,
+            &mut pinholes,
+            &mut blobs,
+            self.budget
+                .checked_sub(retained.points)
+                .context("Retained history points exceed budget")?,
+            &poses,
+        )?;
         if let Some(scope) = &scope {
             entities.retain(|part| {
                 scene_parts::SceneParts::key(part).is_ok_and(|key| scope.due.contains(&key))
@@ -1970,7 +2100,7 @@ impl ClientSession {
         let entities = parts.values();
         let texture_pixels: usize = blobs
             .values()
-            .filter(|frame| frame.starts_with(b"IMG "))
+            .filter(|frame| frame.starts_with(b"IMG ") && frame.get(28) != Some(&5))
             .map(|frame| {
                 usize::from(u16::from_le_bytes([frame[24], frame[25]]))
                     * usize::from(u16::from_le_bytes([frame[26], frame[27]]))
@@ -2008,8 +2138,8 @@ impl ClientSession {
             .map(|frame| frame.len() - 24)
             .sum();
         ensure!(
-            depth_bytes <= 16 * 1024 * 1024,
-            "Visible scalar depth resources exceed the shared 16 MiB GPU budget"
+            depth_bytes <= 8 * 1024 * 1024,
+            "Visible DPTH resources exceed8MiBepoch admission (16MiBGPU old/new staging); narrow visible history or reduce depth resolution"
         );
         let aggregate = parts.retained_footprint(&std::collections::BTreeSet::new(), &blobs)?;
         ensure!(
@@ -2081,10 +2211,21 @@ impl ClientSession {
         self.scene_parts = Arc::new(parts);
         self.blob_recency = recency;
         self.blobs = Arc::new(blobs);
-        let blueprint = self
-            .layout
-            .as_ref()
-            .map(|layout| layout.blueprint(json!(coordinates), &entities));
+        let blueprint = if let Some(plan) = &self.recorded_plan {
+            Some(
+                plan.wire_for_ids(
+                    &self
+                        .entities
+                        .iter()
+                        .map(|(path, id)| (path.clone(), *id))
+                        .collect(),
+                )?,
+            )
+        } else {
+            self.layout.as_ref().map(|layout| {
+                layout.subscribed_blueprint(json!(coordinates), &entities, &self.subscribed)
+            })
+        };
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
@@ -2255,10 +2396,30 @@ fn merge_geometry_parts(target: &mut Value, source: Value) -> Result<()> {
             .unwrap()
             .remove("bounds_max");
     }
+    let historical = target["params"]["history_samples"].is_array()
+        || source["params"]["history_samples"].is_array();
+    if historical {
+        let mut samples = target["params"]["history_samples"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        samples.extend(
+            source["params"]["history_samples"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
+        ensure!(
+            samples.len() <= 4096,
+            "Historical geometry sample count exceeds4096"
+        );
+        target["params"]["history_samples"] = json!(samples);
+    }
     for field in ["blob_ids", "resource_blob_ids", "labels"] {
         let mut ids = target[field].as_array().cloned().unwrap_or_default();
         ids.extend(source[field].as_array().into_iter().flatten().cloned());
-        if field != "labels" {
+        if field != "labels" && !(field == "blob_ids" && historical && target["kind"] != "mesh") {
             ids.sort_by_key(|id| id.as_u64());
             ids.dedup();
         }
@@ -2347,10 +2508,22 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "multi_view"));
+    client.recorded_blueprints = client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "recorded_blueprint"));
+    client.metadata_chunks = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "metadata_chunks"));
     client.typed_depth = client.wire_minor >= 1
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "typed_depth"));
+    client.tensor_slices = client.multi_view
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|v| v == "tensor_slices"));
     client.volume.enabled = extensions
         .as_ref()
         .is_some_and(|v| v.iter().any(|v| v == "volumes"));
@@ -2408,8 +2581,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"extensions":["tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
@@ -2446,7 +2619,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 reservation.update(client.live_memory_reservation()?)?;
             }
             for frame in frames {
-                send(&mut socket, frame).await?;
+                send_negotiated(&mut socket, frame, client.metadata_chunks).await?;
             }
             let video_frames = {
                 let mut hub = app
@@ -2465,6 +2638,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             }
         }
     }
+    let mut playback_metadata = playback::MetadataGate::default();
     let mut live_client = live_session::LiveClient::new()?;
     let mut source_version = (u64::MAX, u64::MAX);
     let mut source_poll = tokio::time::interval(Duration::from_millis(33));
@@ -2483,7 +2657,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     let mut candidate = client.clone();
                     let frames = live_session::metadata(&app, &mut candidate, &snapshot)?;
                     if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;}
-                    for frame in frames { send(&mut socket, frame).await?; }
+                    for frame in frames { send_negotiated(&mut socket, frame,client.metadata_chunks).await?; }
                     client = candidate;
                     {let hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;live_client.offer(snapshot,&client,&hub)?;}
                     source_version = version;
@@ -2498,7 +2672,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                             Ok(frames)=>{
                                 if let Some(reservation)=live_reservation.as_mut()
                                     && let Err(error)=reservation.update(candidate.live_memory_reservation()?) {failure(&mut socket,"live_memory_pending",error).await?;continue;}
-                                for frame in frames {send(&mut socket,frame).await?;}
+                                for frame in frames {send_negotiated(&mut socket,frame,client.metadata_chunks).await?;}
                                 ensure!(live_client.commit(&prepared)?,"Live transaction invalidated before commit");
                                 candidate.extraction_scope=None;
                                 client=candidate;
@@ -2528,7 +2702,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     }
                     let result={let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;candidate.scene(&mut hub)};
                     match result {
-                        Ok(frames)=>{if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;} for frame in frames {send(&mut socket,frame).await?;} candidate.extraction_scope=None;client=candidate;},
+                        Ok(frames)=>{if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;} for frame in frames {send_negotiated(&mut socket,frame,client.metadata_chunks).await?;} candidate.extraction_scope=None;client=candidate;},
                         Err(error)=>failure(&mut socket,"transcode_scene_failed",error).await?,
                     }
                     {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
@@ -2545,7 +2719,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     match result {
                         Ok(frames) => {
                             if let Some(reservation)=live_reservation.as_mut(){reservation.update(candidate.live_memory_reservation()?)?;}
-                            client = candidate; for frame in frames { send(&mut socket,frame).await?; }
+                            client = candidate; for frame in frames { if playback_metadata.include(&frame)? {send_negotiated(&mut socket,frame,client.metadata_chunks).await?;} }
                             let video_frames = { let mut hub = app.hub.lock().map_err(|_| anyhow::anyhow!("Store lock poisoned"))?; videos.synchronize(&mut hub,&client,false)? };
                             video_session::send_frames(&mut socket,video_frames).await?;
         {let mut hub=app.hub.lock().map_err(|_|anyhow::anyhow!("Store lock poisoned"))?;transcodes.synchronize(&mut hub,&client,false)?;}
@@ -2585,7 +2759,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 client.textlog(&hub, &request)
             };
             match result {
-                Ok(frame) => send(&mut socket, frame).await?,
+                Ok(frame) => send_negotiated(&mut socket, frame, client.metadata_chunks).await?,
                 Err(error) => failure(&mut socket, "textlog_request_failed", error).await?,
             }
             continue;
@@ -2772,8 +2946,13 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     );
                     candidate.failed_video_entities.insert(entity_idx, reason);
                 }
+                Request::TensorSlice(request) => candidate.tensor_request(&hub, request)?,
                 Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
-                Request::Subscribe { views } => {
+                Request::Subscribe {
+                    views,
+                    active_tabs,
+                    visibility,
+                } => {
                     ensure!(
                         views.iter().collect::<HashSet<_>>().len() == views.len()
                             && views.iter().all(|view| candidate
@@ -2783,6 +2962,21 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                                 .unwrap_or(*view == 0)),
                         "Unknown or duplicate view subscription"
                     );
+                    if let Some(layout) = candidate.layout.as_mut() {
+                        if let Some(recorded) = &layout.recorded {
+                            let state = rerun_xr_ingest::blueprint::ViewState {
+                                active_tabs,
+                                visibility,
+                            };
+                            state.apply(recorded)?;
+                            layout.view_state = state;
+                        } else {
+                            ensure!(
+                                active_tabs.is_empty(),
+                                "Automatic layout has no recorded tabs"
+                            );
+                        }
+                    }
                     candidate.visible = !views.is_empty();
                     candidate.subscribed = views.iter().copied().collect();
                     frames.push(json!({"type":"subscription","views":views}));
@@ -2808,7 +3002,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     continue;
                 }
                 for frame in frames {
-                    send(&mut socket, frame).await?;
+                    send_negotiated(&mut socket, frame, client.metadata_chunks).await?;
                 }
                 client = candidate;
                 {
@@ -2895,6 +3089,30 @@ mod tests {
         command(&mut client, json!({"type":"hello_request","protocol":PROTOCOL,"token":"test-token-with-at-least-24-chars","ts_client":1})).await?;
         Ok(client)
     }
+    #[test]
+    fn actual_json_subscription_accepts_numeric_object_keys() -> Result<()> {
+        let request: Request = serde_json::from_value(
+            json!({"type":"subscribe_request","views":[1,2],"active_tabs":{"3":2},"visibility":{"7":false}}),
+        )?;
+        let Request::Subscribe {
+            active_tabs,
+            visibility,
+            ..
+        } = request
+        else {
+            panic!("wrong request")
+        };
+        assert_eq!(active_tabs.get(&3), Some(&2));
+        assert_eq!(visibility.get(&7), Some(&false));
+        assert!(
+            serde_json::from_value::<Request>(
+                json!({"type":"subscribe_request","views":[],"active_tabs":{"-1":0}})
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
     #[test]
     #[ignore = "Requires authentic DimOS ReplayStream-derived grids on external SSD"]
     fn recorded_grids_joint_admission_reverse_seek_and_hidden_delivery() -> Result<()> {

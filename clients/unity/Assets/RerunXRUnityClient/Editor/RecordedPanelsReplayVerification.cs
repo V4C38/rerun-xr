@@ -36,6 +36,7 @@ namespace RerunXR.Spikes.Editor
         static void Seek(WorkspacePresenter presenter,long time){target=time;revision=presenter.Session.SceneRevision;stable=0;request=presenter.Session.SendAsync(new{type="time_request",timeline="recording",t=time,mode="paused"},CancellationToken.None);}
         static bool Settled(WorkspacePresenter presenter)=>presenter.Session.SceneRevision>revision&&presenter.Session.Scene.MatchesCursor("recording",target)&&presenter.Session.Timeline.Current.t==target&&!presenter.Loading&&presenter.motion.Opacity>.999f&&presenter.motion.PoseAtRest&&++stable>=6;
         static RecordedTextPanelRenderer Status(WorkspacePresenter p)=>p.TextPanels.FirstOrDefault(panel=>!panel.LogMode&&p.Session.Scene.Representations.Any(entity=>entity.view_id==panel.ViewId&&PathOf(entity)=="/documents/status"));
+        static double nextProgress;
         static void Click(RecordedTextPanelRenderer panel,float x,float y){var origin=panel.transform.TransformPoint(new Vector3(x,y,-100));var ray=new Ray(origin,panel.transform.forward);panel.Pointer(ray,true,true);panel.Pointer(ray,false,false);}
         static void Update()
         {
@@ -43,7 +44,8 @@ namespace RerunXR.Spikes.Editor
             try{
                 Need(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0"),CultureInfo.InvariantCulture),"timeout at stage"+stage);if(!EditorApplication.isPlaying)return;if(reference==null)Load();
                 if(request!=null){if(!request.IsCompleted)return;request.GetAwaiter().GetResult();request=null;}
-                var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p==null||!p.Ready||p.Session?.ActiveTimeline==null)return;Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");
+                var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p!=null)Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");if(p==null||!p.Ready||p.Session?.ActiveTimeline==null)return;
+                if(EditorApplication.timeSinceStartup>=nextProgress){nextProgress=EditorApplication.timeSinceStartup+10;var progressLog=p.TextPanels.FirstOrDefault(panel=>panel.LogMode);Debug.Log($"RECORDED_PANELS_PROGRESS stage={stage} loading={p.Loading} logPending={progressLog?.PendingRequest} logPage={progressLog?.Page?.RequestId} ready={p.Ready} status={p.Status}");}
                 if(stage==0){
                     if(p.Loading)return;plotView=(uint)p.Session.Blueprint["views"].First(view=>(string)view["class"]=="TimeSeries")["view_id"];
                     request=p.Session.SendAsync(new{type="plot_window_request",view_id=plotView,start=(long)reference["window"][0],end=(long)reference["window"][1],pixels=640},CancellationToken.None);stage=1;return;
@@ -70,7 +72,7 @@ namespace RerunXR.Spikes.Editor
                     if(!Settled(p))return;Need(ReferenceEquals(retainedDocument,Status(p))&&retainedDocument.SourceDocument.StartsWith("Running",StringComparison.Ordinal),"reverse seek did not restore original source document");VerifySignals(p);
                     var views=p.WorkspacePanels.VisibleViews.Where(view=>view!=plotView).ToArray();revision=p.Session.SceneRevision;request=p.Session.SendAsync(new{type="subscribe_request",views},CancellationToken.None);stage=6;return;
                 }
-                if(stage==6){if(p.Session.SceneRevision<=revision||p.Loading)return;Need(p.Session.Scene.Representations.All(entity=>entity.view_id!=plotView),"hidden plot retained extracted scene resource");revision=p.Session.SceneRevision;request=p.Session.SendAsync(new{type="subscribe_request",views=p.WorkspacePanels.VisibleViews},CancellationToken.None);stage=7;return;}
+                if(stage==6){if(p.Session.SceneRevision<=revision||p.Loading)return;Need(p.Session.Scene.Representations.All(entity=>entity.view_id!=plotView),"hidden plot retained extracted scene resource");revision=p.Session.SceneRevision;request=p.Session.SendAsync(new{type="subscribe_request",views=p.WorkspacePanels.VisibleViews.Concat(new[]{plotView}).Distinct().ToArray()},CancellationToken.None);stage=7;return;}
                 if(stage==7){
                     if(p.Session.SceneRevision<=revision||p.Loading||!p.PlotPanels.Any(panel=>panel.ViewId==plotView))return;VerifySignals(p);
                     Need(p.TextPanels.All(panel=>panel.PoolCount==14)&&p.Session.Blobs.Bytes<=256L*1024*1024,"panel resources escaped bounds");

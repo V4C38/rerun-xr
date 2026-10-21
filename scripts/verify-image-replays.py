@@ -15,7 +15,7 @@ def main():
     parser.add_argument('--only', nargs='+', choices=['depth', 'raw', 'encoded', 'camera', 'rgbd', 'depth-formats'])
     args = parser.parse_args()
     builds = Path(os.environ['RERUN_XR_BUILDS'])
-    binary = Path(os.environ['CARGO_TARGET_DIR']) / 'debug/rerun-xr-server'
+    binary = Path(os.environ.get('RERUN_XR_SERVER',str(Path(os.environ['CARGO_TARGET_DIR'])/'debug/rerun-xr-server')))
     for fixture, flag, name in [('--depth-fixture', 'DEPTH', 'depth'), ('--image-fixture', 'IMAGES', 'raw'), ('--encoded-image-fixture', 'ENCODED_IMAGES', 'encoded'), ('--camera-image-fixture', 'CAMERA_IMAGES', 'camera'), ('--rgbd-fixture', 'RGBD', 'rgbd'), ('--depth-formats-fixture', 'RGBD', 'depth-formats')]:
         if args.only and name not in args.only: continue
         with socket.socket() as listener:

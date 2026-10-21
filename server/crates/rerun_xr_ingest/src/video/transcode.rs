@@ -52,6 +52,7 @@ fn sampled_index(
     let sampled = crate::sampling::sample(
         recording,
         &crate::sampling::SamplingQuery {
+            rate_class: "video_transcoded",
             timeline: name,
             cursor,
             cap,

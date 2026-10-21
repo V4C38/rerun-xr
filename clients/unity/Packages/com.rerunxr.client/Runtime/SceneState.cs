@@ -36,15 +36,17 @@ namespace RerunXR.Client
     {
         [JsonIgnore] public PresentationKey Key => new PresentationKey(view_id, entity_idx);
         public uint entity_idx; public uint view_id;
+        [JsonIgnore] public ulong? SelectionOffer; [JsonIgnore] public long? SelectionTime;
         public ScenePart[] attachments = Array.Empty<ScenePart>();
         internal SceneEntity WithPart(ScenePart part) => new SceneEntity {
-            entity_idx = entity_idx, view_id = view_id, kind = part.kind,
+            entity_idx = entity_idx, view_id = view_id, kind = part.kind, SelectionOffer=SelectionOffer, SelectionTime=SelectionTime,
             blob_ids = part.blob_ids, resource_blob_ids = part.resource_blob_ids, pos = part.pos, quat = part.quat, scale = part.scale,
             rate = part.rate, density = part.density, labels = part.labels, Parameters = part.Parameters };
     }
     public sealed class SceneSnapshot
     {
         public string? timeline; public long? t;
+        public JToken? selection_offer;
         public string type = "scene"; public SceneEntity[] entities = Array.Empty<SceneEntity>();
         public ulong[] prefetch = Array.Empty<ulong>(); public uint[] decimated = Array.Empty<uint>();
         public JArray pinholes = new JArray();
@@ -59,6 +61,7 @@ namespace RerunXR.Client
         public IReadOnlyDictionary<PresentationKey, SceneEntity> Entities => entities;
         public string? Timeline { get; private set; }
         public long? Cursor { get; private set; }
+        public ulong? SelectionOffer {get;private set;}
         public bool MatchesCursor(string timeline, long cursor) => Timeline == null || (Timeline == timeline && Cursor == cursor);
         public JArray Pinholes { get; private set; } = new JArray();
         public IReadOnlyDictionary<string,int> ClassRates { get; private set; } = new Dictionary<string,int>();
@@ -155,11 +158,15 @@ namespace RerunXR.Client
                         }
                     }
                 }
+                    if(entity.Parameters["entity_rate"]is JObject entityRate){var declared=new EntityRate(entityRate);if(!caps.TryGetValue(declared.Class,out var classCap)||classCap!=declared.ClassCap)throw new InvalidDataException("Entity override class cap differs from scene acknowledgement");}
                     representations.Add(entity);
                 }
                 replacement.Add(source.Key, source);
             }
+            ulong? offered=snapshot.selection_offer==null||snapshot.selection_offer.Type==JTokenType.Null?null:StrictJson.Unsigned64(snapshot.selection_offer);if(offered==0)throw new InvalidDataException("Invalid selection offer identity");
+            foreach(var representation in representations){representation.SelectionOffer=offered;representation.SelectionTime=snapshot.t;}
             entities = replacement;
+            SelectionOffer=offered;
             Timeline = snapshot.timeline; Cursor = snapshot.t;
             Representations = representations;
             Pinholes = snapshot.pinholes;

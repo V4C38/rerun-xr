@@ -657,6 +657,7 @@ impl StoreHub {
             .transforms
             .ensure_timeline_is_initialized(recording.db.storage_engine().store(), name);
         let request = SamplingQuery {
+            rate_class: "depth",
             timeline: name,
             cursor: time,
             cap,

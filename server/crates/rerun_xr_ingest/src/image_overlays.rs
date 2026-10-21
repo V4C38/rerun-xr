@@ -181,6 +181,7 @@ impl StoreHub {
             .find(|(name, _)| name.as_str() == request.timeline)
             .context("Unknown timeline")?;
         let sampling = SamplingQuery {
+            rate_class: "images",
             timeline: name,
             cursor: request.time,
             cap: request.image_hz,

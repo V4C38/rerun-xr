@@ -104,6 +104,18 @@ namespace RerunXR.Client
             logRequests[viewId]=requestId;
             await SendAsync(new{type="textlog_request",view_id=viewId,request_id=requestId,store_id=(string?)Recording?["store_id"],timeline=Timeline.Current.timeline,t=Timeline.Current.t,limit=128,levels=severity=="ALL"?Array.Empty<string>():new[]{severity},filter=search,before,after},cancellation);
         }
+        public bool EnableSelection{get;set;}=true;
+        public SourceSelection? Selection{get;private set;}
+        public event Action<SourceSelection>? SelectionReceived;
+        public event Action<string,ulong,string>? SelectionControlRejected;
+        public event Action<ulong,uint,EntityRate>? EntityRateReceived;
+        PresentationKey expectedSelection;string? expectedPath,expectedOrigin,expectedRateClass,expectedInspectionClass;long expectedSelectionTime;ulong expectedOffer;uint expectedRateEntity;uint? expectedRateHz;
+        ulong selectionRequest,selectionReserved,rateRequest;
+        public void InvalidatePendingSelection()=>selectionReserved=checked(Math.Max(selectionReserved,selectionRequest)+1);
+        public ulong ReserveSelectionRequestId()=>selectionReserved=checked(Math.Max(selectionReserved,selectionRequest)+1);JObject? pendingRate;
+        public Task SelectAsync(PickResult hit,CancellationToken cancellation){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Selection was not negotiated");if(hit.OfferId==0)throw new ArgumentException("Captured selection epoch is unavailable");if(hit.RequestId<=selectionRequest)throw new ArgumentException("Selection request IDs must increase");expectedOffer=hit.OfferId;expectedInspectionClass=null;expectedSelection=hit.Key;expectedPath=hit.EntityPath;expectedOrigin=hit.SpaceOrigin;expectedSelectionTime=hit.SampleTime;selectionReserved=Math.Max(selectionReserved,hit.RequestId);selectionRequest=hit.RequestId;return SendAsync(hit.SelectionRequest(),cancellation);}
+        public Task InspectAsync(ulong requestId,PresentationKey key,string path,long time,CancellationToken cancellation,string? rateClass=null){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Selection was not negotiated");if(rateClass!=null&&!EntityRate.Classes.Contains(rateClass))throw new ArgumentException("Invalid inspection rate class");if(requestId<=selectionRequest)throw new ArgumentException("Selection request IDs must increase");expectedOffer=0;expectedInspectionClass=rateClass;expectedSelection=key;expectedPath=path;expectedOrigin=null;expectedSelectionTime=time;selectionReserved=Math.Max(selectionReserved,requestId);selectionRequest=requestId;return SendAsync(new{type="select_request",request_id=requestId,view_id=key.ViewId,entity_idx=key.EntityIndex,entity_path=path,sample_time=time,rate_class=rateClass,hit=(object?)null},cancellation);}
+        public Task SetEntityRateAsync(ulong requestId,uint entityIndex,string rateClass,uint? hz,CancellationToken cancellation){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Entity rates were not negotiated");if(requestId<=rateRequest||!EntityRate.Classes.Contains(rateClass)||hz.HasValue&&(hz<1||hz>30))throw new ArgumentException("Invalid entity rate request");expectedRateEntity=entityIndex;expectedRateClass=rateClass;expectedRateHz=hz;rateRequest=requestId;return SendAsync(new{type="rate_request",request_id=requestId,entity_idx=entityIndex,rate_class=rateClass,hz},cancellation);}
         public event Action<ulong>? BlobUnavailable;
         public string? PlaybackDiagnostic { get; private set; }
         public JObject? Hello { get; private set; }
@@ -124,7 +136,7 @@ namespace RerunXR.Client
             await socket.ConnectAsync(endpoint, cancellation);
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
                 client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "entity_attachments", "multi_view", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "entity_attachments", "multi_view", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = 8000000,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -238,6 +250,7 @@ namespace RerunXR.Client
                     if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
+                    Selection=null;selectionRequest=selectionReserved=rateRequest=0;pendingRate=null;
                     presentationLoans.Clear(); outstandingBlobs.Clear(); prefetch = Array.Empty<ulong>();
                     densities.Clear(); DensityRevision++; logRequests.Clear();
                     StopVideos();
@@ -299,6 +312,12 @@ namespace RerunXR.Client
                     var logPage=RecordedLogPage.Read(message);
                     if(logRequests.TryGetValue(logPage.ViewId,out var expected)&&expected==logPage.RequestId&&SubscribedViews.Contains(logPage.ViewId))TextLogReceived?.Invoke(logPage);
                     break;
+                case "selection":
+                    if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidDataException("Selection was not negotiated");
+                    var selected=new SourceSelection(message);if(selected.RequestId==selectionRequest&&selected.RequestId==selectionReserved){if(!selected.Key.Equals(expectedSelection)||selected.Path!=expectedPath||expectedOrigin!=null&&selected.SpaceOrigin!=expectedOrigin||selected.Time!=expectedSelectionTime||expectedOffer!=0&&selected.OfferId!=expectedOffer||expectedInspectionClass!=null&&selected.Rate?.Class!=expectedInspectionClass)throw new InvalidDataException("Selection response differs from requested source/view/frame");Selection=selected;SelectionReceived?.Invoke(selected);}break;
+                case "rate":
+                    if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidDataException("Entity rates were not negotiated");
+                    var acknowledgedRate=new EntityRate(message);if(StrictJson.Unsigned64(message["request_id"])==rateRequest){if(StrictJson.Unsigned64(message["entity_idx"])!=expectedRateEntity||acknowledgedRate.Class!=expectedRateClass||acknowledgedRate.Desired!=expectedRateHz)throw new InvalidDataException("Entity rate acknowledgement differs from request");pendingRate=(JObject)message.DeepClone();}break;
                 case "blueprint":
                     var layout=BlueprintLayout.Read(message);
                     Blueprint=message; Layout=layout; BlueprintRevision++; break;
@@ -332,6 +351,7 @@ namespace RerunXR.Client
                     }}
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;
+                    if(pendingRate!=null){var ack=pendingRate;pendingRate=null;var entity=StrictJson.Unsigned64(ack["entity_idx"]);if(entity>uint.MaxValue)throw new InvalidDataException("Invalid rate source identity");EntityRateReceived?.Invoke(StrictJson.Unsigned64(ack["request_id"]),(uint)entity,new EntityRate(ack));}
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources));
                     prefetch = snapshot.prefetch;
                     await RequestMissingAsync(cancellation);
@@ -346,6 +366,7 @@ namespace RerunXR.Client
                     if ((string?)message["code"] == "blob_unavailable" && message["blob_id"]?.Type == JTokenType.Integer &&
                         !Scene.Representations.SelectMany(entity => entity.blob_ids.Concat(entity.resource_blob_ids)).Contains(StrictJson.Unsigned64(message["blob_id"]))) { await RequestMissingAsync(cancellation); break; }
                     var errorCode=(string?)message["code"]??"";
+                    if(errorCode=="selection_request_failed"||errorCode=="rate_request_failed"){var failed=StrictJson.Unsigned64(message["request_id"]);SelectionControlRejected?.Invoke(errorCode,failed,(string?)message["message"]??"");throw new ControlRequestException(errorCode,(string?)message["message"]??"");}
                     if(errorCode=="request_failed"||errorCode=="textlog_request_failed"||errorCode=="application_memory_limit"||errorCode=="live_delivery_pending"||errorCode=="live_memory_pending")throw new ControlRequestException(errorCode,(string?)message["message"]??"");
                     throw new InvalidDataException(errorCode + ": " + (string?)message["message"]);
             }

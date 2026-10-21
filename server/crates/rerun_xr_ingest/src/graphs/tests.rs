@@ -172,3 +172,64 @@ fn style_only_updates_share_the_five_hz_grid_and_keep_original_row_times() -> Re
     assert_eq!(first.sample_times[&1], Some(199_999_998));
     Ok(())
 }
+#[test]
+fn entity_graph_rate_override_samples_real_source_styles_without_reducing_siblings() -> Result<()> {
+    let (rec, memory) = re_sdk::RecordingStreamBuilder::new("selected_graph_rate").memory()?;
+    rec.set_log_time_enabled(false);
+    rec.set_log_tick_enabled(false);
+    for path in ["a", "b"] {
+        rec.log_static(path, &a::GraphNodes::new(["node"]))?;
+    }
+    for frame in 0..=30 {
+        rec.set_time(
+            "recording",
+            re_log_types::TimeCell::from_duration_nanos(frame * 33_333_333),
+        );
+        for path in ["a", "b"] {
+            rec.log(
+                path,
+                &a::GraphNodes::update_fields().with_positions([[frame as f32, 0.]]),
+            )?;
+        }
+    }
+    rec.flush_blocking()?;
+    let mut hub = StoreHub::default();
+    for message in memory.take() {
+        hub.ingest(&message)?;
+    }
+    let store = hub.catalog()[0].store_id.clone();
+    let paths = [(1, "a".into()), (2, "b".into())];
+    let desired = std::collections::BTreeMap::from([(("/a".to_owned(), "graphs".to_owned()), 1)]);
+    let graph = crate::sampling::with_entity_rate_overrides(&desired, || {
+        hub.graph_at(&store, "recording", 410_000_000, 5, &paths)
+    })?;
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .find(|n| n.entity_idx == 1)
+            .unwrap()
+            .fixed,
+        Some([0., 0.])
+    );
+    assert_eq!(
+        graph
+            .nodes
+            .iter()
+            .find(|n| n.entity_idx == 2)
+            .unwrap()
+            .fixed,
+        Some([12., 0.])
+    );
+    let inherited = hub.graph_at(&store, "recording", 410_000_000, 5, &paths)?;
+    assert_eq!(
+        inherited
+            .nodes
+            .iter()
+            .find(|n| n.entity_idx == 1)
+            .unwrap()
+            .fixed,
+        Some([12., 0.])
+    );
+    Ok(())
+}

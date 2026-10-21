@@ -26,7 +26,7 @@ def main():
     server=producer=None
     with (root/'server.log').open('w') as serverlog,(root/'producer.log').open('w') as producerlog:
         try:
-            server=subprocess.Popen([str(builds/'cargo/debug/rerun-xr-server'),'--serve',f'127.0.0.1:{grpc_port}','--bind',f'127.0.0.1:{ws_port}'],env=env,stdout=serverlog,stderr=subprocess.STDOUT)
+            server=subprocess.Popen([str(Path(os.environ.get('RERUN_XR_SERVER',builds/'cargo/debug/rerun-xr-server'))),'--serve',f'127.0.0.1:{grpc_port}','--bind',f'127.0.0.1:{ws_port}'],env=env,stdout=serverlog,stderr=subprocess.STDOUT)
             for attempt in range(600):
                 if server.poll() is not None:raise RuntimeError('Live server exited; inspect owned server.log')
                 try:

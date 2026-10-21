@@ -82,30 +82,30 @@ namespace RerunXR.Spikes.Editor
                     if(index==snapshots.Count/2||index==snapshots.Count-1)Go2ReplayVerification.Capture(p,Path.Combine(Output,"derived-replay-"+index+".png"));
                     if(++index<order.Length){Seek(p,(long)snapshots[order[index]]["time_ns"]);return;}
                     var grid=p.Session.Scene.Representations.Single(entity=>entity.kind=="grid_map");hiddenSource=grid.entity_idx;retainedGrid=grid.blob_ids[0];oldTexture=p.images.Get(retainedGrid);
-                    revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,false);stage=2;return;
+                    revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,false);stage=2;return;
                 }
                 if(stage==2)
                 {
-                    if(p.Session.SceneRevision<=revision||p.Loading||p.grids.PresentationCount!=0)return;
+                    if(p.MembershipRevision<=revision||p.Loading||p.grids.PresentationCount!=0)return;
                     Require(p.voxels.PresentationCount>0,"hiding GridMap also hid voxel sources");Require(ReferenceEquals(oldTexture,p.images.Get(retainedGrid)),"hide discarded shared map texture");
-                    revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,true);stage=3;return;
+                    revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,true);stage=3;return;
                 }
                 if(stage==3)
                 {
-                    if(p.Session.SceneRevision<=revision||p.Loading||p.grids.PresentationCount!=1)return;
+                    if(p.MembershipRevision<=revision||p.Loading||p.grids.PresentationCount!=1)return;
                     Require(ReferenceEquals(oldTexture,p.images.Get(retainedGrid)),"reopen duplicated immutable map texture");
-                    var vox=p.Session.Scene.Representations.First(entity=>entity.kind=="voxel_grid");hiddenSource=vox.entity_idx;revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,false);stage=4;return;
+                    var vox=p.Session.Scene.Representations.First(entity=>entity.kind=="voxel_grid");hiddenSource=vox.entity_idx;revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,false);stage=4;return;
                 }
                 if(stage==4)
                 {
-                    if(p.Session.SceneRevision<=revision||p.Loading)return;
+                    if(p.MembershipRevision<=revision||p.Loading)return;
                     var visible=p.Session.Scene.Representations.Where(entity=>entity.kind=="voxel_grid"&&p.WorkspacePanels.SourceVisible(entity.entity_idx)).ToArray();
                     Require(visible.Length==1&&p.voxels.PresentationCount==visible.Sum(entity=>((JArray)entity.Parameters["bricks"]).Count),"hidden source brick draws survived");
-                    revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,true);stage=5;return;
+                    revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hiddenSource,true);stage=5;return;
                 }
                 if(stage==5)
                 {
-                    if(p.Session.SceneRevision<=revision||p.Loading||p.Session.Scene.Representations.Count(entity=>entity.kind=="voxel_grid")!=2)return;
+                    if(p.MembershipRevision<=revision||p.Loading||p.Session.Scene.Representations.Count(entity=>entity.kind=="voxel_grid")!=2)return;
                     Seek(p,(long)snapshots[2]["time_ns"]);stage=6;return;
                 }
                 if(stage==6)

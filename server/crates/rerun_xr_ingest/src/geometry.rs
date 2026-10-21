@@ -238,6 +238,7 @@ impl StoreHub {
                 crate::sampling::sample(
                     recording,
                     &crate::sampling::SamplingQuery {
+                        rate_class: "points",
                         timeline: name,
                         cursor: time,
                         cap,

@@ -44,6 +44,15 @@ namespace RerunXR.Presentation
             foreach(var id in views.Keys.Except(active).ToArray()){Dispose(views[id]);views.Remove(id);}
             foreach(var id in active){if(!views.TryGetValue(id,out var view)){view=new View();views.Add(id,view);}view.Definition=value.Views[id];contexts.TryGetValue(id,out view.Context);view.Entities=list.Where(entity=>entity.view_id==id).ToArray();if(view.FocusedSource.HasValue&&!view.Entities.Any(entity=>entity.entity_idx==view.FocusedSource.Value))view.FocusedSource=null;if(id==hero){DisposePanel(view);continue;}EnsurePanel(view);view.Chrome.SetTitleVisible(view.Definition.Titlebar);}
         }
+        /// <summary>Map a physical recorded-3D data-well hit through its actual
+        /// render camera. Title bars retain their existing panel-grab behavior.</summary>
+        public bool TryPickRay(Ray pointer,out uint viewId,out Ray ray)
+        {
+            viewId=0;ray=default;float nearest=float.PositiveInfinity;if(renderCamera==null)return false;
+            foreach(var pair in views){var view=pair.Value;if(view.Canvas==null||!view.Canvas.enabled||view.Group.alpha<.8f||view.Pixels==null)continue;var root=view.Pixels.rectTransform;var plane=new Plane(root.forward,root.position);if(!plane.Raycast(pointer,out var distance)||distance<0||distance>=nearest)continue;var local=(Vector2)root.InverseTransformPoint(pointer.GetPoint(distance));var area=root.rect;if(!area.Contains(local))continue;var uv=new Vector2((local.x-area.x)/area.width,(local.y-area.y)/area.height);nearest=distance;viewId=pair.Key;ray=renderCamera.ViewportPointToRay(uv);}
+            return !float.IsPositiveInfinity(nearest);
+        }
+        public bool RaycastDistance(Ray pointer,out float distance){distance=float.PositiveInfinity;foreach(var view in views.Values){if(view.Canvas==null||!view.Canvas.enabled||view.Group.alpha<.8f||view.Pixels==null)continue;var root=view.Pixels.rectTransform;var plane=new Plane(root.forward,root.position);if(plane.Raycast(pointer,out var hit)&&hit>=0&&hit<distance&&root.rect.Contains((Vector2)root.InverseTransformPoint(pointer.GetPoint(hit))))distance=hit;}return !float.IsPositiveInfinity(distance);}
         public bool FocusEntity(PresentationKey key){if(views.TryGetValue(key.ViewId,out var view)&&view.Canvas!=null&&view.Entities.Any(entity=>entity.entity_idx==key.EntityIndex)){view.FocusedSource=key.EntityIndex;return true;}return false;}
         public void ResetFocus(uint viewId){if(views.TryGetValue(viewId,out var view))view.FocusedSource=null;}
         public bool Allows(uint id)=>layout?.Recorded!=true||id==(current??hero);
@@ -91,7 +100,7 @@ namespace RerunXR.Presentation
                 var extent=first?1:Mathf.Max(.001f,Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z)));view.Matrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*basis;view.GridMatrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*(view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates));var gridAxes=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates);view.GridCenter=gridAxes.inverse.MultiplyPoint3x4(fitted.center);
                 renderCamera.transform.SetPositionAndRotation(new Vector3(2,1.6f,-3),Quaternion.LookRotation(new Vector3(-2,-1.6f,3),Vector3.up));renderCamera.targetTexture=view.Target;renderCamera.backgroundColor=Background(view.Definition.Settings);
                 current=id;
-                try{owner.depths.RenderPass();owner.volumes?.RenderPass();owner.splats?.RenderPass();owner.points.RenderPass();owner.lines.RenderPass();owner.meshes.RenderPass();owner.instances.RenderPass();owner.grids.RenderPass();owner.voxels.RenderPass();owner.images.RenderSpatialPass();owner.videos.RenderSpatialPass();owner.labels.RenderPass();DrawBackground(view);DrawGrid(view);renderCamera.Render();CompletedPasses++;}
+                try{owner.depths.RenderPass();owner.volumes?.RenderPass();owner.splats?.RenderPass();owner.points.RenderPass();owner.lines.RenderPass();owner.meshes.RenderPass();owner.instances.RenderPass();owner.grids.RenderPass();owner.voxels.RenderPass();owner.images.RenderSpatialPass();owner.videos.RenderSpatialPass();owner.labels.RenderPass();owner.picking?.RenderPreparedView(id,renderCamera);DrawBackground(view);DrawGrid(view);renderCamera.Render();CompletedPasses++;}
                 finally{current=null;renderCamera.targetTexture=null;owner.labels.RenderPass();owner.images.RenderSpatialPass();}
             }
         }

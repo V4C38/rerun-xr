@@ -156,6 +156,7 @@ impl crate::StoreHub {
             let Some(sample) = super::sampling::sample(
                 recording,
                 &crate::sampling::SamplingQuery {
+                    rate_class: "meshes",
                     timeline,
                     cursor: request.time,
                     cap: request.mesh_hz,
@@ -439,6 +440,7 @@ impl crate::StoreHub {
                 let Some(sample) = super::sampling::sample(
                     recording,
                     &crate::sampling::SamplingQuery {
+                        rate_class: "meshes",
                         timeline,
                         cursor: request.time,
                         cap: request.mesh_hz,

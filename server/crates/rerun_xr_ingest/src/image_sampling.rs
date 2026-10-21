@@ -17,11 +17,14 @@ pub(crate) fn sample_driven(
     drivers: &[(EntityPath, ComponentIdentifier)],
 ) -> Result<Option<Sample>> {
     let SamplingQuery {
+        rate_class: class,
         timeline: name,
         cursor: time,
         cap,
         temporal,
     } = *request;
+    let class_cap = cap;
+    let cap = crate::sampling::entity_cap(path, cap, class);
     let query = LatestAtQuery::new(name, time);
     let at_cursor = recording.db.latest_at(&query, path, [component]);
     if at_cursor
@@ -63,7 +66,8 @@ pub(crate) fn sample_driven(
     }
     let static_data = times.is_empty();
     let source_hz = crate::sampling::source_rate(&times, time, temporal, static_data);
-    let mut sample_time = crate::sampling::sample_time(time, cap, source_hz, temporal)?;
+    let mut sample_time =
+        crate::sampling::sample_time_for(path, time, class_cap, class, source_hz, temporal)?;
     if let Some(&first) = times
         .first()
         .filter(|&&first| first > sample_time && first <= time)
@@ -193,6 +197,7 @@ mod live_sampling_tests {
         let path = EntityPath::from("/image");
         let component = archetypes::Image::descriptor_buffer().component;
         let request = SamplingQuery {
+            rate_class: "images",
             timeline: name,
             cursor: 17,
             cap: 5,

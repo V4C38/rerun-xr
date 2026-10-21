@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using RerunXR.Client;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
@@ -12,6 +13,7 @@ namespace RerunXR.Presentation
     {
         public WorkspacePresenter presenter;
         readonly List<XRHandSubsystem> hands = new List<XRHandSubsystem>();
+        readonly TapGesture tap=new TapGesture();
         bool previousHeld;
         int previousSource;
         void Update()
@@ -46,6 +48,7 @@ namespace RerunXR.Presentation
                 if (presenter.depthPanels != null && presenter.depthPanels.TryNearSurface(tip,out var depthRay,out var depthDistance) && depthDistance<nearest) {nearest=depthDistance;nearRay=depthRay;}
                 if (presenter.videos != null && presenter.videos.TryNearSurface(tip,out var videoRay,out var videoDistance) && videoDistance<nearest) {nearest=videoDistance;nearRay=videoRay;}
                 if(presenter.RecordedCanvases!=null&&presenter.RecordedCanvases.TryNearSurface(tip,out var canvasRay,out var canvasDistance)&&canvasDistance<nearest){nearest=canvasDistance;nearRay=canvasRay;}
+                if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.TryNearSurface(tip,out var selectionRay,out var selectionDistance)&&selectionDistance<nearest){nearest=selectionDistance;nearRay=selectionRay;}
                 if (presenter.WorkspacePanels != null && presenter.WorkspacePanels.TryNearSurface(tip,out var treeRay,out var treeDistance) && treeDistance<nearest) {nearest=treeDistance;nearRay=treeRay;}
                 if (!float.IsPositiveInfinity(nearest)) Submit(panel, nearRay, true, 2);
                 else
@@ -61,7 +64,7 @@ namespace RerunXR.Presentation
             }
             ReleaseAll(); previousHeld = false;
         }
-        void ReleaseAll() { foreach(var graph in presenter.GraphPanels)graph.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        void ReleaseAll() { foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
         public void SubmitRay(Ray ray, bool held, int source = 4)
@@ -72,7 +75,7 @@ namespace RerunXR.Presentation
         {
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
-            var captured = (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
+            var captured = (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
             foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
             foreach(var tensor in presenter.TensorPanels)captured|=tensor.Captured;foreach(var graph in presenter.GraphPanels)captured|=graph.Captured;
             if (held && !captured && (source == 2 || source == 3) && PanelMotion.TryTitleHit(ray,out var title,out var titleDistance))
@@ -81,6 +84,7 @@ namespace RerunXR.Presentation
             // Keep an active drag captured until release, even when its ray crosses a peer.
             if (held && previousHeld)
             {
+                if(presenter.SelectionPanel?.Captured??false)kind=11;
                 if (panel.Captured) kind=1;
                 foreach (var plot in presenter.PlotPanels) if (plot.Captured) {kind=2;targetPlot=plot;break;}
                 if (presenter.WorkspacePanels?.Captured ?? false) kind=3;
@@ -105,7 +109,10 @@ namespace RerunXR.Presentation
                 if (presenter.depthPanels!=null && presenter.depthPanels.RaycastDistance(ray,out var depthHit) && depthHit<nearest) {kind=5;nearest=depthHit;}
                 if (presenter.videos!=null && presenter.videos.RaycastDistance(ray,out var videoHit) && videoHit<nearest) {kind=6;nearest=videoHit;}
                 if(presenter.RecordedCanvases!=null&&presenter.RecordedCanvases.RaycastDistance(ray,out var canvasHit)&&canvasHit<nearest){kind=8;nearest=canvasHit;}
+                if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.RaycastDistance(ray,out var selectionHit)&&selectionHit<nearest){kind=11;nearest=selectionHit;}
+                if(presenter.points.SpatialViews!=null&&presenter.points.SpatialViews.RaycastDistance(ray,out var spatialHit)&&spatialHit<nearest){kind=13;nearest=spatialHit;}
             }
+            if(kind!=11)presenter.SelectionPanel?.Release();
             if (kind!=1) panel.Release();
             foreach(var plot in presenter.PlotPanels) if(kind!=2 || plot!=targetPlot) plot.Release();
             foreach(var text in presenter.TextPanels)if(kind!=7||text!=targetText)text.Release();
@@ -116,7 +123,8 @@ namespace RerunXR.Presentation
             if(kind!=5)presenter.depthPanels?.Release();
             if(kind!=6)presenter.videos?.Release();
             if(kind!=8)presenter.RecordedCanvases?.Release();
-            if(kind==1)panel.Pointer(ray,pressed,held);
+            if(kind==11)presenter.SelectionPanel.Pointer(ray,pressed,held);
+            else if(kind==1)panel.Pointer(ray,pressed,held);
             else if(kind==2)targetPlot.Pointer(ray,pressed,held);
             else if(kind==3)presenter.WorkspacePanels.Pointer(ray,pressed,held);
             else if(kind==4)presenter.images.Pointer(ray,pressed,held);
@@ -126,6 +134,7 @@ namespace RerunXR.Presentation
             else if(kind==10)targetGraph.Pointer(ray,pressed,held);
             else if(kind==9)targetTensor.Pointer(ray,pressed,held);
             else if(kind==8)presenter.RecordedCanvases.Pointer(ray,pressed,held);
+            if(kind==0||kind==13){var pos=ray.origin;double now=Time.realtimeSinceStartupAsDouble;if(pressed)tap.Begin(now,source,pos.x,pos.y,pos.z);else if(held)tap.Move(now,source,pos.x,pos.y,pos.z);else if(previousHeld&&tap.Release(now,source,pos.x,pos.y,pos.z))presenter.RequestScenePick(ray);}else tap.Cancel();
             previousHeld = held;
         }
     }

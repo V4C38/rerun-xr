@@ -18,6 +18,7 @@ namespace RerunXR.Presentation
         sealed class Group
         {
             public MeshDrawParameters Parameters;
+            public SceneEntity Source;
             public readonly HashSet<ulong> Validated = new HashSet<ulong>();
         }
         sealed class Draw
@@ -42,7 +43,7 @@ namespace RerunXR.Presentation
                 if(entity.kind!="mesh")continue;
                 var parameters=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if(staged.Count+parameters.Draws.Count>MeshDrawParameters.MaximumDraws)throw new InvalidDataException("Visible canonical mesh placements exceed32768");
-                var group=new Group{Parameters=parameters};
+                var group=new Group{Parameters=parameters,Source=entity};
                 foreach(var draw in parameters.Draws)staged.Add((entity.Key,draw,group));
             }
             images=imageRenderer;lastScene=values;
@@ -89,6 +90,16 @@ namespace RerunXR.Presentation
                 var bounds=DrawBounds(draw,resource.Tile,pose,scene);
                 var parameters=new RenderParams(material){layer=points.DrawLayer,camera=points.RenderCamera,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices,Math.Max(1,pose?.Wire.Count??0));LastRenderedDraws++;
+            }
+        }
+        public IEnumerable<PickDraw> PickDraws(uint viewId)
+        {
+            UpdateMembership();foreach(var draw in active){if(draw.Key.ViewId!=viewId||!visibleMembership.Contains(draw.BlobId)||(draw.Source.Poses==null&&draw.Rank<2))continue;
+                var resource=points.Residency.Mesh(draw.BlobId);if(resource==null||resource.Tile.AlbedoFactor[3]==0)continue;var pose=Resolve(draw);if(draw.Source.Poses!=null&&pose==null)continue;
+                var count=Math.Max(1,pose?.Wire.Count??0);for(var i=0;i<count;i++){
+                    var root=draw.RootFromMesh;if(draw.Source.Poses!=null){var affine=new double[12];if(pose!=null&&pose.Wire.Count>0)pose.Wire.Affine(i,affine);else Array.Copy(PoseDrawParameters.Identity,affine,12);root=Matrix(draw.Source.Poses.RootFromGeometry)*Matrix(affine)*Matrix(draw.Source.GeometryFromMesh);}
+                    var tile=resource.Tile;var lo=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var hi=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);yield return new PickDraw{Entity=draw.Group.Source,BlobId=draw.BlobId,Kind=PickPrimitiveKind.Mesh,Mesh=tile,Texture=tile.TextureBlobId==0?null:images?.Get(tile.TextureBlobId)?.Texture,TextureBlobId=tile.TextureBlobId,TextureOpaque=tile.TextureBlobId!=0&&images?.Get(tile.TextureBlobId)?.Tile.Format==ImageTile.Jpeg,Buffer=resource.Buffer,Count=tile.Indices/3,RootFromGeometry=root,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),PoseIndex=(uint)i};
+                }
             }
         }
         public bool TryRootBounds(out Vector3 min,out Vector3 max)=>TryRootBounds(null,null,out min,out max);

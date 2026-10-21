@@ -1,6 +1,6 @@
 # Development progress
 
-Local development is authorized. No PICO headset or DimOS robot session is connected. Device performance, passthrough, stereo correctness and robot integration remain unverified. The current execution contract and full product roadmap are in [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md).
+Local development is authorized. No verified PICO headset or DimOS robot session is connected. Device performance, passthrough, stereo correctness and robot integration remain unverified. The current execution contract and full product roadmap are in [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md).
 
 ## Overall plan status
 
@@ -23,7 +23,7 @@ gates are tracked separately.
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, follow/pause/reconnect metadata, partial class delivery and fixed GPU ring integrated; acceptance running | General transform scheduling, prefetch, integrated paging, remaining residency admission and 30-minute stress run |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
-| M6 — Write-back/sync | Not implemented; advertised unavailable | Picking, DimOS adapter and desktop viewer sync |
+| M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
 | M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
 
 M3 software is accepted; the remaining M2 catalogue is active before continuing
@@ -33,6 +33,49 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Picking, source inspection and entity rates (21 October, software accepted)
+
+Visible points, calibrated depth, lines/keypoint skeletons, affine meshes and voxel
+bricks support bounded asynchronous picking. GPU tests use actual indirect LOD
+counts, depth sample selection, visible radii, alpha/face filtering, original
+triangles and independent view origins. Mesh colliders bake in at most two jobs;
+current and retiring owners share a 256 MiB/two-million-triangle admission budget. Cancel,
+clear and disposal retain native meshes until worker completion.
+
+Server-issued offered-scene credentials preserve the original source/view/time
+through playback. Explicit seeks, source switches and actual subscription changes
+revoke them; identical subscriptions remain idempotent. Component previews are
+bounded to 64 components, 8 KiB each and 64 KiB total. Delivered resource indices
+are labelled separately from original Arrow instances. The inspector's entity
+rates preserve class/manual/adaptive caps, static precedence, minimum rates and
+transactional rollback. General tree-W scheduling remains the next M4 feature;
+the existing transform-rate control is labelled **Instance poses**.
+
+Authentic Unity demos pass for the original Go2 lidar and textured costmap, TUM
+calibrated RGB-D depth, and recorded EgoViz ROS hand line markers. They check real
+GPU hits, authoritative source previews/rates, continued playback, hide/reopen,
+shared bytes and cancellation. The MCAP receipt identifies its SDK-generated
+import-session UUID separately from the original file checksum and raw CDR oracle.
+This adds no authentic finite-lifetime/DELETEALL evidence; those M2 blockers remain.
+
+Every source/renderer acceptance uses the immutable main server executable
+`7dd51caaca2d1c953ce6a319b44250a8bd8b6901eb0faa1d200e9169b1d97ccd`;
+its source manifest and per-demo binary receipts are archived. Local membership,
+control-value and panel-interactivity facts drive the regression oracles.
+
+380 Rust tests pass (14 ignored), strict Clippy, all ten portable loopbacks and
+14 Python tests pass. Actual Unity passes 56 picking GPU/lifecycle checks plus
+skeleton source/render/pick checks and all seventeen recorded-renderer cases.
+One ROS attempt crashed in Unity's native Burst compiler before its test ran;
+the archived failure was followed by a successful run. The package runner was corrected
+to quit after building and verify baseline packed assets; its incremental retry
+exited successfully and all package checks pass. The fresh development-signed
+Android ARM64 IL2CPP package retains the compute shader, worker-bake and inspector
+types and passes decoder/font/license checks (SHA256 `a68c6ae417fd32618fdf2bb18012e359c762d3cd41bc00cbe3ba1f3b38a682a4`).
+Evidence/captures are in `Builds/picking`, with an immutable commit/tree-bound
+archive. Physical tap latency, stereo, throughput and robot execution remain
+unverified. This accepts the selection feature; DimOS and viewer sync remain open.
 
 ## Graph views (21 October, software accepted)
 

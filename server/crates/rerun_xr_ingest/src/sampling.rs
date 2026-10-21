@@ -7,7 +7,56 @@ use re_sdk_types::archetypes;
 use re_types_core::ComponentIdentifier;
 use std::collections::BTreeSet;
 
+thread_local! {static ENTITY_CAPS:std::cell::RefCell<std::collections::BTreeMap<(String,String),u32>>=const {std::cell::RefCell::new(std::collections::BTreeMap::new())};}
 thread_local! {static LIVE_LATEST:std::cell::Cell<bool>=const {std::cell::Cell::new(false)};}
+/// Synchronous source query scope; nested scopes and unwind restore prior state.
+/// Main supplies overrides for exactly the class being extracted, clamped again
+/// here by each sampler's current class cap. Static rows retain full precedence.
+pub fn with_entity_rate_overrides<T>(
+    caps: &std::collections::BTreeMap<(String, String), u32>,
+    operation: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    anyhow::ensure!(
+        caps.iter().all(|((path, class), cap)| path.starts_with('/')
+            && path.len() <= 4096
+            && valid_class(class)
+            && (1..=30).contains(cap)),
+        "Invalid entity sampling override"
+    );
+    struct Restore(std::collections::BTreeMap<(String, String), u32>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ENTITY_CAPS.with(|slot| *slot.borrow_mut() = std::mem::take(&mut self.0));
+        }
+    }
+    let _restore = Restore(ENTITY_CAPS.with(|slot| slot.replace(caps.clone())));
+    operation()
+}
+pub(crate) fn valid_class(class: &str) -> bool {
+    matches!(
+        class,
+        "points"
+            | "meshes"
+            | "images"
+            | "depth"
+            | "transforms"
+            | "video_transcoded"
+            | "splats"
+            | "volumes"
+            | "graphs"
+    )
+}
+pub(crate) fn entity_cap(path: &EntityPath, class_cap: u32, class: &str) -> u32 {
+    ENTITY_CAPS.with(|slot| {
+        slot.borrow()
+            .get(&(path.to_string(), class.to_owned()))
+            .copied()
+            .unwrap_or(class_cap)
+            .min(class_cap)
+            .max(1)
+    })
+}
+
 /// Synchronous only. An RAII guard restores recorded sampling on success, error and panic.
 pub(crate) fn with_latest<T>(operation: impl FnOnce() -> anyhow::Result<T>) -> anyhow::Result<T> {
     struct Restore(bool);
@@ -18,6 +67,31 @@ pub(crate) fn with_latest<T>(operation: impl FnOnce() -> anyhow::Result<T>) -> a
     }
     let _restore = Restore(LIVE_LATEST.replace(true));
     operation()
+}
+
+pub(crate) fn sample_time_for(
+    path: &EntityPath,
+    cursor: i64,
+    class_cap: u32,
+    class: &str,
+    source_hz: f64,
+    temporal: bool,
+) -> Result<i64> {
+    let cap = entity_cap(path, class_cap, class);
+    // Class-level follow-live delivers newest data on its scheduler. A binding
+    // per-source override still needs a stable source grid within that class.
+    if is_latest() && cap < class_cap {
+        struct Restore(bool);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                LIVE_LATEST.set(self.0);
+            }
+        }
+        let _restore = Restore(LIVE_LATEST.replace(false));
+        sample_time(cursor, cap, source_hz, temporal)
+    } else {
+        sample_time(cursor, cap, source_hz, temporal)
+    }
 }
 
 /// Shared by data/style-driven image and per-instance pose samplers too.
@@ -64,6 +138,7 @@ pub(crate) fn source_rate(
 }
 
 pub(crate) struct SamplingQuery {
+    pub rate_class: &'static str,
     pub timeline: TimelineName,
     pub cursor: i64,
     pub cap: u32,
@@ -81,11 +156,14 @@ pub(crate) fn sample(
     component: ComponentIdentifier,
 ) -> Result<Option<Sample>> {
     let SamplingQuery {
+        rate_class: class,
         timeline: name,
         cursor: time,
         cap,
         temporal,
     } = *request;
+    let class_cap = cap;
+    let cap = entity_cap(path, cap, class);
     let query = LatestAtQuery::new(name, time);
     let at_cursor = recording.db.latest_at(&query, path, [component]);
     if at_cursor
@@ -113,7 +191,7 @@ pub(crate) fn sample(
         .map(|t| t.as_i64())
         .collect();
     let source_hz = source_rate(&times, time, temporal, static_data);
-    let mut sample_time = sample_time(time, cap, source_hz, temporal)?;
+    let mut sample_time = sample_time_for(path, time, class_cap, class, source_hz, temporal)?;
     if let Some(&first) = times
         .first()
         .filter(|&&first| first > sample_time && first <= time)
@@ -223,5 +301,118 @@ mod rate_tests {
             0.0
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod entity_override_tests {
+    use super::*;
+    #[test]
+    fn nested_entity_scopes_restore_and_clamp_class_cap() {
+        let path = EntityPath::from("/points");
+        let caps =
+            std::collections::BTreeMap::from([(("/points".to_owned(), "points".to_owned()), 7)]);
+        assert_eq!(entity_cap(&path, 30, "points"), 30);
+        with_entity_rate_overrides(&caps, || {
+            assert_eq!(entity_cap(&path, 30, "points"), 7);
+            assert_eq!(entity_cap(&path, 3, "points"), 3);
+            with_entity_rate_overrides(&std::collections::BTreeMap::new(), || {
+                assert_eq!(entity_cap(&path, 30, "points"), 30);
+                Ok(())
+            })?;
+            assert_eq!(entity_cap(&path, 30, "points"), 7);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(entity_cap(&path, 30, "points"), 30);
+    }
+    #[test]
+    fn actual_sdk_rates_preserve_siblings_static_precedence_and_clear() {
+        let (rec, sink) = re_sdk::RecordingStreamBuilder::new("entity-rate-grid")
+            .memory()
+            .unwrap();
+        rec.log_static("/static", &archetypes::Points3D::new([[999., 0., 0.]]))
+            .unwrap();
+        for frame in 0..30 {
+            rec.set_time_sequence("frame", frame);
+            for path in ["/a", "/b"] {
+                rec.log(path, &archetypes::Points3D::new([[frame as f32, 0., 0.]]))
+                    .unwrap();
+            }
+        }
+        rec.set_time_sequence("frame", 15);
+        rec.log("/a", &archetypes::Clear::recursive()).unwrap();
+        rec.flush_blocking().unwrap();
+        let mut hub = crate::StoreHub::default();
+        for message in sink.take() {
+            hub.ingest(&message).unwrap();
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|s| s.recording)
+            .unwrap()
+            .store_id;
+        let caps = std::collections::BTreeMap::from([
+            (("/a".to_owned(), "points".to_owned()), 2),
+            (("/static".to_owned(), "points".to_owned()), 1),
+        ]);
+        with_entity_rate_overrides(&caps, || {
+            let (_, points) = hub.points_at(&store, "frame", 14, 10)?;
+            let a = points.iter().find(|p| p.path == "/a").unwrap();
+            let b = points.iter().find(|p| p.path == "/b").unwrap();
+            let static_data = points.iter().find(|p| p.path == "/static").unwrap();
+            assert_eq!(a.points[0].position[0], 0.);
+            assert_eq!(b.points[0].position[0], 12.);
+            assert_eq!(a.delivered_hz, 2.);
+            assert_eq!(b.delivered_hz, 10.);
+            assert_eq!(static_data.points[0].position[0], 999.);
+            assert_eq!(static_data.delivered_hz, 0.);
+            let (_, cleared) = hub.points_at(&store, "frame", 15, 10)?;
+            assert!(!cleared.iter().any(|p| p.path == "/a"));
+            Ok(())
+        })
+        .unwrap();
+    }
+    #[test]
+    fn live_class_latest_and_binding_entity_grid_are_distinct() {
+        let path = EntityPath::from("/mixed");
+        let caps =
+            std::collections::BTreeMap::from([(("/mixed".to_owned(), "points".to_owned()), 2)]);
+        with_entity_rate_overrides(&caps, || {
+            with_latest(|| {
+                assert_eq!(
+                    sample_time_for(&path, 240_000_000, 10, "points", 30., true)?,
+                    0
+                );
+                assert_eq!(
+                    sample_time_for(&path, 240_000_000, 10, "images", 30., true)?,
+                    240_000_000
+                );
+                assert_eq!(
+                    sample_time_for(&path, 240_000_000, 1, "points", 30., true)?,
+                    240_000_000
+                );
+                assert_eq!(
+                    sample_time_for(&path, 240_000_000, 10, "points", 0., true)?,
+                    240_000_000
+                );
+                Ok(())
+            })
+        })
+        .unwrap();
+    }
+    #[test]
+    fn failing_and_panicking_queries_cannot_leak_overrides() {
+        let path = EntityPath::from("/points");
+        let caps =
+            std::collections::BTreeMap::from([(("/points".to_owned(), "points".to_owned()), 2)]);
+        let result: Result<()> = with_entity_rate_overrides(&caps, || anyhow::bail!("failure"));
+        assert!(result.is_err());
+        assert_eq!(entity_cap(&path, 30, "points"), 30);
+        let _ = std::panic::catch_unwind(|| {
+            let _: Result<()> = with_entity_rate_overrides(&caps, || panic!("test unwind"));
+        });
+        assert_eq!(entity_cap(&path, 30, "points"), 30);
     }
 }

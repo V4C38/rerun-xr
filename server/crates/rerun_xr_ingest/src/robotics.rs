@@ -407,6 +407,11 @@ impl StoreHub {
                     }
                 } else if let Some((component, cap)) = primary {
                     let request = crate::sampling::SamplingQuery {
+                        rate_class: if archetype == "rerun.archetypes.Mesh3D" {
+                            "meshes"
+                        } else {
+                            "points"
+                        },
                         timeline: name,
                         cursor: time,
                         cap,

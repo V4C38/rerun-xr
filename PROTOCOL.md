@@ -619,3 +619,99 @@ Immutable source IDs are shared across
 views; layout, styling and presentation remain per view. The client recycles at
 most 64 labels and a bounded mesh per panel. Source selection retains original
 entity/instance provenance.
+
+## Negotiated source selection and entity rate controls
+
+The optional `selection` extension adds JSON controls; minor-0 and minor-1 binary
+payload layouts remain unchanged. Geometry hits identify the completed delivered
+resource, not an original source array index.
+
+```json
+{"type":"select_request","request_id":1,"offer_id":123,"view_id":0,"entity_idx":7,"entity_path":"/world/lidar","space_origin":"/world","sample_time":123,"hit":{"kind":"point","primitive_index":17,"pose_index":0,"blob_id":42,"pos":[1,2,3]}}
+{"type":"rate_request","request_id":2,"entity_idx":7,"rate_class":"points","hz":2}
+```
+
+`request_id` and `blob_id` preserve full unsigned 64-bit precision; source time is
+signed 64-bit. `pos` contains three finite coordinates in **the recorded
+`view.space_origin` local frame, in its recorded basis and units**. Unity placement,
+workspace scale and display handedness have been removed. This is distinct from
+the hit entity's local frame. A spatial hit requires subscribed visible Spatial3D
+membership, an interactive valid view origin, an authenticated offered blob, and
+bounded primitive/pose indices. Kinds are `point`, `depth`, `line`, `mesh`, `voxel`.
+The source validates identity/membership and delivered resource bounds; it does
+not claim to reproduce the GPU intersection on the server.
+
+A source-only inspector request uses `hit:null`, with optional `rate_class`; no
+spatial position is invented. Graph nodes/edges resolve their actual source
+identity within the rendered graph membership. `selection` responses echo the
+request and source identity, `space_origin`, `timeline`, `t`, nullable `hit`,
+`components`, `truncated`, nullable `rate`, and available `rate_classes`.
+Spatial responses also include validated `resolved_space_origin`,
+`view_from_root` and optional recorded coordinates metadata. A depth hit can
+include authoritative `hit.source_pixel` derived from DPTH source indices or
+its recorded stride/origin. Other delivered primitive indices have no implied
+original source index. Component inspection therefore returns bounded source
+previews (`preview:true`, `instance_index:null`) for multi-instance arrays.
+At most 64 components, 8 KiB per row and 64 KiB aggregate are delivered; oversized
+or unrepresentable Arrow values become explicit reason cards.
+
+`rate_class` is required for mixed archetypes: `points`, `meshes`, `images`,
+`depth`, `transforms`, `video_transcoded`, `volumes`, `splats`, or `graphs`.
+`hz` is null (inherit), or an integer from the negotiated minimum through 30.
+The desired override is stored separately from the class/adaptive/manual cap.
+The effective cap is their minimum, preserving source static precedence and
+existing deterministic sample grids. Overrides affect only their source/class,
+including graph styles and transcoded video; native compressed video is not
+silently relabeled as rate-reduced samples. `transforms` currently controls
+InstancePoses3D and is visibly labeled **Instance poses**. General retained
+placement/tree-W scheduling remains a separate M4 dependency; this extension
+does not claim to change current-cursor tree-W behavior.
+
+The `rate` acknowledgement includes `request_id`, `entity_idx`, `entity_path`,
+`rate_class`, desired `hz`, `effective_hz`, and `class_cap`. The client publishes
+it after the following scene validates atomically. Budgets and presence checks
+apply to the whole candidate scene; rejected requests retain the previous scene
+and override state. Recoverable `selection_request_failed` and
+`rate_request_failed` errors echo the request ID. Overrides are recording scoped
+and limited to 4096 source/class entries.
+
+Picking owns two bounded asynchronous GPU result arenas; cancelled readbacks
+retain their resource loans until completion. PNTS queries snapshot the actual
+visible indirect counts, and depth queries use the presented LOD and paired
+calibration. The mesh collider cache uses a private physics scene, at most 256
+entries/2M triangles/256 MiB estimated native+managed storage, and full affine
+placements. Transparent mesh texture hits are checked on the GPU, with an
+explicit diagnostic if a query crosses more than 32 surfaces. GPU work is
+partitioned between frames; timeout/cancellation never publishes a stale hit.
+Physical device latency and the brief's one-to-two-frame target remain hardware
+acceptance gates until measured.
+
+Spatial selection additionally carries `offer_id`, copied from the exact
+presented entity's `selection_offer` scene credential. Completed render snapshots
+retain that credential and source cursor while newer frames are staged. Normal
+playing/follow-live scene advancement does not cancel an asynchronous pick.
+Explicit seek/timeline/recording changes, actual subscription membership or recorded-tab/visibility changes, and local source/view hide,
+workspace manipulation, or tracking loss invalidate pending selection publication.
+
+The server retains at most 64 offered epochs and 8 MiB estimated membership
+metadata for three seconds; the latest paused epoch remains available until a
+replacement or explicit invalidation. Metadata includes the original source/view,
+origin transform, resource identities and authenticated primitive/pose counts.
+It does not retain a second unbounded copy of binary resources. Even if ordinary
+wire history has evicted a blob, its offered identity and captured count validate
+a completed GPU hit; original DPTH source-pixel details are included when that
+wire remains available. Expired or evicted credentials produce an explicit retry
+error. A response echoes `offer_id` and inspects source components at the captured
+cursor, while playback continues at its current cursor.
+
+Successful hits are separately retained in a bounded 16-entry table for at most
+three seconds, including while paused. A write-back adapter calls
+`validated_selection_hit(selection_request_id, offer_id)` and receives a copied
+validated source/view/origin/sample/position. It must derive robot coordinates
+from that hit rather than trust separately supplied client coordinates. Explicit
+invalidation clears both offered epochs and validated hits. The click request
+helper therefore supplies `{type:"writeback_request",kind:"click",
+selection_request_id,offer_id}`; actuator capability/permission handling remains
+owned by the adapter and is not implied by source selection negotiation.
+
+Identical `subscribe_request` membership and recorded layout state are idempotent: they retain offered selection credentials. An actual membership, tab or visibility change invalidates them transactionally.

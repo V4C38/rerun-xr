@@ -39,6 +39,7 @@ namespace RerunXR.Presentation
         sealed class Group
         {
             public PresentationKey Key;
+            public SceneEntity Source;
             public ulong[] Ids;
             public PoseDrawParameters Pose;
             public readonly MaterialPropertyBlock Properties=new MaterialPropertyBlock();
@@ -88,14 +89,26 @@ namespace RerunXR.Presentation
         public void SetScene(IEnumerable<SceneEntity> entities)
         {
             if(ReferenceEquals(sourceScene,entities))return;
-            sourceScene=entities;hasScene=true;groups.Clear();RefreshLivePoints();
-            foreach(var entity in entities.Where(entity=>entity.kind=="points"))groups.Add(new Group{Key=entity.Key,Ids=entity.blob_ids,Pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids)});
+            sourceScene=entities;hasScene=true;groups.Clear();draws.Clear();RefreshLivePoints();
+            foreach(var entity in entities.Where(entity=>entity.kind=="points"))groups.Add(new Group{Key=entity.Key,Source=entity,Ids=entity.blob_ids,Pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids)});
         }
         IEnumerable<Group> CurrentGroups()
         {
             if(hasScene)return groups;
             if(legacy==null)legacy=new Group{Pose=PoseDrawParameters.Read(new Newtonsoft.Json.Linq.JObject(),Array.Empty<ulong>())};
             legacy.Ids=Residency.ActivePointIds.ToArray();legacy.BoundsValid=false;return new[]{legacy};
+        }
+        public IEnumerable<PickDraw> PickDraws(uint viewId)
+        {
+            foreach(var group in draws){if(group.Key.ViewId!=viewId||group.Source==null)continue;
+                for(var pose=0;pose<Math.Max(1,group.Resource?.Wire.Count??0);pose++){
+                    if(group.Resource!=null&&group.Resource.Wire.Count>0)group.Resource.Wire.Affine(pose,poseAffine);else Array.Copy(PoseDrawParameters.Identity,poseAffine,12);
+                    PoseDrawParameters.Compose(group.Pose.RootFromGeometry,poseAffine,rootPose);
+                    var localTile=0;foreach(var id in group.Ids){if(!Residency.TryPointSlot(id,out var slot)||!Residency.TryPointPick(id,out var metadata))continue;
+                        if(Residency.TryPointBounds(id,out var lo,out var hi))yield return new PickDraw{Entity=group.Source,BlobId=id,Kind=PickPrimitiveKind.Point,Buffer=Residency.Arena,Arguments=args,HasArgumentCount=true,ArgumentIndex=group.DrawBase+pose*group.TileCount+localTile,Count=metadata.Count,BaseOffset=(int)slot*GpuResidency.SlotBytes,RootFromGeometry=RoboticsMeshRenderer.Matrix(rootPose),Scene=SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),PoseIndex=(uint)pose,MaxWorldRadius=metadata.WorldRadius,MaxScreenRadius=metadata.ScreenRadius};localTile++;
+                    }
+                }
+            }
         }
         bool Bounds(Group group,out Vector3 min,out Vector3 max)
         {

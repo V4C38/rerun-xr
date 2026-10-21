@@ -20,11 +20,13 @@ pub(super) fn sample(
     kind: &str,
 ) -> Result<Option<Sample>> {
     let SamplingQuery {
+        rate_class: class,
         timeline: name,
         cursor: time,
         cap,
         temporal,
     } = *request;
+    let cap = crate::sampling::entity_cap(path, cap, class);
     let query = LatestAtQuery::new(name, time);
     let components = match kind {
         "VoxelGridMap" => vec![

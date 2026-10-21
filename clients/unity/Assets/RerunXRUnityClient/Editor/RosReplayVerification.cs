@@ -69,20 +69,20 @@ namespace RerunXR.Spikes.Editor
                     if(renderedPixels==0&&p.Session.Scene.Representations.Any(e=>PathOf(e).StartsWith(Mode=="scan"?"/ros_scans/":"/ros_markers/")&&e.blob_ids.Length>0)){Render(p);Go2ReplayVerification.Capture(p,Path.Combine(Output,"unity-"+Mode+"-first.png"));}
                     if(++index<order.Length){Seek(p,order[index]);return;}
                     var entity=p.Session.Scene.Representations.FirstOrDefault(e=>PathOf(e).StartsWith(Mode=="scan"?"/ros_scans/":"/ros_markers/")&&(e.blob_ids.Length>0||e.labels.Length>0));Need(entity!=null,"final source cursor has no geometry for visibility proof");hidden=entity.entity_idx;hiddenBlobs=p.Session.Scene.Representations.Where(e=>e.entity_idx==hidden).SelectMany(e=>e.blob_ids).ToHashSet();
-                    revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hidden,false);stage=2;stable=0;return;
+                    revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hidden,false);stage=2;stable=0;return;
                 }
                 if(stage==2)
                 {
-                    if(p.Session.SceneRevision<=revision||p.Loading||++stable<6)return;
+                    if(p.MembershipRevision<=revision||p.Loading||++stable<6)return;
                     Need(!p.WorkspacePanels.SourceVisible(hidden),"source hide not applied");
                     var hiddenIds=new HashSet<ulong>(hiddenBlobs);
                     var visibleIds=p.Session.Scene.Representations.Where(e=>e.entity_idx!=hidden&&p.WorkspacePanels.SourceVisible(e.entity_idx)).SelectMany(e=>e.blob_ids).ToHashSet();hiddenIds.ExceptWith(visibleIds);
                     Need(!p.lines.Visible.Any(hiddenIds.Contains)&&!p.instances.Visible.Any(hiddenIds.Contains),"hidden source still in draw lists");
-                    revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hidden,true);stage=3;stable=0;return;
+                    revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hidden,true);stage=3;stable=0;return;
                 }
                 if(stage==3)
                 {
-                    if(p.Session.SceneRevision<=revision||p.Loading||++stable<6)return;Need(p.WorkspacePanels.SourceVisible(hidden),"source reopen failed");Verify(p,(JObject)cases[order.Last()]);
+                    if(p.MembershipRevision<=revision||p.Loading||++stable<6)return;Need(p.WorkspacePanels.SourceVisible(hidden),"source reopen failed");Verify(p,(JObject)cases[order.Last()]);
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"unity-"+Mode+"-final.png"));
                     Need(renderedPixels>=8,"no production geometry capture completed");
                     var report=new{result="passed",mode=Mode,source=(string)reference["source"],source_sha256=(string)reference["source_sha256"],seeks=order.Length,source_geometry_checks=sourceChecks,gpu_payload_checks=gpuChecks,production_geometry_pixels=renderedPixels,reverse_repeated_seeks=true,independent_source_visibility=true,missing_authentic_evidence=reference["missing_authentic_evidence"],hardware_verified=false};

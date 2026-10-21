@@ -121,6 +121,14 @@ namespace RerunXR.Presentation
             images.SetPriorityReferences(this,pending.Values.SelectMany(group=>group.Samples).Select(cloud=>cloud.ColorBlob).Where(id=>id!=0));
             points.Residency.KeepDepthSampleDraws(Visible.Select(cloud=>cloud.DrawKey));
         }
+        static float RadiusScale(Matrix4x4 matrix){var x=matrix.MultiplyVector(Vector3.right).magnitude;var y=matrix.MultiplyVector(Vector3.up).magnitude;var z=matrix.MultiplyVector(Vector3.forward).magnitude;return Mathf.Pow(x*y*z,.3333f);}
+        public IEnumerable<PickDraw> PickDraws(uint viewId)
+        {
+            foreach(var cloud in Visible){if(cloud.Entity.ViewId!=viewId||cloud.Arguments[0]==0)continue;var resource=points.Residency.Depth(cloud.Blob);if(resource==null)continue;
+                var p=cloud.Projection;var lo=new Vector3(p.bounds_min[0],p.bounds_min[1],p.bounds_min[2]);var hi=new Vector3(p.bounds_max[0],p.bounds_max[1],p.bounds_max[2]);
+                yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,Depth=p,Count=resource.Tile.Pixels,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*resource.MaximumPositiveDepth/p.intrinsics[1])};
+            }
+        }
         void LateUpdate(){RenderPass();}
         public void RenderPass()
         {

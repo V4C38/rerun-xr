@@ -16,7 +16,7 @@
 The active delivery is **adaptive replay, recorded layouts, paging and remaining views**, following
 accepted Go2, calibrated RGB-D, video, grid/voxel, affine geometry and image-composition
 features. Preserve the supplied Go2 recording as the regression baseline. Recorded
-blueprints, tensor slices, static/4D MRI volumes, Gaussian splats and graph views are software
+blueprints, tensor slices, static/4D MRI volumes and Gaussian splats are software
 accepted. Large-recording paging, remaining panel features and interaction are
 being implemented in parallel. Implementation does not count as acceptance until ordinary-source, wire,
 Unity and package checks pass. Evidence is recorded in [PROGRESS.md](PROGRESS.md).
@@ -480,7 +480,7 @@ The grid is fixed in recording time, so the same cursor always yields the same r
 | `TextDocument` | Text and format (plain / Markdown) | in `scene` | Markdown subset as TextMeshPro rich text |
 | `Tensor` | Slice with `TensorSliceSelection`; map with `TensorScalarMapping` (colormap, gamma); 2D image of the selected dimensions | `IMG ` | Tensor panel with one slider per non-displayed dimension (`tensor_slice_request`) |
 | `BarChart` | Values; above 1 024 bars, min/max per pixel | `bars` (JSON) | Bar panel |
-| `GraphNodes`, `GraphEdges` | `GraphLayout` runs pinned `fjadra` with recorded forces; source and derived updates share the `graphs` cap | Atomic `scene` part `kind:"graph"`, `params.graph` v1 (minor-1 `graph_panels`) | Graph panel |
+| `GraphNodes`, `GraphEdges` | `GraphLayout` runs `fjadra` with the blueprint's forces; positions re-sent at `graphs` rate until the layout settles | `graph` (JSON) | Graph panel |
 | Dataframe view | `re_dataframe` query from `DataframeQuery`; one page of rows per request | `table` (JSON) | Table panel with recycled rows (`table_request`) |
 | `GeoPoints`, `GeoLineStrings` (map view) | `GeoTileFetcher` downloads tiles for the panel's viewport from the `MapBackground` provider and caches them on disk; features as lat/lon | `geo` (JSON) + `IMG ` tiles | Map panel (Web Mercator on the client; `geo_view_request` for pan and zoom) |
 | `AssetAudio` | `symphonia` decodes to 48 kHz PCM; 1 s chunks around the cursor; waveform as min/max per pixel | `PCM ` + `SERS` | Audio panel; plays while time plays at 1× |
@@ -589,7 +589,7 @@ Then the server sends `recordings`. Once a recording is active it sends `recordi
 | `textlog` | `{view_id, rows:[{t, level, text}]}` |
 | `states` | `{view_id, lanes:[{entity_idx, segments:[{t0, t1, value}]}], config:{values, labels, colors, visible}}` |
 | `bars` | `{view_id, entity_idx, values:[…] \| {min:[…], max:[…]}}` |
-| Graph scene part | Negotiated `graph_panels`: `kind:"graph"`, no binary resources, `params.graph` containing v1 source-scoped nodes/edges, original instances/times, layout revision, bounds/background and settled state; see `PROTOCOL.md`. Published atomically with `scene`, avoiding stale independent graph messages after seek/clear. |
+| `graph` | `{view_id, nodes:[{id, pos[2], label, color, radius}], edges:[{a, b, directed}], settled}` |
 | `table` | `{view_id, columns:[…], rows:[[…]], offset, total}` |
 | `geo` | `{view_id, center, zoom, tiles:[{z, x, y, blob_id}], features:[{entity_idx, kind, latlon:[…], color, radius}], attribution}` |
 | `writeback` | adapter result `{kind, ok, reason}` |
@@ -729,7 +729,7 @@ clients/unity/
 ### 6.2 `RerunXRClient` (pure C#)
 - **`RerunXRSession`:**
   - Phases `disconnected → connecting → awaiting_hello → ready → failed`, with hello timeout and reconnect delay. It is `Tick()`-driven.
-  - It stores only facts received from the server: `hello`, `recordings`, `recording`, `blueprint`, the last `time`, the last `scene`, and the latest per-view panel facts (`states`, `bars`, `table`, `geo`, `textlog`). Graph snapshots belong to atomic scene state under negotiated `graph_panels`.
+  - It stores only facts received from the server: `hello`, `recordings`, `recording`, `blueprint`, the last `time`, the last `scene`, and the latest per-view panel facts (`states`, `bars`, `graph`, `table`, `geo`, `textlog`).
   - It works as a reducer: each input returns new facts plus effects (sends). The composition root executes those effects and handles presentation and teardown.
 - **`SceneState`** derives renderer diffs (add / update / remove per `entity_idx`) from consecutive `scene` snapshots. It never touches Unity objects.
 - **`BlobCache`:**
@@ -1613,11 +1613,7 @@ renderer regressions and a fresh signed ARM64 package. Gaussian splats are also
 software accepted: an authentic 1,935,120-splat cactus reduced to one million
 distinct originals, production GPU sorting/projection/SH/depth, transactional
 controls, synthetic temporal/clear regressions and a signed package all pass.
-Graph views are software accepted through original empirical topology, actual
-Unity pixel/input/lifecycle checks, all seventeen regressions and signed packaging.
-The graph wire contract uses atomic scene parts under `graph_panels`, rather than
-independent late-arriving messages. Physical-device rendering/performance remain
-open. Recording paging and remaining
+Physical-device rendering/performance remain open. Recording paging and remaining
 views are being implemented independently. Continue through every
 remaining view and M6–M7; do not turn individual readers or tests into checkpoints.
 Keep original-source evidence distinct from SDK-authored regression layouts and
@@ -1635,7 +1631,10 @@ synthetic lifecycle tests.
 - **Exit:** an MRI volume, a 1M-splat scene and one recording per remaining view render in the headset within the §7.3 targets.
 
 ### M6 — Interaction and write-back
-- **Selection:** `PickPass` (points, depth clouds, lines), mesh picking and the selection panel, including per-entity rate overrides (`rate_request`).
+
+Selection, bounded original-source inspection and per-entity/class rates are software accepted through authentic Go2, calibrated RGB-D and ROS line-marker replay, production GPU/lifecycle checks, all renderer regressions and a signed ARM64 package. DimOS control and desktop synchronization remain in implementation. Physical tap latency and the Go2 navigation/synchronized-headset demonstration remain hardware gates; the complete M6 exit has not passed.
+
+- **Selection:** complete `PickPass` (points, depth clouds, lines), affine mesh/voxel-brick picking and the bounded source selection panel, including negotiated per-entity/class `rate_request{entity_idx,rate_class,hz}`. Verify actual completed presentations, visible LOD, transparent surface rejection, recorded view-origin coordinates, cancellation, hidden membership, and resource disposal end to end. Delivered tile/LOD indices are not original source instance indices; show bounded Arrow source previews unless an original mapping exists. Preserve class caps, static precedence, minimum rates and transactional rollback. Label the current transform override “Instance poses”; general retained tree-W placement scheduling remains its separate M4 dependency. Desktop/Editor functional proofs supplement authentic Go2, RGB-D and ROS replay; headset tap latency and physical write-back remain hardware gates.
 - **DimOS:** `DimOSAdapter` (click, teleop pad, stop on disconnect).
 - **Sync:** `ViewerControlAdapter` time sync and link groups.
 - **Demo:** tap the floor in the headset and the Go2 walks there, while the desktop viewer scrubs in sync.

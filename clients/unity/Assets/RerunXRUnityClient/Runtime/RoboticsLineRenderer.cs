@@ -14,7 +14,12 @@ namespace RerunXR.Presentation
         public MotionSystem motion;
         public readonly List<ulong> Visible = new List<ulong>();
         SceneEntity[] presentations;
-        public void SetScene(IEnumerable<SceneEntity> entities){presentations=entities.Where(entity=>entity.kind=="lines").ToArray();}
+        public void SetScene(IEnumerable<SceneEntity> entities){presentations=entities.Where(entity=>(entity.kind=="lines"||entity.kind=="skeleton")).ToArray();}
+        public IEnumerable<PickDraw> PickDraws(uint viewId)
+        {
+            if(presentations==null)yield break;
+            foreach(var entity in presentations){if(entity.view_id!=viewId)continue;foreach(var id in entity.blob_ids){if(!Visible.Contains(id))continue;var resource=points.Residency.Line(id);if(resource==null)continue;var tile=resource.Tile;var lo=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var hi=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);yield return new PickDraw{Entity=entity,BlobId=id,Kind=PickPrimitiveKind.Line,Buffer=resource.Buffer,Count=tile.Segments,RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=tile.ScreenSpace?0:tile.Radius,MaxScreenRadius=tile.ScreenSpace?tile.Radius:0};}}
+        }
         void Awake() { material = Instantiate(material); material.enableInstancing = true; }
         void LateUpdate(){RenderPass();}
         public void RenderPass()

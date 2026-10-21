@@ -513,7 +513,7 @@ if __name__=='__main__':
     parser.add_argument('--mode',choices=['scan','markers','all'],default='all')
     parser.add_argument('--url',default='ws://127.0.0.1:8798/ws')
     parser.add_argument('--spawn',action='store_true',help='Spawn and stop one owned source server at a time')
-    parser.add_argument('--server',type=Path,default=builds/'cargo/debug/rerun-xr-server')
+    parser.add_argument('--server',type=Path,default=Path(os.environ.get('RERUN_XR_SERVER',builds/'cargo/debug/rerun-xr-server')))
     parser.add_argument('--scan-mcap',type=Path,default=datasets/'m2/ros2-localization-tutorial/sensor-data-real.mcap')
     parser.add_argument('--marker-mcap',type=Path,default=datasets/'m2/egoviz-120/77e637de67a572c9a635cdf2273cdf59.mcap')
     parser.add_argument('--oracle',type=Path,default=builds/'m2/ros-source-oracle')

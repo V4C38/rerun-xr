@@ -417,3 +417,7 @@ mod tests {
 pub mod placement_refresh;
 #[cfg(feature = "splats")]
 pub mod splats;
+
+pub mod selection;
+
+pub use sampling::with_entity_rate_overrides;

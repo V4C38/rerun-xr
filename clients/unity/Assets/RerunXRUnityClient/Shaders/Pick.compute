@@ -1,0 +1,131 @@
+#pragma kernel CaptureCounts
+#pragma kernel Points
+#pragma kernel Lines
+#pragma kernel Depth
+#pragma kernel Surface
+#pragma kernel Reduce
+#pragma target 4.5
+#include "DepthProjection.hlsl"
+#include "PinnedColormaps.hlsl"
+
+// All render-space distances are metres in Unity world. Returned position is in
+// recording root; the owner resolves view.space_origin only after stale checks.
+struct PickCandidate { float distance; float3 root; uint index; uint pose; uint valid; uint owner; };
+ByteAddressBuffer _Geometry,_PointArguments;
+RWStructuredBuffer<uint> _ArgumentCounts;uint _ArgumentCount;
+RWStructuredBuffer<PickCandidate> _Candidates;
+StructuredBuffer<PickCandidate> _InputCandidates;
+RWStructuredBuffer<PickCandidate> _Result;
+Texture2D<float4> _SurfaceTexture;SamplerState sampler_SurfaceTexture;
+float2 _ProjectionPixelScale;
+float4 _SurfaceRoot,_SurfaceWorld,_SurfaceUv,_DepthRange;float _SurfaceAlpha,_SurfaceDistance;uint _HasSurfaceTexture,_Colormap;
+uint _Orthographic;
+uint _OwnerIndex,_HasArgumentCount,_ArgumentIndex;
+uint _Count,_Base,_CandidateOffset,_InputCount,_PoseIndex,_SampleCount;
+float3 _RayOrigin,_RayDirection,_CameraPosition,_CameraForward,_CameraRight,_CameraUp;
+float _MaxDistance,_WorldUnitsPerPixel,_RadiusScale,_Fill;
+float4x4 _GeometryToWorld,_WorldToRoot,_WorldToClip;float2 _CameraNearFar;
+bool InView(float3 world){float depth=dot(world-_CameraPosition,_CameraForward);float4 clip=mul(_WorldToClip,float4(world,1));return depth>=_CameraNearFar.x&&depth<=_CameraNearFar.y&&clip.w>0&&all(abs(clip.xy)<=clip.w);}
+groupshared PickCandidate nearest[256];
+PickCandidate Miss(){PickCandidate p=(PickCandidate)0;p.distance=3.402823466e+38;return p;}
+bool Better(PickCandidate a,PickCandidate b){return a.valid!=0u&&(b.valid==0u||a.distance<b.distance||(a.distance==b.distance&&(a.owner<b.owner||(a.owner==b.owner&&(a.pose<b.pose||(a.pose==b.pose&&a.index<b.index))))));}
+PickCandidate Sphere(float3 center,float radius,uint index)
+{
+    PickCandidate result=Miss();
+    if(!all(isfinite(center))||!isfinite(radius)||radius<0)return result;
+    float3 oc=_RayOrigin-center;float b=dot(oc,_RayDirection),c=dot(oc,oc)-radius*radius;
+    float discriminant=b*b-c;if(discriminant<0)return result;
+    float t=-b-sqrt(discriminant);if(t<0)t=-b+sqrt(discriminant);
+    if(t<0||t>_MaxDistance)return result;
+    result.distance=t;result.root=mul(_WorldToRoot,float4(_RayOrigin+_RayDirection*t,1)).xyz;
+    result.index=index;result.pose=_PoseIndex;result.owner=_OwnerIndex;result.valid=1;return result;
+}
+PickCandidate Disc(float3 center,float radius,uint index)
+{
+    PickCandidate result=Miss();float denominator=dot(_RayDirection,_CameraForward);
+    if(abs(denominator)<1e-8||!isfinite(radius)||radius<0)return result;
+    float t=dot(center-_RayOrigin,_CameraForward)/denominator;
+    float3 hit=_RayOrigin+_RayDirection*t;
+    if(t<0||t>_MaxDistance||!InView(hit)||dot(hit-center,hit-center)>radius*radius)return result;
+    result.distance=t;result.root=mul(_WorldToRoot,float4(hit,1)).xyz;result.index=index;result.pose=_PoseIndex;result.owner=_OwnerIndex;result.valid=1;return result;
+}
+void StoreGroup(PickCandidate value,uint local,uint group)
+{
+    nearest[local]=value;GroupMemoryBarrierWithGroupSync();
+    for(uint width=128;width>0;width>>=1){if(local<width&&Better(nearest[local+width],nearest[local]))nearest[local]=nearest[local+width];GroupMemoryBarrierWithGroupSync();}
+    if(local==0)_Candidates[_CandidateOffset+group]=nearest[0];
+}
+[numthreads(256,1,1)]
+void CaptureCounts(uint3 tid:SV_DispatchThreadID){if(tid.x<_ArgumentCount)_ArgumentCounts[tid.x]=_PointArguments.Load(tid.x*16)/6;}
+[numthreads(256,1,1)]
+void Points(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_GroupIndex)
+{
+    PickCandidate result=Miss();uint index=tid.x;
+    uint visible=_HasArgumentCount!=0u?min(_Count,_ArgumentCounts[_ArgumentIndex]):_Count;
+    if(index<visible){uint at=_Base+48+index*8;uint2 packed=_Geometry.Load2(at);float3 q=float3(packed.x&65535u,packed.x>>16u,packed.y&65535u);
+        float3 p=asfloat(_Geometry.Load3(_Base))+q*asfloat(_Geometry.Load3(_Base+24));
+        uint flags=_Geometry.Load(_Base+40),rgba=_Geometry.Load(_Base+48+_Count*8+index*4);
+        float radius=asfloat(_Geometry.Load(_Base+44));
+        if((flags&4u)!=0u)radius=asfloat(_Geometry.Load(_Base+48+_Count*12+index*4));else if((flags&2u)!=0u)radius=-radius;
+        float3 center=mul(_GeometryToWorld,float4(p,1)).xyz;
+        radius=radius<0?-radius*_WorldUnitsPerPixel*(_Orthographic!=0u?1:max(0,dot(center-_CameraPosition,_CameraForward))):radius*_RadiusScale;
+        if((rgba>>24u)!=0u)result=Disc(center,radius,index);
+    }
+    StoreGroup(result,local,gid.x);
+}
+PickCandidate Triangle(float3 a,float3 b,float3 c,uint index)
+{
+    PickCandidate p=Miss();float3 e1=b-a,e2=c-a,h=cross(_RayDirection,e2);float determinant=dot(e1,h);if(abs(determinant)<1e-12)return p;
+    float inverse=1/determinant;float3 s=_RayOrigin-a;float u=inverse*dot(s,h);if(u<0||u>1)return p;float3 q=cross(s,e1);float v=inverse*dot(_RayDirection,q);if(v<0||u+v>1)return p;
+    float t=inverse*dot(e2,q);if(t<0||t>_MaxDistance||!InView(_RayOrigin+_RayDirection*t))return p;p.distance=t;p.root=mul(_WorldToRoot,float4(_RayOrigin+_RayDirection*t,1)).xyz;p.index=index;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;return p;
+}
+// Match the actual line renderer's two billboard triangles, including its hard
+// segment ends. A capsule would incorrectly select invisible endpoint regions.
+PickCandidate Segment(float3 a,float3 b,float radius,bool screen,uint index)
+{
+    float3 offsetA,offsetB;
+    if(screen){float za=dot(a-_CameraPosition,_CameraForward),zb=dot(b-_CameraPosition,_CameraForward);
+        float2 da=float2(dot(a-_CameraPosition,_CameraRight),dot(a-_CameraPosition,_CameraUp));float2 db=float2(dot(b-_CameraPosition,_CameraRight),dot(b-_CameraPosition,_CameraUp));
+        if(_Orthographic==0u){da/=max(.001,za);db/=max(.001,zb);}float2 d=(db-da)*_ProjectionPixelScale;float2 n=float2(-d.y,d.x)/max(.001,length(d));float3 normal=_CameraRight*n.x+_CameraUp*n.y;
+        offsetA=normal*radius*_WorldUnitsPerPixel*(_Orthographic!=0u?1:za);offsetB=normal*radius*_WorldUnitsPerPixel*(_Orthographic!=0u?1:zb);
+    }else{float3 normal=cross(b-a,_CameraPosition-a);normal/=max(.00001,length(normal));offsetA=offsetB=normal*radius*_RadiusScale;}
+    PickCandidate first=Triangle(a-offsetA,b-offsetB,b+offsetB,index),second=Triangle(a-offsetA,b+offsetB,a+offsetA,index);if(Better(second,first))return second;return first;
+}
+[numthreads(256,1,1)]
+void Lines(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_GroupIndex)
+{
+    PickCandidate result=Miss();uint segment=tid.x;
+    if(segment<_Count){uint strips=_Geometry.Load(0),count=_Geometry.Load(4),lo=0,hi=strips;
+        while(lo+1<hi){uint mid=(lo+hi)/2;if(_Geometry.Load(16+mid*4)-mid<=segment)lo=mid;else hi=mid;}
+        uint start=segment+lo,positions=20+strips*4;
+        float3 a=mul(_GeometryToWorld,float4(asfloat(_Geometry.Load3(positions+start*12)),1)).xyz;
+        float3 b=mul(_GeometryToWorld,float4(asfloat(_Geometry.Load3(positions+(start+1)*12)),1)).xyz;
+        uint rgba=_Geometry.Load(positions+count*12+lo*4);float radius=asfloat(_Geometry.Load(12));
+        if((rgba>>24u)!=0u)result=Segment(a,b,radius,(_Geometry.Load(8)&4u)!=0u,segment);
+    }
+    StoreGroup(result,local,gid.x);
+}
+[numthreads(256,1,1)]
+void Depth(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_GroupIndex)
+{
+    PickCandidate result=Miss();uint q=tid.x;
+    if(q<_SampleCount){uint n=DepthCount(),pixel=q*(n/_SampleCount)+q*(n%_SampleCount)/_SampleCount;float z=DepthValue(pixel);
+        float alpha=0;if(z>0&&isfinite(z)){if(_HasSurfaceTexture!=0u)alpha=_SurfaceTexture.SampleLevel(sampler_SurfaceTexture,(DepthSourcePixel(pixel)+.5)/_SourceSize.xy,0).a;else alpha=colormap_linear(_Colormap,saturate((z-_DepthRange.x)/(_DepthRange.y-_DepthRange.x))).a;}
+        if(alpha>0.000001){float3 root=BackprojectDepth(pixel,z);float3 center=mul(_GeometryToWorld,float4(root,1)).xyz;result=Disc(center,_Fill*z/_Intrinsics.y*_RadiusScale,pixel);}
+    }
+    StoreGroup(result,local,gid.x);
+}
+[numthreads(1,1,1)]
+void Surface()
+{
+    float alpha=_SurfaceAlpha;if(_HasSurfaceTexture!=0u)alpha*=_SurfaceTexture.SampleLevel(sampler_SurfaceTexture,_SurfaceUv.xy,0).a;
+    PickCandidate p=Miss();if(alpha>0.000001&&InView(_SurfaceWorld.xyz)){p.root=_SurfaceRoot.xyz;p.distance=_SurfaceDistance;p.index=_Count;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;}_Candidates[_CandidateOffset]=p;
+}
+[numthreads(256,1,1)]
+void Reduce(uint local:SV_GroupIndex)
+{
+    PickCandidate value=Miss();for(uint i=local;i<_InputCount;i+=256){PickCandidate candidate=_InputCandidates[i];if(Better(candidate,value))value=candidate;}
+    nearest[local]=value;GroupMemoryBarrierWithGroupSync();
+    for(uint width=128;width>0;width>>=1){if(local<width&&Better(nearest[local+width],nearest[local]))nearest[local]=nearest[local+width];GroupMemoryBarrierWithGroupSync();}
+    if(local==0)_Result[0]=nearest[0];
+}

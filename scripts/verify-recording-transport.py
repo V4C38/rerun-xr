@@ -227,7 +227,7 @@ def main():
     with socket.socket() as listener:
         listener.bind(('127.0.0.1',0));port=listener.getsockname()[1]
     token=secrets.token_urlsafe(24)
-    binary=Path(os.environ['CARGO_TARGET_DIR'])/'debug/rerun-xr-server'
+    binary=Path(os.environ.get('RERUN_XR_SERVER',str(Path(os.environ['CARGO_TARGET_DIR'])/'debug/rerun-xr-server')))
     env=dict(os.environ,RERUN_XR_TOKEN=token)
     result=dict(source=str(args.source.resolve()),source_sha256=sha256(args.source),demo_acceptance='pending')
     with subprocess.Popen([str(binary),'--file',str(args.source),'--bind',f'127.0.0.1:{port}'],env=env,stdout=subprocess.DEVNULL) as server:

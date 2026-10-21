@@ -17,6 +17,9 @@ namespace RerunXR.Presentation
         public VolumeResidency ConfigureVolumes(ComputeShader upload,long budget){if(Volumes==null)Volumes=new VolumeResidency(upload);Volumes.BudgetBytes=budget;return Volumes;}
         public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
+        public readonly struct PointPickMetadata {public readonly int Count;public readonly float WorldRadius,ScreenRadius;public PointPickMetadata(PointTile tile){Count=tile.Count;float world=0,screen=0;for(int i=0;i<tile.Count;i++){var radius=tile.RadiusAt(i);if(radius<0)screen=Mathf.Max(screen,-radius);else world=Mathf.Max(world,radius);}WorldRadius=world;ScreenRadius=screen;}}
+        readonly Dictionary<ulong,PointPickMetadata> pointPick=new Dictionary<ulong,PointPickMetadata>();
+        public bool TryPointPick(ulong id,out PointPickMetadata value)=>pointPick.TryGetValue(id,out value);
         readonly Dictionary<ulong, Bounds> pointBounds=new Dictionary<ulong,Bounds>();
         public IEnumerable<ulong> PointIds => pointPolicy.ResidentIds;
         readonly List<ulong> activePoints=new List<ulong>();
@@ -78,6 +81,7 @@ namespace RerunXR.Presentation
         public int MeshResourceCount => meshes.Count;
         public sealed class DepthResource
         {
+            public float MaximumPositiveDepth;
             public GraphicsBuffer Buffer;
             public DepthTile Tile;
             public int Uploaded;
@@ -116,14 +120,14 @@ namespace RerunXR.Presentation
                     if(tile.Header.PayloadLength>SlotBytes)throw new InvalidOperationException("PNTS tile exceeds fixed GPU slot capacity");
                     if(uploadBytes<tile.Header.PayloadLength)continue;
                     if(!pointPolicy.TryReserve(id,protectedPointSlots,out var reservation))continue;
-                    if(reservation.EvictedId.HasValue)pointBounds.Remove(reservation.EvictedId.Value);
+                    if(reservation.EvictedId.HasValue){pointBounds.Remove(reservation.EvictedId.Value);pointPick.Remove(reservation.EvictedId.Value);}
                     bool locked=false;
                     try{
                         var mapped=Arena.LockBufferForWrite<uint>(reservation.Slot*SlotBytes/4,tile.Header.PayloadLength/4);locked=true;
                         NativeArray<byte>.Copy(bytes,BinaryHeader.Size,mapped.Reinterpret<byte>(4),0,tile.Header.PayloadLength);
                         Arena.UnlockBufferAfterWrite<uint>(tile.Header.PayloadLength/4);locked=false;
                         var bounds=new Bounds();bounds.SetMinMax(new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]),new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]));
-                        pointBounds[id]=bounds;pointPolicy.Complete(reservation);slot=reservation.Slot;uploadBytes-=tile.Header.PayloadLength;
+                        pointBounds[id]=bounds;pointPick[id]=new PointPickMetadata(tile);pointPolicy.Complete(reservation);slot=reservation.Slot;uploadBytes-=tile.Header.PayloadLength;
                     }catch{
                         if(locked)Arena.UnlockBufferAfterWrite<uint>(0);
                         pointPolicy.Abort(reservation);throw;
@@ -222,7 +226,8 @@ namespace RerunXR.Presentation
                         if (victim == null) throw new InvalidOperationException("Visible depth exceeds GPU budget");
                         var entry = depths[victim.Value]; depthBytes -= entry.Tile.Header.PayloadLength; entry.Buffer.Dispose(); depths.Remove(victim.Value); depthLru.Remove(victim);
                     }
-                    depths.Add(id, new DepthResource { Tile = tile, Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4) }); depthBytes += size;
+                    float maximum=0;for(int pixel=0;pixel<tile.Pixels;pixel++){float z=(float)tile.Scalar(pixel)/(float)tile.Meter;if(z>0&&!float.IsInfinity(z))maximum=Mathf.Max(maximum,z);}
+                    depths.Add(id, new DepthResource { MaximumPositiveDepth=maximum*1.00001f,Tile = tile, Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4) }); depthBytes += size;
                 }
                 var pending = depths[id]; var copy = Math.Min(pending.Tile.Header.PayloadLength - pending.Uploaded, uploadBytes / 4 * 4);
                 if (copy > 0)

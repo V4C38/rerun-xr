@@ -211,6 +211,7 @@ impl StoreHub {
                     continue;
                 };
                 let request = crate::sampling::SamplingQuery {
+                    rate_class: "points",
                     timeline: name,
                     cursor,
                     cap,

@@ -80,6 +80,10 @@ namespace RerunXR.Presentation
             }
             return any;
         }
+        public IEnumerable<PickDraw> PickDraws(uint viewId)
+        {
+            foreach(var frame in presented.Values){if(frame.Entity.view_id!=viewId||frame.Parameters.Opacity<=0)continue;foreach(var draw in frame.Draws){var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;var tile=resource.Tile;var lo=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var hi=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);yield return new PickDraw{Entity=frame.Entity,BlobId=draw.BlobId,Kind=PickPrimitiveKind.Voxel,Mesh=tile,Buffer=resource.Buffer,Count=tile.Indices/3,RootFromGeometry=draw.RootFromBrick,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo)};}}
+        }
         void LateUpdate(){RenderPass();}
         public void RenderPass()
         {

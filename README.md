@@ -29,6 +29,8 @@ Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p
 
 The floating timeline accepts pointer input: drag its rail, step between actual recorded updates, play/pause, select 0.5×/1×/2× speed, or switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 
+Tap visible points, calibrated depth clouds, lines/keypoint skeletons, meshes or voxel bricks to inspect their source. The bounded inspector shows original component previews and labels delivered primitive indices separately. Per-entity rate controls respect class caps and static precedence. Picking preserves playback and the hit's original view/time. Robot control and desktop synchronization remain under development.
+
 Use `--mesh-fixture` for colored Mesh3D replay (two meshes plus three point entities). Meshes support UV/albedo textures, vertex colors, face modes and topology-preserving
 triangle-budget simplification. Impossible topology/presence budgets reject atomically. The real Go2 costmap uses the shared texture cache. Updating meshes sample at 2 Hz by default. The [milestone status table](docs/PROGRESS.md#overall-plan-status) tracks the full brief separately from local checkpoints.
 

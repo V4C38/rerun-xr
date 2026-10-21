@@ -34,7 +34,7 @@ def main():
             port = listener.getsockname()[1]
         token = secrets.token_urlsafe(24)
         env = dict(os.environ, RERUN_XR_TOKEN=token)
-        binary = Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server"
+        binary = Path(os.environ.get("RERUN_XR_SERVER", str(Path(os.environ["CARGO_TARGET_DIR"]) / "debug/rerun-xr-server")))
         with subprocess.Popen([str(binary), fixture, "--bind", f"127.0.0.1:{port}"], env=env, stdout=subprocess.DEVNULL) as server:
             try:
                 for attempt in range(600):

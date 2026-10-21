@@ -94,6 +94,7 @@ impl StoreHub {
             .find(|(name, _)| name.as_str() == timeline)
             .context("Unknown tensor timeline")?;
         let request = SamplingQuery {
+            rate_class: "images",
             timeline: name,
             cursor,
             cap,

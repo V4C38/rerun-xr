@@ -69,6 +69,7 @@ impl StoreHub {
             .find(|(n, _)| n.as_str() == timeline)
             .context("Unknown graph timeline")?;
         let request = SamplingQuery {
+            rate_class: "graphs",
             timeline: name,
             cursor,
             cap,

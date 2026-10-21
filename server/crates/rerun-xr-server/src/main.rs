@@ -328,6 +328,10 @@ enum Request {
     VideoAck { stream_id: u32, sample_id: u64 },
     #[serde(rename = "blob_request")]
     Blob { blob_ids: Vec<u64> },
+    #[serde(rename = "select_request")]
+    Select(selection_session::Select),
+    #[serde(rename = "rate_request")]
+    Rate(selection_session::Rate),
     #[serde(rename = "budget_request")]
     Budget {
         rates: Option<Value>,
@@ -380,6 +384,9 @@ fn parse(message: Message) -> Result<Request> {
 }
 #[derive(Clone)]
 struct ClientSession {
+    selection_enabled: bool,
+    selection_offers: selection_offers::Offers,
+    entity_rates: entity_rates::EntityRates,
     store: Option<String>,
     timeline: String,
     time: i64,
@@ -459,6 +466,9 @@ struct ClientSession {
 impl Default for ClientSession {
     fn default() -> Self {
         Self {
+            selection_enabled: false,
+            selection_offers: selection_offers::Offers::default(),
+            entity_rates: Default::default(),
             store: None,
             timeline: String::new(),
             time: 0,
@@ -817,7 +827,9 @@ impl ClientSession {
         self.visible = true;
         self.blob_recency.clear();
         self.blobs = Arc::new(HashMap::new());
+        self.selection_offers.clear();
         self.entities.clear();
+        self.entity_rates = Default::default();
         self.scene_parts = Arc::new(scene_parts::SceneParts::default());
         self.scene_pinholes = Arc::new(Vec::new());
         self.extraction_scope = None;
@@ -850,6 +862,10 @@ impl ClientSession {
         Ok(frames)
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
+        let overrides = self.entity_rates.all().clone();
+        rerun_xr_ingest::with_entity_rate_overrides(&overrides, || self.scene_scoped(hub))
+    }
+    fn scene_scoped(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
         if self
             .layout
             .as_ref()
@@ -2137,6 +2153,11 @@ impl ClientSession {
                 }
             }
         }
+        if self.selection_enabled {
+            selection_session::describe_rates(&mut entities, &self.entity_rates, |class| {
+                self.rate_cap(class)
+            });
+        }
         let parts = self
             .scene_parts
             .prepare(entities, scope.as_ref().map(|scope| &scope.due))?;
@@ -2261,6 +2282,16 @@ impl ClientSession {
         self.scene_parts = Arc::new(parts);
         self.blob_recency = recency;
         self.blobs = Arc::new(blobs);
+        let selection_offer = if self.selection_enabled {
+            self.selection_offers.capture(
+                &self.scene_parts.values(),
+                &self.blobs,
+                &self.timeline,
+                self.time,
+            )?
+        } else {
+            None
+        };
         let blueprint = if let Some(plan) = &self.recorded_plan {
             Some(
                 plan.wire_for_ids(
@@ -2279,7 +2310,7 @@ impl ClientSession {
         density_frames.extend([
             blueprint.unwrap_or_else(|| json!({"type":"blueprint","source":"auto","containers":[],"views":[{"view_id":0,"class":"Spatial3D","name":"Local replay","space_origin":"/","view_coordinates":coordinates,"entity_idx":entities.iter().map(|e| e["entity_idx"].clone()).collect::<Vec<_>>()}]})),
             json!({"type":"time","timeline":self.timeline,"t":self.time,"mode":if self.follow_live {"follow_live"} else if self.playback.as_ref().is_some_and(|clock|clock.playing()) {"playing"} else {"paused"},"speed":self.playback.as_ref().map(|clock|clock.speed()).unwrap_or(1.0),"ts_server":now()}),
-            json!({"type":"scene","max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"graphs":self.graph.cap,"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
+            json!({"type":"scene","selection_offer":selection_offer,"max_labels":self.label_budget,"max_splats":self.splat.max_splats,"max_splat_sh_degree":self.splat.degree,"splat_gpu_bytes":self.splat.gpu_bytes,"volume_gpu_bytes":self.volume.gpu_bytes,"timeline":self.timeline,"t":self.time,"entities":entities,"pinholes":pinholes,"decimated":decimated,"prefetch":[],"class_rates":{"graphs":self.graph.cap,"points":self.cap,"images":self.image_cap,"depth":self.depth_cap,"meshes":self.mesh_cap,"splats":self.splat.cap,"volumes":self.volume.cap,"transforms":self.transform_cap,"video_transcoded":self.video_transcoded_cap},"min_rate":self.min_rate}),
         ]);
         Ok(density_frames)
     }
@@ -2562,6 +2593,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "recorded_blueprint"));
+    client.selection_enabled = extensions
+        .as_ref()
+        .is_some_and(|values| values.iter().any(|value| value == "selection"));
     client.metadata_chunks = client.wire_minor >= 1
         && extensions
             .as_ref()
@@ -2639,8 +2673,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     }
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"extensions":["graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
@@ -2878,6 +2912,11 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             }
             continue;
         }
+        let control_failure = match &request {
+            Request::Select(value) => Some(("selection_request_failed", value.request_id)),
+            Request::Rate(value) => Some(("rate_request_failed", value.request_id)),
+            _ => None,
+        };
         let mut candidate = client.clone();
         candidate.extraction_scope = None;
         if video_reset {
@@ -2895,6 +2934,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             let mut frames = Vec::new();
             match request {
                 Request::Recording { store_id } => {
+                    candidate.selection_offers.clear();
                     frames.extend(candidate.activate(&hub, store_id)?)
                 }
                 Request::Time {
@@ -2909,6 +2949,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                             || mode == "follow_live"),
                         "Unknown playback mode"
                     );
+                    if t.is_some() || timeline.is_some() {
+                        candidate.selection_offers.clear();
+                    }
                     let follow = mode.as_deref() == Some("follow_live");
                     ensure!(
                         !follow || (candidate.live_negotiated && t.is_none() && timeline.is_none()),
@@ -2966,6 +3009,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.time = time;
                 }
                 Request::Step { direction } => {
+                    candidate.selection_offers.clear();
                     candidate.follow_live = false;
                     let store = candidate.store.as_ref().context("No recording")?;
                     if let Some(time) =
@@ -3038,12 +3082,26 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.failed_video_entities.insert(entity_idx, reason);
                 }
                 Request::TensorSlice(request) => candidate.tensor_request(&hub, request)?,
+                Request::Select(request) => frames.push(candidate.selection(&hub, request)?),
+                Request::Rate(request) => frames.push(candidate.source_rate(request)?),
                 Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,
                 Request::Subscribe {
                     views,
                     active_tabs,
                     visibility,
                 } => {
+                    let membership = views.iter().copied().collect::<HashSet<_>>();
+                    let visible = !views.is_empty();
+                    let changed = candidate.visible != visible
+                        || candidate.subscribed != membership
+                        || candidate.layout.as_ref().is_some_and(|layout| {
+                            layout.recorded.is_some()
+                                && (layout.view_state.active_tabs != active_tabs
+                                    || layout.view_state.visibility != visibility)
+                        });
+                    if changed {
+                        candidate.selection_offers.clear();
+                    }
                     ensure!(
                         views.iter().collect::<HashSet<_>>().len() == views.len()
                             && views.iter().all(|view| candidate
@@ -3119,7 +3177,13 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     transcodes.synchronize(&mut hub, &client, video_reset)?;
                 }
             }
-            Err(error) => failure(&mut socket, "request_failed", error).await?,
+            Err(error) => {
+                if let Some((code, request_id)) = control_failure {
+                    send(&mut socket,json!({"type":"error","code":code,"request_id":request_id,"message":error.to_string()})).await?;
+                } else {
+                    failure(&mut socket, "request_failed", error).await?;
+                }
+            }
         }
     }
     Ok(())
@@ -3493,3 +3557,12 @@ mod tests {
 
 #[cfg(test)]
 mod video_integration_tests;
+
+mod entity_rates;
+
+mod selection_session;
+
+#[cfg(test)]
+mod selection_tests;
+
+mod selection_offers;

@@ -55,15 +55,15 @@ namespace RerunXR.Spikes.Editor
                     if(index==2)pixels+=RerunXR.Presentation.Editor.PoseRenderingVerification.VerifySingular(p,(JObject)snapshots[2],Output);
                     if(index==0){pixels=RerunXR.Presentation.Editor.PoseRenderingVerification.Verify(p,(JObject)snapshots[0],Output);Go2ReplayVerification.Capture(p,Path.Combine(Output,"posed-source-replay.png"));}
                     if(++index<Order.Length){Seek(p,Order[index]);return;}
-                    hidden=p.Session.Scene.Representations.First(e=>PathOf(e)=="/world/mixed").entity_idx;revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hidden,false);settled=0;stage=2;return;
+                    hidden=p.Session.Scene.Representations.First(e=>PathOf(e)=="/world/mixed").entity_idx;revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hidden,false);settled=0;stage=2;return;
                 }
                 if(stage==2){
-                    if(p.Session.SceneRevision<=revision||p.Loading||++settled<6)return;
+                    if(p.MembershipRevision<=revision||p.Loading||++settled<6)return;
                     Need(!p.WorkspacePanels.SourceVisible(hidden),"source hide not accepted");Need(p.Session.Scene.Representations.Any(e=>PathOf(e)=="/world/assets/glb"),"hiding cloud hid independent asset");
-                    Need(!p.points.TryRootBounds(hidden,out _,out _),"hidden canonical cloud retained draw bounds");revision=p.Session.SceneRevision;p.WorkspacePanels.SetSourceVisible(hidden,true);settled=0;stage=3;return;
+                    Need(!p.points.TryRootBounds(hidden,out _,out _),"hidden canonical cloud retained draw bounds");revision=p.MembershipRevision;p.WorkspacePanels.SetSourceVisible(hidden,true);settled=0;stage=3;return;
                 }
                 if(stage==3){
-                    if(p.Session.SceneRevision<=revision||p.Loading||++settled<6)return;Verify(p,(JObject)snapshots[0]);
+                    if(p.MembershipRevision<=revision||p.Loading||++settled<6)return;Verify(p,(JObject)snapshots[0]);
                     Need(p.points.PoseResources.ResidentBytes<=2*1024*1024&&p.points.PoseResources.ActivePoseCount<=32768,"pose GPU bounds");Need(p.points.Residency.MeshResidentBytes<=64L*1024*1024&&p.Session.Blobs.Bytes<=256L*1024*1024,"shared resource bounds");
                     File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",synthetic=true,authentic_demo_evidence=false,source=(string)reference["source"],source_sha256=(string)reference["source_sha256"],seeks=Order.Length,source_position_checks=sourceChecks,gpu_payload_checks=gpuChecks,gpu_pixel_checks=pixels,whole_cloud_and_mesh_poses=true,asset_formats=new[]{"glb","gltf","obj","stl"},shear_reflection_singular=true,zip_clamp_solids=true,clear_identity=true,pose_reset=true,source_hide_reopen=true,bounded_gpu_arena=true,hardware_verified=false},Formatting.Indented));
                     SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_POSE_REPLAY_PASS source_oracle_GPU_whole_geometry_zip_capsules_assets_seeks_clears_visibility");EditorApplication.Exit(0);

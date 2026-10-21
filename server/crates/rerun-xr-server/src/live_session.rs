@@ -54,6 +54,7 @@ impl ClientSession {
         blobs
             .checked_mul(4)
             .and_then(|n| n.checked_add(self.graph.estimated_bytes().saturating_mul(2)))
+            .and_then(|n| n.checked_add(self.selection_offers.estimated_bytes()))
             .and_then(|n| n.checked_add(grid))
             .and_then(|n| {
                 n.checked_add(
@@ -258,6 +259,21 @@ impl LiveClient {
                 if !client.visible || !client.subscribed.contains(&view_id) {
                     return;
                 }
+                let rate_class = match class {
+                    scene_parts::Class::Points => Some("points"),
+                    scene_parts::Class::Meshes => Some("meshes"),
+                    scene_parts::Class::Images => Some("images"),
+                    scene_parts::Class::Depth => Some("depth"),
+                    scene_parts::Class::Transforms => Some("transforms"),
+                    scene_parts::Class::Splats => Some("splats"),
+                    scene_parts::Class::Volumes => Some("volumes"),
+                    scene_parts::Class::Graphs => Some("graphs"),
+                    scene_parts::Class::Video if cap_hz < 30 => Some("video_transcoded"),
+                    _ => None,
+                };
+                let cap_hz = rate_class.map_or(cap_hz, |class| {
+                    client.entity_rates.effective(path, class, cap_hz)
+                });
                 if let Some(&entity_idx) = client.entities.get(path) {
                     let key = DeliveryKey {
                         view_id,
@@ -539,6 +555,27 @@ impl LiveClient {
                             _ => 30,
                         },
                     },
+                );
+            }
+        }
+        for membership in members.values_mut() {
+            let class = match membership.key.class {
+                1 => Some("points"),
+                2 => Some("meshes"),
+                3 => Some("images"),
+                4 => Some("depth"),
+                8 => Some("volumes"),
+                9 => Some("transforms"),
+                10 => Some("splats"),
+                11 => Some("graphs"),
+                5 if membership.cap_hz < 30 => Some("video_transcoded"),
+                _ => None,
+            };
+            if let Some(class) = class {
+                membership.cap_hz = client.entity_rates.effective(
+                    &membership.path.to_string(),
+                    class,
+                    membership.cap_hz,
                 );
             }
         }

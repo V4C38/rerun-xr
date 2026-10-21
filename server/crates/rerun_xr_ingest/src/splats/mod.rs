@@ -147,6 +147,7 @@ impl StoreHub {
             .find(|(n, _)| n.as_str() == timeline)
             .context("Unknown timeline")?;
         let request = SamplingQuery {
+            rate_class: "splats",
             timeline: name,
             cursor: time,
             cap,
@@ -256,6 +257,7 @@ impl StoreHub {
             .find(|(n, _)| n.as_str() == timeline)
             .context("Unknown timeline")?;
         let request = SamplingQuery {
+            rate_class: "splats",
             timeline: name,
             cursor: time,
             cap,

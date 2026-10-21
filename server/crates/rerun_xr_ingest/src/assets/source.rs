@@ -152,6 +152,7 @@ impl StoreHub {
             let Some(sample) = crate::sampling::sample(
                 recording,
                 &crate::sampling::SamplingQuery {
+                    rate_class: "meshes",
                     timeline: name,
                     cursor,
                     cap,

@@ -531,6 +531,23 @@ impl LiveClient {
                 }
             }
         }
+        if let Some(layout) = &client.layout {
+            let mut seen = BTreeSet::new();
+            for view in &layout.data_views {
+                let class = if view.class == "StateTimeline" && client.categories.states_enabled {
+                    Some(scene_parts::Class::States)
+                } else if view.class == "BarChart" && client.categories.bars_enabled {
+                    Some(scene_parts::Class::Bars)
+                } else {
+                    None
+                };
+                if let Some(class) = class
+                    && seen.insert((view.view_id, class))
+                {
+                    add(view.view_id, &view.path, class, 30, false);
+                }
+            }
+        }
         // Include source diagnostic cards and other negotiated parts in the same bounded scheduler.
         for part in client.scene_parts.values() {
             let key = scene_parts::SceneParts::key(&part)?;
@@ -764,6 +781,8 @@ impl LiveClient {
                 8 => scene_parts::Class::Volumes,
                 11 => scene_parts::Class::Graphs,
                 12 => scene_parts::Class::Tables,
+                14 => scene_parts::Class::States,
+                15 => scene_parts::Class::Bars,
                 _ => scene_parts::Class::Transforms,
             };
             let path = reverse

@@ -93,7 +93,12 @@ fn validate_part(
     ensure!(
         part["view_id"].as_u64() == Some(u64::from(view_id))
             && part["entity_idx"].as_u64() == Some(u64::from(entity_idx))
-            && part["params"]["interactive"].as_bool() != Some(false),
+            && part["params"]["interactive"].as_bool() != Some(false)
+            && !part["params"]["categorical"]["non_interactive_sources"]
+                .as_array()
+                .is_some_and(|ids| ids
+                    .iter()
+                    .any(|id| id.as_u64() == Some(u64::from(entity_idx)))),
         "Captured source is not interactive in this view"
     );
     ensure!(
@@ -244,7 +249,12 @@ impl ClientSession {
             })
             .context("Source/resource is absent from selected view epoch")?;
         ensure!(
-            part["params"]["interactive"].as_bool() != Some(false),
+            part["params"]["interactive"].as_bool() != Some(false)
+                && !part["params"]["categorical"]["non_interactive_sources"]
+                    .as_array()
+                    .is_some_and(|ids| ids
+                        .iter()
+                        .any(|id| id.as_u64() == Some(u64::from(request.entity_idx)))),
             "Recorded source is not interactive"
         );
         if let Some(hit) = &request.hit {
@@ -350,7 +360,12 @@ impl ClientSession {
             })
             .context("Selected resource is no longer presented by this source/view")?;
         ensure!(
-            part["params"]["interactive"].as_bool() != Some(false),
+            part["params"]["interactive"].as_bool() != Some(false)
+                && !part["params"]["categorical"]["non_interactive_sources"]
+                    .as_array()
+                    .is_some_and(|ids| ids
+                        .iter()
+                        .any(|id| id.as_u64() == Some(u64::from(request.entity_idx)))),
             "Recorded view disables interaction for this source"
         );
         let origin = part["params"]["view_origin"].as_str().unwrap_or("/");
@@ -476,7 +491,7 @@ impl ClientSession {
         let classes = available_classes(parts, request.entity_idx);
         let class = request.rate_class.as_deref().unwrap_or_else(|| {
             if part["entity_idx"].as_u64() != Some(u64::from(request.entity_idx))
-                && part["kind"] != "graph"
+                && !matches!(part["kind"].as_str(), Some("graph" | "states" | "bars"))
             {
                 "transforms"
             } else {
@@ -522,7 +537,7 @@ fn component_query_time(part: &Value, request: &Select) -> Result<i64> {
     let tree = request.rate_class.as_deref() == Some("transforms")
         || request.rate_class.is_none()
             && part["entity_idx"].as_u64() != Some(u64::from(request.entity_idx))
-            && part["kind"] != "graph";
+            && !matches!(part["kind"].as_str(), Some("graph" | "states" | "bars"));
     if request.hit.is_none()
         && tree
         && let Some(clock) = part["params"]["transform_sources"]
@@ -633,6 +648,16 @@ fn contains_source(part: &Value, entity: u32) -> bool {
                 sources
                     .iter()
                     .any(|source| source["entity_idx"].as_u64() == Some(u64::from(entity)))
+            })
+        || matches!(part["kind"].as_str(), Some("states" | "bars"))
+            && ["groups", "charts"].iter().any(|field| {
+                part["params"]["categorical"][field]
+                    .as_array()
+                    .is_some_and(|items| {
+                        items
+                            .iter()
+                            .any(|item| item["entity_idx"].as_u64() == Some(u64::from(entity)))
+                    })
             })
         || part["kind"] == "graph"
             && ["nodes", "edges"].iter().any(|field| {

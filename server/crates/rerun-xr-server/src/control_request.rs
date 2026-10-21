@@ -67,6 +67,7 @@ pub(crate) fn apply(
             let now = std::time::Instant::now();
             if selected != candidate.timeline {
                 candidate.plot_windows.clear();
+                candidate.categories.clear_controls();
                 candidate.playback = Some(playback::PlaybackClock::new(
                     info.range,
                     time,
@@ -162,6 +163,7 @@ pub(crate) fn apply(
             candidate.failed_video_entities.insert(entity_idx, reason);
         }
         Request::TensorSlice(request) => candidate.tensor_request(hub, request)?,
+        Request::CategoricalView(request) => frames.extend(candidate.categorical_request(request)?),
         Request::Select(request) => frames.push(candidate.selection(hub, request)?),
         Request::Rate(request) => frames.push(candidate.source_rate(request)?),
         Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,

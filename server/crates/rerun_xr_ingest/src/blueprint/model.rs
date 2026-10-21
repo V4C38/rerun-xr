@@ -165,7 +165,9 @@ impl RecordedBlueprint {
                         .iter()
                         .filter(|(path, archetypes)| {
                             view.filter.matches(path)
-                                && matches_class(&view.class_identifier, archetypes)
+                                && (matches_class(&view.class_identifier, archetypes)
+                                    || (view.class_identifier == "StateTimeline"
+                                        && view.has_state_visualizer(path)))
                         })
                         .map(|(path, _)| path.clone())
                         .collect(),
@@ -241,7 +243,7 @@ fn matches_class(class: &str, archetypes: &BTreeSet<String>) -> bool {
         "Graph" => &["GraphNodes", "GraphEdges"],
         "Map" => &["GeoPoints", "GeoLineStrings"],
         "Audio" => &["AssetAudio"],
-        "StateTimeline" => &["StateChange", "StateConfiguration"],
+        "StateTimeline" => &["StateChange"],
         "Dataframe" => return true,
         _ => return true,
     };

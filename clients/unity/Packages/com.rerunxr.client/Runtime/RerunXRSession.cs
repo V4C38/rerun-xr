@@ -107,6 +107,13 @@ namespace RerunXR.Client
         public LiveSourceCatalog LiveSources {get;}=new LiveSourceCatalog();
         public ulong LiveRecordingRevision {get;private set;}
         public Task SetFollowLiveAsync(bool enabled,CancellationToken cancellation)=>SendAsync(LiveSourceCatalog.FollowRequest(Hello,enabled),cancellation);
+        public event Action<uint,string>? CategoricalViewAcknowledged;
+        public Task RequestCategoricalViewAsync(uint view,string epoch,JObject controls,CancellationToken cancellation){
+            if(!SubscribedViews.Contains(view)||epoch.Length>128||epoch.Length==0)throw new ArgumentException("Invalid categorical view request");
+            var entity=Scene.Representations.FirstOrDefault(e=>e.view_id==view&&(e.kind=="states"||e.kind=="bars"));if(entity==null)throw new InvalidOperationException("Categorical view is not presented");
+            string extension=entity.kind=="states"?"state_timelines":"bar_charts";if((Hello?["extensions"]as JArray)?.Values<string>().Contains(extension)!=true)throw new InvalidOperationException("Categorical provider was not negotiated");
+            return SendAsync(new{type="categorical_view_request",view_id=view,epoch,controls},cancellation);
+        }
         readonly Dictionary<uint,(ulong Request,string Epoch)> tableRequests=new Dictionary<uint,(ulong,string)>();
         public ulong TableRequestSequence(uint view)=>tableRequests.TryGetValue(view,out var value)?value.Request:0;
         public event Action<TablePage>? TableReceived;
@@ -171,7 +178,7 @@ namespace RerunXR.Client
             if(Volatile.Read(ref disposed)!=0){socket.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "retained_placements", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "retained_placements", "state_timelines", "bar_charts", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -356,6 +363,8 @@ namespace RerunXR.Client
                     var stopped=VideoStreamConfiguration.UInt(message["stream_id"]);
                     if(Videos.Stop(stopped))VideoStopped?.Invoke(stopped);
                     break;
+                case "categorical_view_ack":
+                    CategoricalViewAcknowledged?.Invoke(PanelJson.UInt(message["view_id"]),PanelJson.Text(message["epoch"],128));break;
                 case "table_page":
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidDataException("Tables were not negotiated");
                     var tablePage=TablePage.Read(message);
@@ -421,6 +430,9 @@ namespace RerunXR.Client
                         var graphValue=part.Parameters?["graph"] as JObject;graphBytes+=System.Text.Encoding.UTF8.GetByteCount(graphValue?.ToString(Formatting.None)??"");if(graphBytes>2*1024*1024)throw new InvalidDataException("Aggregate graph metadata exceeds2MiB");
                         _=GraphPanel.Parse(entity.view_id,entity.entity_idx,graphValue);
                     }}
+                    foreach(var entity in snapshot.entities)foreach(var part in new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>()).Where(p=>p.kind=="states"||p.kind=="bars")){
+                        string extension=part.kind=="states"?"state_timelines":"bar_charts";if((Hello?["extensions"]as JArray)?.Values<string>().Contains(extension)!=true)throw new InvalidDataException("Categorical provider was not negotiated");
+                    }
                     var prefetchHints=BoundedPrefetch.Read(message["prefetch_sizes"],snapshot.prefetch);
                     Scene.Apply(snapshot,Blobs);
                     SceneRevision++;

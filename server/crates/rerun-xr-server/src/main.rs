@@ -1,3 +1,4 @@
+mod categorical_session;
 mod connectivity_clock;
 #[cfg(test)]
 mod connectivity_tests;
@@ -523,6 +524,8 @@ enum Request {
     TextLog(panels_session::TextLogRequest),
     #[serde(rename = "tensor_slice_request")]
     TensorSlice(tensor_session::Request),
+    #[serde(rename = "categorical_view_request")]
+    CategoricalView(categorical_session::Request),
     #[serde(rename = "table_request")]
     Table(table_session::Request),
     #[serde(rename = "video_failed")]
@@ -613,6 +616,7 @@ struct ClientSession {
     tensor_encoded: std::collections::BTreeMap<(u64, usize), tensor_session::Encoded>,
     tensor_slices: bool,
     graph: graph_session::State,
+    categories: categorical_session::State,
     tables: table_session::State,
     tensor_controls: std::collections::BTreeMap<(u32, u32), tensor_session::Controls>,
     tensor_epochs: std::collections::BTreeMap<(u32, u32), tensor_session::Epoch>,
@@ -701,6 +705,7 @@ impl Default for ClientSession {
             tensor_encoded: Default::default(),
             tensor_slices: false,
             tables: table_session::State::default(),
+            categories: categorical_session::State::default(),
             graph: graph_session::State {
                 cap: 5,
                 ..Default::default()
@@ -1001,6 +1006,7 @@ impl ClientSession {
         Ok(frames)
     }
     fn activate(&mut self, hub: &StoreHub, store: String) -> Result<Vec<Value>> {
+        self.categories.clear_controls();
         ensure!(
             hub.catalog()
                 .iter()
@@ -2423,6 +2429,7 @@ impl ClientSession {
         tensor_session::extract(self, hub, &mut entities, &mut blobs, &mut decimated)?;
         graph_session::extract(self, hub, &mut entities)?;
         table_session::extract(self, hub, &mut entities)?;
+        categorical_session::extract(self, hub, &mut entities)?;
         recorded_views::prepare_parts(
             self,
             hub,
@@ -3020,6 +3027,16 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     client.splat.enabled = extensions
         .as_ref()
         .is_some_and(|v| v.iter().any(|v| v == "splats"));
+    client.categories.states_enabled = client.multi_view
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|e| e.iter().any(|v| v == "state_timelines"));
+    client.categories.bars_enabled = client.multi_view
+        && client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|e| e.iter().any(|v| v == "bar_charts"));
     client.tables.enabled = client.multi_view
         && client.wire_minor >= 1
         && extensions
@@ -3104,8 +3121,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     rerun_xr_connectivity::session::authenticated(device)?;
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     let mut videos = video_session::VideoSessions::default();
@@ -3457,6 +3474,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     let now = std::time::Instant::now();
                     if selected != candidate.timeline {
                         candidate.plot_windows.clear();
+                        candidate.categories.clear_controls();
                         candidate.playback = Some(playback::PlaybackClock::new(
                             info.range,
                             time,
@@ -3552,6 +3570,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.failed_video_entities.insert(entity_idx, reason);
                 }
                 Request::TensorSlice(request) => candidate.tensor_request(&hub, request)?,
+                Request::CategoricalView(request) => {
+                    frames.extend(candidate.categorical_request(request)?)
+                }
                 Request::Select(request) => frames.push(candidate.selection(&hub, request)?),
                 Request::Rate(request) => frames.push(candidate.source_rate(request)?),
                 Request::Budget { rates, budgets } => candidate.budget(rates, budgets)?,

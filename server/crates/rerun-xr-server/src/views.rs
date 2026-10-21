@@ -60,6 +60,8 @@ impl Layout {
             .context("Missing source inventory entities")?;
         let mut tensors = BTreeSet::new();
         let mut graphs = BTreeSet::new();
+        let mut states = BTreeSet::new();
+        let mut bars = BTreeSet::new();
         let mut images = BTreeSet::new();
         let mut depths = BTreeSet::new();
         let mut videos = BTreeSet::new();
@@ -68,6 +70,20 @@ impl Layout {
             let descriptors = descriptors
                 .as_array()
                 .context("Invalid component inventory")?;
+            if descriptors
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|d| d.starts_with("rerun.archetypes.StateChange:"))
+            {
+                states.insert(path.clone());
+            }
+            if descriptors
+                .iter()
+                .filter_map(Value::as_str)
+                .any(|d| d.starts_with("rerun.archetypes.BarChart:"))
+            {
+                bars.insert(path.clone());
+            }
             if descriptors.iter().filter_map(Value::as_str).any(|d| {
                 d.starts_with("rerun.archetypes.GraphNodes:")
                     || d.starts_with("rerun.archetypes.GraphEdges:")
@@ -227,6 +243,8 @@ impl Layout {
             .into_iter()
             .map(|path| ("Tensor", path))
             .chain(graphs.into_iter().map(|path| ("Graph", path)))
+            .chain(states.into_iter().map(|path| ("StateTimeline", path)))
+            .chain(bars.into_iter().map(|path| ("BarChart", path)))
             .map(|(class, path)| {
                 let id = next;
                 next += 1;
@@ -543,11 +561,13 @@ impl Layout {
                 "Spatial3D" => 8,
                 "Spatial2D" | "TimeSeries" | "Tensor" => 32,
                 "Graph" => 16,
-                "Dataframe" => 8,
+                "Dataframe" | "StateTimeline" | "BarChart" => 8,
                 "TextLog" | "TextDocument" => 32,
                 _ => 64,
             };
-            let bucket = if class == "TextLog" || class == "TextDocument" {
+            let bucket = if class == "StateTimeline" || class == "BarChart" {
+                "Categorical"
+            } else if class == "TextLog" || class == "TextDocument" {
                 "Text"
             } else {
                 class
@@ -596,6 +616,10 @@ impl Layout {
             "Visible Dataframe panel budget is8"
         );
         ensure!(count("Graph") <= 16, "Visible Graph panel budget is16");
+        ensure!(
+            count("StateTimeline") + count("BarChart") <= 8,
+            "Visible categorical panel budget is8"
+        );
         ensure!(
             count("TextLog") + count("TextDocument") <= 32,
             "Visible text panel budget is32"
@@ -718,12 +742,55 @@ pub(crate) fn recorded_data_settings(view: &rerun_xr_ingest::blueprint::View, pa
             .map(|(_, hit)| hit)
             .unwrap_or(true)
     );
-    for archetype in ["GraphNodes", "GraphEdges"] {
+    for archetype in [
+        "GraphNodes",
+        "GraphEdges",
+        "StateConfiguration",
+        "BarChart",
+        "VisibleTimeRanges",
+        "TimeAxis",
+        "PlotLegend",
+        "VisualizerInstruction",
+    ] {
         if let Some(value) = view
             .entity_settings(&path.into())
             .and_then(|v| v.get(archetype))
         {
             settings[archetype] = value.clone();
+            if archetype == "StateConfiguration" {
+                settings["$state_configuration_override"] = json!(true);
+            }
+            if archetype == "BarChart" {
+                settings["$bar_chart_override"] = json!(true);
+            }
+        }
+    }
+    match view.categorical_instruction_settings(&path.into()) {
+        Ok(Some(instruction)) => {
+            for (archetype, marker) in [
+                ("StateConfiguration", "$state_configuration_override"),
+                ("BarChart", "$bar_chart_override"),
+            ] {
+                if let Some(value) = instruction.get(archetype) {
+                    settings[archetype] = value.clone();
+                    settings[marker] = json!(true);
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(error) => {
+            settings[if view.class_identifier == "StateTimeline" {
+                "$state_binding_error"
+            } else {
+                "$bar_binding_error"
+            }] = json!(error.to_string());
+        }
+    }
+    if view.class_identifier == "StateTimeline" {
+        match view.state_component_binding(&path.into()) {
+            Ok(Some(component)) => settings["$state_component"] = json!(component),
+            Ok(None) => {}
+            Err(error) => settings["$state_binding_error"] = json!(error.to_string()),
         }
     }
     settings

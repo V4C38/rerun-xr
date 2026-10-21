@@ -18,3 +18,5 @@ mod plan;
 pub use plan::{PlannedView, ViewPlan, ViewState};
 
 pub mod fixture;
+
+mod categorical;

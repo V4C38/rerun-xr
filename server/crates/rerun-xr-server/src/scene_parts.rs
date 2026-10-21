@@ -20,6 +20,8 @@ pub enum Class {
     Splats = 10,
     Graphs = 11,
     Tables = 12,
+    States = 14,
+    Bars = 15,
 }
 impl Class {
     pub fn of(part: &Value) -> Self {
@@ -39,6 +41,8 @@ impl Class {
             "transforms" => Self::Transforms,
             "graph" | "graphs" => Self::Graphs,
             "table" | "tables" => Self::Tables,
+            "states" => Self::States,
+            "bars" => Self::Bars,
             _ => Self::Points,
         }
     }

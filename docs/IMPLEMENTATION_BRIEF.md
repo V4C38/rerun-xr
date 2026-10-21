@@ -1635,6 +1635,14 @@ software work; physical live/headset gates remain open.
 
 ### M5 — Volumes, splats and remaining views
 
+State timelines and bar charts pass source/wire, production uGUI color/pointer,
+original Zachary observations, derived degree bars, 24 seeks, hide/restore,
+playback and signed ARM64 package gates. Eleven native numeric formats and
+million-bin temporal density use explicitly authored supplements. Complex
+selectors/replacement mappings remain software coverage gaps with visible
+diagnostics; GeoMap and audio remain separate whole features. See
+[implementation details](STATE_TIMELINE_BAR_CHART.md).
+
 Whole-feature delivery status: static/4D MRI volumes are software accepted.
 Tensor slices and recorded layouts are software accepted through source/wire,
 production GPU checks, authentic MRI replay, mixed native/JPEG canvases, all

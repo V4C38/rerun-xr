@@ -22,7 +22,7 @@ gates are tracked separately.
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery and fixed GPU ring software verified | Network adaptation and 30-minute live/device stress acceptance |
-| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
+| M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, text/Markdown and CJK/emoji software verified | Geo/audio, complex blueprint mappings, plus hardware gates |
 | M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution, persistent settings, performance, hardware connectivity and store submission |
 
@@ -33,6 +33,26 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## State timeline and bar chart panels (software accepted)
+
+State timeline and bar chart views now replay through indexed source extraction,
+negotiated delivery, independent recorded views, production uGUI and pointer
+controls. Original NetworkX Zachary observations preserve all 34 club labels and
+78 recorded ties; degree bars are explicitly derived (sum 156). Transitions,
+clears, million-bin density and all eleven numeric types are separate authored
+regressions. Visible windows, lane paging, legend controls, hide/restore and
+continued playback pass 24 actual Unity seek cases and 1,121 source proofs.
+Production GPU checks caught and fixed double color conversion in the uGUI
+renderer. Rust passes 482 tests (16 ignored), formatting and strict Clippy.
+The fresh signed Android package passes retained baseline and categorical
+package checks. Focused Go2/ROS/graph/table replay regressions and ten portable
+loopbacks pass. APK SHA256:
+`96b6215d28ddf7edec3d7ed818f10e235c2454e576a96b1a62235ef02fad6584`.
+
+Unsupported complex blueprint selectors and replacement mappings remain visible
+diagnostics and are tracked as software coverage gaps; headset execution,
+ergonomics and throughput remain unverified. See [panel semantics and provenance](STATE_TIMELINE_BAR_CHART.md).
 
 ## Independent retained placements (software accepted)
 

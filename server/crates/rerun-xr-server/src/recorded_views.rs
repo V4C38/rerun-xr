@@ -46,7 +46,9 @@ fn worker_layout(layout: &views::Layout, plan: &ViewPlan) -> views::Layout {
             view_id: ALIAS + view.view_id,
             class: view.class.clone(),
             path: view.path.clone(),
-            settings: if ["Graph", "Dataframe"].contains(&view.class.as_str()) {
+            settings: if ["Graph", "Dataframe", "StateTimeline", "BarChart"]
+                .contains(&view.class.as_str())
+            {
                 views::recorded_data_settings(&plan.views[&view.view_id].view, &view.path)
             } else {
                 view.settings.clone()
@@ -110,6 +112,12 @@ pub fn scene(client: &mut ClientSession, hub: &mut StoreHub) -> Result<Vec<Value
             &original.view_state,
         )?
         .context("Missing recorded view plan")?;
+    if client.categories.states_enabled {
+        plan.enable_provider("StateTimeline")?;
+    }
+    if client.categories.bars_enabled {
+        plan.enable_provider("BarChart")?;
+    }
     if client.tables.enabled {
         plan.enable_provider("Dataframe")?;
     }

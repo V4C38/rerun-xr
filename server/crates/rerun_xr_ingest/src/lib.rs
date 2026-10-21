@@ -431,3 +431,6 @@ mod scheduled_forest;
 #[cfg(feature = "tables")]
 pub mod tables;
 pub mod transform_clock;
+
+pub mod bar_charts;
+pub mod state_timeline;

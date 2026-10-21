@@ -292,6 +292,39 @@
         "hardware_verified": false,
         "signed_apk_sha256": "cad799c9459aa368752eaf78e53fcda18f86624334e858ab64fa4975dfff4273"
       }
+    },
+    {
+      "file": "zachary-karate-club/categories.rrd",
+      "sha256": "10af9859250349d518bc39e37135a03171182ace78bebb9cf2ed1f8ceff92fde",
+      "bytes": 4103817,
+      "authentic": true,
+      "synthetic": false,
+      "contains_separate_synthetic_supplements": true,
+      "source": "Original Zachary karate-club adjacency and observed club membership preserved by pinned NetworkX social.py",
+      "license": "BSD-3-Clause (NetworkX distribution)",
+      "source_sha256": "2145605953149916941b6f14d0acc1fbed03b4a2dd0850f3e78b6427af56e26b",
+      "license_sha256": "5b433b90f755eb9bbd06feff1d1a4f5f232c5208a185694199e45fa95d762792",
+      "source_url": "https://raw.githubusercontent.com/networkx/networkx/networkx-3.4.2/networkx/generators/social.py",
+      "observations": {
+        "people": 34,
+        "undirected_ties": 78,
+        "club_membership": "authentic static categorical observations",
+        "temporal_transitions": false
+      },
+      "derived_outputs": [
+        "degree count from original adjacency; original person IDs as bar abscissa"
+      ],
+      "sdk_authored_presentation": [
+        "recorded StateTimeline/BarChart Grid layout",
+        "original club IDs and original-observation palette"
+      ],
+      "synthetic_paths": [
+        "/synthetic/lifecycle",
+        "/synthetic/basic",
+        "/synthetic/numeric"
+      ],
+      "status": "Portable/source/public-WS checks passed; actual Unity and signed-package acceptance pending",
+      "hardware_verified": false
     }
   ]
 }

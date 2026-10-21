@@ -872,7 +872,31 @@ fn compile_plan(
         entity.sample_times.sort_unstable();
         entity.sample_times.dedup();
     }
-    plan.compile(source, hub, &PageGeneration::default().next())
+    let ticket = PageGeneration::default().next();
+    let mut compiled = plan.compile(source, hub, &ticket)?;
+    for (path, binding, window) in crate::categorical_session::state_requirements(client, hub)? {
+        let extra = source.state_timeline_page_plan(
+            hub,
+            &plan.store,
+            &plan.timeline,
+            plan.cursor,
+            &path,
+            binding.as_deref(),
+            window,
+            &ticket,
+        )?;
+        for (store, chunks) in extra.chunks {
+            let target = compiled.chunks.entry(store).or_default();
+            target.extend(chunks);
+            ensure!(
+                target.len() <= 65536,
+                "State page aggregate chunk allowance exceeded"
+            );
+        }
+        // The extraction plan already owns view membership; shape/clear pages are dependencies only.
+        compiled.dependency_paths.extend(extra.dependency_paths);
+    }
+    Ok(compiled)
 }
 
 fn scene_admitted(
@@ -1236,6 +1260,12 @@ fn recorded_plan(
     if client.graph.enabled {
         planned.enable_provider("Graph")?;
     }
+    if client.categories.states_enabled {
+        planned.enable_provider("StateTimeline")?;
+    }
+    if client.categories.bars_enabled {
+        planned.enable_provider("BarChart")?;
+    }
     let mut entities = Vec::new();
     let mut origins = BTreeSet::new();
     for (id, view) in &planned.views {
@@ -1247,7 +1277,9 @@ fn recorded_plan(
         // view is invalid. Static unsupported-class reasons remain authoritative.
         if view.view.reason.is_some()
             && !(client.tensor_slices && view.view.wire_class == "Tensor"
-                || client.graph.enabled && view.view.wire_class == "Graph")
+                || client.graph.enabled && view.view.wire_class == "Graph"
+                || client.categories.states_enabled && view.view.wire_class == "StateTimeline"
+                || client.categories.bars_enabled && view.view.wire_class == "BarChart")
         {
             continue;
         }

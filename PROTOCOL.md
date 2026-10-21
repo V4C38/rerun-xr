@@ -817,3 +817,64 @@ charged through page preparation; ACK queries do not replace the active scene.
 Connectivity transport, pairing, source/certificate binding and discovery are
 defined in [the connectivity protocol](docs/PROTOCOL_CONNECTIVITY.md). Explicit
 loopback WS token connections remain available for local development.
+
+
+### State timelines and bar charts (minor 1 extensions)
+
+`state_timelines` and `bar_charts` are independently negotiated with `multi_view`.
+They add scene kinds `states` (class 14) and `bars` (class 15), without changing
+any binary payload. Each scene part contains `params.categorical.version = 1`.
+Unnegotiated recorded views retain their explicit unsupported cards.
+
+A states panel carries an exact signed-i64 `window`, optional `source_extent`,
+`lane_offset`, `total_lanes`, and source `groups`. Groups preserve original
+`entity_idx`, `entity_path`, component binding, static status, and original lane
+indices. Phases have clipped display `start`/`end`, independent original
+`source_start`/`source_end`, and optional content `{value,label,rgba}`. Null content
+is a gap, not a fabricated state. Static observations have a null source start
+and do not acquire an invented timestamp. Exact time differences are calculated
+before float conversion in the renderer. A page delivers up to eight lanes from
+at most 16 sources, with 128 source lanes per entity, 32,768 total queried events,
+4,096-byte labels and a 2 MiB state-text bound. Duplicate timestamps follow pinned
+RowId ordering. Recursive clears, null/empty states, bootstrap rows, the first
+following boundary, and first-match StateConfiguration semantics are preserved.
+`VisibleTimeRanges` clips source visibility independently of the TimeAxis viewport.
+
+A bars panel carries typed source provenance and reduced chart geometry.
+`source_dtype` names the original native tensor type; `source_value_count`,
+`source_count`, and `abscissa_truncated` distinguish original values from the
+pinned short-abscissa zip behavior. Original source indices are retained for
+all delivered bars and pixel-bucket extrema. Display geometry uses f64 after
+native scalar conversion; this is not an arbitrary-precision U64/I64 display.
+Abscissa is a left edge, signed width broadcasts its final value, and absent
+width/abscissa default to one/original indices. Nonfinite bars are counted and
+omitted. Arbitrarily ordered/overlapping bars use bounded pixel min/max buckets,
+not uniform index decimation. Sources are capped at one million values; the
+joint visible-panel allocator shares 32,768 bar vertices across all copies.
+`pixel_budget` and `density_method` report reductions. The minimum/maximum bucket
+indices always identify delivered original-source extrema. Plot bounds, zero
+axes, optional legend and its recorded corner are preserved.
+
+`categorical_view_request` is `{view_id,epoch,controls}`. Controls may contain an
+ascending exact-i64 `window` and `lane_offset` for states, or finite ascending
+`x_range`/`y_range`, `legend`, and `fit` for bars. A successful request emits
+`categorical_view_ack` and the new scene. The epoch identifies the recording,
+view, sources and recorded settings; it is not a security credential. Hidden,
+unsubscribed, wrong-class, stale-epoch, malformed, and over-budget requests fail
+transactionally and leave the previous valid presentation intact. Client
+controls coalesce at 10 Hz and retain the prior valid canvas while waiting.
+All categorical scene metadata shares a 4 MiB limit and at most eight visible
+state/bar panels. Hidden views do not query their source windows.
+
+Active recorded StateVisualizer mappings to raw scalar, Boolean and string
+components preserve original entity/lane identities and pinned label conversion.
+Unsupported selectors, replacement kinds or multiple instructions on one source
+produce explicit diagnostics rather than silently choosing a child instruction.
+Recorded StateConfiguration overrides and BarChart width/color overrides are
+supported; unsupported blueprint tensor replacements remain explicit diagnostics.
+
+The acceptance corpus keeps authentic static Zachary club observations and the
+degrees derived from the original adjacency separate from authored transition,
+clear, numeric-type and million-bin stress cases. It does not claim empirical
+state transitions or authentic million-bin observations. Unity rendering and
+signed-package acceptance remain required after portable/source checks.

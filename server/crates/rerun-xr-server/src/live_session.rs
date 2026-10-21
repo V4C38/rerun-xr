@@ -170,6 +170,7 @@ pub(crate) fn metadata(
             .find(|r| r.store_id.to_string() == store)
     {
         let timelines = hub.timeline_info(&store)?;
+        let promoted_clock = crate::connectivity_clock::promote_static_navigation(client, &hub)?;
         if let Some(info) = timelines.iter().find(|t| t.name == client.timeline)
             && let Some(clock) = client.playback.as_mut()
         {
@@ -196,6 +197,9 @@ pub(crate) fn metadata(
         }
         let entities = client.entity_catalog(&hub, &store)?;
         frames.push(json!({"type":"recording_update","source_id":"live","store_id":store,"revision":update.dirty.revision,"timelines":timelines,"entities":entities,"history_truncated":update.memory.history_truncated,"upstream_history_complete":snapshot.source.upstream_history_complete}));
+        if !promoted_clock.is_empty() {
+            frames.extend(client.scene(&mut hub)?);
+        }
     }
     if !client.live_negotiated {
         frames

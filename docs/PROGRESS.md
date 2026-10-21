@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: remaining views, connectivity and interaction**, following Go2, M3
+**Current delivery: remaining views, robot control and desktop linking**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -24,7 +24,7 @@ gates are tracked separately.
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, partial class delivery and fixed GPU ring software verified | Independent retained transform scheduling and 30-minute live/device stress acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, text/Markdown and CJK/emoji software verified | Remaining panel types, plus hardware gates |
 | M6 — Write-back/sync | Picking, source inspector and per-entity rate controls software accepted | DimOS click/teleop, desktop synchronization and the hardware demo |
-| M7 — Release | Local token and development docs only | Network pairing/TLS/discovery, packaging, persistence, performance and store submission |
+| M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution, persistent settings, performance, hardware connectivity and store submission |
 
 M3 software is accepted; remaining software work continues through M4–M7 while
 the named M2 evidence gaps stay open. Earlier M0/M1 and M3 hardware gates stay open. No calendar ETA or total completion percentage is
@@ -33,6 +33,28 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Connectivity (21 October, software accepted)
+
+LAN TLS, source/certificate-bound QR and committed PIN pairing, bounded discovery,
+IP/PIN/paste fallback, optional camera scanning, Android deep links and the local
+status dashboard are integrated. Credentials remain in memory. Pairing requires
+host approval of the matching comparison; relay registration is explicit opt-in.
+The source memory allowance reserves a fixed 96 MiB network floor before listeners
+open. Eager source memory is labelled unavailable rather than inferred from paging.
+
+The exact integrated Rust source passes 440 tests (16 ignored), formatting and
+strict Clippy. Isolated managed checks pass. Actual TLS/PIN production C# sessions
+pass against original Go2 and paged TUM recordings with bounded shutdown. Unity
+wizard execution and the fresh signed package pass. The production wizard verifies
+3,572 text pixels, eight camera orientation cases, original QR decoding, pointer
+IP/PIN entry, approval before hello and original Go2 paged workspace/status.
+Per-connection pinned `SslStream` transport covers Unity Mono, whose built-in
+WebSocket ignores its certificate callback. Independent upgrade goldens, rejected
+certificates/tokens/sources and stalled-handshake cancellation/disposal pass.
+All ten portable loopbacks, 14 Python checks and retained baseline package checks
+pass. APK SHA256: `440ffb0c857d83780732fe26430295a4135b39401b7d338277977dc79d14b472`. See [connection use and
+hardware gates](CONNECTIVITY.md) and [wire details](PROTOCOL_CONNECTIVITY.md).
 
 ## Bounded recording replay and dataframe tables (21 October, software accepted)
 

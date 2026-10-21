@@ -504,6 +504,39 @@ impl LiveSourceHandle {
             .unwrap()
             .acknowledge(store, revision)
     }
+    /// Charged shared source residency (not RSS). Reads bounded store statistics;
+    /// it performs no source queries, chunk scans, GC, or scene conversion.
+    pub fn memory_usage(&self) -> Result<(u64, u64)> {
+        let hub = self
+            .hub
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Source memory statistics are busy"))?;
+        let retention = self
+            .shared
+            .retention
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("Source memory statistics are busy"))?;
+        let chunks = hub
+            .recordings
+            .values()
+            .try_fold(0u64, |total, recording| {
+                total.checked_add(
+                    recording
+                        .db
+                        .storage_engine()
+                        .store()
+                        .stats()
+                        .total()
+                        .total_size_bytes,
+                )
+            })
+            .context("Live chunk accounting overflow")?;
+        let used = chunks
+            .checked_add(retention.options.external_bytes)
+            .and_then(|total| total.checked_add(hub.live_cache_bytes()))
+            .context("Live shared accounting overflow")?;
+        Ok((used, retention.options.memory_limit))
+    }
     pub fn reserve_application(&self, bytes: u64) -> Result<LiveApplicationLease> {
         let id = self
             .shared
@@ -591,6 +624,11 @@ mod tests {
                 .options
                 .external_bytes,
             base + 96 * 1024 * 1024
+        );
+        assert_eq!(source.handle().memory_usage()?.0, base + 96 * 1024 * 1024);
+        assert_eq!(
+            source.handle().memory_usage()?.1,
+            LiveOptions::default().memory_limit
         );
         first.update(64 * 1024 * 1024)?;
         assert_eq!(

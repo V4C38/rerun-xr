@@ -20,7 +20,19 @@ namespace RerunXR.Client
         public const string Protocol = "rerun-xr/1";
         int maxPoints=8000000;
         public int MaxPoints {get=>maxPoints;set{BeforeConnection();if(value<1||value>8000000)throw new ArgumentOutOfRangeException(nameof(value));maxPoints=value;}}
-        readonly ClientWebSocket socket = new ClientWebSocket();
+        WebSocket socket = new ClientWebSocket();
+        bool connectionStarted;
+        int disposed;
+        readonly CancellationTokenSource connectionLifetime=new CancellationTokenSource();
+        Connectivity.ConnectionCredentials? verifiedConnection;
+        string clientDevice="local_development";
+        public string ClientDevice{get=>clientDevice;set{BeforeConnection();if(string.IsNullOrEmpty(value)||Encoding.UTF8.GetByteCount(value)>64||value.Any(char.IsControl))throw new ArgumentException("Invalid client device name");clientDevice=value;}}
+        public Task ConnectAsync(Connectivity.ConnectionCredentials credentials,CancellationToken cancellation)
+        {
+            if(credentials==null)throw new ArgumentNullException(nameof(credentials));
+            BeforeConnection();verifiedConnection=credentials;
+            return ConnectAsync(credentials.Endpoint,credentials.Token,cancellation);
+        }
         bool enableTypedDepth=true;
         /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>
         public bool EnableSplats{get;set;}
@@ -35,11 +47,11 @@ namespace RerunXR.Client
         public bool EnableTypedDepth
         {
             get => enableTypedDepth;
-            set { if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Set depth negotiation before connecting");enableTypedDepth=value; }
+            set { if(connectionStarted||socket.State!=WebSocketState.None)throw new InvalidOperationException("Set depth negotiation before connecting");enableTypedDepth=value; }
         }
         string[] videoDecoderCodecs=Array.Empty<string>();
         int maxVideoStreams=2,maxVideoPixels=921600;
-        void BeforeConnection(){if(socket.State!=WebSocketState.None)throw new InvalidOperationException("Configure session before connecting");}
+        void BeforeConnection(){if(disposed!=0)throw new ObjectDisposedException(nameof(RerunXRSession));if(connectionStarted||socket.State!=WebSocketState.None)throw new InvalidOperationException("Configure session before connecting");}
         public string[] VideoDecoderCodecs
         {
             get=>(string[])videoDecoderCodecs.Clone();
@@ -149,9 +161,16 @@ namespace RerunXR.Client
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
         {
             if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
-            await socket.ConnectAsync(endpoint, cancellation);
-            await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, ts_client = Now,
-                client = new { device = "local_development", app_version = "0.1.0", renderer = "unity" },
+            if(endpoint.UserInfo.Length!=0||endpoint.Query.Length!=0||endpoint.Fragment.Length!=0)throw new ArgumentException("WebSocket credentials must be sent in the authenticated hello");
+            if(endpoint.Scheme=="ws"&&!endpoint.IsLoopback)throw new ArgumentException("Remote hosts require secure pairing or a verified QR code");
+            if(verifiedConnection!=null&&(endpoint!=verifiedConnection.Endpoint||!Connectivity.ConnectionCredentials.ConstantEqual(token,verifiedConnection.Token)))throw new ArgumentException("Connection does not match the paired host");
+            BeforeConnection();connectionStarted=true;
+            using var connecting=CancellationTokenSource.CreateLinkedTokenSource(cancellation,connectionLifetime.Token);
+            if(verifiedConnection!=null){socket.Dispose();socket=await Connectivity.PinnedWebSocket.ConnectAsync(verifiedConnection,connecting.Token);}
+            else await ((ClientWebSocket)socket).ConnectAsync(endpoint, connecting.Token);
+            if(Volatile.Read(ref disposed)!=0){socket.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
+            await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
+                client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
                 extensions = new[] { "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         public async Task SendAsync(object message, CancellationToken cancellation)
@@ -261,6 +280,7 @@ namespace RerunXR.Client
             switch (type)
             {
                 case "hello":
+                    verifiedConnection?.ValidateHello(message);
                     Hello = message;
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
                     Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
@@ -448,7 +468,7 @@ namespace RerunXR.Client
             outstandingBlobs.UnionWith(missing);
             await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
-        public void Dispose() { metadataTransfer.Clear(); StopVideos(); socket.Dispose(); sender.Dispose(); }
+        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;connectionLifetime.Cancel();metadataTransfer.Clear(); StopVideos(); socket.Dispose(); sender.Dispose();connectionLifetime.Dispose(); }
         public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)
         {
             if(!EnableSplats)throw new InvalidOperationException("Splats are disabled");if(viewFromRoot.Length!=16||focal.Length!=2||tanHalfFov.Length!=2)throw new ArgumentException("Invalid splat view dimensions");return SendAsync(new{type="splat_view_request",view_from_root=viewFromRoot,focal=focal,tan_half_fov=tanHalfFov},cancellation);

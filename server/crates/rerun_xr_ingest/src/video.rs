@@ -292,7 +292,7 @@ pub fn ticks_to_nanos(ticks: i64, timescale: u64) -> Result<i64> {
     .context("Video timestamp exceeds i64 nanoseconds")
 }
 fn timeline(recording: &Recording, name: &str) -> Result<(TimelineName, bool)> {
-    let all = recording.db.timelines();
+    let all = recording.query_timelines();
     all.iter()
         .find(|(n, _)| n.as_str() == name)
         .map(|(n, t)| (*n, t.typ().is_temporal()))

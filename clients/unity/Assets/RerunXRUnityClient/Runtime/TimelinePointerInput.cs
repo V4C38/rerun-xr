@@ -19,7 +19,7 @@ namespace RerunXR.Presentation
         void Update()
         {
             var panel = presenter.Timeline;
-            if (panel == null || !panel.Interactive) { ReleaseAll(); previousHeld = false; return; }
+            if ((panel == null || !panel.Interactive)&&!(presenter.ConnectionWizard?.Interactive??false)) { ReleaseAll(); previousHeld = false; return; }
             var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 &&
                 controller.TryGetFeatureValue(CommonUsages.isTracked, out var tracked) && tracked &&
@@ -38,7 +38,8 @@ namespace RerunXR.Presentation
             {
                 var tip = ToWorld(index.position);
                 var nearRay = default(Ray); var nearest = float.PositiveInfinity;
-                if (panel.NearSurface(tip)) { nearRay = new Ray(tip-panel.transform.forward*.1f,panel.transform.forward); nearest=Mathf.Abs(Vector3.Dot(tip-panel.transform.position,panel.transform.forward)); }
+                if(presenter.ConnectionWizard?.NearSurface(tip)??false){var wizard=presenter.ConnectionWizard;nearRay=new Ray(tip-wizard.transform.forward*.1f,wizard.transform.forward);nearest=0;}
+                if (panel!=null&&panel.NearSurface(tip)&&nearest>0) { nearRay = new Ray(tip-panel.transform.forward*.1f,panel.transform.forward); nearest=Mathf.Abs(Vector3.Dot(tip-panel.transform.position,panel.transform.forward)); }
                 foreach (var plot in presenter.PlotPanels)
                     if (plot.TryNearSurface(tip,out var ray,out var distance) && distance<nearest) {nearest=distance;nearRay=ray;}
                 foreach(var text in presenter.TextPanels)if(text.TryNearSurface(tip,out var textRay,out var textDistance)&&textDistance<nearest){nearest=textDistance;nearRay=textRay;}
@@ -65,17 +66,19 @@ namespace RerunXR.Presentation
             }
             ReleaseAll(); previousHeld = false;
         }
-        void ReleaseAll() { foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;}
+        void ReleaseAll() { presenter.ConnectionWizard?.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
         public void SubmitRay(Ray ray, bool held, int source = 4)
         {
-            if (presenter?.Timeline != null) Submit(presenter.Timeline,ray,held,source);
+            if (presenter?.Timeline != null||(presenter?.ConnectionWizard?.Interactive??false)) Submit(presenter.Timeline,ray,held,source);
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
+            if(presenter.ConnectionWizard?.Interactive??false){presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
             var captured = (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
             foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
             foreach(var tensor in presenter.TensorPanels)captured|=tensor.Captured;foreach(var graph in presenter.GraphPanels)captured|=graph.Captured;foreach(var table in presenter.TablePanels)captured|=table.Captured;

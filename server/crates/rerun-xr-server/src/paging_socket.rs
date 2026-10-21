@@ -6,9 +6,10 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         app.live.is_none(),
         "Finite source route cannot own live ingress"
     );
-    let first = tokio::time::timeout(Duration::from_secs(60), socket.recv())
-        .await?
-        .context("Closed before hello")??;
+    let first = tokio::select! {_ =rerun_xr_connectivity::session::cancelled()=>return Ok(()),result=tokio::time::timeout(rerun_xr_connectivity::session::hello_timeout(),socket.recv())=>result?.context("Closed before hello")??};
+    if let Message::Text(text) = &first {
+        ensure!(text.len() <= 8192, "Hello exceeds its8KiB admission");
+    }
     let request = parse(first)?;
     let mut client = ClientSession {
         live_source: app.live.clone(),
@@ -17,6 +18,8 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     let Request::Hello {
         protocol,
         token,
+        host_identity,
+        client: client_info,
         ts_client,
         rates,
         budgets,
@@ -34,12 +37,14 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         .await?;
         return Ok(());
     };
-    if protocol != PROTOCOL || token != *app.token || !ts_client.is_finite() {
+    let authorized =
+        rerun_xr_connectivity::session::authorize(&token, host_identity.as_ref(), &app.token);
+    if protocol != PROTOCOL || !authorized || !ts_client.is_finite() {
         failure(
             &mut socket,
             if protocol != PROTOCOL {
                 "protocol_mismatch"
-            } else if token != *app.token {
+            } else if !authorized {
                 "unauthorized"
             } else {
                 "invalid_request"
@@ -161,8 +166,17 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "paged_replay"));
+    let device = client_info
+        .as_ref()
+        .and_then(|info| info["device"].as_str())
+        .unwrap_or("WebSocket client");
+    ensure!(
+        device.len() <= 64 && !device.chars().any(char::is_control),
+        "Invalid client device name"
+    );
+    rerun_xr_connectivity::session::authenticated(device)?;
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
-    send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
+    send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "minor":client.wire_minor,"extensions":([if client.tables.enabled{Some("table_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.replay_prefetch {Some("replay_prefetch")} else {None},if paged_negotiated {Some("paged_replay")} else {None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
         "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["table_panels","selection","graph_panels","splats","replay_prefetch","paged_replay","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":json!({"available":true,"state":"preparing","requires_rrd_footer":true}),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
@@ -198,6 +212,7 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
             .as_ref()
             .is_some_and(|clock| clock.playing());
         let message = tokio::select! {
+            _ =rerun_xr_connectivity::session::cancelled()=>break,
             message=socket.recv()=>{let Some(message)=message else{break};message?},
             event=next_worker(&mut connection.worker)=>{
                 match event.context("Finite source extraction worker stopped")? {
@@ -435,11 +450,20 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
     if let Some(worker) = &connection.worker {
         worker.cancel();
     }
-    if let Some(mut job) = table_task {
-        let _ = (&mut job.task).await;
+    if let Some(job) = table_task {
+        job.task.abort();
+        drop(job);
     }
     if let Some(task) = log_task {
-        let _ = task.await;
+        task.abort();
+        let _ = tokio::time::timeout(Duration::from_millis(250), task).await;
+    }
+    if rerun_xr_connectivity::session::is_shutting_down() {
+        let _ = tokio::time::timeout(
+            Duration::from_millis(250),
+            socket.send(Message::Close(None)),
+        )
+        .await;
     }
     Ok(())
 }
@@ -579,6 +603,15 @@ impl Connection {
                 worker.advance(candidate, leading)
             };
             if let Err(error) = admission {
+                if let Some(admission) =
+                    error.downcast_ref::<rerun_xr_ingest::paging::budget::PageAdmissionError>()
+                {
+                    rerun_xr_connectivity::session::admission_failure(
+                        admission.limit,
+                        admission.resident,
+                        admission.requested,
+                    )?;
+                }
                 // Automatic ticks retry the latest cursor after the active
                 // conversion releases its arena. Preserve the current scene.
                 if !explicit && error.is::<rerun_xr_ingest::paging::budget::PageAdmissionError>() {

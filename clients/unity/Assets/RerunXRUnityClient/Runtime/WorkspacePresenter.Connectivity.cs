@@ -1,0 +1,46 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using RerunXR.Client.Connectivity;
+using RerunXR.Presentation.Connectivity;
+using UnityEngine;
+namespace RerunXR.Presentation
+{
+    public sealed partial class WorkspacePresenter
+    {
+        ConnectionCredentials pairedConnection;TaskCompletionSource<bool> connectionCompletion;
+        public ConnectWizard ConnectionWizard{get;private set;}
+        void InitializeConnectivity()
+        {
+            Application.deepLinkActivated+=HandleConnectionLink;
+            var code=Environment.GetEnvironmentVariable("RERUN_XR_CONNECT_CODE");if(string.IsNullOrEmpty(code)&&Application.absoluteURL.StartsWith("rerun-xr://",StringComparison.Ordinal))code=Application.absoluteURL;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using(var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer"))using(var activity=player.GetStatic<AndroidJavaObject>("currentActivity"))using(var intent=activity.Call<AndroidJavaObject>("getIntent")){var data=intent.Call<string>("getDataString");if(!string.IsNullOrEmpty(data)&&data.StartsWith("rerun-xr://",StringComparison.Ordinal))code=data;}
+#endif
+            if(!string.IsNullOrWhiteSpace(code))
+            {
+                EnsureConnectionWizard();
+                try{var credentials=ConnectionCredentials.Parse(code);ConnectionWizard.ConnectCode(credentials);}catch(ArgumentException){Status="The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.";ConnectionWizard.Reopen();}
+            }
+            else if(string.IsNullOrWhiteSpace(token))EnsureConnectionWizard();
+        }
+        void HandleConnectionLink(string value)
+        {
+            if(value==null||!value.StartsWith("rerun-xr://",StringComparison.Ordinal))return;ShowConnectionWizard();
+            try{ConnectionWizard.ConnectCode(ConnectionCredentials.Parse(value));}catch(ArgumentException){ConnectionWizard.ReportFailure("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.");}
+        }
+        void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;}
+        void EnsureConnectionWizard()
+        {
+            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,ConnectVerifiedAsync);ConnectionWizard.Place(view.transform);
+        }
+        public void ShowConnectionWizard(){UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();EnsureConnectionWizard();ConnectionWizard.Reopen();ConnectionWizard.Place(view.transform);}
+        public async Task ConnectVerifiedAsync(ConnectionCredentials credentials,CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();pairedConnection=credentials??throw new ArgumentNullException(nameof(credentials));endpoint=credentials.Endpoint.ToString();token=credentials.Token;
+            connectionCompletion?.TrySetCanceled();var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);connectionCompletion=completion;
+            Connect();var owned=lifetime;
+            using(cancellation.Register(()=>{completion.TrySetCanceled();owned?.Cancel();}))await completion.Task;
+        }
+    }
+}

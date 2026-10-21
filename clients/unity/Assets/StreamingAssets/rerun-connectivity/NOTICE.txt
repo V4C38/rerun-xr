@@ -1,0 +1,3 @@
+ZXing.Net 0.16.11 — Michael Jahn and ZXing contributors.
+Apache-2.0. https://github.com/micjahn/ZXing.Net
+Original managed DLL from the official ZXing.Net0.16.11 NuGet netstandard2.0 package, unchanged.

@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect }
         public static readonly Rect PreviousRect = new Rect(-310, -71, 40, 32);
         public static readonly Rect NextRect = new Rect(-264, -71, 40, 32);
         public static readonly Rect RailRect = new Rect(-210, -66, 474, 22);
@@ -19,6 +19,7 @@ namespace RerunXR.Presentation
         public static readonly Rect SpeedRect = new Rect(-220, -28, 76, 30);
         public static readonly Rect FollowRect = new Rect(-132,-28,82,30);
         public static readonly Rect ReducedRect = new Rect(-88, 16, 144, 28);
+        public static readonly Rect ConnectRect=new Rect(142,44,84,26);
         public static readonly Rect ViewsRect = new Rect(234, 44, 32, 26);
         public static readonly Rect HideRect = new Rect(274, 44, 38, 26);
         public bool Captured { get; private set; }
@@ -32,7 +33,7 @@ namespace RerunXR.Presentation
         Image playIcon;
         RerunPanelChrome chrome;
         TimelineDensityGraphic densityGraph;
-        Graphic viewsButton;
+        Graphic viewsButton,connectButton;
         string highlightTimeline;
         TimelineRange? densityHighlight;
         public TimelineDensityGraphic DensityGraph => densityGraph;
@@ -51,6 +52,7 @@ namespace RerunXR.Presentation
             previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 18, TextAnchor.MiddleCenter);
             next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 18, TextAnchor.MiddleCenter);
             selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 13);
+            connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,ViewsRect,theme.text);
             hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "x", HideRect, 16, TextAnchor.MiddleCenter);
             reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
@@ -92,6 +94,7 @@ namespace RerunXR.Presentation
             SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - .5f, -67, 1, 26));
             RefreshDensity(definition);
             RefreshActivity(definition);
+            if(connectButton!=null)connectButton.color=Tint(Control.Connect);
             if(viewsButton!=null)viewsButton.color=Tint(Control.Views);
             previous.color = Tint(Control.Previous); next.color = Tint(Control.Next); selector.color = Tint(Control.Timeline); hide.color = Tint(Control.Hide);
         }
@@ -140,6 +143,7 @@ namespace RerunXR.Presentation
         Control Hit(Vector2 p)
         {
             if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||TimelineRect.Contains(p)||new Rect(RailRect.x-6,-73,RailRect.width+12,36).Contains(p)))return Control.None;
+            if(ConnectRect.Contains(p))return Control.Connect;
             if (ViewsRect.Contains(p)) return Control.Views;
             if (ReducedRect.Contains(p)) return Control.Reduced;
             if (FollowRect.Contains(p)&&LiveSourceCatalog.Negotiated(owner?.Session?.Hello)) return Control.Follow;
@@ -171,6 +175,7 @@ namespace RerunXR.Presentation
                 active = Hit(local); Captured = active != Control.None;
                 switch (active)
                 {
+                    case Control.Connect: owner.ShowConnectionWizard();break;
                     case Control.Views: owner.RestoreViews(); break;
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
                     case Control.Follow: owner.ToggleFollowLive(); break;

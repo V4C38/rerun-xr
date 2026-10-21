@@ -736,3 +736,7 @@ Video continuation dependency pages resolve latest-at dependencies at every
 admitted packet's source cursor, including overlapping virtual chunk ranges.
 The packet's original indexed RowId remains mandatory. Planner scratch remains
 charged through page preparation; ACK queries do not replace the active scene.
+
+Connectivity transport, pairing, source/certificate binding and discovery are
+defined in [the connectivity protocol](docs/PROTOCOL_CONNECTIVITY.md). Explicit
+loopback WS token connections remain available for local development.

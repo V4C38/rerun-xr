@@ -1,1 +1,12 @@
-{"name":"RerunXRClient","rootNamespace":"RerunXR.Client","references":[],"overrideReferences":true,"precompiledReferences":["Newtonsoft.Json.dll"],"noEngineReferences":true,"autoReferenced":true}
+{
+  "name": "RerunXRClient",
+  "rootNamespace": "RerunXR.Client",
+  "references": [],
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "Newtonsoft.Json.dll",
+    "zxing.dll"
+  ],
+  "noEngineReferences": true,
+  "autoReferenced": true
+}

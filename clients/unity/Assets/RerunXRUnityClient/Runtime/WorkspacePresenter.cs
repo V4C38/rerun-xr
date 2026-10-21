@@ -26,6 +26,7 @@ namespace RerunXR.Presentation
         public PresentationKey? SelectedEntity { get; private set; }
         public bool ReducedMotion { get; private set; }
         public string PresentationError { get; private set; }
+        public Exception ConnectionFailure { get; private set; }
         public ReplayWorkspacePanels WorkspacePanels { get; private set; }
         public RecordedCanvasRenderer RecordedCanvases {get;private set;}
         public IEnumerable<SeriesPanelRenderer> PlotPanels => plotPanels.Values;
@@ -141,15 +142,17 @@ namespace RerunXR.Presentation
             SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion", 0) != 0, false);
             images.FocusRequested += FocusEntity;
             images.SelectionRequested += key => SetSelection(key);
-            if (!string.IsNullOrWhiteSpace(token)) Connect();
+            InitializeConnectivity();
+            if (!string.IsNullOrWhiteSpace(token)&&pairedConnection==null) Connect();
         }
         public async void Connect()
         {
+            var connecting=connectionCompletion;
             if(videos!=null&&videoConsumedHandler!=null)videos.SampleConsumed-=videoConsumedHandler;
             videoAckTask=null;
             lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
             lifetime = new CancellationTokenSource(); var cancellation = lifetime.Token;
-            var session = new RerunXRSession();
+            var session = new RerunXRSession();session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
             ConfigureSplats(session);
             ConfigurePicking(session);
             session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session; ConfigureRecordedTextPanels(session); ConfigureTables(session); Ready = fitted = hasFittedGeometry = false;
@@ -164,7 +167,7 @@ namespace RerunXR.Presentation
             };
             session.VideoStopped+=videos.Stop;session.VideoTargetChanged+=videos.SetTarget;
             videoConsumedHandler=session.AcknowledgeVideoSample;videos.SampleConsumed+=videoConsumedHandler;
-            SetSelection(null); haveSourceBounds = haveWorkspaceBounds = false; PresentationError = null;
+            SetSelection(null); haveSourceBounds = haveWorkspaceBounds = false; PresentationError = null; ConnectionFailure = null;
             pendingTime = null; subscriptionRequested = true; subscriptionPending=subscriptionSending=false;subscriptionSignature=null; sceneHalfHeight = fittedExtent = 0;
             appliedSceneRevision = 0; meshSceneRevision=-1; meshMembershipDirty=true;
             motion.ContentReady = false; Show(); panelMotion.requested = false;
@@ -172,13 +175,14 @@ namespace RerunXR.Presentation
             {
                 Status = "Connecting…";
                 var uri = new Uri(endpoint);
-                await session.ConnectAsync(uri, token, cancellation);
-                PlayerPrefs.SetString("rerunxr.endpoint", endpoint);
+                if(pairedConnection!=null)await session.ConnectAsync(pairedConnection,cancellation);else await session.ConnectAsync(uri, token, cancellation);
+                if(pairedConnection==null)PlayerPrefs.SetString("rerunxr.endpoint", endpoint);
                 while (!cancellation.IsCancellationRequested)
                 {
                     string type;
                     try { type=await session.ReceiveAsync(cancellation); }
                     catch(ControlRequestException error){Status=error.Message;LoadRequestRejected(error.Code);continue;}
+                    if(type=="hello")connecting?.TrySetResult(true);
                     if (type == "error" && session.PlaybackDiagnostic != null) Status = "Playback paused: " + session.PlaybackDiagnostic;
                     if (type == "blueprint")
                     {
@@ -203,10 +207,13 @@ namespace RerunXR.Presentation
                     }
                 }
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { connecting?.TrySetCanceled(); }
             catch (Exception error)
             {
-                if (!cancellation.IsCancellationRequested) { PresentationError = Status = error.Message; Debug.LogError("Rerun XR: " + error.Message); }
+                ConnectionFailure=error;
+                var waitingForHello=connecting!=null&&!connecting.Task.IsCompleted;
+                connecting?.TrySetException(error);
+                if (!cancellation.IsCancellationRequested) { PresentationError = Status = error.Message; Debug.LogError("Rerun XR: " + error.Message);if(!waitingForHello){EnsureConnectionWizard();ConnectionWizard.ReportFailure(error.Message);ConnectionWizard.Place(view.transform);} }
             }
         }
         public static Matrix4x4 Axes(string xyz)
@@ -805,6 +812,6 @@ namespace RerunXR.Presentation
             WorkspacePanels.RateStepRequested += ChangeSelectedClassRate;
             var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
-        void OnDestroy() { ResetPicking(); ResetTables(); ResetGraphs(); ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
+        void OnDestroy() { DisposeConnectivity();connectionCompletion?.TrySetCanceled(); if(ConnectionWizard!=null)Destroy(ConnectionWizard.gameObject); ResetPicking(); ResetTables(); ResetGraphs(); ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
     }
 }

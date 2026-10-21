@@ -63,7 +63,11 @@ impl FileOwner {
                     let mut metadata = source.metadata()?;
                     source.with_metadata(&mut metadata, &worker.ticket, |hub| {
                         for store in hub.catalog().into_iter().filter(|entry| entry.recording) {
-                            for timeline in hub.timeline_info(&store.store_id)? {
+                            for timeline in hub
+                                .timeline_info(&store.store_id)?
+                                .into_iter()
+                                .filter(|timeline| timeline.navigation.is_none())
+                            {
                                 hub.timeline_density(
                                     &store.store_id,
                                     &timeline.name,

@@ -1,3 +1,6 @@
+mod connectivity_clock;
+#[cfg(test)]
+mod connectivity_tests;
 mod control_request;
 mod graph_session;
 mod grid_session;
@@ -59,7 +62,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
-    io::Read,
     net::SocketAddr,
     path::PathBuf,
     sync::{Arc, Mutex},
@@ -109,8 +111,22 @@ struct Args {
     depth_formats_fixture: bool,
     #[arg(long, conflicts_with_all = ["file", "connect", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture", "depth_formats_fixture"])]
     camera_same_entity_fixture: bool,
-    #[arg(long, default_value = "127.0.0.1:8787")]
+    #[arg(long, default_value = "0.0.0.0:9880")]
     bind: SocketAddr,
+    /// Also serve TLS on loopback (LAN binding always requires TLS).
+    #[arg(long)]
+    tls: bool,
+    #[arg(long, default_value = "127.0.0.1:9881")]
+    status_bind: SocketAddr,
+    #[arg(long)]
+    advertise_host: Option<String>,
+    #[arg(long, default_value = "RerunXR host")]
+    host_name: String,
+    /// Opt-in public PIN locator registration; never needed for IP/PIN or QR.
+    #[arg(long)]
+    pairing_relay: Option<String>,
+    #[arg(long)]
+    no_discovery: bool,
     /// Receive a continuous SDK stream on a local Rerun gRPC endpoint.
     #[arg(long)]
     serve: Option<SocketAddr>,
@@ -136,13 +152,42 @@ fn now() -> f64 {
         .as_secs_f64()
 }
 
-#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
-async fn main() -> Result<()> {
+fn main() -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(run());
+    runtime.shutdown_timeout(Duration::from_secs(3));
+    result
+}
+async fn run() -> Result<()> {
     let mut args = Args::parse();
-    ensure!(
-        args.bind.ip().is_loopback(),
-        "This local checkpoint accepts loopback binding only; remote pairing/TLS remains pending"
-    );
+    let source_origin = if let Some(path) = &args.file {
+        format!("rrd:{}", std::fs::canonicalize(path)?.to_string_lossy())
+    } else if let Some(uri) = &args.connect {
+        format!("proxy:{uri}")
+    } else if let Some(address) = args.serve {
+        format!("ingress:{address}")
+    } else {
+        "synthetic:fixture".into()
+    };
+    let network_config = rerun_xr_connectivity::server::Config {
+        bind: args.bind,
+        force_tls: args.tls,
+        status_bind: args.status_bind,
+        advertise_host: args.advertise_host.take(),
+        name: args.host_name.clone(),
+        source_name: args
+            .file
+            .as_ref()
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned()),
+        source_origin,
+        token: std::env::var("RERUN_XR_TOKEN").ok(),
+        discovery: !args.no_discovery,
+        relay: args.pairing_relay.as_deref().map(str::parse).transpose()?,
+    };
     let connect = args.connect.take();
     let serve = args.serve;
     if let Some(address) = serve {
@@ -166,6 +211,8 @@ async fn main() -> Result<()> {
     let cache = args.paging_cache.take().or_else(|| {
         std::env::var_os("RERUN_XR_BUILDS").map(|path| PathBuf::from(path).join("paging-cache"))
     });
+    let mut network_replay_budget = None;
+    let mut _network_replay_memory = None;
     let paged = if !args.eager_file
         && args.serve.is_none()
         && args.connect.is_none()
@@ -186,7 +233,15 @@ async fn main() -> Result<()> {
         Some(paging_session::FileOwner::start_with_limits(
             args.file.take().unwrap(),
             cache,
-            rerun_xr_ingest::paging::budget::PageBudget::new(bytes)?,
+            {
+                let budget = rerun_xr_ingest::paging::budget::PageBudget::new(bytes)?;
+                if network_config.force_tls || !network_config.bind.ip().is_loopback() {
+                    _network_replay_memory =
+                        Some(budget.reserve(rerun_xr_connectivity::NETWORK_MEMORY_ALLOWANCE)?);
+                }
+                network_replay_budget = Some(budget.clone());
+                budget
+            },
             rerun_xr_ingest::paging::source::PagingLimits {
                 chunk_bytes: args.replay_chunk_mib * 1024 * 1024,
                 ..Default::default()
@@ -257,59 +312,128 @@ async fn main() -> Result<()> {
         None
     };
     let live = live_owner.as_ref().map(|owner| owner.handle());
-    let token = match std::env::var("RERUN_XR_TOKEN") {
-        Ok(value) => {
-            ensure!(
-                value.len() >= 24,
-                "RERUN_XR_TOKEN must contain at least 24 characters"
-            );
-            value
-        }
-        Err(_) => {
-            let mut bytes = [0; 24];
-            std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
-            bytes.iter().map(|b| format!("{b:02x}")).collect()
-        }
+    // This allowance includes all 16 bounded status snapshots plus HTTP/TLS scratch.
+    // The paged adapter reserves this same allowance from its PageBudget, not a second budget.
+    let _network_memory = if network_config.force_tls || !network_config.bind.ip().is_loopback() {
+        live.as_ref()
+            .map(|source| {
+                source.reserve_application(rerun_xr_connectivity::NETWORK_MEMORY_ALLOWANCE)
+            })
+            .transpose()?
+    } else {
+        None
     };
-    let address = args.bind;
-    let app = Router::new()
-        .route("/ws", get(upgrade))
-        .route(
-            "/health",
-            get(|| async { "RerunXRServer local checkpoint\n" }),
-        )
-        .with_state(App {
-            paged: paged.clone(),
-            hub,
-            token: Arc::new(token.clone()),
-            auto_layout,
-            live,
-        });
-    let listener = tokio::net::TcpListener::bind(address).await?;
-    println!("RerunXRServer ws://{}/ws", listener.local_addr()?);
-    println!("Local session token: {token}");
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    let status_live = live.clone();
+    let network_lease: Arc<dyn Send + Sync> = Arc::new((_network_memory, _network_replay_memory));
+    let server = rerun_xr_connectivity::server::Server::start(network_config, |binding| {
+        binding.gate.retain_network_lease(network_lease.clone());
+        Router::new()
+            .route("/ws", get(upgrade))
+            .route("/rerun-xr", get(upgrade))
+            .route("/health", get(|| async { "RerunXRServer\n" }))
+            .with_state(App {
+                paged: paged.clone(),
+                hub,
+                token: Arc::new(binding.token.expose().into()),
+                auto_layout,
+                live,
+            })
+    })
+    .await?;
+    if let Some(host) = server.gate.host() {
+        if let Some(budget) = network_replay_budget {
+            let owner = paged.clone();
+            host.status().set_memory_meter(Arc::new(move || {
+                if owner
+                    .as_ref()
+                    .is_some_and(|owner| owner.finished() && owner.source().is_none())
+                {
+                    return Some(rerun_xr_connectivity::status::Memory::default());
+                }
+                Some(rerun_xr_connectivity::status::Memory {
+                    charged_bytes: budget.used(),
+                    peak_bytes: budget.peak(),
+                    limit_bytes: budget.limit(),
+                })
+            }))?;
+        } else if let Some(source) = status_live {
+            let peak = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+            host.status().set_memory_meter(Arc::new(move || {
+                let (used, limit) = source.memory_usage().ok()?;
+                let maximum = peak
+                    .fetch_max(used, std::sync::atomic::Ordering::Relaxed)
+                    .max(used);
+                Some(rerun_xr_connectivity::status::Memory {
+                    charged_bytes: used,
+                    peak_bytes: maximum,
+                    limit_bytes: limit,
+                })
+            }))?;
+        }
+    }
+    let scheme = if server.status_address.is_some() {
+        "wss"
+    } else {
+        "ws"
+    };
+    println!(
+        "RerunXRServer {scheme}://{}:{}/rerun-xr",
+        server.advertised_host,
+        server.address.port()
+    );
+    if let Some(status) = server.status_address {
+        println!("Open http://{status}/ on this host to pair a headset or scan its QR code.");
+    }
+    if std::io::IsTerminal::is_terminal(&std::io::stdout())
+        && let Some(code) = server.terminal_qr()?
+    {
+        println!(
+            "Scan this temporary connect code from the headset wizard:
+{code}"
+        );
+    }
+    rerun_xr_connectivity::shutdown::signal().await?;
+    // If configured, call DimOS Handle.stop_all() here before cancelling WS/source work.
+    if let Some(owner) = live_owner.as_ref() {
+        owner.request_close();
+    }
+    let network_result = server.stop().await;
+
     if let Some(owner) = &paged {
         owner.cancel();
     }
-    if let Some(owner) = live_owner.as_mut() {
-        owner.close()?;
+    if let Some(mut owner) = live_owner.take() {
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            tokio::task::spawn_blocking(move || owner.close()),
+        )
+        .await
+        .context("Live source shutdown exceeded 3s")???;
     }
+    network_result?;
     Ok(())
 }
-async fn upgrade(ws: WebSocketUpgrade, State(app): State<App>) -> Response {
-    let max_frame = rerun_xr_protocol::MAX_PAYLOAD + rerun_xr_protocol::HEADER_SIZE;
+async fn upgrade(
+    ws: WebSocketUpgrade,
+    State(app): State<App>,
+    gate: Option<axum::Extension<rerun_xr_connectivity::session::SessionGate>>,
+) -> Response {
+    // Client commands are bounded JSON; large source blobs travel in the opposite direction.
+    let max_frame = 64 * 1024;
     ws.max_message_size(max_frame)
         .max_frame_size(max_frame)
         .on_upgrade(move |socket| async move {
-            let result = if let Some(source) = app.paged.clone() {
-                paging_socket::session(socket, app, source).await
+            let operation = async move {
+                if let Some(source) = app.paged.clone() {
+                    paging_socket::session(socket, app, source).await
+                } else {
+                    session(socket, app).await
+                }
+            };
+            let result = if let Some(axum::Extension(gate)) = gate {
+                gate.scope(operation).await
             } else {
-                session(socket, app).await
+                operation.await
             };
             if let Err(error) = result {
                 eprintln!("Session ended: {error:#}");
@@ -322,10 +446,14 @@ async fn send(socket: &mut WebSocket, value: Value) -> Result<()> {
         encoded.len() <= 4 * 1024 * 1024,
         "Outbound control frame exceeds the client 4 MiB limit"
     );
-    socket.send(Message::Text(encoded.into())).await?;
+    tokio::select! {_ =rerun_xr_connectivity::session::cancelled()=>bail!("Host shutting down"),result=socket.send(Message::Text(encoded.into()))=>result?}
+    rerun_xr_connectivity::session::publish(&value)?;
     Ok(())
 }
 async fn send_negotiated(socket: &mut WebSocket, value: Value, enabled: bool) -> Result<()> {
+    if value["type"] == "recordings" {
+        rerun_xr_connectivity::session::publish(&value)?;
+    }
     let frames = match metadata_chunks::encode(value, enabled) {
         Ok(frames) => frames,
         Err(error) => {
@@ -352,6 +480,8 @@ enum Request {
     Hello {
         protocol: String,
         token: String,
+        host_identity: Option<Value>,
+        client: Option<Value>,
         ts_client: f64,
         rates: Option<Value>,
         budgets: Option<Value>,
@@ -845,7 +975,11 @@ impl ClientSession {
         }
         let store = self.store.as_ref().context("No active recording")?;
         let mut frames = Vec::new();
-        for info in hub.timeline_info(store)? {
+        for info in hub
+            .timeline_info(store)?
+            .into_iter()
+            .filter(|info| info.navigation.is_none())
+        {
             let density =
                 hub.timeline_density(store, &info.name, rerun_xr_ingest::density::DEFAULT_BINS)?;
             if self
@@ -2628,9 +2762,10 @@ fn merge_geometry_parts(target: &mut Value, source: Value) -> Result<()> {
 }
 
 async fn session(mut socket: WebSocket, app: App) -> Result<()> {
-    let first = tokio::time::timeout(Duration::from_secs(60), socket.recv())
-        .await?
-        .context("Closed before hello")??;
+    let first = tokio::select! {_ =rerun_xr_connectivity::session::cancelled()=>return Ok(()),result=tokio::time::timeout(rerun_xr_connectivity::session::hello_timeout(),socket.recv())=>result?.context("Closed before hello")??};
+    if let Message::Text(text) = &first {
+        ensure!(text.len() <= 8192, "Hello exceeds its8KiB admission");
+    }
     let request = parse(first)?;
     let mut client = ClientSession {
         live_source: app.live.clone(),
@@ -2639,6 +2774,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let Request::Hello {
         protocol,
         token,
+        host_identity,
+        client: client_info,
         ts_client,
         rates,
         budgets,
@@ -2656,12 +2793,14 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         .await?;
         return Ok(());
     };
-    if protocol != PROTOCOL || token != *app.token || !ts_client.is_finite() {
+    let authorized =
+        rerun_xr_connectivity::session::authorize(&token, host_identity.as_ref(), &app.token);
+    if protocol != PROTOCOL || !authorized || !ts_client.is_finite() {
         failure(
             &mut socket,
             if protocol != PROTOCOL {
                 "protocol_mismatch"
-            } else if token != *app.token {
+            } else if !authorized {
                 "unauthorized"
             } else {
                 "invalid_request"
@@ -2773,8 +2912,17 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         socket.close().await?;
         return Ok(());
     }
+    let device = client_info
+        .as_ref()
+        .and_then(|info| info["device"].as_str())
+        .unwrap_or("WebSocket client");
+    ensure!(
+        device.len() <= 64 && !device.chars().any(char::is_control),
+        "Invalid client device name"
+    );
+    rerun_xr_connectivity::session::authenticated(device)?;
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
-    send(&mut socket, json!({"type":"hello","client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
+    send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
         "minor":client.wire_minor,"extensions":([if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
         "capabilities":{"selection":{"available":client.selection_enabled},"extensions":["table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":unavailable("not implemented"),"writeback":unavailable("local development; no robot connection"),"viewer_sync":unavailable("not implemented"),
@@ -2843,6 +2991,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         let message = tokio::select! {
+            _ =rerun_xr_connectivity::session::cancelled()=>break,
             message = socket.recv() => { let Some(message) = message else { break; }; message? },
             _ = source_poll.tick(), if app.live.is_some() => {
                 let source = app.live.as_ref().unwrap();
@@ -3325,6 +3474,13 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 }
             }
         }
+    }
+    if rerun_xr_connectivity::session::is_shutting_down() {
+        let _ = tokio::time::timeout(
+            Duration::from_millis(250),
+            socket.send(Message::Close(None)),
+        )
+        .await;
     }
     Ok(())
 }

@@ -1,0 +1,11 @@
+{
+  "source": "https://api.nuget.org/v3-flatcontainer/zxing.net/0.16.11/zxing.net.0.16.11.nupkg",
+  "package_sha256": "7d39234d668e558b3d374d18116ed57021d7c0df482801f1e1db4f1db9314ec3",
+  "version": "0.16.11",
+  "project": "https://github.com/micjahn/ZXing.Net",
+  "license": "Apache-2.0",
+  "purpose": "bounded local camera QR decode; no image upload",
+  "dll_sha256": "f3b823b6fd6492525a7547989056883def5d43be1e12c4f63fa54df73e3c5cfc",
+  "license_source": "https://www.apache.org/licenses/LICENSE-2.0.txt",
+  "license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+}

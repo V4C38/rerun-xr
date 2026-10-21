@@ -94,8 +94,10 @@ impl StoreHub {
             .iter()
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown recording")?;
+        // Density counts recorded rows; a query-only static navigation token has none.
         let name = recording
-            .query_timelines()
+            .db
+            .timelines()
             .into_keys()
             .find(|n| n.as_str() == timeline)
             .context("Unknown density timeline")?;

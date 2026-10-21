@@ -67,8 +67,10 @@ namespace RerunXR.Client
             var id=LiveWire.Text(message["store_id"],512);
             if((string?)current["store_id"]!=id)throw new InvalidDataException("Live update belongs to another recording");
             var revision=LiveWire.UInt(message["revision"]);
+            foreach(var definition in (message["timelines"]as JArray)??throw new InvalidDataException("Missing live timelines"))TimelineDefinition.ValidateNavigationToken(definition);
             var timelines=message["timelines"]?.ToObject<TimelineDefinition[]>()??throw new InvalidDataException("Missing live timelines");
-            if(timelines.Length>32||timelines.Any(t=>t==null||string.IsNullOrEmpty(t.name)||Encoding.UTF8.GetByteCount(t.name)>512||t.time_type!="temporal"&&t.time_type!="sequence"||(double.IsNaN(t.playback_rate)||double.IsInfinity(t.playback_rate))||t.playback_rate<=0)||timelines.Select(t=>t.name).Distinct().Count()!=timelines.Length)throw new InvalidDataException("Invalid live timeline catalog");
+            if(timelines.Length==0||timelines.Length>32||timelines.Any(t=>t==null||string.IsNullOrEmpty(t.name)||Encoding.UTF8.GetByteCount(t.name)>512||t.time_type!="temporal"&&t.time_type!="sequence"||(double.IsNaN(t.playback_rate)||double.IsInfinity(t.playback_rate))||(t.IsNavigation?t.playback_rate!=0:t.playback_rate<=0))||timelines.Select(t=>t.name).Distinct().Count()!=timelines.Length)throw new InvalidDataException("Invalid live timeline catalog");
+            if(timelines.Any(t=>t.IsNavigation)&&timelines.Length!=1)throw new InvalidDataException("Static navigation cannot masquerade as recorded source clocks");
             foreach(var timeline in timelines){_=timeline.Bounds;var prior=(current["timelines"] as JArray)?.FirstOrDefault(t=>(string?)t["name"]==timeline.name);if(prior!=null&&(string?)prior["time_type"]!=timeline.time_type)throw new InvalidDataException("Live timeline changed type");}
             var truncated=LiveWire.Bool(message["history_truncated"]);
             if((bool?)current["history_truncated"]==true&&!truncated)throw new InvalidDataException("Live truncation cannot be silently reset");

@@ -1743,3 +1743,16 @@ Selection, bounded original-source inspection and per-entity/class rates are sof
 - Unity: [`GraphicsBuffer.LockBufferForWrite`](https://docs.unity3d.com/ScriptReference/GraphicsBuffer.LockBufferForWrite.html), [XR foveated rendering](https://docs.unity3d.com/6000.2/Documentation/Manual/xr-foveated-rendering.html), [Vulkan](https://docs.unity3d.com/Manual/vulkan.html), [`VK_KHR_sampler_ycbcr_conversion` for `CreateExternalTexture` (discussions)](https://discussions.unity.com/t/vk_khr_sampler_ycbcr_conversion-for-texture2d-createexternaltexture/951034)
 - Splats: [Spark performance guidance](https://sparkjs.dev/docs/performance/)
 - Device: [Knoxlabs: PICO Space Pro](https://www.knoxlabs.com/products/pico-space-pro)
+
+Current M7 connectivity integration preserves the accepted paging/table source:
+LAN TLS, committed PIN approval, source-bound QR, discovery, local status/rates,
+Android connect intents and bounded connection shutdown are implemented. The exact
+integrated Rust source passes 440 tests/16 ignored and strict Clippy; original
+Go2/TUM TLS production-session proofs pass. Actual Unity wizard and fresh signed ARM64 IL2CPP package acceptance pass.
+The Unity Mono transport uses a per-connection pinned SslStream, bounded HTTP
+upgrade and standard WebSocket framing; it never changes process-wide trust.
+Wrong leaf/token/source, malformed upgrade, cancellation and owned socket disposal
+are checked alongside the original-recording demos.
+See `docs/CONNECTIVITY.md` and `docs/PROTOCOL_CONNECTIVITY.md`. Physical camera,
+Wi-Fi/mDNS, on-device certificate callbacks and public relay reachability remain
+explicit external gates; local tests do not establish them.

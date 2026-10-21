@@ -81,6 +81,8 @@ pub struct Instances {
     pub primitive: Primitive,
     /// Minor-1 screen-arrow extension: X/Y scales are UI radii, Z is full arrow length.
     pub screen_space: bool,
+    /// Minor1 full-arrow scene radius; resolve head/shaft using current affine scale.
+    pub world_arrow: bool,
     pub instances: Vec<Instance>,
 }
 impl Instances {
@@ -93,7 +95,15 @@ impl Instances {
             !self.screen_space || matches!(self.primitive, Primitive::Cylinder | Primitive::Cone),
             "Screen-arrow INST primitive must be cylinder or cone"
         );
-        if self.screen_space {
+        ensure!(
+            !self.screen_space || !self.world_arrow,
+            "Conflicting arrow radius spaces"
+        );
+        ensure!(
+            !self.world_arrow || matches!(self.primitive, Primitive::Cylinder | Primitive::Cone),
+            "Invalid world-arrow primitive"
+        );
+        if self.screen_space || self.world_arrow {
             ensure!(
                 self.instances.iter().all(|i| i.pose.scale[0] > 0.
                     && i.pose.scale[0] == i.pose.scale[1]
@@ -101,7 +111,16 @@ impl Instances {
                 "Invalid screen-arrow dimensions"
             );
         }
-        let mut bytes = vec![self.primitive as u8, u8::from(self.screen_space), 0, 0];
+        let mut bytes = vec![
+            self.primitive as u8,
+            if self.world_arrow {
+                4
+            } else {
+                u8::from(self.screen_space)
+            },
+            0,
+            0,
+        ];
         bytes.extend((self.instances.len() as u32).to_le_bytes());
         for instance in &self.instances {
             instance.pose.write(&mut bytes)?;
@@ -117,7 +136,7 @@ impl Instances {
         ensure!((8..=MAX_PAYLOAD).contains(&bytes.len()), "Truncated INST");
         let primitive = Primitive::try_from(bytes[0])?;
         ensure!(
-            bytes[1] <= 1 && (minor == 1 || bytes[1] == 0) && bytes[2..4] == [0; 2],
+            matches!(bytes[1], 0 | 1 | 4) && (minor == 1 || bytes[1] == 0) && bytes[2..4] == [0; 2],
             "Unknown INST flags or padding"
         );
         ensure!(
@@ -128,7 +147,8 @@ impl Instances {
         ensure!(8 + n * 44 == bytes.len() as u64, "Invalid INST count");
         Ok(Self {
             primitive,
-            screen_space: bytes[1] != 0,
+            screen_space: bytes[1] == 1,
+            world_arrow: bytes[1] == 4,
             instances: bytes[8..]
                 .chunks_exact(44)
                 .map(|b| {
@@ -174,5 +194,46 @@ impl Poses {
                 .map(Pose::read)
                 .collect::<Result<_>>()?,
         ))
+    }
+}
+
+#[cfg(test)]
+mod arrow_radii_tests {
+    #[test]
+    fn independent_world_arrow_flags_retain_legacy_layout_and_validate_dimensions()
+    -> anyhow::Result<()> {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../tests/fixtures/line-radii.json"))?;
+        for row in fixture["arrows"].as_array().unwrap() {
+            let hex = row["frame_hex"].as_str().unwrap();
+            let frame = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect::<Vec<_>>();
+            let header = crate::Header::decode(&frame)?;
+            let payload = &frame[24..];
+            let tile = super::Instances::decode_minor(payload, header.minor)?;
+            assert_eq!(tile.encode()?, payload);
+            assert_eq!(
+                tile.world_arrow,
+                row["name"].as_str().unwrap().starts_with("world")
+            );
+            assert!(super::Instances::decode(payload).is_err());
+            for flags in [3, 5, 6, 7, 8, 255] {
+                let mut bad = payload.to_vec();
+                bad[1] = flags;
+                assert!(super::Instances::decode_minor(&bad, 1).is_err());
+            }
+            let mut bad = payload.to_vec();
+            bad[0] = 0;
+            assert!(super::Instances::decode_minor(&bad, 1).is_err());
+            for size in 0..payload.len() {
+                assert!(super::Instances::decode_minor(&payload[..size], 1).is_err());
+            }
+            let mut bad = payload.to_vec();
+            bad[36..40].copy_from_slice(&0f32.to_le_bytes());
+            assert!(super::Instances::decode_minor(&bad, 1).is_err());
+        }
+        Ok(())
     }
 }

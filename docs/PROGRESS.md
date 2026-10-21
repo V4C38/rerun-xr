@@ -18,8 +18,8 @@ gates are tracked separately.
 | Milestone | Current state | Main remaining work |
 | --- | --- | --- |
 | M0 — Spikes | Local/remote read paths, SDK0.32 direct/proxy, standalone0.39 proxy and actual DimOS dispatcher verified | Physical DimOS runtime and S2–S6 device measurements |
-| M1 — Walking skeleton | Local replay and production connection wizard software verified | XR multiple-recording selection, physical input refinement and Go2 headset demo |
-| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Varying line/arrow radii, DAE/PLY assets, compatible mixed-archetype replay, authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
+| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Transform axes, round line caps/joins and primitive style parity, DAE/PLY assets, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring and GC/query-cache reconnect fix verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
@@ -40,16 +40,26 @@ The renewed source audit found concrete gaps beyond the previously listed mappin
 live cache and distribution work. These stay open until their complete feature
 acceptance passes:
 
-- XR recording browser: choose among original StoreIDs, reopen/switch/cancel through
-  world-space pointers, and safely replace subscriptions and source leases.
-- Varying line radii: pinned scalar/per-strip semantics, world/screen widths,
-  negotiated wire layouts, rendering, bounds and picking; arrow broadcasting and mixed units.
-- DAE and PLY assets: bounded source loading, geometry/material/node transforms, the shared
-  mesh/pose pipeline and visible replay.
-- Linked point highlights: actual selected/hovered point-pass rim, per-view state and
-  GPU checks, supplementing the existing functional source-bounds feedback.
-- Compatible mixed archetypes: independently extract valid image/document/plot/audio
-  components on one entity; one adapter's unsupported input must not veto another.
+- Transform-axis presentation, round line caps/joins and native primitive style parity.
+- DAE and PLY assets through source loading, mesh/material/node transforms and visible replay.
+- Negotiated zstd transport and persistent immutable-resource disk caching.
+- Producer SDK file/gRPC compatibility matrix and final distribution qualification.
+
+## Recording and spatial workflows (software accepted)
+
+XR recording selection/switch/reopen/cancel passes source activation fencing,
+managed transaction/reset tests and ten actual Unity pointer dispatches. Varying
+line/arrow radii and solid-arrow picking pass independent minor-0/minor-1 goldens,
+eager/paged source-wire checks and 35 production GPU assertions. Point highlights
+pass 28 GPU assertions plus the unchanged original Go2 hover/selection/rate/playback
+replay. Compatible image/points/document/scalar archetypes retain one original
+source ID across four independent views; eager/paged wire passes and Unity passes
+6,942 assertions with 16,726 differential/pixel checks across ten clear/reverse seeks.
+The authored regression corpus supplements the authentic Go2 evidence.
+
+Fresh development-signed Android ARM64 IL2CPP APK SHA
+`7b983d069422b6cb8d0af52d10cd23d1a4f892e5863f5c2a14d3cbfd0a40db04`
+passes the full retained package guard chain. Physical headset gates remain open.
 
 ## Recorded categorical mappings (software accepted)
 

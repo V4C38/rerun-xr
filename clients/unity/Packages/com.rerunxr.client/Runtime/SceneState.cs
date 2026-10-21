@@ -71,6 +71,7 @@ namespace RerunXR.Client
         public int VolumeGpuBytes {get;private set;}=128*1024*1024;
         public IReadOnlyList<SceneEntity> Representations { get; private set; } = Array.Empty<SceneEntity>();
         Dictionary<PresentationKey, SceneEntity> entities = new Dictionary<PresentationKey, SceneEntity>();
+        public void Reset(){entities=new Dictionary<PresentationKey,SceneEntity>();Representations=Array.Empty<SceneEntity>();Pinholes=new JArray();Timeline=null;Cursor=null;SelectionOffer=null;ClassRates=new Dictionary<string,int>();}
         public void Apply(SceneSnapshot snapshot, BlobCache? blobs = null)
         {
             if ((snapshot.timeline == null) != !snapshot.t.HasValue || snapshot.timeline != null && string.IsNullOrWhiteSpace(snapshot.timeline)) throw new InvalidDataException("Invalid scene cursor identity");

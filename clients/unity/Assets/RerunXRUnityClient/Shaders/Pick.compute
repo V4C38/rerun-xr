@@ -81,14 +81,18 @@ PickCandidate Triangle(float3 a,float3 b,float3 c,uint index)
 }
 // Match the actual line renderer's two billboard triangles, including its hard
 // segment ends. A capsule would incorrectly select invisible endpoint regions.
-PickCandidate Segment(float3 a,float3 b,float radius,bool screen,uint index)
+float3 SegmentOffset(float3 a,float3 b,float3 at,float radius)
 {
-    float3 offsetA,offsetB;
-    if(screen){float za=dot(a-_CameraPosition,_CameraForward),zb=dot(b-_CameraPosition,_CameraForward);
+    if((asuint(radius)&0x80000000u)!=0u){float za=dot(a-_CameraPosition,_CameraForward),zb=dot(b-_CameraPosition,_CameraForward);
         float2 da=float2(dot(a-_CameraPosition,_CameraRight),dot(a-_CameraPosition,_CameraUp));float2 db=float2(dot(b-_CameraPosition,_CameraRight),dot(b-_CameraPosition,_CameraUp));
         if(_Orthographic==0u){da/=max(.001,za);db/=max(.001,zb);}float2 d=(db-da)*_ProjectionPixelScale;float2 n=float2(-d.y,d.x)/max(.001,length(d));float3 normal=_CameraRight*n.x+_CameraUp*n.y;
-        offsetA=normal*radius*_WorldUnitsPerPixel*(_Orthographic!=0u?1:za);offsetB=normal*radius*_WorldUnitsPerPixel*(_Orthographic!=0u?1:zb);
-    }else{float3 normal=cross(b-a,_CameraPosition-a);normal/=max(.00001,length(normal));offsetA=offsetB=normal*radius*_RadiusScale;}
+        return normal*abs(radius)*_WorldUnitsPerPixel*(_Orthographic!=0u?1:dot(at-_CameraPosition,_CameraForward));
+    }
+    float3 normal=cross(b-a,_CameraPosition-at);normal/=max(.00001,length(normal));return normal*radius*_RadiusScale;
+}
+PickCandidate Segment(float3 a,float3 b,float radiusA,float radiusB,uint index)
+{
+    float3 offsetA=SegmentOffset(a,b,a,radiusA),offsetB=SegmentOffset(a,b,b,radiusB);
     PickCandidate first=Triangle(a-offsetA,b-offsetB,b+offsetB,index),second=Triangle(a-offsetA,b+offsetB,a+offsetA,index);if(Better(second,first))return second;return first;
 }
 [numthreads(256,1,1)]
@@ -100,8 +104,10 @@ void Lines(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Grou
         uint start=segment+lo,positions=20+strips*4;
         float3 a=mul(_GeometryToWorld,float4(asfloat(_Geometry.Load3(positions+start*12)),1)).xyz;
         float3 b=mul(_GeometryToWorld,float4(asfloat(_Geometry.Load3(positions+(start+1)*12)),1)).xyz;
-        uint rgba=_Geometry.Load(positions+count*12+lo*4);float radius=asfloat(_Geometry.Load(12));
-        if((rgba>>24u)!=0u)result=Segment(a,b,radius,(_Geometry.Load(8)&4u)!=0u,segment);
+        uint rgba=_Geometry.Load(positions+count*12+lo*4),flags=_Geometry.Load(8);float ra=asfloat(_Geometry.Load(12)),rb=ra;
+        if((flags&24u)!=0u){uint tail=positions+count*12+strips*4;ra=asfloat(_Geometry.Load(tail+((flags&8u)!=0u?lo:start)*4));rb=asfloat(_Geometry.Load(tail+((flags&8u)!=0u?lo:start+1)*4));}
+        else if((flags&4u)!=0u){ra=-ra;rb=-rb;}
+        if((rgba>>24u)!=0u)result=Segment(a,b,ra,rb,segment);
     }
     StoreGroup(result,local,gid.x);
 }

@@ -61,6 +61,7 @@ namespace RerunXR.Client
         public BinaryHeader Header { get; }
         public Primitive Primitive { get; }
         public bool ScreenSpace { get; }
+        public bool WorldArrow { get; }
         public bool CapsuleDimensions {get;}
         public PrimitiveInstance[] Instances { get; }
         public const int RecordsOffset = BinaryHeader.Size + 8;
@@ -70,12 +71,12 @@ namespace RerunXR.Client
             using var reader = PayloadReader.Open(frame, "INST", 8, out var header); Header = header;
             var primitive = reader.ReadByte();
             var flags = reader.ReadByte();
-            ScreenSpace = flags == 1;CapsuleDimensions=flags==2;
-            if (primitive > 4 || flags > 2 || (Header.Minor == 0 && flags != 0) || reader.ReadByte() != 0 || reader.ReadByte() != 0)
+            ScreenSpace = flags == 1;WorldArrow=flags==4;CapsuleDimensions=flags==2;
+            if (primitive > 4 || (flags > 2 && flags != 4) || (Header.Minor == 0 && flags != 0) || reader.ReadByte() != 0 || reader.ReadByte() != 0)
                 throw new InvalidDataException("Invalid INST primitive or padding");
             Primitive = (Primitive)primitive;
             if(CapsuleDimensions&&Primitive!=Primitive.Capsule)throw new InvalidDataException("Capsule dimensions require Capsule primitive");
-            if (ScreenSpace && Primitive != Primitive.Cylinder && Primitive != Primitive.Cone) throw new InvalidDataException("Invalid screen-arrow primitive");
+            if ((ScreenSpace||WorldArrow) && Primitive != Primitive.Cylinder && Primitive != Primitive.Cone) throw new InvalidDataException("Invalid screen-arrow primitive");
             var count = reader.ReadUInt32();
             if (8L + count * (CapsuleDimensions?48L:44L) != Header.PayloadLength) throw new InvalidDataException("Invalid INST count");
             // The typed convenience reader owns objects/arrays per record. Reject oversized
@@ -86,7 +87,7 @@ namespace RerunXR.Client
             {
                 Instances[i] = new PrimitiveInstance(reader,CapsuleDimensions);
                 var scale=Instances[i].Pose.Scale;
-                if(ScreenSpace && (scale[0]<=0 || scale[0]!=scale[1] || scale[2]<0)) throw new InvalidDataException("Invalid screen-arrow dimensions");
+                if((ScreenSpace||WorldArrow) && (scale[0]<=0 || scale[0]!=scale[1] || scale[2]<0)) throw new InvalidDataException("Invalid screen-arrow dimensions");
             }
         }
     }

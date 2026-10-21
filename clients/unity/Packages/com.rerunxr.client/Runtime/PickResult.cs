@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 
 namespace RerunXR.Client
 {
-    public enum PickPrimitiveKind { Point, Depth, Line, Mesh, Voxel }
+    public enum PickPrimitiveKind { Point, Depth, Line, Mesh, Voxel, Instance }
 
     /// <summary>A resolved visible primitive. Position is in the recorded view.space_origin local frame,
     /// after removing Unity placement and inverse-transforming the recording root hit.</summary>

@@ -31,6 +31,14 @@ namespace RerunXR.Presentation
         public GpuResidency Residency { get; private set; }
         public InstancePoseResources PoseResources {get;private set;}
         public GraphicsBuffer IndirectArguments => args;
+        readonly PointHighlightState highlights=new PointHighlightState();
+        public Color highlightColor=new Color32(24,106,221,255);
+        public void SetSelected(PresentationKey? key)=>highlights.Select(key);
+        public void SetHovered(PresentationKey key)=>highlights.Hover(key,Time.realtimeSinceStartupAsDouble);
+        public void ClearHover()=>highlights.ClearHover();
+        public PresentationKey? HoveredSource=>highlights.HoveredAt(Time.realtimeSinceStartupAsDouble);
+        public bool HasPresentation(PresentationKey key)=>CurrentGroups().Any(group=>group.Key.Equals(key)&&group.Ids.Any(id=>Residency.TryPointSlot(id,out _)));
+        public int HighlightFor(PresentationKey key)=>highlights.Index(key,Time.realtimeSinceStartupAsDouble);
         public int LastDrawPairs {get;private set;}
         GraphicsBuffer args, wanted, total, groupSlots;
         int reset, count, finalize;
@@ -56,7 +64,7 @@ namespace RerunXR.Presentation
         public IEnumerable<ulong> RetainedPointResources=>epochs.RequiredPoints.Concat(epochs.RequiredPoses).Distinct();
         public int PendingPresentations=>epochs.PendingCount;
         public void SetPresentationContinuity(bool retain){retainComplete=retain;}
-        public void ClearPresentationEpochs(){epochs.Clear();draws.Clear();sourceScene=null;sceneIdentity=null;}
+        public void ClearPresentationEpochs(){highlights.ClearHover();epochs.Clear();draws.Clear();sourceScene=null;sceneIdentity=null;}
         readonly List<Group> draws=new List<Group>();
         IEnumerable<SceneEntity> sourceScene;object sceneIdentity;
         bool hasScene;
@@ -101,7 +109,7 @@ namespace RerunXR.Presentation
         {
             if(ReferenceEquals(sceneIdentity,entities))return;
             draws.Clear();
-            var source=entities.ToArray();var next=new List<PointPresentationEpochs<Group>.Candidate>();
+            var source=entities.ToArray();if(highlights.Hovered.HasValue&&!source.Any(entity=>entity.kind=="points"&&entity.Key.Equals(highlights.Hovered.Value)))highlights.ClearHover();var next=new List<PointPresentationEpochs<Group>.Candidate>();
             foreach(var entity in source.Where(entity=>entity.kind=="points")){
                 var pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);var group=new Group{Key=entity.Key,Source=entity,ViewBasis=PresentedBasis(entity),Ids=entity.blob_ids,Pose=pose,Live=LivePointClassification.Collect(new[]{entity},followLive).Any()};
                 next.Add(new PointPresentationEpochs<Group>.Candidate(group.Key,group,group.Ids,pose.PoseBlobId.HasValue?new[]{pose.PoseBlobId.Value}:Array.Empty<ulong>()));
@@ -173,6 +181,7 @@ namespace RerunXR.Presentation
         void LateUpdate() { RenderPass(); }
         public void RenderPass()
         {
+            if(!motion.requested||!motion.ContentReady||!motion.Interactive||motion.manipulating)highlights.ClearHover();
             var view=RenderCamera;
             LastDrawPairs=0;
             if(view==null||Residency.Count==0||motion.Visibility==WorkspaceVisibility.Hidden)return;
@@ -200,9 +209,11 @@ namespace RerunXR.Presentation
             lod.SetFloat("_TargetPixels",targetPixelsPerPoint);lod.SetInt("_MaxVisible",Math.Max(0,maxVisiblePoints-ReservedDepthPoints));lod.SetInt("_EyeInstances",eyeInstances);
             lod.Dispatch(reset,1,1,1);
             foreach(var group in draws){BindLod(group,GroupScene(group),count);lod.Dispatch(count,(group.DrawCount+63)/64,1,1);}
+            // Bind the explicit linear value as a vector: SetColor converts sRGB again.
+            var highlightTime=Time.realtimeSinceStartupAsDouble;var rimColor=highlightColor.linear;
             foreach(var group in draws){
                 BindLod(group,GroupScene(group),finalize);lod.Dispatch(finalize,(group.DrawCount+63)/64,1,1);
-                var properties=group.Properties;properties.SetMatrix("_Scene",GroupScene(group)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
+                var properties=group.Properties;properties.SetMatrix("_Scene",GroupScene(group)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetFloat("_Highlight",highlights.Index(group.Key,highlightTime));properties.SetVector("_HighlightColor",(Vector4)rimColor);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
                 var parameters=new RenderParams(material){matProps=properties,camera=view,layer=DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args,group.DrawCount,group.DrawBase);
             }

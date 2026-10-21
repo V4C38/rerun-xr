@@ -37,7 +37,18 @@ pub fn gradient_lines(tile: &LineTile, colors: &[[u8; 4]]) -> Result<Option<Grad
     let mut source_index = 0;
     let mut next = 0;
     let mut offset = 0;
-    for strip in &tile.strips {
+    for (strip_index, strip) in tile.strips.iter().enumerate() {
+        let radius = match &tile.radii {
+            None => tile.radius,
+            Some(rerun_xr_protocol::lines::LineRadii::Strips(values)) => values[strip_index],
+            Some(rerun_xr_protocol::lines::LineRadii::Points(_)) => {
+                anyhow::bail!("Per-point gradient tubes are not a native SDK line style")
+            }
+        };
+        ensure!(
+            radius.is_sign_positive(),
+            "Per-vertex screen-space gradients require a camera-dependent line renderer"
+        );
         for index in 0..strip.len().saturating_sub(1) {
             if next < keep && source_index == next * total / keep {
                 tube(
@@ -46,7 +57,7 @@ pub fn gradient_lines(tile: &LineTile, colors: &[[u8; 4]]) -> Result<Option<Grad
                     strip[index + 1],
                     colors[offset + index],
                     colors[offset + index + 1],
-                    tile.radius,
+                    radius,
                 )?;
                 next += 1;
             }
@@ -279,6 +290,7 @@ mod tests {
     #[test]
     fn gradients_retain_both_endpoint_rgba_and_uniform_lines_keep_legacy_transport() -> Result<()> {
         let tile = LineTile {
+            radii: None,
             strips: vec![vec![[0., 0., 0.], [1., 0., 0.]]],
             colours: vec![[255, 0, 0, 32]],
             radius: 0.1,

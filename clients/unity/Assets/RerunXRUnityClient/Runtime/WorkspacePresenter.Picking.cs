@@ -20,8 +20,8 @@ namespace RerunXR.Presentation
         {
             var root=new GameObject("Selection inspector",typeof(RectTransform));root.transform.SetParent(panelMotion.transform,false);SelectionPanel=root.AddComponent<SelectionPanelRenderer>();SelectionPanel.Initialize(motion,theme);SelectionPanel.RateStepRequested+=ChangeEntityRate;SelectionPanel.InheritRequested+=()=>SetEntityRate(null);SelectionPanel.ClassRequested+=ChangeInspectionClass;SelectionPanel.TransformSourceRequested+=InspectTransformSource;
             if(pickShader==null||!SystemInfo.supportsComputeShaders||!SystemInfo.supportsAsyncGPUReadback){Status="GPU geometry picking is unavailable on this graphics device";return;}
-            if(picking==null)picking=gameObject.AddComponent<PickPass>();picking.shader=pickShader;picking.points=points;picking.depths=depths;picking.lines=lines;picking.meshes=meshes;picking.voxels=voxels;picking.images=images;
-            picking.Initialize();picking.Completed+=ResolvePick;picking.Missed+=_=>SetSelection(null);picking.Failed+=reason=>{Status=reason;SelectionPanel.SetPending(false);};picking.StateChanged+=()=>{dirty=true;RetainPickResources();};
+            if(picking==null)picking=gameObject.AddComponent<PickPass>();picking.shader=pickShader;picking.points=points;picking.depths=depths;picking.lines=lines;picking.instances=instances;picking.meshes=meshes;picking.voxels=voxels;picking.images=images;
+            picking.Initialize();picking.Completed+=ResolvePick;picking.HoverCompleted+=ResolvePointHover;picking.HoverMissed+=ClearPointHover;picking.Missed+=_=>SetSelection(null);picking.Failed+=reason=>{Status=reason;SelectionPanel.SetPending(false);};picking.StateChanged+=()=>{dirty=true;RetainPickResources();};
         }
         void ConfigurePicking(RerunXRSession session)
         {
@@ -29,8 +29,8 @@ namespace RerunXR.Presentation
             session.EntityRateReceived+=(id,entity,rate)=>{if(Session==session&&id==rateSerial&&SelectionPanel?.Selection?.Key.EntityIndex==entity){SelectionPanel.SetRate(rate);InspectSelectedSource(inspectedClass);}};
             session.SelectionControlRejected+=(code,id,reason)=>{if(Session!=session)return;if(code=="rate_request_failed"&&id==rateSerial)SelectionPanel?.SetPending(false);if(code=="selection_request_failed"&&awaitingHit?.RequestId==id)awaitingHit=null;Status=reason;};
         }
-        public void CancelPickInput(){pickInputGeneration++;picking?.Cancel();awaitingHit=null;Session?.InvalidatePendingSelection();}
-        void ResetPicking(){pickingEpoch++;awaitingHit=null;rateSerial=0;inspectedClass=null;picking?.Clear();SelectionPanel?.ResetScene();Session?.RetainPresentationResources("picking",Array.Empty<ulong>());}
+        public void CancelPickInput(){ClearPointHover();pickInputGeneration++;picking?.Cancel();awaitingHit=null;Session?.InvalidatePendingSelection();}
+        void ResetPicking(){ClearPointHover();pickingEpoch++;awaitingHit=null;rateSerial=0;inspectedClass=null;picking?.Clear();SelectionPanel?.ResetScene();Session?.RetainPresentationResources("picking",Array.Empty<ulong>());}
         void RetainPickResources(){Session?.RetainPresentationResources("picking",picking!=null?picking.RetainedBlobIdsForEpoch(pickingEpoch):Array.Empty<ulong>());}
         public ulong RequestScenePick(Ray pointerRay)
         {

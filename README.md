@@ -2,7 +2,7 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: XR recording selection, line/arrow styling, mixed archetypes, asset formats, live GC/reconnect qualification and distribution.** Go2,
+**Active work: remaining spatial parity, asset formats, persistent caching, compressed transport, compatibility and distribution.** Go2,
 M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay, dataframe tables, state timelines, bar charts and geographic maps pass their
 software gates. See [Geo source provenance](docs/recordings/geo.json) and [Geo protocol](docs/PROTOCOL-GEO.md).
 See [state/bar source semantics and limits](docs/STATE_TIMELINE_BAR_CHART.md).
@@ -16,6 +16,8 @@ and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible featur
 through verification. Develop on **main**. The broader M2 catalogue remains tracked.
 
 Recorded [Audio views](docs/AUDIO.md), [DimOS controls and shared playback links](docs/PROTOCOL_CONTROLS.md), [network budgets](docs/NETWORK_TRANSPORT.md) and [saved workspace settings](docs/presentation-settings.md) now have passing source, protocol, managed and actual Unity checks. Their fresh development-signed Android ARM64 IL2CPP package passes all retained-feature checks. Controls require explicit host configuration; a delivery acknowledgement does not establish robot arrival. Physical headset, audio, robot and performance gates remain open.
+
+[XR recording navigation](docs/RECORDING_BROWSER.md), [varying line/arrow radii and picking](docs/LINE_RADII.md), [point hover/selection rims](docs/POINT_HIGHLIGHTS.md) and compatible image/points/document/scalar views now pass integrated software and signed-package checks. The [live GC/query-cache fix](docs/LIVE_MEMORY_QUALIFICATION.md) passes a continuous local 30-minute recording-derived qualification; the separate 24-hour soak is running.
 
 External SSD setup precedes M0. See the [accepted setup plan](docs/EXTERNAL_SSD_PLAN.md), [workspace guide](docs/EXTERNAL_WORKSPACE.md), and [verification record](docs/SETUP_VERIFICATION.md).
 

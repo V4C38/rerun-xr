@@ -21,6 +21,8 @@ Shader "RerunXR/Points"
             ByteAddressBuffer _Arena;
             float4x4 _Scene;
             float _Opacity;
+            float _Highlight;
+            float4 _HighlightColor;
             struct Input { uint vertex : SV_VertexID; uint instanceID : SV_InstanceID; };
             struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
@@ -64,7 +66,12 @@ Shader "RerunXR/Points"
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
                 float r2 = dot(input.uv, input.uv); clip(1 - r2);
-                return float4(input.color.rgb * (.65 + .35 * sqrt(saturate(1 - r2))), input.color.a * _Opacity);
+                float3 shaded=input.color.rgb * (.65 + .35 * sqrt(saturate(1 - r2)));
+                // Same point pass and alpha: selection never grows geometry or reveals hidden points.
+                float radius=sqrt(r2);float inner=_Highlight>1.5?.76:.86;float feather=max(fwidth(radius),.002);
+                float rim=smoothstep(inner-feather,inner+feather,radius)*(_Highlight>0?1:0);
+                rim*=_Highlight>1.5?1:.75;
+                return float4(lerp(shaded,_HighlightColor.rgb,rim),input.color.a * _Opacity);
             }
             ENDHLSL
         }

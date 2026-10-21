@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
     {
         const int MaximumDraws=65536,MaximumCandidates=131072;
         [StructLayout(LayoutKind.Sequential,Pack=4)]public struct Candidate {public float Distance;public Vector3 Root;public uint Index,Pose,Valid,Owner;}
-        sealed class Request {public ulong Id,Offer;public uint View;public string Origin;public Matrix4x4 ViewFromRoot;public Ray Ray;public long Time,Epoch;public Func<bool> Current;public double Deadline;public Vector3 CameraPosition,Forward,Right,Up;public Vector4 Projection;public bool Orthographic;public float PixelSize,Limit;public Vector4 NearFar;public Matrix4x4 WorldToClip;}
+        sealed class Request {public ulong Id,Offer;public bool Hover;public uint View;public string Origin;public Matrix4x4 ViewFromRoot;public Ray Ray;public long Time,Epoch;public Func<bool> Current;public double Deadline;public Vector3 CameraPosition,Forward,Right,Up;public Vector4 Projection;public bool Orthographic;public float PixelSize,Limit;public Vector4 NearFar;public Matrix4x4 WorldToClip;}
         sealed class Slot {
             public GraphicsBuffer Candidates,Result,ArgumentCounts;
             public void Initialize(){Candidates=new GraphicsBuffer(GraphicsBuffer.Target.Structured,MaximumCandidates,32);Result=new GraphicsBuffer(GraphicsBuffer.Target.Structured,1,32);ArgumentCounts=new GraphicsBuffer(GraphicsBuffer.Target.Structured,PointRenderer.MaximumDrawPairs,4);}
@@ -22,17 +22,19 @@ namespace RerunXR.Presentation
             public void Dispose(){Candidates?.Dispose();Result?.Dispose();ArgumentCounts?.Dispose();}
         }
         public ComputeShader shader;
-        public PointRenderer points;public DepthCloudRenderer depths;public RoboticsLineRenderer lines;public RoboticsMeshRenderer meshes;public VoxelBrickRenderer voxels;public ImagePanelRenderer images;
+        public PointRenderer points;public DepthCloudRenderer depths;public RoboticsLineRenderer lines;public InstanceRenderer instances;public RoboticsMeshRenderer meshes;public VoxelBrickRenderer voxels;public ImagePanelRenderer images;
         readonly List<RaycastHit> meshHits=new List<RaycastHit>(32);
         readonly Slot[] slots={new Slot(),new Slot()};MeshPickCache colliders;
         Texture2D white;Request queued;ulong serial;bool disposed,released;int captureKernel,pointKernel,lineKernel,depthKernel,surfaceKernel,reduceKernel;
         public event Action<PickResult> Completed;
+        public event Action<PickResult> HoverCompleted;public event Action HoverMissed;
         public event Action<string> Failed;public event Action StateChanged;
         public event Action<ulong> Missed;
         public bool Busy=>queued!=null||slots.Any(slot=>slot.InFlight);
         public long ColliderBytes=>colliders?.ResidentBytes??0;
         public int ColliderBakesPending=>colliders?.PendingBakes??0;public int ColliderBakesStarted=>colliders?.BakesStarted??0;
         public IEnumerable<ulong> RetainedPointIds=>Retained(PickPrimitiveKind.Point);
+        public IEnumerable<ulong> RetainedInstanceIds=>Retained(PickPrimitiveKind.Instance);
         public IEnumerable<ulong> RetainedLineIds=>Retained(PickPrimitiveKind.Line);
         public IEnumerable<ulong> RetainedDepthIds=>Retained(PickPrimitiveKind.Depth);
         public IEnumerable<ulong> RetainedBlobIds=>slots.Where(slot=>slot.InFlight).SelectMany(slot=>slot.Draws).Select(draw=>draw.BlobId).Distinct();
@@ -46,6 +48,15 @@ namespace RerunXR.Presentation
             if(!Finite(worldRay.origin)||!Finite(worldRay.direction)||worldRay.direction.sqrMagnitude<.000001f)throw new ArgumentException("Pick ray must be finite and nonzero");
             Cancel();serial=Math.Max(checked(serial+1),requestId);queued=new Request{Id=serial,Offer=offeredId,View=viewId,Origin=spaceOrigin,ViewFromRoot=viewFromRoot,Ray=new Ray(worldRay.origin,worldRay.direction.normalized),Time=sampleTime,Current=stillCurrent,Epoch=ownerEpoch,Deadline=Time.realtimeSinceStartupAsDouble+2};StateChanged?.Invoke();return serial;
         }
+        public ulong RequestHover(uint viewId,string spaceOrigin,Matrix4x4 viewFromRoot,Ray worldRay,long sampleTime,Func<bool> stillCurrent,long ownerEpoch=0)
+        {
+            if(Busy)return 0; // Clicks have priority; hover never cancels or queues behind a click.
+            var id=RequestPick(viewId,spaceOrigin,viewFromRoot,worldRay,sampleTime,stillCurrent,0,ownerEpoch);
+            queued.Hover=true;return id;
+        }
+        void ReportFailure(Request request,string reason){if(request?.Hover==true)HoverMissed?.Invoke();else Failed?.Invoke(reason);}
+        void ReportMiss(Request request){if(request.Hover)HoverMissed?.Invoke();else Missed?.Invoke(request.Id);}
+        void ReportHit(Request request,PickResult hit){if(request.Hover)HoverCompleted?.Invoke(hit);else Completed?.Invoke(hit);}
         public IEnumerable<ulong> RetainedBlobIdsForEpoch(long epoch)=>slots.Where(slot=>slot.InFlight&&slot.Request.Epoch==epoch).SelectMany(slot=>slot.Draws).Select(draw=>draw.BlobId).Distinct();
         public void Cancel(){queued=null;foreach(var slot in slots)if(slot.InFlight){slot.Cancelled=true;if(!slot.Readback)Drain(slot,null);}}
         public void Clear(){Cancel();colliders?.Clear();}
@@ -58,16 +69,16 @@ namespace RerunXR.Presentation
         public void RenderPreparedView(uint viewId,Camera camera)
         {
             colliders?.Poll();
-            if(disposed||camera==null)return;foreach(var pending in slots)if(pending.InFlight&&pending.Readback&&!pending.TimeoutReported&&Time.realtimeSinceStartupAsDouble>pending.Request.Deadline){pending.TimeoutReported=true;pending.Cancelled=true;Failed?.Invoke("GPU pick readback timed out; resources remain owned until its completion");}
+            if(disposed||camera==null)return;foreach(var pending in slots)if(pending.InFlight&&pending.Readback&&!pending.TimeoutReported&&Time.realtimeSinceStartupAsDouble>pending.Request.Deadline){pending.TimeoutReported=true;pending.Cancelled=true;ReportFailure(pending.Request,"GPU pick readback timed out; resources remain owned until its completion");}
             if(points.motion==null||!points.motion.ContentReady||!points.motion.Interactive||points.motion.Visibility==WorkspaceVisibility.Hidden||points.motion.manipulating){Cancel();return;}
             var slot=slots.FirstOrDefault(value=>value.InFlight&&!value.Readback&&value.Request.View==viewId);
             var request=slot?.Request??queued;if(request==null||request.View!=viewId)return;
-            if(Time.realtimeSinceStartupAsDouble>request.Deadline){queued=null;if(slot!=null)Drain(slot,"Pick query timed out; narrow visible source density");else Failed?.Invoke("Pick query timed out");return;}
+            if(Time.realtimeSinceStartupAsDouble>request.Deadline){queued=null;if(slot!=null)Drain(slot,"Pick query timed out; narrow visible source density");else ReportFailure(request,"Pick query timed out");return;}
             if(request.Current!=null&&!request.Current()){queued=null;if(slot!=null){slot.Cancelled=true;Drain(slot,null);}return;}
             if(slot==null){slot=slots.FirstOrDefault(value=>!value.InFlight);if(slot==null)return;
                 queued=null;slot.Request=request;slot.Cancelled=slot.Readback=slot.TimeoutReported=false;slot.Draws.Clear();slot.InFlight=true;slot.Next=slot.CandidateCount=0;
                 request.CameraPosition=camera.transform.position;request.Forward=camera.transform.forward;request.Right=camera.transform.right;request.Up=camera.transform.up;request.Orthographic=camera.orthographic;request.NearFar=new Vector4(camera.nearClipPlane,camera.farClipPlane,0,0);request.WorldToClip=camera.projectionMatrix*camera.worldToCameraMatrix;request.Limit=Vector3.Distance(request.Ray.origin,camera.transform.position);float farRadius=0;for(int corner=0;corner<4;corner++)farRadius=Mathf.Max(farRadius,Vector3.Distance(camera.ViewportToWorldPoint(new Vector3((corner&1)==0?0:1,(corner&2)==0?0:1,camera.farClipPlane)),camera.transform.position));request.Limit+=farRadius;request.PixelSize=2/(Mathf.Abs(camera.projectionMatrix.m11)*camera.scaledPixelHeight);request.Projection=new Vector4(Mathf.Abs(camera.projectionMatrix.m00)*camera.scaledPixelWidth,Mathf.Abs(camera.projectionMatrix.m11)*camera.scaledPixelHeight,0,0);
-                try{foreach(var draw in Sources(viewId)){if(!Touches(draw,request.Ray,camera))continue;if(slot.Draws.Count>=MaximumDraws){Finish(slot,"Pick draw metadata exceeds bounded query capacity");return;}slot.Draws.Add(draw);}
+                try{foreach(var draw in Sources(viewId,camera)){if(!Touches(draw,request.Ray,camera))continue;if(slot.Draws.Count>=MaximumDraws){Finish(slot,"Pick draw metadata exceeds bounded query capacity");return;}slot.Draws.Add(draw);}
                 shader.SetInt("_ArgumentCount",points.IndirectArguments.count);shader.SetBuffer(captureKernel,"_PointArguments",points.IndirectArguments);shader.SetBuffer(captureKernel,"_ArgumentCounts",slot.ArgumentCounts);shader.Dispatch(captureKernel,(points.IndirectArguments.count+255)/256,1,1);
                 }catch(Exception error){Drain(slot,error.Message);return;}
             }
@@ -80,13 +91,13 @@ namespace RerunXR.Presentation
                 for(;slot.Next<slot.Draws.Count;slot.Next++){
                     if(processed>=128||processed>0&&timer.Elapsed.TotalMilliseconds>=1)break;processed++;
                     var draw=slot.Draws[slot.Next];
-                    int groups=draw.Kind==PickPrimitiveKind.Mesh||draw.Kind==PickPrimitiveKind.Voxel?1:((draw.Kind==PickPrimitiveKind.Depth?draw.SampleCount:draw.Count)+255)/256;
+                    int groups=draw.Kind==PickPrimitiveKind.Mesh||draw.Kind==PickPrimitiveKind.Voxel||draw.Kind==PickPrimitiveKind.Instance?1:((draw.Kind==PickPrimitiveKind.Depth?draw.SampleCount:draw.Count)+255)/256;
                     if(groups==0)continue;if(groups>MaximumCandidates-count)throw new InvalidOperationException("Pick reduction arena exceeds bounded query capacity");
                     int owner=slot.Next;shader.SetInt("_OwnerIndex",owner);shader.SetInt("_PoseIndex",(int)draw.PoseIndex);shader.SetInt("_CandidateOffset",count);
                     shader.SetMatrix("_WorldToRoot",draw.Scene.inverse);shader.SetMatrix("_GeometryToWorld",draw.Scene*draw.RootFromGeometry);
                     var combined=draw.Scene*draw.RootFromGeometry;shader.SetFloat("_RadiusScale",draw.RadiusScale??RadiusScale(combined,draw.Kind==PickPrimitiveKind.Line));
                     if(draw.Texture!=null&&draw.TextureBlobId!=0)images?.Borrow(slot,draw.TextureBlobId);
-                    if(draw.Kind==PickPrimitiveKind.Mesh||draw.Kind==PickPrimitiveKind.Voxel){
+                    if(draw.Kind==PickPrimitiveKind.Mesh||draw.Kind==PickPrimitiveKind.Voxel||draw.Kind==PickPrimitiveKind.Instance){
                         if(!colliders.TryRaycasts(draw,request.Ray,request.Limit,meshHits))break;
                         if(meshHits.Count==0)continue;
                         groups=meshHits.Count;if(groups>MaximumCandidates-count)throw new InvalidOperationException("Textured mesh pick candidates exceed bounded reduction capacity");
@@ -101,7 +112,7 @@ namespace RerunXR.Presentation
                     count+=groups;
                 }
                 slot.CandidateCount=count;if(slot.Next<slot.Draws.Count){points.Residency.QueuePointDraws();points.Residency.CompletePointDraws();return;}
-                if(count==0){Drain(slot,null,()=>{if(!disposed&&(request.Current==null||request.Current()))Missed?.Invoke(request.Id);});return;}
+                if(count==0){Drain(slot,null,()=>{if(!disposed&&(request.Current==null||request.Current()))ReportMiss(request);});return;}
                 shader.SetInt("_InputCount",count);shader.SetBuffer(reduceKernel,"_InputCandidates",slot.Candidates);shader.SetBuffer(reduceKernel,"_Result",slot.Result);shader.Dispatch(reduceKernel,1,1,1);
                 // Compute commands precede this fence; ring slots can be reused
                 // after it passes, without waiting for the CPU readback callback.
@@ -111,18 +122,18 @@ namespace RerunXR.Presentation
                     var values=result.GetData<Candidate>();if(values.Length!=1){Finish(slot,"GPU pick returned malformed result");return;}
                     var value=values[0];PickResult selected=null;
                     if(value.Valid!=0&&value.Owner<slot.Draws.Count){var draw=slot.Draws[(int)value.Owner];var context=ViewContext.Read(draw.Entity.Parameters);var viewFromRoot=draw.Entity.SelectionOffer.HasValue?RoboticsMeshRenderer.Matrix(context.ViewFromRoot):request.ViewFromRoot;var origin=draw.Entity.SelectionOffer.HasValue?context.Origin:request.Origin;var local=viewFromRoot.MultiplyPoint3x4(value.Root);if(Finite(local)&&Finite(value.Distance)&&value.Distance>=0)selected=new PickResult(request.Id,draw.Entity.Key,(string)draw.Entity.Parameters["entity_path"],origin,draw.Kind,value.Index,value.Pose,draw.BlobId,new[]{(double)local.x,local.y,local.z},value.Distance,draw.Entity.SelectionTime??request.Time,draw.Entity.SelectionOffer??request.Offer);}
-                    bool publish=!disposed&&!slot.Cancelled&&(request.Current==null||request.Current());Finish(slot,null);if(publish){if(selected!=null)Completed?.Invoke(selected);else Missed?.Invoke(request.Id);}
+                    bool publish=!disposed&&!slot.Cancelled&&(request.Current==null||request.Current());Finish(slot,null);if(publish){if(selected!=null)ReportHit(request,selected);else ReportMiss(request);}
                 });}catch{slot.Readback=false;throw;}
             }catch(Exception error){if(submitted){Drain(slot,error.Message);}else Finish(slot,error.Message);}
         }
-        IEnumerable<PickDraw> Sources(uint view){foreach(var draw in points.PickDraws(view))yield return draw;if(depths!=null)foreach(var draw in depths.PickDraws(view))yield return draw;if(lines!=null)foreach(var draw in lines.PickDraws(view))yield return draw;if(meshes!=null)foreach(var draw in meshes.PickDraws(view))yield return draw;if(voxels!=null)foreach(var draw in voxels.PickDraws(view))yield return draw;}
+        IEnumerable<PickDraw> Sources(uint view,Camera camera){if(instances!=null)foreach(var draw in instances.PickDraws(view,camera))yield return draw;foreach(var draw in points.PickDraws(view))yield return draw;if(depths!=null)foreach(var draw in depths.PickDraws(view))yield return draw;if(lines!=null)foreach(var draw in lines.PickDraws(view))yield return draw;if(meshes!=null)foreach(var draw in meshes.PickDraws(view))yield return draw;if(voxels!=null)foreach(var draw in voxels.PickDraws(view))yield return draw;}
         static float RadiusScale(Matrix4x4 matrix,bool line){var x=matrix.MultiplyVector(Vector3.right).magnitude;if(line)return new Vector3(matrix.m00,matrix.m01,matrix.m02).magnitude;var y=matrix.MultiplyVector(Vector3.up).magnitude;var z=matrix.MultiplyVector(Vector3.forward).magnitude;return Mathf.Pow(x*y*z,.3333f);}
-        static bool Touches(PickDraw draw,Ray ray,Camera camera){var bounds=TransformBounds(draw.LocalBounds,draw.Scene*draw.RootFromGeometry);var farDepth=Mathf.Max(0,Vector3.Dot(bounds.center-camera.transform.position,camera.transform.forward)+bounds.extents.magnitude);var pixelSize=2/(Mathf.Abs(camera.projectionMatrix.m11)*camera.scaledPixelHeight)*(camera.orthographic?1:farDepth);var radiusMatrix=draw.Kind==PickPrimitiveKind.Depth?draw.Scene*DepthCloudRenderer.Matrix(draw.Depth.root_from_rdf):draw.Scene*draw.RootFromGeometry;float radius=Mathf.Max(draw.MaxWorldRadius*RadiusScale(radiusMatrix,draw.Kind==PickPrimitiveKind.Line),draw.MaxScreenRadius*pixelSize);bounds.Expand(radius*2+.00001f);return bounds.IntersectRay(ray);}
+        static bool Touches(PickDraw draw,Ray ray,Camera camera){var bounds=TransformBounds(draw.LocalBounds,draw.Scene*draw.RootFromGeometry);var farDepth=Mathf.Max(0,Vector3.Dot(bounds.center-camera.transform.position,camera.transform.forward)+bounds.extents.magnitude);var pixelSize=2/(Mathf.Abs(camera.projectionMatrix.m11)*camera.scaledPixelHeight)*(camera.orthographic?1:farDepth);var radiusMatrix=draw.Kind==PickPrimitiveKind.Depth?draw.Scene*DepthCloudRenderer.Matrix(draw.Depth.root_from_rdf):draw.Scene*draw.RootFromGeometry;float radius=Mathf.Max(draw.MaxWorldRadius*(draw.RadiusScale??RadiusScale(radiusMatrix,draw.Kind==PickPrimitiveKind.Line)),draw.MaxScreenRadius*pixelSize);bounds.Expand(radius*2+.00001f);return bounds.IntersectRay(ray);}
         static Bounds TransformBounds(Bounds source,Matrix4x4 matrix){var result=new Bounds(matrix.MultiplyPoint3x4(source.center),Vector3.zero);for(int i=0;i<8;i++)result.Encapsulate(matrix.MultiplyPoint3x4(source.center+Vector3.Scale(source.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1))));return result;}
         void BindDepth(PickDraw draw){var p=draw.Depth;shader.SetFloat("_RadiusScale",RadiusScale(draw.Scene*DepthCloudRenderer.Matrix(p.root_from_rdf),false));shader.SetInt("_SampleCount",draw.SampleCount);shader.SetVector("_Intrinsics",new Vector4(p.intrinsics[0],p.intrinsics[1],p.intrinsics[2],p.intrinsics[3]));shader.SetMatrix("_CameraToRoot",DepthCloudRenderer.Matrix(p.root_from_rdf));shader.SetFloat("_Fill",p.point_fill_ratio*p.point_radius_scale);shader.SetInt("_Colormap",p.colormap);shader.SetVector("_DepthRange",new Vector4(p.depth_range[0],p.depth_range[1],0,0));var origin=p.sample_origin??new[]{0,0};var size=p.source_resolution??new[]{draw.DepthResource.Tile.Width,draw.DepthResource.Tile.Height};shader.SetVector("_Sample",new Vector4(origin[0],origin[1],Math.Max(1,p.sample_stride),0));shader.SetVector("_SourceSize",new Vector4(size[0],size[1],0,0));shader.SetInt("_HasSurfaceTexture",draw.Texture!=null?1:0);shader.SetTexture(depthKernel,"_SurfaceTexture",draw.Texture!=null?draw.Texture:white);}
-        void BindSurface(Slot slot,PickDraw draw,RaycastHit hit){var tile=draw.Mesh;var bary=hit.barycentricCoordinate;float alpha=0;var uv=Vector2.zero;for(int i=0;i<3;i++){int vertex=BitConverter.ToInt32(tile.Frame,BinaryHeader.Size+tile.IndicesOffset+(hit.triangleIndex*3+i)*4);alpha+=tile.Frame[BinaryHeader.Size+tile.ColoursOffset+vertex*4+3]/255f*bary[i];if((tile.OptionalFlags&1)!=0)uv+=new Vector2(BitConverter.ToSingle(tile.Frame,BinaryHeader.Size+tile.TexcoordsOffset+vertex*8),BitConverter.ToSingle(tile.Frame,BinaryHeader.Size+tile.TexcoordsOffset+vertex*8+4))*bary[i];}var root=draw.Scene.inverse.MultiplyPoint3x4(hit.point);shader.SetVector("_SurfaceRoot",root);shader.SetVector("_SurfaceWorld",hit.point);shader.SetVector("_SurfaceUv",uv);shader.SetFloat("_SurfaceDistance",hit.distance);shader.SetFloat("_SurfaceAlpha",alpha*tile.AlbedoFactor[3]/255f);shader.SetInt("_Count",hit.triangleIndex);shader.SetInt("_HasSurfaceTexture",draw.Texture!=null?1:0);shader.SetTexture(surfaceKernel,"_SurfaceTexture",draw.Texture!=null?draw.Texture:white);}
+        void BindSurface(Slot slot,PickDraw draw,RaycastHit hit){var tile=draw.Mesh;var bary=hit.barycentricCoordinate;float alpha=0;var uv=Vector2.zero;for(int i=0;i<3;i++){int vertex=BitConverter.ToInt32(tile.Frame,BinaryHeader.Size+tile.IndicesOffset+(hit.triangleIndex*3+i)*4);alpha+=tile.Frame[BinaryHeader.Size+tile.ColoursOffset+vertex*4+3]/255f*bary[i];if((tile.OptionalFlags&1)!=0)uv+=new Vector2(BitConverter.ToSingle(tile.Frame,BinaryHeader.Size+tile.TexcoordsOffset+vertex*8),BitConverter.ToSingle(tile.Frame,BinaryHeader.Size+tile.TexcoordsOffset+vertex*8+4))*bary[i];}var root=draw.Scene.inverse.MultiplyPoint3x4(hit.point);shader.SetVector("_SurfaceRoot",root);shader.SetVector("_SurfaceWorld",hit.point);shader.SetVector("_SurfaceUv",uv);shader.SetFloat("_SurfaceDistance",hit.distance);shader.SetFloat("_SurfaceAlpha",alpha*tile.AlbedoFactor[3]/255f*(draw.SurfaceOpacity??1));shader.SetInt("_Count",draw.DeliveredInstance.HasValue?(int)draw.DeliveredInstance.Value:hit.triangleIndex);shader.SetInt("_HasSurfaceTexture",draw.Texture!=null?1:0);shader.SetTexture(surfaceKernel,"_SurfaceTexture",draw.Texture!=null?draw.Texture:white);}
         void Drain(Slot slot,string error,Action done=null){if(slot.Readback)return;slot.Readback=true;points.Residency.QueuePointDraws();points.Residency.CompletePointDraws();AsyncGPUReadback.Request(slot.Candidates,32,0,_=>{bool publish=!slot.Cancelled;Finish(slot,error);if(publish)done?.Invoke();});}
-        void Finish(Slot slot,string error){bool report=!disposed&&!slot.Cancelled;images?.ReleaseBorrowed(slot);slot.Draws.Clear();slot.Request=null;slot.InFlight=false;slot.Readback=false;StateChanged?.Invoke();if(error!=null&&report)Failed?.Invoke(error);if(disposed)ReleaseDisposed();}
+        void Finish(Slot slot,string error){var completedRequest=slot.Request;bool report=!disposed&&!slot.Cancelled;images?.ReleaseBorrowed(slot);slot.Draws.Clear();slot.Request=null;slot.InFlight=false;slot.Readback=false;StateChanged?.Invoke();if(error!=null&&report)ReportFailure(completedRequest,error);if(disposed)ReleaseDisposed();}
         void ReleaseDisposed(){if(released||slots.Any(slot=>slot.InFlight))return;released=true;foreach(var slot in slots)slot.Dispose();colliders?.Dispose();colliders=null;if(shader!=null)DestroyOwned(shader);shader=null;if(white!=null)DestroyOwned(white);white=null;}
         static void DestroyOwned(UnityEngine.Object value){if(Application.isPlaying)Destroy(value);else DestroyImmediate(value);}
         public void Dispose(){if(disposed)return;disposed=true;Cancel();ReleaseDisposed();}

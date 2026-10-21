@@ -42,6 +42,7 @@ fn connections(
         }
     }
     let mut tile = LineTile {
+        radii: None,
         strips: vec![],
         colours: vec![],
         radius: 1.5,
@@ -247,6 +248,7 @@ impl StoreHub {
                     source_world
                 };
                 let mut lines = LineTile {
+                    radii: None,
                     strips: vec![],
                     colours: vec![],
                     radius: base.radius,

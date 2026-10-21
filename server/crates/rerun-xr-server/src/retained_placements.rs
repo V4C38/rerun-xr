@@ -502,7 +502,9 @@ pub fn refresh(
                 params.remove("bounds_min");
                 params.remove("bounds_max");
             }
-            if matches!(part["kind"].as_str(), Some("lines" | "skeleton")) {
+            if matches!(part["kind"].as_str(), Some("lines" | "skeleton"))
+                || part["params"]["arrow_radii"] == true
+            {
                 super::placement_session::line_radius(&mut part["params"], poses)?;
             }
             part["params"]["transform_time"] = json!(cursor);

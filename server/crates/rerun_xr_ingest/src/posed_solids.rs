@@ -62,6 +62,7 @@ fn add(target: &mut PosedSolids, kind: Primitive, value: Solid, quota: usize) ->
                 batch.instances.push(value);
             } else {
                 target.instances.push(Instances {
+                    world_arrow: false,
                     primitive: kind,
                     screen_space: false,
                     instances: vec![value],
@@ -172,6 +173,7 @@ fn append_wires(
     let next = out.wires.len();
     let index = *styles.entry((radius.to_bits(), screen)).or_insert_with(|| {
         out.wires.push(LineTile {
+            radii: None,
             strips: vec![],
             colours: vec![],
             radius,

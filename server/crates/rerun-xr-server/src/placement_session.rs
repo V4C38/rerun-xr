@@ -564,6 +564,7 @@ mod frustum_tests {
     fn camera_frustum_local_bytes_ignore_singular_tree_placement_but_follow_calibration()
     -> Result<()> {
         let tile = rerun_xr_protocol::lines::LineTile {
+            radii: None,
             strips: vec![vec![[0., 0., 0.], [1., 1., 1.]]; 8],
             colours: vec![[255, 0, 0, 255]; 8],
             radius: 0.01,

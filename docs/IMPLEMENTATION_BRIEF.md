@@ -1541,15 +1541,16 @@ after the remaining M2 features; M3 software is accepted and its hardware gates
 remain explicit. The earlier Go2-first boundary does not limit the user's current
 authorization to finish the full roadmap.
 
-The full-plan source audit additionally keeps these software features open:
-XR multiple-recording selection through the world-space pointer UI (including safe
-switch/reopen/cancel), varying line/arrow-radius delivery/rendering/picking, DAE/PLY asset
-import through the mesh/material/pose path, and independent extraction of compatible
-archetypes sharing one entity. The point-pass selected/hovered rim also remains
-open alongside existing functional bounds feedback. Finish and validate each end
-to end. Preserve the
-accepted Go2 baseline and all prior wire layouts; these are genuine completion gaps,
-not reasons to restart already accepted features. See PROGRESS.md for active status.
+XR recording selection/switch/reopen/cancel, varying line/arrow radii and solid-arrow
+picking, compatible image/point/document/scalar presentation, and linked point-pass
+hover/selection rims now pass their integrated software gates and fresh signed package.
+The original Go2 hover/selection/rate/playback regression also passes. Preserve this
+baseline and minor-0 bytes. Remaining software features include DAE/PLY import,
+transform-axis rendering, round line caps/joins and native primitive styling parity,
+negotiated zstd transport, persistent immutable-resource disk caching, the producer
+SDK file/gRPC matrix and final distribution qualification. Each remains a whole
+feature through source, protocol, client presentation and acceptance. Hardware and
+authentic ROS lifetime/DELETEALL evidence stay separate. See PROGRESS.md for status.
 
 ### M3 — Presentation quality
 

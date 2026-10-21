@@ -209,6 +209,13 @@ impl ClientSession {
     /// is repeated after paging so stale credentials cannot publish source values.
     pub(crate) fn validate_selection_offer(&self, request: &Select) -> Result<()> {
         ensure!(
+            request
+                .hit
+                .as_ref()
+                .is_none_or(|hit| hit.kind != "instance" || self.instance_picking),
+            "Instance picking was not negotiated"
+        );
+        ensure!(
             self.selection_enabled && self.visible && self.subscribed.contains(&request.view_id),
             "Selection view is hidden, unsubscribed or unnegotiated"
         );
@@ -405,6 +412,7 @@ impl ClientSession {
                 "depth" => "depth",
                 "lines" | "skeleton" => "line",
                 "mesh" => "mesh",
+                "instances" => "instance",
                 "voxel_grid" => "voxel",
                 _ => "",
             };

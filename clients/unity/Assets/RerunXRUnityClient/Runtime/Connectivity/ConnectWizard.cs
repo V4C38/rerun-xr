@@ -10,7 +10,7 @@ using UnityEngine.UI;
 namespace RerunXR.Presentation.Connectivity
 {
     /// <summary>Bounded connection UI. Every route ends at certificate-bound hello validation.</summary>
-    public sealed class ConnectWizard:MonoBehaviour
+    public sealed partial class ConnectWizard:MonoBehaviour
     {
         sealed class Control{internal string Name;internal Rect Rect;internal Graphic Background;internal Action Action;}
         readonly List<Uri> recent=new List<Uri>();
@@ -66,8 +66,9 @@ namespace RerunXR.Presentation.Connectivity
                 SetMessage("Open the host status page to view its PIN or QR code. Pairing requires matching codes on both devices.");
                 Button("manual","Enter host IP + PIN",new Rect(-300,124,290,42),()=>{input="host";Show("manual");});Button("scan","Scan QR code",new Rect(10,124,290,42),()=>{Show("scan");scanner.Begin();});
                 Button("paste","Paste connect code",new Rect(-300,72,290,42),PasteCode);Button("relay","Find host by PIN",new Rect(10,72,290,42),()=>{input="pin";Show("relay");});
-                DrawHosts();Button("preferences","Workspace settings",new Rect(-300,-208,600,30),()=>Show("settings"));
+                DrawHosts();var hasRecordings=recordingBrowser?.Invoke()?.HasCatalog==true;Button("preferences","Workspace settings",new Rect(-300,-208,hasRecordings?290:600,30),()=>Show("settings"));if(hasRecordings)Button("recordings","Recordings",new Rect(10,-208,290,30),ShowRecordings);
             }
+            else if(target=="recordings")DrawRecordings();
             else if(target=="settings")
             {
                 var preferences=UnityWorkspacePreferences.Current;
@@ -139,7 +140,7 @@ namespace RerunXR.Presentation.Connectivity
                 using var pairing=new PairClient(address);
                 var credentials=await pairing.PairAsync(pin,Application.isEditor?"Unity Editor":"RerunXR headset",prompt=>{if(version==generation)SetMessage("Compare on the trusted host status page:\n"+prompt.Comparison+"\nApprove only if both codes match. Certificate SHA-256:\n"+prompt.CertificateSha256);},cancel);
                 if(version!=generation)return;SetMessage("Host approved. Opening the recording…");await connect(credentials,cancel);Remember(credentials);
-                if(version==generation){busy=false;gameObject.SetActive(false);}
+                if(version==generation){busy=false;FinishConnection();}
             }
             catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;Show("manual");SetMessage(error.Message);}}
         }
@@ -147,7 +148,7 @@ namespace RerunXR.Presentation.Connectivity
         async void FoundCode(ConnectionCredentials credentials)
         {
             if(busy)return;var version=BeginOperation();Show("compare");SetMessage("Checking the QR code's host certificate and source identity…");
-            try{await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;gameObject.SetActive(false);}}
+            try{await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
             catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;Show("home");SetMessage(error.Message);}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
@@ -157,6 +158,7 @@ namespace RerunXR.Presentation.Connectivity
         public void Reopen(){ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);}
         void Update()
         {
+            RefreshRecordingPage();
             if(page=="scan"&&preview!=null&&scanner.Preview!=null)preview.texture=scanner.Preview;
             if(page=="home"&&Time.unscaledTime>=nextDiscovery){nextDiscovery=Time.unscaledTime+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("home");}}
         }

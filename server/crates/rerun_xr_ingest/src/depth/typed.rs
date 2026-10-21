@@ -657,6 +657,7 @@ impl StoreHub {
                         )?;
                         let colours = vec![color; strips.len()];
                         let tile = LineTile {
+                            radii: None,
                             strips,
                             colours,
                             radius,

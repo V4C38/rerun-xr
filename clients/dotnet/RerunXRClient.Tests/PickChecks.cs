@@ -16,6 +16,7 @@ internal static class PickChecks
   foreach(var mutate in new Action<JObject>[] {x=>x["offer_id"]=-1,x=>x["offer_id"]=null,x=>x["hit"]!["pos"]=new JArray(1,2),x=>x["rate"]!["effective_hz"]=11,x=>x["view_id"]=-1,x=>x["components"]=new JArray(Enumerable.Repeat(new JObject{{"component","a"}},65)),x=>x["rate"]!["hz"]=0}){var invalid=(JObject)selected.DeepClone();mutate(invalid);try{_=new SourceSelection(invalid);throw new Exception("Malformed selection accepted");}catch(InvalidDataException){}}
   var scene=new SceneState();var snapshot=new SceneSnapshot{selection_offer=JToken.FromObject(ulong.MaxValue),timeline="frame",t=0};scene.Apply(snapshot);if(scene.SelectionOffer!=ulong.MaxValue)throw new Exception("Offered scene precision lost");snapshot.selection_offer=JToken.FromObject(-1);try{scene.Apply(snapshot);throw new Exception("Invalid offer accepted");}catch(InvalidDataException){}if(scene.SelectionOffer!=ulong.MaxValue)throw new Exception("Rejected offer partially committed scene");
   selected["hit"]=null;_=new SourceSelection(selected);selected["rate"]=null;_=new SourceSelection(selected);
+  NullHitSessionChecks.Run().GetAwaiter().GetResult();
   Console.WriteLine("PASS: tap/grab/tracking separation, immutable view-origin hits, exact u64/i64 and bounded typed selection/rate controls");
  }
 }

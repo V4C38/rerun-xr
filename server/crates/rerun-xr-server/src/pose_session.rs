@@ -37,6 +37,7 @@ pub fn prepare(
         options: GeometryOptions {
             canonical_meshes: client.instance_poses,
             canonical_placements: client.placement_updates,
+            world_arrows: client.arrow_radii && client.wire_minor >= 1,
             capsule_dimensions: client.capsule_dimensions,
             max_instances: client.instance_budget,
             max_mesh_triangles: client.triangle_budget,

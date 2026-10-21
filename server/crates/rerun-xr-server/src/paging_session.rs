@@ -1294,7 +1294,14 @@ pub(super) fn retained_application_bytes(client: &ClientSession, hub: &StoreHub)
 }
 
 pub(crate) fn inherit_delivery(candidate: &mut ClientSession, previous: &ClientSession) {
-    if candidate.store != previous.store {
+    if candidate.store != previous.store
+        || candidate.activation_generation != previous.activation_generation
+    {
+        // Fresh activation never imports old presentations/ACK flags/credentials.
+        // Credential IDs still increase even if desired state predates a published scene.
+        candidate
+            .selection_offers
+            .inherit_serial(&previous.selection_offers);
         return;
     }
     candidate

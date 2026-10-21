@@ -64,7 +64,21 @@ fn encode(
         delivered = source;
         unit = "vertices";
         new_kind = "lines";
-        ids.push(insert(frames, *b"LINE", 0, entity, lines.encode()?)?);
+        ensure!(
+            lines.legacy_compatible() || template["params"]["line_radii"] == true,
+            "Varying retained lines require line_radii"
+        );
+        ids.push(insert(
+            frames,
+            *b"LINE",
+            if lines.legacy_compatible() { 0 } else { 1 },
+            entity,
+            if lines.legacy_compatible() {
+                lines.encode()?
+            } else {
+                lines.encode_minor1()?
+            },
+        )?);
     } else if let Some(mesh) = value.mesh {
         source = mesh.indices.len() / 3;
         delivered = source;
@@ -104,7 +118,7 @@ fn encode(
                 ids.push(insert(
                     frames,
                     *b"INST",
-                    u16::from(tile.screen_space),
+                    u16::from(tile.screen_space || tile.world_arrow),
                     entity,
                     tile.encode()?,
                 )?);

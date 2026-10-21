@@ -19,6 +19,8 @@ namespace RerunXR.Presentation
         public Bounds LocalBounds;
         public int Count,BaseOffset,ArgumentIndex,SampleCount;
         public uint PoseIndex;
+        public uint? DeliveredInstance;
+        public float? SurfaceOpacity;
         public float? RadiusScale;
         public float MaxWorldRadius,MaxScreenRadius;
         public bool HasArgumentCount,TextureOpaque;

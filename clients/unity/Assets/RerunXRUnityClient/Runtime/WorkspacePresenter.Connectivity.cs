@@ -32,7 +32,7 @@ namespace RerunXR.Presentation
         void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;}
         void EnsureConnectionWizard()
         {
-            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,ConnectVerifiedAsync);ConfigureSettingsWizard();ConnectionWizard.Place(view.transform);
+            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,ConnectVerifiedAsync);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConnectionWizard.Place(view.transform);
         }
         public void ShowConnectionWizard(){UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();EnsureConnectionWizard();ConnectionWizard.Reopen();ConnectionWizard.Place(view.transform);}
         public async Task ConnectVerifiedAsync(ConnectionCredentials credentials,CancellationToken cancellation)

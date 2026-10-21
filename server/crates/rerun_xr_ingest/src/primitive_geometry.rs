@@ -309,6 +309,7 @@ pub fn extract_solid(
         .and_then(|v| Some([v[0].as_f64()?, v[1].as_f64()?]));
     let mut result = SolidBatch {
         instances: rerun_xr_protocol::instances::Instances {
+            world_arrow: false,
             primitive,
             screen_space: false,
             instances: vec![],

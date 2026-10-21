@@ -687,6 +687,8 @@ struct ClientSession {
     /// Socket-issued accepted local navigation intent, never advanced by derived ticks/imports.
     link_intent: u64,
     link_recording_epoch: u64,
+    /// Explicit source activation, including reopening the same original StoreID.
+    activation_generation: u64,
     network: network::State,
     selection_enabled: bool,
     selection_offers: selection_offers::Offers,
@@ -749,6 +751,9 @@ struct ClientSession {
     image_texture_overlap: usize,
     instance_poses: bool,
     capsule_dimensions: bool,
+    line_radii: bool,
+    arrow_radii: bool,
+    instance_picking: bool,
     pose_budget: usize,
     transform_cap: u32,
     native_videos: Vec<video_session::NativeVideo>,
@@ -781,6 +786,7 @@ impl Default for ClientSession {
         Self {
             link_intent: 0,
             link_recording_epoch: 0,
+            activation_generation: 0,
             network: network::State::default(),
             selection_enabled: false,
             selection_offers: selection_offers::Offers::default(),
@@ -845,6 +851,9 @@ impl Default for ClientSession {
             image_texture_overlap: 0,
             instance_poses: false,
             capsule_dimensions: false,
+            line_radii: false,
+            arrow_radii: false,
+            instance_picking: false,
             pose_budget: 256,
             transform_cap: 30,
             native_videos: Vec::new(),
@@ -1129,6 +1138,10 @@ impl ClientSession {
                 .any(|entry| entry.recording && entry.store_id == store),
             "Unknown recording"
         );
+        let next_activation = self
+            .activation_generation
+            .checked_add(1)
+            .context("Recording activation generation exhausted")?;
         let timelines = hub.timeline_info(&store)?;
         let timeline = timelines
             .iter()
@@ -1208,6 +1221,7 @@ impl ClientSession {
             "entities":source_entities}),
         ];
         frames.extend(self.density_frames(hub)?);
+        self.activation_generation = next_activation;
         Ok(frames)
     }
     fn scene(&mut self, hub: &mut StoreHub) -> Result<Vec<Value>> {
@@ -2056,7 +2070,19 @@ impl ClientSession {
             }
         }
         if self.visible {
-            for entity in auxiliary {
+            for mut entity in auxiliary {
+                if entity.reason.is_none()
+                    && entity.lines.is_none()
+                    && entity.mesh.is_none()
+                    && entity.capsules.is_none()
+                    && entity.instances.is_empty()
+                    && entity
+                        .archetypes
+                        .iter()
+                        .any(|v| v == "rerun.archetypes.Arrows3D")
+                {
+                    continue;
+                }
                 let entity_idx = self.entities[&entity.path];
                 if entity.delivered_hz < entity.source_hz && !decimated.contains(&entity_idx) {
                     decimated.push(entity_idx);
@@ -2067,6 +2093,9 @@ impl ClientSession {
                 let mut source = 0;
                 let mut unit = "vertices";
                 let root_from_geometry = entity.root_from_geometry;
+                if self.wire_minor == 0 && entity.instances.iter().any(|tile| tile.screen_space) {
+                    entity.reason=Some("Screen-space arrow instances omitted: protocol minor1 is required; world-space instances remain visible".to_owned());
+                }
                 let primitive_counts = entity.instance_counts;
                 if primitive_counts.is_some_and(|counts| counts[0] > counts[1]) {
                     decimated.push(entity_idx);
@@ -2074,20 +2103,33 @@ impl ClientSession {
                 let kind = if let Some(tile) = entity.lines {
                     count = tile.strips.iter().map(Vec::len).sum::<usize>();
                     source = count;
-                    let payload = tile.encode()?;
-                    let id = blob_id(*b"LINE", &payload);
-                    let frame = Header {
-                        fourcc: *b"LINE",
-                        minor: 0,
-                        flags: 0,
-                        blob_id: id,
-                        entity_idx,
-                        payload_len: payload.len() as u32,
+                    if !tile.legacy_compatible() && !self.line_radii {
+                        count = 0;
+                        entity.reason = Some(
+                            "Varying/zero line radii require negotiated minor1 line_radii"
+                                .to_owned(),
+                        );
+                        "unsupported"
+                    } else {
+                        let payload = if self.line_radii {
+                            tile.encode_minor1()?
+                        } else {
+                            tile.encode()?
+                        };
+                        let id = blob_id(*b"LINE", &payload);
+                        let frame = Header {
+                            fourcc: *b"LINE",
+                            minor: if tile.legacy_compatible() { 0 } else { 1 },
+                            flags: 0,
+                            blob_id: id,
+                            entity_idx,
+                            payload_len: payload.len() as u32,
+                        }
+                        .encode(&payload)?;
+                        ids.push(id);
+                        blobs.insert(id, frame);
+                        "lines"
                     }
-                    .encode(&payload)?;
-                    ids.push(id);
-                    blobs.insert(id, frame);
-                    "lines"
                 } else if let Some(tile) = entity.mesh {
                     source = tile.indices.len() / 3;
                     count = mesh_quotas.next().context("Missing mesh quota")?;
@@ -2189,6 +2231,7 @@ impl ClientSession {
                             continue;
                         }
                         let reduced = rerun_xr_protocol::instances::Instances {
+                            world_arrow: tile.world_arrow,
                             primitive: tile.primitive,
                             screen_space: tile.screen_space,
                             instances: (0..keep)
@@ -2205,7 +2248,7 @@ impl ClientSession {
                             id,
                             Header {
                                 fourcc: *b"INST",
-                                minor: u16::from(tile.screen_space),
+                                minor: u16::from(tile.screen_space || tile.world_arrow),
                                 flags: 0,
                                 blob_id: id,
                                 entity_idx,
@@ -2234,6 +2277,14 @@ impl ClientSession {
                     "rate":{"delivered_hz":entity.delivered_hz,"source_hz":entity.source_hz},"density":{"delivered":count,"source":source,"unit":unit}}));
                 let part = entities.last_mut().unwrap();
                 part["params"]["rate_class"] = json!(entity.rate_class);
+                part["params"]["line_radii"] = json!(self.line_radii);
+                part["params"]["arrow_radii"] = json!(
+                    self.arrow_radii
+                        && entity
+                            .archetypes
+                            .iter()
+                            .any(|v| v == "rerun.archetypes.Arrows3D")
+                );
                 if self.placement_updates
                     && root_from_geometry.is_some()
                     && matches!(kind, "lines" | "instances")
@@ -2672,10 +2723,10 @@ impl ClientSession {
             }
         }
         if self.placement_updates {
-            for part in entities
-                .iter_mut()
-                .filter(|part| matches!(part["kind"].as_str(), Some("lines" | "skeleton")))
-            {
+            for part in entities.iter_mut().filter(|part| {
+                matches!(part["kind"].as_str(), Some("lines" | "skeleton"))
+                    || part["params"]["arrow_radii"] == true
+            }) {
                 placement_session::line_radius(&mut part["params"], &poses)?;
             }
             placement_session::describe(self, hub, &mut entities)?;
@@ -3291,6 +3342,19 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "rich_series"));
+    client.arrow_radii = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|v| v.iter().any(|s| s == "arrow_radii"));
+    client.instance_picking = client.wire_minor >= 1
+        && client.selection_enabled
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|v| v == "instance_picking"));
+    client.line_radii = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|v| v == "line_radii"));
     client.capsule_dimensions = client.wire_minor >= 1
         && extensions
             .as_ref()
@@ -3339,8 +3403,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let mut previous_link_capability = app.adapters.link_capability();
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if client.categories.mappings_enabled{Some("component_mappings")}else{None},if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"component_mappings":{"available":client.categories.mappings_enabled,"view_classes":["StateTimeline","BarChart"],"max_active_instructions":64,"selector_runtime":"pinned_arrow"},"selection":{"available":client.selection_enabled},"extensions":["component_mappings","audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if client.categories.mappings_enabled{Some("component_mappings")}else{None},if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.instance_picking {Some("instance_picking")} else {None}, if client.arrow_radii {Some("arrow_radii")} else {None}, if client.line_radii {Some("line_radii")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"component_mappings":{"available":client.categories.mappings_enabled,"view_classes":["StateTimeline","BarChart"],"max_active_instructions":64,"selector_runtime":"pinned_arrow"},"selection":{"available":client.selection_enabled},"extensions":["component_mappings","audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","line_radii","arrow_radii","instance_picking","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":writeback.as_ref().map(|a|a.capability()).unwrap_or_else(||unavailable("DimOS adapter not configured")),"viewer_sync":app.adapters.link_capability(),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":[],"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     network::configure(&socket, &client);
@@ -4475,3 +4539,9 @@ mod selection_offers;
 
 #[cfg(test)]
 mod adapters_tests;
+
+#[cfg(test)]
+mod recording_activation_tests;
+
+#[cfg(test)]
+mod line_radii_tests;

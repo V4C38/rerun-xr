@@ -94,7 +94,7 @@ namespace RerunXR.Presentation
         {
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
-            if(presenter.ConnectionWizard?.Interactive??false){presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
+            if(presenter.ConnectionWizard?.Interactive??false){presenter.ClearPointHover();presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
             var captured = (presenter.Teleop?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
             foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
             foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))captured|=p.Captured;
@@ -148,6 +148,7 @@ namespace RerunXR.Presentation
                 if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.RaycastDistance(ray,out var selectionHit)&&selectionHit<nearest){kind=11;nearest=selectionHit;}
                 if(presenter.points.SpatialViews!=null&&presenter.points.SpatialViews.RaycastDistance(ray,out var spatialHit)&&spatialHit<nearest){kind=13;nearest=spatialHit;}
             }
+            if((kind==0||kind==13)&&!held)presenter.UpdatePointHover(ray);else presenter.ClearPointHover();
             LastTargetKind=kind;
             if(kind!=12)presenter.Teleop?.Release();
             if(kind!=19)presenter.LinkPanel?.Release();

@@ -174,7 +174,7 @@ namespace RerunXR.Client
         ulong selectionRequest,selectionReserved,rateRequest;
         public void InvalidatePendingSelection()=>selectionReserved=checked(Math.Max(selectionReserved,selectionRequest)+1);
         public ulong ReserveSelectionRequestId()=>selectionReserved=checked(Math.Max(selectionReserved,selectionRequest)+1);JObject? pendingRate;
-        public Task SelectAsync(PickResult hit,CancellationToken cancellation){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Selection was not negotiated");if(hit.OfferId==0)throw new ArgumentException("Captured selection epoch is unavailable");if(hit.RequestId<=selectionRequest)throw new ArgumentException("Selection request IDs must increase");expectedOffer=hit.OfferId;expectedInspectionClass=null;expectedSelection=hit.Key;expectedPath=hit.EntityPath;expectedOrigin=hit.SpaceOrigin;expectedSelectionTime=hit.SampleTime;selectionReserved=Math.Max(selectionReserved,hit.RequestId);selectionRequest=hit.RequestId;return SendAsync(hit.SelectionRequest(),cancellation);}
+        public Task SelectAsync(PickResult hit,CancellationToken cancellation){if(hit.Kind==PickPrimitiveKind.Instance&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("instance_picking")!=true)throw new InvalidOperationException("Instance picking was not negotiated");if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Selection was not negotiated");if(hit.OfferId==0)throw new ArgumentException("Captured selection epoch is unavailable");if(hit.RequestId<=selectionRequest)throw new ArgumentException("Selection request IDs must increase");expectedOffer=hit.OfferId;expectedInspectionClass=null;expectedSelection=hit.Key;expectedPath=hit.EntityPath;expectedOrigin=hit.SpaceOrigin;expectedSelectionTime=hit.SampleTime;selectionReserved=Math.Max(selectionReserved,hit.RequestId);selectionRequest=hit.RequestId;return SendAsync(hit.SelectionRequest(),cancellation);}
         public Task InspectAsync(ulong requestId,PresentationKey key,string path,long time,CancellationToken cancellation,string? rateClass=null){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Selection was not negotiated");if(rateClass!=null&&!EntityRate.Classes.Contains(rateClass))throw new ArgumentException("Invalid inspection rate class");if(requestId<=selectionRequest)throw new ArgumentException("Selection request IDs must increase");expectedOffer=0;expectedInspectionClass=rateClass;expectedSelection=key;expectedPath=path;expectedOrigin=null;expectedSelectionTime=time;selectionReserved=Math.Max(selectionReserved,requestId);selectionRequest=requestId;return SendAsync(new{type="select_request",request_id=requestId,view_id=key.ViewId,entity_idx=key.EntityIndex,entity_path=path,sample_time=time,rate_class=rateClass,hit=(object?)null},cancellation);}
         public Task SetEntityRateAsync(ulong requestId,uint entityIndex,string rateClass,uint? hz,CancellationToken cancellation){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidOperationException("Entity rates were not negotiated");if(requestId<=rateRequest||!EntityRate.Classes.Contains(rateClass)||hz.HasValue&&(hz<1||hz>30))throw new ArgumentException("Invalid entity rate request");expectedRateEntity=entityIndex;expectedRateClass=rateClass;expectedRateHz=hz;rateRequest=requestId;return SendAsync(new{type="rate_request",request_id=requestId,entity_idx=entityIndex,rate_class=rateClass,hz},cancellation);}
         public event Action<ulong>? BlobUnavailable;
@@ -185,6 +185,7 @@ namespace RerunXR.Client
         public BlueprintLayout? Layout { get; private set; }
         public long BlueprintRevision { get; private set; }
         public JArray Recordings { get; private set; } = new JArray();
+        public RecordingBrowser RecordingBrowser {get;}=new RecordingBrowser();
         public IReadOnlyList<TimelineDefinition> Timelines { get; private set; } = Array.Empty<TimelineDefinition>();
         public IReadOnlyList<uint> SubscribedViews { get; private set; } = new uint[] { 0 };
         public long SceneRevision { get; private set; }
@@ -212,12 +213,15 @@ namespace RerunXR.Client
             if(Volatile.Read(ref disposed)!=0){socket.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "rich_series" }.Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
+        long sourceControlGeneration;
+        public void InvalidateSourceControls(){sourceControlGeneration++;LocalNavigationRequested?.Invoke();Writeback.SourceChanged();}
+        static bool SourceControl(string? type)=>type=="time_request"||type=="step_request"||type=="subscribe_request"||type=="select_request"||type=="rate_request"||type=="plot_window_request"||type=="tensor_slice_request"||type=="table_request"||type=="categorical_view_request"||type=="graph_request"||type=="geo_view_request"||type=="client_pose"||type=="splat_view_request"||type=="textlog_request"||type=="audio_window_request";
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
             var control=message as JObject??JObject.FromObject(message);
-            var controlType=(string?)control["type"];
+            var controlType=(string?)control["type"];var sourceGeneration=sourceControlGeneration;
             if(controlType=="recording_request"||controlType=="time_request"||controlType=="step_request"||controlType=="subscribe_request")
             {
                 LocalNavigationRequested?.Invoke();Writeback.SourceChanged();
@@ -225,7 +229,7 @@ namespace RerunXR.Client
             }
             var bytes = Encoding.UTF8.GetBytes(control.ToString(Formatting.None) + "\n");
             await sender.WaitAsync(cancellation);
-            try { await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellation); }
+            try { if(SourceControl(controlType)&&sourceGeneration!=sourceControlGeneration)throw new OperationCanceledException("Recording source changed before the control was sent");await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellation); }
             finally { sender.Release(); }
         }
         // Assemble transport fragments off the presentation context. Only the completed
@@ -272,7 +276,7 @@ namespace RerunXR.Client
                         foreach(var representation in Scene.Representations.Where(v=>v.kind=="audio"&&v.blob_ids.Contains(header.BlobId))){var source=new RecordedAudio(representation.view_id,representation.entity_idx,representation.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));var part=source.Chunks.Single(c=>c.BlobId==header.BlobId);if(pcm.FrameCount!=part.Frames)throw new InvalidDataException("PCM frame count differs from source");_=new PcmChunk(part.Index,source.StartNs,pcm);}
                         break;
                     case "PNTS": _ = new PointTile(bytes); break;
-                    case "LINE": _ = new LineTile(bytes); break;
+                    case "LINE": var lineTile = new LineTile(bytes); if(lineTile.VariableRadii&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("line_radii")!=true)throw new InvalidDataException("Varying LINE radii were not negotiated"); break;
                     case "MESH": _ = new MeshTile(bytes); break;
                     case "SPLT":
                         if((Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("SPLT was not negotiated");
@@ -294,7 +298,7 @@ namespace RerunXR.Client
                         }
                         break;
                     case "INST":
-                        _ = new InstanceWire(bytes);
+                        var instWire = new InstanceWire(bytes);if(instWire.WorldArrow&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("arrow_radii")!=true)throw new InvalidDataException("World arrow radii were not negotiated");
                         if ((bytes[BinaryHeader.Size+1]&2)!=0 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("capsule_dimensions")!=true)throw new InvalidDataException("Capsule dimensions were not negotiated");
                         break;
                     case "POSE":
@@ -394,20 +398,24 @@ namespace RerunXR.Client
                 case "audio_target":
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("Audio target was not negotiated");
                     var audioTarget=new AudioTarget(message);var audioSource=Scene.Representations.FirstOrDefault(v=>v.kind=="audio"&&v.Key.Equals(audioTarget.Key));if(audioSource==null)break;var typedAudio=new RecordedAudio(audioSource.view_id,audioSource.entity_idx,audioSource.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));if(audioTarget.Epoch!=typedAudio.Epoch)break;if(audioTargets.TryGetValue(audioTarget.Key,out var priorAudio)&&priorAudio.Target.Epoch==audioTarget.Epoch&&priorAudio.Target.Sequence>=audioTarget.Sequence)break;long targetTicks=Stopwatch.GetTimestamp();audioTargets[audioTarget.Key]=(audioTarget,targetTicks);AudioTargetReceived?.Invoke(audioTarget,targetTicks);break;
-                case "recordings": Recordings = message["recordings"] as JArray ?? throw new InvalidDataException("Invalid recording catalog"); break;
+                case "recordings":
+                    var recordingCatalog=message["recordings"] as JArray??throw new InvalidDataException("Invalid recording catalog");
+                    RecordingBrowser.ApplyCatalog(recordingCatalog);Recordings=(JArray)recordingCatalog.DeepClone();break;
                 case "recording":
+                    if(message["store_id"]?.Type!=JTokenType.String||string.IsNullOrWhiteSpace((string?)message["store_id"])||((string)message["store_id"]!).Length>2048||((string)message["store_id"]!).Any(char.IsControl))throw new InvalidDataException("Invalid recording identity");
                     foreach(var definition in (message["timelines"] as JArray)??throw new InvalidDataException("Missing timeline metadata"))TimelineDefinition.ValidateNavigationToken(definition);
                     var timelines = message["timelines"]?.ToObject<TimelineDefinition[]>() ?? throw new InvalidDataException("Missing timeline metadata");
                     if (timelines.Length == 0 || timelines.Any(t => string.IsNullOrEmpty(t.name)) || timelines.Select(t => t.name).Distinct().Count() != timelines.Length)
                         throw new InvalidDataException("Invalid timeline catalog");
                     foreach (var definition in timelines) _ = definition.Bounds;
                     if(timelines.Any(d=>d.IsNavigation)&&timelines.Length!=1)throw new InvalidDataException("Static navigation cannot masquerade as a recorded source clock");
-                    Selection=null;selectionRequest=selectionReserved=rateRequest=0;pendingRate=null;
+                    sourceControlGeneration++;Selection=null;selectionRequest=selectionReserved=rateRequest=0;pendingRate=null;
                     Maps.Clear();
-                    presentationLoans.Clear(); outstandingBlobs.Clear(); boundedPrefetch.Clear();
+                    presentationLoans.Clear(); outstandingBlobs.Clear(); deferredBlobs.Clear();boundedPrefetch.Clear();
                     densities.Clear(); DensityRevision++; logRequests.Clear(); tableRequests.Clear();
                     StopVideos();StopAudio();
-                    Recording = message; Timelines = timelines; LiveRecordingRevision=0; break;
+                    Scene.Reset();Blobs.SetRequired(Array.Empty<ulong>());Blueprint=null;Layout=null;BlueprintRevision++;SubscribedViews=Array.Empty<uint>();SceneRevision++;
+                    Recording = message; Timelines = timelines; LiveRecordingRevision=0; RecordingBrowser.ObserveRecording((string?)message["store_id"]??throw new InvalidDataException("Missing recording identity"));break;
                 case "source_state":
                     if(!LiveSourceCatalog.Negotiated(Hello))throw new InvalidDataException("Live source state was not negotiated");
                     LiveSources.Apply(message);break;
@@ -482,7 +490,7 @@ namespace RerunXR.Client
                     break;
                 case "selection":
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidDataException("Selection was not negotiated");
-                    var selected=new SourceSelection(message);if(selected.RequestId==selectionRequest&&selected.RequestId==selectionReserved){if(!selected.Key.Equals(expectedSelection)||selected.Path!=expectedPath||expectedOrigin!=null&&selected.SpaceOrigin!=expectedOrigin||selected.Time!=expectedSelectionTime||expectedOffer!=0&&selected.OfferId!=expectedOffer||expectedInspectionClass!=null&&selected.Rate?.Class!=expectedInspectionClass)throw new InvalidDataException("Selection response differs from requested source/view/frame");Selection=selected;SelectionReceived?.Invoke(selected);}break;
+                    if((string?)(message["hit"] as JObject)?["kind"]=="instance"&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("instance_picking")!=true)throw new InvalidDataException("Instance picking was not negotiated");var selected=new SourceSelection(message);if(selected.RequestId==selectionRequest&&selected.RequestId==selectionReserved){if(!selected.Key.Equals(expectedSelection)||selected.Path!=expectedPath||expectedOrigin!=null&&selected.SpaceOrigin!=expectedOrigin||selected.Time!=expectedSelectionTime||expectedOffer!=0&&selected.OfferId!=expectedOffer||expectedInspectionClass!=null&&selected.Rate?.Class!=expectedInspectionClass)throw new InvalidDataException("Selection response differs from requested source/view/frame");Selection=selected;SelectionReceived?.Invoke(selected);}break;
                 case "rate":
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("selection")!=true)throw new InvalidDataException("Entity rates were not negotiated");
                     var acknowledgedRate=new EntityRate(message);if(StrictJson.Unsigned64(message["request_id"])==rateRequest){if(StrictJson.Unsigned64(message["entity_idx"])!=expectedRateEntity||acknowledgedRate.Class!=expectedRateClass||acknowledgedRate.Desired!=expectedRateHz)throw new InvalidDataException("Entity rate acknowledgement differs from request");pendingRate=(JObject)message.DeepClone();}break;

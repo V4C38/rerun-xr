@@ -53,6 +53,9 @@ impl Offers {
     /// Async replay candidates may predate the last published scene or hit.
     /// Keep that bounded history only within the same explicit-seek/view epoch,
     /// and never reuse a credential serial after an invalidation.
+    pub fn inherit_serial(&mut self, previous: &Self) {
+        self.serial = self.serial.max(previous.serial);
+    }
     pub fn inherit_replay(&mut self, previous: &Self) {
         let serial = self.serial.max(previous.serial);
         if self.invalidation_epoch == previous.invalidation_epoch {
@@ -84,7 +87,9 @@ impl Offers {
         for part in parts.iter().filter(|p| {
             matches!(
                 p["kind"].as_str(),
-                Some("points" | "depth" | "lines" | "skeleton" | "mesh" | "voxel_grid")
+                Some(
+                    "points" | "depth" | "lines" | "skeleton" | "mesh" | "voxel_grid" | "instances"
+                )
             )
         }) {
             let mut params = serde_json::Map::new();
@@ -233,6 +238,7 @@ fn primitive_count(frame: &[u8]) -> Result<u32> {
         }
         b"LINE" => u32::from_le_bytes(frame[28..32].try_into()?)
             .saturating_sub(u32::from_le_bytes(frame[24..28].try_into()?)),
+        b"INST" => u32::from_le_bytes(frame[28..32].try_into()?),
         b"MESH" => u32::from_le_bytes(frame[28..32].try_into()?) / 3,
         _ => anyhow::bail!("Offered payload is not geometry"),
     })

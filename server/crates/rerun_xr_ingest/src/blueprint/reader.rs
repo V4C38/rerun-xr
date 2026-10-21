@@ -442,7 +442,11 @@ fn assign(ids: &mut BTreeMap<String, u32>, uuid: &str, limit: usize) -> Result<u
     Ok(id)
 }
 fn tile_uuid<'a>(path: &'a str, kind: &str) -> Result<Option<&'a str>> {
-    let prefix = format!("/{kind}/");
+    // SDK blueprint content references are entity paths and may omit their
+    // leading slash (the native Python producer does). Normalize only that
+    // optional separator; keep strict UUID and single-tile-path validation.
+    let prefix = format!("{kind}/");
+    let path = path.strip_prefix('/').unwrap_or(path);
     let Some(uuid) = path.strip_prefix(&prefix) else {
         return Ok(None);
     };
@@ -596,4 +600,22 @@ fn estimated_model_bytes(model: &RecordedBlueprint) -> u64 {
             )
         },
     )
+}
+
+#[cfg(test)]
+mod sdk_content_reference_tests {
+    use super::*;
+    #[test]
+    fn sdk_relative_and_absolute_content_references_preserve_one_identity() -> Result<()> {
+        let uuid = "12345678-1234-4123-8123-123456789abc";
+        for kind in ["view", "container"] {
+            assert_eq!(tile_uuid(&format!("/{kind}/{uuid}"), kind)?, Some(uuid));
+            assert_eq!(tile_uuid(&format!("{kind}/{uuid}"), kind)?, Some(uuid));
+            assert_eq!(tile_uuid(&format!("//{kind}/{uuid}"), kind)?, None);
+            assert_eq!(tile_uuid(&format!("{kind}/{uuid}/child"), kind)?, None);
+            assert!(tile_uuid(&format!("{kind}/not-a-uuid"), kind).is_err());
+        }
+        assert_eq!(tile_uuid(&format!("container/{uuid}"), "view")?, None);
+        Ok(())
+    }
 }

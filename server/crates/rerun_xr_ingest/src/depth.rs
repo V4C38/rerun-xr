@@ -875,6 +875,7 @@ impl StoreHub {
                             .unwrap_or_default(),
                     )?;
                     let tile = LineTile {
+                        radii: None,
                         strips,
                         colours: vec![color; 8],
                         radius,

@@ -7,7 +7,7 @@ use re_log_types::EntityPath;
 use re_sdk_types::{archetypes as a, components as c};
 use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::instances::{Instance, Instances, Pose, Primitive};
-use rerun_xr_protocol::lines::LineTile;
+use rerun_xr_protocol::lines::{LineRadii, LineTile};
 use std::collections::BTreeSet;
 
 pub struct AuxiliaryEntity {
@@ -67,6 +67,53 @@ pub(crate) fn uniform_radius(values: &[c::Radius]) -> Result<(f32, bool)> {
     };
     ensure!(radius.is_finite() && radius > 0., "Invalid line radius");
     Ok((radius, screen))
+}
+/// Pinned Lines3D radii are per-strip; missing values clamp to the last, extras truncate.
+/// A total-point-sized SDK array is never reinterpreted as endpoint data.
+fn strip_radii(
+    values: &[c::Radius],
+    count: usize,
+    scale: f32,
+) -> Result<(f32, bool, Option<LineRadii>)> {
+    let mut radii = Vec::with_capacity(count);
+    for i in 0..count {
+        let value = values
+            .get(i)
+            .or_else(|| values.last())
+            .copied()
+            .unwrap_or_default();
+        let raw = if let Some(world) = value.scene_units() {
+            world * scale
+        } else {
+            -value.ui_points().context("Invalid line radius")?
+        };
+        ensure!(raw.is_finite(), "Non-finite line radius");
+        radii.push(raw);
+    }
+    let first = radii.first().copied().unwrap_or(-1.5);
+    if first.abs() > 0. && radii.iter().all(|v| v.to_bits() == first.to_bits()) {
+        Ok((first.abs(), first.is_sign_negative(), None))
+    } else {
+        Ok((1., false, Some(LineRadii::Strips(radii))))
+    }
+}
+fn styled_colour(
+    path: &EntityPath,
+    index: usize,
+    colors: &[c::Color],
+    classes: &[c::ClassId],
+    context: Option<&c::AnnotationContext>,
+) -> [u8; 4] {
+    let class = classes.get(index).or_else(|| classes.last()).map(|v| v.0.0);
+    let info = class.and_then(|class| crate::annotations::info(context, class, None));
+    colors
+        .get(index)
+        .or_else(|| colors.last())
+        .map(|v| v.0.0.to_be_bytes())
+        .or_else(|| info.and_then(|v| v.color).map(|v| v.0.to_be_bytes()))
+        .or_else(|| info.map(|v| crate::annotations::auto_color(v.id)))
+        .or_else(|| class.map(crate::annotations::auto_color))
+        .unwrap_or_else(|| crate::annotations::entity_color(path))
 }
 fn colour(values: &[c::Color], index: usize, count: usize) -> Result<[u8; 4]> {
     ensure!(
@@ -808,6 +855,7 @@ impl StoreHub {
                                 ),
                                 path,
                             ),
+                            options.is_some_and(|o| o.world_arrows),
                         )
                     })();
                     let (instances, reason) = match extracted {
@@ -851,9 +899,11 @@ impl StoreHub {
                         let strips = a::LineStrips3D::descriptor_strips().component;
                         let colours = a::LineStrips3D::descriptor_colors().component;
                         let radii = a::LineStrips3D::descriptor_radii().component;
-                        let latest = recording
-                            .db
-                            .latest_at(&query, path, [strips, colours, radii]);
+                        let classes = a::LineStrips3D::descriptor_class_ids().component;
+                        let latest =
+                            recording
+                                .db
+                                .latest_at(&query, path, [strips, colours, radii, classes]);
                         let Some(values) = latest.component_batch::<c::LineStrip3D>(strips) else {
                             return Ok(None);
                         };
@@ -866,24 +916,23 @@ impl StoreHub {
                         let radii = latest
                             .component_batch::<c::Radius>(radii)
                             .unwrap_or_default();
-                        let (mut radius, screen_space) = uniform_radius(&radii)?;
-                        if !screen_space {
-                            radius *= radius_scale(&matrix);
-                        }
+                        let classes = latest
+                            .component_batch::<c::ClassId>(classes)
+                            .unwrap_or_default();
+                        let context = crate::annotations::inherited(&recording.db, &query, path);
+                        let (radius, screen_space, radii) =
+                            strip_radii(&radii, values.len(), radius_scale(&matrix))?;
                         let tile = LineTile {
+                            radii,
                             strips: values
                                 .iter()
                                 .map(|s| s.0.iter().map(|p| transform(&matrix, p.0)).collect())
                                 .collect(),
                             colours: (0..values.len())
                                 .map(|i| {
-                                    if colours.is_empty() {
-                                        Ok(crate::annotations::entity_color(path))
-                                    } else {
-                                        colour(&colours, i, values.len())
-                                    }
+                                    styled_colour(path, i, &colours, &classes, context.as_ref())
                                 })
-                                .collect::<Result<_>>()?,
+                                .collect(),
                             radius,
                             screen_space,
                         };
@@ -913,7 +962,7 @@ impl StoreHub {
                                 return Ok(None);
                             }
                         }
-                        tile.encode()?;
+                        tile.encode_minor1()?;
                         return Ok(Some(tile));
                     }
                     if archetypes.contains("rerun.archetypes.Boxes3D") {
@@ -969,6 +1018,7 @@ impl StoreHub {
                             radius *= radius_scale(&matrix);
                         }
                         let mut tile = LineTile {
+                            radii: None,
                             strips: Vec::new(),
                             colours: Vec::new(),
                             radius,
@@ -1205,15 +1255,15 @@ pub fn fixture() -> Result<Vec<re_log_msg::LogMsg>> {
 
 /// Pinned Rerun uses the geometric mean of affine-axis lengths for scene radii.
 pub(crate) fn radius_scale(matrix: &[f64; 12]) -> f32 {
-    let product = (0..3)
+    (0..3)
         .map(|axis| {
             (0..3)
                 .map(|row| matrix[axis * 3 + row].powi(2))
                 .sum::<f64>()
-                .sqrt() as f32
+                .sqrt()
         })
-        .product::<f32>();
-    product.powf(0.3333)
+        .product::<f64>()
+        .cbrt() as f32
 }
 
 /// CoordinateFrame changes an entity's reference frame, independently of hierarchy.
@@ -1235,12 +1285,14 @@ fn extract_arrows(
     query: &LatestAtQuery,
     path: &EntityPath,
     matrix: &[f64; 12],
+    world_arrows: bool,
 ) -> Result<Vec<Instances>> {
     let vectors = a::Arrows3D::descriptor_vectors().component;
     let origins = a::Arrows3D::descriptor_origins().component;
     let colors = a::Arrows3D::descriptor_colors().component;
     let radii = a::Arrows3D::descriptor_radii().component;
-    let latest = db.latest_at(query, path, [vectors, origins, colors, radii]);
+    let classes = a::Arrows3D::descriptor_class_ids().component;
+    let latest = db.latest_at(query, path, [vectors, origins, colors, radii, classes]);
     let vectors = latest
         .component_batch::<c::Vector3D>(vectors)
         .unwrap_or_default();
@@ -1253,26 +1305,44 @@ fn extract_arrows(
     let radii = latest
         .component_batch::<c::Radius>(radii)
         .unwrap_or_default();
-    for len in [origins.len(), colors.len(), radii.len()] {
-        ensure!(
-            len == 0 || len == 1 || len == vectors.len(),
-            "Arrow component cardinality mismatch"
-        );
-    }
-    let mut shafts = Instances {
-        primitive: Primitive::Cylinder,
-        screen_space: false,
-        instances: Vec::new(),
-    };
-    let mut heads = Instances {
-        primitive: Primitive::Cone,
-        screen_space: false,
-        instances: Vec::new(),
-    };
+    let classes = latest
+        .component_batch::<c::ClassId>(classes)
+        .unwrap_or_default();
+    let context = crate::annotations::inherited(db, query, path);
+    // Native Rerun clamps each optional per-arrow component to its last value.
+    // Radius space is per instance, so partition immutable homogeneous INST batches.
+    let mut batches = [
+        Instances {
+            world_arrow: false,
+            primitive: Primitive::Cylinder,
+            screen_space: false,
+            instances: Vec::new(),
+        },
+        Instances {
+            world_arrow: false,
+            primitive: Primitive::Cone,
+            screen_space: false,
+            instances: Vec::new(),
+        },
+        Instances {
+            world_arrow: false,
+            primitive: Primitive::Cylinder,
+            screen_space: true,
+            instances: Vec::new(),
+        },
+        Instances {
+            world_arrow: false,
+            primitive: Primitive::Cone,
+            screen_space: true,
+            instances: Vec::new(),
+        },
+    ];
+    batches[0].world_arrow = world_arrows;
+    batches[1].world_arrow = world_arrows;
     for (index, vector) in vectors.iter().enumerate() {
         let origin = origins
             .get(index)
-            .or_else(|| origins.first())
+            .or_else(|| origins.last())
             .map(|v| v.0.0)
             .unwrap_or([0.; 3]);
         let end = transform(matrix, std::array::from_fn(|i| origin[i] + vector.0.0[i]));
@@ -1292,26 +1362,36 @@ fn extract_arrows(
             let norm = q.iter().map(|v| v * v).sum::<f32>().sqrt();
             q.map(|v| v / norm)
         };
-        let radius = radii.get(index).or_else(|| radii.first());
+        let radius = radii.get(index).or_else(|| radii.last());
         let screen_space = radius.is_none_or(|r| r.scene_units().is_none());
         let radius = radius
             .map(|r| r.scene_units().or_else(|| r.ui_points()).unwrap_or(1.5))
             .unwrap_or(1.5);
-        ensure!(radius.is_finite() && radius > 0., "Invalid arrow radius");
-        ensure!(
-            index == 0 || shafts.screen_space == screen_space,
-            "Mixed arrow radius spaces require separate batches"
-        );
-        shafts.screen_space = screen_space;
-        heads.screen_space = screen_space;
-        if screen_space {
+        ensure!(radius.is_finite() && radius >= 0., "Invalid arrow radius");
+        if radius == 0. {
+            continue;
+        }
+        let offset = if screen_space { 2 } else { 0 };
+        let (before, after) = batches.split_at_mut(offset + 1);
+        let shafts = &mut before[offset];
+        let heads = &mut after[0];
+        let rgba = styled_colour(path, index, &colors, &classes, context.as_ref());
+        if screen_space || world_arrows {
+            let radius = if screen_space {
+                radius
+            } else {
+                radius * radius_scale(matrix)
+            };
+            if radius == 0. {
+                continue;
+            }
             let instance = Instance {
                 pose: Pose {
                     position: origin,
                     quaternion,
                     scale: [radius, radius, length],
                 },
-                rgba: colour(&colors, index, vectors.len())?,
+                rgba,
             };
             shafts.instances.push(instance.clone());
             heads.instances.push(instance);
@@ -1321,7 +1401,7 @@ fn extract_arrows(
         let radius = radius * scale;
         let head_length = (radius * 4.).min(length * 0.75);
         let shaft_length = length - head_length;
-        let rgba = colour(&colors, index, vectors.len())?;
+
         if shaft_length > 0. {
             shafts.instances.push(Instance {
                 pose: Pose {
@@ -1341,9 +1421,13 @@ fn extract_arrows(
             rgba,
         });
     }
-    shafts.encode()?;
-    heads.encode()?;
-    Ok(vec![shafts, heads])
+    for batch in &batches {
+        batch.encode()?;
+    }
+    Ok(batches
+        .into_iter()
+        .filter(|batch| !batch.instances.is_empty())
+        .collect())
 }
 
 #[cfg(test)]

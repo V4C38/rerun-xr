@@ -19,10 +19,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     env:
-      CARGO_HOME: ${{ runner.temp }}/host/cargo-home
-      RUSTUP_HOME: ${{ runner.temp }}/host/rustup
       RUSTUP_TOOLCHAIN: 1.96.0
-      PIP_CACHE_DIR: ${{ runner.temp }}/host/pip-cache
       RERUN_ANALYTICS_ENABLED: 'false'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,6 +32,13 @@ jobs:
       - name: Isolated build tools
         shell: bash
         run: |
+          export CARGO_HOME="$RUNNER_TEMP/host/cargo-home"
+          export RUSTUP_HOME="$RUNNER_TEMP/host/rustup"
+          export PIP_CACHE_DIR="$RUNNER_TEMP/host/pip-cache"
+          mkdir -p "$CARGO_HOME" "$RUSTUP_HOME" "$PIP_CACHE_DIR"
+          for name in CARGO_HOME RUSTUP_HOME PIP_CACHE_DIR; do
+            echo "$name=${!name}" >> "$GITHUB_ENV"
+          done
           rustup toolchain install 1.96.0 --profile minimal
           if [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then nasm -v; fi
           python -m venv "$RUNNER_TEMP/host/tools"
@@ -42,7 +46,8 @@ jobs:
       - name: Native package and repeatability checks
         shell: bash
         run: |
-          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          export SOURCE_DATE_EPOCH
           "$RUNNER_TEMP/host/tools/bin/python" scripts/build-host-distribution.py --source . --out "$RUNNER_TEMP/host/dist" --target-dir "$RUNNER_TEMP/host/target" --profile release --jobs 1 --maturin "$RUNNER_TEMP/host/tools/bin/maturin"
       - name: Independent pinned install tool and packaging regressions
         shell: bash

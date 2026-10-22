@@ -80,6 +80,9 @@ namespace RerunXR.Presentation
             bool Hand(XRHand hand,out Ray ray){ray=default;if(!hand.isTracked||!hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var tip)||!hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb)||!hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm)||Vector3.Distance(tip.position,thumb.position)>=.025f)return false;ray=new Ray(ToWorld(tip.position),presenter.view.transform.parent.TransformDirection(tip.position-palm.position).normalized);return true;}
             if(subsystem!=null&&Hand(subsystem.leftHand,out left)&&Hand(subsystem.rightHand,out right))return presenter.SubmitMapGesture(left,right,true);presenter.SubmitMapGesture(default,default,false);return false;
         }
+        bool requireInputRelease;
+        public bool WaitingForInputRelease => requireInputRelease;
+        public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
         public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;}
         void ReleaseAll() { foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
@@ -92,6 +95,7 @@ namespace RerunXR.Presentation
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
+            if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
             if(presenter.ConnectionWizard?.Interactive??false){presenter.ClearPointHover();presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}

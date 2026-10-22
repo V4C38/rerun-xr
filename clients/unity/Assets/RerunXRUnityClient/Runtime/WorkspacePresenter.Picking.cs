@@ -79,6 +79,7 @@ namespace RerunXR.Presentation
         public async void SetEntityRate(uint? hz)
         {
             var session=Session;var source=SelectionPanel?.Selection;if(session==null||source?.Rate==null||lifetime==null)return;SelectionPanel.SetPending(true);
+            RememberRecoveryIntent("entity_rate",source.Path,null,new JObject{["class"]=source.Rate.Class,["hz"]=hz.HasValue?new JValue(hz.Value):JValue.CreateNull()});
             try{await session.SetEntityRateAsync(++rateSerial,source.Key.EntityIndex,source.Rate.Class,hz,lifetime.Token);}catch(OperationCanceledException){}catch(Exception error){if(Session==session){SelectionPanel.SetPending(false);Status=error.Message;}}
         }
     }

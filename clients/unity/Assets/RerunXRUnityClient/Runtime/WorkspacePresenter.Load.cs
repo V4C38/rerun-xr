@@ -70,7 +70,7 @@ namespace RerunXR.Presentation
             if(!loadGovernor.Pending)return;
             if(code=="request_failed"||code=="application_memory_limit"){loadGovernor.Reject(Time.unscaledTimeAsDouble);loadDiagnostic="Load adjustment rejected";}
         }
-        void SetDesiredLoadRate(string name,int value){SynchronizeLoadGovernor();loadGovernor.SetDesired(name,value);loadDiagnostic=null;}
+        void SetDesiredLoadRate(string name,int value){RememberRecoveryIntent("class_rate","",null,new JObject{["name"]=name,["hz"]=value});SynchronizeLoadGovernor();loadGovernor.SetDesired(name,value);loadDiagnostic=null;}
 #if UNITY_EDITOR
         public void VerifyLoadSample(double now,double cpu,double gpu,double budget)=>ObserveLoad(now,cpu,gpu,budget);
         public void VerifyDesiredLoadRate(string name,int value)=>SetDesiredLoadRate(name,value);

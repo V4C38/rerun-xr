@@ -144,14 +144,14 @@ namespace RerunXR.Presentation.Connectivity
                 if(version!=generation)return;SetMessage("Host approved. Opening the recording…");await connect(credentials,cancel);Remember(credentials);
                 if(version==generation){busy=false;FinishConnection();}
             }
-            catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;Show("manual");SetMessage(error.Message);}}
+            catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("manual");SetMessage(error.Message);}}}
         }
         public void ConnectCode(ConnectionCredentials credentials){CancelOperation();FoundCode(credentials);}
         async void FoundCode(ConnectionCredentials credentials)
         {
             if(busy)return;var version=BeginOperation();Show("compare");SetMessage("Checking the QR code's host certificate and source identity…");
             try{await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
-            catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;Show("home");SetMessage(error.Message);}}
+            catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("home");SetMessage(error.Message);}}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
         int BeginOperation(){operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(TimeSpan.FromSeconds(75));busy=true;return++generation;}

@@ -54,16 +54,18 @@ namespace RerunXR.Presentation
         }
         void ObserveRecordingCatalog()
         {
-            if(!Ready&&Session.RecordingBrowser.Choices.Count>1&&!Session.RecordingBrowser.Pending)ShowRecordings();
+            if(activeSourceResume==null&&!Ready&&Session.RecordingBrowser.Choices.Count>1&&!Session.RecordingBrowser.Pending)ShowRecordings();
         }
         async Task RestoreRecordingCursor(RerunXRSession owner,CancellationToken cancellation)
         {
+            if(activeSourceResume!=null)return;
             var browser=owner.RecordingBrowser;
             try{if(browser.Pending&&!browser.AwaitingHeader&&browser.ExpectedTimeline!=null)await owner.SendAsync(new{type="time_request",timeline=browser.ExpectedTimeline,t=browser.ExpectedCursor,mode="paused",speed=previousRecordingSpeed},cancellation);}
             catch(OperationCanceledException){}catch(Exception error){if(Session==owner){browser.Fail(error.Message);ShowRecordings();}}
         }
         bool AdmitRecordingScene()
         {
+            if(stoppingRecovery||(activeSourceResume!=null&&!activeSourceResume.SceneAccepted))return false;
             if(!Session.RecordingBrowser.ObserveScene(Session.Scene.Timeline,Session.Scene.Cursor))return false;
             ConnectionWizard?.RecordingPresented();return true;
         }

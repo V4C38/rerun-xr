@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         public IEnumerable<ulong> TensorRequiredIds=>tensorPanels.Values.Where(p=>p.Resource!=null).Select(p=>p.Resource.Tile.Header.BlobId).Concat(tensorPending.Values.Select(p=>p.Blob)).Distinct();
         void ResetTensors()
         {
-            queuedTensorControl=null;queuedTensorSettings=null;
+            queuedTensorControl=null;queuedTensorSettings=null;sendingTensorControl=false;
             foreach(var panel in tensorPanels.Values)Destroy(panel.gameObject);tensorPanels.Clear();tensorPending.Clear();tensorRequested.Clear();tensorFailed.Clear();tensorDiagnostics.Clear();TensorResources?.Clear();tensorRevision=-1;Session?.ReleasePresentationResources("tensor");
         }
         void CancelObsoleteTensors()
@@ -68,6 +68,7 @@ namespace RerunXR.Presentation
         PresentationKey? queuedTensorControl;JObject queuedTensorSettings;bool sendingTensorControl;
         void RequestTensorControls(PresentationKey key,JObject controls)
         {
+            RememberRecoveryIntent("tensor",(string)Session?.Scene.Representations.FirstOrDefault(e=>e.Key.Equals(key)&&e.kind=="tensor_panel")?.Parameters["entity_path"],key.ViewId,controls);
             queuedTensorControl=key;queuedTensorSettings=(JObject)controls.DeepClone();if(!sendingTensorControl)SendTensorControls();
         }
         async void SendTensorControls()
@@ -75,7 +76,7 @@ namespace RerunXR.Presentation
             sendingTensorControl=true;var session=Session;var cancellation=lifetime?.Token??System.Threading.CancellationToken.None;
             try{while(queuedTensorControl.HasValue&&Session==session&&!cancellation.IsCancellationRequested){var key=queuedTensorControl.Value;var controls=queuedTensorSettings;queuedTensorControl=null;queuedTensorSettings=null;CancelObsoleteTensors();await session.SendAsync(new{type="tensor_slice_request",view_id=key.ViewId,entity_idx=key.EntityIndex,controls},cancellation);}}
             catch(OperationCanceledException){}catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
-            finally{sendingTensorControl=false;}
+            finally{if(Session==session)sendingTensorControl=false;}
         }
         void UpdateTensorPanels()
         {

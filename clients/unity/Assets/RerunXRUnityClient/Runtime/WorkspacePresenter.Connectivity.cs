@@ -32,14 +32,14 @@ namespace RerunXR.Presentation
         void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;}
         void EnsureConnectionWizard()
         {
-            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,ConnectVerifiedAsync);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConnectionWizard.Place(view.transform);
+            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,ConnectVerifiedAsync);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConfigureRecoveryWizard();ConnectionWizard.Place(view.transform);
         }
         public void ShowConnectionWizard(){UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();EnsureConnectionWizard();ConnectionWizard.Reopen();ConnectionWizard.Place(view.transform);}
         public async Task ConnectVerifiedAsync(ConnectionCredentials credentials,CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();pairedConnection=credentials??throw new ArgumentNullException(nameof(credentials));endpoint=credentials.Endpoint.ToString();token=credentials.Token;
             connectionCompletion?.TrySetCanceled();var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);connectionCompletion=completion;
-            Connect();var owned=lifetime;
+            resumePoint=null;resumePanels=null;ClearRecoveryIntents();Connect();var owned=recoveryOwner;
             using(cancellation.Register(()=>{completion.TrySetCanceled();owned?.Cancel();}))await completion.Task;
         }
     }

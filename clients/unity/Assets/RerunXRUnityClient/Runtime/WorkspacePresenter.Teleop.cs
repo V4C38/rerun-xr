@@ -42,6 +42,7 @@ namespace RerunXR.Presentation
         }
         void UpdateTeleop()
         {
+            if(stoppingRecovery){Teleop?.SetAvailable(false,"Connection unavailable",false);return;}
             if(Teleop==null||teleopCommands==null||Session==null||lifetime==null)return;
             ReleaseChangedTeleopSource();
             if(goalHit!=null&&UnityEngine.Time.realtimeSinceStartupAsDouble-goalSelectedAt>3){goalHit=null;Teleop.SetGoal(false,"Goal expired · select again");}

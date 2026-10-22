@@ -9,7 +9,7 @@ using UnityEngine.UI;
 namespace RerunXR.Presentation
 {
     /// <summary>Source-derived layout, interactive tab containers and eighteen recycled source rows.</summary>
-    public sealed class ReplayWorkspacePanels : MonoBehaviour
+    public sealed partial class ReplayWorkspacePanels : MonoBehaviour
     {
         const int RowCount=18,PageRows=12;
         const float Width=700,Height=600,RowTop=196;

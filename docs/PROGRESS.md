@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: remaining spatial parity, client connection recovery and distribution**, following Go2, M3
+**Current delivery: remaining spatial parity and distribution**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -21,7 +21,7 @@ gates are tracked separately.
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Transform axes, round line caps/joins and primitive style parity, authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring and GC/query-cache reconnect fix verified; contiguous local 30-minute soak passes | Client hello timeout/retry/resume, 24-hour software soak, sustained Unity/device stress and hardware acceptance |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
 | M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
@@ -33,6 +33,10 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Client connection recovery accepted
+
+Bounded hello timeout/retry/cancel and exact original-source restoration pass actual Go2 transport interruptions, GPU comparisons, real pointer controls and complete Go2 replay. Hidden views/sources, playback speed and explicit query settings restore only against original identities and authoritative acceptance; old motion/goal/clock commands are revoked. Full managed/API checks and fresh signed ARM64 IL2CPP package guards pass (APK SHA-256 `e00fa2ed232be71b39e203acc11efa4510d78c24c0b9c9bf0029daaaa3d2cc77`). See [behavior, explicit window resets and evidence](TRANSPORT_RECOVERY.md). Physical Wi-Fi and robot stopping remain hardware gates.
 
 ## Negotiated compressed transport accepted
 

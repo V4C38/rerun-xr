@@ -466,9 +466,16 @@ pub(crate) fn latest_gop_chunks(
                 pending.extend(chunks.iter().copied());
                 let detected = re_video::detect_gop_start(data, codec.clone())
                     .is_ok_and(|gop| gop.is_start_of_gop());
-                let declared = value
-                    .component_batch::<c::IsKeyframe>(key)
-                    .is_some_and(|keys| keys.first().is_some_and(|key| key.0.0));
+                let declared_here = value
+                    .get(key)
+                    .and_then(|chunk| chunk.index(Some(&name)))
+                    .is_some_and(|(source_time, _)| {
+                        source_time.is_static() || source_time.as_i64() == time
+                    });
+                let declared = declared_here
+                    && value
+                        .component_batch::<c::IsKeyframe>(key)
+                        .is_some_and(|keys| keys.first().is_some_and(|key| key.0.0));
                 if declared || detected {
                     protected.extend(pending);
                     break;
@@ -719,7 +726,16 @@ fn index(
                 .component_batch::<c::IsKeyframe>(key_component)
                 .unwrap_or_default();
             ensure!(keys.len() <= 1, "Video keyframe flag must be singular");
-            let keyframe = keys.first().map(|k| k.0.0).unwrap_or(detected_key);
+            // Upstream MP4/LeRobot emits sparse keyframe marker rows separately.
+            // A temporal marker describes that sample time, not every later packet.
+            let declared_here = q
+                .get(key_component)
+                .and_then(|chunk| chunk.index(Some(&name)))
+                .is_some_and(|(time, _)| time.is_static() || time.as_i64() == t);
+            let keyframe = keys
+                .first()
+                .filter(|_| declared_here)
+                .map_or(detected_key, |key| key.0.0);
             if rows.is_empty() {
                 first_id = q
                     .get(sample_component)
@@ -1588,3 +1604,6 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+pub(crate) mod sparse_key_tests;

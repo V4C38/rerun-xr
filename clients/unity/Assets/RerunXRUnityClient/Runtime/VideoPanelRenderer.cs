@@ -121,8 +121,9 @@ namespace RerunXR.Presentation
             source.Known=known;source.Matrix=matrix;source.Range=range;source.PresentedPts=frame.Pts;source.Presented=true;CompletedFrames++;
             foreach(var panel in panels.Values.Where(panel=>panel.Entity.entity_idx==source.Config.EntityIdx))
             {
-                panel.Pixels.texture=source.Y;panel.Pixels.material=source.Material;panel.Pixels.SetMaterialDirty();var delta=source.Config.Timescale>0?(source.Config.TargetPts-frame.Pts)/(double)source.Config.Timescale:0;
-                panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?"Look through camera":$"video · PTS {frame.Pts} · {(matrix==2?"709":"601")} {(range!=0?"full":"limited")}{(source.Known?"":" inferred")} · lag {delta:0.000}s";
+                panel.Pixels.texture=source.Y;panel.Pixels.material=source.Material;panel.Pixels.SetMaterialDirty();var delta=(decimal)source.Config.TargetPts-frame.Pts;
+                var lag=source.Config.Timescale>0?$"{delta/source.Config.Timescale:0.000}s":$"{delta:0} source ticks";
+                panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?"Look through camera":$"video · PTS {frame.Pts} · {(matrix==2?"709":"601")} {(range!=0?"full":"limited")}{(source.Known?"":" inferred")} · lag {lag}";
             }
         }
         void LateUpdate()

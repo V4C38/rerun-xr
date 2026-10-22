@@ -1,5 +1,10 @@
+#[path = "source_diagnostics.rs"]
+mod diagnostics;
+#[path = "source_input.rs"]
+mod input;
 use crate::StoreHub;
 use anyhow::{Context, Result, bail, ensure};
+pub use input::Limits as SourceLimits;
 use re_log_channel::{DataSourceMessage, RecvTimeoutError, SmartMessagePayload};
 use serde::Serialize;
 use std::{
@@ -13,9 +18,67 @@ pub struct LoadReport {
     pub log_messages: usize,
     pub manifest_messages: usize,
     pub termination: String,
+    /// Raw-file importers can announce their exact StoreId after their first chunk.
+    pub provisional_store_contexts: usize,
+    pub derived_diagnostic_records: usize,
     #[cfg(feature = "ros")]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ros: Option<crate::ros::import::ImportReport>,
+}
+
+/// Only local recording containers use the direct/paged RRD readers. URLs and
+/// directories must pass through the upstream source/importer dispatcher.
+pub fn is_local_recording(path: &std::path::Path) -> bool {
+    let text = path.to_string_lossy();
+    !text.contains("://")
+        && path.extension().is_some_and(|extension| {
+            extension.eq_ignore_ascii_case("rrd") || extension.eq_ignore_ascii_case("rbl")
+        })
+}
+
+/// Stable source identity without persisting remote URL credentials or query tokens.
+/// Preserve the accepted local recording identity for saved workspaces/reconnect.
+pub fn input_origin(path: &std::path::Path) -> Result<String> {
+    let source = path.to_str().context("Source path or URL must be UTF-8")?;
+    if source.contains("://") {
+        Ok(format!(
+            "url:{:016x}",
+            rerun_xr_protocol::blob_id(*b"URL ", source.as_bytes())
+        ))
+    } else {
+        Ok(format!(
+            "{}:{}",
+            // Existing MCAP hosts also used this opaque origin prefix; keep saved identities.
+            if is_local_recording(path)
+                || path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("mcap"))
+            {
+                "rrd"
+            } else {
+                "file"
+            },
+            std::fs::canonicalize(path)?.to_string_lossy()
+        ))
+    }
+}
+
+/// Human label never includes URL credentials, query tokens or fragments.
+pub fn input_label(path: &std::path::Path) -> String {
+    let source = path.to_string_lossy();
+    if let Some((_, rest)) = source.split_once("://") {
+        let clean = rest.split(['?', '#']).next().unwrap_or(rest);
+        clean
+            .split_once('/')
+            .and_then(|(_, path)| path.rsplit('/').next())
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Remote source")
+            .into()
+    } else {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Source".into())
+    }
 }
 
 /// Consume upstream's file/HTTP/importer/proxy path with a bounded wait.
@@ -34,9 +97,30 @@ pub fn load_with_resources(
     live_snapshot: bool,
     resource_root: Option<std::path::PathBuf>,
 ) -> Result<(StoreHub, LoadReport)> {
+    load_with_limits(
+        source,
+        timeout,
+        live_snapshot,
+        resource_root,
+        SourceLimits::default(),
+    )
+}
+
+/// Explicit limits bound finite-file/dataset admission, HTTP staging and retained source chunks.
+pub fn load_with_limits(
+    source: &str,
+    timeout: Duration,
+    live_snapshot: bool,
+    resource_root: Option<std::path::PathBuf>,
+    limits: SourceLimits,
+) -> Result<(StoreHub, LoadReport)> {
     #[cfg(not(feature = "ros"))]
     let _ = resource_root;
     ensure!(!timeout.is_zero(), "Source timeout must be positive");
+    let started = Instant::now();
+    let prepared = input::prepare(source, timeout, limits)?;
+    let original_source = source;
+    let source = prepared.source.as_str();
     let input = re_data_source::LogDataSource::from_uri(
         re_log_msg::FileSource::Cli,
         source,
@@ -56,12 +140,18 @@ pub fn load_with_resources(
         Arc::new(|_, error| eprintln!("Source authentication failed: {error}")),
         &credentials,
     )?;
-    let deadline = Instant::now() + timeout;
+    let deadline = started + timeout;
     let mut report = LoadReport {
-        source: source.to_owned(),
+        source: if original_source.contains("://") {
+            input_origin(std::path::Path::new(original_source))?
+        } else {
+            original_source.to_owned()
+        },
         log_messages: 0,
         manifest_messages: 0,
         termination: String::new(),
+        provisional_store_contexts: 0,
+        derived_diagnostic_records: 0,
         #[cfg(feature = "ros")]
         ros: None,
     };
@@ -79,7 +169,35 @@ pub fn load_with_resources(
         match receiver.recv_timeout(remaining) {
             Ok(message) => match message.payload {
                 SmartMessagePayload::Msg(DataSourceMessage::LogMsg(message)) => {
+                    if !is_local_recording(std::path::Path::new(source))
+                        && matches!(message, re_log_msg::LogMsg::ArrowMsg(..))
+                        && !hub.recordings().any(|(id, _)| id == message.store_id())
+                    {
+                        // Upstream's raw-file importer emits its real StoreInfo at completion.
+                        // Establish only the missing context, keeping the exact incoming identity.
+                        hub.ingest(&re_importer::prepare_store_info(
+                            message.store_id(),
+                            re_log_msg::FileSource::Cli,
+                        ))?;
+                        report.provisional_store_contexts += 1;
+                    }
                     hub.ingest(&message)?;
+                    let retained = hub.recordings().try_fold(0u64, |sum, (_, recording)| {
+                        sum.checked_add(
+                            recording
+                                .db
+                                .storage_engine()
+                                .store()
+                                .stats()
+                                .total()
+                                .total_size_bytes,
+                        )
+                        .context("Imported source chunk byte count overflow")
+                    })?;
+                    ensure!(
+                        retained <= limits.retained_chunk_bytes,
+                        "Imported source chunks exceed configured retained byte limit"
+                    );
                     report.log_messages += 1;
                 }
                 SmartMessagePayload::Msg(
@@ -118,6 +236,53 @@ pub fn load_with_resources(
         "Source produced no Rerun messages ({}).",
         report.termination
     );
+    if std::path::Path::new(source).is_dir() {
+        report.derived_diagnostic_records =
+            diagnostics::missing_dataset_video(&mut hub, std::path::Path::new(source))?;
+        let retained = hub.recordings().try_fold(0u64, |sum, (_, recording)| {
+            sum.checked_add(
+                recording
+                    .db
+                    .storage_engine()
+                    .store()
+                    .stats()
+                    .total()
+                    .total_size_bytes,
+            )
+            .context("Imported source chunk byte count overflow")
+        })?;
+        ensure!(
+            retained <= limits.retained_chunk_bytes,
+            "Imported diagnostics exceed configured retained byte limit"
+        );
+    }
+    #[cfg(feature = "ros")]
+    {
+        let local = std::path::Path::new(source);
+        let http = original_source
+            .split_once("://")
+            .is_some_and(|(scheme, _)| {
+                scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+            });
+        let base = resource_root
+            .clone()
+            .or_else(|| {
+                if http {
+                    None
+                } else if local.is_dir() {
+                    Some(local.to_path_buf())
+                } else if local.is_file() {
+                    local.parent().map(std::path::Path::to_path_buf)
+                } else {
+                    None
+                }
+            })
+            .map(std::fs::canonicalize)
+            .transpose()?;
+        for recording in hub.recordings.values_mut() {
+            recording.import_resource_root = base.clone();
+        }
+    }
     runtime.shutdown_timeout(Duration::from_secs(1));
     #[cfg(feature = "ros")]
     if !live_snapshot {
@@ -266,3 +431,7 @@ mod ros_acceptance {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "source_import_tests.rs"]
+mod import_tests;

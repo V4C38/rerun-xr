@@ -40,7 +40,11 @@ jobs:
             echo "$name=${!name}" >> "$GITHUB_ENV"
           done
           rustup toolchain install 1.96.0 --profile minimal
-          if [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then nasm -v; fi
+          if [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends --yes nasm
+            nasm -v
+          fi
           python -m venv "$RUNNER_TEMP/host/tools"
           "$RUNNER_TEMP/host/tools/bin/python" -m pip install maturin==1.15.0 websockets==16.0
       - name: Native package and repeatability checks

@@ -11,25 +11,11 @@
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
 
-## 0. Current execution contract — finish source importing, navigation feedback and distribution qualification
+## 0. Current execution contract — qualify final distribution and sustained verification
 
-The active delivery is **complete standalone source importing, source-bound goal
-feedback and native distribution qualification**. Go2, M3 presentation, calibrated RGB-D, video, grids/voxels, geometry,
-image composition, recorded layouts, paging, remaining panels, controls and desktop
-synchronization pass their software gates. Spatial parity, persistent caching,
-compressed transport and client recovery also pass. Calibrated look-through camera
-presentation passes authentic Go2 source/projection/Unity and signed-package
-checks; see [CAMERA_LOOK_THROUGH.md](CAMERA_LOOK_THROUGH.md). Goal-marker arrival feedback from explicitly configured
-original robot poses is implementation in progress, separately from delivery ACKs. Preserve the supplied Go2
-recording as the integrated regression baseline.
+Standalone source importing and source-bound goal feedback pass their software gates, including ordinary upstream files/datasets/HTTP, original recording identity and clocks, actual table/video Unity replay, observed-pose goal holds and the fresh signed package. Calibrated camera presentation and final original-Go2 replay also pass. Preserve original source rows, LeRobot v3 sequence PTS, sparse-keyframe correctness, bounded transport lifecycle and ACK-versus-arrival distinctions. See [source importing](SOURCE_IMPORT.md), [goal feedback](GOAL_FEEDBACK.md) and [calibrated cameras](CAMERA_LOOK_THROUGH.md).
 
-The source audit found a concrete gap in the promised Open-mode contract (§3):
-non-RRD/MCAP inputs are routed into the RRD loader, and the pinned image, video,
-Parquet and LeRobot importers are disabled. Finish this as one entire feature:
-ordinary path/directory/URL → pinned importer → original recording store → normal
-scene extraction → client replay, with source provenance, explicit failures,
-bounded resource admission and regression coverage. Keep indexed RRD replay intact.
-Do not manufacture sensor semantics for unrelated native table-store messages.
+The active software qualification is the expanded host distribution on macOS ARM64, Linux x86-64 and Linux ARM64, plus the running contiguous 24-hour soak. Preserve indexed RRD replay, all accepted renderer/control regressions and complete-feature checkpoints. Do not reopen historical partial checkpoints or infer physical results from Editor/build evidence.
 
 All five local macOS ARM64 install routes pass. Native macOS ARM64, Linux x86-64
 and Linux ARM64 CI is running; it must qualify the final source feature as well.

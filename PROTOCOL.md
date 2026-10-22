@@ -820,6 +820,10 @@ loopback WS token connections remain available for local development.
 
 Optional robot delivery, validated goal credentials, XR link groups and explicit
 native desktop StoreID mapping are specified in [the controls protocol](docs/PROTOCOL_CONTROLS.md).
+The optional advertised `writeback.goal_feedback` policy and read-only correlated
+`navigation_pose_request` / `navigation_pose` controls are specified in
+[source-bound goal feedback](docs/GOAL_FEEDBACK.md). They do not change binary
+layouts or turn a delivery acknowledgement into observed arrival.
 
 ### State timelines and bar charts (minor 1 extensions)
 

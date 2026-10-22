@@ -35,7 +35,7 @@ serde_json.workspace = true
 re_sdk.workspace = true
 re_chunk_index.workspace = true
 re_data_source.workspace = true
-re_importer = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false, features = ["mcap"] }
+re_importer = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false, features = ["image", "video", "mcap", "lerobot", "parquet", "puffin"] }
 re_async.workspace = true
 re_redap_client.workspace = true
 re_log_channel.workspace = true
@@ -69,13 +69,14 @@ futures.workspace = true
 
 re_byte_size = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd" }
 memmap2 = { version = "0.9", optional = true }
-tempfile = { version = "3", optional = true }
+tempfile = "3"
+ureq = { version = "=3.4.2", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 tempfile.workspace = true
 
 [features]
-paging = ["grids", "dep:sha2", "dep:memmap2", "dep:tempfile"]
+paging = ["grids", "dep:sha2", "dep:memmap2"]
 tables = ["dep:re_dataframe", "dep:re_sorbet", "dep:sha2"]
 splats = ["dep:half", "dep:sha2"]
 volumes = ["dep:half", "dep:sha2"]

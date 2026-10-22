@@ -1,0 +1,23 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#thrift@0.17.0",
+  "repository": "https://github.com/apache/thrift",
+  "source_commit": "60655d2de79e973b89fab52af82f9628d4843b0f",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "60655d2de79e973b89fab52af82f9628d4843b0f"
+    },
+    "path_in_vcs": "lib/rs"
+  },
+  "files": [
+    {
+      "file": "LICENSE",
+      "url": "https://raw.githubusercontent.com/apache/thrift/60655d2de79e973b89fab52af82f9628d4843b0f/LICENSE",
+      "sha256": "d315e6cdedc07c478de6992027bfb66f220886c6216fd7e9885ced30c3703646"
+    },
+    {
+      "file": "NOTICE",
+      "url": "https://raw.githubusercontent.com/apache/thrift/60655d2de79e973b89fab52af82f9628d4843b0f/NOTICE",
+      "sha256": "c2534e065069887565f871f0648b013a7e5f4a422809faf4ae3c590b7c0bf561"
+    }
+  ]
+}

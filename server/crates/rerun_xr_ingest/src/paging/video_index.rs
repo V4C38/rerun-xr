@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 const MAX_KEYS: usize = 65536;
 const MAX_CATALOG: usize = 4096;
 const MAX_MANIFEST: u64 = 16 * 1024 * 1024;
@@ -570,7 +570,9 @@ impl VideoIndexBuilder {
                     };
                     if key_first {
                         let k = next_key.expect("key selected");
-                        if (k.time, k.row) > (r.time, r.row) {
+                        // Sparse markers may have a later RowId in a separate
+                        // chunk at the same source timestamp as their sample.
+                        if k.time > r.time {
                             break;
                         }
                         if static_flag.is_none() {
@@ -594,7 +596,10 @@ impl VideoIndexBuilder {
                     }
                 }
                 for (code, (_, _, out, count)) in outputs.iter_mut().enumerate() {
-                    if latest_key.map_or(r.aux & (1 << (32 + code)) != 0, |k| k.value != 0) {
+                    if latest_key
+                        .filter(|key| static_flag.is_some() || key.time == r.time)
+                        .map_or(r.aux & (1 << (32 + code)) != 0, |key| key.value != 0)
+                    {
                         let sync = Record {
                             value: ordinal,
                             ..r
@@ -1238,6 +1243,48 @@ pub(crate) mod tests {
             store.context("No source chunks")?,
         ))
     }
+    #[test]
+    fn sparse_key_markers_do_not_turn_interframes_into_keyframes() -> Result<()> {
+        for first_key in [true, false] {
+            let temp = tempfile::tempdir()?;
+            let budget = PageBudget::new(32 * 1024 * 1024)?;
+            let generation = PageGeneration::default();
+            let ticket = generation.next();
+            let mut builder = VideoIndexBuilder::new(temp.path(), budget, 64 * 1024 * 1024)?;
+            let mut store = None;
+            for message in crate::video::sparse_key_tests::fixture_with_first_key(first_key)?
+                .into_iter()
+                .rev()
+            {
+                if let re_log_msg::LogMsg::ArrowMsg(id, msg) = message {
+                    let chunk = Chunk::from_arrow_msg(&msg)?;
+                    builder.consume(&id.to_string(), &chunk, &ticket)?;
+                    store = Some(id.to_string());
+                }
+            }
+            let index = builder.finish("c".repeat(64), 1, 4096, &ticket)?;
+            let store = store.context("Missing sparse source")?;
+            for target in [30, 59, 10, 85, 30, 60] {
+                let selection = index
+                    .select(&store, "frame", "/video", target, None, &ticket)?
+                    .unwrap();
+                assert_eq!(selection.target_pts, target);
+                if !first_key && target < 60 {
+                    assert!(selection.seek_start().is_err());
+                } else {
+                    assert_eq!(selection.seek_start()?, if target >= 60 { 60 } else { 0 });
+                }
+                for ordinal in 0..90 {
+                    assert_eq!(
+                        selection.row(ordinal)?.keyframe,
+                        (first_key && ordinal == 0) || ordinal == 60
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn global_ordinals_native_pts_keyframes_clear_reverse_and_continuation_are_bounded()
     -> Result<()> {

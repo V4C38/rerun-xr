@@ -154,6 +154,7 @@ pub(crate) fn apply(
         Request::TextLog(_)
         | Request::Table(_)
         | Request::GeoView(_)
+        | Request::GoalPose { .. }
         | Request::Writeback(_)
         | Request::Link { .. } => {
             unreachable!()

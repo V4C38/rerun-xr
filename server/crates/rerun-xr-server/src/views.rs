@@ -14,6 +14,7 @@ pub struct PlotView {
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 enum ViewIdentity {
     Spatial,
+    GenericTable,
     Data(String, String),
     Image(String),
     Depth(String),
@@ -58,6 +59,20 @@ impl Layout {
         let entities = source["entities"]
             .as_object()
             .context("Missing source inventory entities")?;
+        let generic_tables = entities
+            .iter()
+            .filter(|(path, descriptors)| {
+                !path.starts_with("/__")
+                    && descriptors.as_array().is_some_and(|values| {
+                        !values.is_empty()
+                            && values
+                                .iter()
+                                .filter_map(Value::as_str)
+                                .all(|d| d.starts_with(':'))
+                    })
+            })
+            .map(|(path, _)| path.clone())
+            .collect::<Vec<_>>();
         let mut audios = BTreeSet::new();
         let mut tensors = BTreeSet::new();
         let mut graphs = BTreeSet::new();
@@ -282,6 +297,16 @@ impl Layout {
                 path,
             }));
         }
+        if !generic_tables.is_empty() {
+            let view_id = next;
+            next += 1;
+            data_views.extend(generic_tables.into_iter().map(|path| DataView {
+                view_id,
+                class: "Dataframe".into(),
+                settings: json!({}),
+                path,
+            }));
+        }
         let mut result = Self {
             data_views,
             text_log_views,
@@ -301,7 +326,11 @@ impl Layout {
     fn seed_identities(&mut self) {
         for view in &self.data_views {
             self.identities.insert(
-                ViewIdentity::Data(view.class.clone(), view.path.clone()),
+                if view.class == "Dataframe" {
+                    ViewIdentity::GenericTable
+                } else {
+                    ViewIdentity::Data(view.class.clone(), view.path.clone())
+                },
                 view.view_id,
             );
         }
@@ -382,7 +411,11 @@ impl Layout {
             Ok(id)
         };
         for view in &mut self.data_views {
-            view.view_id = identify(ViewIdentity::Data(view.class.clone(), view.path.clone()))?;
+            view.view_id = identify(if view.class == "Dataframe" {
+                ViewIdentity::GenericTable
+            } else {
+                ViewIdentity::Data(view.class.clone(), view.path.clone())
+            })?;
         }
         for (id, path) in &mut self.image_views {
             *id = identify(ViewIdentity::Image(path.clone()))?;
@@ -863,6 +896,57 @@ pub(crate) fn recorded_data_settings(view: &rerun_xr_ingest::blueprint::View, pa
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn generic_import_columns_share_one_table_and_keep_view_id_on_growth() -> Result<()> {
+        let (rec, data) =
+            re_sdk::RecordingStreamBuilder::new("source_import_regression").memory()?;
+        rec.set_log_time_enabled(false);
+        let mut hub = StoreHub::default();
+        for path in ["/data/b", "/data/c"] {
+            rec.log_static(
+                path,
+                &re_sdk_types::AnyValues::default()
+                    .with_component::<re_sdk_types::components::Scalar>("value", [1.]),
+            )?;
+        }
+        rec.flush_blocking()?;
+        for message in data.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|entry| entry.recording)
+            .unwrap()
+            .store_id;
+        let first = Layout::from_hub(&hub, &store)?;
+        let tables = first
+            .data_views
+            .iter()
+            .filter(|view| view.class == "Dataframe")
+            .collect::<Vec<_>>();
+        assert_eq!(tables.len(), 2);
+        let id = tables[0].view_id;
+        assert!(tables.iter().all(|view| view.view_id == id));
+        rec.log_static(
+            "/data/a",
+            &re_sdk_types::AnyValues::default()
+                .with_component::<re_sdk_types::components::Scalar>("value", [2.]),
+        )?;
+        rec.flush_blocking()?;
+        for message in data.take() {
+            hub.ingest(&message)?;
+        }
+        let grown = first.refreshed(&hub, &store)?;
+        let tables = grown
+            .data_views
+            .iter()
+            .filter(|view| view.class == "Dataframe")
+            .collect::<Vec<_>>();
+        assert_eq!(tables.len(), 3);
+        assert!(tables.iter().all(|view| view.view_id == id));
+        Ok(())
+    }
     #[test]
     fn recorded_tensor_provider_keeps_full_settings_and_per_source_override() -> Result<()> {
         let mut hub = StoreHub::default();

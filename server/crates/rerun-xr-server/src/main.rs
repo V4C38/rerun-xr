@@ -12,6 +12,7 @@ mod distribution;
 mod geo_integration_tests;
 mod geo_session;
 mod geo_tiles;
+mod goal_feedback_session;
 mod graph_session;
 mod grid_session;
 mod image_admission;
@@ -51,6 +52,7 @@ mod recorded_views;
 #[allow(dead_code)]
 mod retained_placements;
 mod scene_parts;
+mod source_cli;
 mod spatial_session;
 mod splat_session;
 mod table_session;
@@ -209,7 +211,7 @@ fn main() -> Result<()> {
     result
 }
 async fn run() -> Result<()> {
-    let mut args = Args::parse();
+    let mut args = Args::parse_from(source_cli::normalize(std::env::args_os())?);
     if args.doctor {
         println!(
             "{}",
@@ -218,7 +220,7 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     let source_origin = if let Some(path) = &args.file {
-        format!("rrd:{}", std::fs::canonicalize(path)?.to_string_lossy())
+        rerun_xr_ingest::source::input_origin(path)?
     } else if let Some(uri) = &args.connect {
         format!("proxy:{uri}")
     } else if let Some(address) = args.serve {
@@ -235,8 +237,7 @@ async fn run() -> Result<()> {
         source_name: args
             .file
             .as_ref()
-            .and_then(|path| path.file_name())
-            .map(|name| name.to_string_lossy().into_owned()),
+            .map(|path| rerun_xr_ingest::source::input_label(path)),
         source_origin,
         token: std::env::var("RERUN_XR_TOKEN").ok(),
         discovery: !args.no_discovery,
@@ -277,8 +278,10 @@ async fn run() -> Result<()> {
         && args.serve.is_none()
         && args.connect.is_none()
         && args.file.as_ref().is_some_and(|path| {
-            path.extension()
-                .is_some_and(|extension| extension.eq_ignore_ascii_case("rrd"))
+            rerun_xr_ingest::source::is_local_recording(path)
+                && path
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("rrd"))
         })
         && let Some(cache) = cache
     {
@@ -314,8 +317,8 @@ async fn run() -> Result<()> {
     let preparing = paged.is_some();
     let hub = tokio::task::spawn_blocking(move || -> Result<_> {
         if preparing {Ok(StoreHub::default())} else if let Some(path) = args.file {
-            if path.extension().is_some_and(|extension|extension.eq_ignore_ascii_case("mcap")) {
-                let (hub,report) = rerun_xr_ingest::source::load_with_resources(path.to_str().context("Source path must be UTF-8")?,Duration::from_secs(300),false,args.ros_resource_root.clone())?;
+            if !rerun_xr_ingest::source::is_local_recording(&path) {
+                let (hub,report) = rerun_xr_ingest::source::load_with_limits(path.to_str().context("Source path must be UTF-8")?,Duration::from_secs(300),false,args.ros_resource_root.clone(),rerun_xr_ingest::source::SourceLimits {file_bytes:args.replay_chunk_mib*1024*1024,input_bytes:args.replay_memory_mib.checked_mul(1024*1024).context("Import byte limit overflow")?,retained_chunk_bytes:args.replay_memory_mib.checked_mul(1024*1024).context("Import byte limit overflow")?,..Default::default()})?;
                 eprintln!("Imported source: {}",serde_json::to_string(&report)?);
                 Ok(hub)
             } else {rerun_xr_ingest::open_rrd(&path)}
@@ -553,6 +556,8 @@ async fn failure(socket: &mut WebSocket, code: &str, error: impl std::fmt::Displ
 #[derive(Deserialize)]
 #[serde(tag = "type")]
 enum Request {
+    #[serde(rename = "navigation_pose_request")]
+    GoalPose { request_id: u64 },
     #[serde(rename = "writeback_request")]
     Writeback(rerun_xr_adapters::control::Request),
     #[serde(rename = "link_request")]
@@ -3786,6 +3791,29 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 continue;
             }
         }
+        if let Request::GoalPose { request_id } = request {
+            let result = (|| {
+                let (store, policy, frame) = writeback
+                    .as_mut()
+                    .context("DimOS adapter unavailable")?
+                    .feedback_policy(&client)?;
+                let mut hub = app
+                    .hub
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?;
+                goal_feedback_session::observe(
+                    &mut hub,
+                    &store,
+                    &client.timeline,
+                    client.time,
+                    &policy,
+                    &frame,
+                    request_id,
+                )
+            })();
+            match result {Ok(frame)=>send(&mut socket,frame).await?,Err(error)=>send(&mut socket,json!({"type":"navigation_pose","request_id":request_id,"ok":false,"reason":error.to_string()})).await?,}
+            continue;
+        }
         if let Request::Writeback(request) = request {
             let id = request.id();
             let kind = request.kind();
@@ -4099,6 +4127,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                 Request::TextLog(_)
                 | Request::Table(_)
                 | Request::GeoView(_)
+                | Request::GoalPose { .. }
                 | Request::Writeback(_)
                 | Request::Link { .. } => unreachable!(),
                 Request::VideoFailed {

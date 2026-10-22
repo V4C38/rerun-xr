@@ -571,6 +571,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "230c5f1ca6a325a32553f8640d31ac9b49f2411e901e427570154868b46da4f7"
 
 [[package]]
+name = "bincode"
+version = "1.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "binrw"
 version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2105,6 +2114,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a257582fdcde896fd96463bf2d40eefea0580021c0712a0e2b028b60b47a837a"
 
 [[package]]
+name = "integer-encoding"
+version = "3.0.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8bb03732005da905c88227371639bf1ad885cc712789c011c31c5fb3ab3ccf02"
+
+[[package]]
 name = "ipnet"
 version = "2.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2857,6 +2872,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "parquet"
+version = "58.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d298093b2dec60289dce0684c986d0f7679e9dd15771c2c65406e1aaf604a704"
+dependencies = [
+ "ahash",
+ "arrow-array",
+ "arrow-buffer",
+ "arrow-data",
+ "arrow-ipc",
+ "arrow-schema",
+ "arrow-select",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "half",
+ "hashbrown",
+ "num-bigint",
+ "num-integer",
+ "num-traits",
+ "paste",
+ "seq-macro",
+ "snap",
+ "thrift",
+ "twox-hash",
+ "zstd",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3124,10 +3168,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "84b514d95a258be801fde8a1ff1c974f4a4841d9750f5d1d6690fc07a5ad4049"
 dependencies = [
  "anyhow",
+ "bincode",
  "byteorder",
  "cfg-if",
  "itertools 0.14.0",
+ "lz4_flex",
  "parking_lot",
+ "serde",
 ]
 
 [[package]]
@@ -3886,23 +3933,29 @@ dependencies = [
  "arrow",
  "crossbeam",
  "document-features",
+ "image",
  "indexmap",
  "itertools 0.15.0",
  "mcap",
  "memmap2",
  "parking_lot",
+ "parquet",
+ "puffin",
  "rayon",
  "re_arrow_util",
  "re_chunk",
  "re_error",
  "re_format",
  "re_lenses",
+ "re_lerobot",
  "re_log",
  "re_log_channel",
  "re_log_encoding",
  "re_log_msg",
  "re_log_types",
  "re_mcap",
+ "re_mp4_reader",
+ "re_parquet",
  "re_quota_channel",
  "re_sdk_types",
  "re_span",
@@ -3960,6 +4013,31 @@ dependencies = [
  "re_workspace_hack",
  "thiserror 2.0.21",
  "vec1",
+]
+
+[[package]]
+name = "re_lerobot"
+version = "0.39.0"
+source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
+dependencies = [
+ "ahash",
+ "arrow",
+ "itertools 0.15.0",
+ "parquet",
+ "re_arrow_util",
+ "re_chunk",
+ "re_lenses",
+ "re_lenses_core",
+ "re_log",
+ "re_log_types",
+ "re_mp4_reader",
+ "re_parquet",
+ "re_sdk_types",
+ "re_span",
+ "re_workspace_hack",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4173,6 +4251,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "re_mp4_reader"
+version = "0.39.0"
+source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
+dependencies = [
+ "arrow",
+ "itertools 0.15.0",
+ "re_chunk",
+ "re_log",
+ "re_log_types",
+ "re_sdk_types",
+ "re_span",
+ "re_tracing",
+ "re_video",
+ "re_workspace_hack",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "re_mutex"
 version = "0.39.0"
 source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
@@ -4181,6 +4277,25 @@ dependencies = [
  "re_byte_size",
  "re_log",
  "re_workspace_hack",
+]
+
+[[package]]
+name = "re_parquet"
+version = "0.39.0"
+source = "git+https://github.com/rerun-io/rerun?rev=da3164fcb09437b5b32375460a8626cd3f960ddd#da3164fcb09437b5b32375460a8626cd3f960ddd"
+dependencies = [
+ "arrow",
+ "bytes",
+ "parquet",
+ "re_arrow_util",
+ "re_chunk",
+ "re_log",
+ "re_log_types",
+ "re_sdk_types",
+ "re_span",
+ "re_tracing",
+ "re_workspace_hack",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -4808,6 +4923,7 @@ dependencies = [
  "futures",
  "half",
  "image",
+ "re_chunk_store",
  "re_log_encoding",
  "re_log_types",
  "re_sdk",
@@ -4964,6 +5080,7 @@ dependencies = [
  "tobj",
  "tokio",
  "tonic",
+ "ureq",
 ]
 
 [[package]]
@@ -5375,6 +5492,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5b3dc8af474f516a851ff4bd12db780f948b9250ad37211e4eec0bccea54e01b"
 
 [[package]]
+name = "snap"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
+
+[[package]]
 name = "socket-pktinfo"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5740,6 +5863,17 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "thrift"
+version = "0.17.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e54bc85fc7faa8bc175c4bab5b92ba8d9a3ce893d0e9f42cc455c8ab16a9e09"
+dependencies = [
+ "byteorder",
+ "integer-encoding",
+ "ordered-float",
 ]
 
 [[package]]

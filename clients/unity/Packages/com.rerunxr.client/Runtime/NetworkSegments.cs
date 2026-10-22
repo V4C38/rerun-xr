@@ -18,6 +18,7 @@ namespace RerunXR.Client
         sealed class Transfer{public ulong Id;public byte[] Bytes=Array.Empty<byte>();public int Offset,Count;}
         readonly Transfer?[] active=new Transfer?[2];readonly ulong[] latest=new ulong[2];
         public long BufferedBytes{get;private set;}public long PeakBytes{get;private set;}
+        public ulong LatestKnownTransferId=>Math.Max(latest[0],latest[1]);
         public int ActiveCount=>(active[0]==null?0:1)+(active[1]==null?0:1);
         public static bool IsSegment(byte[] bytes)=>bytes.Length>=4&&bytes[0]=='N'&&bytes[1]=='S'&&bytes[2]=='E'&&bytes[3]=='G';
         public NetworkFrame? Accept(byte[] frame,bool negotiated)

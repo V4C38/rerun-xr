@@ -210,7 +210,8 @@ impl StoreHub {
                     .as_ref()
                     .and_then(|m| m["mesh_resolved"].as_str())
                     .map(Path::new)
-                    .and_then(Path::parent);
+                    .and_then(Path::parent)
+                    .or(recording.import_resource_root.as_deref());
                 let mut hash = Sha256::new();
                 hash.update(bytes);
                 hash.update(media.unwrap_or("").as_bytes());

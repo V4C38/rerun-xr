@@ -15,7 +15,8 @@ args = parser.parse_args()
 subprocess.run([sys.executable, 'scripts/verify-point-highlight-package.py', '--apk',
                 str(args.apk), '--build-log', str(args.build_log)], check=True)
 required = ['DiskResourceCache', 'ResourceCacheScope', 'ResourceContentId',
-            'ValidateResourceFrame', 'ReadResourceOrTransportAsync',
+            'ValidateResourceFrame', 'ReceiveAsync', 'CompleteResourceLookupsAsync',
+            'CheckReceiveLifetime',
             'ConfigureResourceCache', 'DrawResourceCache', 'ClearResourceCache']
 with zipfile.ZipFile(args.apk) as package:
     metadata = package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')

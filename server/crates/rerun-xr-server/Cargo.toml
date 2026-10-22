@@ -29,6 +29,7 @@ rerun_xr_geo = { path = "../rerun_xr_geo" }
 tokio-util = {version="0.7",features=["rt"]}
 
 [dev-dependencies]
+re_chunk_store.workspace = true
 tempfile.workspace = true
 re_log_encoding.workspace = true
 half = "=2.7.1"

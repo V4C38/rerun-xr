@@ -93,6 +93,8 @@ pub struct CatalogEntry {
 }
 
 pub struct Recording {
+    #[cfg(feature = "ros")]
+    pub(crate) import_resource_root: Option<std::path::PathBuf>,
     #[cfg(feature = "splats")]
     splat_cache: splats::cache::Cache,
     pub(crate) tensor_ranges: tensors::RangeCache,
@@ -111,6 +113,8 @@ impl Recording {
     pub(crate) fn from_db(db: EntityDb) -> Self {
         let transforms = TransformResolutionCache::new(&db);
         Self {
+            #[cfg(feature = "ros")]
+            import_resource_root: None,
             db,
             transforms,
             #[cfg(feature = "volumes")]
@@ -439,3 +443,5 @@ pub mod bar_charts;
 pub mod state_timeline;
 
 pub mod line_radii;
+
+pub mod navigation_pose;

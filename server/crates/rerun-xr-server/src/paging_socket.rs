@@ -530,6 +530,35 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
             .await?;
             continue;
         }
+        if let Request::GoalPose { request_id } = request {
+            let result = async {
+                let (store, policy, frame) = writeback
+                    .as_mut()
+                    .context("DimOS adapter unavailable")?
+                    .feedback_policy(&connection.client)?;
+                let timeline = connection.client.timeline.clone();
+                let cursor = connection.client.time;
+                if owner.source().is_some() {
+                    tokio::time::timeout(
+                        std::time::Duration::from_millis(250),
+                        crate::paging_inspection::navigation_pose(
+                            &owner, &store, &timeline, cursor, &policy, &frame, request_id,
+                        ),
+                    )
+                    .await
+                    .context("Pose dependency admission timed out; arrival remains unverified")?
+                } else {
+                    owner.with_metadata(|hub| {
+                        crate::goal_feedback_session::observe(
+                            hub, &store, &timeline, cursor, &policy, &frame, request_id,
+                        )
+                    })
+                }
+            }
+            .await;
+            match result {Ok(frame)=>send(&mut socket,frame).await?,Err(error)=>send(&mut socket,json!({"type":"navigation_pose","request_id":request_id,"ok":false,"reason":error.to_string()})).await?,}
+            continue;
+        }
         if let Request::Writeback(request) = request {
             let id = request.id();
             let kind = request.kind();

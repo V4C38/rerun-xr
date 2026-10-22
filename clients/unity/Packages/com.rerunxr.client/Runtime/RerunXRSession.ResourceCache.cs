@@ -74,6 +74,7 @@ namespace RerunXR.Client
         }
         async Task<string?> CompleteResourceLookupsAsync(CancellationToken cancellation)
         {
+            CheckReceiveLifetime(cancellation);
             var misses = new List<ulong>(); string? published = null;
             foreach (var pair in resourceLookups.Where(pair => pair.Value.IsCompleted).ToArray()) {
                 resourceLookups.Remove(pair.Key);
@@ -86,6 +87,7 @@ namespace RerunXR.Client
                             var header = BinaryHeader.Read(lease.Frame);
                             if (header.BlobId != pair.Key) throw new InvalidDataException("Cached requested identity mismatch");
                             ValidateResourceFrame(header, lease.Frame);
+                            CheckReceiveLifetime(cancellation);
                             PublishResourceFrame(header, lease.Frame);
                             if (Blobs.Get(pair.Key) != null) { ResourceCacheHits++; if (recentResourceHits.Count == 256) recentResourceHits.Dequeue(); recentResourceHits.Enqueue(pair.Key); published = header.FourCC; continue; }
                         } catch (Exception exception) when (exception is InvalidDataException || exception is ArgumentException || exception is OverflowException) {
@@ -102,23 +104,6 @@ namespace RerunXR.Client
             }
             if (published != null) await RequestMissingAsync(cancellation);
             return published;
-        }
-        async Task<string?> ReadResourceOrTransportAsync(CancellationToken cancellation)
-        {
-            // Exactly one socket read survives a cache-generated ReceiveAsync result.
-            resourceTransportRead ??= ReadTransportAsync(connectionLifetime.Token);
-            while (true) {
-                cancellation.ThrowIfCancellationRequested();
-                // Prioritize complete network control frames (including Stop/ACK/source activation).
-                if (resourceTransportRead.IsCompleted) { resourceTransport = await resourceTransportRead; resourceTransportRead = null; return null; }
-                var published = await CompleteResourceLookupsAsync(cancellation);
-                if (published != null) return published;
-                var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                using (cancellation.Register(() => canceled.TrySetCanceled())) {
-                    var waits = resourceLookups.Values.Cast<Task>().Concat(new Task[] { resourceTransportRead, canceled.Task });
-                    await Task.WhenAny(waits);
-                }
-            }
         }
         (WebSocketMessageType Kind, byte[] Bytes) TakeResourceTransport() { var value = resourceTransport; resourceTransport = default; return value; }
     }

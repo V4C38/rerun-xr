@@ -2,7 +2,7 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: complete standalone source importing, source-bound goal feedback and native distribution qualification.** [Calibrated look-through cameras](docs/CAMERA_LOOK_THROUGH.md), spatial parity, compressed transport and client connection recovery pass their software gates. Go2,
+**Active work: qualify the expanded host distribution and finish the contiguous 24-hour software soak.** Standalone [source importing](docs/SOURCE_IMPORT.md) and [source-bound goal feedback](docs/GOAL_FEEDBACK.md) pass their software source, wire, Unity and signed-package gates. [Calibrated look-through cameras](docs/CAMERA_LOOK_THROUGH.md), spatial parity, compressed transport and client connection recovery pass their software gates. Go2,
 M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay, dataframe tables, state timelines, bar charts and geographic maps pass their
 software gates. See [Geo source provenance](docs/recordings/geo.json) and [Geo protocol](docs/PROTOCOL-GEO.md).
 See [state/bar source semantics and limits](docs/STATE_TIMELINE_BAR_CHART.md).
@@ -15,7 +15,7 @@ package checks; real finite-lifetime/DELETEALL evidence remains missing. Continu
 and [progress record](docs/PROGRESS.md). Checkpoints cover entire visible features
 through verification. Develop on **main**. The broader M2 catalogue remains tracked.
 
-Recorded [Audio views](docs/AUDIO.md), [DimOS controls and shared playback links](docs/PROTOCOL_CONTROLS.md), [network budgets](docs/NETWORK_TRANSPORT.md) and [saved workspace settings](docs/presentation-settings.md) now have passing source, protocol, managed and actual Unity checks. Their fresh development-signed Android ARM64 IL2CPP package passes all retained-feature checks. Controls require explicit host configuration; a delivery acknowledgement does not establish robot arrival. Physical headset, audio, robot and performance gates remain open.
+Recorded [Audio views](docs/AUDIO.md), [DimOS controls and shared playback links](docs/PROTOCOL_CONTROLS.md), [network budgets](docs/NETWORK_TRANSPORT.md) and [saved workspace settings](docs/presentation-settings.md) now have passing source, protocol, managed and actual Unity checks. Their fresh development-signed Android ARM64 IL2CPP package passes all retained-feature checks. Controls require explicit host configuration; a delivery acknowledgement does not establish robot arrival. Configured original robot-pose observations require fresh source-time and wall-time holds to complete a goal. Physical headset, audio, robot and performance gates remain open.
 
 [XR recording navigation](docs/RECORDING_BROWSER.md), [varying line/arrow radii and picking](docs/LINE_RADII.md), [point hover/selection rims](docs/POINT_HIGHLIGHTS.md) and compatible image/points/document/scalar views now pass integrated software and signed-package checks. The [live GC/query-cache fix](docs/LIVE_MEMORY_QUALIFICATION.md) passes a continuous local 30-minute recording-derived qualification; the separate 24-hour soak is running.
 
@@ -36,6 +36,8 @@ Finder: open `~/Applications/Rerun XR Workspace.app` to start the existing Unity
 See [development progress](docs/PROGRESS.md) for implemented local checkpoints, reproduction commands and the remaining device gates. Setup smoke builds are separate from product milestone verification.
 
 Local replay: `scripts/dev run -- cargo run --manifest-path server/Cargo.toml -p rerun-xr-server -- --robotics-fixture`. Open the host's printed local status URL, then use the Unity `Replay` scene's Connect wizard with its QR code or IP/PIN and matching-code approval. See [connectivity](docs/CONNECTIVITY.md). The fixture shows points, a wireframe box, a trajectory and an unsupported-data diagnostic. Space toggles the workspace and arrow keys scrub. The [protocol](PROTOCOL.md) describes this implemented subset. Run `scripts/dev run -- python3 scripts/verify-local.py` for portable verification.
+
+Ordinary local files, supported dataset directories and HTTP inputs use the pinned upstream importers through `rerun-xr-server open PATH_OR_URL` or `--file PATH_OR_URL`. Images, video, raw Parquet and LeRobot preserve importer StoreIDs, source rows and clocks. Multi-episode imports require explicit recording selection; see [source importing](docs/SOURCE_IMPORT.md) for admission bounds and optional-media requirements.
 
 Ordinary RRD files now use indexed, bounded replay by default. `--replay-memory-mib`
 sets the shared 512–16384 MiB allowance (default 2048); `--paging-cache` selects the
@@ -73,7 +75,7 @@ and changing 4D epochs; headset performance remains pending. Evidence and setup 
 tracked in [progress](docs/PROGRESS.md#static-and-4d-mri-volumes-21-october).
 
 Video replay accepts `VideoStream` and `AssetVideo`/`VideoFrameReference` from
-RRD or MCAP files opened with `--file`. The client negotiates actual H.264, H.265,
+RRD/MCAP recordings or supported video files opened with `--file` or `open`. The client negotiates actual H.264, H.265,
 AV1, VP8 and VP9 decoder availability, with two 1280×720 decoders by default;
 unsupported/oversized/additional streams use server JPEG fallback at 5 Hz.
 The host needs FFmpeg on PATH for that fallback (or `RERUN_XR_FFMPEG` pointing to

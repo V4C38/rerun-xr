@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 namespace RerunXR.Presentation
 {
-    /// <summary>One acknowledged navigation goal; delivery never implies physical arrival.</summary>
+    /// <summary>One source-bound navigation goal, including pending delivery; delivery never implies arrival.</summary>
     public sealed class NavigationGoalMarker:MonoBehaviour
     {
         WorkspacePresenter owner;Mesh ring;Material material;string store;uint view;bool active;

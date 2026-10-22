@@ -80,3 +80,7 @@ Software acceptance uses original Go2 bytes, the unmodified local DimOS WebSocke
 module without any robot module, and the unmodified pinned native Viewer on
 loopback. Physical robot calibration, navigation/arrival, controllers and headset
 execution remain hardware gates.
+
+## Optional source pose feedback
+
+The optional advertised `capabilities.writeback.goal_feedback` policy enables read-only, correlated `navigation_pose_request` / `navigation_pose` controls. Original Transform3D observations, explicit calibration/tolerances, bounded eager/paged queries and marker confirmation are specified in [GOAL_FEEDBACK.md](GOAL_FEEDBACK.md). Command delivery remains separate from source-observed goal tolerance and physical robot arrival. Legacy hosts/clients retain their existing behavior.

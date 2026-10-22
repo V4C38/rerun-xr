@@ -1,11 +1,12 @@
 //! Per-WebSocket robot controls. This state is intentionally outside transactional scene clones.
 use crate::ClientSession;
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use rerun_xr_adapters::{actor, control};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
 pub(crate) struct Writeback {
+    feedback_poll: std::time::Instant,
     navigation: Option<rerun_xr_adapters::navigation::NavigationFrame>,
     handle: actor::Handle,
     client: actor::Client,
@@ -32,6 +33,7 @@ impl Writeback {
             mapping.validate()?;
         }
         Ok(Self {
+            feedback_poll: std::time::Instant::now() - std::time::Duration::from_secs(1),
             navigation,
             client: handle.register()?,
             status: handle.subscribe(),
@@ -46,10 +48,52 @@ impl Writeback {
     }
     pub(crate) fn capability(&self) -> Value {
         if self.handle.connected() {
-            json!({"available":true,"configured":true,"reason":null,"kinds":if self.navigation.is_some(){vec!["click","twist","stop","heartbeat"]}else{vec!["twist","stop","heartbeat"]},"target":"dimos"})
+            json!({"available":true,"configured":true,"reason":null,"kinds":if self.navigation.is_some(){vec!["click","twist","stop","heartbeat"]}else{vec!["twist","stop","heartbeat"]},"target":"dimos","goal_feedback":self.feedback_capability()})
         } else {
-            json!({"available":false,"configured":true,"reason":"DimOS transport disconnected","kinds":[],"target":"dimos"})
+            json!({"available":false,"configured":true,"reason":"DimOS transport disconnected","kinds":[],"target":"dimos","goal_feedback":self.feedback_capability()})
         }
+    }
+    fn feedback_capability(&self) -> Option<Value> {
+        let n = self.navigation.as_ref()?;
+        let feedback = n.feedback.as_ref()?;
+        let mut value = serde_json::to_value(feedback).ok()?;
+        value["store_id"] = json!(n.store_id);
+        value["space_origin"] = json!(n.space_origin);
+        value["frame_id"] = json!(n.frame_id);
+        value["planner_from_origin"] = json!(n.planner_from_origin);
+        Some(value)
+    }
+    pub(crate) fn feedback_policy(
+        &mut self,
+        session: &ClientSession,
+    ) -> Result<(
+        String,
+        rerun_xr_adapters::navigation::NavigationFeedback,
+        String,
+    )> {
+        ensure!(
+            self.feedback_poll.elapsed() >= std::time::Duration::from_millis(200),
+            "Goal pose observation limited to 5 Hz"
+        );
+        self.feedback_poll = std::time::Instant::now();
+        let navigation = self
+            .navigation
+            .as_ref()
+            .context("Navigation calibration unavailable")?;
+        let feedback = navigation
+            .feedback
+            .as_ref()
+            .context("Goal pose feedback not configured")?;
+        ensure!(
+            session.store.as_deref() == Some(navigation.store_id.as_str())
+                && session.timeline == feedback.timeline,
+            "Goal pose feedback source differs from configured exact recording/timeline"
+        );
+        Ok((
+            navigation.store_id.clone(),
+            feedback.clone(),
+            navigation.frame_id.clone(),
+        ))
     }
     /// Source switches revoke this client immediately; a different controller retains its lease.
     pub(crate) fn reset_source(&mut self) -> Result<()> {
@@ -246,6 +290,7 @@ mod tests {
         let mut control = Writeback::new(
             adapter.handle(),
             Some(rerun_xr_adapters::navigation::NavigationFrame {
+                feedback: None,
                 store_id: session.store.clone().unwrap(),
                 space_origin: "/".into(),
                 frame_id: "world".into(),

@@ -19,6 +19,30 @@ namespace RerunXR.Client
         readonly Dictionary<ulong,Pending> pending=new Dictionary<ulong,Pending>();
         readonly HashSet<string> kinds=new HashSet<string>(StringComparer.Ordinal);
         ulong next;bool disposed;
+        ulong poseRequest; TaskCompletionSource<JObject>? poseReply;
+        public GoalFeedbackConfiguration? GoalFeedbackConfiguration { get; private set; }
+        public async Task<JObject> ObservePoseAsync(CancellationToken cancellation)
+        {
+            if(disposed)throw new ObjectDisposedException(nameof(WritebackCommands));
+            if(GoalFeedbackConfiguration==null)throw new InvalidOperationException("Goal pose feedback not configured");
+            if(poseReply!=null)throw new InvalidOperationException("Previous pose observation pending");
+            var reply=new TaskCompletionSource<JObject>(TaskCreationOptions.RunContinuationsAsynchronously);poseReply=reply;poseRequest=checked(++next);
+            using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(cancellation))
+            using(deadline.Token.Register(()=>reply.TrySetCanceled()))
+            {
+                deadline.CancelAfter(TimeSpan.FromSeconds(2));
+                try {await send(new {type="navigation_pose_request",request_id=poseRequest},deadline.Token);return await reply.Task;}
+                finally{if(ReferenceEquals(poseReply,reply))poseReply=null;}
+            }
+        }
+        public void ReceivePose(JObject frame)
+        {
+            if(frame["request_id"]?.Type!=JTokenType.Integer||poseReply==null)return;
+            if(StrictJson.Unsigned64(frame["request_id"])!=poseRequest)return;
+            if(frame["ok"]?.Type!=JTokenType.Boolean)poseReply.TrySetException(new InvalidOperationException("Malformed pose observation"));
+            else if((bool)frame["ok"]!)poseReply.TrySetResult((JObject)frame.DeepClone());
+            else poseReply.TrySetException(new InvalidOperationException((string?)frame["reason"]??"Recorded pose unavailable"));
+        }
         public bool Available {get;private set;}
         public bool Configured {get;private set;}
         public string? Reason {get;private set;}
@@ -29,6 +53,7 @@ namespace RerunXR.Client
         public bool Supports(string kind)=>Available&&kinds.Contains(kind);
         public void Configure(JObject? capability)
         {
+            GoalFeedbackConfiguration=capability?["goal_feedback"] is JObject feedback?RerunXR.Client.GoalFeedbackConfiguration.Read(feedback):null;
             kinds.Clear();Available=(bool?)capability?["available"]==true;Configured=(bool?)capability?["configured"]==true||Available;Reason=(string?)capability?["reason"];
             if(capability?["kinds"] is JArray list&&list.Count<=4)
                 foreach(var item in list)if(item.Type==JTokenType.String){var kind=(string)item!;if(kind=="click"||kind=="twist"||kind=="stop"||kind=="heartbeat")kinds.Add(kind);}
@@ -88,8 +113,8 @@ namespace RerunXR.Client
             else item.Reply.TrySetException(new InvalidOperationException((string?)frame["reason"]??"Command delivery failed"));
         }
         public void SourceChanged(){SourceRevision=checked(SourceRevision+1);CancelPending("Recording changed");}
-        public void Reset(string reason){CancelPending(reason);Available=false;Configured=false;kinds.Clear();Reason=reason;CapabilityChanged?.Invoke();}
-        void CancelPending(string reason){foreach(var item in pending.Values)item.Reply.TrySetException(new InvalidOperationException(reason));}
+        public void Reset(string reason){CancelPending(reason);Available=false;Configured=false;GoalFeedbackConfiguration=null;kinds.Clear();Reason=reason;CapabilityChanged?.Invoke();}
+        void CancelPending(string reason){poseReply?.TrySetException(new InvalidOperationException(reason));foreach(var item in pending.Values)item.Reply.TrySetException(new InvalidOperationException(reason));}
         public void Dispose(){if(disposed)return;disposed=true;Reset("Session closed");}
     }
 }

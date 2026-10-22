@@ -173,11 +173,11 @@ fn append_wires(
     let next = out.wires.len();
     let index = *styles.entry((radius.to_bits(), screen)).or_insert_with(|| {
         out.wires.push(LineTile {
-            radii: None,
+            radii: (radius == 0.).then(|| rerun_xr_protocol::lines::LineRadii::Strips(vec![])),
             strips: vec![],
             colours: vec![],
-            radius,
-            screen_space: screen,
+            radius: if radius == 0. { 1. } else { radius },
+            screen_space: screen && radius != 0.,
         });
         next
     });
@@ -205,11 +205,15 @@ fn append_wires(
         }
         tile.strips.push(points);
         tile.colours.push(rgba);
+        if let Some(rerun_xr_protocol::lines::LineRadii::Strips(values)) = &mut tile.radii {
+            values.push(if screen { -radius } else { radius });
+        }
     }
     Ok(())
 }
 /// All geometry remains under the current W. Per-archetype translation, axis-angle,
 /// quaternion and dimensions follow W * pose[i] * center[i] * axis[i] * quat[i] * size[i].
+#[cfg(test)]
 pub fn extract(
     db: &EntityDb,
     query: &LatestAtQuery,
@@ -218,7 +222,20 @@ pub fn extract(
     archetype: &str,
     options: &GeometryOptions,
 ) -> Result<Option<PosedSolids>> {
-    extract_impl(db, query, path, world, archetype, options, false)
+    extract_impl(db, query, query, path, world, archetype, options, false)
+}
+/// Geometry epochs and current annotation inheritance have independent clocks.
+#[allow(clippy::too_many_arguments)]
+pub fn extract_styled(
+    db: &EntityDb,
+    query: &LatestAtQuery,
+    styles: &LatestAtQuery,
+    path: &EntityPath,
+    world: &Affine,
+    archetype: &str,
+    options: &GeometryOptions,
+) -> Result<Option<PosedSolids>> {
+    extract_impl(db, query, styles, path, world, archetype, options, false)
 }
 pub fn bounds(
     db: &EntityDb,
@@ -228,11 +245,13 @@ pub fn bounds(
     archetype: &str,
     options: &GeometryOptions,
 ) -> Result<Option<PosedSolids>> {
-    extract_impl(db, query, path, world, archetype, options, true)
+    extract_impl(db, query, query, path, world, archetype, options, true)
 }
+#[allow(clippy::too_many_arguments)]
 fn extract_impl(
     db: &EntityDb,
     query: &LatestAtQuery,
+    styles: &LatestAtQuery,
     path: &EntityPath,
     world: &Affine,
     archetype: &str,
@@ -343,7 +362,7 @@ fn extract_impl(
     let classes = latest
         .component_batch::<c::ClassId>(classes)
         .unwrap_or_default();
-    let annotations = crate::annotations::inherited(db, query, path);
+    let annotations = crate::annotations::inherited(db, styles, path);
     let marker = crate::ros::cards::provenance(db, query, path);
     let cylinder_radii = marker
         .as_ref()
@@ -437,6 +456,7 @@ fn extract_impl(
             .map(|v| v.0.0.to_be_bytes())
             .or_else(|| info.and_then(|v| v.color).map(|v| v.0.to_be_bytes()))
             .or_else(|| info.map(|v| crate::annotations::auto_color(v.id)))
+            .or_else(|| class.map(crate::annotations::auto_color))
             .unwrap_or_else(|| crate::annotations::entity_color(path));
         let mut rgba = wire_rgba;
         if fill == c::FillMode::TransparentFillMajorWireframe {
@@ -457,7 +477,7 @@ fn extract_impl(
             (0.5, true)
         };
         ensure!(
-            stroke.is_finite() && stroke > 0.,
+            stroke.is_finite() && stroke >= 0.,
             "Invalid primitive stroke radius"
         );
         if kind == Primitive::Capsule {

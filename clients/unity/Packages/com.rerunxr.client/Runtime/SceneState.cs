@@ -93,6 +93,7 @@ namespace RerunXR.Client
             }
             var replacement = new Dictionary<PresentationKey, SceneEntity>();
             var representations = new List<SceneEntity>();
+            long axisFrames=0;
             foreach (var source in snapshot.entities)
             {
                 if (source == null || source.attachments == null || source.attachments.Length > 16 || replacement.ContainsKey(source.Key))
@@ -129,6 +130,7 @@ namespace RerunXR.Client
                 if (entity.kind == "grid_map") GridParameters.Read(entity.Parameters, entity.blob_ids);
                 if(entity.kind=="mesh") {var draws=MeshDrawParameters.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);foreach(var id in entity.blob_ids){var bytes=blobs?.Get(id);if(bytes!=null)draws.ValidateTile(id,new MeshTile(bytes), poseId => { var poseBytes=blobs?.Get(poseId);return poseBytes==null?null:new PoseWire(poseBytes); });}}
                 if(entity.kind=="points"||entity.kind=="lines"||entity.kind=="skeleton"||entity.kind=="instances") PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);
+                if(entity.kind=="lines"){var axes=AxisPresentation.ReadDraws(entity.Parameters,entity.blob_ids);if(axes.Length>0){axisFrames+=axes.Sum(draw=>(long)draw.Value.RootFromAxes.Length);if(axisFrames>AxisPresentation.MaximumFrames)throw new InvalidDataException("Aggregate transform axes frame admission exceeded");}}
                 if((entity.kind=="image"||entity.kind=="image_overlay_panel")&&(entity.Parameters["image_layers"]!=null||entity.Parameters["overlay_layers"]!=null)) ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if (entity.kind == "depth" || entity.kind == "depth_panel")
                 {

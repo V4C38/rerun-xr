@@ -24,5 +24,6 @@ namespace RerunXR.Presentation
         public float? RadiusScale;
         public float MaxWorldRadius,MaxScreenRadius;
         public bool HasArgumentCount,TextureOpaque;
+        public bool AxisArrows;
     }
 }

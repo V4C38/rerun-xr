@@ -210,6 +210,88 @@ impl StoreHub {
                 .into_iter()
                 .map(|d| d.component)
                 .collect::<BTreeSet<_>>();
+            if (present.contains(&component("TransformAxes3D", "axis_length"))
+                || present.contains(&component("TransformAxes3D", "show_frame")))
+                && exact.is_none_or(|request| {
+                    request.path == path.to_string() && request.source_kind == "TransformAxes3D"
+                })
+            {
+                let length = component("TransformAxes3D", "axis_length");
+                let primary = if recording
+                    .db
+                    .latest_at(&current, path, [length])
+                    .component_batch::<c::AxisLength>(length)
+                    .is_some()
+                {
+                    length
+                } else {
+                    component("TransformAxes3D", "show_frame")
+                };
+                let request = crate::sampling::SamplingQuery {
+                    rate_class: "points",
+                    timeline: name,
+                    cursor,
+                    cap,
+                    temporal,
+                };
+                if let Some(mut sample) =
+                    crate::sampling::sample(recording, &request, path, primary)?
+                {
+                    if let Some(exact) = exact {
+                        sample.time = exact.sample_time;
+                    }
+                    let geometry = LatestAtQuery::new(name, sample.time);
+                    if let Some(value) = crate::axes::presentation(
+                        &recording.db,
+                        &geometry,
+                        &current,
+                        path,
+                        &forest,
+                        &recording.transforms,
+                        options,
+                    )? && value.show_frame
+                    {
+                        let mut labels = Vec::new();
+                        for frame in value.axis_frames {
+                            if admitted >= candidate_limit {
+                                result.reduced_candidates += 1;
+                                continue;
+                            }
+                            let (text, truncated) = bounded_text(&frame.frame, 1024);
+                            if text_bytes + text.len() > 256 * 1024 {
+                                result.truncated_text += 1;
+                                continue;
+                            }
+                            admitted += 1;
+                            text_bytes += text.len();
+                            result.truncated_text += usize::from(truncated);
+                            labels.push(Label {
+                                anchor: [
+                                    frame.root_from_axes[9] as f32,
+                                    frame.root_from_axes[10] as f32,
+                                    frame.root_from_axes[11] as f32,
+                                ],
+                                text: text.to_owned(),
+                                rgba: [204, 204, 204, 255],
+                                height_world: None,
+                                source_instance: frame.source_instance,
+                                pose_index: 0,
+                            });
+                        }
+                        result.entities.push(LabelEntity {
+                            source_kind: "TransformAxes3D".into(),
+                            content_sample_time: sample.time,
+                            path: path.to_string(),
+                            sample_time: sample.time,
+                            source_hz: sample.source_hz,
+                            delivered_hz: sample.delivered_hz,
+                            labels,
+                            reason: (!value.diagnostics.is_empty())
+                                .then(|| value.diagnostics.join("; ")),
+                        });
+                    }
+                }
+            }
             let prefixes = [
                 "Points3D",
                 "Boxes3D",

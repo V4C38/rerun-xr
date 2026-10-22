@@ -51,6 +51,9 @@ pub fn apply(
                 .get(path)
                 .context("Missing stable historical geometry identity")?;
             for archetype in archetypes {
+                if archetype == rerun_xr_ingest::axes::ARCHETYPE && !client.transform_axes {
+                    continue;
+                }
                 let mesh = archetype == "rerun.archetypes.Mesh3D";
                 let class = if mesh {
                     scene_parts::Class::Meshes

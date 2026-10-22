@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: remaining spatial parity and distribution**, following Go2, M3
+**Current delivery: final distribution qualification**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -19,7 +19,7 @@ gates are tracked separately.
 | --- | --- | --- |
 | M0 — Spikes | Local/remote read paths, SDK0.32 direct/proxy, standalone0.39 proxy and actual DimOS dispatcher verified | Physical DimOS runtime and S2–S6 device measurements |
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
-| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Transform axes, round line caps/joins and primitive style parity, authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
@@ -33,6 +33,10 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Spatial parity accepted
+
+TransformAxes3D current/named frames, shared local geometry, native triangular heads and frame labels; round line caps/joins with matching picks; and primitive clamped styles/annotation colors/rotations now pass the feature gate. The fully merged release host passes 120 eager and 120 paged checks, with exact source bytes matching the actual Unity GPU input. Unity passes 36 checks/11 pixel probes, original Go2 compressed/30-second replay passes, and the merged workspace passes 643 Rust tests (19 ignored), strict Clippy and managed checks. Fresh signed ARM64 IL2CPP package guards pass (APK SHA-256 `eec9da4948f623015b0757a243a0d235f5120c2da098d602ca945bc2711dc6cb`). See [implementation and evidence](SPATIAL_PARITY.md). Authentic ROS finite-lifetime/DELETEALL evidence and physical gates remain open; this does not declare the overall M2 exit gate complete.
 
 ## Client connection recovery accepted
 
@@ -48,10 +52,10 @@ The renewed source audit found concrete gaps beyond the previously listed mappin
 live cache and distribution work. These stay open until their complete feature
 acceptance passes:
 
-- Transform-axis presentation, round line caps/joins and native primitive style parity.
+- Transform-axis presentation, round line caps/joins and native primitive style parity now pass the complete feature gate below.
 - DAE and PLY import is accepted below; retain its original-asset regression.
 - Negotiated zstd transport and persistent resource caching now pass their complete software feature gates below.
-- Client transport recovery: hello deadline, bounded trusted-host retry/backoff and source-bound replay-state restoration, with explicit retry/cancel controls. The audit found that existing reconnect checks exercised manual reconnects rather than automatic socket recovery.
+- Client transport recovery now passes the complete feature gate above, including actual socket interruptions and explicit retry/cancel controls. Preserve the original-source restoration and authoritative-acceptance regressions.
 - SDK file/gRPC compatibility passes on macOS ARM64 and Linux x86_64; final distribution qualification remains.
 
 ## Persistent resource caching (software accepted)

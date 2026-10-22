@@ -17,7 +17,8 @@ RWStructuredBuffer<PickCandidate> _Candidates;
 StructuredBuffer<PickCandidate> _InputCandidates;
 RWStructuredBuffer<PickCandidate> _Result;
 Texture2D<float4> _SurfaceTexture;SamplerState sampler_SurfaceTexture;
-float2 _ProjectionPixelScale;
+float4 _ProjectionPixelScale;
+uint _AxisArrows;
 float4 _SurfaceRoot,_SurfaceWorld,_SurfaceUv,_DepthRange;float _SurfaceAlpha,_SurfaceDistance;uint _HasSurfaceTexture,_Colormap;
 uint _Orthographic;
 uint _OwnerIndex,_HasArgumentCount,_ArgumentIndex;
@@ -43,7 +44,7 @@ PickCandidate Sphere(float3 center,float radius,uint index)
 PickCandidate Disc(float3 center,float radius,uint index)
 {
     PickCandidate result=Miss();float denominator=dot(_RayDirection,_CameraForward);
-    if(abs(denominator)<1e-8||!isfinite(radius)||radius<0)return result;
+    if(abs(denominator)<1e-8||!isfinite(radius)||radius<=0)return result;
     float t=dot(center-_RayOrigin,_CameraForward)/denominator;
     float3 hit=_RayOrigin+_RayDirection*t;
     if(t<0||t>_MaxDistance||!InView(hit)||dot(hit-center,hit-center)>radius*radius)return result;
@@ -79,21 +80,45 @@ PickCandidate Triangle(float3 a,float3 b,float3 c,uint index)
     float inverse=1/determinant;float3 s=_RayOrigin-a;float u=inverse*dot(s,h);if(u<0||u>1)return p;float3 q=cross(s,e1);float v=inverse*dot(_RayDirection,q);if(v<0||u+v>1)return p;
     float t=inverse*dot(e2,q);if(t<0||t>_MaxDistance||!InView(_RayOrigin+_RayDirection*t))return p;p.distance=t;p.root=mul(_WorldToRoot,float4(_RayOrigin+_RayDirection*t,1)).xyz;p.index=index;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;return p;
 }
-// Match the actual line renderer's two billboard triangles, including its hard
-// segment ends. A capsule would incorrectly select invisible endpoint regions.
+// Match the rendered endpoint-offset body, round endpoint/join discs, and
+// optional native axis triangle; never substitute an infinite-width capsule.
 float3 SegmentOffset(float3 a,float3 b,float3 at,float radius)
 {
     if((asuint(radius)&0x80000000u)!=0u){float za=dot(a-_CameraPosition,_CameraForward),zb=dot(b-_CameraPosition,_CameraForward);
         float2 da=float2(dot(a-_CameraPosition,_CameraRight),dot(a-_CameraPosition,_CameraUp));float2 db=float2(dot(b-_CameraPosition,_CameraRight),dot(b-_CameraPosition,_CameraUp));
-        if(_Orthographic==0u){da/=max(.001,za);db/=max(.001,zb);}float2 d=(db-da)*_ProjectionPixelScale;float2 n=float2(-d.y,d.x)/max(.001,length(d));float3 normal=_CameraRight*n.x+_CameraUp*n.y;
+        if(_Orthographic==0u){da/=max(.001,za);db/=max(.001,zb);}float2 d=(db-da)*_ProjectionPixelScale.xy;float2 n=float2(-d.y,d.x)/max(.001,length(d));float3 normal=_CameraRight*n.x+_CameraUp*n.y;
         return normal*abs(radius)*_WorldUnitsPerPixel*(_Orthographic!=0u?1:dot(at-_CameraPosition,_CameraForward));
     }
     float3 normal=cross(b-a,_CameraPosition-at);normal/=max(.00001,length(normal));return normal*radius*_RadiusScale;
 }
+float LinePixelRadius(float3 a,float3 b,float3 at,float radius)
+{
+    if((asuint(radius)&0x80000000u)!=0u)return abs(radius);
+    float3 normal=cross(b-a,_CameraPosition-at);normal/=max(.00001,length(normal));
+    float4 center=mul(_WorldToClip,float4(at,1)),offset=mul(_WorldToClip,float4(at+normal*radius*_RadiusScale,1));
+    return length((offset.xy/max(.001,offset.w)-center.xy/max(.001,center.w))*_ProjectionPixelScale.zw*.5);
+}
 PickCandidate Segment(float3 a,float3 b,float radiusA,float radiusB,uint index)
 {
     float3 offsetA=SegmentOffset(a,b,a,radiusA),offsetB=SegmentOffset(a,b,b,radiusB);
-    PickCandidate first=Triangle(a-offsetA,b-offsetB,b+offsetB,index),second=Triangle(a-offsetA,b+offsetB,a+offsetA,index);if(Better(second,first))return second;return first;
+    float pixelA=LinePixelRadius(a,b,a,radiusA),pixelB=LinePixelRadius(a,b,b,radiusB);
+    float depthA=dot(a-_CameraPosition,_CameraForward),depthB=dot(b-_CameraPosition,_CameraForward);
+    float worldA=pixelA*_WorldUnitsPerPixel*(_Orthographic!=0u?1:depthA),worldB=pixelB*_WorldUnitsPerPixel*(_Orthographic!=0u?1:depthB);
+    float3 shaftB=b;
+    PickCandidate head=Miss();
+    if(_AxisArrows!=0u){
+        float radius=(asuint(radiusB)&0x80000000u)!=0u?abs(radiusB)*_WorldUnitsPerPixel*(_Orthographic!=0u?1:max(0,depthB)):radiusB*_RadiusScale;
+        float headLength=min(radius*10,length(b-a)*.75),factor=min(1.,headLength/max(1e-20,radius*10));
+        float3 direction=(b-a)/max(.00001,length(b-a));shaftB=b-direction*headLength;
+        float3 normal=cross(b-a,_CameraPosition-b);normal/=max(.00001,length(normal));
+        offsetB=normal*radius;worldB=radius;
+        head=Triangle(b,shaftB-normal*worldB*3*factor,shaftB+normal*worldB*3*factor,index);
+    }
+    PickCandidate first=Triangle(a-offsetA,shaftB-offsetB,shaftB+offsetB,index),second=Triangle(a-offsetA,shaftB+offsetB,a+offsetA,index);
+    if(Better(second,first))first=second;if(Better(head,first))first=head;
+    PickCandidate cap=Disc(a,worldA,index);if(Better(cap,first))first=cap;
+    if(_AxisArrows==0u){cap=Disc(b,worldB,index);if(Better(cap,first))first=cap;}
+    return first;
 }
 [numthreads(256,1,1)]
 void Lines(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_GroupIndex)

@@ -97,7 +97,7 @@ fn strip_radii(
         Ok((1., false, Some(LineRadii::Strips(radii))))
     }
 }
-fn styled_colour(
+pub(crate) fn styled_colour(
     path: &EntityPath,
     index: usize,
     colors: &[c::Color],
@@ -114,17 +114,6 @@ fn styled_colour(
         .or_else(|| info.map(|v| crate::annotations::auto_color(v.id)))
         .or_else(|| class.map(crate::annotations::auto_color))
         .unwrap_or_else(|| crate::annotations::entity_color(path))
-}
-fn colour(values: &[c::Color], index: usize, count: usize) -> Result<[u8; 4]> {
-    ensure!(
-        values.is_empty() || values.len() == 1 || values.len() == count,
-        "Unsupported colour cardinality"
-    );
-    Ok(values
-        .get(index)
-        .or_else(|| values.first())
-        .map(|v| v.0.0.to_be_bytes())
-        .unwrap_or([180, 210, 255, 255]))
 }
 
 impl StoreHub {
@@ -375,6 +364,7 @@ impl StoreHub {
                 "rerun.archetypes.Ellipsoids3D",
                 "rerun.archetypes.Cylinders3D",
                 "rerun.archetypes.Capsules3D",
+                crate::axes::ARCHETYPE,
             ];
             let unknown = archetypes
                 .iter()
@@ -448,6 +438,20 @@ impl StoreHub {
                 } else {
                     None
                 };
+                let primary = if archetype == crate::axes::ARCHETYPE {
+                    let length = a::TransformAxes3D::descriptor_axis_length().component;
+                    let current = recording.db.latest_at(&query, path, [length]);
+                    Some((
+                        if current.component_batch::<c::AxisLength>(length).is_some() {
+                            length
+                        } else {
+                            a::TransformAxes3D::descriptor_show_frame().component
+                        },
+                        geometry_cap,
+                    ))
+                } else {
+                    primary
+                };
                 let sampled = if let Some((_, time)) = history {
                     crate::sampling::Sample {
                         time,
@@ -489,6 +493,54 @@ impl StoreHub {
                         sampled.time
                     },
                 );
+                if archetype == crate::axes::ARCHETYPE {
+                    let extracted = crate::axes::presentation(
+                        &recording.db,
+                        &query,
+                        &LatestAtQuery::new(name, time),
+                        path,
+                        &forest,
+                        &recording.transforms,
+                        options,
+                    );
+                    match extracted {
+                        Ok(Some(value)) => output.push(AuxiliaryEntity {
+                            rate_class: "points",
+                            instance_counts: Some([value.source_frames, value.axis_frames.len()]),
+                            root_from_geometry: None,
+                            capsules: None,
+                            path: path.to_string(),
+                            archetypes: vec![archetype.into()],
+                            provenance: Some(serde_json::to_value(&value)?),
+                            lines: Some(crate::axes::tile(value.axis_length)?),
+                            mesh: None,
+                            instances: vec![],
+                            reason: (!value.diagnostics.is_empty())
+                                .then(|| value.diagnostics.join("; ")),
+                            sample_time: sampled.time,
+                            source_hz: sampled.source_hz,
+                            delivered_hz: sampled.delivered_hz,
+                        }),
+                        Ok(None) => {}
+                        Err(error) => output.push(AuxiliaryEntity {
+                            rate_class: "points",
+                            instance_counts: None,
+                            root_from_geometry: None,
+                            capsules: None,
+                            path: path.to_string(),
+                            archetypes: vec![archetype.into()],
+                            provenance: None,
+                            lines: None,
+                            mesh: None,
+                            instances: vec![],
+                            reason: Some(error.to_string()),
+                            sample_time: sampled.time,
+                            source_hz: sampled.source_hz,
+                            delivered_hz: sampled.delivered_hz,
+                        }),
+                    }
+                    continue;
+                }
                 #[cfg(feature = "ros")]
                 if let Some(options) = options
                     && matches!(
@@ -509,9 +561,10 @@ impl StoreHub {
                             )
                             .next()
                             .context("Missing posed primitive frame")?;
-                        crate::posed_solids::extract(
+                        crate::posed_solids::extract_styled(
                             &recording.db,
                             &query,
+                            &frame_query,
                             path,
                             &geometry_world(
                                 resolved?.target_from_source.to_cols_array(),
@@ -973,10 +1026,20 @@ impl StoreHub {
                         let colours = a::Boxes3D::descriptor_colors().component;
                         let radii = a::Boxes3D::descriptor_radii().component;
                         let fill = a::Boxes3D::descriptor_fill_mode().component;
+                        let classes_component = a::Boxes3D::descriptor_class_ids().component;
                         let latest = recording.db.latest_at(
                             &query,
                             path,
-                            [sizes, centers, rotations, axes, colours, radii, fill],
+                            [
+                                sizes,
+                                centers,
+                                rotations,
+                                axes,
+                                colours,
+                                radii,
+                                fill,
+                                classes_component,
+                            ],
                         );
                         let Some(sizes) = latest.component_batch::<c::HalfSize3D>(sizes) else {
                             return Ok(None);
@@ -1003,20 +1066,26 @@ impl StoreHub {
                             .component_batch::<c::FillMode>(fill)
                             .unwrap_or_default();
                         let fill_mode = fills.first().copied().unwrap_or_default();
-                        for len in [centers.len(), rotations.len(), axes.len()] {
-                            ensure!(
-                                len == 0 || len == 1 || len == sizes.len(),
-                                "Box component cardinality mismatch"
-                            );
-                        }
-                        let (mut radius, screen_space) = if radii.is_empty() {
-                            (0.5, true)
+                        let classes = latest
+                            .component_batch::<c::ClassId>(classes_component)
+                            .unwrap_or_default();
+                        let annotations =
+                            crate::annotations::inherited(&recording.db, &frame_query, path);
+                        let count = [sizes.len(), centers.len(), rotations.len(), axes.len()]
+                            .into_iter()
+                            .max()
+                            .unwrap_or(0);
+                        ensure!(
+                            count <= 1_000_000,
+                            "Box source exceeds one million instances"
+                        );
+                        let radius_values = if radii.is_empty() {
+                            vec![c::Radius::new_ui_points(0.5)]
                         } else {
-                            uniform_radius(&radii)?
+                            radii
                         };
-                        if !screen_space {
-                            radius *= radius_scale(&matrix);
-                        }
+                        let (radius, screen_space, variable) =
+                            strip_radii(&radius_values, count, 1.)?;
                         let mut tile = LineTile {
                             radii: None,
                             strips: Vec::new(),
@@ -1024,22 +1093,21 @@ impl StoreHub {
                             radius,
                             screen_space,
                         };
-                        for (i, size) in sizes.iter().enumerate() {
+                        for i in 0..count {
+                            let size = sizes.get(i).or_else(|| sizes.last()).unwrap();
                             let center = centers
                                 .get(i)
-                                .or_else(|| centers.first())
+                                .or_else(|| centers.last())
                                 .map(|v| v.0.0)
                                 .unwrap_or([0.; 3]);
                             let mut rotation = rotations
                                 .get(i)
-                                .or_else(|| rotations.first())
+                                .or_else(|| rotations.last())
                                 .map(|v| v.0.xyzw())
                                 .unwrap_or([0., 0., 0., 1.]);
-                            if let Some(axis) = axes.get(i).or_else(|| axes.first()) {
-                                ensure!(
-                                    rotations.is_empty(),
-                                    "Ambiguous box rotation representations"
-                                );
+                            let original_quaternion = rotation;
+                            if let Some(axis) = axes.get(i).or_else(|| axes.last()) {
+                                rotation = [0., 0., 0., 1.];
                                 let angle = axis.0.angle.radians;
                                 let length =
                                     axis.0.axis.0.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -1057,6 +1125,16 @@ impl StoreHub {
                                     ];
                                 }
                             }
+                            if axes.get(i).or_else(|| axes.last()).is_some() {
+                                let [x, y, z, w] = rotation;
+                                let [a, b, c, d] = original_quaternion;
+                                rotation = [
+                                    w * a + x * d + y * c - z * b,
+                                    w * b - x * c + y * d + z * a,
+                                    w * c + x * b - y * a + z * d,
+                                    w * d - x * a - y * b - z * c,
+                                ];
+                            }
                             let mut corners = [[0.; 3]; 8];
                             for (corner, p) in corners.iter_mut().enumerate() {
                                 let local = std::array::from_fn(|a| {
@@ -1069,11 +1147,8 @@ impl StoreHub {
                                     std::array::from_fn(|a| rotated[a] + center[a]),
                                 );
                             }
-                            let rgba = if colours.is_empty() {
-                                crate::annotations::entity_color(path)
-                            } else {
-                                colour(&colours, i, sizes.len())?
-                            };
+                            let rgba =
+                                styled_colour(path, i, &colours, &classes, annotations.as_ref());
                             if fill_mode.has_solid() {
                                 let offset = fill_mesh.positions.len() as u32;
                                 fill_mesh.positions.extend(corners);
@@ -1116,7 +1191,15 @@ impl StoreHub {
                         if tile.strips.is_empty() {
                             return Ok(None);
                         }
-                        tile.encode()?;
+                        if let Some(LineRadii::Strips(values)) = variable {
+                            tile.radii = Some(LineRadii::Strips(
+                                values
+                                    .into_iter()
+                                    .flat_map(|value| std::iter::repeat_n(value, 12))
+                                    .collect(),
+                            ));
+                        }
+                        tile.encode_minor1()?;
                         return Ok(Some(tile));
                     }
                     anyhow::bail!(
@@ -1176,7 +1259,11 @@ impl StoreHub {
         }
         if options.is_some_and(|options| options.canonical_placements) {
             for entity in &mut output {
-                if entity.root_from_geometry.is_some()
+                if entity
+                    .archetypes
+                    .iter()
+                    .any(|name| name == crate::axes::ARCHETYPE)
+                    || entity.root_from_geometry.is_some()
                     || (entity.lines.is_none()
                         && entity.instances.is_empty()
                         && entity.mesh.is_none())
@@ -1201,11 +1288,13 @@ impl StoreHub {
         }
         #[cfg(feature = "ros")]
         for entity in &mut output {
-            entity.provenance = crate::ros::cards::provenance(
-                &recording.db,
-                &LatestAtQuery::new(name, entity.sample_time),
-                &EntityPath::from(entity.path.as_str()),
-            );
+            if entity.provenance.is_none() {
+                entity.provenance = crate::ros::cards::provenance(
+                    &recording.db,
+                    &LatestAtQuery::new(name, entity.sample_time),
+                    &EntityPath::from(entity.path.as_str()),
+                );
+            }
         }
         Ok(output)
     }

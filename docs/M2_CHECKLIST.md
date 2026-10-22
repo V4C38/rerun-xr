@@ -65,8 +65,7 @@ Unity and signed-package checks. Rich recorded panels pass source/wire/managed/U
 XR recording selection, varying line/arrow radii with solid-arrow picking,
 compatible image/points/document/scalar presentation, and linked point hover/selection
 now pass integrated software and signed-package checks. Original Go2 replay remains
-accepted. The audit still keeps transform-axis presentation, round caps/joins,
-native primitive style parity open. DAE/PLY CPU import and production Unity replay pass the complete feature gate (619 merged checks, independent source/wire oracles, 9,921 GPU pixels and ten seeks); see PROGRESS.md. Persistent resource caching now passes authentic Go2 reconnect/GPU/pointer checks and fresh signed packaging. SDK compatibility passes eight file/gRPC cases on macOS ARM64 and Linux x86_64. Zstd transport, automatic client connection recovery and final distribution qualification remain active. Hardware and authentic ROS lifetime/DELETEALL gates are unchanged.
+accepted. Transform-axis presentation, round caps/joins and native primitive style parity now pass the complete source/wire/Unity/package feature gate; see [SPATIAL_PARITY.md](SPATIAL_PARITY.md). DAE/PLY, persistent resource caching, negotiated zstd and automatic client recovery also pass their complete feature gates. SDK compatibility passes eight file/gRPC cases on macOS ARM64 and Linux x86_64. Final distribution qualification remains active. Hardware and authentic ROS lifetime/DELETEALL gates are unchanged.
 
 ## Supporting requirement coverage and remaining M2 catalog
 

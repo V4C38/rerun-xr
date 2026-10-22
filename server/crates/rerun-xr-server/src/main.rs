@@ -752,6 +752,7 @@ struct ClientSession {
     instance_poses: bool,
     capsule_dimensions: bool,
     line_radii: bool,
+    transform_axes: bool,
     arrow_radii: bool,
     instance_picking: bool,
     pose_budget: usize,
@@ -852,6 +853,7 @@ impl Default for ClientSession {
             instance_poses: false,
             capsule_dimensions: false,
             line_radii: false,
+            transform_axes: false,
             arrow_radii: false,
             instance_picking: false,
             pose_budget: 256,
@@ -1660,7 +1662,15 @@ impl ClientSession {
         let mut instance_quotas = rerun_xr_scene::density_quotas(
             &auxiliary
                 .iter()
-                .filter(|entity| !entity.instances.is_empty() || entity.capsules.is_some())
+                .filter(|entity| {
+                    !entity.instances.is_empty()
+                        || entity.capsules.is_some()
+                        || self.transform_axes
+                            && entity
+                                .archetypes
+                                .iter()
+                                .any(|name| name == rerun_xr_ingest::axes::ARCHETYPE)
+                })
                 .map(|entity| {
                     entity
                         .instances
@@ -1668,6 +1678,15 @@ impl ClientSession {
                         .map(|tile| tile.instances.len())
                         .sum::<usize>()
                         + entity.capsules.as_ref().map_or(0, |c| c.0.len())
+                        + if self.transform_axes {
+                            entity
+                                .provenance
+                                .as_ref()
+                                .and_then(|value| value["axis_frames"].as_array())
+                                .map_or(0, |frames| frames.len())
+                        } else {
+                            0
+                        }
                 })
                 .collect::<Vec<_>>(),
             instance_available,
@@ -2096,9 +2115,44 @@ impl ClientSession {
                 if self.wire_minor == 0 && entity.instances.iter().any(|tile| tile.screen_space) {
                     entity.reason=Some("Screen-space arrow instances omitted: protocol minor1 is required; world-space instances remain visible".to_owned());
                 }
+                if self.transform_axes
+                    && entity
+                        .archetypes
+                        .iter()
+                        .any(|name| name == rerun_xr_ingest::axes::ARCHETYPE)
+                    && let Some(frames) = entity
+                        .provenance
+                        .as_mut()
+                        .and_then(|value| value["axis_frames"].as_array_mut())
+                {
+                    let quota = instance_quotas.next().context("Missing axes frame quota")?;
+                    let source = entity
+                        .instance_counts
+                        .map_or(frames.len(), |count| count[0]);
+                    frames.truncate(quota);
+                    entity.instance_counts = Some([source, frames.len()]);
+                    if source > frames.len() {
+                        entity.reason = Some(format!(
+                            "Transform axes reduced from {source} to {} frames by session instance budget",
+                            frames.len()
+                        ));
+                    }
+                }
                 let primitive_counts = entity.instance_counts;
                 if primitive_counts.is_some_and(|counts| counts[0] > counts[1]) {
                     decimated.push(entity_idx);
+                }
+                let axes_unavailable = entity
+                    .archetypes
+                    .iter()
+                    .any(|name| name == rerun_xr_ingest::axes::ARCHETYPE)
+                    && !self.transform_axes;
+                if axes_unavailable {
+                    entity.lines = None;
+                    entity.reason = Some(
+                        "TransformAxes3D frame placements require negotiated minor1 transform_axes"
+                            .to_owned(),
+                    );
                 }
                 let kind = if let Some(tile) = entity.lines {
                     count = tile.strips.iter().map(Vec::len).sum::<usize>();
@@ -2296,7 +2350,16 @@ impl ClientSession {
                         &entity.path,
                     );
                 }
-                if let Some(counts) = primitive_counts {
+                if kind == "lines"
+                    && entity
+                        .archetypes
+                        .iter()
+                        .any(|name| name == rerun_xr_ingest::axes::ARCHETYPE)
+                {
+                    part["params"]["axes_draws"] =
+                        json!([{"blob_id":ids[0],"presentation":entity.provenance}]);
+                }
+                if let Some(counts) = primitive_counts.filter(|_| !axes_unavailable) {
                     part["params"]["primitive_counts"] = json!(counts);
                 }
                 if let Some(root) = root_from_geometry.filter(|_| kind != "mesh") {
@@ -3167,6 +3230,15 @@ fn merge_geometry_parts(target: &mut Value, source: Value) -> Result<()> {
                 .max(source["rate"][field].as_f64().unwrap_or(0.))
         );
     }
+    if let Some(additional) = source["params"]["axes_draws"].as_array() {
+        let mut draws = target["params"]["axes_draws"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        draws.extend(additional.iter().cloned());
+        ensure!(draws.len() <= 32768, "Merged axes draw admission exceeded");
+        target["params"]["axes_draws"] = json!(draws);
+    }
     primitive_counts::merge(&mut target["params"], &source["params"])?;
     let mut provenance = target["params"]["parts"]
         .as_array()
@@ -3356,6 +3428,10 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|v| v == "instance_picking"));
+    client.transform_axes = client.wire_minor >= 1
+        && extensions
+            .as_ref()
+            .is_some_and(|values| values.iter().any(|value| value == "transform_axes"));
     client.line_radii = client.wire_minor >= 1
         && extensions
             .as_ref()
@@ -3408,8 +3484,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let mut previous_link_capability = app.adapters.link_capability();
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":"0.1.0","rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if zstd_negotiated{Some("zstd")}else{None},if client.categories.mappings_enabled{Some("component_mappings")}else{None},if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.instance_picking {Some("instance_picking")} else {None}, if client.arrow_radii {Some("arrow_radii")} else {None}, if client.line_radii {Some("line_radii")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"component_mappings":{"available":client.categories.mappings_enabled,"view_classes":["StateTimeline","BarChart"],"max_active_instructions":64,"selector_runtime":"pinned_arrow"},"selection":{"available":client.selection_enabled},"extensions":["zstd","component_mappings","audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","line_radii","arrow_radii","instance_picking","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if zstd_negotiated{Some("zstd")}else{None},if client.categories.mappings_enabled{Some("component_mappings")}else{None},if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.instance_picking {Some("instance_picking")} else {None}, if client.arrow_radii {Some("arrow_radii")} else {None}, if client.transform_axes {Some("transform_axes")} else {None}, if client.line_radii {Some("line_radii")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"component_mappings":{"available":client.categories.mappings_enabled,"view_classes":["StateTimeline","BarChart"],"max_active_instructions":64,"selector_runtime":"pinned_arrow"},"selection":{"available":client.selection_enabled},"extensions":["zstd","component_mappings","audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","transform_axes","line_radii","arrow_radii","instance_picking","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":writeback.as_ref().map(|a|a.capability()).unwrap_or_else(||unavailable("DimOS adapter not configured")),"viewer_sync":app.adapters.link_capability(),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":if zstd_negotiated {vec!["zstd"]}else{vec![]},"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     network::configure(&socket, &client);
@@ -4553,3 +4629,6 @@ mod line_radii_tests;
 
 #[cfg(test)]
 mod zstd_integration_tests;
+
+#[cfg(test)]
+mod spatial_parity_tests;

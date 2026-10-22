@@ -312,6 +312,7 @@ impl LiveClient {
                 if [
                     "Points3D",
                     "LineStrips3D",
+                    "TransformAxes3D",
                     "Arrows3D",
                     "Boxes3D",
                     "Ellipsoids3D",

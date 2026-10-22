@@ -67,6 +67,35 @@ pub fn refresh(
         poses,
         &mut prepared_blobs,
     )?;
+    let axes_requests = prepared_parts
+        .iter()
+        .filter(|part| {
+            kind(part) == "lines"
+                && part["params"]["archetypes"]
+                    .as_array()
+                    .is_some_and(|values| {
+                        values
+                            .iter()
+                            .any(|value| value == rerun_xr_ingest::axes::ARCHETYPE)
+                    })
+        })
+        .map(|part| {
+            Ok((
+                part["params"]["entity_path"]
+                    .as_str()
+                    .context("Missing axes source")?
+                    .to_owned(),
+                part["params"]["sample_t"]
+                    .as_i64()
+                    .context("Missing axes source sample")?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let axes = if axes_requests.is_empty() {
+        BTreeMap::new()
+    } else {
+        hub.axes_placements_at(store, timeline, cursor, &axes_requests, &poses.options)?
+    };
     let parts = prepared_parts.as_slice();
     let paths = parts
         .iter()
@@ -195,6 +224,35 @@ pub fn refresh(
                 part["params"]["view_from_root"] = json!(origin.view_from_root);
                 part["params"]["view_coordinates"] = json!(origin.coordinates);
             }
+        }
+        if kind(&part) == "lines"
+            && let Some(value) = axes.get(path)
+            && part["params"]["archetypes"]
+                .as_array()
+                .is_some_and(|values| {
+                    values
+                        .iter()
+                        .any(|value| value == rerun_xr_ingest::axes::ARCHETYPE)
+                })
+        {
+            let value = match value {
+                Ok(value) => value,
+                Err(reason) => {
+                    result.invalid.push((original.clone(), reason.clone()));
+                    continue;
+                }
+            };
+            part["params"]["provenance"] = serde_json::to_value(value)?;
+            part["params"]["primitive_counts"] =
+                json!([value.source_frames, value.axis_frames.len()]);
+            if let Some(draws) = part["params"]["axes_draws"].as_array_mut() {
+                for draw in draws {
+                    draw["presentation"] = serde_json::to_value(value)?;
+                }
+            }
+            part["params"]["transform_time"] = json!(cursor);
+            result.parts.push(part);
+            continue;
         }
         if let Some(layers) = part["params"]["overlay_layers"].as_array_mut() {
             for layer in layers {

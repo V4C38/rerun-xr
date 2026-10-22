@@ -262,13 +262,13 @@ pub fn extract_solid(
     let radii = radii
         .and_then(|id| latest.component_batch::<c::Radius>(id))
         .unwrap_or_default();
-    let count = if primitive == Primitive::Cylinder {
+    let shape_count = if primitive == Primitive::Cylinder {
         lengths.len().max(radii.len())
     } else {
         half_sizes.len()
     };
     ensure!(
-        count <= 1_000_000,
+        shape_count <= 1_000_000,
         "Primitive source exceeds one million instance admission limit"
     );
     let centers = latest
@@ -283,24 +283,24 @@ pub fn extract_solid(
     let colors = latest
         .component_batch::<c::Color>(colors)
         .unwrap_or_default();
+    let count = [shape_count, centers.len(), rotations.len(), axes.len()]
+        .into_iter()
+        .max()
+        .unwrap_or(0);
     ensure!(
-        rotations.is_empty() || axes.is_empty(),
-        "Ambiguous primitive rotation representations"
+        count <= 1_000_000,
+        "Primitive source exceeds one million instance admission limit"
     );
-    for len in [
-        centers.len(),
-        rotations.len(),
-        axes.len(),
-        colors.len(),
-        fills.len(),
-        lengths.len(),
-        radii.len(),
-    ] {
-        ensure!(
-            len == 0 || len == 1 || len == count,
-            "Primitive component cardinality mismatch"
-        );
-    }
+    let class_component = match primitive {
+        Primitive::Box => a::Boxes3D::descriptor_class_ids().component,
+        Primitive::Ellipsoid => a::Ellipsoids3D::descriptor_class_ids().component,
+        _ => a::Cylinders3D::descriptor_class_ids().component,
+    };
+    let classes = db
+        .latest_at(query, path, [class_component])
+        .component_batch::<c::ClassId>(class_component)
+        .unwrap_or_default();
+    let context = crate::annotations::inherited(db, query, path);
     let marker = crate::ros::cards::provenance(db, query, path);
     let cylinder_radii = marker
         .as_ref()
@@ -319,15 +319,18 @@ pub fn extract_solid(
     for i in 0..count {
         let center = centers
             .get(i)
-            .or_else(|| centers.first())
+            .or_else(|| centers.last())
             .map(|v| v.0.0.map(f64::from))
             .unwrap_or([0.; 3]);
         let mut rotation = rotations
             .get(i)
-            .or_else(|| rotations.first())
+            .or_else(|| rotations.last())
             .map(|v| v.0.xyzw().map(f64::from))
             .unwrap_or([0., 0., 0., 1.]);
-        if let Some(axis) = axes.get(i).or_else(|| axes.first()) {
+        let original_rotation = rotation;
+        let has_axis = axes.get(i).or_else(|| axes.last()).is_some();
+        if let Some(axis) = axes.get(i).or_else(|| axes.last()) {
+            rotation = [0., 0., 0., 1.];
             let angle = f64::from(axis.0.angle.radians);
             let axis = axis.0.axis.0.map(f64::from);
             let length = axis.iter().map(|v| v * v).sum::<f64>().sqrt();
@@ -341,15 +344,21 @@ pub fn extract_solid(
             }
         }
         let mut local = crate::ros::tf::rigid(center, rotation)?;
+        if has_axis {
+            local = crate::ros::tf::compose(
+                &local,
+                &crate::ros::tf::rigid([0.; 3], original_rotation)?,
+            );
+        }
         let scale = if primitive == Primitive::Cylinder {
             let length = lengths
                 .get(i)
-                .or_else(|| lengths.first())
+                .or_else(|| lengths.last())
                 .map(|v| f64::from(v.0.0))
                 .unwrap_or(1.);
             let radius = radii
                 .get(i)
-                .or_else(|| radii.first())
+                .or_else(|| radii.last())
                 .map(|v| v.scene_units().map(f64::from))
                 .unwrap_or(Some(1.))
                 .ok_or_else(|| anyhow::anyhow!("Cylinder radius must use scene units"))?;
@@ -361,6 +370,7 @@ pub fn extract_solid(
         } else {
             half_sizes
                 .get(i)
+                .or_else(|| half_sizes.last())
                 .map(|v| v.0.0.map(f64::from))
                 .unwrap_or([0.; 3])
         };
@@ -369,11 +379,7 @@ pub fn extract_solid(
                 local[3 * a + row] *= scale[a];
             }
         }
-        let rgba = colors
-            .get(i)
-            .or_else(|| colors.first())
-            .map(|v| v.0.0.to_be_bytes())
-            .unwrap_or_else(|| crate::annotations::entity_color(path));
+        let rgba = crate::robotics::styled_colour(path, i, &colors, &classes, context.as_ref());
         match build(primitive, crate::ros::tf::compose(matrix, &local), rgba)? {
             Solid::Instance(instance) => result.instances.instances.push(instance),
             Solid::Mesh(mesh) => {

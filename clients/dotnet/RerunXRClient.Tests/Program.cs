@@ -10,6 +10,7 @@ static void RejectControl(Action action,string message){try{action();}catch(Cont
 await ResourceCacheChecks.Run();
 LineRadiusSceneChecks.Run();
 SpatialParityChecks.Run();
+CameraProjectionChecks.Run();
 PointHighlightChecks.Run();
 await RecordingBrowserChecks.Run();
 await LinkControlChecks.Run(); await WritebackControlChecks.Run(); await TeleopControlChecks.Run();

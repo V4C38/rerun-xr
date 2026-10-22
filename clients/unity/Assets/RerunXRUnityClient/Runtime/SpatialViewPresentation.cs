@@ -12,7 +12,7 @@ namespace RerunXR.Presentation
     /// <summary>Bounded view presentations share source buffers. Each offscreen pass completes
     /// before shared indirect arguments are reused, then the normal hero pass is submitted.</summary>
     [DefaultExecutionOrder(-1000)]
-    public sealed class SpatialViewPresentation : MonoBehaviour
+    public sealed partial class SpatialViewPresentation : MonoBehaviour
     {
         public const int OffscreenLayer=31,MaximumViews=8,Width=512,Height=384;
         sealed class View
@@ -25,10 +25,10 @@ namespace RerunXR.Presentation
         readonly Dictionary<uint,ViewContext> contexts=new Dictionary<uint,ViewContext>();
         WorkspacePresenter owner;Camera renderCamera;BlueprintLayout layout;uint? hero,current;
         Mesh grid;Material gridMaterial,backgroundMaterial;
-        public Camera CurrentCamera=>Offscreen?renderCamera:owner?.points.view;
+        public Camera CurrentCamera=>cameraPass?lookCamera:Offscreen?renderCamera:owner?.points.view;
         public bool Offscreen=>current.HasValue;
         public uint? HeroView=>hero;
-        public int TargetCount=>views.Values.Count(view=>view.Target!=null);
+        public int TargetCount=>views.Values.Count(view=>view.Target!=null)+(lookTarget!=null?1:0);
         public long TargetBytes=>TargetCount*(long)Width*Height*8;
         public int CompletedPasses{get;private set;}
         public bool TryTarget(uint viewId,out RenderTexture target){target=views.TryGetValue(viewId,out var view)?view.Target:null;return target!=null;}
@@ -61,7 +61,7 @@ namespace RerunXR.Presentation
         public Matrix4x4 SceneMatrixFor(uint id,Matrix4x4 presentedBasis)
         {
             var points=owner.points;
-            if(Offscreen&&views.TryGetValue(id,out var view))return view.FitFromView*presentedBasis;
+            if(Offscreen&&!cameraPass&&views.TryGetValue(id,out var view))return view.FitFromView*presentedBasis;
             var center=presentedBasis.MultiplyPoint3x4(points.recordingCenter);
             return points.transform.localToWorldMatrix*Matrix4x4.Translate(-center)*presentedBasis;
         }
@@ -70,7 +70,7 @@ namespace RerunXR.Presentation
             var points=owner.points;var legacy=points.transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
             if(!contexts.TryGetValue(id,out var context)&&(!hero.HasValue||!contexts.TryGetValue(hero.Value,out context)))return legacy;
             var basis=WorkspacePresenter.Axes(context.Coordinates)*RoboticsMeshRenderer.Matrix(context.ViewFromRoot);
-            if(Offscreen&&views.TryGetValue(id,out var view))return view.Matrix;
+            if(Offscreen&&!cameraPass&&views.TryGetValue(id,out var view))return view.Matrix;
             var center=basis.MultiplyPoint3x4(points.recordingCenter);
             return points.transform.localToWorldMatrix*Matrix4x4.Translate(-center)*basis;
         }
@@ -138,9 +138,9 @@ namespace RerunXR.Presentation
             var scale=Mathf.Max(.001f,view.GridMatrix.MultiplyVector(Vector3.right).magnitude);var halfSize=8/scale;view.Properties.SetFloat("_PlaneScale",halfSize);
             Graphics.RenderMesh(new RenderParams(gridMaterial){camera=renderCamera,layer=OffscreenLayer,matProps=view.Properties,worldBounds=new Bounds(Vector3.zero,Vector3.one*1000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false},grid,0,view.GridMatrix*plane*Matrix4x4.Scale(new Vector3(halfSize,halfSize,1)));
         }
-        void LateUpdate(){RenderViews();}
+        void LateUpdate(){RenderViews();RenderLookThrough();}
         static void DisposePanel(View view){if(view.Canvas!=null)Destroy(view.Canvas.gameObject);if(view.Target!=null){view.Target.Release();Destroy(view.Target);}view.Canvas=null;view.Target=null;}
         static void Dispose(View view){DisposePanel(view);}
-        void OnDestroy(){foreach(var view in views.Values)Dispose(view);views.Clear();if(renderCamera!=null)Destroy(renderCamera.gameObject);if(grid!=null)Destroy(grid);if(gridMaterial!=null)Destroy(gridMaterial);if(backgroundMaterial!=null)Destroy(backgroundMaterial);}
+        void OnDestroy(){CloseLookThrough();foreach(var view in views.Values)Dispose(view);views.Clear();if(renderCamera!=null)Destroy(renderCamera.gameObject);if(grid!=null)Destroy(grid);if(gridMaterial!=null)Destroy(gridMaterial);if(backgroundMaterial!=null)Destroy(backgroundMaterial);}
     }
 }

@@ -86,7 +86,7 @@ namespace RerunXR.Presentation
             return sourceScale.HasValue?workspace*sourceScale.Value:radiusInRoot?workspace:workspace*(float)System.Math.Pow((double)x*y*z,1d/3);
         }
         Matrix4x4 Placement(SceneEntity entity)=>placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity;
-        IEnumerable<(uint,ulong,Matrix4x4,bool,float?,bool)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id,Matrix4x4.identity,false,null,false);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)foreach(var draw in Placements(entity,id))if(Visible.Contains(id))yield return (entity.view_id,id,draw.Matrix,(string)entity.Parameters["role"]=="pinhole_frustum",(float?)entity.Parameters["radius_scale"],draw.Axis);}
+        IEnumerable<(uint,ulong,Matrix4x4,bool,float?,bool)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id,Matrix4x4.identity,false,null,false);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)foreach(var draw in Placements(entity,id))if(Visible.Contains(id)&&!(points.SpatialViews?.LookThroughCameraPath==(string)entity.Parameters["entity_path"]&&(string)entity.Parameters["role"]=="pinhole_frustum"))yield return (entity.view_id,id,draw.Matrix,(string)entity.Parameters["role"]=="pinhole_frustum",(float?)entity.Parameters["radius_scale"],draw.Axis);}
         void OnDestroy() { Destroy(material); }
     }
 }

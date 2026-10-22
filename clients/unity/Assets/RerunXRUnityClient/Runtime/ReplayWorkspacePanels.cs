@@ -71,7 +71,8 @@ namespace RerunXR.Presentation
         public uint[] VisibleViews=>knownViews.Where(v=>!hiddenViews.Contains(v)&&(rectangles.TryGetValue(v,out var rect)&&rect.width>0&&rect.height>0)).ToArray();
         public bool SourceVisible(uint id)=>!hiddenSources.Contains(id);
         public event Action VisibilityChanged;
-        public event Action<PresentationKey> FocusRequested,SelectionRequested;
+        public event Action<PresentationKey> FocusRequested,SelectionRequested,CameraRequested;
+        public Func<PresentationKey,bool> CameraAvailable;
         public event Action<PresentationKey?> HoverChanged;
         public void SetAnchor(Transform anchor){sceneAnchor=anchor;}
         public void SetSelected(PresentationKey? key){selected=key;Refresh();}
@@ -199,6 +200,7 @@ namespace RerunXR.Presentation
             chrome.SetState(treeHovered,selected.HasValue&&source.Any(row=>row.Id==selected.Value.EntityIndex));
             for(int i=0;i<labels.Count;i++){
                 var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);focusLabels[i].gameObject.SetActive(used);focusIcons[i].gameObject.SetActive(used);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);if(!used)continue;var row=filtered[at];
+                focusLabels[i].text=CameraAvailable?.Invoke(row.Key)==true?"Camera":"Focus";
                 labels[i].text=row.Path+"  · "+row.Source;labels[i].color=row.Unsupported||!string.IsNullOrEmpty(row.Reason)?theme.warning:theme.text;
                 visibilityIcons[i].sprite=theme.Icon(SourceVisible(row.Id)?PanelIcon.Visible:PanelIcon.Hidden);visibilityIcons[i].color=SourceVisible(row.Id)?theme.text:theme.textSubdued;
                 rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:Color.clear;
@@ -238,7 +240,7 @@ namespace RerunXR.Presentation
             if(hoverView>=0&&hoverView<knownViews.Count){var id=knownViews[hoverView];SetViewVisible(id,!rectangles.ContainsKey(id));return;}
             if(p.y<-264){offset=Mathf.Clamp(offset+(p.x<0?-PageRows:PageRows),0,Math.Max(0,filtered.Count-PageRows));Refresh();return;}
             if(hoverRow<0||offset+hoverRow>=filtered.Count)return;var row=filtered[offset+hoverRow];
-            if(p.x<-310)SetSourceVisible(row.Id,!SourceVisible(row.Id));else if(p.x>248)FocusRequested?.Invoke(row.Key);else SelectionRequested?.Invoke(row.Key);
+            if(p.x<-310)SetSourceVisible(row.Id,!SourceVisible(row.Id));else if(p.x>248){if(CameraAvailable?.Invoke(row.Key)==true)CameraRequested?.Invoke(row.Key);else FocusRequested?.Invoke(row.Key);}else SelectionRequested?.Invoke(row.Key);
         }
         public void Release(){Captured=false;hoverRow=hoverView=-1;treeHovered=false;Refresh();HoverChanged?.Invoke(null);}
         void OnDisable(){Release();}

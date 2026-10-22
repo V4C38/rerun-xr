@@ -11,17 +11,34 @@
 
 **Governing rule — presence over rate.** Every entity Rerun would show is shown. When data arrives faster or denser than the headset can draw, it is reduced in update rate first and spatial density second, never dropped. A 30 Hz RGB-D stream replays at 5 Hz; a 512³ MRI is shown at 256³. Every reduction is visible in the UI (6.9.6).
 
-## 0. Current execution contract — full roadmap, adaptive replay and remaining views active
+## 0. Current execution contract — finish source importing, navigation feedback and distribution qualification
 
-The active delivery is **adaptive replay, recorded layouts, paging and remaining views**, following
-accepted Go2, calibrated RGB-D, video, grid/voxel, affine geometry and image-composition
-features. Preserve the supplied Go2 recording as the regression baseline. Recorded
-blueprints, tensor slices, static/4D MRI volumes and Gaussian splats are software
-accepted. Large-recording paging, remaining panel features and interaction are
-being implemented in parallel. Implementation does not count as acceptance until ordinary-source, wire,
-Unity and package checks pass. Evidence is recorded in [PROGRESS.md](PROGRESS.md).
-Complete remaining M2 software dependencies and continue through M4–M7. M3 software
-is accepted; all physical-device gates remain open.
+The active delivery is **complete standalone source importing, source-bound goal
+feedback and native distribution qualification**. Go2, M3 presentation, calibrated RGB-D, video, grids/voxels, geometry,
+image composition, recorded layouts, paging, remaining panels, controls and desktop
+synchronization pass their software gates. Spatial parity, persistent caching,
+compressed transport and client recovery also pass. Calibrated look-through camera
+presentation passes authentic Go2 source/projection/Unity and signed-package
+checks; see [CAMERA_LOOK_THROUGH.md](CAMERA_LOOK_THROUGH.md). Goal-marker arrival feedback from explicitly configured
+original robot poses is implementation in progress, separately from delivery ACKs. Preserve the supplied Go2
+recording as the integrated regression baseline.
+
+The source audit found a concrete gap in the promised Open-mode contract (§3):
+non-RRD/MCAP inputs are routed into the RRD loader, and the pinned image, video,
+Parquet and LeRobot importers are disabled. Finish this as one entire feature:
+ordinary path/directory/URL → pinned importer → original recording store → normal
+scene extraction → client replay, with source provenance, explicit failures,
+bounded resource admission and regression coverage. Keep indexed RRD replay intact.
+Do not manufacture sensor semantics for unrelated native table-store messages.
+
+All five local macOS ARM64 install routes pass. Native macOS ARM64, Linux x86-64
+and Linux ARM64 CI is running; it must qualify the final source feature as well.
+The separate 24-hour software soak remains running. Authentic ROS finite-lifetime
+and DELETEALL input, physical headset/robot verification and publisher/store
+inputs remain named gates. Implementation is accepted only after its complete
+source, wire, client and applicable Unity/package checks pass. See
+[PROGRESS.md](PROGRESS.md) for evidence. Continue all independent software work
+without treating external gates as completed milestones.
 
 - Develop, commit and push on **`main`**. Do not create/switch branches or worktrees.
 - The user authorizes continuing through the **entire plan, all milestones**, with

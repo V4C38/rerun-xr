@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: final distribution qualification**, following Go2, M3
+**Current delivery: standalone source importing, camera/goal feedback and final distribution qualification**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -23,7 +23,7 @@ gates are tracked separately.
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
 | M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
-| M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
+| M6 — Write-back/sync | Picking, inspector/rates, DimOS controls and desktop/XR clock groups software accepted | Source-bound goal feedback implementation; physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
 
 M3 software is accepted; remaining software work continues through M4–M7 while
@@ -34,9 +34,17 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
+## Calibrated look-through camera: software accepted
+
+The original Go2 source now passes a separate calibrated scene viewport, three independent pinhole pixel equations, actual near-pointer open/close, exact render-target release, unchanged headset pose and the full Go2 regression (182 scene revisions, 15 camera images over 30 seconds). The entity browser also exposes the camera action for titleless layouts. Portable malformed-input checks and the fresh signed Android ARM64 IL2CPP package pass (APK SHA-256 `baddfa83a5fb6f763d59490bc7944ffd5374f6a0289946fafe29278ce6f0e9ff`), including every retained package/plugin/license guard. See [camera behavior and verification](CAMERA_LOOK_THROUGH.md). Explicit source-bound robot-pose arrival feedback is being implemented separately; a navigation delivery ACK continues to establish delivery only.
+
+## Standalone source importing: implementation active
+
+The final contract audit found that Open mode routes non-MCAP files to the RRD loader and enables only the MCAP/URDF upstream importer features. Image/video/Parquet/LeRobot inputs promised in the brief therefore need a complete import-to-replay feature. This is active implementation, not accepted software. Preserve indexed RRD behavior and ordinary recording identities, and verify the final expanded host distribution again.
+
 ## Standalone host distribution: local qualification passes; native CI pending
 
-Reproducible native/wheel/source artifacts, checksum-pinned binstall/Homebrew recipes, sibling Audio worker discovery and `--doctor` are implemented. All five fresh macOS ARM64 installation routes pass real worker decoding, extracted archive tests and exact original-Go2/public-DNA replay comparisons; Cargo reproduces both admitted binaries exactly. The target license inventory has zero missing texts. See [recipes, exact hashes and evidence](HOST_DISTRIBUTION.md). Three-platform native CI is the next qualification gate; no registry/tap/store publication or notarization is claimed.
+Reproducible native/wheel/source artifacts, checksum-pinned binstall/Homebrew recipes, sibling Audio worker discovery and `--doctor` are implemented. All five fresh macOS ARM64 installation routes pass real worker decoding, extracted archive tests and exact original-Go2/public-DNA replay comparisons; Cargo reproduces both admitted binaries exactly. The target license inventory has zero missing texts. See [recipes, exact hashes and evidence](HOST_DISTRIBUTION.md). Three-platform native CI is running at [run 39704585994](https://github.com/V4C38/pico-rerun-integration/actions/runs/39704585994), against `657e0d7`; the expanded source importer feature must also qualify. The workflow passes static validation. Local re-bound source archives preserve exact admitted host/worker bytes and pass all 12 extracted-archive tests (`Builds/distribution-final-next/rebound-verification.json`); checkpoint evidence is archived under `Builds/checkpoints/657e0d7` (manifest SHA-256 `fc1e40505ac34c3306f9052dcad6cb27c4c21e7bc0af170db81a1e851fb0543d`). No registry/tap/store publication or notarization is claimed.
 
 The refreshed offline store draft is bound to accepted app checkpoint `1dbfd11` and APK `eec9da49…`, with deterministic packaging, three unchanged CC0 Editor captures, exact codec notices and negative private-data/key/publication checks. Owner/legal/privacy URL/branding/signing/portal fields, physical capture/assets, device/robot/performance, native CI and the still-running 24-hour soak remain explicit gates. Nothing has been submitted.
 

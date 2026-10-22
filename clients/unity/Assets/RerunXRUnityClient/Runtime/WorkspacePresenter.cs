@@ -120,10 +120,10 @@ namespace RerunXR.Presentation
             if(volumes!=null){volumes.points=points;volumes.motion=motion;}
             if (depthPanels == null) depthPanels = gameObject.AddComponent<DepthPanelRenderer>();
             depthPanels.points = points; depthPanels.motion = motion; depthPanels.theme = theme;
-            depthPanels.FocusRequested += FocusEntity; depthPanels.SelectionRequested += key => SetSelection(key);
+            depthPanels.CameraAvailable=CameraAvailable;depthPanels.CameraRequested+=LookThroughCamera;depthPanels.FocusRequested += FocusEntity; depthPanels.SelectionRequested += key => SetSelection(key);
             if(videos==null)videos=gameObject.AddComponent<VideoPanelRenderer>();
             videos.motion=motion;videos.theme=theme;videos.Images=images;videos.points=points;
-            videos.FocusRequested+=FocusEntity;videos.SelectionRequested+=key=>SetSelection(key);
+            videos.CameraAvailable=CameraAvailable;videos.CameraRequested+=LookThroughCamera;videos.FocusRequested+=FocusEntity;videos.SelectionRequested+=key=>SetSelection(key);
             if(voxels==null)voxels=points.gameObject.AddComponent<VoxelBrickRenderer>();
             voxels.points=points;voxels.motion=motion;
             if(grids==null)grids=points.gameObject.AddComponent<GridMapSurfaceRenderer>();
@@ -141,7 +141,7 @@ namespace RerunXR.Presentation
             SetDominantHand(PlayerPrefs.GetInt("rerunxr.dominantRight", 1) != 0, false);
             Manipulator.Released += SaveMapPresentationScale;
             SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion", 0) != 0, false);
-            images.FocusRequested += FocusEntity;
+            images.CameraAvailable=CameraAvailable;images.CameraRequested += LookThroughCamera;images.FocusRequested += FocusEntity;
             images.SelectionRequested += key => SetSelection(key);
             InitializeConnectivity();
             if (!string.IsNullOrWhiteSpace(token)&&pairedConnection==null) Connect();
@@ -151,7 +151,7 @@ namespace RerunXR.Presentation
         {
             if(!attempt.IsCurrent)return;
             stoppingRecovery=false;
-            var connecting=connectionCompletion;ResetNetworkDelivery();
+            var connecting=connectionCompletion;points.SpatialViews?.CloseLookThrough();ResetNetworkDelivery();
             if(videos!=null&&videoConsumedHandler!=null)videos.SampleConsumed-=videoConsumedHandler;
             videoAckTask=null;
             StopTeleop();
@@ -315,7 +315,7 @@ namespace RerunXR.Presentation
                         lines.SetScene(representations);instances.SetScene(representations);instances.EnablePicking=(Session.Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_picking")==true;
                         if(points.SpatialViews==null){var spatial=gameObject.AddComponent<SpatialViewPresentation>();spatial.Initialize(this);points.SpatialViews=spatial;}
                         points.SpatialViews.SetScene(Session.Layout,representations);
-                        if(RecordedCanvases==null){RecordedCanvases=gameObject.AddComponent<RecordedCanvasRenderer>();RecordedCanvases.Initialize(this);RecordedCanvases.FocusRequested+=FocusEntity;RecordedCanvases.SelectionRequested+=key=>SetSelection(key);}
+                        if(RecordedCanvases==null){RecordedCanvases=gameObject.AddComponent<RecordedCanvasRenderer>();RecordedCanvases.Initialize(this);RecordedCanvases.CameraAvailable=CameraAvailable;RecordedCanvases.CameraRequested+=LookThroughCamera;RecordedCanvases.FocusRequested+=FocusEntity;RecordedCanvases.SelectionRequested+=key=>SetSelection(key);}
                         RecordedCanvases.SetScene(Session.Layout,representations);
                         // Release previous material loans before admitting replacement textures.
                         meshes.SetScene(representations,images);meshSceneRevision=Session.SceneRevision;
@@ -846,6 +846,7 @@ namespace RerunXR.Presentation
             WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);
             WorkspacePanels.SplatDensityStepRequested+=ChangeSplatDensity;WorkspacePanels.SplatDegreeStepRequested+=ChangeSplatDegree;
             WorkspacePanels.VisibilityChanged += () => { CancelPickInput(); meshMembershipDirty=true; labels.InvalidateScene(); splats?.InvalidateScene(); volumes?.InvalidateScene(); voxels.InvalidateScene(); grids.InvalidateScene(); dirty = true; if (Ready) SetSubscription(motion.requested); };
+            WorkspacePanels.CameraAvailable=CameraAvailable;WorkspacePanels.CameraRequested+=LookThroughCamera;
             WorkspacePanels.FocusRequested += FocusEntity;
             WorkspacePanels.SelectionRequested += key => SetSelection(key);
             WorkspacePanels.RateStepRequested += ChangeSelectedClassRate;

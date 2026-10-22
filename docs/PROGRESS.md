@@ -34,6 +34,12 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
+## Standalone host distribution: local qualification passes; native CI pending
+
+Reproducible native/wheel/source artifacts, checksum-pinned binstall/Homebrew recipes, sibling Audio worker discovery and `--doctor` are implemented. All five fresh macOS ARM64 installation routes pass real worker decoding, extracted archive tests and exact original-Go2/public-DNA replay comparisons; Cargo reproduces both admitted binaries exactly. The target license inventory has zero missing texts. See [recipes, exact hashes and evidence](HOST_DISTRIBUTION.md). Three-platform native CI is the next qualification gate; no registry/tap/store publication or notarization is claimed.
+
+The refreshed offline store draft is bound to accepted app checkpoint `1dbfd11` and APK `eec9da49…`, with deterministic packaging, three unchanged CC0 Editor captures, exact codec notices and negative private-data/key/publication checks. Owner/legal/privacy URL/branding/signing/portal fields, physical capture/assets, device/robot/performance, native CI and the still-running 24-hour soak remain explicit gates. Nothing has been submitted.
+
 ## Spatial parity accepted
 
 TransformAxes3D current/named frames, shared local geometry, native triangular heads and frame labels; round line caps/joins with matching picks; and primitive clamped styles/annotation colors/rotations now pass the feature gate. The fully merged release host passes 120 eager and 120 paged checks, with exact source bytes matching the actual Unity GPU input. Unity passes 36 checks/11 pixel probes, original Go2 compressed/30-second replay passes, and the merged workspace passes 643 Rust tests (19 ignored), strict Clippy and managed checks. Fresh signed ARM64 IL2CPP package guards pass (APK SHA-256 `eec9da4948f623015b0757a243a0d235f5120c2da098d602ca945bc2711dc6cb`). See [implementation and evidence](SPATIAL_PARITY.md). Authentic ROS finite-lifetime/DELETEALL evidence and physical gates remain open; this does not declare the overall M2 exit gate complete.

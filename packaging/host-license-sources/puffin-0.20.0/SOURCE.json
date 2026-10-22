@@ -1,0 +1,23 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#puffin@0.20.0",
+  "repository": "https://github.com/EmbarkStudios/puffin",
+  "source_commit": "57c60e39af70854139abf91fbb42a9877fb8b72a",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "57c60e39af70854139abf91fbb42a9877fb8b72a"
+    },
+    "path_in_vcs": "puffin"
+  },
+  "files": [
+    {
+      "file": "LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/EmbarkStudios/puffin/57c60e39af70854139abf91fbb42a9877fb8b72a/LICENSE-MIT",
+      "sha256": "090a294a492ab2f41388252312a65cf2f0e423330b721a68c6665ac64766753b"
+    },
+    {
+      "file": "LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/EmbarkStudios/puffin/57c60e39af70854139abf91fbb42a9877fb8b72a/LICENSE-APACHE",
+      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+    }
+  ]
+}

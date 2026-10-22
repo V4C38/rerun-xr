@@ -1,0 +1,23 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#meshopt@0.6.2",
+  "repository": "https://github.com/gwihlidal/meshopt-rs",
+  "source_commit": "585fe7f5120df13f494bcde7134d8b115fc28213",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "585fe7f5120df13f494bcde7134d8b115fc28213"
+    },
+    "path_in_vcs": ""
+  },
+  "files": [
+    {
+      "file": "LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/gwihlidal/meshopt-rs/585fe7f5120df13f494bcde7134d8b115fc28213/LICENSE-MIT",
+      "sha256": "a8c45859b6a02f502545f33d1973e2d5a3a1b0e8b2beeb8f80a5e42c9a523267"
+    },
+    {
+      "file": "LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/gwihlidal/meshopt-rs/585fe7f5120df13f494bcde7134d8b115fc28213/LICENSE-APACHE",
+      "sha256": "dcea10c83f859de2ef34b6c52ff9f6c1fbd551cdc317048dd6ee3c3d5ddc859c"
+    }
+  ]
+}

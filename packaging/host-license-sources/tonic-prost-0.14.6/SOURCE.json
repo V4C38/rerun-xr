@@ -1,0 +1,18 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#tonic-prost@0.14.6",
+  "repository": "https://github.com/hyperium/tonic",
+  "source_commit": "6cb6056b5a748bc5a29bd48f4602dbc4e552bb7d",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "6cb6056b5a748bc5a29bd48f4602dbc4e552bb7d"
+    },
+    "path_in_vcs": "tonic-prost"
+  },
+  "files": [
+    {
+      "file": "LICENSE",
+      "url": "https://raw.githubusercontent.com/hyperium/tonic/6cb6056b5a748bc5a29bd48f4602dbc4e552bb7d/LICENSE",
+      "sha256": "e24a56698aa6feaf3a02272b3624f9dc255d982970c5ed97ac4525a95056a5b3"
+    }
+  ]
+}

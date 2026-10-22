@@ -1,0 +1,14 @@
+{
+  "source_url": "https://app.rerun.io/version/0.39.0/examples/dna.rrd",
+  "bytes": 647365,
+  "sha256": "07e10770c5b6838de015cae2d7d10f586c9253eee42802fff796ea053f7af9e5",
+  "store_id": "Recording:rerun_example_dna_abacus:db8b66372b81416eaeb0e3d3b630ff1c",
+  "license": "MIT OR Apache-2.0",
+  "source": "https://github.com/rerun-io/rerun/blob/da3164fcb09437b5b32375460a8626cd3f960ddd/examples/python/dna/dna.py",
+  "coordinate_source": "https://github.com/rerun-io/rerun/blob/da3164fcb09437b5b32375460a8626cd3f960ddd/rerun_py/rerun_sdk/rerun/utilities/_data.py",
+  "official_rerun_synthetic_example": true,
+  "authentic_robot_recording": false,
+  "original_unmodified_bytes": true,
+  "redistributed_recording": false,
+  "purpose": "Checksum-pinned original-public-source replay equivalence across isolated host installation routes; no private Go2 source or headset qualification"
+}

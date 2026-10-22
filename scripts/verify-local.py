@@ -25,6 +25,10 @@ def main():
     args = parser.parse_args()
     if not os.environ.get("RERUN_XR_BUILDS"):
         sys.exit("Run scripts/dev run -- python3 scripts/verify-local.py")
+    os.environ.setdefault("RERUN_XR_PACKAGE_TEST_ROOT", str(
+        Path(os.environ["RERUN_XR_BUILDS"]) / "portable-package-tests"))
+    os.environ.setdefault("RERUN_XR_AUDIO_WORKER_SOURCE", str(
+        Path("server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs").resolve()))
     target = args.cargo_target_dir or Path(os.environ["CARGO_TARGET_DIR"])
     if not args.existing_build:
         run("python3", "scripts/build-image-decoder.py", "macos")

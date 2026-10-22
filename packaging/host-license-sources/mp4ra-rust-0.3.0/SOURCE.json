@@ -1,0 +1,23 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#mp4ra-rust@0.3.0",
+  "repository": "https://github.com/dholroyd/mp4ra-rust",
+  "source_commit": "98b87d12052d49bd6d7c2094467251b9e69b4196",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "98b87d12052d49bd6d7c2094467251b9e69b4196"
+    },
+    "path_in_vcs": "mp4ra-rust"
+  },
+  "files": [
+    {
+      "file": "LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/dholroyd/mp4ra-rust/98b87d12052d49bd6d7c2094467251b9e69b4196/LICENSE-MIT",
+      "sha256": "dea4b0f988296a5d89651e94c7e367a8815960498fb5678de839061702b056e6"
+    },
+    {
+      "file": "LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/dholroyd/mp4ra-rust/98b87d12052d49bd6d7c2094467251b9e69b4196/LICENSE-APACHE",
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    }
+  ]
+}

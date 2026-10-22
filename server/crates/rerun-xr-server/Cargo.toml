@@ -1,7 +1,9 @@
 [package]
 name = "rerun-xr-server"
 default-run = "rerun-xr-server"
-version.workspace = true
+version = "0.39.0-dev.0"
+repository = "https://github.com/V4C38/pico-rerun-integration"
+description = "Pinned Rerun0.39 host for Rerun XR recording and live-stream replay"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -34,3 +36,17 @@ re_sdk.workspace = true
 re_sdk_types.workspace = true
 tokio-tungstenite = "0.29"
 re_video = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false, features = ["av1"] }
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-{ version }-{ target }.tar.gz"
+bin-dir = "bin/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+# Explicit names are needed by both native installers and two-target binary wheels.
+[[bin]]
+name = "rerun-xr-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "rerun-xr-audio-worker"
+path = "src/bin/rerun-xr-audio-worker.rs"

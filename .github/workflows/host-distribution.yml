@@ -1,0 +1,90 @@
+name: Private host distribution builds
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            target: aarch64-apple-darwin
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 180
+    env:
+      CARGO_HOME: ${{ runner.temp }}/host/cargo-home
+      RUSTUP_HOME: ${{ runner.temp }}/host/rustup
+      RUSTUP_TOOLCHAIN: 1.96.0
+      PIP_CACHE_DIR: ${{ runner.temp }}/host/pip-cache
+      RERUN_ANALYTICS_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.13'
+      - name: Isolated build tools
+        shell: bash
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          if [[ "$(uname -s)" == Linux && "$(uname -m)" == x86_64 ]]; then nasm -v; fi
+          python -m venv "$RUNNER_TEMP/host/tools"
+          "$RUNNER_TEMP/host/tools/bin/python" -m pip install maturin==1.15.0 websockets==16.0
+      - name: Native package and repeatability checks
+        shell: bash
+        run: |
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          "$RUNNER_TEMP/host/tools/bin/python" scripts/build-host-distribution.py --source . --out "$RUNNER_TEMP/host/dist" --target-dir "$RUNNER_TEMP/host/target" --profile release --jobs 1 --maturin "$RUNNER_TEMP/host/tools/bin/maturin"
+      - name: Independent pinned install tool and packaging regressions
+        shell: bash
+        run: |
+          python scripts/prepare-host-binstall.py --target "${{ matrix.target }}" --prefix "$RUNNER_TEMP/host/binstall"
+          export RERUN_XR_PACKAGE_TEST_ROOT="$RUNNER_TEMP/host/package-tests"
+          export RERUN_XR_AUDIO_WORKER_SOURCE="$GITHUB_WORKSPACE/server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs"
+          python tests/test_host_distribution.py -v
+      - name: Clean-prefix native, pip, Cargo and binstall installation
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/host/tools/bin/python" scripts/verify-host-distribution.py --artifacts "$RUNNER_TEMP/host/dist" --prefix "$RUNNER_TEMP/host/install" --target-dir "$RUNNER_TEMP/host/target" --cases native pip cargo binstall --binstall "$RUNNER_TEMP/host/binstall/cargo-binstall"
+      - name: Isolated Homebrew fifth install route (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python scripts/prepare-isolated-homebrew.py --from /opt/homebrew --prefix "$RUNNER_TEMP/host/homebrew"
+          "$RUNNER_TEMP/host/tools/bin/python" scripts/verify-host-distribution.py --artifacts "$RUNNER_TEMP/host/dist" --prefix "$RUNNER_TEMP/host/install-brew" --target-dir "$RUNNER_TEMP/host/target" --cases brew --brew "$RUNNER_TEMP/host/homebrew/bin/brew"
+      - name: Original public-source equivalence across installed routes
+        shell: bash
+        run: |
+          routes=(native pip cargo binstall)
+          args=()
+          for route in "${routes[@]}"; do
+            args+=(--binary "$route=$RUNNER_TEMP/host/install/$route/bin/rerun-xr-server")
+          done
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            routes+=(brew)
+            args+=(--binary "brew=$RUNNER_TEMP/host/homebrew/bin/rerun-xr-server")
+          fi
+          "$RUNNER_TEMP/host/tools/bin/python" scripts/verify-host-public-source.py "${args[@]}" --expect-routes "${routes[@]}" --cache "$RUNNER_TEMP/host/public-source-cache" --output "$RUNNER_TEMP/host/public-source-proof"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: host-${{ matrix.target }}
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/host/dist/*.tar.gz
+            ${{ runner.temp }}/host/dist/*.json
+            ${{ runner.temp }}/host/dist/*.rb
+            ${{ runner.temp }}/host/dist/SHA256SUMS
+            ${{ runner.temp }}/host/dist/wheels/*.whl
+            ${{ runner.temp }}/host/install/*verification.json
+            ${{ runner.temp }}/host/install-brew/*verification.json
+            ${{ runner.temp }}/host/binstall/provenance.json
+            ${{ runner.temp }}/host/public-source-proof/*.json

@@ -1,0 +1,23 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#ehttp@0.7.1",
+  "repository": "https://github.com/emilk/ehttp",
+  "source_commit": "19098b23dcef57d8f29bee7faf6703b53f465047",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "19098b23dcef57d8f29bee7faf6703b53f465047"
+    },
+    "path_in_vcs": "ehttp"
+  },
+  "files": [
+    {
+      "file": "LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/emilk/ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-MIT",
+      "sha256": "95ca92f5f8ea5231f1580b3a2a799e8260af3114b900e1def5355a7f44bcf60c"
+    },
+    {
+      "file": "LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/emilk/ehttp/19098b23dcef57d8f29bee7faf6703b53f465047/LICENSE-APACHE",
+      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+    }
+  ]
+}

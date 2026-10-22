@@ -1,0 +1,18 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#mcap@0.25.0",
+  "repository": "https://github.com/foxglove/mcap",
+  "source_commit": "0e1528a3dad6942384dae40b64827567413a18cf",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "0e1528a3dad6942384dae40b64827567413a18cf"
+    },
+    "path_in_vcs": "rust/mcap"
+  },
+  "files": [
+    {
+      "file": "LICENSE",
+      "url": "https://raw.githubusercontent.com/foxglove/mcap/0e1528a3dad6942384dae40b64827567413a18cf/LICENSE",
+      "sha256": "da11235665c17d4c1634072dae92b8ba1b38d6fdde2ccf19a6bbede33253f58d"
+    }
+  ]
+}

@@ -47,3 +47,6 @@ clients/unity/Assets/Resources/PerformanceTestRun*.json*
 clients/unity/Assets/Resources/PXR_DebuggerPanel.prefab*
 clients/unity/Assets/Resources/PXR_PICODebugger.prefab*
 clients/unity/Assets/Resources/PXR_PicoDebuggerSO.asset*
+
+# Generated target-specific host license bundle; packaged by build-host-distribution.py.
+/server/py/legal/

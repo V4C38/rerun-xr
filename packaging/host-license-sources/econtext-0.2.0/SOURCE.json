@@ -1,0 +1,22 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#econtext@0.2.0",
+  "repository": "https://github.com/emilk/econtext",
+  "source_commit": "5017b7d66ad8a5e41ce02a8b04a3ddbfb7680260",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "5017b7d66ad8a5e41ce02a8b04a3ddbfb7680260"
+    }
+  },
+  "files": [
+    {
+      "file": "LICENSE-MIT",
+      "url": "https://raw.githubusercontent.com/emilk/econtext/5017b7d66ad8a5e41ce02a8b04a3ddbfb7680260/LICENSE-MIT",
+      "sha256": "090a294a492ab2f41388252312a65cf2f0e423330b721a68c6665ac64766753b"
+    },
+    {
+      "file": "LICENSE-APACHE",
+      "url": "https://raw.githubusercontent.com/emilk/econtext/5017b7d66ad8a5e41ce02a8b04a3ddbfb7680260/LICENSE-APACHE",
+      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+    }
+  ]
+}

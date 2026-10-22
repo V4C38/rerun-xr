@@ -1,0 +1,34 @@
+{
+  "tool": "cargo-binstall",
+  "version": "1.26.0",
+  "official_release_api": {
+    "url": "https://api.github.com/repos/cargo-bins/cargo-binstall/releases/tags/v1.26.0",
+    "sha256": "6c5ef1d046be5930d09fb0b0e05e0a421f19b71efbd69c7f5378c6be16e6f6d3"
+  },
+  "assets": [
+    {
+      "name": "cargo-binstall-aarch64-apple-darwin.zip",
+      "browser_download_url": "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.26.0/cargo-binstall-aarch64-apple-darwin.zip",
+      "digest": "sha256:8cb681294876c8fdc1750bf79cd24aa0fa810cb91ecbd869d9e540a00dd08624",
+      "size": 7109118
+    },
+    {
+      "name": "cargo-binstall-aarch64-unknown-linux-musl.tgz",
+      "browser_download_url": "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.26.0/cargo-binstall-aarch64-unknown-linux-musl.tgz",
+      "digest": "sha256:4c7fdaa9fb6803ef66d282dfb671dc81f36fc03d469fb9a177b4aa4fade6b91b",
+      "size": 7607295
+    },
+    {
+      "name": "cargo-binstall-x86_64-unknown-linux-musl.tgz",
+      "browser_download_url": "https://github.com/cargo-bins/cargo-binstall/releases/download/v1.26.0/cargo-binstall-x86_64-unknown-linux-musl.tgz",
+      "digest": "sha256:dd7ff9451d8ba2e437a8d861889b630746f82f09d931df2d893b0c3f28656f87",
+      "size": 8153049
+    }
+  ],
+  "bundled_in_host": false,
+  "purpose": "Independent clean-prefix local install and native CI verification only",
+  "runner_documentation": [
+    "https://docs.github.com/en/actions/reference/runners/github-hosted-runners",
+    "https://github.com/actions/runner-images/blob/main/README.md"
+  ]
+}

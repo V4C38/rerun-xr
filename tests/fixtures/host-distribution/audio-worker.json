@@ -1,0 +1,9 @@
+{
+  "classification": "synthetic supplementary codec/package regression; not authentic recording acceptance",
+  "producer": "Existing independently verified audio format corpus; original WAV copied byte-for-byte",
+  "sha256": "b30a25e7544afbf2adbbe32edf2ae1044959b5a83be07e23a1a02857cdbb38e3",
+  "source_blake3": "c46fb04a2cc4c33bbc3c74629c1870781d443bfe67f28a6e7bd8b78ced75728b",
+  "source_frames": 16000,
+  "source_rate": 16000,
+  "source_channels": 1
+}

@@ -1,0 +1,23 @@
+[build-system]
+requires = ["maturin==1.15.0"]
+build-backend = "maturin"
+
+[project]
+name = "rerun-xr-server"
+dynamic = ["version"]
+description = "Rerun 0.39 recording and live-stream host for Rerun XR"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "LicenseRef-Proprietary"
+license-files = ["legal/**/*"]
+classifiers = ["Development Status :: 2 - Pre-Alpha", "Environment :: Console", "Programming Language :: Rust"]
+
+[project.urls]
+Repository = "https://github.com/V4C38/pico-rerun-integration"
+
+[tool.maturin]
+bindings = "bin"
+targets = [{ name = "rerun-xr-server", kind = "bin" }, { name = "rerun-xr-audio-worker", kind = "bin" }]
+manifest-path = "../crates/rerun-xr-server/Cargo.toml"
+locked = true
+include = [{ path = "README.md", format = "sdist" }, { path = "legal/**/*", format = "sdist" }]

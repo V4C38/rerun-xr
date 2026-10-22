@@ -1,0 +1,18 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#opentelemetry-proto@0.32.0",
+  "repository": "https://github.com/open-telemetry/opentelemetry-rust",
+  "source_commit": "ec289cb3c6f8260951699c51df968560943c1451",
+  "cargo_vcs_info": {
+    "git": {
+      "sha1": "ec289cb3c6f8260951699c51df968560943c1451"
+    },
+    "path_in_vcs": "opentelemetry-proto"
+  },
+  "files": [
+    {
+      "file": "LICENSE",
+      "url": "https://raw.githubusercontent.com/open-telemetry/opentelemetry-rust/ec289cb3c6f8260951699c51df968560943c1451/LICENSE",
+      "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+    }
+  ]
+}

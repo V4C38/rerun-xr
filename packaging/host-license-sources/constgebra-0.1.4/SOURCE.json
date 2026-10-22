@@ -1,0 +1,14 @@
+{
+  "package": "registry+https://github.com/rust-lang/crates.io-index#constgebra@0.1.4",
+  "repository": "https://github.com/knickish/constgebra",
+  "upstream_omitted_license_file": true,
+  "license_declared": "MIT OR Apache-2.0",
+  "note": "Canonical terms supplement the original published Cargo license declaration. No copyright holder or date is invented. Original source/archive metadata are retained for attribution and reproducibility.",
+  "files": [
+    {
+      "file": "Apache-2.0-canonical-terms.txt",
+      "url": "https://raw.githubusercontent.com/spdx/license-list-data/v3.26.0/text/Apache-2.0.txt",
+      "sha256": "074e6e32c86a4c0ef8b3ed25b721ca23aca83df277cd88106ef7177c354615ff"
+    }
+  ]
+}

@@ -447,10 +447,21 @@ impl Drop for AudioCache {
 }
 /// Resolve only the installed sibling by default; an explicit path is diagnosed precisely.
 pub fn worker_path() -> Result<PathBuf> {
-    let path = if let Some(p) = std::env::var_os("RERUN_XR_AUDIO_WORKER") {
+    selected_worker_path(
+        &std::env::current_exe()?,
+        std::env::var_os("RERUN_XR_AUDIO_WORKER"),
+    )
+}
+fn selected_worker_path(
+    host: &std::path::Path,
+    override_path: Option<std::ffi::OsString>,
+) -> Result<PathBuf> {
+    let path = if let Some(p) = override_path {
         PathBuf::from(p)
     } else {
-        std::env::current_exe()?
+        // macOS may report the invoked Homebrew symlink. Resolve the host first,
+        // then use its real installed sibling; never search PATH or the cwd.
+        host.canonicalize()?
             .parent()
             .context("Host executable has no parent")?
             .join("rerun-xr-audio-worker")
@@ -464,6 +475,47 @@ pub fn worker_path() -> Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    #[test]
+    fn homebrew_symlink_host_selects_real_installed_sibling() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let directory = tempfile::tempdir()?;
+        let cellar = directory.path().join("Cellar/host/version/bin");
+        let prefix = directory.path().join("bin");
+        std::fs::create_dir_all(&cellar)?;
+        std::fs::create_dir_all(&prefix)?;
+        let host = cellar.join("rerun-xr-server");
+        let worker = cellar.join("rerun-xr-audio-worker");
+        std::fs::write(&host, b"host")?;
+        std::fs::write(&worker, b"worker")?;
+        let invoked = prefix.join("rerun-xr-server");
+        symlink(&host, &invoked)?;
+        symlink(&worker, prefix.join("rerun-xr-audio-worker"))?;
+        assert_eq!(selected_worker_path(&invoked, None)?, worker);
+        assert_eq!(selected_worker_path(&host, None)?, worker);
+        std::fs::remove_file(&worker)?;
+        assert!(selected_worker_path(&invoked, None).is_err());
+        Ok(())
+    }
+    #[cfg(unix)]
+    #[test]
+    fn worker_override_keeps_absolute_regular_file_contract() -> Result<()> {
+        use std::os::unix::fs::symlink;
+        let directory = tempfile::tempdir()?;
+        let host = directory.path().join("host");
+        let worker = directory.path().join("worker");
+        std::fs::write(&host, b"host")?;
+        std::fs::write(&worker, b"worker")?;
+        assert_eq!(
+            selected_worker_path(&host, Some(worker.clone().into_os_string()))?,
+            worker
+        );
+        assert!(selected_worker_path(&host, Some("worker".into())).is_err());
+        let alias = directory.path().join("worker-alias");
+        symlink(&worker, &alias)?;
+        assert!(selected_worker_path(&host, Some(alias.into_os_string())).is_err());
+        Ok(())
+    }
     #[test]
     fn cache_hard_queue_voice_bounds_and_cancel() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;

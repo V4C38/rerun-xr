@@ -23,6 +23,7 @@ SplatChecks.Run();
 BlueprintChecks.Run();
 MetadataTransferChecks.Run();
 TransportContextChecks.Run();
+ZstdChecks.Run();
 ImageQueueChecks.Run();
 M2WireChecks.Run();
 ImageCompositionChecks.Run();

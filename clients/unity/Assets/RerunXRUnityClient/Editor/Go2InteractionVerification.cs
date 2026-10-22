@@ -115,7 +115,17 @@ namespace RerunXR.Presentation.Editor
                     void Include(Vector3 point){if(first){expected=new Bounds(point,Vector3.zero);first=false;}else expected.Encapsulate(point);}
                     foreach(var entity in p.Session.Scene.Representations.Where(e=>e.entity_idx==cameraKey.EntityIndex)) {
                         if(entity.Parameters["image_plane"] is JArray plane)foreach(var c in plane.OfType<JArray>())Include(new Vector3(c[0].Value<float>(),c[1].Value<float>(),c[2].Value<float>()));
-                        foreach(var id in entity.blob_ids){var bytes=p.Session.Blobs.Get(id);if(bytes==null||BinaryHeader.Read(bytes).FourCC!="LINE")continue;var line=new LineTile(bytes);Include(new Vector3(line.Min[0],line.Min[1],line.Min[2]));Include(new Vector3(line.Max[0],line.Max[1],line.Max[2]));}
+                        foreach(var id in entity.blob_ids){var bytes=p.Session.Blobs.Get(id);if(bytes==null||BinaryHeader.Read(bytes).FourCC!="LINE")continue;var line=new LineTile(bytes);
+                            // LINE bounds are local to retained geometry; compute world bounds independently.
+                            var m=(entity.Parameters["root_from_geometry"] as JArray)?.Values<float>().ToArray();
+                            Vector3 World(float x,float y,float z)=>m==null?new Vector3(x,y,z):new Vector3(m[0]*x+m[3]*y+m[6]*z+m[9],m[1]*x+m[4]*y+m[7]*z+m[10],m[2]*x+m[5]*y+m[8]*z+m[11]);
+                            float Scale(int col)=>m==null?1:Mathf.Sqrt(m[col]*m[col]+m[col+1]*m[col+1]+m[col+2]*m[col+2]);
+                            float radiusScale=(float?)entity.Parameters["radius_scale"]??((string)entity.Parameters["role"]=="pinhole_frustum"?1:(float)System.Math.Pow((double)Scale(0)*Scale(3)*Scale(6),1d/3));
+                            var padding=Vector3.one*(line.MaxWorldRadius*radiusScale);
+                            for(int corner=0;corner<8;corner++){
+                                var point=World((corner&1)==0?line.Min[0]:line.Max[0],(corner&2)==0?line.Min[1]:line.Max[1],(corner&4)==0?line.Min[2]:line.Max[2]);
+                                Include(point-padding);Include(point+padding);
+                            }}
                     }
                     Require(!first&&Vector3.Distance(expected.center,p.points.recordingCenter)<1e-4f,"camera panel focus did not match calibrated camera/frustum bounds");
                     p.FitScene();

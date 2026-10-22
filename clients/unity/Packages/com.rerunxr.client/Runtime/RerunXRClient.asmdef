@@ -5,7 +5,8 @@
   "overrideReferences": true,
   "precompiledReferences": [
     "Newtonsoft.Json.dll",
-    "zxing.dll"
+    "zxing.dll",
+    "ZstdSharp.dll"
   ],
   "noEngineReferences": true,
   "autoReferenced": true

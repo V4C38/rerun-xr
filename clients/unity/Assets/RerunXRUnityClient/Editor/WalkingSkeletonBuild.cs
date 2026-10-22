@@ -19,6 +19,7 @@ namespace RerunXR.Spikes.Editor
         public static void Configure()
         {
             PrepareDecoderPlugins();
+            PrepareZstdNotices();
             RerunXR.Presentation.Editor.PresentationAssetImporter.Prepare();
             var labelFontPath=RerunXR.Presentation.Editor.LabelFontAssets.Ensure();
             RerunXR.Presentation.Editor.RecordedPanelFontAssets.Ensure();
@@ -104,6 +105,19 @@ namespace RerunXR.Spikes.Editor
             EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), ScenePath);
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             AssetDatabase.SaveAssets();
+        }
+        static void PrepareZstdNotices()
+        {
+            const string source = "Assets/Plugins/RerunXR/Zstd/";
+            const string target = "Assets/StreamingAssets/rerun-codec-notices/";
+            Directory.CreateDirectory(target);
+            foreach (var name in new[] { "Unsafe-LICENSE-MIT.txt", "ZstdSharp-LICENSE-MIT.txt", "zstd-LICENSE-BSD.txt", "PROVENANCE.json" })
+            {
+                var bytes = File.ReadAllBytes(source + name);
+                if (!File.Exists(target + name) || !File.ReadAllBytes(target + name).SequenceEqual(bytes))
+                    File.WriteAllBytes(target + name, bytes);
+            }
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         }
         public static void PrepareDecoderPlugins()
         {

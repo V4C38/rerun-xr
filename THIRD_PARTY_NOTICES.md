@@ -36,3 +36,12 @@ The original Unity Companion notice is included under
 `assets/rerun-ui-notices/TextMeshPro-Unity-LICENSE.txt`. A single dynamic 2048²
 Inter atlas is generated from the packaged source font; no bundled replacement
 font or emoji atlas is imported.
+
+## Managed Zstandard transport codec
+
+The Unity client uses ZstdSharp.Port 0.8.8 (MIT), the Zstandard 1.5.7 algorithm
+(BSD-3-Clause), and System.Runtime.CompilerServices.Unsafe 6.1.0 on Android (MIT).
+Original terms and exact package/binary provenance are retained under
+`clients/unity/Assets/Plugins/RerunXR/Zstd`. Android builds include the unchanged
+terms and provenance in `assets/rerun-codec-notices`; the package guard verifies
+those bytes. These components add no native decoder ABI.

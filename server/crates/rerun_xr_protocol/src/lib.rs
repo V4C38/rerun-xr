@@ -1,5 +1,6 @@
 //! Portable rerun-xr/1 framing and point tiles. All multibyte fields are little endian.
 pub mod audio;
+pub mod compression;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 pub mod capsules;
@@ -31,6 +32,14 @@ pub struct Header {
 }
 impl Header {
     pub fn decode(frame: &[u8]) -> Result<Self> {
+        let header = Self::decode_wire(frame)?;
+        ensure!(
+            header.flags == 0,
+            "Expected canonical uncompressed resource"
+        );
+        Ok(header)
+    }
+    pub fn decode_wire(frame: &[u8]) -> Result<Self> {
         ensure!(frame.len() >= HEADER_SIZE, "Truncated binary header");
         let header = Self {
             fourcc: frame[0..4].try_into()?,
@@ -42,8 +51,8 @@ impl Header {
         };
         ensure!(header.minor <= 1, "Unsupported protocol minor");
         ensure!(
-            header.flags == 0,
-            "Compressed or flagged frames are not supported by this checkpoint"
+            header.flags & !compression::FLAG_ZSTD == 0,
+            "Unsupported transport flags"
         );
         ensure!(
             header.payload_len as usize <= MAX_PAYLOAD,

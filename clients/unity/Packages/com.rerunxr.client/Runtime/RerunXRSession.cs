@@ -214,7 +214,7 @@ namespace RerunXR.Client
             if(Volatile.Read(ref disposed)!=0){socket.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableZstd?new[]{"zstd"}:Array.Empty<string>()).Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         long sourceControlGeneration;
         public void InvalidateSourceControls(){sourceControlGeneration++;LocalNavigationRequested?.Invoke();Writeback.SourceChanged();}
@@ -261,6 +261,9 @@ namespace RerunXR.Client
                 }
             }catch{networkSegments.Clear();throw;}
         }
+        bool enableZstd=true;
+        public bool EnableZstd {get=>enableZstd;set{BeforeConnection();enableZstd=value;}}
+        public bool ZstdNegotiated => enableZstd && ((int?)Hello?["minor"]??0)>=1 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("zstd")==true;
         public async Task<string> ReceiveAsync(CancellationToken cancellation)
         {
             var cached = await ReadResourceOrTransportAsync(cancellation);
@@ -269,6 +272,7 @@ namespace RerunXR.Client
             var bytes = frame.Bytes;
             if (frame.Kind == WebSocketMessageType.Binary)
             {
+                bytes=await BinaryFrameCompression.DecodeAsync(bytes,ZstdNegotiated,cancellation);
                 var header = BinaryHeader.Read(bytes);
                 if (header.FourCC == "VSMP") {
                         RequireVideoNegotiation();

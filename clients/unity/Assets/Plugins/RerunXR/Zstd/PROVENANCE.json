@@ -1,0 +1,63 @@
+{
+  "packages": [
+    {
+      "name": "ZstdSharp.Port",
+      "version": "0.8.8",
+      "source_commit": "2cd0c019693bc786a5fe5c3be94e107b24e7267e",
+      "license": "MIT",
+      "abi": "netstandard2.1",
+      "native_plugin": false,
+      "package_sha256": "f6797192deebf4535f0601c2273e750da0c02062e30a3e4a3c4011b9ac22403a",
+      "package_url": "https://api.nuget.org/v3-flatcontainer/zstdsharp.port/0.8.8/zstdsharp.port.0.8.8.nupkg"
+    },
+    {
+      "name": "System.Runtime.CompilerServices.Unsafe",
+      "version": "6.1.0",
+      "source_commit": "d0c2a5a83211e271826172a6b0510c25a52dbd53",
+      "license": "MIT",
+      "abi": "netstandard2.0",
+      "platform": "Android only; Unity Editor already provides strong-name Unsafe6",
+      "package_sha256": "372aaaa51707ba6cd2c69b2044382e0f9486c1d50d1c16e8d0e39dccb4c8cc25",
+      "package_url": "https://api.nuget.org/v3-flatcontainer/system.runtime.compilerservices.unsafe/6.1.0/system.runtime.compilerservices.unsafe.6.1.0.nupkg"
+    }
+  ],
+  "upstream_zstd_version": "1.5.7",
+  "upstream_zstd_license": "BSD-3-Clause",
+  "files": [
+    {
+      "name": "System.Runtime.CompilerServices.Unsafe.dll",
+      "sha256": "c0c628ecea65b4261cb88a1c322a3596bbde1dc2df102b88d63bab8c1a48d57a",
+      "bytes": 19224
+    },
+    {
+      "name": "System.Runtime.CompilerServices.Unsafe.dll.meta",
+      "sha256": "10214d2b771260be27d47f8c795cbf793144d70ce95f8d02cdcefe79a0da3f1d",
+      "bytes": 569
+    },
+    {
+      "name": "Unsafe-LICENSE-MIT.txt",
+      "sha256": "cfc21f5e8bd655ae997eec916138b707b1d290b83272c02a95c9f821b8c87310",
+      "bytes": 1116
+    },
+    {
+      "name": "ZstdSharp-LICENSE-MIT.txt",
+      "sha256": "9a6a7216e532c4ee4f78881d31fb641c27148eb01b2d0e8e3235ffe9a70a662c",
+      "bytes": 1074
+    },
+    {
+      "name": "ZstdSharp.dll",
+      "sha256": "b75edec5f10dda74b651faa05e3db54061d7448be3a6332cf51d8be3be67805a",
+      "bytes": 428544
+    },
+    {
+      "name": "ZstdSharp.dll.meta",
+      "sha256": "fbd137a067ac63f891e70742d2714f39436e9ff671682d5e30c872ede2d1aaef",
+      "bytes": 569
+    },
+    {
+      "name": "zstd-LICENSE-BSD.txt",
+      "sha256": "7055266497633c9025b777c78eb7235af13922117480ed5c674677adc381c9d8",
+      "bytes": 1549
+    }
+  ]
+}

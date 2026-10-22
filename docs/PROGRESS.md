@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: remaining spatial parity, compressed transport, client connection recovery and distribution**, following Go2, M3
+**Current delivery: remaining spatial parity, client connection recovery and distribution**, following Go2, M3
 presentation, calibrated RGB-D and video software acceptance. Finish each feature
 through visible recorded replay, verification and a validated commit; continue
 through the remaining complete M2 features and M4–M7 on main.
@@ -34,6 +34,10 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
+## Negotiated compressed transport accepted
+
+Bounded minor-1 zstd delivery preserves original canonical resource bytes, IDs and layout minors, including legacy resources. Independent Go2 and TUM RGB-D wire profiles, malformed-input/worker-budget regressions, managed real WebSocket checks, strict integrated Clippy and actual original-Go2 Unity replay pass. The fresh signed ARM64 IL2CPP APK and full retained package/license guards pass (SHA-256 `e5f38d1dc252b6581068e4b28e998728a4ff9138816b48a69657fb80e8c0c21c`). Source/limits and external evidence are detailed in [ZSTD_TRANSPORT.md](ZSTD_TRANSPORT.md). Physical network/headset throughput remains open.
+
 ## Full-plan audit: active software features
 
 The renewed source audit found concrete gaps beyond the previously listed mappings,
@@ -42,7 +46,7 @@ acceptance passes:
 
 - Transform-axis presentation, round line caps/joins and native primitive style parity.
 - DAE and PLY import is accepted below; retain its original-asset regression.
-- Negotiated zstd transport. Persistent resource caching passes the complete software feature gate below.
+- Negotiated zstd transport and persistent resource caching now pass their complete software feature gates below.
 - Client transport recovery: hello deadline, bounded trusted-host retry/backoff and source-bound replay-state restoration, with explicit retry/cancel controls. The audit found that existing reconnect checks exercised manual reconnects rather than automatic socket recovery.
 - SDK file/gRPC compatibility passes on macOS ARM64 and Linux x86_64; final distribution qualification remains.
 

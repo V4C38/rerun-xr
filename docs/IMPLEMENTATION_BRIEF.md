@@ -1575,9 +1575,9 @@ The original Go2 hover/selection/rate/playback regression also passes. Preserve 
 baseline and minor-0 bytes. DAE/PLY CPU import and actual Unity replay now pass their feature gate, alongside
 concatenated RRD paging and the local four-version SDK file/gRPC matrix. Remaining
 software features include transform-axis rendering, round line caps/joins and native primitive styling parity,
-negotiated zstd transport, client
+client
 transport recovery (hello deadline, bounded trusted-host retry/cancel and original
-recording/cursor/view-state resume) and final distribution qualification. Persistent resource caching now passes real Go2 reconnect/GPU/control
+recording/cursor/view-state resume) and final distribution qualification. Negotiated zstd transport now passes authentic Go2/RGB-D wire comparisons, complete Go2 Unity replay and fresh signed ARM64 IL2CPP packaging; preserve canonical resource identities and unchanged legacy delivery. Persistent resource caching now passes real Go2 reconnect/GPU/control
 verification and fresh signed packaging. The producer matrix also passes actual Linux x86_64 CI. Each remains a whole
 feature through source, protocol, client presentation and acceptance. Hardware and
 authentic ROS lifetime/DELETEALL evidence stay separate. See PROGRESS.md for status.

@@ -4,6 +4,7 @@ use super::*;
 use std::collections::BTreeMap;
 pub mod adaptation;
 mod arena;
+mod compression;
 pub mod jpeg;
 mod native;
 pub mod point_bytes;
@@ -309,3 +310,6 @@ pub fn delivery_headroom(client: &ClientSession) -> Result<u64> {
 
 #[cfg(test)]
 mod product_tests;
+
+#[cfg(test)]
+mod compression_tests;

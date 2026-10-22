@@ -11,3 +11,4 @@ anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 blake3 = "1"
+zstd = "=0.13.3"

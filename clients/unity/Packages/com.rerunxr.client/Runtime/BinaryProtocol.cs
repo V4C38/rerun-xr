@@ -11,20 +11,28 @@ namespace RerunXR.Client
         public const int MaxPayload = 64 * 1024 * 1024;
         public string FourCC { get; private set; } = "";
         public ushort Minor { get; private set; }
+        public ushort Flags { get; private set; }
         public ulong BlobId { get; private set; }
         public uint EntityIndex { get; private set; }
         public int PayloadLength { get; private set; }
         public static BinaryHeader Read(byte[] frame)
+        {
+            var header=ReadWire(frame);
+            if(header.Flags!=0)throw new InvalidDataException("Expected canonical uncompressed resource");
+            return header;
+        }
+        public static BinaryHeader ReadWire(byte[] frame)
         {
             if (frame.Length < Size) throw new InvalidDataException("Truncated binary header");
             using var reader = new BinaryReader(new MemoryStream(frame, false));
             var fourcc = Encoding.ASCII.GetString(reader.ReadBytes(4));
             var minor = reader.ReadUInt16();
             if (minor > 1) throw new InvalidDataException("Unsupported protocol minor");
-            if (reader.ReadUInt16() != 0) throw new InvalidDataException("Compressed or flagged frames are unavailable");
+            var flags=reader.ReadUInt16();
+            if((flags & ~1)!=0)throw new InvalidDataException("Unsupported transport flags");
             var id = reader.ReadUInt64(); var entity = reader.ReadUInt32(); var length = reader.ReadUInt32();
             if (length > MaxPayload || (long)length + Size != frame.Length) throw new InvalidDataException("Binary payload length mismatch");
-            return new BinaryHeader { FourCC = fourcc, Minor = minor, BlobId = id, EntityIndex = entity, PayloadLength = (int)length };
+            return new BinaryHeader { FourCC = fourcc, Minor = minor, Flags=flags, BlobId = id, EntityIndex = entity, PayloadLength = (int)length };
         }
     }
 

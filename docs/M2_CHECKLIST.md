@@ -137,3 +137,5 @@ status become “M2 software complete; hardware gates pending”. Earlier M0/M1 
 remain recorded separately in [PROGRESS.md](PROGRESS.md). The full roadmap remains authorized; finish the remaining M2 software before
 continuing through M4–M7. M3 software is already accepted and its hardware gates
 remain open.
+
+Negotiated zstd transport passes independent authentic Go2/RGB-D wire comparisons, original Go2 Unity replay and fresh signed ARM64 IL2CPP package/license checks. See [transport evidence and bounds](ZSTD_TRANSPORT.md). Physical throughput remains a hardware gate.

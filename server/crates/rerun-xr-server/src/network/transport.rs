@@ -28,15 +28,16 @@ struct Pending {
     epoch: u64,
     blob_epoch: Option<u64>,
     live: Option<Arc<AtomicBool>>,
-    _permit: OwnedSemaphorePermit,
-    _blob_permit: Option<OwnedSemaphorePermit>,
-    _lease: Option<Lease>,
+    _permit: Arc<OwnedSemaphorePermit>,
+    _blob_permit: Option<Arc<OwnedSemaphorePermit>>,
+    _lease: Option<Arc<Lease>>,
     ack: Option<oneshot::Sender<std::result::Result<(), String>>>,
 }
 struct Shared {
     started: Instant,
     streams: Mutex<std::collections::BTreeMap<u32, Arc<AtomicBool>>>,
     enabled: AtomicBool,
+    zstd: AtomicBool,
     epoch: AtomicU64,
     blob_epoch: AtomicU64,
     limit: AtomicU64,
@@ -55,6 +56,8 @@ struct Active {
     offset: usize,
     id: u64,
     started: bool,
+    compression: Option<super::compression::Job>,
+    compression_done: bool,
 }
 pub struct WebSocket {
     reader: SplitStream<AxumSocket>,
@@ -75,6 +78,7 @@ impl WebSocket {
             started: Instant::now(),
             streams: Mutex::new(std::collections::BTreeMap::new()),
             enabled: AtomicBool::new(false),
+            zstd: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             blob_epoch: AtomicU64::new(0),
             limit: AtomicU64::new(8_000_000),
@@ -113,6 +117,12 @@ impl WebSocket {
         self.shared.limit.store(limit.0, Ordering::Release);
         self.shared.enabled.store(true, Ordering::Release);
         self.shared.changed.notify_one();
+    }
+    pub fn configure_compression(&self, enabled: bool, admission: Option<Admission>) {
+        if enabled {
+            *self.shared.admission.lock().unwrap() = admission;
+        }
+        self.shared.zstd.store(enabled, Ordering::Release);
     }
     pub fn network_enabled(&self) -> bool {
         self.shared.enabled.load(Ordering::Acquire)
@@ -221,9 +231,9 @@ impl WebSocket {
             blob_epoch: Some(self.shared.blob_epoch.load(Ordering::Acquire)),
             live: None,
             epoch: self.shared.epoch.load(Ordering::Acquire),
-            _permit: permit,
-            _blob_permit: Some(blob_permit),
-            _lease: lease,
+            _permit: Arc::new(permit),
+            _blob_permit: Some(Arc::new(blob_permit)),
+            _lease: lease.map(Arc::new),
             ack: None,
         };
         self.account(n);
@@ -254,9 +264,9 @@ impl WebSocket {
             blob_epoch: None,
             live,
             epoch: self.shared.epoch.load(Ordering::Acquire),
-            _permit: permit,
+            _permit: Arc::new(permit),
             _blob_permit: None,
-            _lease: lease,
+            _lease: lease.map(Arc::new),
             ack: (!enabled || !data).then_some(tx),
         };
         self.account(n);
@@ -291,9 +301,9 @@ impl WebSocket {
             blob_epoch: None,
             live,
             epoch: self.shared.epoch.load(Ordering::Acquire),
-            _permit: permit,
+            _permit: Arc::new(permit),
             _blob_permit: None,
-            _lease: lease,
+            _lease: lease.map(Arc::new),
             ack: None,
         };
         self.account(n);
@@ -353,6 +363,8 @@ async fn write(
                 offset: 0,
                 id: identity,
                 started: false,
+                compression: None,
+                compression_done: false,
             });
         }
         if data_active.is_none()
@@ -366,11 +378,65 @@ async fn write(
                 offset: 0,
                 id: identity,
                 started: false,
+                compression: None,
+                compression_done: false,
             });
         }
         if control_active.is_none() && data_active.is_none() {
-            tokio::select! {biased;item=control.recv()=>if let Some(item)=item{identity+=1;control_active=Some(Active{pending:item,offset:0,id:identity,started:false});}else{break},item=data.recv()=>if let Some(item)=item{identity+=1;data_active=Some(Active{pending:item,offset:0,id:identity,started:false});}else{break},_=state.changed.notified()=>{}}
+            tokio::select! {biased;item=control.recv()=>if let Some(item)=item{identity+=1;control_active=Some(Active{pending:item,offset:0,id:identity,started:false,compression:None,compression_done:false});}else{break},item=data.recv()=>if let Some(item)=item{identity+=1;data_active=Some(Active{pending:item,offset:0,id:identity,started:false,compression:None,compression_done:false});}else{break},_=state.changed.notified()=>{}}
             continue;
+        }
+        if control_active.is_none()
+            && let Some(active) = data_active.as_mut()
+        {
+            let stale = active.pending.epoch != state.epoch.load(Ordering::Acquire)
+                || active
+                    .pending
+                    .blob_epoch
+                    .is_some_and(|e| e != state.blob_epoch.load(Ordering::Acquire))
+                || active
+                    .pending
+                    .live
+                    .as_ref()
+                    .is_some_and(|v| !v.load(Ordering::Acquire));
+            if !stale && !active.compression_done && state.zstd.load(Ordering::Acquire) {
+                if active.compression.is_none() {
+                    if let Message::Binary(bytes) = &active.pending.message {
+                        if bytes.len() >= 280
+                            && bytes.get(4).is_some_and(|minor| *minor <= 1)
+                            && bytes.get(5) == Some(&0)
+                            && bytes.get(6..8) == Some(&[0, 0])
+                        {
+                            let pin = super::compression::Pin::new(
+                                active.pending._permit.clone(),
+                                active.pending._blob_permit.clone(),
+                                active.pending._lease.clone(),
+                            );
+                            active.compression = Some(super::compression::Job::start(
+                                bytes.clone(),
+                                pin,
+                                state.admission.lock().unwrap().clone(),
+                            ));
+                        } else {
+                            active.compression_done = true;
+                        }
+                    } else {
+                        active.compression_done = true;
+                    }
+                }
+                if let Some(job) = active.compression.as_mut() {
+                    tokio::select! {biased;
+                        item=control.recv()=>{if let Some(item)=item {identity+=1;control_active=Some(Active{pending:item,offset:0,id:identity,started:false,compression:None,compression_done:true});}else{break;}}
+                        _=state.changed.notified()=>{}
+                        result=job.complete()=>{
+                            let mut prepared=result?;
+                                if let Some(bytes)=prepared.frame.take() {let before=size(&active.pending.message);let after=bytes.len();active.pending.message=Message::Binary(bytes.into());state.queued.fetch_sub((before-after)as u64,Ordering::AcqRel);}
+                            active.compression_done=true;active.compression=None;
+                        }
+                    }
+                    continue;
+                }
+            }
         }
         let target = if control_active.is_some() {
             &mut control_active
@@ -454,7 +520,7 @@ async fn write(
                 .map_err(|e| anyhow!(e))?;
             if delay > 0. {
                 if control_active.is_none() {
-                    tokio::select! {biased;item=control.recv()=>{if let Some(item)=item{identity+=1;control_active=Some(Active{pending:item,offset:0,id:identity,started:false});}continue},_=state.changed.notified()=>continue,_=tokio::time::sleep(Duration::from_secs_f64(delay))=>{}}
+                    tokio::select! {biased;item=control.recv()=>{if let Some(item)=item{identity+=1;control_active=Some(Active{pending:item,offset:0,id:identity,started:false,compression:None,compression_done:false});}continue},_=state.changed.notified()=>continue,_=tokio::time::sleep(Duration::from_secs_f64(delay))=>{}}
                 } else {
                     tokio::select! {_=state.changed.notified()=>continue,_=tokio::time::sleep(Duration::from_secs_f64(delay))=>{}}
                 }

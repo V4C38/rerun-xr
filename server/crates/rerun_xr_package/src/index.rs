@@ -12,6 +12,7 @@ pub enum Kind {
     Checkpoints = 3,
     Steps = 4,
     Scalars = 5,
+    ComponentRows = 6,
 }
 impl Kind {
     pub fn stride(self) -> usize {
@@ -20,6 +21,7 @@ impl Kind {
             Self::Transitions | Self::Checkpoints => 32,
             Self::Steps => 8,
             Self::Scalars => 24,
+            Self::ComponentRows => 40,
         }
     }
 }

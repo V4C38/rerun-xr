@@ -5,7 +5,7 @@ using System.IO;
 
 namespace RerunXR.Client.Packages
 {
-    public enum PackageIndexKind : ushort { Blobs = 1, Transitions = 2, Checkpoints = 3, Steps = 4, Scalars = 5 }
+    public enum PackageIndexKind : ushort { Blobs = 1, Transitions = 2, Checkpoints = 3, Steps = 4, Scalars = 5, ComponentRows = 6 }
 
     public static class PackageIndex
     {
@@ -19,6 +19,7 @@ namespace RerunXR.Client.Packages
                 case PackageIndexKind.Checkpoints: return 32;
                 case PackageIndexKind.Steps: return 8;
                 case PackageIndexKind.Scalars: return 24;
+                case PackageIndexKind.ComponentRows: return 40;
                 default: throw new InvalidDataException("Unknown package index kind");
             }
         }

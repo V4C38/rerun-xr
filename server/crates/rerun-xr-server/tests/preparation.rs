@@ -207,3 +207,171 @@ async fn authentic_go2_reference_frames_preserve_images_costmap_plots_and_revers
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn indexed_normalized_plots_match_original_source_rows_without_scene_extraction() -> Result<()>
+{
+    use std::collections::BTreeMap;
+    type Streams = BTreeMap<(u32, String, String), BTreeMap<(i64, u128), Vec<u8>>>;
+    let parent =
+        std::env::var_os("RERUN_XR_PACKAGE_TEST_ROOT").context("Explicit external test root")?;
+    std::fs::create_dir_all(&parent)?;
+    let temporary = tempfile::tempdir_in(parent)?;
+    let messages = rerun_xr_ingest::rich_panels_fixture::fixture()?;
+    let file = temporary.path().join("rich.rrd");
+    std::fs::write(
+        &file,
+        re_log_encoding::rrd::Encoder::encode(messages.iter().map(Ok))?,
+    )?;
+    let eager = rerun_xr_ingest::open_rrd(&file)?;
+    let store = eager
+        .catalog()
+        .into_iter()
+        .find(|recording| recording.recording)
+        .unwrap()
+        .store_id;
+    let mut prepared = PreparationSource::open(
+        &file,
+        Some(&store),
+        profile(),
+        PreparationOptions {
+            cache: temporary.path().join("cache"),
+            memory_bytes: 512 * 1024 * 1024,
+            chunk_bytes: 64 * 1024 * 1024,
+            allow_eager: false,
+        },
+    )
+    .await?;
+    let sources = prepared.plot_sources()?;
+    assert!(sources.len() >= 3);
+    let base = rerun_xr_ingest::rich_panels_fixture::BASE;
+    let step = 10_000_003;
+    let mut expected = Streams::new();
+    eager.visit_normalized_plot_components(
+        &store,
+        "recording",
+        &sources,
+        [base, base + 159 * step],
+        |descriptor, rows| {
+            let stream = expected
+                .entry((
+                    descriptor.entity_idx,
+                    descriptor.component,
+                    descriptor.encoding,
+                ))
+                .or_default();
+            for row in rows {
+                let row = row?;
+                stream.insert((row.time, row.row_id), row.values);
+            }
+            Ok(())
+        },
+    )?;
+    let mut actual = Streams::new();
+    for first in [0, 40, 80, 120] {
+        prepared
+            .visit_plot_components(
+                "recording",
+                [base + first * step, base + (first + 39) * step],
+                &sources,
+                |descriptor, rows| {
+                    let stream = actual
+                        .entry((
+                            descriptor.entity_idx,
+                            descriptor.component,
+                            descriptor.encoding,
+                        ))
+                        .or_default();
+                    for row in rows {
+                        let row = row?;
+                        if let Some(previous) =
+                            stream.insert((row.time, row.row_id), row.values.clone())
+                        {
+                            assert_eq!(previous, row.values);
+                        }
+                    }
+                    Ok(())
+                },
+            )
+            .await?;
+    }
+    assert_eq!(
+        actual, expected,
+        "Indexed source normalization changed original row data/styles/clears"
+    );
+    assert!(
+        prepared.frame("recording", base).await.is_err(),
+        "Query-only source silently changed back to scene extraction"
+    );
+    assert!(prepared.peak_source_bytes().unwrap() <= 512 * 1024 * 1024);
+    Ok(())
+}
+
+#[tokio::test]
+async fn normalized_indexed_query_retains_ancestor_recursive_clear_rows() -> Result<()> {
+    use re_sdk_types::archetypes as a;
+    use rerun_xr_ingest::{normalized_plots::ComponentRow, rich_series::PlotSource};
+    let parent = std::env::var_os("RERUN_XR_PACKAGE_TEST_ROOT").context("External test root")?;
+    std::fs::create_dir_all(&parent)?;
+    let temporary = tempfile::tempdir_in(parent)?;
+    let (rec, memory) =
+        re_sdk::RecordingStreamBuilder::new("normalized-recursive-clear").memory()?;
+    rec.set_time_sequence("frame", 0);
+    rec.log(
+        "signals/value",
+        &a::SeriesLines::new().with_names(["before clear"]),
+    )?;
+    rec.log("signals/value", &a::Scalars::new([1.]))?;
+    rec.set_time_sequence("frame", 5);
+    rec.log("signals", &a::Clear::recursive())?;
+    rec.set_time_sequence("frame", 10);
+    rec.log("signals/value", &a::Scalars::new([2.]))?;
+    rec.flush_blocking()?;
+    let messages = memory.take();
+    let path = temporary.path().join("source.rrd");
+    std::fs::write(
+        &path,
+        re_log_encoding::rrd::Encoder::encode(messages.iter().map(Ok))?,
+    )?;
+    let mut source = PreparationSource::open(
+        &path,
+        None,
+        profile(),
+        PreparationOptions {
+            cache: temporary.path().join("cache"),
+            memory_bytes: 512 * 1024 * 1024,
+            chunk_bytes: 64 * 1024 * 1024,
+            allow_eager: false,
+        },
+    )
+    .await?;
+    let selected = source.plot_sources()?;
+    assert_eq!(selected.len(), 1);
+    let invalid = PlotSource {
+        entity_idx: u32::MAX,
+        path: "/other".into(),
+        kind: selected[0].kind,
+    };
+    assert!(
+        source
+            .visit_plot_components("frame", [0, 10], &[invalid], |_, _| Ok(()))
+            .await
+            .is_err()
+    );
+    let mut clears = Vec::<ComponentRow>::new();
+    source
+        .visit_plot_components("frame", [0, 10], &selected, |descriptor, rows| {
+            if descriptor.component == "RerunXR:effective_clear" {
+                for row in rows {
+                    clears.push(row?);
+                }
+            }
+            Ok(())
+        })
+        .await?;
+    assert_eq!(clears.len(), 1);
+    assert_eq!(clears[0].time, 5);
+    assert_eq!(clears[0].values, vec![1, 0, 0, 0, 1]);
+    assert_ne!(clears[0].row_id, 0);
+    Ok(())
+}

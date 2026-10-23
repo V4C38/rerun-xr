@@ -30,6 +30,8 @@ pub struct PreparationSource {
     client: ClientSession,
     recording: Value,
     resolved_profile: ReplayProfile,
+    component_cache: Option<rerun_xr_ingest::paging::snapshot::PageCache>,
+    frame_started: bool,
 }
 struct OpeningSource {
     owner: Arc<FileOwner>,
@@ -181,10 +183,16 @@ impl PreparationSource {
             client,
             recording,
             resolved_profile,
+            component_cache: None,
+            frame_started: false,
         })
     }
 
     pub async fn frame(&mut self, timeline: &str, cursor: i64) -> Result<PreparedFrame> {
+        ensure!(
+            self.component_cache.is_none(),
+            "Use a separate preparation source for scene and normalized-component phases"
+        );
         let definition = self.recording["timelines"]
             .as_array()
             .context("Missing original timelines")?
@@ -213,6 +221,7 @@ impl PreparationSource {
             Instant::now(),
         )?);
         candidate.follow_live = false;
+        self.frame_started = true;
         let frames = if let Some(worker) = &mut self.worker {
             worker.request_video_reset();
             worker.submit(candidate, vec![])?;
@@ -304,6 +313,157 @@ impl PreparationSource {
             );
         }
         Ok(prepared)
+    }
+
+    pub fn plot_sources(&self) -> Result<Vec<rerun_xr_ingest::rich_series::PlotSource>> {
+        let store = self
+            .client
+            .store
+            .as_ref()
+            .context("Missing component recording")?;
+        let layout = self
+            .client
+            .layout
+            .as_ref()
+            .context("Missing component layout")?;
+        let paths: Vec<_> = layout
+            .plot_views
+            .iter()
+            .filter(|view| self.client.subscribed.contains(&view.view_id))
+            .flat_map(|view| {
+                view.paths
+                    .iter()
+                    .map(|path| (self.client.entities[path], path.clone()))
+            })
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        self.owner
+            .with_metadata(|hub| hub.rich_plot_sources(store, &paths))
+    }
+
+    /// Normalize one bounded plot-source interval without assembling/rendering a SERS window.
+    /// A separate source instance keeps temporary query state and source-memory leases out of scene export.
+    pub async fn visit_plot_components(
+        &mut self,
+        timeline: &str,
+        window: [i64; 2],
+        sources: &[rerun_xr_ingest::rich_series::PlotSource],
+        visitor: impl FnMut(
+            rerun_xr_ingest::normalized_plots::ComponentDescriptor,
+            &mut rerun_xr_ingest::normalized_plots::Rows<'_>,
+        ) -> Result<()>,
+    ) -> Result<()> {
+        use rerun_xr_ingest::paging::{
+            plan::{PageEntity, PagePlan},
+            snapshot::PageCache,
+        };
+        ensure!(
+            !self.frame_started,
+            "Use a fresh preparation source for normalized components"
+        );
+        ensure!(
+            window[0] <= window[1],
+            "Invalid normalized component window"
+        );
+        let definition = self.recording["timelines"]
+            .as_array()
+            .context("Missing original timelines")?
+            .iter()
+            .find(|value| value["name"] == timeline)
+            .context("Unknown component timeline")?;
+        ensure!(
+            window[0]
+                >= definition["range"][0]
+                    .as_i64()
+                    .context("Missing original timeline minimum")?
+                && window[1]
+                    <= definition["range"][1]
+                        .as_i64()
+                        .context("Missing original timeline maximum")?,
+            "Normalized component window outside recording range"
+        );
+        let store = self
+            .client
+            .store
+            .clone()
+            .context("Missing component recording")?;
+        ensure!(
+            sources.len() <= 64,
+            "Normalize at most64 plot sources per query"
+        );
+        let allowed = self.plot_sources()?;
+        let mut chosen = BTreeSet::new();
+        for source in sources {
+            ensure!(
+                allowed
+                    .iter()
+                    .any(|candidate| candidate.entity_idx == source.entity_idx
+                        && candidate.path == source.path
+                        && candidate.kind == source.kind),
+                "Component source was not selected by the fixed preparation profile"
+            );
+            ensure!(
+                chosen.insert((source.entity_idx, format!("{:?}", source.kind))),
+                "Duplicate normalized source selection"
+            );
+        }
+        let paths: Vec<_> = sources
+            .iter()
+            .map(|source| (source.entity_idx, source.path.clone()))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let source = self
+            .owner
+            .source()
+            .context("Normalized component preparation requires indexed source access")?;
+        let ticket = self.owner.source_ticket();
+        let plan = PagePlan {
+            store: store.clone(),
+            timeline: timeline.to_owned(),
+            cursor: window[0],
+            entities: paths
+                .iter()
+                .map(|(_, path)| PageEntity {
+                    path: path.clone(),
+                    spatial: false,
+                    range: Some(window),
+                    sample_times: vec![],
+                })
+                .collect(),
+            origins: BTreeSet::new(),
+            class_caps: vec![30],
+        };
+        let compiled = self
+            .owner
+            .with_metadata(|hub| plan.compile(&source, hub, &ticket))?;
+        if self.component_cache.is_none() {
+            // This source never submitted a scene job, so its idle worker owns no decoded data.
+            self.worker.take();
+            let allowance = source
+                .limits
+                .chunk_bytes
+                .max(256 * 1024 * 1024)
+                .min(source.budget.limit());
+            self.component_cache = Some(PageCache::new(source, allowance)?);
+        }
+        let mut snapshot = self
+            .component_cache
+            .as_mut()
+            .unwrap()
+            .prepare(&compiled, &ticket)
+            .await?;
+        ticket.check()?;
+        let working_bytes = crate::paging_session::working_admission(&snapshot, &self.client)?;
+        let _working = self
+            .component_cache
+            .as_mut()
+            .unwrap()
+            .reserve_working(working_bytes, &ticket)?;
+        snapshot.run(|hub| {
+            hub.visit_normalized_plot_components(&store, timeline, sources, window, visitor)
+        })
     }
 
     /// Stream original source clocks without the historical two-million-timestamp materialization.

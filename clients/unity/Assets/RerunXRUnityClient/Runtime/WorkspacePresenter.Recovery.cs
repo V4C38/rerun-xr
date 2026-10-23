@@ -61,13 +61,16 @@ namespace RerunXR.Presentation
             if(recoveryDestroyed||Session!=session)return;
             RevokeTransportControls();lifetime?.Cancel();session?.Dispose();
         }
-        void StartTransportRecovery(bool retainSource)
+        void StartTransportRecovery(bool retainSource,TaskCompletionSource<bool> connecting=null)
         {
-            if(!isActiveAndEnabled)return;
-            if(blockedTransport){connectionCompletion?.TrySetException(new IOException("An old transport did not shut down; restart the app before connecting again"));return;}
+            if(!isActiveAndEnabled){connecting?.TrySetCanceled();return;}
+            if(blockedTransport){(connecting??connectionCompletion)?.TrySetException(new IOException("An old transport did not shut down; restart the app before connecting again"));return;}
             if(!retainSource){resumePoint=null;resumePanels=null;ClearRecoveryIntents();}
             var previous=recoveryTask;
             CancelTransportRecovery();
+            // Teardown cancels the previous wizard request. Install the new one
+            // afterwards so this connection's hello can complete its dialog.
+            connectionCompletion=connecting;
             var stop=gracefulStopTask;
             var owner=new TransportRecovery();recoveryOwner=owner;
             owner.Changed+=()=>{

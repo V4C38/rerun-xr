@@ -38,8 +38,8 @@ namespace RerunXR.Presentation
         public async Task ConnectVerifiedAsync(ConnectionCredentials credentials,CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();pairedConnection=credentials??throw new ArgumentNullException(nameof(credentials));endpoint=credentials.Endpoint.ToString();token=credentials.Token;
-            connectionCompletion?.TrySetCanceled();var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);connectionCompletion=completion;
-            resumePoint=null;resumePanels=null;ClearRecoveryIntents();Connect();var owned=recoveryOwner;
+            var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            resumePoint=null;resumePanels=null;ClearRecoveryIntents();StartTransportRecovery(false,completion);var owned=recoveryOwner;
             using(cancellation.Register(()=>{completion.TrySetCanceled();owned?.Cancel();}))await completion.Task;
         }
     }

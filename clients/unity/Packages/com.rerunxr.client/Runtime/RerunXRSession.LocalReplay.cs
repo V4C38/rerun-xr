@@ -21,7 +21,7 @@ namespace RerunXR.Client
         readonly HashSet<uint> localViews = new HashSet<uint>();
         HashSet<string> localExtensions = new HashSet<string>();
         uint[]? candidateViews;
-        bool localPlayingIntent, localPreparing;
+        bool localPlayingIntent, localPreparing, localSuspended;
         bool localPlaybackCandidate, localUnderrun, localCandidateStaged;
         public long PresentationSceneRevision => IsLocal?PresentedRevision:SceneRevision;
         public void MarkLocalCandidateStaged(long revision){if(revision!=SceneRevision||PendingLocalFrame==null)throw new InvalidOperationException("Obsolete staged candidate");localCandidateStaged=true;}
@@ -42,10 +42,29 @@ namespace RerunXR.Client
             && Timeline.Current.timeline == presentedLocalFrame.Timeline
             && Timeline.Current.t >= presentedLocalFrame.Cursor
             && (!presentedLocalFrame.NextCursor.HasValue || Timeline.Current.t < presentedLocalFrame.NextCursor.Value);
+        public bool LocalSuspended => localSuspended;
+        /// <summary>Freeze monotonic elapsed time across app pause/focus loss, preserving play intent.</summary>
+        public void SetLocalSuspended(bool suspended)
+        {
+            if(!IsLocal||localSuspended==suspended)return;
+            if(suspended)
+            {
+                PumpLocalClock();
+                if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock?.BufferAt(presentedLocalFrame.Cursor);
+                localClock?.Suspend();localSuspended=true;
+                CancelLocalPlotRequests();
+            }
+            else
+            {
+                localSuspended=false;
+                if(localClock!=null&&!LocalBuffering)localClock.SetPlaying(localPlayingIntent);
+            }
+            ApplyLocalTime();
+        }
         public bool LocalPlayingIntent => localPlayingIntent;
         public bool IsLocal => localStore != null;
         public bool LocalBuffering => localUnderrun || (!localPlaybackCandidate && (localPreparing || PendingLocalFrame != null));
-        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["cached_state_bytes"]=localBackend?.CachedStateBytes,["cached_index_bytes"]=localBackend?.CachedIndexBytes, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
+        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["suspended"] = localSuspended, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["cached_state_bytes"]=localBackend?.CachedStateBytes,["cached_index_bytes"]=localBackend?.CachedIndexBytes, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
         public long SourceGeneration { get; private set; }
         public long QueryGeneration { get; private set; }
         public long PresentedRevision { get; private set; }
@@ -66,7 +85,7 @@ namespace RerunXR.Client
             if (store == null) throw new ArgumentNullException(nameof(store));
             if (!store.Manifest.Complete && !allowDiagnostics) throw new InvalidDataException("Package is an incomplete development export");
             BeforeConnection(); connectionStarted = true; SourceGeneration++;
-            localStore = store;
+            localStore = store;localSuspended=false;
             using var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellation, connectionLifetime.Token);
             long source = SourceGeneration;
             try
@@ -149,9 +168,9 @@ namespace RerunXR.Client
             presentedLocalFrame = frame; PendingLocalFrame = null;
             var definition = Timelines.Single(d => d.name == frame.Timeline);
             if (localClock == null || Timeline.Current.timeline != frame.Timeline) localClock = new LocalReplayClock(definition, localTimeSource ?? new MonotonicReplayTimeSource());
-            if(!localPlaybackCandidate||localUnderrun){localClock.Seek(frame.Cursor);localClock.SetSpeed(localSpeed);localClock.SetPlaying(localPlayingIntent);}
+            if(!localPlaybackCandidate||localUnderrun){localClock.Seek(frame.Cursor);localClock.SetSpeed(localSpeed);localClock.SetPlaying(localPlayingIntent&&!localSuspended);}
             localPlaybackCandidate=localUnderrun=false;
-            localPlayingIntent = localClock.Playing;
+            if(!localSuspended)localPlayingIntent = localClock.Playing;
             ApplyLocalTime(); PresentedRevision = revision;
             RecordingBrowser.ObserveScene(frame.Timeline,frame.Cursor);
             old?.Dispose();
@@ -185,7 +204,7 @@ namespace RerunXR.Client
             if (localClock == null) throw new InvalidOperationException("Local source is not open");
             if (playing && Timelines.Single(d => d.name == (PendingLocalFrame?.Timeline ?? Timeline.Current.timeline)).IsNavigation) throw new InvalidOperationException("Static navigation cannot play");
             localPlayingIntent = playing;
-            if (!LocalBuffering) localClock.SetPlaying(playing);
+            if (!LocalBuffering && !localSuspended) localClock.SetPlaying(playing);
             ApplyLocalTime();
         }
         public async Task SetSpeedAsync(double speed, CancellationToken cancellation)
@@ -213,7 +232,7 @@ namespace RerunXR.Client
         {
             if(!IsLocal||localClock==null||presentedLocalFrame==null)return;
             PumpLocalClock();
-            if(localPreparing||PendingLocalFrame!=null||!localPlayingIntent)return;
+            if(localSuspended||localPreparing||PendingLocalFrame!=null||!localPlayingIntent)return;
             if(presentedLocalFrame.NextCursor.HasValue)
                 await PrepareLocalAsync(presentedLocalFrame.Timeline,presentedLocalFrame.NextCursor.Value,SubscribedViews.ToArray(),cancellation,playback:true);
             else if(!localClock.Playing)localPlayingIntent=false;

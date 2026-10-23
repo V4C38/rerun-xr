@@ -50,6 +50,7 @@ namespace RerunXR.Client
             if(entities.Length==0)throw new InvalidDataException("Missing original plot sources");
             if(localPlotSource!=SourceGeneration){DisposeLocalPlotQueries();localPlotSource=SourceGeneration;localPlotStopping=false;}
             if(localPlotStopping)throw new InvalidOperationException("Local plot queries are stopping");
+            if(localSuspended)throw new InvalidOperationException("Local playback is suspended");
             // Timeline changes release obsolete front frames while retaining bounded request slots.
             foreach(var old in localPlotViews.Values)if(old.Timeline!=definition.name)old.Frame=null;
             if(!localPlotViews.TryGetValue(view,out var state))
@@ -110,6 +111,11 @@ namespace RerunXR.Client
         static void CancelPendingPlot(PlotView state)
         {
             if(state.Pending==null)return;state.Pending.Cancellation.Cancel();state.Pending.Completion.TrySetCanceled();state.Pending.Cancellation.Dispose();state.Pending=null;
+        }
+        void CancelLocalPlotRequests()
+        {
+            lock(localPlotGate)foreach(var state in localPlotViews.Values)
+            {CancelPendingPlot(state);state.Active?.Cancellation.Cancel();}
         }
         public async Task StopLocalPlotQueriesAsync()
         {

@@ -64,6 +64,13 @@ static class LocalPlotChecks
             await Task.WhenAll(requests.Select(async task=>{try{await task;}catch(OperationCanceledException){}})).WaitAsync(TimeSpan.FromSeconds(30));
             Check(session.GetLocalPlotFrame(view)!.Start==lastStart,"Obsolete plot query replaced the latest requested window");
             Check(session.Timeline.Current.t==cursor&&session.SceneRevision==scene,"Query burst moved the geometry cursor");
+            var interrupted=session.RequestPlotWindowAsync(view,start,end,16,default);
+            session.SetLocalSuspended(true);var suspendedFront=session.GetLocalPlotFrame(view);
+            try{await interrupted;}catch(OperationCanceledException){}
+            Check(ReferenceEquals(session.GetLocalPlotFrame(view),suspendedFront),"Suspended query replaced the committed plot");
+            try{await session.RequestPlotWindowAsync(view,start,end,16,default);throw new Exception("Suspended source admitted another plot job");}catch(InvalidOperationException){}
+            session.SetLocalSuspended(false);
+            await session.RequestPlotWindowAsync(view,lastStart,Math.Min(end,lastStart+50_000_015),16,default);
             await session.SeekAsync("recording",end,default,false);session.MarkPresented(session.SceneRevision);
             Check(session.GetLocalPlotFrame(view)!.Start==lastStart,"Geometry seek discarded the independently requested plot window");
             await session.StopLocalPlotQueriesAsync();

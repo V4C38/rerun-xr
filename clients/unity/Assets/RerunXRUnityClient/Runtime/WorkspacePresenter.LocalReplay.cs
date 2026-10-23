@@ -17,7 +17,8 @@ namespace RerunXR.Presentation
         SceneApplySystem localSceneApply;
         Task localPreparationTask;
         CancellationTokenSource localOpenCancellation;
-        bool localPresentationFailed;
+        bool localPresentationFailed, localApplicationPaused, localFocusLost;
+        void UpdateLocalSuspension() => Session?.SetLocalSuspended(localApplicationPaused||localFocusLost);
         public string LocalPackageIdentity => localPackageStore?.Manifest.Identity;
 
         static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
@@ -64,6 +65,7 @@ namespace RerunXR.Presentation
                 localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, allowDiagnostics: allowDiagnostics);
                 await localPreparationTask;
                 if (Session != owner) throw new OperationCanceledException(opening.Token);
+                UpdateLocalSuspension();
                 Status = "Preparing local recording…";
                 dirty = true;
             }
@@ -90,6 +92,7 @@ namespace RerunXR.Presentation
         {
             var session = Session;
             if (session?.IsLocal != true || stoppingRecovery || localPresentationFailed || localSceneApply == null) return;
+            if(session.LocalSuspended)return;
             session.PumpLocalClock();
             if (localPreparationTask != null)
             {

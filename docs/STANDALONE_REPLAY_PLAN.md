@@ -538,6 +538,8 @@ Add explicit source reset hooks: clear point visible slots/count, line/mesh/inst
 
 ### 9.6 Lifecycle and fixed quality
 
+Local lifecycle suspension is implemented: Android pause/focus callbacks freeze the local clock, preserve speed/play intent, stop new lookahead and cancel outstanding plot requests. Local pause bypasses transport shutdown. `Builds/standalone/local-lifecycle-unity-v2` passed the actual pause/resume callback, offline rendering, reverse seeks and interval-end playback; portable active-Go2 checks also simulate 60 seconds of background elapsed time and commits while suspended. Exact resume-state persistence remains pending.
+
 On Android pause/focus loss, suspend local elapsed time and save exact cursor/timeline/source descriptor. Cancel low-priority work; never advance by background wall time on resume. Reopen/rebuild resources if the application/device lifecycle invalidated them. Host mode reports connection state and reuses its existing reconnect policy when implemented, rather than pretending a disconnected host remains authoritative.
 
 A local fixed profile may skip decode/upload of hidden views but retains their state indexes for reopening at the current cursor. Hiding does not reallocate baked spatial density. Only supported GPU LOD controls remain dynamic. Unsupported quality controls are disabled with a short explanation; all reductions remain visible using existing source/delivered badges.

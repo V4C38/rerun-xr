@@ -244,6 +244,28 @@ static class PackageChecks
             session.MarkPresented(session.SceneRevision);
             Check(session.Scene.Entities.Count == 0, "Empty local subscription retained visible entities");
             await session.SetViewsAsync(views, default); session.MarkPresented(session.SceneRevision);
+            if(!active.IsNavigation)
+            {
+                await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                await session.SetSpeedAsync(2,default);await session.SetPlayingAsync(true,default);
+                session.SetLocalSuspended(true);
+                long frozen=session.Timeline.Current.t, suspendedQuery=session.QueryGeneration;
+                Check(session.LocalSuspended&&session.LocalPlayingIntent&&session.Timeline.Current.mode=="paused","Suspension lost play intent or kept running");
+                clock.Ticks+=60000000000;session.PumpLocalClock();await session.AdvanceLocalAsync(default);
+                Check(session.Timeline.Current.t==frozen&&session.QueryGeneration==suspendedQuery,"Background elapsed time advanced local playback or prepared another frame");
+                session.SetLocalSuspended(false);
+                Check(!session.LocalSuspended&&session.Timeline.Current.t==frozen&&session.Timeline.Current.speed==2,"Resume included background elapsed time or lost speed");
+                session.SetLocalSuspended(true);
+                await session.SetPlayingAsync(false,default);
+                session.SetLocalSuspended(false);
+                Check(!session.LocalPlayingIntent&&session.Timeline.Current.mode=="paused","Paused intent resumed unexpectedly");
+                session.SetLocalSuspended(true);
+                await session.SeekAsync(active.name,active.Bounds.Start,default,true);session.MarkPresented(session.SceneRevision);
+                clock.Ticks+=60000000000;session.PumpLocalClock();
+                Check(session.Timeline.Current.t==active.Bounds.Start&&session.LocalPlayingIntent,"Commit during suspension started the clock or discarded intent");
+                session.SetLocalSuspended(false);await session.SetPlayingAsync(false,default);
+                Console.WriteLine("PASS: local suspension freezes background elapsed time, admissions and committed candidates while preserving speed/play intent");
+            }
             int lookaheadRuns=0;
             foreach(double speed in new[]{.5,1.0,2.0}){
                 await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);

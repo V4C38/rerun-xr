@@ -804,7 +804,8 @@ namespace RerunXR.Presentation
         }
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
         void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
-        void OnApplicationPause(bool paused){if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,"App resumed. Reconnect this verified host explicitly.");ConnectionWizard.Place(view.transform);}}
+        void OnApplicationFocus(bool focused){if(Application.isEditor)return;localFocusLost=!focused;UpdateLocalSuspension();}
+        void OnApplicationPause(bool paused){localApplicationPaused=paused;UpdateLocalSuspension();if(Session?.IsLocal==true)return;if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,"App resumed. Reconnect this verified host explicitly.");ConnectionWizard.Place(view.transform);}}
         [BeforeRenderOrder(220)]
         void AdvancePanelTarget()
         {

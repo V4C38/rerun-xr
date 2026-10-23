@@ -63,8 +63,22 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p,bool switches)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=localIdentity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,local_host_handshake=false,canonical_images=true,camera_plane=true,costmap_texture=true,scalar_channels=4,reverse_seek=true,coherent_revisions=true,source_switches=switches?new[]{"local","host","local","host"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=localIdentity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,local_host_handshake=false,canonical_images=true,camera_plane=true,costmap_texture=true,scalar_channels=4,reverse_seek=true,app_pause_resume=true,coherent_revisions=true,source_switches=switches?new[]{"local","host","local","host"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_STANDALONE_PASS");EditorApplication.Exit(0);
+        }
+        static async Task ExerciseLocalLifecycle(WorkspacePresenter p)
+        {
+            await p.Session.SetPlayingAsync(true,CancellationToken.None);
+            p.SendMessage("OnApplicationPause",true);
+            long frozen=p.Session.Timeline.Current.t;
+            Require(p.Session.LocalSuspended&&p.Session.LocalPlayingIntent,"application pause lost local play intent");
+            await Task.Delay(300);
+            Require(p.Session.Timeline.Current.t==frozen,"application pause included background elapsed time");
+            p.SendMessage("OnApplicationPause",false);
+            Require(!p.Session.LocalSuspended,"application resume left local playback suspended");
+            await p.Session.SetPlayingAsync(false,CancellationToken.None);
+            await p.Session.SeekAsync(p.Session.ActiveTimeline.name,first,CancellationToken.None,false);
+            await p.Session.SetPlayingAsync(true,CancellationToken.None);
         }
         static async Task ConfigureHost(WorkspacePresenter p)
         {
@@ -132,7 +146,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==3)
                 {
                     Require(firstIds.SequenceEqual(Ids(p)),"A→B→A changed resource identity");
-                    request=p.Session.SetPlayingAsync(true,CancellationToken.None);playStarted=EditorApplication.timeSinceStartup;stage=4;stable=0;return;
+                    request=ExerciseLocalLifecycle(p);playStarted=EditorApplication.timeSinceStartup;stage=4;stable=0;return;
                 }
                 if(stage==4)
                 {

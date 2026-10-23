@@ -81,6 +81,25 @@ impl PlotSpool {
         };
         self.append_component(timeline, descriptor, rows)
     }
+    pub fn append_bar(
+        &mut self,
+        timeline: &str,
+        descriptor: rerun_xr_ingest::normalized_bars::BarDescriptor,
+        rows: &mut Rows<'_>,
+    ) -> Result<()> {
+        self.append_component(
+            timeline,
+            SpoolDescriptor {
+                entity_idx: descriptor.entity_idx,
+                entity_path: descriptor.entity_path,
+                source_kind: json!("bars"),
+                component: descriptor.component,
+                encoding: descriptor.encoding,
+                default_rgba: Some(descriptor.default_rgba),
+            },
+            rows,
+        )
+    }
     fn append_component(
         &mut self,
         timeline: &str,
@@ -352,6 +371,15 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
             rerun_xr_package::json::parse(&reader.read(file.id, 0, file.length as usize)?)?;
         directory.validate()?;
         ensure!(
+            directory.encoding != Encoding::F64Tensor
+                || reader
+                    .manifest
+                    .required_features
+                    .iter()
+                    .any(|f| f == "bar_rows_v1"),
+            "Tensor-vector query feature was not declared"
+        );
+        ensure!(
             reader.manifest.timelines.contains(&directory.timeline_id),
             "Unknown component timeline"
         );
@@ -396,12 +424,11 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
             );
         }
     }
-    for file in reader
-        .manifest
-        .files
-        .iter()
-        .filter(|file| file.path == "queries/plots.json" || file.path == "queries/texts.json")
-    {
+    for file in reader.manifest.files.iter().filter(|file| {
+        file.path == "queries/plots.json"
+            || file.path == "queries/texts.json"
+            || file.path == "queries/bars.json"
+    }) {
         ensure!(
             reader
                 .manifest
@@ -410,6 +437,21 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                 .any(|feature| feature == "component_rows_v1"),
             "Missing normalized component feature declaration"
         );
+        if file.path == "queries/bars.json" {
+            ensure!(
+                reader
+                    .manifest
+                    .required_features
+                    .iter()
+                    .any(|f| f == "bar_rows_v1")
+                    && reader
+                        .manifest
+                        .required_features
+                        .iter()
+                        .any(|f| f == "bar_charts"),
+                "Missing prepared bar feature declarations"
+            );
+        }
         if file.path == "queries/texts.json" {
             ensure!(
                 reader
@@ -479,7 +521,24 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
         }
         if file.path == "queries/texts.json" {
             verify_text_sources(reader, &catalogue, &keys)?;
+        } else if file.path == "queries/bars.json" {
+            verify_bar_sources(reader, &catalogue, &keys)?;
         }
+    }
+    if reader
+        .manifest
+        .required_features
+        .iter()
+        .any(|f| f == "bar_rows_v1")
+    {
+        ensure!(
+            reader
+                .manifest
+                .files
+                .iter()
+                .any(|f| f.path == "queries/bars.json"),
+            "Missing bar catalogue"
+        );
     }
     if reader
         .manifest
@@ -583,6 +642,124 @@ fn verify_text_sources(
                 "Missing or incorrectly encoded text component"
             );
         }
+    }
+    Ok(())
+}
+
+fn verify_bar_sources(
+    reader: &rerun_xr_package::PackageReader,
+    catalogue: &Value,
+    streams: &BTreeMap<(String, u32, String), Encoding>,
+) -> Result<()> {
+    let file = reader
+        .manifest
+        .files
+        .iter()
+        .find(|f| f.path == "metadata/recording.json")
+        .context("Missing original recording metadata")?;
+    ensure!(
+        file.length <= rerun_xr_package::MAX_JSON as u64,
+        "Original recording metadata exceeds bound"
+    );
+    let recording: Value = reader.read_json(file.id, 0, file.length as usize)?;
+    let mut original = BTreeMap::new();
+    for entity in recording["entities"]
+        .as_array()
+        .context("Missing original entities")?
+    {
+        let id = u32::try_from(
+            entity["entity_idx"]
+                .as_u64()
+                .context("Invalid original entity identity")?,
+        )?;
+        let path = entity["path"]
+            .as_str()
+            .context("Missing original entity path")?;
+        ensure!(
+            original.insert(id, path).is_none(),
+            "Duplicate original entity identity"
+        );
+    }
+    let sources = catalogue["sources"]
+        .as_array()
+        .context("Missing bar sources")?;
+    ensure!(sources.len() <= 8192, "Too many bar sources");
+    let mut seen = std::collections::BTreeSet::new();
+    for source in sources {
+        let timeline = source["timeline"]
+            .as_str()
+            .context("Missing bar timeline")?;
+        let entity = u32::try_from(
+            source["entity_idx"]
+                .as_u64()
+                .context("Invalid bar entity identity")?,
+        )?;
+        let path = source["entity_path"]
+            .as_str()
+            .context("Missing bar entity path")?;
+        let kind = source["kind"].as_str().context("Missing bar source kind")?;
+        ensure!(
+            reader
+                .manifest
+                .timelines
+                .iter()
+                .any(|name| name == timeline)
+                && original.get(&entity) == Some(&path)
+                && seen.insert((timeline, entity, kind)),
+            "Invalid original bar source identity/path"
+        );
+        ensure!(kind == "bars", "Unknown normalized bar source kind");
+        let required = &[
+            ("BarChart:values", Encoding::F64Tensor),
+            ("BarChart:abscissa", Encoding::F64Tensor),
+            ("BarChart:widths", Encoding::F64),
+            ("BarChart:color", Encoding::Rgba8),
+            ("RerunXR:effective_clear", Encoding::Bool),
+        ];
+        for (component, encoding) in required {
+            ensure!(
+                streams.get(&(timeline.to_owned(), entity, (*component).to_owned()))
+                    == Some(encoding),
+                "Missing or incorrectly encoded bar component"
+            );
+        }
+    }
+    let file = reader
+        .manifest
+        .files
+        .iter()
+        .find(|f| f.path == "queries/bar-views.json")
+        .context("Missing prepared bar views")?;
+    ensure!(
+        file.length <= rerun_xr_package::MAX_JSON as u64,
+        "Bar views exceed metadata admission"
+    );
+    let views: Value = reader.read_json(file.id, 0, file.length as usize)?;
+    ensure!(views["schema"] == 1, "Unsupported bar view schema");
+    let rows = views["views"].as_array().context("Missing bar views")?;
+    ensure!(rows.len() <= 8192, "Bar views exceed admission");
+    let mut members = std::collections::BTreeSet::new();
+    for view in rows {
+        let id = u32::try_from(
+            view["view_id"]
+                .as_u64()
+                .context("Invalid bar view identity")?,
+        )?;
+        let entity = u32::try_from(
+            view["entity_idx"]
+                .as_u64()
+                .context("Invalid bar entity identity")?,
+        )?;
+        let path = view["entity_path"]
+            .as_str()
+            .context("Missing original bar path")?;
+        ensure!(
+            original.get(&entity) == Some(&path)
+                && seen.iter().any(|(_, source, _)| *source == entity)
+                && members.insert((id, entity))
+                && view["settings"].is_object(),
+            "Invalid prepared bar view membership"
+        );
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
 //! Pinned left-edge/width bar geometry and bounded per-pixel extrema admission.
-mod source;
+pub(crate) mod source;
 use anyhow::{Result, ensure};
 use serde::Serialize;
 pub use source::{BarStyleOverride, Chart};

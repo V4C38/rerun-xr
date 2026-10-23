@@ -60,6 +60,8 @@ static class ComponentRowChecks
             var ties=await reader.RangeAsync(-5,-5,true,default);
             Check(ties.Count==2&&ties[0].Key.Low==1&&ties[1].Key.Low==2,"Equal-time source rows were coalesced across pages");
             Check(BitConverter.DoubleToInt64Bits(ties[0].Number(0))==long.MinValue&&BitConverter.DoubleToInt64Bits(ties[0].Number(1))==0x7ff8000000000042L,"Source float bits changed");
+            var latest=await reader.LatestAsync(-5,default);Check(latest!=null&&latest.Key.Low==2&&latest.Number(0)==2,"Latest-at did not select greatest original RowId across pages");
+            Check(await reader.LatestAsync(-6,default)==null,"Latest-at invented a row before source history");
             var bootstrap=await reader.RangeAsync(-4,-1,true,default);
             Check(bootstrap.Count==1&&bootstrap[0].Key.Low==2&&bootstrap[0].Number(0)==2,"Latest RowId bootstrap differs");
             Check((await reader.RangeAsync(-4,-1,false,default)).Count==0,"Range added unwanted bootstrap");
@@ -72,6 +74,7 @@ static class ComponentRowChecks
             var staticReader=await PackageComponentReader.OpenAsync(store,(uint)extra[0]!["directory_file"]!,default);
             var staticRows=await staticReader.RangeAsync(1000,2000,false,default);
             Check(staticRows.Count==1&&staticRows[0].Key.Time==long.MinValue&&staticRows[0].Key.High==ulong.MaxValue&&staticRows[0].Number(0)==100,"Static rows or unsigned source IDs were omitted from a range");
+            Check((await staticReader.LatestAsync(2000,default))?.Number(0)==100,"Latest-at lost static precedence");
             var textReader=await PackageComponentReader.OpenAsync(store,(uint)extra[1]!["directory_file"]!,default);
             var text=(await textReader.RangeAsync(0,0,false,default)).Single();
             Check(text.Text(0)=="Pa"&&text.Text(1)=="中文😀"&&text.Text(2)=="","Normalized source strings changed");

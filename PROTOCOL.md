@@ -898,3 +898,5 @@ For a locally issued clock intent, the server echoes the committed group fact as
 updates issuer link metadata only; it does not import navigation, reset command
 leases, prepare source pages again, or emit another intent. Remote updates omit
 the flag. If present the flag must be boolean; stale revisions remain ignored.
+
+Prepared bar query dependencies: bar chart descriptors may additionally include `source_components`, keyed by component identifier. Each entry carries the resolved native `source_time` (null for static data) and `source_row_id`. These indices preserve dependencies for prepared query invalidation, including changes outside the currently reduced X window. The existing original values provenance and bar geometry fields retain their meanings; binary framing is unchanged. Consumers that do not use prepared queries can ignore the additional metadata.

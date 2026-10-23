@@ -26,6 +26,7 @@ namespace RerunXR.Client.Packages
                 var text=await LocalTextQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
                 await text.VerifyCatalogueAsync(cancellation).ConfigureAwait(false);
             }
+            if(store.Manifest.RequiredFeatures.Contains("bar_rows_v1"))_=await LocalBarQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
             var assetFile = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == "blobs/directory.json");
             var assets = assetFile == null ? null : await PackageAssetReader.OpenAsync(store, assetFile.Id, cancellation).ConfigureAwait(false);
             if (assets != null) await assets.VerifyAsync(cancellation).ConfigureAwait(false);

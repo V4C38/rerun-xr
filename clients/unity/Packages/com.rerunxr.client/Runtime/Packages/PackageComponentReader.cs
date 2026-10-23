@@ -39,6 +39,12 @@ namespace RerunXR.Client.Packages
             if(bytes.Length<4||bytes.Length>8*1024*1024)throw new InvalidDataException("Invalid normalized component row length");
             uint count=BinaryPrimitives.ReadUInt32LittleEndian(bytes);
             if(count>1000000)throw new InvalidDataException("Component row exceeds cell admission");
+            if(encoding=="f64_tensor"){
+                if(bytes.Length!=8+(long)count*8)throw new InvalidDataException("Tensor component vector length mismatch");
+                uint present=BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4));
+                if(present>1||present==0&&count!=0)throw new InvalidDataException("Invalid tensor component presence");
+                return (int)count;
+            }
             int width=encoding switch {"f64"=>8,"f32" or "u32" or "rgba8"=>4,"u8" or "bool"=>1,"utf8" or "utf8_text"=>0,_=>throw new InvalidDataException("Unsupported component encoding")};
             if(width!=0)
             {
@@ -74,10 +80,12 @@ namespace RerunXR.Client.Packages
             throw new InvalidDataException("Missing normalized string");
         }
         public string Text(int column)=>System.Text.Encoding.UTF8.GetString(Utf8Bytes(column).Span);
+        public bool TensorPresent=>Encoding=="f64_tensor"?BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan(4))==1:throw new InvalidOperationException("Component is not a tensor vector");
         public double Number(int column)
         {
             if(column<0||column>=Count)throw new ArgumentOutOfRangeException(nameof(column));
             return Encoding switch {
+                "f64_tensor"=>BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(Bytes.AsSpan(8+column*8))),
                 "f64"=>BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(Bytes.AsSpan(4+column*8))),
                 "f32"=>BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan(4+column*4))),
                 "u32"=>BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan(4+column*4)),
@@ -113,7 +121,8 @@ namespace RerunXR.Client.Packages
             Component=PackageManifest.Text(directory["component"],4096);
             if(TimelineId.Length==0||Component.Length==0)throw new InvalidDataException("Invalid normalized component identity");
             Encoding=PackageManifest.Text(directory["encoding"],16);
-            _=NormalizedComponentRow.Validate(new byte[4],Encoding);
+            if(Encoding=="f64_tensor"&&!store.Manifest.RequiredFeatures.Contains("bar_rows_v1"))throw new InvalidDataException("Tensor-vector query feature was not declared");
+            _=NormalizedComponentRow.Validate(new byte[Encoding=="f64_tensor"?8:4],Encoding);
             RowCount=PackageManifest.ULong(directory["row_count"]);
             var result=new List<Page>();ulong count=0;
             foreach(var token in PackageManifest.Array(directory["pages"]))
@@ -155,6 +164,18 @@ namespace RerunXR.Client.Packages
                     cancellation.ThrowIfCancellationRequested();
                     var row=new NormalizedComponentRow(record.Key,await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);inspect?.Invoke(row);
                 }
+        }
+        /// <summary>One source row, with native static precedence and greatest original RowId ties.</summary>
+        public Task<NormalizedComponentRow?> LatestAsync(long cursor,CancellationToken cancellation)=>LatestChargedAsync(cursor,cancellation,null);
+        internal async Task<NormalizedComponentRow?> LatestChargedAsync(long cursor,CancellationToken cancellation,Action<int>? charge)
+        {
+            cancellation.ThrowIfCancellationRequested();if(pages.Length==0)return null;
+            var key=new ComponentRowKey(pages[0].First.Time==long.MinValue?long.MinValue:cursor,ulong.MaxValue,ulong.MaxValue);
+            int lo=0,hi=pages.Length;while(lo<hi){int mid=lo+(hi-lo)/2;if(pages[mid].First.CompareTo(key)<=0)lo=mid+1;else hi=mid;}
+            if(lo==0)return null;var rows=await ReadIndex(pages[lo-1],cancellation).ConfigureAwait(false);
+            lo=0;hi=rows.Length;while(lo<hi){int mid=lo+(hi-lo)/2;if(rows[mid].Key.CompareTo(key)<=0)lo=mid+1;else hi=mid;}
+            if(lo==0)return null;var record=rows[lo-1];charge?.Invoke(checked(record.Length+128));
+            var bytes=await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false);cancellation.ThrowIfCancellationRequested();return new NormalizedComponentRow(record.Key,bytes,Encoding);
         }
         public Task<IReadOnlyList<NormalizedComponentRow>> RangeAsync(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes=64L*1024*1024)
             => RangeCore(start,end,bootstrap,cancellation,maximumBytes,null,null);

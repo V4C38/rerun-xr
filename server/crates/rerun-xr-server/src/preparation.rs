@@ -357,6 +357,63 @@ impl PreparationSource {
             .with_metadata(|hub| hub.rich_plot_sources(store, &paths))
     }
 
+    pub fn bar_sources(&self) -> Result<Vec<rerun_xr_ingest::normalized_bars::BarSource>> {
+        let layout = self.client.layout.as_ref().context("Missing bar layout")?;
+        let mut sources = std::collections::BTreeMap::new();
+        for view in layout
+            .data_views
+            .iter()
+            .filter(|v| v.class == "BarChart" && self.client.subscribed.contains(&v.view_id))
+        {
+            if let Some(&entity_idx) = self.client.entities.get(&view.path) {
+                sources.insert(
+                    entity_idx,
+                    rerun_xr_ingest::normalized_bars::BarSource {
+                        entity_idx,
+                        path: view.path.clone(),
+                    },
+                );
+            }
+        }
+        Ok(sources.into_values().collect())
+    }
+    pub fn bar_views(&self) -> Result<Value> {
+        let layout = self.client.layout.as_ref().context("Missing bar layout")?;
+        let sources=layout.data_views.iter().filter(|v|v.class=="BarChart"&&self.client.subscribed.contains(&v.view_id)).filter_map(|v|self.client.entities.get(&v.path).map(|id|serde_json::json!({"view_id":v.view_id,"entity_idx":id,"entity_path":v.path,"settings":v.settings}))).collect::<Vec<_>>();
+        Ok(serde_json::json!({"schema":1,"views":sources}))
+    }
+    pub async fn visit_bar_components(
+        &mut self,
+        timeline: &str,
+        window: [i64; 2],
+        sources: &[rerun_xr_ingest::normalized_bars::BarSource],
+        visitor: impl FnMut(
+            rerun_xr_ingest::normalized_bars::BarDescriptor,
+            &mut rerun_xr_ingest::normalized_plots::Rows<'_>,
+        ) -> Result<()>,
+    ) -> Result<()> {
+        ensure!(
+            sources.len() <= 64,
+            "Normalize at most64 bar sources per query"
+        );
+        let allowed = self.bar_sources()?;
+        let mut chosen = BTreeSet::new();
+        for source in sources {
+            ensure!(
+                allowed.contains(source) && chosen.insert(source.entity_idx),
+                "Invalid/duplicate normalized bar source"
+            );
+        }
+        let paths = sources
+            .iter()
+            .map(|s| (s.entity_idx, s.path.clone()))
+            .collect();
+        self.with_component_snapshot(timeline, window, paths, |hub, store| {
+            hub.visit_normalized_bar_components(store, timeline, sources, window, visitor)
+        })
+        .await
+    }
+
     pub fn text_sources(&self) -> Result<Vec<rerun_xr_ingest::normalized_text::TextSource>> {
         use rerun_xr_ingest::normalized_text::{TextKind, TextSource};
         let layout = self

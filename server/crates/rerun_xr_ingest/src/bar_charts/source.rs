@@ -16,7 +16,14 @@ pub struct BarStyleOverride {
     pub fallback: bool,
 }
 #[derive(Clone, Debug, Serialize)]
+pub struct SourceComponent {
+    pub source_time: Option<i64>,
+    pub source_row_id: String,
+}
+#[derive(Clone, Debug, Serialize)]
 pub struct Chart {
+    /// Raw vector/style identities also invalidate offline queries when an offscreen bar changes.
+    pub source_components: std::collections::BTreeMap<String, SourceComponent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instruction_id: Option<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -34,7 +41,7 @@ pub struct Chart {
     pub y_range: [f64; 2],
     pub reduced: ReducedBars,
 }
-fn len(buffer: &TensorBuffer) -> usize {
+pub(crate) fn len(buffer: &TensorBuffer) -> usize {
     match buffer {
         TensorBuffer::U8(v) => v.len(),
         TensorBuffer::U16(v) => v.len(),
@@ -49,7 +56,7 @@ fn len(buffer: &TensorBuffer) -> usize {
         TensorBuffer::F64(v) => v.len(),
     }
 }
-fn scalar(buffer: &TensorBuffer, index: usize) -> f64 {
+pub(crate) fn scalar(buffer: &TensorBuffer, index: usize) -> f64 {
     match buffer {
         TensorBuffer::U8(v) => v[index] as f64,
         TensorBuffer::U16(v) => v[index] as f64,
@@ -79,7 +86,7 @@ fn dtype(buffer: &TensorBuffer) -> &'static str {
         TensorBuffer::F64(_) => "F64",
     }
 }
-fn validate(tensor: &TensorData) -> Result<usize> {
+pub(crate) fn validate(tensor: &TensorData) -> Result<usize> {
     ensure!(tensor.is_vector(), "BarChart values must be a vector");
     let count = tensor
         .shape
@@ -92,7 +99,7 @@ fn validate(tensor: &TensorData) -> Result<usize> {
     );
     Ok(count)
 }
-fn auto_color(path: &EntityPath) -> [u8; 4] {
+pub(crate) fn auto_color(path: &EntityPath) -> [u8; 4] {
     let val = (path.hash64() % u64::from(u16::MAX)) as u16;
     let golden = (5.0f32.sqrt() - 1.0) / 2.0;
     ecolor::Color32::from(ecolor::Hsva::new(f32::from(val) * golden, 0.85, 0.5, 1.0)).to_array()
@@ -307,7 +314,23 @@ impl StoreHub {
                 .and_then(|c| c.index(Some(&name)))
                 .context("Missing bar row identity")?;
             let value_source = result.provenance.get(descriptor.as_str());
+            let mut source_components = std::collections::BTreeMap::new();
+            for target in a::BarChart::all_components().iter() {
+                if let Some((time, row)) = result
+                    .get(target.component)
+                    .and_then(|c| c.index(Some(&name)))
+                {
+                    source_components.insert(
+                        target.component.to_string(),
+                        SourceComponent {
+                            source_time: (!time.is_static()).then(|| time.as_i64()),
+                            source_row_id: row.to_string(),
+                        },
+                    );
+                }
+            }
             charts.push(Chart {
+                source_components,
                 instruction_id: mappings.get(path).map(|m| m.instruction.id.clone()),
                 component_sources: result.provenance.clone(),
                 entity_idx: *id,

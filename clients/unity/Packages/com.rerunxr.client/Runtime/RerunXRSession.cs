@@ -137,6 +137,7 @@ namespace RerunXR.Client
         public Task RequestCategoricalViewAsync(uint view,string epoch,JObject controls,CancellationToken cancellation){
             if(!SubscribedViews.Contains(view)||epoch.Length>128||epoch.Length==0)throw new ArgumentException("Invalid categorical view request");
             var entity=Scene.Representations.FirstOrDefault(e=>e.view_id==view&&(e.kind=="states"||e.kind=="bars"));if(entity==null)throw new InvalidOperationException("Categorical view is not presented");
+            if(IsLocal&&entity.kind=="bars")return RequestLocalBarAsync(view,epoch,controls,cancellation);
             string extension=entity.kind=="states"?"state_timelines":"bar_charts";if((Hello?["extensions"]as JArray)?.Values<string>().Contains(extension)!=true)throw new InvalidOperationException("Categorical provider was not negotiated");
             return SendAsync(new{type="categorical_view_request",view_id=view,epoch,controls},cancellation);
         }

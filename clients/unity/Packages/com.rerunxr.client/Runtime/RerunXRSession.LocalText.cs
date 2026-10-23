@@ -98,7 +98,7 @@ namespace RerunXR.Client
                 foreach(var state in localTextViews.Values){CancelPendingText(state);state.Active?.Cancellation.Cancel();}
             }
         }
-        public Task StopLocalQueriesAsync()=>Task.WhenAll(StopLocalPlotQueriesAsync(),StopLocalTextQueriesAsync());
+        public Task StopLocalQueriesAsync()=>Task.WhenAll(StopLocalPlotQueriesAsync(),StopLocalTextQueriesAsync(),StopLocalBarQueriesAsync());
         async Task StopLocalTextQueriesAsync()
         {
             Task[] pumps;Task<LocalTextQueryProvider>? provider;Task? drain;

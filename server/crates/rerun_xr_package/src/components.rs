@@ -15,6 +15,7 @@ pub const MAX_CELLS: usize = 1_000_000;
 #[serde(rename_all = "snake_case")]
 pub enum Encoding {
     F64,
+    F64Tensor,
     F32,
     U32,
     Rgba8,
@@ -32,8 +33,20 @@ impl Encoding {
         );
         let count = u32::from_le_bytes(bytes[..4].try_into()?) as usize;
         ensure!(count <= MAX_CELLS, "Component row exceeds cell admission");
+        if self == Self::F64Tensor {
+            ensure!(
+                bytes.len() == 8 + count * 8,
+                "Tensor component vector length mismatch"
+            );
+            let present = u32::from_le_bytes(bytes[4..8].try_into()?);
+            ensure!(
+                present <= 1 && (present == 1 || count == 0),
+                "Invalid tensor component presence"
+            );
+            return Ok(count);
+        }
         let width = match self {
-            Self::F64 => 8,
+            Self::F64 | Self::F64Tensor => 8,
             Self::F32 | Self::U32 | Self::Rgba8 => 4,
             Self::U8 | Self::Bool => 1,
             Self::Utf8 | Self::Utf8Text => 0,
@@ -300,5 +313,71 @@ impl<'a> ComponentWriter<'a> {
         ensure!(bytes.len() <= MAX_JSON, "Component directory exceeds bound");
         self.writer
             .write(&format!("{}/directory.json", self.prefix), &bytes)
+    }
+}
+
+#[cfg(test)]
+mod tensor_vector_contract {
+    use super::*;
+    #[test]
+    fn python_tensor_vector_golden_keeps_original_keys_and_presence() -> Result<()> {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/tensor-vector-rows.json"
+        ))?;
+        let decode = |value: &str| -> Result<Vec<u8>> {
+            ensure!(value.len().is_multiple_of(2), "Odd hex fixture");
+            (0..value.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&value[i..i + 2], 16).map_err(Into::into))
+                .collect()
+        };
+        let payload = decode(fixture["files"][0]["hex"].as_str().unwrap())?;
+        let index_bytes = decode(fixture["files"][1]["hex"].as_str().unwrap())?;
+        let records = index::decode(&index_bytes, Kind::ComponentRows)?;
+        let records = records
+            .chunks_exact(40)
+            .map(RowRecord::read)
+            .collect::<Result<Vec<_>>>()?;
+        assert_eq!(records.len(), 3);
+        for (record, count) in records.iter().zip([0, 0, 2]) {
+            assert_eq!(
+                Encoding::F64Tensor.validate(
+                    &payload
+                        [record.offset as usize..record.offset as usize + record.length as usize]
+                )?,
+                count
+            );
+        }
+        assert_eq!(records[2].key.row_id, (1_u128 << 127) + 9);
+        assert_eq!(&payload[4..8], &[0, 0, 0, 0]);
+        assert_eq!(&payload[12..16], &[1, 0, 0, 0]);
+        for bad in fixture["malformed_rows"].as_array().unwrap() {
+            assert!(
+                Encoding::F64Tensor
+                    .validate(&decode(bad.as_str().unwrap())?)
+                    .is_err()
+            );
+        }
+        Ok(())
+    }
+    #[test]
+    fn absent_empty_bits_and_malformed_presence_are_distinct() -> Result<()> {
+        let absent = [0, 0, 0, 0, 0, 0, 0, 0];
+        let empty = [0, 0, 0, 0, 1, 0, 0, 0];
+        assert_eq!(Encoding::F64Tensor.validate(&absent)?, 0);
+        assert_eq!(Encoding::F64Tensor.validate(&empty)?, 0);
+        let mut values = vec![2, 0, 0, 0, 1, 0, 0, 0];
+        values.extend(0x8000000000000000_u64.to_le_bytes());
+        values.extend(0x7ff8000000000042_u64.to_le_bytes());
+        assert_eq!(Encoding::F64Tensor.validate(&values)?, 2);
+        for bad in [
+            vec![0, 0, 0, 0],
+            vec![0, 0, 0, 0, 2, 0, 0, 0],
+            vec![1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            vec![0, 0, 0, 0, 1, 0, 0, 0, 0],
+        ] {
+            assert!(Encoding::F64Tensor.validate(&bad).is_err());
+        }
+        Ok(())
     }
 }

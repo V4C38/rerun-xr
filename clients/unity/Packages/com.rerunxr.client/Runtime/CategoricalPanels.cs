@@ -12,7 +12,12 @@ namespace RerunXR.Client
     {
         internal static long I64(JToken? value,string field) {if(value?.Type!=JTokenType.Integer||!long.TryParse(value.ToString(),NumberStyles.Integer,CultureInfo.InvariantCulture,out long n))throw new InvalidDataException(field+" must be exact i64");return n;}
         internal static uint U32(JToken? value,string field) {long n=I64(value,field);if(n<0||n>uint.MaxValue)throw new InvalidDataException(field+" exceeds u32");return(uint)n;}
-        internal static double F64(JToken? value,string field) {if((value?.Type!=JTokenType.Integer&&value?.Type!=JTokenType.Float)||!double.TryParse(value.ToString(),NumberStyles.Float,CultureInfo.InvariantCulture,out double n)||double.IsNaN(n)||double.IsInfinity(n))throw new InvalidDataException(field+" must be finite");return n;}
+        internal static double F64(JToken? value,string field) {
+            if(value?.Type!=JTokenType.Integer&&value?.Type!=JTokenType.Float)throw new InvalidDataException(field+" must be finite");
+            // JValue.ToString uses runtime-dependent display precision; preserve the parsed numeric value.
+            double n;try{n=(double)value!;}catch(Exception error)when(error is OverflowException||error is FormatException||error is InvalidCastException){throw new InvalidDataException(field+" must be finite",error);}
+            if(double.IsNaN(n)||double.IsInfinity(n))throw new InvalidDataException(field+" must be finite");return n;
+        }
         internal static bool Bool(JToken? value,string field){if(value?.Type!=JTokenType.Boolean)throw new InvalidDataException(field+" must be boolean");return(bool)value;}
         internal static string Text(JToken? value,string field,int limit=4096) {if(value?.Type!=JTokenType.String)throw new InvalidDataException(field+" must be text");string text=(string?)value??throw new InvalidDataException(field+" missing text");if(PanelJson.Utf8Size(text)>limit)throw new InvalidDataException(field+" text limit");return text;}
         internal static JArray Array(JToken? value,string field,int max){if(!(value is JArray a)||a.Count>max)throw new InvalidDataException(field+" allocation limit");return a;}

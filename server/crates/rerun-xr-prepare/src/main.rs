@@ -1,4 +1,5 @@
 //! Desktop preparation only. This binary never starts the host or creates a socket.
+mod bar_export;
 mod plot_export;
 mod text_export;
 use anyhow::{Context, Result, ensure};
@@ -466,6 +467,12 @@ async fn export(args: Export) -> Result<()> {
     let mut source_peak = source.peak_source_bytes().unwrap_or(0);
     let has_plots = !source.plot_sources()?.is_empty();
     let has_text = !source.text_sources()?.is_empty();
+    let has_bars = !source.bar_sources()?.is_empty();
+    ensure!(
+        !has_bars || fixed_profile.extensions.iter().any(|f| f == "bar_charts"),
+        "Normalized bars require bar_charts in the fixed profile"
+    );
+    let mut bar_summary = json!({"sources":0,"streams":0,"rows":0});
     let mut text_summary = json!({"sources":0,"streams":0,"rows":0});
     ensure!(
         !has_plots
@@ -475,7 +482,7 @@ async fn export(args: Export) -> Result<()> {
                 .any(|feature| feature == "rich_series"),
         "Normalized plot preparation requires rich_series in the fixed profile"
     );
-    let query_summary = if has_plots || has_text {
+    let query_summary = if has_plots || has_text || has_bars {
         // Phases use one source-memory budget at a time. Never retain the scene cache during raw export.
         source.close().await?;
         let mut queries = PreparationSource::open(
@@ -502,6 +509,10 @@ async fn export(args: Export) -> Result<()> {
         if has_text {
             text_summary =
                 text_export::export(&mut queries, &mut writer, &args.scratch, &selections).await?;
+        }
+        if has_bars {
+            bar_summary =
+                bar_export::export(&mut queries, &mut writer, &args.scratch, &selections).await?;
         }
         source_peak = source_peak.max(queries.peak_source_bytes().unwrap_or(0));
         queries.close().await?;
@@ -531,14 +542,17 @@ async fn export(args: Export) -> Result<()> {
         .filter_map(|d| d["name"].as_str())
         .filter(|name| !args.timeline.iter().any(|t| t == name))
         .collect::<Vec<_>>();
-    let report = writer.write("metadata/report.json", &json_bytes(&json!({"complete":false,"hardware_verified":false,"reference_verified":args.verify_reference,"normalized_plots":query_summary,"normalized_text":text_summary,"reference_policy":{"candidate_boundaries":"t-1,t,t+1","random_probes_per_timeline":args.random_probes,"seed":args.verification_seed},"timelines":exports,"excluded_timelines":excluded,"omissions":omissions,"peak_required_framed_bytes":maxima}))?)?;
+    let report = writer.write("metadata/report.json", &json_bytes(&json!({"complete":false,"hardware_verified":false,"reference_verified":args.verify_reference,"normalized_plots":query_summary,"normalized_text":text_summary,"normalized_bars":bar_summary,"reference_policy":{"candidate_boundaries":"t-1,t,t+1","random_probes_per_timeline":args.random_probes,"seed":args.verification_seed},"timelines":exports,"excluded_timelines":excluded,"omissions":omissions,"peak_required_framed_bytes":maxima}))?)?;
     let profile = source.resolved_profile();
     let mut features = vec!["query_anchors_v1".to_owned()];
     features.extend(profile.extensions.clone());
+    if has_bars {
+        features.push("bar_rows_v1".to_owned());
+    }
     if has_text {
         features.push("text_rows_v1".to_owned());
     }
-    if has_plots || has_text {
+    if has_plots || has_text || has_bars {
         features.push("component_rows_v1".to_owned());
     }
     let manifest = Manifest {
@@ -616,7 +630,7 @@ async fn export(args: Export) -> Result<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &json!({"package":args.output,"identity":identity,"complete":false,"hardware_verified":false,"reference_targets":reference_targets,"seconds":started.elapsed().as_secs_f64(),"normalized_plots":query_summary,"normalized_text":text_summary,"peak_source_bytes":source_peak.max(source.peak_source_bytes().unwrap_or(0))})
+            &json!({"package":args.output,"identity":identity,"complete":false,"hardware_verified":false,"reference_targets":reference_targets,"seconds":started.elapsed().as_secs_f64(),"normalized_plots":query_summary,"normalized_text":text_summary,"normalized_bars":bar_summary,"peak_source_bytes":source_peak.max(source.peak_source_bytes().unwrap_or(0))})
         )?
     );
     Ok(())

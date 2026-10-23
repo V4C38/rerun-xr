@@ -10,6 +10,9 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspacePresenter
     {
+        [Tooltip("Direct HTTPS catalogue JSON URL. Installed recordings never require this service.")]
+        public string recordingCatalogueUrl="";
+        RecordingDownload recordingDownloader;
         RecordingLibrary recordingLibrary;
         IDisposable localLibraryLease;
         string localInstalledIdentity;
@@ -23,6 +26,10 @@ namespace RerunXR.Presentation
                 installedFeatures.ExceptWith(new[]{"tensor_slices","graph_panels","geo_maps","state_timelines","bar_charts","component_mappings","table_panels","splats","volumes","volume_f16"});
                 recordingLibrary ??= new RecordingLibrary(Path.Combine(Application.persistentDataPath, "Recordings"), installedFeatures);
                 ConnectionWizard.ConfigureLocalLibrary(recordingLibrary.List, OpenInstalledRecordingAsync, recordingLibrary.DeleteAsync);
+                recordingDownloader??=GetComponent<RecordingDownload>()??gameObject.AddComponent<RecordingDownload>();
+                ConnectionWizard.ConfigureCatalogue(
+                    cancellation=>string.IsNullOrWhiteSpace(recordingCatalogueUrl)?Task.FromException<RecordingCatalogue>(new InvalidOperationException("Examples are not configured for this build. Installed recordings remain available offline.")):recordingDownloader.LoadCatalogueAsync(RecordingCatalogue.DownloadUri(recordingCatalogueUrl),cancellation),
+                    (entry,cancellation,progress)=>recordingDownloader.InstallAsync(recordingLibrary,entry,cancellation,progress),installedFeatures);
             }
             catch (Exception error) { Status = "Recording library: " + error.Message; }
         }

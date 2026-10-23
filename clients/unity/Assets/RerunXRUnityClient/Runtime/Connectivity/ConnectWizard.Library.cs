@@ -47,6 +47,7 @@ namespace RerunXR.Presentation.Connectivity
                 Button("local-next","Next",new Rect(120,-175,180,34),()=>{localLibraryPage=(localLibraryPage+1)%pages;deletingIdentity=null;Show("local-library");});
             }
             catch(Exception error){SetMessage("Recording library: "+error.Message);}
+            Button("browse-recordings","Browse examples",new Rect(-300,-210,600,30),ShowCatalogue);
             Button("back","Connect to host / settings",new Rect(-300,-248,600,38),()=>{deletingIdentity=null;Show("home");});
         }
         async void OpenInstalled(InstalledRecording recording)

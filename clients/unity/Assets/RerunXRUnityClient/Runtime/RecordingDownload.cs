@@ -18,8 +18,21 @@ namespace RerunXR.Presentation
         CancellationTokenSource lifetime;
         readonly Dictionary<UnityWebRequest,TaskCompletionSource<bool>> active=new Dictionary<UnityWebRequest,TaskCompletionSource<bool>>();
         void Awake() { owner=SynchronizationContext.Current; lifetime=new CancellationTokenSource(); }
-        public async Task<InstalledRecording> InstallAsync(RecordingLibrary library, Uri immutablePrefix,
+        public Task<InstalledRecording> InstallAsync(RecordingLibrary library, Uri immutablePrefix,
             string manifestIdentity, CancellationToken cancellation, IProgress<float> progress=null)
+            =>InstallCoreAsync(library,immutablePrefix,manifestIdentity,cancellation,progress,null);
+        public Task<InstalledRecording> InstallAsync(RecordingLibrary library,RecordingCatalogueEntry entry,CancellationToken cancellation,IProgress<float> progress=null)
+            =>InstallCoreAsync(library,entry.PackageDirectory,entry.Identity,cancellation,progress,entry);
+        public async Task<RecordingCatalogue> LoadCatalogueAsync(Uri uri,CancellationToken cancellation)
+        {
+            if(owner==null)throw new InvalidOperationException("Downloader must be initialized on the Unity thread");
+            uri=RecordingCatalogue.DownloadUri(uri.AbsoluteUri);
+            using var linked=CancellationTokenSource.CreateLinkedTokenSource(cancellation,lifetime.Token);
+            string path=Path.Combine(Application.temporaryCachePath,"recording-catalogue-"+Guid.NewGuid().ToString("N")+".json");
+            try {await FetchOnOwner(uri,path,RecordingCatalogue.MaximumBytes,linked.Token);return await Task.Run(()=>new RecordingCatalogue(File.ReadAllBytes(path)),linked.Token);}
+            finally {if(File.Exists(path))File.Delete(path);}
+        }
+        async Task<InstalledRecording> InstallCoreAsync(RecordingLibrary library,Uri immutablePrefix,string manifestIdentity,CancellationToken cancellation,IProgress<float> progress,RecordingCatalogueEntry entry)
         {
             if(owner==null)throw new InvalidOperationException("Downloader must be initialized on the Unity thread");
             if(immutablePrefix==null||!immutablePrefix.IsAbsoluteUri||
@@ -33,6 +46,7 @@ namespace RerunXR.Presentation
             {
                 await FetchOnOwner(new Uri(immutablePrefix,"manifest.json"),temporary,PackageManifest.MaximumJsonBytes,linked.Token);
                 byte[] manifest=await Task.Run(()=>File.ReadAllBytes(temporary),linked.Token);
+                entry?.ValidateManifest(manifest);
                 return await library.InstallAsync(manifest,manifestIdentity,(file,path,token)=>
                     FetchOnOwner(new Uri(immutablePrefix,string.Join("/",file.Path.Split('/').Select(Uri.EscapeDataString))),path,file.Length,token),linked.Token,progress);
             }

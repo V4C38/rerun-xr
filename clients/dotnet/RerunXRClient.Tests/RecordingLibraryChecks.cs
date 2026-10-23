@@ -7,6 +7,7 @@ static class RecordingLibraryChecks
     public static async Task Run(string parent, string source, byte[] bytes, HashSet<string> supported)
     {
         string root = Path.Combine(parent, "library");
+        RecordingCatalogueChecks.Run(bytes,supported);
         var manifest = new PackageManifest(bytes, supported);
         var library = new RecordingLibrary(root, supported);
         int downloads = 0;

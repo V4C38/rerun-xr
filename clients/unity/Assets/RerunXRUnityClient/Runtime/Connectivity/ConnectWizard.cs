@@ -71,6 +71,8 @@ namespace RerunXR.Presentation.Connectivity
                 DrawHosts();var hasRecordings=recordingBrowser?.Invoke()?.HasCatalog==true;Button("preferences","Workspace settings",new Rect(-300,-208,hasRecordings?290:600,30),()=>Show("settings"));if(hasRecordings)Button("recordings","Recordings",new Rect(10,-208,290,30),ShowRecordings);
             }
             else if(target=="local-library")DrawLocalLibrary();
+            else if(target=="recording-catalogue")DrawCatalogue();
+            else if(target=="recording-details")DrawCatalogueDetails();
             else if(target=="recordings")DrawRecordings();
             else if(target=="resource-cache")DrawResourceCache();
             else if(target=="settings")
@@ -157,7 +159,7 @@ namespace RerunXR.Presentation.Connectivity
             catch(OperationCanceledException){}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("home");SetMessage(error.Message);}}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
-        int BeginOperation(){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(TimeSpan.FromSeconds(75));busy=true;return++generation;}
+        int BeginOperation(TimeSpan? timeout=null){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(75));busy=true;return++generation;}
         void CancelOperation(){generation++;operation?.Cancel();busy=false;Show("home");}
         public void ReportFailure(string reason){Reopen();SetMessage(reason);}
         public void Reopen(){ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);}

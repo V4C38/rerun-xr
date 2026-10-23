@@ -65,13 +65,14 @@ namespace RerunXR.Presentation
             if(seekOwner!=Session||seekSource!=(Session?.SourceGeneration??0)){TimelinePresentedCursor=null;TimelinePresentedName=null;}
             ResetTimelineSeek(seekOwner==Session);seekOwner=Session;seekSource=Session?.SourceGeneration??0;seekViews=subscriptionSignature;
         }
-        void QueueTime(string timeline,long time,bool immediate=true)
+        void QueueTime(string timeline,long time,bool immediate=true,bool? playing=null)
         {
             if(Session==null||lifetime==null)return;
             var definition=Session.Timelines.FirstOrDefault(t=>t.name==timeline);
             if(definition==null||time<definition.Bounds.Start||time>definition.Bounds.End)return;
             EnsureSeekContext();
-            if(!seekRequests.Enqueue(timeline,time,immediate,TimelinePlayingIntent))return;
+            if(!seekRequests.Enqueue(timeline,time,immediate,playing??TimelinePlayingIntent))return;
+            if(playing.HasValue)seekRequests.SetPlayingIntent(playing.Value);
             seekResumeCancellation?.Cancel();seekResumeIntent=false;
             ReplayTrace.Record(ReplayStage.Input,Session.SourceGeneration,Session.QueryGeneration,seekRequests.Requested.Value.Id,time);
             // Run source safety/cancellation only for a new logical target, never every held frame.

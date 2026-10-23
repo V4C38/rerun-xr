@@ -42,6 +42,10 @@ static class ReplayResponsivenessChecks
         lane.CommandCompleted(finalSeek.Id);Check(lane.TryTakePlaybackIntent(out var resume)&&resume,"Play during pending seek did not resume final coherent target");
         Check(!lane.TryTakePlaybackIntent(out _),"Playback completion consumed twice");lane.Enqueue("a",3,true,true);lane.TryDispatch(2,out var failed,2);lane.Complete(failed.Id,true);
         Check(!lane.PlayingIntent.HasValue&&!lane.TryTakePlaybackIntent(out _),"Failed seek resumed playback");
+        lane.Enqueue("a",4,true,true);lane.TryDispatch(3,out var stepped,3);lane.Reset(true);lane.CommandCompleted(stepped.Id);lane.ObserveAccepted("a",4,4);lane.ObservePresented("a",4);
+        Check(!lane.Requested.HasValue&&!lane.PlayingIntent.HasValue&&!lane.TryTakePlaybackIntent(out _),"Step/reset retained obsolete seek auto-resume");
+        lane.Enqueue("other-clock",0,true,true);lane.SetPlayingIntent(false);lane.TryDispatch(4,out var switched,4);lane.CommandCompleted(switched.Id);lane.ObserveAccepted("other-clock",0,5);lane.ObservePresented("other-clock",5);
+        Check(lane.TryTakePlaybackIntent(out var switchPlaying)&&!switchPlaying,"Explicit paused timeline switch inherited playback");
         var barrier=new SceneAcceptanceBarrier();barrier.Begin("a",10,50);barrier.Observe("a",10,51);barrier.Observe("a",11,52);
         Check(barrier.Covers("a",52)&&!barrier.Covers("other",52)&&!barrier.Covers("a",50),"Point acceptance barrier lost receipt or crossed timeline");
         var viewport=new TimelineViewport();viewport.Reset(new TimelineRange(long.MinValue,long.MaxValue));

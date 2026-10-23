@@ -483,7 +483,7 @@ namespace RerunXR.Presentation
             lastScrub = Time.unscaledTime; AudioRenderer?.SuspendForSeek();
             var definition = Session.ActiveTimeline; if (definition == null || definition.IsNavigation) return;
             CancelObsoleteTensors(); splats?.CancelObsoletePlayback(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback(); grids.CancelObsoletePlayback(); voxels.CancelObsoletePlayback();
-            CancelPointPresentation();CancelMapPresentation();
+            ResetTimelineSeek();CancelPointPresentation();CancelMapPresentation();
             ExecuteReplayControl((session,cancellation)=>session.StepAsync(direction < 0 ? -1 : 1,cancellation));
         }
         void PumpVideo()
@@ -571,7 +571,7 @@ namespace RerunXR.Presentation
             if (!Ready || Session == null || Session.Timelines.Count == 0) return;
             var index = Session.Timelines.ToList().FindIndex(t => t.name == Session.Timeline.Current.timeline);
             var next = Session.Timelines[(index + 1) % Session.Timelines.Count];
-            QueueTime(next.name, next.Bounds.Start);
+            QueueTime(next.name, next.Bounds.Start,playing:false);
         }
         bool subscriptionPending,subscriptionSending,subscriptionTarget;
         string subscriptionSignature;

@@ -19,7 +19,7 @@ namespace RerunXR.Spikes.Editor
         static int stage,stable;
         static bool qualitySelected;
         static Task opening;
-        static long target;
+        static long target,stepCursor;
         static double started,deadline;
         static bool Host=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_SWITCH")=="1";
         static string Control=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_CONTROL_DIR");
@@ -115,7 +115,20 @@ namespace RerunXR.Spikes.Editor
                 }
                 if(stage==6){
                     if(p.TimelineSeekPending||p.Session.Timeline.Current.mode!="paused")return;
-                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",mode=Host?"host":"local",checks=new[]{"real pointer router","immediate requested cursor","stationary hold dedup","exact click presentation","viewport does not seek","exact final drag release","bounded dispatch","source quality capability and controls","play during pending seek","preserve playing gesture intent","pause during pending seek"},seconds=EditorApplication.timeSinceStartup-started,hardware_verified=false},Formatting.Indented));
+                    stepCursor=p.Session.Timeline.Current.t;Gesture(p,.4f,.4f);p.TogglePlayback();p.Scrub(1);
+                    Require(!p.TimelineSeekPending&&!p.TimelinePlayingIntent,"Source step retained pending seek/play intent");stage=7;stable=0;return;
+                }
+                if(stage==7){
+                    if(p.Session.Scene.Cursor<=stepCursor||p.Session.Timeline.Current.mode!="paused")return;
+                    p.TogglePlayback();stage=8;stable=0;return;
+                }
+                if(stage==8){
+                    if(p.Session.Timeline.Current.mode!="playing")return;
+                    p.NextTimeline();Require(!p.TimelinePlayingIntent,"Timeline switch inherited playing gesture intent");stage=9;stable=0;return;
+                }
+                if(stage==9){
+                    if(p.TimelineSeekPending||p.Session.Timeline.Current.mode!="paused"||p.Session.Timeline.Current.t!=p.Session.ActiveTimeline.Bounds.Start)return;
+                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",mode=Host?"host":"local",checks=new[]{"real pointer router","immediate requested cursor","stationary hold dedup","exact click presentation","viewport does not seek","exact final drag release","bounded dispatch","source quality capability and controls","play during pending seek","preserve playing gesture intent","pause during pending seek","source step cancels pending seek and resume","timeline switch starts paused at range minimum"},seconds=EditorApplication.timeSinceStartup-started,hardware_verified=false},Formatting.Indented));
                     SessionState.SetBool(Active,false);ReplayTrace.Enable(false);EditorApplication.Exit(0);
                 }
             }catch(Exception error){File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="failed",stage,error=error.ToString()},Formatting.Indented));SessionState.SetBool(Active,false);Debug.LogException(error);EditorApplication.Exit(1);}

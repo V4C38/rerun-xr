@@ -18,6 +18,7 @@ pub struct ComponentDescriptor {
     pub source_kind: PlotKind,
     pub component: String,
     pub encoding: String,
+    pub default_rgba: [u8; 4],
 }
 pub struct ComponentRow {
     pub time: i64,
@@ -47,6 +48,7 @@ fn emit<C: Component + Clone>(
         source_kind: source.kind,
         component: component.to_string(),
         encoding: encoding.into(),
+        default_rgba: crate::annotations::entity_color(path),
     };
     let mut rows = rows.into_iter().map(|((time, row_id), values)| {
         let mut bytes = u32::try_from(values.len())?.to_le_bytes().to_vec();
@@ -238,6 +240,7 @@ impl StoreHub {
                 source_kind: source.kind,
                 component: "RerunXR:effective_clear".into(),
                 encoding: "bool".into(),
+                default_rgba: crate::annotations::entity_color(&path),
             };
             let mut clear = q::clears(&recording.db, name, &path, window)?
                 .into_iter()

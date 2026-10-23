@@ -4905,9 +4905,11 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
+ "re_log_encoding",
  "re_sdk",
  "re_sdk_types",
  "rerun-xr-server",
+ "rerun_xr_ingest",
  "rerun_xr_package",
  "rerun_xr_protocol",
  "rerun_xr_replay",

@@ -14,6 +14,10 @@ namespace RerunXR.Presentation
         public bool Captured { get; private set; }
         public bool Interactive => isActiveAndEnabled&&gameObject.activeInHierarchy&&GetComponent<Canvas>().enabled&&GetComponent<CanvasGroup>().alpha>.8f;
         public PlotWindow Window { get; private set; }
+        public bool DeferredWindowCommit {get;set;}
+        PlotWindow requestedWindow;
+        public void ResetRequestedWindow()=>requestedWindow=null;
+        public void RejectWindow(long start,long end){if(requestedWindow!=null&&requestedWindow.Start==start&&requestedWindow.End==end)requestedWindow=null;}
         public uint ViewId { get; private set; }
         public int SampleCount { get { int count=0; if(tile!=null) foreach(var s in tile.Series)count+=s.Times.Length;return count; } }
         public bool AllTracesPopulated { get { bool any=false;foreach(var trace in traces)if(trace.gameObject.activeInHierarchy){any=true;if(trace.SourceSampleCount>0&&trace.RenderedVertexCount==0)return false;}return any;} }
@@ -69,7 +73,7 @@ namespace RerunXR.Presentation
         public void SetSeriesName(uint id, string value) { names[id]=value; }
         string UnitFor(SeriesData source,PlotChannelStyle style){if(!string.IsNullOrEmpty(style?.Unit))return style.Unit;if(viewUnits=="m")return "m";if(viewUnits=="m/s; rad/s"){var path=style?.EntityPath??(names.TryGetValue(source.SeriesIndex,out var name)?name:"");if(path.EndsWith("/angular_z",StringComparison.Ordinal))return "rad/s";if(path.EndsWith("/linear_x",StringComparison.Ordinal))return "m/s";}return "";}
         static string ShortName(string path) { var slash=path.LastIndexOf('/');return slash<0?path:path.Substring(slash+1); }
-        public void SetWindow(long start,long end) { if(Window.Start==start&&Window.End==end)return;Window.Set(start,end); Redraw(); }
+        public void SetWindow(long start,long end) { if(Window.Start==start&&Window.End==end)return;bool follow=requestedWindow!=null&&requestedWindow.Start==Window.Start&&requestedWindow.End==Window.End;Window.Set(start,end);if(follow)requestedWindow.Set(start,end);Redraw(); }
         public void Apply(SeriesTile value) { if(value.ViewId!=ViewId || tile?.Header.BlobId==value.Header.BlobId) return; tile=value; Redraw(); }
         public void SetCursor(long time) { currentTime=time; UpdateCursor(); }
         void UpdateCursor() {
@@ -146,7 +150,7 @@ namespace RerunXR.Presentation
             if(!held){Captured=false;return;}if(!pressed||!hit)return;
             var p=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));Captured=true;
             if(p.y>=84&&p.y<=112&&p.x>220){legendOffset=Mathf.Clamp(legendOffset+(p.x<264?-4:4),0,Math.Max(0,legendItems.Count-4));Redraw();}
-            else if(p.y < -116){if(!controls.Exists(control=>new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(p)))return;if(p.x < -110)Window.Pan(-.5);else if(p.x<0)Window.Pan(.5);else if(p.x<130)Window.Zoom(.5);else Window.Zoom(2);requestWindow?.Invoke(Window.Start,Window.End);Redraw();}
+            else if(p.y < -116){if(!controls.Exists(control=>new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(p)))return;var target=DeferredWindowCommit?(requestedWindow??=new PlotWindow(Window.Start,Window.End)):Window;if(p.x < -110)target.Pan(-.5);else if(p.x<0)target.Pan(.5);else if(p.x<130)target.Zoom(.5);else target.Zoom(2);requestWindow?.Invoke(target.Start,target.End);Redraw();}
             else if(tile!=null&&tile.Series.Length>0)SelectionRequested?.Invoke(new PresentationKey(ViewId,channelStyles.TryGetValue(tile.Series[0].SeriesIndex,out var selectedStyle)?selectedStyle.EntityIndex:tile.Series[0].SeriesIndex));
         }
         public void Release(){Captured=false;hovered=false;foreach(var control in controls)control.color=theme.title;RefreshChrome();}

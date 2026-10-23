@@ -146,7 +146,20 @@ namespace RerunXR.Client.Packages
             if(records[0].Key.CompareTo(page.First)!=0||records[records.Length-1].Key.CompareTo(page.Last)!=0)throw new InvalidDataException("Component page bounds mismatch");
             return records;
         }
-        public async Task<IReadOnlyList<NormalizedComponentRow>> RangeAsync(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes=64L*1024*1024)
+        public async Task VerifyAsync(CancellationToken cancellation)
+        {
+            foreach(var page in pages)
+                foreach(var record in await ReadIndex(page,cancellation).ConfigureAwait(false))
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    _=NormalizedComponentRow.Validate(await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);
+                }
+        }
+        public Task<IReadOnlyList<NormalizedComponentRow>> RangeAsync(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes=64L*1024*1024)
+            => RangeCore(start,end,bootstrap,cancellation,maximumBytes,null);
+        internal Task<IReadOnlyList<NormalizedComponentRow>> RangeChargedAsync(long start,long end,bool bootstrap,CancellationToken cancellation,Action<int> charge)
+            => RangeCore(start,end,bootstrap,cancellation,64L*1024*1024,charge);
+        async Task<IReadOnlyList<NormalizedComponentRow>> RangeCore(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes,Action<int>? charge)
         {
             if(start>end||maximumBytes<0||maximumBytes>64L*1024*1024)throw new ArgumentOutOfRangeException(nameof(start));
             cancellation.ThrowIfCancellationRequested();
@@ -155,6 +168,7 @@ namespace RerunXR.Client.Packages
             {
                 cancellation.ThrowIfCancellationRequested();
                 if(result.Count>=1000000||record.Length>maximumBytes-bytes)throw new InvalidDataException("Component query exceeds row/byte admission");
+                charge?.Invoke(checked(record.Length+128));
                 var row=new NormalizedComponentRow(record.Key,await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);
                 cells+=row.Count;if(cells>1000000)throw new InvalidDataException("Component query exceeds cell admission");
                 bytes+=row.Bytes.Length;result.Add(row);

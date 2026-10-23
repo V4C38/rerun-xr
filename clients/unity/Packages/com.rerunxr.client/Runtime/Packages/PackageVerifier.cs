@@ -12,6 +12,12 @@ namespace RerunXR.Client.Packages
     {
         public static async Task VerifyAsync(IPackageStore store, CancellationToken cancellation)
         {
+            foreach(var file in store.Manifest.Files.Values.Where(f=>f.Path.StartsWith("components/",StringComparison.Ordinal)&&f.Path.EndsWith("/directory.json",StringComparison.Ordinal)))
+            {
+                var component=await PackageComponentReader.OpenAsync(store,file.Id,cancellation).ConfigureAwait(false);
+                if(!store.Manifest.Timelines.Contains(component.TimelineId))throw new InvalidDataException("Unknown normalized component timeline");
+                await component.VerifyAsync(cancellation).ConfigureAwait(false);
+            }
             var assetFile = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == "blobs/directory.json");
             var assets = assetFile == null ? null : await PackageAssetReader.OpenAsync(store, assetFile.Id, cancellation).ConfigureAwait(false);
             if (assets != null) await assets.VerifyAsync(cancellation).ConfigureAwait(false);

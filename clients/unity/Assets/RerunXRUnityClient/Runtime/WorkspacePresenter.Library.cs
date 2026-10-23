@@ -40,8 +40,10 @@ namespace RerunXR.Presentation
         }
         async Task RetireLocalLibraryOnDestroyAsync()
         {
+            var owner=Session;
             var work = localPreparationTask;
             if (work != null) try { await work; } catch (Exception) { }
+            if(owner!=null)await owner.StopLocalPlotQueriesAsync();
             localPackageStore?.Dispose(); localPackageStore = null;
             localLibraryLease?.Dispose(); localLibraryLease = null;
         }

@@ -315,6 +315,21 @@ impl PreparationSource {
         Ok(prepared)
     }
 
+    /// Drain owned source workers before opening another preparation phase with a fresh memory budget.
+    pub async fn close(self) -> Result<()> {
+        let owner = Arc::downgrade(&self.owner);
+        drop(self);
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while owner.strong_count() != 0 {
+            ensure!(
+                Instant::now() < deadline,
+                "Preparation workers did not retire before the next phase"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(())
+    }
+
     pub fn plot_sources(&self) -> Result<Vec<rerun_xr_ingest::rich_series::PlotSource>> {
         let store = self
             .client

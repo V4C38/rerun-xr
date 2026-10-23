@@ -1,4 +1,5 @@
 //! Desktop preparation only. This binary never starts the host or creates a socket.
+mod plot_export;
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
 use rerun_xr_package::{
@@ -140,6 +141,7 @@ fn verify(reader: &PackageReader, deep: bool) -> Result<()> {
     if !deep {
         return Ok(());
     }
+    plot_export::verify(reader)?;
     let blob_directory: blobs::BlobDirectory = serde_json::from_value(directory(
         reader,
         file_by_path(reader, "blobs/directory.json")?,
@@ -338,7 +340,7 @@ async fn export(args: Export) -> Result<()> {
         args.store.as_deref(),
         profile,
         PreparationOptions {
-            cache: args.cache,
+            cache: args.cache.clone(),
             memory_bytes: args.memory_mib * 1024 * 1024,
             chunk_bytes: 64 * 1024 * 1024,
             allow_eager: args.allow_eager,
@@ -367,6 +369,7 @@ async fn export(args: Export) -> Result<()> {
     let mut spool = BlobSpool::create(&args.scratch)?;
     writer.write("metadata/recording.json", &json_bytes(&recording)?)?;
     let mut exports = Vec::new();
+    let mut selections = Vec::new();
     let mut reference_paths = Vec::new();
     let mut maxima = 0;
     for (number, name) in args.timeline.iter().enumerate() {
@@ -391,6 +394,7 @@ async fn export(args: Export) -> Result<()> {
             range[0] >= original[0] && range[1] <= original[1] && range[0] <= range[1],
             "Export interval outside original timeline"
         );
+        selections.push((name.clone(), range));
         let times = tempfile::NamedTempFile::new_in(&args.scratch)?;
         let mut output = BufWriter::new(times.as_file());
         source.visit_source_times(name, |t| {
@@ -457,16 +461,73 @@ async fn export(args: Export) -> Result<()> {
         exports.push(json!({"timeline":name,"original_range":original.map(|t|t.to_string()),"range":range.map(|t|t.to_string()),"candidates":count}));
     }
     spool.finish(&mut writer)?;
+    let fixed_profile = source.resolved_profile().clone();
+    let mut source_peak = source.peak_source_bytes().unwrap_or(0);
+    let has_plots = !source.plot_sources()?.is_empty();
+    ensure!(
+        !has_plots
+            || fixed_profile
+                .extensions
+                .iter()
+                .any(|feature| feature == "rich_series"),
+        "Normalized plot preparation requires rich_series in the fixed profile"
+    );
+    let query_summary = if has_plots {
+        // Phases use one source-memory budget at a time. Never retain the scene cache during raw export.
+        source.close().await?;
+        let mut queries = PreparationSource::open(
+            &args.file,
+            recording["store_id"].as_str(),
+            fixed_profile.clone(),
+            PreparationOptions {
+                cache: args.cache.clone(),
+                memory_bytes: args.memory_mib * 1024 * 1024,
+                chunk_bytes: 64 * 1024 * 1024,
+                allow_eager: false,
+            },
+        )
+        .await?;
+        ensure!(
+            queries.source_sha256().as_deref() == Some(source_hash.as_str()),
+            "Source changed between preparation phases"
+        );
+        let summary =
+            plot_export::export(&mut queries, &mut writer, &args.scratch, &selections).await?;
+        source_peak = source_peak.max(queries.peak_source_bytes().unwrap_or(0));
+        queries.close().await?;
+        source = PreparationSource::open(
+            &args.file,
+            recording["store_id"].as_str(),
+            fixed_profile.clone(),
+            PreparationOptions {
+                cache: args.cache.clone(),
+                memory_bytes: args.memory_mib * 1024 * 1024,
+                chunk_bytes: 64 * 1024 * 1024,
+                allow_eager: false,
+            },
+        )
+        .await?;
+        ensure!(
+            source.source_sha256().as_deref() == Some(source_hash.as_str()),
+            "Source changed before reference verification"
+        );
+        summary
+    } else {
+        json!({"sources":0,"streams":0,"rows":0})
+    };
     let omissions = vec!["Normalized interactive queries, inspection, native media/fallback providers, packaged map coverage and device acceptance are pending".to_owned()];
     let excluded = definitions
         .iter()
         .filter_map(|d| d["name"].as_str())
         .filter(|name| !args.timeline.iter().any(|t| t == name))
         .collect::<Vec<_>>();
-    let report = writer.write("metadata/report.json", &json_bytes(&json!({"complete":false,"hardware_verified":false,"reference_verified":args.verify_reference,"reference_policy":{"candidate_boundaries":"t-1,t,t+1","random_probes_per_timeline":args.random_probes,"seed":args.verification_seed},"timelines":exports,"excluded_timelines":excluded,"omissions":omissions,"peak_required_framed_bytes":maxima}))?)?;
+    let report = writer.write("metadata/report.json", &json_bytes(&json!({"complete":false,"hardware_verified":false,"reference_verified":args.verify_reference,"normalized_plots":query_summary,"reference_policy":{"candidate_boundaries":"t-1,t,t+1","random_probes_per_timeline":args.random_probes,"seed":args.verification_seed},"timelines":exports,"excluded_timelines":excluded,"omissions":omissions,"peak_required_framed_bytes":maxima}))?)?;
     let profile = source.resolved_profile();
     let mut features = vec!["query_anchors_v1".to_owned()];
     features.extend(profile.extensions.clone());
+    if has_plots {
+        features.push("component_rows_v1".to_owned());
+    }
     let manifest = Manifest {
         format: rerun_xr_package::FORMAT.into(),
         major: 1,
@@ -542,7 +603,7 @@ async fn export(args: Export) -> Result<()> {
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &json!({"package":args.output,"identity":identity,"complete":false,"hardware_verified":false,"reference_targets":reference_targets,"seconds":started.elapsed().as_secs_f64(),"peak_source_bytes":source.peak_source_bytes()})
+            &json!({"package":args.output,"identity":identity,"complete":false,"hardware_verified":false,"reference_targets":reference_targets,"seconds":started.elapsed().as_secs_f64(),"normalized_plots":query_summary,"peak_source_bytes":source_peak.max(source.peak_source_bytes().unwrap_or(0))})
         )?
     );
     Ok(())

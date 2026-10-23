@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
         bool localPresentationFailed;
         public string LocalPackageIdentity => localPackageStore?.Manifest.Identity;
 
-        static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+        static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
 
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
         {
@@ -134,6 +134,7 @@ namespace RerunXR.Presentation
             var work = localPreparationTask;
             if (work != null) try { await work; } catch (Exception) { }
             if (Session != owner) return;
+            await owner.StopLocalPlotQueriesAsync();
             if (!recoveryDestroyed)
             {
                 ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();

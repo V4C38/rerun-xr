@@ -21,6 +21,13 @@ fn actual_rrd_export_is_deterministic_verified_and_published_only_when_finished(
                 &re_sdk_types::archetypes::Points3D::new([[t as f32, 0., 0.]]),
             )?;
         }
+        for t in [0, 10] {
+            recording.set_time_sequence("frame", t);
+            recording.log(
+                "signal",
+                &re_sdk_types::archetypes::Scalars::new([t as f64]),
+            )?;
+        }
         recording.flush_blocking()?;
     }
     let original = fs::read(&source)?;
@@ -28,7 +35,7 @@ fn actual_rrd_export_is_deterministic_verified_and_published_only_when_finished(
     fs::write(
         &profile,
         serde_json::to_vec(
-            &json!({"schema":1,"name":"export-test","rates":{},"min_rates":1,"budgets":{"max_points":1000},"max_minor":1,"extensions":["entity_attachments","multi_view","recorded_blueprint","retained_placements","instance_poses","typed_depth"],"selected_views":null,"resource_limits":{}}),
+            &json!({"schema":1,"name":"export-test","rates":{},"min_rates":1,"budgets":{"max_points":1000},"max_minor":1,"extensions":["entity_attachments","multi_view","recorded_blueprint","retained_placements","instance_poses","typed_depth","rich_series"],"selected_views":null,"resource_limits":{}}),
         )?,
     )?;
     let binary = env!("CARGO_BIN_EXE_rerun-xr-prepare");
@@ -77,6 +84,18 @@ fn actual_rrd_export_is_deterministic_verified_and_published_only_when_finished(
     assert_eq!(fs::read(&source)?, original);
     let manifest: Manifest = json::parse(&fs::read(first.join("manifest.json"))?)?;
     assert!(!manifest.complete);
+    assert!(
+        manifest
+            .required_features
+            .iter()
+            .any(|feature| feature == "component_rows_v1")
+    );
+    assert!(
+        manifest
+            .files
+            .iter()
+            .any(|file| file.path == "queries/plots.json")
+    );
     for file in &manifest.files {
         assert_eq!(
             fs::read(first.join(&file.path))?,

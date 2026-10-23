@@ -221,7 +221,7 @@ namespace RerunXR.Presentation
 
         RerunXRSession ConfigureSourceSession()
         {
-            var session = new RerunXRSession();session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
+            var session = new RerunXRSession();session.LocalPlotChanged += view => { if(Session==session){dirty=true;PresentLocalPlot(view);} };session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
             ConfigureSplats(session);
             ConfigurePicking(session);
             session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session;ConfigureTeleop(session);ConfigureLinks(session); ConfigureRecordedTextPanels(session); ConfigureTables(session); ConfigureAudio(session); Ready = fitted = hasFittedGeometry = false;
@@ -615,9 +615,10 @@ namespace RerunXR.Presentation
                     plot.SetSelected(SelectedEntity);
                     plotPanels.Add(entity.view_id,plot);
                 }
+                if(ApplyLocalPlotFrame(plot,entity))continue;
                 if(entity.Parameters["channels"] is JArray channels)plot.SetChannels(PlotChannelStyle.Read(channels));
                 plot.SetTemporal((string)entity.Parameters["time_type"] != "sequence");
-                plot.SetWindow(start,end);
+                plot.SetWindow(start,end);SyncLocalPlotContext(plot);
                 if (entity.Parameters["series"] is JArray names) foreach (var name in names.OfType<JObject>()) plot.SetSeriesName(name["entity_idx"].Value<uint>(), (string)name["name"]);
                 foreach (var id in entity.blob_ids)
                 {
@@ -630,9 +631,10 @@ namespace RerunXR.Presentation
         async void RequestPlotWindow(uint viewId,long start,long end)
         {
             if (Session == null || lifetime == null) return;
-            try { await Session.SendAsync(new { type="plot_window_request",view_id=viewId,start,end,pixels=640 },lifetime.Token); }
-            catch (OperationCanceledException) { }
-            catch (Exception error) { Status=error.Message; }
+            var owner=Session;RestoreCommittedPlotWindow(viewId);
+            try { await owner.RequestPlotWindowAsync(viewId,start,end,640,lifetime.Token); }
+            catch (OperationCanceledException) { if(Session==owner)RejectPlotWindow(viewId,start,end); }
+            catch (Exception error) { if(Session==owner){RejectPlotWindow(viewId,start,end);Status=error.Message;} }
         }
         public void FocusEntity(PresentationKey key)
         {

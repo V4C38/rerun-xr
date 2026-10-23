@@ -213,6 +213,7 @@ namespace RerunXR.Client
         }
         void DisposeLocalReplay()
         {
+            DisposeLocalPlotQueries();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;
         }

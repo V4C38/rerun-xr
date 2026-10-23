@@ -118,7 +118,11 @@ static class TransportContextChecks
         SynchronizationContext.SetSynchronizationContext(owner);
         try
         {
-            using var session=new RerunXRSession();var notifications=new List<ulong>();
+            using var session=new RerunXRSession();var notifications=new List<ulong>();var accepted=new List<long>();
+            session.SceneAccepted+=(timeline,cursor,revision)=>{
+                Check(Environment.CurrentManagedThreadId==ownerThread&&ReferenceEquals(SynchronizationContext.Current,owner),"Scene acceptance escaped owner context");
+                Check(revision==session.SceneRevision,"Acceptance did not describe current committed scene");accepted.Add(revision);
+            };
             session.BlobUnavailable+=id=>
             {
                 Check(Environment.CurrentManagedThreadId==ownerThread && ReferenceEquals(SynchronizationContext.Current,owner),
@@ -131,6 +135,7 @@ static class TransportContextChecks
             Check(notifications.SequenceEqual(new ulong[]{MissingId}),"Obsolete missing blob did not notify its pending renderer");
             Check(session.Scene.Representations.Single().blob_ids.Single()==FollowingId,"Stale missing blob changed current scene");
             Receive("scene");
+            Check(accepted.SequenceEqual(new long[]{1,2,3,4}),"Ordered scene acceptance omitted or duplicated a receipt");
             var rejected=false;
             try{owner.Complete(session.ReceiveAsync(timeout.Token));}
             catch(InvalidDataException error){rejected=error.Message.Contains("blob_unavailable");}

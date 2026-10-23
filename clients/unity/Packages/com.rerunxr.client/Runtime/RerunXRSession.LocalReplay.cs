@@ -173,6 +173,7 @@ namespace RerunXR.Client
             localPlaybackCandidate=localUnderrun=false;
             if(!localSuspended)localPlayingIntent = localClock.Playing;
             ApplyLocalTime(); PresentedRevision = revision;
+            SceneAccepted?.Invoke(Scene.Timeline,Scene.Cursor,revision);
             RecordingBrowser.ObserveScene(frame.Timeline,frame.Cursor);
             old?.Dispose();
         }

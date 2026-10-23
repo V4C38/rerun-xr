@@ -6,9 +6,8 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspacePresenter
     {
-        long? pointTarget;
-        string pointTimeline;
-        long pointAwaitRevision = -1, pointSceneRevision = -1;
+        readonly SceneAcceptanceBarrier pointAcceptance=new SceneAcceptanceBarrier();
+        long pointSceneRevision = -1;
         bool pointSeekPending;
         /// <summary>Keep a complete front epoch while waiting for an exact replacement.
         /// Source reset/hide use ReleasePointPresentation and still clear immediately.</summary>
@@ -17,19 +16,15 @@ namespace RerunXR.Presentation
             if(Session?.IsLocal==true)return;
             pointSceneRevision = -1;
             pointSeekPending = Session != null;
-            pointAwaitRevision = Session?.SceneRevision ?? -1;
-            pointTarget = target; pointTimeline = timeline;
+            pointAcceptance.Begin(timeline,target,Session?.SceneRevision??-1);
         }
         bool PreparePointPresentation(IEnumerable<SceneEntity> representations)
         {
             if (pointSeekPending)
             {
-                var newer = Session.PresentationSceneRevision != pointAwaitRevision;
-                var targetMatches = !pointTarget.HasValue || Session.Scene.MatchesCursor(pointTimeline, pointTarget.Value);
-                if (!newer || !targetMatches) return false;
-                pointSeekPending = false; pointTarget = null; pointTimeline = null;
+                if (!pointAcceptance.Covers(Session.Scene.Timeline,Session.PresentationSceneRevision)) return false;
+                pointSeekPending = false;
             }
-            var mode = Session.Timeline.Current.mode;
             points.SetPresentationContinuity(!Session.IsLocal);
             if (pointSceneRevision != Session.PresentationSceneRevision || meshMembershipDirty)
             {
@@ -42,8 +37,8 @@ namespace RerunXR.Presentation
         void ReleasePointPresentation()
         {
             points.ClearPresentationEpochs();
-            pointTarget = null; pointTimeline = null; pointSeekPending = false;
-            pointAwaitRevision = pointSceneRevision = -1;
+            pointSeekPending = false;
+            pointSceneRevision = -1;
             Session?.ReleasePresentationResources("points");
         }
     }

@@ -15,11 +15,14 @@ namespace RerunXR.Presentation
         string seekViews, viewportTimeline;
         long seekSource;
         TimelineRange viewportFull;
-        CancellationTokenSource seekCancellation;
+        CancellationTokenSource seekCancellation, seekResumeCancellation;
+        bool seekResumeIntent;
+        public bool TimelinePlayingIntent=>seekRequests.PlayingIntent??(seekResumeIntent||(Session?.IsLocal==true?Session.LocalPlayingIntent:Session?.Timeline.Current.mode=="playing"));
         public long? TimelinePresentedCursor {get;private set;}
         public string TimelinePresentedName {get;private set;}
         void ObserveTimelinePresentation()
         {
+            if(Session!=null)seekRequests.ObservePresented(Session.Scene.Timeline,Session.PresentationSceneRevision);
             TimelinePresentedCursor=Session?.Scene.Cursor;TimelinePresentedName=Session?.Scene.Timeline;
             ReplayTrace.Record(ReplayStage.Presented,Session?.SourceGeneration??0,Session?.QueryGeneration??0,cursor:TimelinePresentedCursor??0,value:Session?.PresentedRevision??0);
         }
@@ -53,6 +56,7 @@ namespace RerunXR.Presentation
         }
         void ResetTimelineSeek(bool preserveActive=false)
         {
+            seekResumeCancellation?.Cancel();seekResumeIntent=false;
             if(!preserveActive||Session?.IsLocal==true)seekCancellation?.Cancel();if(!preserveActive)seekCancellation=null;seekRequests.Reset(preserveActive);pendingTime=null;pendingTimeline=null;seekOwner=null;
         }
         void EnsureSeekContext()
@@ -67,7 +71,8 @@ namespace RerunXR.Presentation
             var definition=Session.Timelines.FirstOrDefault(t=>t.name==timeline);
             if(definition==null||time<definition.Bounds.Start||time>definition.Bounds.End)return;
             EnsureSeekContext();
-            if(!seekRequests.Enqueue(timeline,time,immediate))return;
+            if(!seekRequests.Enqueue(timeline,time,immediate,TimelinePlayingIntent))return;
+            seekResumeCancellation?.Cancel();seekResumeIntent=false;
             ReplayTrace.Record(ReplayStage.Input,Session.SourceGeneration,Session.QueryGeneration,seekRequests.Requested.Value.Id,time);
             // Run source safety/cancellation only for a new logical target, never every held frame.
             AudioRenderer?.SuspendForSeek();CancelMapPresentation();CancelPointPresentation(timeline,time);CancelPickInput();CancelObsoleteTensors();
@@ -75,12 +80,26 @@ namespace RerunXR.Presentation
             pendingTimeline=timeline;pendingTime=time;if(Session.IsLocal&&immediate)seekCancellation?.Cancel();
         }
         public void FinishTimelineGesture(){if(Session?.IsLocal==true&&seekRequests.Pending)seekCancellation?.Cancel();seekRequests.FinishGesture();}
+        async void ResumeAfterSeek()
+        {
+            seekResumeIntent=true;
+            var session=Session;var source=session.SourceGeneration;
+            var cancellation=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);seekResumeCancellation=cancellation;
+            try {
+                if(Session==session&&session.SourceGeneration==source&&!seekRequests.Requested.HasValue)
+                    await session.SetPlayingAsync(true,cancellation.Token);
+            }
+            catch(OperationCanceledException){}
+            catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested){seekResumeIntent=false;Status=error.Message;}}
+            finally {if(ReferenceEquals(seekResumeCancellation,cancellation))seekResumeCancellation=null;cancellation.Dispose();}
+        }
         async void FlushTimeRequest()
         {
             EnsureSeekContext();
             if(Session==null||lifetime==null)return;
-            if(!Loading&&Session.Scene.Cursor.HasValue)seekRequests.ObservePresented(Session.Scene.Timeline,Session.Scene.Cursor.Value);
-            if(!seekRequests.TryDispatch(Time.unscaledTimeAsDouble,out var target))return;
+            if(Session.Timeline.Current.mode=="playing")seekResumeIntent=false;
+            if(seekRequests.TryTakePlaybackIntent(out var playing)&&playing)ResumeAfterSeek();
+            if(!seekRequests.TryDispatch(Time.unscaledTimeAsDouble,out var target,Session.SceneRevision))return;
             var session=Session;var lane=seekRequests;var cancellation=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);seekCancellation=cancellation;
             pendingTime=null;pendingTimeline=null;
             ReplayTrace.Record(ReplayStage.Dispatch,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);

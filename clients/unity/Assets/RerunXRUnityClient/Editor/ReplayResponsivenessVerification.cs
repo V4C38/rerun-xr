@@ -20,6 +20,8 @@ namespace RerunXR.Spikes.Editor
         static Task opening;
         static long target;
         static double started,deadline;
+        static bool Host=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_SWITCH")=="1";
+        static string Control=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_CONTROL_DIR");
         static string Output=>Environment.GetEnvironmentVariable("RERUN_XR_RESPONSIVENESS_OUTPUT");
         static ReplayResponsivenessVerification(){EditorApplication.update+=Update;}
         public static void Run()
@@ -41,6 +43,13 @@ namespace RerunXR.Spikes.Editor
             if(last!=first)input.SubmitRay(Rail(p,last),true);
             input.SubmitRay(Rail(p,last),false);
         }
+        static async Task ConfigureHost(WorkspacePresenter p)
+        {
+            await p.Session.SetViewsAsync(p.Session.Layout.Views.Keys,CancellationToken.None);
+            await p.Session.SetPlayingAsync(false,CancellationToken.None);
+            // This fixture connects directly to its owned loopback host, bypassing the wizard's success callback.
+            p.ConnectionWizard.gameObject.SetActive(false);
+        }
         static void Update()
         {
             if(!SessionState.GetBool(Active,false)||!EditorApplication.isPlaying)return;
@@ -49,6 +58,16 @@ namespace RerunXR.Spikes.Editor
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p==null||p.Timeline==null)return;
                 if(opening!=null){if(!opening.IsCompleted)return;opening.GetAwaiter().GetResult();opening=null;}
                 Require(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"");
+                if(p.ConnectionFailure!=null)throw new InvalidOperationException("Host verification failed",p.ConnectionFailure);
+                if(stage==0&&Host){File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=100;return;}
+                if(stage==100){
+                    if(!File.Exists(Path.Combine(Control,"host-ready")))return;
+                    p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");p.Connect();stage=101;return;
+                }
+                if(stage==101){
+                    if(!p.Ready||p.Session?.Layout==null)return;
+                    opening=ConfigureHost(p);stage=1;return;
+                }
                 if(stage==0){opening=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=1;return;}
                 File.WriteAllText(Path.Combine(Output,"progress.json"),JsonConvert.SerializeObject(new{stage,p.Ready,p.Loading,p.Status,p.PresentationError,local=p.Session?.LocalReplayDiagnostics}));
                 if(!p.Ready||p.Loading||p.motion.Opacity<.99f||++stable<4)return;
@@ -72,7 +91,20 @@ namespace RerunXR.Spikes.Editor
                 if(stage==3){
                     if(p.Session.Scene.Cursor!=target||p.RequestedCursor.HasValue)return;
                     Require(ReplayTrace.Snapshot().Count(e=>e.Stage==ReplayStage.Dispatch)==1,"Coalesced release queued obsolete targets");
-                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",checks=new[]{"real pointer router","immediate requested cursor","stationary hold dedup","exact click presentation","viewport does not seek","exact final drag release","bounded dispatch"},seconds=EditorApplication.timeSinceStartup-started,hardware_verified=false},Formatting.Indented));
+                    Gesture(p,.1f,.1f);Require(p.TimelineSeekPending,"Play-during-seek target missing");
+                    p.TogglePlayback();Require(p.TimelinePlayingIntent,"Play intent lost during pending seek");stage=4;stable=0;return;
+                }
+                if(stage==4){
+                    if(p.TimelineSeekPending||p.Session.Timeline.Current.mode!="playing")return;
+                    Gesture(p,.2f,.2f);Require(p.TimelinePlayingIntent,"Seek discarded pre-gesture playing intent");stage=5;stable=0;return;
+                }
+                if(stage==5){
+                    if(p.TimelineSeekPending||p.Session.Timeline.Current.mode!="playing")return;
+                    Gesture(p,.3f,.3f);p.TogglePlayback();Require(!p.TimelinePlayingIntent,"Pause during pending seek lost");stage=6;stable=0;return;
+                }
+                if(stage==6){
+                    if(p.TimelineSeekPending||p.Session.Timeline.Current.mode!="paused")return;
+                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",mode=Host?"host":"local",checks=new[]{"real pointer router","immediate requested cursor","stationary hold dedup","exact click presentation","viewport does not seek","exact final drag release","bounded dispatch","play during pending seek","preserve playing gesture intent","pause during pending seek"},seconds=EditorApplication.timeSinceStartup-started,hardware_verified=false},Formatting.Indented));
                     SessionState.SetBool(Active,false);ReplayTrace.Enable(false);EditorApplication.Exit(0);
                 }
             }catch(Exception error){File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="failed",stage,error=error.ToString()},Formatting.Indented));SessionState.SetBool(Active,false);Debug.LogException(error);EditorApplication.Exit(1);}

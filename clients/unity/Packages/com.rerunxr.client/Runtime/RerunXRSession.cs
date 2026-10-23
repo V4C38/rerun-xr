@@ -17,6 +17,7 @@ namespace RerunXR.Client
     /// <summary>Single-reader session. Receive on the owning synchronization context before reading Scene/Blobs.</summary>
     public sealed partial class RerunXRSession : IDisposable
     {
+        public event Action<string?,long?,long>? SceneAccepted;
         public const string Protocol = "rerun-xr/1";
         public GeoPanels Maps{get;}=new GeoPanels();
         public Task SetGeoViewportAsync(uint view,double[] center,double zoom,ulong requestId,bool reset,CancellationToken cancellation){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("geo_maps")!=true)throw new InvalidOperationException("Geo maps were not negotiated");if(center==null||center.Length!=2||center.Any(v=>double.IsNaN(v)||double.IsInfinity(v))||center[0]<-90||center[0]>90||double.IsNaN(zoom)||double.IsInfinity(zoom)||zoom<0||zoom>19)throw new ArgumentException("Invalid geographic viewport");return SendAsync(new{type="geo_view_request",view_id=view,center,zoom,request_id=requestId,reset},cancellation);}
@@ -593,6 +594,7 @@ namespace RerunXR.Client
                     if(pendingRate!=null){var ack=pendingRate;pendingRate=null;var entity=StrictJson.Unsigned64(ack["entity_idx"]);if(entity>uint.MaxValue)throw new InvalidDataException("Invalid rate source identity");EntityRateReceived?.Invoke(StrictJson.Unsigned64(ack["request_id"]),(uint)entity,new EntityRate(ack));}
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
                     boundedPrefetch.SetHints(prefetchHints);
+                    SceneAccepted?.Invoke(Scene.Timeline,Scene.Cursor,SceneRevision);
                     await RequestMissingAsync(cancellation);
                     break;
                 case "error":

@@ -91,7 +91,7 @@ namespace RerunXR.Presentation
             if(owner.NetworkStatusText.Length>0)status.text=(owner.LoadStatusText.Length>0?owner.LoadStatusText:owner.LiveStatusText)+"\n"+owner.NetworkStatusText;
             networkText.text=owner.NetworkButtonText;networkButton.color=Tint(Control.Network);
             status.color=owner.LoadReduced?theme.warning:theme.text;
-            var playbackRequested=owner.Session?.IsLocal==true?owner.Session.LocalPlayingIntent:owner.Session?.Timeline.Current.mode=="playing";
+            var playbackRequested=owner.TimelinePlayingIntent;
             playText.text = definition?.IsNavigation==true?"Static":playbackRequested ? "Pause" : "Play";
             playIcon.sprite=theme.Icon(playbackRequested?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";

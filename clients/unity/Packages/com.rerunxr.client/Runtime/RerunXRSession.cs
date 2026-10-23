@@ -234,8 +234,16 @@ namespace RerunXR.Client
             }, cancellation).ConfigureAwait(false);
         }
         Task<(WebSocketMessageType Kind, byte[] Bytes)> ReadFrameAsync(CancellationToken cancellation) => hostTransport.ReadFrameAsync(cancellation);
+        readonly struct ReplayTransportFrame
+        {
+            public readonly WebSocketMessageType Kind;
+            public readonly byte[] Bytes;
+            public readonly long Serial;
+            public ReplayTransportFrame(WebSocketMessageType kind,byte[] bytes,long serial){Kind=kind;Bytes=bytes;Serial=serial;}
+        }
+        long transportSerial;
         readonly object transportLookaheadGate=new object();
-        Task<(WebSocketMessageType Kind,byte[] Bytes)>? transportLookahead;
+        Task<ReplayTransportFrame>? transportLookahead;
         int completedReceiveBurst;
         long currentFrameTransferFence;
         void CheckReceiveLifetime(CancellationToken cancellation)
@@ -256,15 +264,15 @@ namespace RerunXR.Client
             if(current!=null)ObserveTransportFault(current);
             resourceTransport=default;
         }
-        async Task<(WebSocketMessageType Kind,byte[] Bytes)> ReadTransportAsync(CancellationToken cancellation)
+        async Task<ReplayTransportFrame> ReadTransportAsync(CancellationToken cancellation)
         {
             // Immutable negotiation is captured on owner before any background transport work.
-            var negotiated=NetworkNegotiated;
+            var negotiated=NetworkNegotiated;var compressed=ZstdNegotiated;
             var prefetchAllowed=Hello!=null;
-            Task<(WebSocketMessageType Kind,byte[] Bytes)> pending;
+            Task<ReplayTransportFrame> pending;
             lock(transportLookaheadGate){
                 if(Volatile.Read(ref disposed)!=0)throw new ObjectDisposedException(nameof(RerunXRSession));
-                pending=transportLookahead??ReadTransportCoreAsync(cancellation,negotiated);
+                pending=transportLookahead??ReadTransportCoreAsync(cancellation,negotiated,compressed);
                 transportLookahead=null;
             }
             var frame=await pending.ConfigureAwait(false);
@@ -278,21 +286,32 @@ namespace RerunXR.Client
             if(prefetchAllowed&&!partialTransfer&&frame.Kind==WebSocketMessageType.Text&&frame.Bytes.Length<=4*1024*1024){
                 lock(transportLookaheadGate){
                     if(Volatile.Read(ref disposed)==0&&!cancellation.IsCancellationRequested){
-                        transportLookahead=ReadTransportCoreAsync(cancellation,negotiated);
+                        transportLookahead=ReadTransportCoreAsync(cancellation,negotiated,compressed);
                         ObserveTransportFault(transportLookahead);
                     }
                 }
             }
             return frame;
         }
-        async Task<(WebSocketMessageType Kind,byte[] Bytes)> ReadTransportCoreAsync(CancellationToken cancellation,bool negotiated)
+        async Task<ReplayTransportFrame> ReadTransportCoreAsync(CancellationToken cancellation,bool negotiated,bool compressed)
         {
             try {
                 while(true){var frame=await ReadFrameAsync(cancellation).ConfigureAwait(false);
-                    if(frame.Kind!=WebSocketMessageType.Binary||!NetworkSegments.IsSegment(frame.Bytes))return frame;
-                    NetworkFrame? complete;
-                    lock(networkSegments){if(Volatile.Read(ref disposed)!=0)throw new ObjectDisposedException(nameof(RerunXRSession));complete=networkSegments.Accept(frame.Bytes,negotiated);}
-                    if(complete.HasValue)return(complete.Value.Text?WebSocketMessageType.Text:WebSocketMessageType.Binary,complete.Value.Bytes);
+                    if(frame.Kind==WebSocketMessageType.Binary&&NetworkSegments.IsSegment(frame.Bytes)){
+                        NetworkFrame? complete;
+                        lock(networkSegments){if(Volatile.Read(ref disposed)!=0)throw new ObjectDisposedException(nameof(RerunXRSession));complete=networkSegments.Accept(frame.Bytes,negotiated);}
+                        if(!complete.HasValue)continue;
+                        frame=(complete.Value.Text?WebSocketMessageType.Text:WebSocketMessageType.Binary,complete.Value.Bytes);
+                    }
+                    long serial=Interlocked.Increment(ref transportSerial);
+                    ReplayTrace.Record(ReplayStage.WireFrame,SourceGeneration,QueryGeneration,serial,value:frame.Bytes.Length);
+                    // Immutable decompression belongs to the bounded transport worker. Returning to
+                    // Unity between socket completion and decompression adds an owner frame per blob.
+                    if(frame.Kind==WebSocketMessageType.Binary){
+                        ReplayTrace.Record(ReplayStage.InflateStart,SourceGeneration,QueryGeneration,serial);
+                        using(var timing=new ReplayTrace.Scope(ReplayStage.InflateEnd,SourceGeneration,QueryGeneration,serial))frame=(frame.Kind,await BinaryFrameCompression.DecodeAsync(frame.Bytes,compressed,cancellation).ConfigureAwait(false));
+                    }
+                    return new ReplayTransportFrame(frame.Kind,frame.Bytes,serial);
                 }
             }catch{lock(networkSegments)networkSegments.Clear();throw;}
         }
@@ -329,9 +348,10 @@ namespace RerunXR.Client
             CheckReceiveLifetime(cancellation);
             var frame = TakeResourceTransport();
             var bytes = frame.Bytes;
+            ReplayTrace.Record(ReplayStage.ReceiveStart,SourceGeneration,QueryGeneration,frame.Serial,value:bytes.Length);
+            using var receiveTiming=new ReplayTrace.Scope(ReplayStage.ReceiveEnd,SourceGeneration,QueryGeneration,frame.Serial);
             if (frame.Kind == WebSocketMessageType.Binary)
             {
-                bytes=await BinaryFrameCompression.DecodeAsync(bytes,ZstdNegotiated,cancellation);
                 CheckReceiveLifetime(cancellation);
                 var header = BinaryHeader.Read(bytes);
                 if (header.FourCC == "VSMP") {
@@ -566,6 +586,7 @@ namespace RerunXR.Client
                     Scene.Apply(snapshot,Blobs);
                     Maps.Expect(Scene.Representations.Where(e=>e.kind=="geo").Select(e=>new KeyValuePair<uint,ulong>(e.view_id,StrictJson.Unsigned64(e.Parameters["geo_revision"]))));
                     SceneRevision++;ReplayTrace.Record(ReplayStage.Scene,SourceGeneration,QueryGeneration,cursor:Scene.Cursor??0,value:SceneRevision);
+                    foreach(var image in Scene.Representations.Where(e=>e.kind=="image"))foreach(var id in image.blob_ids)ReplayTrace.Record(ReplayStage.ImageDemand,SourceGeneration,QueryGeneration,cursor:Scene.Cursor??0,resource:id,value:image.view_id);
                     var audioKeys=new HashSet<PresentationKey>(Scene.Representations.Where(v=>v.kind=="audio").Select(v=>v.Key));foreach(var oldAudio in audioTargets.Keys.Where(k=>!audioKeys.Contains(k)).ToArray())audioTargets.Remove(oldAudio);
                     if(pendingRate!=null){var ack=pendingRate;pendingRate=null;var entity=StrictJson.Unsigned64(ack["entity_idx"]);if(entity>uint.MaxValue)throw new InvalidDataException("Invalid rate source identity");EntityRateReceived?.Invoke(StrictJson.Unsigned64(ack["request_id"]),(uint)entity,new EntityRate(ack));}
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
@@ -611,6 +632,7 @@ namespace RerunXR.Client
                 if(boundedPrefetch.Complete(header.BlobId,bytes.Length,requiredNow)&&(wasRequested||requiredNow)){
                     if(speculative&&!requiredNow)Blobs.TryAddPrefetch(header.BlobId,bytes);else Blobs.Add(header.BlobId,bytes);
                     ReplayTrace.Record(ReplayStage.Blob,SourceGeneration,QueryGeneration,resource:header.BlobId,value:bytes.Length);
+                    if(header.FourCC=="IMG ")ReplayTrace.Record(ReplayStage.ImageReceived,SourceGeneration,QueryGeneration,resource:header.BlobId,value:bytes.Length);
                 }
         }
         async Task RequestMissingAsync(CancellationToken cancellation)
@@ -625,7 +647,10 @@ namespace RerunXR.Client
             if (missing.Length == 0) return;
             missing = QueueResourceLookups(missing);
             outstandingBlobs.UnionWith(missing);
-            if (missing.Length != 0) await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
+            if (missing.Length != 0) {
+                foreach(var id in missing)ReplayTrace.Record(ReplayStage.ResourceRequest,SourceGeneration,QueryGeneration,resource:id);
+                await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
+            }
         }
         public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;SourceGeneration++;connectionLifetime.Cancel();DisposeLocalReplay();ClearTransportLookahead();ResetResourceLookups(null);Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();lock(networkSegments)networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); hostTransport.Dispose();connectionLifetime.Dispose(); }
         public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)

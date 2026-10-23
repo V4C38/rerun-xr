@@ -119,14 +119,20 @@ namespace RerunXR.Presentation
         public void SetViewRect(uint viewId, Rect rectangle) { viewRects[viewId] = rectangle; }
         readonly Dictionary<PresentationKey, Panel> panels = new Dictionary<PresentationKey, Panel>();
         Texture2D staging;
+        const long UploadScratchLimit=4*1024*1024;
         readonly Dictionary<(int,int),Texture2D> stagingPool=new Dictionary<(int,int),Texture2D>();
+        readonly List<(Texture2D Texture,long Bytes)> retiredScratch=new List<(Texture2D,long)>();
+        void CollectScratch(){retiredScratch.RemoveAll(entry=>entry.Texture==null);}
+        long ScratchBytes {get{CollectScratch();return stagingPool.Values.Sum(texture=>(long)texture.width*texture.height*4)+retiredScratch.Sum(entry=>entry.Bytes);}}
+        void RetireScratch(Texture2D texture){retiredScratch.Add((texture,(long)texture.width*texture.height*4));Destroy(texture);}
         readonly Dictionary<ulong,ImageTile> pendingInputs=new Dictionary<ulong,ImageTile>();
         readonly Dictionary<uint,ulong> pendingBySource=new Dictionary<uint,ulong>(), completedBySource=new Dictionary<uint,ulong>();
         readonly Dictionary<(PresentationKey,ulong),SceneEntity> snapshots=new Dictionary<(PresentationKey,ulong),SceneEntity>();
         readonly ImageSourceDemands imageDemands=new ImageSourceDemands();
         long imageDemandRevision=-1;bool imageDemandPlaying;
         bool playing;
-        public bool Playing {get=>playing;set {if(playing==value)return;playing=value;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){ResetPanelPresentation(panel);}}}
+        public bool Playing {get=>playing;set {if(playing==value)return;playing=value;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){panel.PendingEntity=null;panel.PendingComposition=null;SetPriorityReferences(panel,Array.Empty<ulong>());}}}
+        public IEnumerable<ulong> RetainedBlobIds => pendingBySource.Values.Concat(pendingInputs.Keys).Concat(priorities.Values.SelectMany(ids=>ids)).Concat(panels.Values.Where(panel=>panel.PresentedComposition!=null).SelectMany(panel=>panel.PresentedComposition.RequiredIds)).Concat(borrowers.Values.SelectMany(ids=>ids)).Distinct();
         public ulong PresentedBlobId(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.PresentedId:0;
         public void CancelObsoletePlayback(){pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){ResetPanelPresentation(panel);}}
         /// <summary>Owner-thread terminal response for a retained image candidate evicted upstream.</summary>
@@ -149,17 +155,22 @@ namespace RerunXR.Presentation
         {
             var key=(width,rows);
             if(stagingPool.TryGetValue(key,out var texture))return texture;
-            if(stagingPool.Count==4){var victim=stagingPool.First();Destroy(victim.Value);stagingPool.Remove(victim.Key);}
+            if(stagingPool.Count==4){var victim=stagingPool.First();RetireScratch(victim.Value);stagingPool.Remove(victim.Key);}
+            if(ScratchBytes+(long)width*rows*4>UploadScratchLimit){
+                // Retired native textures remain charged through Unity's deferred destruction.
+                if(stagingPool.Count>0){var victim=stagingPool.First();RetireScratch(victim.Value);stagingPool.Remove(victim.Key);}return null;
+            }
             texture=new Texture2D(width,rows,TextureFormat.RGBA32,false,false){name="IMG row staging"};stagingPool.Add(key,texture);return texture;
         }
         Material ownedMaterial;
         long pixels;
         ImageDecodeQueue decodeQueue;
-        ImageDecodeQueue decoder => decodeQueue ?? (decodeQueue = new ImageDecodeQueue());
+        ImageDecodeQueue decoder => decodeQueue ?? (decodeQueue = new ImageDecodeQueue(byteLimit:ImageDecodeQueue.ByteLimit-UploadScratchLimit));
         readonly Dictionary<ulong, string> failures = new Dictionary<ulong, string>();
         public double applyMilliseconds = 1;
         public double LastApplyMilliseconds { get; private set; }
-        public long StagingBytes => (decodeQueue?.ReservedBytes ?? 0)+stagingPool.Values.Sum(texture=>(long)texture.width*texture.height*4);
+        public long DecodedStagingBytes => decodeQueue?.ReservedBytes??0;
+        public long StagingBytes => DecodedStagingBytes+ScratchBytes;
         public int WaitingDecodes => decodeQueue?.WaitingCount ?? 0;
         public double LastDecodeMilliseconds => decodeQueue?.LastDecodeMilliseconds ?? 0;
         public string Failure(ulong id) => failures.TryGetValue(id, out var error) ? error : null;
@@ -212,7 +223,7 @@ namespace RerunXR.Presentation
             foreach (var panel in panels.Values) DisposePanel(panel);
             foreach (var id in resources.Keys.ToArray()) RemoveResource(id);
             decodeQueue?.Reset(); failures.Clear();
-            foreach(var texture in stagingPool.Values)Destroy(texture);stagingPool.Clear();staging=null;
+            foreach(var texture in stagingPool.Values)RetireScratch(texture);stagingPool.Clear();staging=null;
             panels.Clear(); imageDemands.Clear(); imageDemandRevision=-1; borrowers.Clear();priorities.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
         }
         public System.Threading.Tasks.Task WaitForSourceIdleAsync() => decodeQueue?.WaitForIdleAsync() ?? System.Threading.Tasks.Task.CompletedTask;
@@ -247,7 +258,8 @@ namespace RerunXR.Presentation
                 if(Playing && entity.blob_ids.Length>0 && Get(entity.blob_ids[0])==null && !pendingBySource.ContainsKey(entity.entity_idx))
                     pendingBySource[entity.entity_idx]=entity.blob_ids[0];
                 if(entity.blob_ids.Length>0&&!snapshots.ContainsKey((entity.Key,entity.blob_ids[0])))snapshots[(entity.Key,entity.blob_ids[0])]=entity;
-                if(!Playing)panel.Canvas.enabled = false;
+                // Retain complete pixels while a new paused target stages; source clears remove the panel.
+
                 panel.Caption.text=((bool?)entity.Parameters["transcoded"]==true?"transcoded · ":"")+$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
                 panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
             }
@@ -281,6 +293,7 @@ namespace RerunXR.Presentation
         }
         public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
+            if(uploadBytes<0)throw new ArgumentOutOfRangeException(nameof(uploadBytes));
             var timer = Stopwatch.StartNew(); LastUploadBytes = 0;
             var required = new HashSet<ulong>(references);
             var sources=new HashSet<uint>(imageDemands.Sources);var priorityIds=new HashSet<ulong>(priorities.Values.SelectMany(ids=>ids));var work=new HashSet<ulong>(priorityIds);
@@ -301,13 +314,16 @@ namespace RerunXR.Presentation
             var protectedIds=new HashSet<ulong>(required.Concat(work));
             foreach(var borrowed in borrowers.Values)protectedIds.UnionWith(borrowed);
             if(Playing)protectedIds.UnionWith(completedBySource.Values);
+            foreach(var panel in panels.Values)if(panel.PresentedComposition!=null)protectedIds.UnionWith(panel.PresentedComposition.RequiredIds);
             decoder.SetRequired(work);
             foreach(var id in pendingInputs.Keys.Where(id=>!work.Contains(id)).ToArray())pendingInputs.Remove(id);
             foreach (var id in resources.Keys.Where(id => !protectedIds.Contains(id) && !resources[id].Complete).ToArray()) RemoveResource(id);
             foreach(var key in snapshots.Keys.Where(key=>!protectedIds.Contains(key.Item2)).ToArray())snapshots.Remove(key);
+            var orderedWork=work.OrderBy(id=>priorityIds.Contains(id)?0:resources.TryGetValue(id,out var resource)&&!resource.Complete?1:2).ToArray();
+            var uploadTimer=Stopwatch.StartNew();
             try
             {
-                foreach (var id in work.OrderBy(id=>priorityIds.Contains(id)?0:resources.TryGetValue(id,out var resource)&&!resource.Complete?1:2))
+                foreach (var id in orderedWork)
                 {
                     if (Failure(id) != null) continue;
                     Resource r = null;
@@ -320,11 +336,11 @@ namespace RerunXR.Presentation
                             var job = decoder.Get(id);
                             if (tile.Format != ImageTile.Rgba8)
                             {
-                                if (job == null) { if(decoder.Enqueue(id, tile)&&Playing){if(!priorityIds.Contains(id))ClaimPendingImage(id);pendingInputs[id]=tile;} continue; }
+                                if (job == null) { if((long)tile.Pixels*4>decoder.MaximumOutputBytes){failures[id]="Image exceeds bounded decoder staging capacity";continue;}if(decoder.Enqueue(id, tile)&&Playing){if(!priorityIds.Contains(id))ClaimPendingImage(id);pendingInputs[id]=tile;} continue; }
                                 if (job.State == ImageDecodeQueue.Phase.Failed) { failures[id] = job.Error; continue; }
                                 if (job.State != ImageDecodeQueue.Phase.Uploading) continue;
                             }
-                            if (uploadBytes < tile.Width * 4 || timer.Elapsed.TotalMilliseconds >= applyMilliseconds) {ReplayTrace.Record(ReplayStage.UploadDeferred,resource:id,value:uploadBytes<tile.Width*4?1:2);continue;}
+                            if (uploadBytes < tile.Width * 4 || LastUploadBytes>0&&uploadTimer.Elapsed.TotalMilliseconds >= applyMilliseconds) {ReplayTrace.Record(ReplayStage.UploadDeferred,resource:id,value:uploadBytes<tile.Width*4?1:2);continue;}
                             while (pixels + tile.Pixels > 16777216)
                             {
                                 var victim = lru.First;
@@ -346,11 +362,13 @@ namespace RerunXR.Presentation
                         lru.Remove(id); lru.AddLast(id);
                         var wasComplete=r.Complete;
                         var rowBytes = r.Tile.Width*4;
-                        while (!r.Complete && uploadBytes >= rowBytes && timer.Elapsed.TotalMilliseconds < applyMilliseconds)
+                        while (!r.Complete && uploadBytes >= rowBytes && (LastUploadBytes==0||uploadTimer.Elapsed.TotalMilliseconds < applyMilliseconds))
                         {
                             // A pooled chunk is at most 1 MiB; check the shared time/byte allowance between chunks.
-                            var rows = Math.Min(r.Tile.Height-r.Rows, Math.Min(uploadBytes/rowBytes, Math.Max(1,1048576/rowBytes)));
+                            var chunkBytes=LastUploadBytes==0&&uploadTimer.Elapsed.TotalMilliseconds>=applyMilliseconds?Math.Max(rowBytes,64*1024):1048576;
+                            var rows = Math.Min(r.Tile.Height-r.Rows, Math.Min(uploadBytes/rowBytes, Math.Max(1,chunkBytes/rowBytes)));
                             staging=Staging(r.Tile.Width,rows);
+                            if(staging==null){ReplayTrace.Record(ReplayStage.UploadDeferred,resource:id,value:3);break;}
                             var count = rows*rowBytes;
                             if (r.Decoded != null) NativeArray<byte>.Copy(r.Decoded,r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
                             else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
@@ -358,6 +376,7 @@ namespace RerunXR.Presentation
                             Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
                             r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;ReplayTrace.Record(ReplayStage.Upload,resource:id,value:count);
                         }
+                        if(!r.Complete)ReplayTrace.Record(ReplayStage.UploadDeferred,resource:id,value:uploadBytes<rowBytes?1:2);
                         if (r.Complete) { if(!wasComplete)CompletedUploadCount++;r.Decoded=null; r.Tile.ReleaseEncodedInput(); decoder.Release(id);pendingInputs.Remove(id);
                             if(Playing)CompleteImageSources(id,priorityIds.Contains(id));
                         }
@@ -387,7 +406,7 @@ namespace RerunXR.Presentation
                 var panel=ordered[i];
                 if(Ready(panel.Composition)){panel.PresentedEntity=panel.Entity;panel.PresentedComposition=panel.Composition;panel.PendingEntity=null;panel.PendingComposition=null;}
                 else if(Ready(panel.PendingComposition)){panel.PresentedEntity=panel.PendingEntity;panel.PresentedComposition=panel.PendingComposition;panel.PendingEntity=null;panel.PendingComposition=null;}
-                else if(!Playing){panel.PresentedEntity=null;panel.PresentedComposition=null;}
+                // A pending target does not invalidate an already complete front composition.
                 if(Failed(panel.PendingComposition)){panel.PendingEntity=null;panel.PendingComposition=null;}
                 if(panel.PendingEntity==null&&!Ready(panel.Composition)&&!Failed(panel.Composition)){panel.PendingEntity=panel.Entity;panel.PendingComposition=panel.Composition;}
                 SetPriorityReferences(panel,(panel.PendingComposition??panel.Composition).RequiredIds);
@@ -438,7 +457,7 @@ namespace RerunXR.Presentation
 
         void OnDestroy()
         {
-            ResetScene(); foreach(var texture in stagingPool.Values)Destroy(texture);stagingPool.Clear();staging=null;if (ownedMaterial != null) Destroy(ownedMaterial);
+            ResetScene(); foreach(var texture in stagingPool.Values)RetireScratch(texture);stagingPool.Clear();staging=null;if (ownedMaterial != null) Destroy(ownedMaterial);
             if(ownedFilteredMaterial!=null)Destroy(ownedFilteredMaterial);decodeQueue?.Dispose();
         }
     }

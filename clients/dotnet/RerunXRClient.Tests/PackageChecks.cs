@@ -8,6 +8,17 @@ using RerunXR.Client.Replay;
 
 static class PackageChecks
 {
+    sealed class CountingStore : IPackageStore
+    {
+        readonly IPackageStore inner;
+        readonly uint directory;
+        readonly byte[]? replacement;
+        public int Reads;
+        public PackageManifest Manifest=>inner.Manifest;
+        public CountingStore(IPackageStore inner,uint directory=uint.MaxValue,byte[]? replacement=null){this.inner=inner;this.directory=directory;this.replacement=replacement;}
+        public Task<byte[]> ReadAsync(uint file,ulong offset,int length,CancellationToken ct){ct.ThrowIfCancellationRequested();Reads++;return file==directory&&replacement!=null?Task.FromResult(replacement):inner.ReadAsync(file,offset,length,ct);}
+        public void Dispose(){}
+    }
     sealed class FakeTime : IReplayTimeSource { public long Ticks { get; set; } public long Frequency { get; set; } = 1000000000; }
     static void Check(bool value, string message) { if (!value) throw new Exception(message); }
     static void Reject(Action action)
@@ -70,6 +81,23 @@ static class PackageChecks
                 var snapshot = await timeline.ReconstructAsync(target, default);
                 Check(snapshot.Time == (target == long.MinValue ? long.MinValue : long.MinValue + 1), "Sparse/reverse reconstruction");
                 Check(snapshot.Snapshot.entities[0].attachments.Length == (target == long.MinValue ? 1 : 0), "Reverse seek attachments");
+            }
+            using(var counted=new CountingStore(store)){
+                var warm=await PackageTimelineReader.OpenAsync(counted,(uint)fixture["timeline_directory_file"]!,default);
+                await warm.NextTransitionAsync(long.MinValue,default);int reads=counted.Reads;
+                await warm.NextTransitionAsync(long.MinValue,default);Check(counted.Reads==reads,"Warm boundary reread validated index pages");
+                var borrowed=await warm.ReconstructAsync(long.MinValue,default);reads=counted.Reads;
+                borrowed.Apply(Utf8(fixture["delta_json"]!));
+                var detached=await warm.ReconstructAsync(long.MinValue,default);
+                Check(detached.Time==long.MinValue&&counted.Reads==reads,"Caller mutation escaped forward cache or warm reconstruction reread disk");
+                await warm.ReconstructAsync(long.MinValue+1,default);reads=counted.Reads;
+                await warm.ReconstructAsync(long.MinValue+5,default);Check(counted.Reads==reads,"Sparse forward interval reread checkpoint/deltas");
+                uint directory=(uint)fixture["timeline_directory_file"]!;
+                var directoryFile=manifest.Files[directory];var raw=await store.ReadAsync(directory,0,(int)directoryFile.Length,default);
+                var alias=JObject.Parse(Encoding.UTF8.GetString(raw));alias["transitions"]![0]!["file_id"]=alias["checkpoints"]![0]!["file_id"]!.DeepClone();
+                using var corrupted=new CountingStore(store,directory,Encoding.UTF8.GetBytes(alias.ToString(Formatting.None)));
+                var reader=await PackageTimelineReader.OpenAsync(corrupted,directory,default);await reader.ReconstructAsync(long.MinValue,default);
+                try{await reader.ReconstructAsync(long.MinValue+1,default);throw new Exception("Cached checkpoint bypassed transition kind validation");}catch(InvalidDataException){}
             }
             Check(await timeline.NextTransitionAsync(long.MinValue,default)==long.MinValue+1&&await timeline.NextTransitionAsync(long.MinValue+1,default)==null,"Prepared transitions confused with original steps");
             Check(timeline.CachedRecordPageCount<=2,"Unbounded index pages");
@@ -215,12 +243,14 @@ static class PackageChecks
             session.MarkPresented(session.SceneRevision);
             Check(session.Scene.Entities.Count == 0, "Empty local subscription retained visible entities");
             await session.SetViewsAsync(views, default); session.MarkPresented(session.SceneRevision);
+            int lookaheadRuns=0;
             foreach(double speed in new[]{.5,1.0,2.0}){
                 await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
                 await session.SetSpeedAsync(speed,default);await session.SetPlayingAsync(true,default);
                 await session.AdvanceLocalAsync(default);
                 var next=session.PendingLocalFrame;
                 if(next==null)continue;
+                lookaheadRuns++;
                 Check(next.Cursor>active.Bounds.Start&&!session.LocalBuffering,"Lookahead buffered before its deadline");
                 long future=next.Cursor;
                 session.MarkLocalCandidateStaged(session.SceneRevision);
@@ -243,6 +273,7 @@ static class PackageChecks
                 Check(!session.LocalBuffering&&session.Timeline.Current.t==due,"Underrun did not resume at the ready candidate");
             }
             await session.SetPlayingAsync(false,default);
+            Console.WriteLine($"Local lookahead speed cases exercised: {lookaheadRuns}; clock continuity and underrun checks passed");
         }
         Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");
     }

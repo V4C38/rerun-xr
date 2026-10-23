@@ -37,9 +37,10 @@ namespace RerunXR.Client
             ApplyLocalTime();
         }
         double localSpeed = 1;
+        public bool LocalPlayingIntent => localPlayingIntent;
         public bool IsLocal => localStore != null;
         public bool LocalBuffering => localUnderrun || (!localPlaybackCandidate && (localPreparing || PendingLocalFrame != null));
-        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
+        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["cached_state_bytes"]=localBackend?.CachedStateBytes,["cached_index_bytes"]=localBackend?.CachedIndexBytes, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
         public long SourceGeneration { get; private set; }
         public long QueryGeneration { get; private set; }
         public long PresentedRevision { get; private set; }
@@ -51,6 +52,7 @@ namespace RerunXR.Client
         public bool SupportsDataFeature(string feature) => IsLocal ? localExtensions.Contains(feature) : (Hello?["extensions"] as JArray)?.Values<string>().Contains(feature) == true;
         public JObject? FixedReplayProfile => localStore?.Manifest.Metadata["profile"] as JObject;
         public event Action<long>? LocalCandidateReady;
+        public event Action? LocalCandidateChanging;
 
         /// <summary>The store is borrowed; its owner closes it after this session and its jobs retire.
         /// Opening stages a candidate, without fabricating host hello/time-sync messages.</summary>
@@ -109,6 +111,7 @@ namespace RerunXR.Client
             var definition = Timelines.SingleOrDefault(d => d.name == name) ?? throw new ArgumentException("Unknown timeline", nameof(name));
             if (cursor < definition.Bounds.Start || cursor > definition.Bounds.End) throw new ArgumentOutOfRangeException(nameof(cursor));
             long source = SourceGeneration, query = checked(++QueryGeneration);
+            LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             localPlaybackCandidate=playback;localCandidateCursor=cursor;localUnderrun=localCandidateStaged=false;
             if(!playback)localClock?.BufferAt(presentedLocalFrame?.Cursor??definition.Bounds.Start);
@@ -234,6 +237,7 @@ namespace RerunXR.Client
         }
         void DisposeLocalReplay()
         {
+            LocalCandidateChanging?.Invoke();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;
         }

@@ -14,7 +14,7 @@ namespace RerunXR.Client
         }
         long sequence;
         Target? pending, active, requested, lastTarget;
-        bool urgent;
+        bool urgent,commandReady;
         double nextPreview;
         public Target? Requested => requested;
         public bool Busy => active.HasValue;
@@ -23,25 +23,34 @@ namespace RerunXR.Client
         {
             if(string.IsNullOrEmpty(timeline))throw new ArgumentException("Timeline required",nameof(timeline));
             if(!immediate && lastTarget.HasValue && lastTarget.Value.Timeline==timeline && lastTarget.Value.Cursor==cursor)return false;
-            lastTarget=requested=pending=new Target(++sequence,timeline,cursor);urgent|=immediate;return true;
+            lastTarget=requested=pending=new Target(++sequence,timeline,cursor);urgent|=immediate;
+            if(immediate&&commandReady){active=null;commandReady=false;}return true;
         }
-        public void FinishGesture(){if(pending.HasValue)urgent=true;}
+        public void FinishGesture(){if(pending.HasValue){urgent=true;if(commandReady){active=null;commandReady=false;}}}
+        public void CommandCompleted(long id)
+        {
+            if(active?.Id!=id)return;
+            if(urgent&&pending.HasValue){active=null;commandReady=false;}else commandReady=true;
+        }
         public bool TryDispatch(double now,out Target target)
         {
             target=default;
             if(active.HasValue||!pending.HasValue||(!urgent&&now<nextPreview))return false;
-            target=pending.Value;active=target;pending=null;urgent=false;nextPreview=now+.1;return true;
+            target=pending.Value;active=target;commandReady=false;pending=null;urgent=false;nextPreview=now+.1;return true;
         }
         public void Complete(long id,bool failed=false)
         {
-            if(active?.Id!=id)return;active=null;
+            if(active?.Id!=id)return;active=null;commandReady=false;
             if(failed&&requested?.Id==id){requested=null;lastTarget=null;}
         }
         public void ObservePresented(string timeline,long cursor)
         {
-            if(requested.HasValue&&requested.Value.Timeline==timeline&&requested.Value.Cursor==cursor&&!pending.HasValue&&!active.HasValue)requested=null;
+            if(commandReady&&active.HasValue&&active.Value.Timeline==timeline&&active.Value.Cursor==cursor){
+                long id=active.Value.Id;active=null;commandReady=false;
+                if(requested?.Id==id&&!pending.HasValue)requested=null;
+            }
         }
-        public void Reset(){pending=active=requested=lastTarget=null;urgent=false;nextPreview=0;}
+        public void Reset(bool keepActive=false){pending=requested=lastTarget=null;if(!keepActive||commandReady){active=null;commandReady=false;}urgent=false;nextPreview=0;}
     }
     /// <summary>Exact i64 timeline navigation; viewport changes never issue replay commands.</summary>
     public sealed class TimelineViewport

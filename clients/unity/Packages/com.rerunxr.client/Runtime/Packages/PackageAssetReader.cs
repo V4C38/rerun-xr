@@ -15,7 +15,7 @@ namespace RerunXR.Client.Packages
         readonly IPackageStore store;
         readonly Page[] pages;
         readonly SemaphoreSlim pageGate=new SemaphoreSlim(1,1);
-        uint cachedFile;
+        Page? cachedOwner;
         byte[]? cachedPage;
         public int CachedIndexBytes => cachedPage?.Length??0;
         PackageAssetReader(IPackageStore store, Newtonsoft.Json.Linq.JObject directory)
@@ -53,7 +53,7 @@ namespace RerunXR.Client.Packages
             try {
                 cancellation.ThrowIfCancellationRequested();
                 byte[] index;
-                if(cachedPage!=null&&cachedFile==page.File)index=cachedPage;
+                if(cachedPage!=null&&ReferenceEquals(cachedOwner,page))index=cachedPage;
                 else {
                     var file=store.Manifest.Files[page.File];
                     if(file.Length>PackageIndex.HeaderBytes+PackageIndex.MaximumPageBytes)throw new InvalidDataException("Blob index exceeds page bound");
@@ -67,7 +67,7 @@ namespace RerunXR.Client.Packages
                             throw new InvalidDataException("Invalid blob index ordering/range");
                         previous=record.Id;
                     }
-                    cancellation.ThrowIfCancellationRequested();cachedFile=page.File;cachedPage=index;
+                    cancellation.ThrowIfCancellationRequested();cachedOwner=page;cachedPage=index;
                 }
                 int first=0,last=page.Count;
                 while(first<last){int middle=first+(last-first)/2;ulong found=System.Buffers.Binary.BinaryPrimitives.ReadUInt64LittleEndian(index.AsSpan(32+middle*64,8));if(found<id)first=middle+1;else last=middle;}

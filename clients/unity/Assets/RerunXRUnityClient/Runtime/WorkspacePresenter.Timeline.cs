@@ -23,6 +23,7 @@ namespace RerunXR.Presentation
             TimelinePresentedCursor=Session?.Scene.Cursor;TimelinePresentedName=Session?.Scene.Timeline;
             ReplayTrace.Record(ReplayStage.Presented,Session?.SourceGeneration??0,Session?.QueryGeneration??0,cursor:TimelinePresentedCursor??0,value:Session?.PresentedRevision??0);
         }
+        public bool TimelineSeekPending => seekRequests.Requested.HasValue;
         public long? RequestedCursor => seekRequests.Requested?.Cursor;
         public string RequestedTimeline => seekRequests.Requested?.Timeline;
         public TimelineRange NavigationBounds
@@ -50,14 +51,15 @@ namespace RerunXR.Presentation
                 if(lo.HasValue&&hi>=lo)timelineViewport.Fit(lo.Value,hi.Value);
             }
         }
-        void ResetTimelineSeek()
+        void ResetTimelineSeek(bool preserveActive=false)
         {
-            seekCancellation?.Cancel();seekCancellation=null;seekRequests.Reset();pendingTime=null;pendingTimeline=null;seekOwner=null;TimelinePresentedCursor=null;TimelinePresentedName=null;
+            if(!preserveActive||Session?.IsLocal==true)seekCancellation?.Cancel();if(!preserveActive)seekCancellation=null;seekRequests.Reset(preserveActive);pendingTime=null;pendingTimeline=null;seekOwner=null;
         }
         void EnsureSeekContext()
         {
             if(seekOwner==Session&&seekSource==(Session?.SourceGeneration??0)&&seekViews==subscriptionSignature)return;
-            ResetTimelineSeek();seekOwner=Session;seekSource=Session?.SourceGeneration??0;seekViews=subscriptionSignature;
+            if(seekOwner!=Session||seekSource!=(Session?.SourceGeneration??0)){TimelinePresentedCursor=null;TimelinePresentedName=null;}
+            ResetTimelineSeek(seekOwner==Session);seekOwner=Session;seekSource=Session?.SourceGeneration??0;seekViews=subscriptionSignature;
         }
         void QueueTime(string timeline,long time,bool immediate=true)
         {
@@ -70,9 +72,9 @@ namespace RerunXR.Presentation
             // Run source safety/cancellation only for a new logical target, never every held frame.
             AudioRenderer?.SuspendForSeek();CancelMapPresentation();CancelPointPresentation(timeline,time);CancelPickInput();CancelObsoleteTensors();
             splats?.CancelObsoletePlayback();volumes?.CancelObsoletePlayback();depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
-            pendingTimeline=timeline;pendingTime=time;seekCancellation?.Cancel();
+            pendingTimeline=timeline;pendingTime=time;if(Session.IsLocal&&immediate)seekCancellation?.Cancel();
         }
-        public void FinishTimelineGesture(){seekRequests.FinishGesture();}
+        public void FinishTimelineGesture(){if(Session?.IsLocal==true&&seekRequests.Pending)seekCancellation?.Cancel();seekRequests.FinishGesture();}
         async void FlushTimeRequest()
         {
             EnsureSeekContext();
@@ -82,7 +84,7 @@ namespace RerunXR.Presentation
             var session=Session;var lane=seekRequests;var cancellation=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);seekCancellation=cancellation;
             pendingTime=null;pendingTimeline=null;
             ReplayTrace.Record(ReplayStage.Dispatch,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);
-            try {await session.SeekAsync(target.Timeline,target.Cursor,cancellation.Token,false);lane.Complete(target.Id);ReplayTrace.Record(ReplayStage.CommandComplete,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);}
+            try {await session.SeekAsync(target.Timeline,target.Cursor,cancellation.Token,false);lane.CommandCompleted(target.Id);ReplayTrace.Record(ReplayStage.CommandComplete,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);}
             catch(OperationCanceledException){lane.Complete(target.Id,true);ReplayTrace.Record(ReplayStage.Cancelled,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);}
             catch(Exception error){lane.Complete(target.Id,true);ReplayTrace.Record(ReplayStage.Failed,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
             finally{if(ReferenceEquals(seekCancellation,cancellation))seekCancellation=null;cancellation.Dispose();}

@@ -81,6 +81,11 @@ namespace RerunXR.Presentation
                         report["wizard_controls"]=controls;
                     }
                 }
+                var timelinePanel=presenter.Timeline;
+                if(timelinePanel!=null&&pointer!=null){var plane=new Plane(timelinePanel.transform.forward,timelinePanel.transform.position);if(plane.Raycast(pointer.LastRay,out var hit))report["timeline_ray_local"]=Vector(timelinePanel.transform.InverseTransformPoint(pointer.LastRay.GetPoint(hit)));}
+                report["image_waiting_decodes"]=presenter.images?.WaitingDecodes??0;report["image_apply_ms"]=presenter.images?.LastApplyMilliseconds??0;
+                report["reduced_motion"]=presenter.ReducedMotion;
+                report["local_replay"]=session?.IsLocal==true?session.LocalReplayDiagnostics:null;
                 report["requested_cursor"]=presenter.RequestedCursor?.ToString();report["presented_cursor"]=presenter.TimelinePresentedCursor?.ToString();
                 report["trace_dropped"]=ReplayTrace.Dropped;
                 var requestPath=Path.Combine(Application.persistentDataPath,"replay-trace-request");

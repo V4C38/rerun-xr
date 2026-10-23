@@ -4,7 +4,7 @@ using System.Diagnostics;
 
 namespace RerunXR.Client
 {
-    public enum ReplayStage { Input, Dispatch, CommandComplete, Cancelled, Failed, Scene, Blob, DecodeQueued, DecodeStart, DecodeEnd, DecodeDiscarded, Upload, UploadDeferred, Presented, FrameSubmitted, LocalPrepareStart, LocalPrepareEnd }
+    public enum ReplayStage { Input, PointerHit, WireFrame, InflateStart, InflateEnd, ReceiveStart, ReceiveEnd, ResourceRequest, ImageDemand, ImageReceived, Dispatch, CommandComplete, Cancelled, Failed, Scene, Blob, DecodeQueued, DecodeStart, DecodeEnd, DecodeDiscarded, Upload, UploadDeferred, Presented, FrameSubmitted, LocalPrepareStart, LocalPrepareEnd }
     /// <summary>Bounded, opt-in stage observations. Numeric identities only; never payloads or credentials.</summary>
     public static class ReplayTrace
     {
@@ -17,6 +17,14 @@ namespace RerunXR.Client
             public readonly long Value;
             public Event(long sequence, ReplayStage stage, long source, long query, long request, long cursor, ulong resource, long value)
             { Sequence=sequence;Ticks=Stopwatch.GetTimestamp();Stage=stage;Source=source;Query=query;Request=request;Cursor=cursor;Resource=resource;Value=value; }
+        }
+        public readonly struct Scope : IDisposable
+        {
+            readonly long started;
+            readonly ReplayStage stage;
+            readonly long source,query,request;
+            public Scope(ReplayStage stage,long source,long query,long request=0){this.stage=stage;this.source=source;this.query=query;this.request=request;started=Enabled?Stopwatch.GetTimestamp():0;}
+            public void Dispose(){if(started!=0)Record(stage,source,query,request,value:Stopwatch.GetTimestamp()-started);}
         }
         static readonly object gate = new object();
         static Event[]? events;

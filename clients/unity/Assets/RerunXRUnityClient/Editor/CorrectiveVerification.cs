@@ -27,10 +27,11 @@ namespace RerunXR.Spikes.Editor
         static void Require(bool value,string message) { if(!value) throw new InvalidOperationException(message); }
         public static void Run()
         {
+            Directory.CreateDirectory(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"));
             WalkingSkeletonBuild.Configure();
             SessionState.SetBool(Active,true); EditorApplication.isPlaying=true;
         }
-        static int Meshes() => Resources.FindObjectsOfTypeAll<Mesh>().Count(m=>m.name=="Image plane");
+        static int Meshes() => Resources.FindObjectsOfTypeAll<Mesh>().Count(m=>m.name=="Calibrated image layer");
         static int Textures() => Resources.FindObjectsOfTypeAll<RenderTexture>().Count(t=>t.name=="Rerun IMG");
         static byte[] Hex(string value) => Enumerable.Range(0,value.Length/2).Select(i=>Convert.ToByte(value.Substring(i*2,2),16)).ToArray();
         static byte[] Frame(ulong id,int format,byte[] payload)
@@ -63,7 +64,8 @@ namespace RerunXR.Spikes.Editor
                     Require(images.LastUploadBytes==0 && images.ResidentPixels==0 && Textures()==baselineTextures,"Zero allowance allocated a GPU texture");
                     cache.Add(557,Frame(557,4,Enumerable.Repeat((byte)255,16).ToArray()));
                     images.applyMilliseconds=0;
-                    Require(!images.Apply(new[]{557UL},cache,1024) && images.ResidentPixels==0,"Zero apply deadline allocated a GPU texture");
+                    Require(images.Apply(new[]{557UL},cache,1024) && images.LastUploadBytes==16,"Admitted image made no progress after bookkeeping exhausted its time slice");
+                    images.ResetScene();
                     images.applyMilliseconds=100;
                     phase=1; frames=0; return;
                 }
@@ -72,7 +74,7 @@ namespace RerunXR.Spikes.Editor
                     if(!images.Apply(new[]{valid,555UL,556UL},cache,1024)) {Require(frames<600,"Mixed image scene did not settle");return;}
                     Require(images.Get(valid)!=null && images.Failure(555)!=null && images.Failure(556)!=null,"Mixed valid/invalid image result incorrect");
                     for(var i=0;i<10;i++) Require(images.Apply(new[]{555UL,556UL},cache,1024),"Failed blob retried");
-                    Require(images.ResidentPixels==4 && images.StagingBytes==0,"Failed decode leaked residency/staging");
+                    Require(images.ResidentPixels==4 && images.DecodedStagingBytes==0 && images.StagingBytes<=ImageDecodeQueue.ByteLimit,"Failed decode leaked residency/staging");
                     var broken=new SceneEntity{entity_idx=901,kind="image",blob_ids=new[]{555UL},Parameters=JObject.Parse("{\"entity_path\":\"/broken/png\"}")};
                     Require(images.Diagnostics(new[]{broken}).Single().Contains("/broken/png"),"Failure diagnostic lost entity path");
                     Require(images.State(valid)==ImageDecodeQueue.Phase.Ready && images.State(555)==ImageDecodeQueue.Phase.Failed,"Ready and failed state confused");
@@ -96,14 +98,15 @@ namespace RerunXR.Spikes.Editor
                     Require(images.LastUploadBytes<=32*1024 && images.StagingBytes<=ImageDecodeQueue.ByteLimit && images.WaitingDecodes<=2,"Maximum-image scheduling bound violated");
                     stressUploaded+=images.LastUploadBytes; stressMaxApply=Math.Max(stressMaxApply,images.LastApplyMilliseconds);
                     if(!complete) {Require(frames<2000,"Maximum image did not upload");return;}
-                    Require(stressUploaded==1280*720*4 && images.StagingBytes==0 && images.Get(558).Decoded==null,"Maximum image staging not released");
+                    Require(stressUploaded==1280*720*4 && images.DecodedStagingBytes==0 && images.StagingBytes<=ImageDecodeQueue.ByteLimit && images.Get(558).Decoded==null,"Maximum image staging not released");
                     results["maximum_image_uploaded_bytes"]=stressUploaded; results["maximum_image_peak_apply_ms"]=stressMaxApply;
                     images.ResetScene(); images.applyMilliseconds=100; phase=2;frames=0;return;
                 }
                 if(phase==2)
                 {
                     if(!images.Apply(new[]{valid},cache,1024)) return;
-                    var entity=new SceneEntity{entity_idx=900,kind="image",blob_ids=new[]{valid},Parameters=JObject.Parse("{\"entity_path\":\"audit\",\"opacity\":1,\"image_plane\":[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]}")};
+                    var entity=new SceneEntity{entity_idx=900,kind="image",blob_ids=new[]{valid},Parameters=JObject.Parse("{\"entity_path\":\"audit\",\"source_resolution\":[2,2],\"opacity\":1,\"image_plane\":[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]}")};
+                    images.motion.requested=true;images.motion.ContentReady=true;
                     images.SetScene(new[]{entity},cycles*2); images.SendMessage("LateUpdate");
                     Require(Meshes()==baselineMeshes+1,"Plane mesh missing");
                     images.SetScene(Array.Empty<SceneEntity>(),cycles*2+1); images.ResetScene();

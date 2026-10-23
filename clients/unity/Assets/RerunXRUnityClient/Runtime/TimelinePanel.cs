@@ -91,8 +91,9 @@ namespace RerunXR.Presentation
             if(owner.NetworkStatusText.Length>0)status.text=(owner.LoadStatusText.Length>0?owner.LoadStatusText:owner.LiveStatusText)+"\n"+owner.NetworkStatusText;
             networkText.text=owner.NetworkButtonText;networkButton.color=Tint(Control.Network);
             status.color=owner.LoadReduced?theme.warning:theme.text;
-            playText.text = definition?.IsNavigation==true?"Static":owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
-            playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
+            var playbackRequested=owner.Session?.IsLocal==true?owner.Session.LocalPlayingIntent:owner.Session?.Timeline.Current.mode=="playing";
+            playText.text = definition?.IsNavigation==true?"Static":playbackRequested ? "Pause" : "Play";
+            playIcon.sprite=theme.Icon(playbackRequested?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
             chrome.SetState(hover!=Control.None,Captured);
@@ -194,6 +195,7 @@ namespace RerunXR.Presentation
             if (pressed && inside)
             {
                 active = Hit(local); Captured = active != Control.None;
+                ReplayTrace.Record(ReplayStage.PointerHit,owner.Session?.SourceGeneration??0,owner.Session?.QueryGeneration??0,value:(long)active);
                 if(navigationRects.ContainsKey(active))owner.NavigateTimeline(active);
                 switch (active)
                 {

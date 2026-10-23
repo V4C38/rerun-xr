@@ -329,18 +329,26 @@ namespace RerunXR.Presentation
                     // Aggregate normal allowance is 6 MiB; manipulation stays below 2 MiB.
                     // The point allowance also fits a maximum minor-1 radius tile atomically.
                     var uploadRemaining=(motion.manipulating?2:6)*1024*1024-LastVideoUploadBytes;
-                    int Allow(int requested){var allowance=Math.Min(Math.Max(0,uploadRemaining),requested);uploadRemaining-=allowance;return allowance;}
+                    int Allow(int requested)=>Math.Min(Math.Max(0,uploadRemaining),requested);
+                    void Charge(int used){uploadRemaining=Math.Max(0,uploadRemaining-used);}
                     var posesReady = points.PoseResources.Apply(poseIds, Session.Blobs, Allow(motion.manipulating ? 64*1024 : 256*1024));
+                    Charge(points.PoseResources.LastUploadedBytes);
                     points.SetLiveMode(Session.Timeline.Current.mode == "follow_live");
                     var pointsReady = points.Apply(ids, Session.Blobs, Allow(motion.manipulating ? 512 * 1024 : 1024 * 1024));
+                    Charge(points.Residency.LastUploadBytes);
                     Session.RetainPresentationResources("points",points.RetainedPointResources);
                     var instancesReady = instances.Apply(instanceIds, Session.Blobs, Allow(motion.manipulating ? 64 * 1024 : 256 * 1024));
+                    Charge(instances.LastUploadBytes);
                     instances.Visible.Clear(); instances.Visible.AddRange(instanceIds);
                     var linesReady = points.Residency.ApplyLines(lineIds, Session.Blobs, Allow(motion.manipulating ? 64 * 1024 : 256 * 1024));
+                    Charge(points.Residency.LastUploadBytes);
                     var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, Allow(motion.manipulating ? 64 * 1024 : 256 * 1024));
+                    Charge(points.Residency.LastUploadBytes);
                     var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, Allow(motion.manipulating ? 128 * 1024 : 256 * 1024));
+                    Charge(points.Residency.LastUploadBytes);
                     var imageAllowance=Math.Min(uploadRemaining,motion.manipulating?1024*1024:4*1024*1024);
                     images.UpdateImageDemands(imageEntities,Session.PresentationSceneRevision);
+                    Session.RetainPresentationResources("images",images.RetainedBlobIds);
                     var imagesReady = images.Apply(imageIds, Session.Blobs,imageAllowance);
                     uploadRemaining=Math.Max(0,uploadRemaining-images.LastUploadBytes);
                     ApplyTransparentUploads(representations,ref uploadRemaining);
@@ -353,6 +361,7 @@ namespace RerunXR.Presentation
                     var audioReady=ApplyAudio(Session.Scene.Representations);
                     var tensorsReady=!TensorsLoading;
                     if (images.Revision != Session.PresentationSceneRevision || meshMembershipDirty) images.SetScene(imageEntities.Select(VisibleImageOverlays), Session.PresentationSceneRevision);
+                    Session.RetainPresentationResources("images",images.RetainedBlobIds);
                     if (depths.Revision != Session.PresentationSceneRevision || meshMembershipDirty) depths.SetScene(depthEntities, Session.PresentationSceneRevision);
                     if (depthPanels.Revision != Session.PresentationSceneRevision || meshMembershipDirty) depthPanels.SetScene(depthPanelEntities, Session.PresentationSceneRevision);
                     if (videos.Revision != Session.PresentationSceneRevision || meshMembershipDirty) videos.SetScene(representations.Where(e=>e.kind=="video"),Session.PresentationSceneRevision);
@@ -528,7 +537,7 @@ namespace RerunXR.Presentation
         {
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
             var current = Session.Timeline.Current; AudioRenderer?.MuteImmediately();
-            ExecuteReplayControl((session,cancellation)=>session.SetPlayingAsync(current.mode != "playing",cancellation));
+            ExecuteReplayControl((session,cancellation)=>session.SetPlayingAsync(session.IsLocal?!session.LocalPlayingIntent:current.mode != "playing",cancellation));
         }
         public void ChangePlaybackSpeed()
         {

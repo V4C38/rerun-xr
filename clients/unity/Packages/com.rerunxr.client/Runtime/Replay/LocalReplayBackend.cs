@@ -66,6 +66,8 @@ namespace RerunXR.Client.Replay
         bool disposed;
         string? currentTimeline;
         PackageTimelineReader? timeline;
+        public int CachedStateBytes => timeline?.CachedStateBytes??0;
+        public int CachedIndexBytes => assets.CachedIndexBytes+(timeline?.CachedRecordBytes??0);
         public long RetainedFramedBytes { get { lock (stateGate) return bytes; } }
         public long PeakFramedBytes { get { lock (stateGate) return peakBytes; } }
 

@@ -51,6 +51,7 @@ namespace RerunXR.Presentation
         long residentBytes;
         public long ResidentBytes => residentBytes;
         public int LastConstructedRecords { get; private set; }
+        public int LastUploadBytes => LastConstructedRecords*ConstructionBytesPerRecord;
         public int ResidentResources => resources.Count;
         void Awake()
         {

@@ -5,7 +5,7 @@ use super::{
     policy::{Limit, Pacer},
     segments,
 };
-use anyhow::{Result, anyhow, bail, ensure};
+use anyhow::{Result, anyhow, ensure};
 use axum::extract::ws::{Message, WebSocket as AxumSocket};
 use futures::{
     SinkExt, StreamExt,
@@ -97,7 +97,7 @@ impl WebSocket {
             let result = write(sink, cr, dr, &state).await;
             let queued = state.queued.swap(0, Ordering::AcqRel);
             if let Err(error) = result {
-                tracing::warn!(queued_bytes = queued, reason = %error, "Network writer failed");
+                eprintln!("Network writer failed (queued_bytes={queued}): {error}");
                 *state.error.lock().unwrap() = Some(error.to_string());
             }
             state.done.notify_waiters();
@@ -175,7 +175,13 @@ impl WebSocket {
         )
     }
     fn writer_error(&self) -> anyhow::Error {
-        let reason = self.shared.error.lock().unwrap().clone().unwrap_or_else(|| "writer task ended".into());
+        let reason = self
+            .shared
+            .error
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| "writer task ended".into());
         anyhow!("Network writer stopped: {reason}")
     }
     pub async fn recv(&mut self) -> Option<std::result::Result<Message, axum::Error>> {

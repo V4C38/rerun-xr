@@ -21,6 +21,7 @@ def main():
     if not pid:
         raise RuntimeError('No running app')
     last_frame = None
+    last_revision = None
     with (args.output / 'observations.jsonl').open('w') as observations:
         index = 0
         while time.monotonic() - start < args.seconds:
@@ -32,6 +33,9 @@ def main():
                 raise RuntimeError('Diagnostic state stopped advancing')
             if not state['ready']:
                 raise RuntimeError('App lost readiness')
+            if last_revision is not None and state['scene_revision'] < last_revision:
+                raise RuntimeError('Session scene counter reset; keep captures separate')
+            last_revision = state['scene_revision']
             last_frame = state['frame']
             observations.write(json.dumps({'elapsed_seconds': time.monotonic() - start, 'pid': pid, 'app': state}) + '\n')
             observations.flush()

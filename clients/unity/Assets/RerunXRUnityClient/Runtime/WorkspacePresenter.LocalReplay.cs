@@ -58,6 +58,7 @@ namespace RerunXR.Presentation
                 owner = ConfigureSourceSession();
                 localPackageStore = store; store = null;
                 localSceneApply = new SceneApplySystem(points, instances, images);
+                owner.LocalCandidateChanging+=()=>localSceneApply?.Reset(owner);
                 localPresentationFailed = false; stoppingRecovery = false;
                 // Borrowed store stays owned here until jobs and renderer input loans retire.
                 localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, allowDiagnostics: allowDiagnostics);
@@ -110,6 +111,7 @@ namespace RerunXR.Presentation
                     bool initial = !Ready;
                     session.MarkLocalCandidateStaged(session.SceneRevision);
                     if(!session.LocalCandidateDue)return;
+                    localSceneApply.Reset(session);
                     session.CommitLocalPresentation(session.SceneRevision);ObserveTimelinePresentation();
                     var spatial = (session.Blueprint["views"] as JArray)?.FirstOrDefault(value => (string)value["class"] == "Spatial3D" && value["view_coordinates"] != null);
                     points.wireToUnity = Axes((string)spatial?["view_coordinates"] ?? "RDF");

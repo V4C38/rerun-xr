@@ -37,6 +37,10 @@ def summarize(paths, observations=None):
         lo, hi = frames[0]['ticks'], frames[-1]['ticks']
         ordered = [event for event in ordered if lo <= event['ticks'] <= hi]
     counts = collections.Counter(event['stage'] for event in ordered)
+    wire_starts = {}
+    owner_wait_ms = []
+    service_ms = []
+    inflate_ms = []
     seek_starts = {}
     dispatch_ms, decode_ms = [], []
     decode_starts = {}
@@ -44,7 +48,15 @@ def summarize(paths, observations=None):
     for event in ordered:
         key = (event['source'], event['request'])
         stage = event['stage']
-        if stage == 'Input':
+        if stage == 'WireFrame':
+            wire_starts[key] = event['ticks']
+        elif stage == 'ReceiveStart' and key in wire_starts:
+            owner_wait_ms.append((event['ticks'] - wire_starts.pop(key)) * 1000 / frequency)
+        elif stage == 'ReceiveEnd':
+            service_ms.append(event['value'] * 1000 / frequency)
+        elif stage == 'InflateEnd':
+            inflate_ms.append(event['value'] * 1000 / frequency)
+        elif stage == 'Input':
             seek_starts[key] = event['ticks']
         elif stage == 'Dispatch' and key in seek_starts:
             dispatch_ms.append((event['ticks'] - seek_starts[key]) * 1000 / frequency)
@@ -64,6 +76,9 @@ def summarize(paths, observations=None):
             'sequence_gaps': sum(b['seq'] - a['seq'] - 1 for a, b in zip(ordered, ordered[1:])),
             'counts': dict(counts), 'input_to_dispatch_p95_ms': percentile(dispatch_ms, .95),
             'decode_p95_ms': percentile(decode_ms, .95),
+            'wire_to_owner_p95_ms': percentile(owner_wait_ms, .95),
+            'receive_service_elapsed_p95_ms': percentile(service_ms, .95),
+            'inflate_p95_ms': percentile(inflate_ms, .95),
             'upload_deferred_reasons': dict(collections.Counter(str(e['value']) for e in ordered if e['stage'] == 'UploadDeferred')),
             'views': views, 'limitation': 'Renderer transitions and frame submission are proxies; no physical display timing.'}
 

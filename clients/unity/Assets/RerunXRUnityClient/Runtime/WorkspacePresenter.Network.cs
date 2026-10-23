@@ -8,10 +8,10 @@ namespace RerunXR.Presentation {
  public sealed partial class WorkspacePresenter {
   double nextNetworkPose;Task networkPoseTask,networkBudgetTask;double? selectedNetworkLimit=120;string networkDiagnostic;JObject networkDiagnosticStatus;
   void ResetNetworkDelivery(){nextNetworkPose=0;networkDiagnostic=null;networkDiagnosticStatus=null;networkPoseTask=null;networkBudgetTask=null;}
-  public string NetworkButtonText=>Session?.NetworkNegotiated!=true?"Net: legacy":selectedNetworkLimit.HasValue?"Net: "+selectedNetworkLimit.Value.ToString("0",CultureInfo.InvariantCulture)+" Mbps":"Net: uncapped";
+  public string NetworkButtonText=>Session?.IsLocal==true?"Local recording":Session?.NetworkNegotiated!=true?"Net: legacy":selectedNetworkLimit.HasValue?"Net: "+selectedNetworkLimit.Value.ToString("0",CultureInfo.InvariantCulture)+" Mbps":"Net: uncapped";
   public string NetworkDiagnostic=>networkDiagnostic;
   public bool NetworkRecovery=>Session?.NetworkNegotiated==true&&networkDiagnostic!=null&&(!Ready||!motion.ContentReady);
-  public string NetworkStatusText {get {var status=Session?.NetworkStatus;var budget=status?["budget"];var cap=(double?)budget?["max_bitrate_mbps"];
+  public string NetworkStatusText {get {if(Session?.IsLocal==true)return "Local recording · prepared quality";var status=Session?.NetworkStatus;var budget=status?["budget"];var cap=(double?)budget?["max_bitrate_mbps"];
    if(networkDiagnostic!=null&&networkDiagnostic.IndexOf("memory",StringComparison.OrdinalIgnoreCase)>=0)return "Network memory limit · reduce data or raise host budget";
    if(networkDiagnostic!=null)return "Network cap rejected · "+(cap.HasValue?"active "+cap.Value.ToString("0",CultureInfo.InvariantCulture)+" Mbps · ":"")+"raise Mbps";
    if(status==null)return Session?.NetworkNegotiated==true?"Network: awaiting measured transfer":"";

@@ -1,0 +1,37 @@
+#nullable enable
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace RerunXR.Client.Packages
+{
+    /// <summary>Installation gate: validate indexed state chains, canonical asset identities and reference closure.</summary>
+    public static class PackageVerifier
+    {
+        public static async Task VerifyAsync(IPackageStore store, CancellationToken cancellation)
+        {
+            var assetFile = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == "blobs/directory.json");
+            var assets = assetFile == null ? null : await PackageAssetReader.OpenAsync(store, assetFile.Id, cancellation).ConfigureAwait(false);
+            if (assets != null) await assets.VerifyAsync(cancellation).ConfigureAwait(false);
+            for (int i = 0; i < store.Manifest.Timelines.Count; i++)
+            {
+                string name = store.Manifest.Timelines[i];
+                string path = "timelines/" + i.ToString("D4", System.Globalization.CultureInfo.InvariantCulture) + "/directory.json";
+                var file = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == path) ?? throw new InvalidDataException("Missing timeline directory");
+                var timeline = await PackageTimelineReader.OpenAsync(store, file.Id, cancellation).ConfigureAwait(false);
+                if (timeline.TimelineId != name) throw new InvalidDataException("Timeline identity differs from manifest");
+                await timeline.VerifyAsync(async (state, token) =>
+                {
+                    var scene = new SceneState(); scene.Apply(state.SceneAt(state.Time));
+                    foreach (ulong id in scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct())
+                    {
+                        if (assets == null) throw new InvalidDataException("Missing package resource directory");
+                        await assets.LookupAsync(id, token).ConfigureAwait(false);
+                    }
+                }, cancellation).ConfigureAwait(false);
+            }
+        }
+    }
+}

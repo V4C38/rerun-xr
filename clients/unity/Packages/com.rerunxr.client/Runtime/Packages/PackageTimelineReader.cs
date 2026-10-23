@@ -89,6 +89,47 @@ namespace RerunXR.Client.Packages
             return records;
         }
 
+        async IAsyncEnumerable<PackageStateRecord> AllRecords(Page[] pages, PackageIndexKind kind,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
+        {
+            foreach (var page in pages)
+                foreach (var record in await ReadRecords(page, kind, cancellation).ConfigureAwait(false))
+                { cancellation.ThrowIfCancellationRequested(); yield return record; }
+        }
+
+        /// <summary>Validate every retained epoch and original step with at most two index pages resident.</summary>
+        public async Task VerifyAsync(Func<PackageState, CancellationToken, Task> verifyState, CancellationToken cancellation)
+        {
+            await using var cp = AllRecords(checkpoints, PackageIndexKind.Checkpoints, cancellation).GetAsyncEnumerator(cancellation);
+            await using var tx = AllRecords(transitions, PackageIndexKind.Transitions, cancellation).GetAsyncEnumerator(cancellation);
+            bool hasCp = await cp.MoveNextAsync().ConfigureAwait(false), hasTx = await tx.MoveNextAsync().ConfigureAwait(false);
+            while (hasCp || hasTx)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (hasCp && hasTx && cp.Current.Time == tx.Current.Time) throw new InvalidDataException("Checkpoint and transition overlap");
+                bool checkpoint = hasCp && (!hasTx || cp.Current.Time < tx.Current.Time);
+                var record = checkpoint ? cp.Current : tx.Current;
+                var state = await ReconstructAsync(record.Time, cancellation).ConfigureAwait(false);
+                if (state.Time != record.Time || state.NextOrdinal != (checkpoint ? record.Ordinal : checked(record.Ordinal + 1)))
+                    throw new InvalidDataException("Reconstructed epoch differs from its index");
+                await verifyState(state, cancellation).ConfigureAwait(false);
+                if (checkpoint) hasCp = await cp.MoveNextAsync().ConfigureAwait(false);
+                else hasTx = await tx.MoveNextAsync().ConfigureAwait(false);
+            }
+            foreach (var page in steps)
+            {
+                byte[] bytes = await ReadPage(page, PackageIndexKind.Steps, cancellation).ConfigureAwait(false);
+                long? previous = null;
+                for (int i = 0; i < page.Count; i++)
+                {
+                    long time = System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(32 + i * 8, 8));
+                    if (i == 0 && time != page.First || i == page.Count - 1 && time != page.Last || previous.HasValue && previous.Value >= time)
+                        throw new InvalidDataException("Unordered source-step page");
+                    previous = time;
+                }
+            }
+        }
+
         static int LastAtOrBefore(Page[] pages, long target)
         {
             int lo = 0, hi = pages.Length;

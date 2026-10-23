@@ -64,6 +64,23 @@ namespace RerunXR.Client.Packages
             return selected.Value;
         }
 
+        public async Task VerifyAsync(CancellationToken cancellation)
+        {
+            foreach (var page in pages)
+            {
+                // Lookup validates every row in this page, including directory endpoints and pack bounds.
+                await LookupAsync(page.First, cancellation).ConfigureAwait(false);
+                var file = store.Manifest.Files[page.File];
+                byte[] bytes = await store.ReadAsync(page.File, 0, (int)file.Length, cancellation).ConfigureAwait(false);
+                for (int i = 0; i < page.Count; i++)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var record = new PackageBlobRecord(bytes.AsSpan(32 + i * 64, 64));
+                    _ = await ReadBlobAsync(record, cancellation).ConfigureAwait(false);
+                }
+            }
+        }
+
         public async Task<byte[]> ReadBlobAsync(ulong id, CancellationToken cancellation) =>
             await ReadBlobAsync(await LookupAsync(id, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
 

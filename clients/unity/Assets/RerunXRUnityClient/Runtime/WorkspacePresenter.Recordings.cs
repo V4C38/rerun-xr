@@ -13,7 +13,7 @@ namespace RerunXR.Presentation
         public RecordingBrowser RecordingBrowser=>Session?.RecordingBrowser;
         public int RecordingCommandCount=>(recordingPumpRunning?1:0)+(pendingRecording==null?0:1);
         public void ShowRecordings(){EnsureConnectionWizard();UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();ConnectionWizard.ShowRecordings();ConnectionWizard.Place(view.transform);}
-        void ConfigureRecordingBrowser(){ConnectionWizard.ConfigureRecordings(()=>Session?.RecordingBrowser,SelectRecording,CancelRecordingSelection);}
+        void ConfigureRecordingBrowser(){ConnectionWizard.ConfigureRecordings(()=>Session?.RecordingBrowser,SelectRecording,CancelRecordingSelection);ConfigureLocalRecordingLibrary();}
         public void CancelRecordingSelection()
         {
             if(Session==null)return;var prior=Session.RecordingBrowser.Cancel();if(prior!=null&&previousRecordingTimeline!=null)Session.RecordingBrowser.AwaitCursor(previousRecordingTimeline,previousRecordingCursor);BeginRecordingTransition();var command=++recordingCommand;

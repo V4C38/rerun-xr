@@ -67,8 +67,10 @@ namespace RerunXR.Presentation.Connectivity
                 SetMessage("Open the host status page to view its PIN or QR code. Pairing requires matching codes on both devices.");
                 Button("manual","Enter host IP + PIN",new Rect(-300,124,290,42),()=>{input="host";Show("manual");});Button("scan","Scan QR code",new Rect(10,124,290,42),()=>{Show("scan");scanner.Begin();});
                 Button("paste","Paste connect code",new Rect(-300,72,290,42),PasteCode);Button("relay","Find host by PIN",new Rect(10,72,290,42),()=>{input="pin";Show("relay");});
+                Button("local-library","Open recording",new Rect(-300,20,600,38),()=>Show("local-library"));
                 DrawHosts();var hasRecordings=recordingBrowser?.Invoke()?.HasCatalog==true;Button("preferences","Workspace settings",new Rect(-300,-208,hasRecordings?290:600,30),()=>Show("settings"));if(hasRecordings)Button("recordings","Recordings",new Rect(10,-208,290,30),ShowRecordings);
             }
+            else if(target=="local-library")DrawLocalLibrary();
             else if(target=="recordings")DrawRecordings();
             else if(target=="resource-cache")DrawResourceCache();
             else if(target=="settings")
@@ -108,8 +110,8 @@ namespace RerunXR.Presentation.Connectivity
         }
         void DrawHosts()
         {
-            Label("LAN and recent hosts · pairing required",new Rect(-300,18,600,30));var lan=Discovered;var hosts=lan.Select(item=>(Name:item.Name,Origin:item.Origin)).Concat(recent.Where(uri=>!lan.Any(item=>item.Origin==uri)).Select(uri=>(Name:"Recent host",Origin:uri))).ToArray();var start=Math.Min(discoveredPage*4,Math.Max(0,hosts.Length-1));
-            for(var i=0;i<4&&start+i<hosts.Length;i++){var candidate=hosts[start+i];Button("host-"+i,candidate.Name+" · "+candidate.Origin.Host,new Rect(-300,-30-i*45,600,38),()=>{host=candidate.Origin.Authority;pin="";input="pin";Show("manual");});}
+            Label("LAN and recent hosts · pairing required",new Rect(-300,-17,600,26));var lan=Discovered;var hosts=lan.Select(item=>(Name:item.Name,Origin:item.Origin)).Concat(recent.Where(uri=>!lan.Any(item=>item.Origin==uri)).Select(uri=>(Name:"Recent host",Origin:uri))).ToArray();var start=Math.Min(discoveredPage*4,Math.Max(0,hosts.Length-1));
+            for(var i=0;i<4&&start+i<hosts.Length;i++){var candidate=hosts[start+i];Button("host-"+i,candidate.Name+" · "+candidate.Origin.Host,new Rect(-300,-55-i*38,600,32),()=>{host=candidate.Origin.Authority;pin="";input="pin";Show("manual");});}
             if(hosts.Length==0)Label(discovery.UnavailableReason??"Looking for hosts… You can also enter an IP or scan a QR code.",new Rect(-300,-78,600,74));
             if(hosts.Length>4){Button("previous-hosts","Previous hosts",new Rect(-300,-248,290,38),()=>{discoveredPage=Math.Max(0,discoveredPage-1);Show("home");});Button("next-hosts","Next hosts",new Rect(10,-248,290,38),()=>{discoveredPage=(discoveredPage+1)%((hosts.Length+3)/4);Show("home");});}
         }

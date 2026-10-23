@@ -20,6 +20,8 @@ namespace RerunXR.Presentation
         bool localPresentationFailed;
         public string LocalPackageIdentity => localPackageStore?.Manifest.Identity;
 
+        static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
         {
             if (!isActiveAndEnabled) throw new InvalidOperationException("Workspace is inactive");
@@ -31,7 +33,7 @@ namespace RerunXR.Presentation
             try
             {
                 Status = "Checking local recording…";
-                var supported = new HashSet<string>(new[] { "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+                var supported = LocalPackageFeatures();
                 var manifest = await Task.Run(() =>
                 {
                     var file = new FileInfo(Path.Combine(path, "manifest.json"));
@@ -142,6 +144,7 @@ namespace RerunXR.Presentation
             }
             owner.Dispose(); Session = null;
             localPackageStore?.Dispose(); localPackageStore = null;
+            localLibraryLease?.Dispose(); localLibraryLease = null;
             localPreparationTask = null; localSceneApply = null;
         }
     }

@@ -78,6 +78,7 @@ static class PackageChecks
             using var canceled = new CancellationTokenSource(); canceled.Cancel();
             try { await store.ReadAsync(0, 0, 1, canceled.Token); throw new Exception("Canceled read accepted"); } catch (OperationCanceledException) { }
             Check(store.ReservedReadBytes == 0, "Canceled read leaked reservation");
+            await RecordingLibraryChecks.Run(root, root, manifestBytes, supported);
             string first = Path.Combine(root, manifest.Files[0].Path);
             var corrupt = File.ReadAllBytes(first); corrupt[0] ^= 1; File.WriteAllBytes(first, corrupt);
             try { await store.VerifyAsync(default); throw new Exception("Corruption accepted"); } catch (InvalidDataException) { }
@@ -163,6 +164,7 @@ static class PackageChecks
         var manifest = new PackageManifest(File.ReadAllBytes(Path.Combine(root, "manifest.json")), supported);
         using var store = new LocalPackageStore(root, manifest);
         await store.VerifyAsync(default);
+        await PackageVerifier.VerifyAsync(store, default);
         using var backend = await LocalReplayBackend.OpenAsync(store, 256L * 1024 * 1024, default);
         foreach (string name in manifest.Timelines)
         {
@@ -227,6 +229,7 @@ static class PackageChecks
         var manifest = new PackageManifest(File.ReadAllBytes(Path.Combine(root, "manifest.json")), new HashSet<string> { "scene_v1" });
         using var store = new LocalPackageStore(root, manifest);
         await store.VerifyAsync(default);
+        await PackageVerifier.VerifyAsync(store, default);
         uint directory = manifest.Files.Values.Single(f => f.Path == "timelines/0000/directory.json").Id;
         var timeline = await PackageTimelineReader.OpenAsync(store, directory, default);
         var assets = await PackageAssetReader.OpenAsync(store, manifest.Files.Values.Single(f => f.Path == "blobs/directory.json").Id, default);

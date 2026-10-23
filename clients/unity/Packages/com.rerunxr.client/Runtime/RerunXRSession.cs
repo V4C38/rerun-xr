@@ -154,14 +154,16 @@ namespace RerunXR.Client
         }
         readonly Dictionary<uint,ulong> logRequests=new Dictionary<uint,ulong>();
         public event Action<RecordedLogPage>? TextLogReceived;
+        public ulong TextLogRequestSequence(uint view)=>logRequests.TryGetValue(view,out var request)?request:0;
         public async Task RequestTextLogsAsync(uint viewId,ulong requestId,string severity,string search,JObject? before,JObject? after,CancellationToken cancellation)
         {
-            if((Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidOperationException("Rich panels were not negotiated");
+            if(!SupportsDataFeature("rich_series"))throw new InvalidOperationException("Rich panels were not negotiated");
             if(before!=null&&after!=null || PanelJson.Utf8Size(search)>256 || PanelJson.Utf8Size(severity)>64)throw new ArgumentException("Invalid log page request");
             if(!SubscribedViews.Contains(viewId))throw new InvalidOperationException("Log panel is hidden");
             if(logRequests.TryGetValue(viewId,out var previous)&&requestId<=previous)throw new ArgumentException("Log request IDs must increase");
             if(logRequests.Count>=64&&!logRequests.ContainsKey(viewId))throw new InvalidOperationException("Too many log views");
             logRequests[viewId]=requestId;
+            if(IsLocal){await RequestLocalTextLogsAsync(viewId,requestId,severity,search,before,after,cancellation);return;}
             await SendAsync(new{type="textlog_request",view_id=viewId,request_id=requestId,store_id=(string?)Recording?["store_id"],timeline=Timeline.Current.timeline,t=Timeline.Current.t,limit=128,levels=severity=="ALL"?Array.Empty<string>():new[]{severity},filter=search,before,after},cancellation);
         }
         public bool EnableSelection{get;set;}=true;

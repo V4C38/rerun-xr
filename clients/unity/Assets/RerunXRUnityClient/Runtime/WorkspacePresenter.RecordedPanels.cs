@@ -28,7 +28,7 @@ namespace RerunXR.Presentation
                 if(textPanels.TryGetValue(entity.view_id,out var previous)&&previous.LogMode!=logs){Destroy(previous.gameObject);textPanels.Remove(entity.view_id);logCursors.Remove(entity.view_id);}
                 if(!textPanels.TryGetValue(entity.view_id,out var panel)) {
                     var root=new GameObject("Recorded text panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;root.transform.localScale=Vector3.one*.000625f*theme.xrScale;
-                    panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??"Recorded text",logs,theme,labels.font);
+                    panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??"Recorded text",logs,theme,labels.font,Session.TextLogRequestSequence(entity.view_id));
                     panel.SelectionRequested+=key=>SetSelection(key);var viewId=entity.view_id;
                     panel.PageRequested+=(request,severity,search,token,before)=>RequestRecordedTextPage(viewId,request,severity,search,token,before);
                     textPanels.Add(viewId,panel);PanelMotion.SetViewPersistenceKey(panel.transform,viewId,"text",null,"text."+(string)Session.Recording?["store_id"]+"."+viewId);
@@ -45,8 +45,8 @@ namespace RerunXR.Presentation
         {
             var session=Session;if(session==null||lifetime==null)return;var cancellation=lifetime.Token;
             try{await session.RequestTextLogsAsync(viewId,request,severity,search,before?token?.Cursor():null,before?null:token?.Cursor(),cancellation);}
-            catch(OperationCanceledException){}
-            catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
+            catch(OperationCanceledException){if(Session==session&&textPanels.TryGetValue(viewId,out var panel))panel.FinishRequest(request,true);}
+            catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested){if(textPanels.TryGetValue(viewId,out var panel))panel.FinishRequest(request,false);Status=error.Message;}}
         }
         void UpdateRecordedTextPanels()
         {
@@ -62,8 +62,8 @@ namespace RerunXR.Presentation
             }
             // Refresh source-window log pages at most four times per second while
             // cursor moves. Explicit page/filter navigation remains immediate.
-            if(Time.unscaledTimeAsDouble>=nextLogRefresh){nextLogRefresh=Time.unscaledTimeAsDouble+.25;
-                foreach(var pair in logCursors.ToArray())if(pair.Value!=Session.Timeline.Current.t&&textPanels.TryGetValue(pair.Key,out var panel)&&panel.Interactive){logCursors[pair.Key]=Session.Timeline.Current.t;panel.Request(null,false);}
+            if(Ready&&!stoppingRecovery&&lifetime!=null&&!lifetime.IsCancellationRequested&&Time.unscaledTimeAsDouble>=nextLogRefresh){nextLogRefresh=Time.unscaledTimeAsDouble+.25;
+                foreach(var pair in logCursors.ToArray())if(textPanels.TryGetValue(pair.Key,out var panel)&&panel.Interactive&&(pair.Value!=Session.Timeline.Current.t||panel.RetryCanceledRequest)&&(!Session.IsLocal||!Loading&&!panel.RequestInFlight)){logCursors[pair.Key]=Session.Timeline.Current.t;panel.Request(null,false);}
             }
         }
     }

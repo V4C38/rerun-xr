@@ -16,6 +16,7 @@ namespace RerunXR.Presentation
         public bool LogMode=>logs;public RecordedLogPage Page=>page;public int RowOffset=>rows.First;public string SourceDocument=>documentText;public TMP_Text GraphicAt(int slot)=>texts[slot];
         public int PoolCount=>texts.Count;public int VisibleRows{get;private set;}
         public string Search{get;private set;}="";public string Severity{get;private set;}="ALL";
+        public bool RequestInFlight{get;private set;}public bool RetryCanceledRequest{get;private set;}
         public ulong PendingRequest{get;private set;}public event Action<ulong,string,string,RecordedLogRow,bool> PageRequested;
         public event Action<PresentationKey> SelectionRequested;
         readonly RecycledRows rows=new RecycledRows(14);readonly List<TMP_Text> texts=new List<TMP_Text>();
@@ -23,9 +24,9 @@ namespace RerunXR.Presentation
         readonly string[] severities={"ALL","CRITICAL","ERROR","WARN","INFO","DEBUG","TRACE"};
         RerunPanelChrome chrome;RerunTheme theme;TMP_FontAsset font;RecordedLogPage page;string[] document=Array.Empty<string>();bool logs;
         TMP_InputField searchField;DocumentCollection documents;string documentText,documentType;bool detailMode;RecordedLogRow detailRow;Text thirdControl;
-        public void Initialize(uint viewId,string title,bool logMode,RerunTheme colors,TMP_FontAsset textFont)
+        public void Initialize(uint viewId,string title,bool logMode,RerunTheme colors,TMP_FontAsset textFont,ulong requestSequence=0)
         {
-            ViewId=viewId;theme=colors;font=textFont;logs=logMode;
+            PendingRequest=requestSequence;ViewId=viewId;theme=colors;font=textFont;logs=logMode;
             GetComponent<RectTransform>().sizeDelta=new Vector2(720,420);
             chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,logMode?PanelIcon.Filter:PanelIcon.Entities,title,new Vector2(720,420));
             for(int i=0;i<rows.Capacity;i++){
@@ -47,8 +48,10 @@ namespace RerunXR.Presentation
             Redraw();
         }
         public void SetSearch(string value){value=RecordedPanelText.Bounded(value,256);if(Search==value)return;Search=value;if(searchField!=null)searchField.SetTextWithoutNotify(value);Request(null,false);}
-        public void Request(RecordedLogRow token,bool before){if(!logs)return;PendingRequest=checked(PendingRequest+1);PageRequested?.Invoke(PendingRequest,Severity,Search,token,before);}
-        public bool Apply(RecordedLogPage value){if(!logs||value.ViewId!=ViewId||value.RequestId!=PendingRequest)return false;page=value;if(!detailMode){rows.SetCount(page.Rows.Length);rows.Scroll(-int.MaxValue);}Redraw();return true;}
+        public void Request(RecordedLogRow token,bool before){if(!logs)return;PendingRequest=checked(PendingRequest+1);RequestInFlight=true;RetryCanceledRequest=false;PageRequested?.Invoke(PendingRequest,Severity,Search,token,before);}
+        public bool Apply(RecordedLogPage value){if(!logs||value.ViewId!=ViewId||value.RequestId!=PendingRequest)return false;RequestInFlight=false;RetryCanceledRequest=false;page=value;if(!detailMode){rows.SetCount(page.Rows.Length);rows.Scroll(-int.MaxValue);}Redraw();return true;}
+        public void FinishRequest(ulong request,bool retry)
+        {if(request!=PendingRequest)return;RequestInFlight=false;RetryCanceledRequest=retry;}
         public void ShowDiagnostic(string text){documents=null;documentText=text;document=DocumentLines.Build(text,false);rows.SetCount(document.Length);Redraw();chrome.Metadata.text="Source diagnostic";}
         public void ClearDocument(){documents=null;documentText=null;document=Array.Empty<string>();rows.SetCount(0);Redraw();chrome.Metadata.text="No document at cursor";}
         public void Apply(RecordedDocument value){if(logs)return;documents=null;if(documentText==value.Text&&documentType==value.MediaType)return;documentText=value.Text;documentType=value.MediaType;document=DocumentLines.Build(value.Text,value.MediaType=="text/markdown");rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.EntityPath+(value.Truncated?" · truncated":"");}

@@ -6,6 +6,9 @@ ReplayResponsivenessChecks.Run();
 if(args.Length==1&&args[0]=="responsiveness-only")return;
 await PackageChecks.Run();
 if (args.Length == 1 && args[0] == "package-only") return;
+if(args.Length==2&&args[0]=="text-case"){TextCaseChecks.Run(args[1]);return;}
+if(args.Length==2&&args[0]=="local-text"){await LocalTextChecks.Run(args[1]);return;}
+if(args.Length==2&&args[0]=="local-static-text"){await LocalTextChecks.RunStatic(args[1]);return;}
 if (args.Length == 2 && args[0] == "local-plots") { await LocalPlotChecks.Run(args[1]); return; }
 if (args.Length == 2 && args[0] == "package-generated") { await PackageChecks.RunGenerated(args[1]); return; }
 if (args.Length == 2 && args[0] == "package-prepared") { await PackageChecks.RunPrepared(args[1]); return; }

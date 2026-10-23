@@ -16,7 +16,15 @@ namespace RerunXR.Client.Packages
             {
                 var component=await PackageComponentReader.OpenAsync(store,file.Id,cancellation).ConfigureAwait(false);
                 if(!store.Manifest.Timelines.Contains(component.TimelineId))throw new InvalidDataException("Unknown normalized component timeline");
-                await component.VerifyAsync(cancellation).ConfigureAwait(false);
+                await component.VerifyAsync(cancellation,row=>
+                {
+                    if(row.Encoding=="utf8_text"&&(component.Component=="TextLog:text"&&row.Count!=0&&row.Count!=2||component.Component=="TextDocument:text"&&row.Count>1))throw new InvalidDataException("Invalid normalized text row semantics");
+                }).ConfigureAwait(false);
+            }
+            if(store.Manifest.RequiredFeatures.Contains("text_rows_v1"))
+            {
+                var text=await LocalTextQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
+                await text.VerifyCatalogueAsync(cancellation).ConfigureAwait(false);
             }
             var assetFile = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == "blobs/directory.json");
             var assets = assetFile == null ? null : await PackageAssetReader.OpenAsync(store, assetFile.Id, cancellation).ConfigureAwait(false);

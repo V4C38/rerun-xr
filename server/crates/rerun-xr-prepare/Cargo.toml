@@ -9,6 +9,7 @@ publish.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 tokio.workspace = true
 tempfile.workspace = true
 rerun_xr_ingest = { path = "../rerun_xr_ingest" }

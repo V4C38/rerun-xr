@@ -16,13 +16,15 @@ import urllib.request
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--plots", action="store_true", help="Verify production interactive plot publication using the SDK plot corpus")
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument("--text",action="store_true",help="Verify offline log paging/filter controls and document clears")
+    modes.add_argument("--plots", action="store_true", help="Verify production interactive plot publication using the SDK plot corpus")
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--host-source", type=Path, help="Also verify local→host→local→host, stopping the owned host during local phases")
     args = parser.parse_args()
-    if args.plots and args.host_source:
-        parser.error("--plots requires an offline query test; omit --host-source")
+    if (args.plots or args.text) and args.host_source:
+        parser.error("--plots/--text require an offline query test; omit --host-source")
     output = args.output.absolute()
     output.mkdir(parents=True, exist_ok=False)
     package = args.package.resolve()
@@ -86,7 +88,7 @@ def main():
             host_log = None
 
     try:
-        editor_process = subprocess.Popen([str(editor), "-projectPath", str(project), "-batchmode", "-buildTarget", "Android", "-burst-disable-compilation", "-giCustomCacheLocation", os.environ["RERUN_XR_GI_CACHE"], "-executeMethod", "RerunXR.Spikes.Editor.LocalPlotVerification.Run" if args.plots else "RerunXR.Spikes.Editor.StandaloneReplayVerification.Run", "-logFile", str(output / "unity.log")], env=environment)
+        editor_process = subprocess.Popen([str(editor), "-projectPath", str(project), "-batchmode", "-buildTarget", "Android", "-burst-disable-compilation", "-giCustomCacheLocation", os.environ["RERUN_XR_GI_CACHE"], "-executeMethod", "RerunXR.Spikes.Editor.LocalPlotVerification.Run" if args.plots else "RerunXR.Spikes.Editor.LocalTextVerification.Run" if args.text else "RerunXR.Spikes.Editor.StandaloneReplayVerification.Run", "-logFile", str(output / "unity.log")], env=environment)
         while editor_process.poll() is None:
             if time.monotonic() - started > 900:
                 raise TimeoutError("Unity local/source-switch verification deadline")
@@ -123,8 +125,8 @@ def main():
                 editor_process.wait()
         restoration = helpers.restore(project, backup, inventory)
         (output / "source-restoration.json").write_text(json.dumps(restoration, indent=2) + "\n")
-    proof = output / ("editor-evidence/local-plots/verification.json" if args.plots else "editor-evidence/standalone-unity/verification.json")
-    passed = editor_process.returncode == 0 and proof.is_file() and (json.loads(proof.read_text()).get("passed") is True if args.plots else json.loads(proof.read_text()).get("result") == "passed") and not restoration["concurrent_source_changes_preserved"]
+    proof = output / ("editor-evidence/local-plots/verification.json" if args.plots else "editor-evidence/local-text/verification.json" if args.text else "editor-evidence/standalone-unity/verification.json")
+    passed = editor_process.returncode == 0 and proof.is_file() and (json.loads(proof.read_text()).get("passed") is True if args.plots or args.text else json.loads(proof.read_text()).get("result") == "passed") and not restoration["concurrent_source_changes_preserved"]
     (output / "verification.json").write_text(json.dumps({**source_identity, "passed": passed, "hardware_verified": False, "owned_host_processes_started": host_starts, "offline_phases_without_owned_host": True, "package_sha256": hashlib.sha256(manifest).hexdigest(), "seconds": round(time.monotonic() - started, 3)}, indent=2) + "\n")
     if not passed:
         raise SystemExit("Local Unity package verification failed; inspect " + str(output))

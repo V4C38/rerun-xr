@@ -26,8 +26,7 @@ impl PagedSource {
             .map(|(_, r)| r)
             .context("Unknown placement recording")?;
         let timeline = recording
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|name| name.as_str() == plan.timeline)
             .context("Unknown placement timeline")?;

@@ -80,7 +80,9 @@ namespace RerunXR.Client.Packages
                 streams.Add(key,file);
             }
         }
-        public static async Task<LocalPlotQueryProvider> OpenAsync(IPackageStore store,CancellationToken cancellation,JArray? seedChannels=null)
+        public static Task<LocalPlotQueryProvider> OpenAsync(IPackageStore store,CancellationToken cancellation,JArray? seedChannels=null)
+            =>Task.Run(()=>OpenCore(store,cancellation,seedChannels),cancellation);
+        static async Task<LocalPlotQueryProvider> OpenCore(IPackageStore store,CancellationToken cancellation,JArray? seedChannels)
         {
             var file=store.Manifest.Files.Values.SingleOrDefault(f=>f.Path=="queries/plots.json")??throw new InvalidDataException("Recording has no normalized plot queries");
             if(file.Length>PackageManifest.MaximumJsonBytes)throw new InvalidDataException("Plot catalogue exceeds bound");
@@ -137,6 +139,7 @@ namespace RerunXR.Client.Packages
         static int Column(NormalizedComponentRow row,int column)=>Math.Min(column,row.Count-1);
         public Task<LocalPlotFrame> QueryAsync(string timeline,IReadOnlyList<uint> entities,long start,long end,uint pixels,uint viewId,CancellationToken cancellation)
         {
+            if(entities.Count>64)throw new ArgumentException("Plot sources exceed admission");
             uint[] selection=entities.ToArray();
             return Task.Run(()=>QueryCore(timeline,selection,start,end,pixels,viewId,cancellation),cancellation);
         }

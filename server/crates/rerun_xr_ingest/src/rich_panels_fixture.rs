@@ -5,6 +5,13 @@ use re_log_msg::LogMsg;
 use re_sdk_types::{archetypes as a, components as c};
 pub const BASE: i64 = 1_800_000_000_000_000_001;
 pub fn fixture() -> Result<Vec<LogMsg>> {
+    fixture_with_options(false)
+}
+/// Extended local-query corpus: complete text must be searched before UTF8 display truncation.
+pub fn fixture_with_long_logs() -> Result<Vec<LogMsg>> {
+    fixture_with_options(true)
+}
+fn fixture_with_options(long_logs: bool) -> Result<Vec<LogMsg>> {
     let (rec, storage) = re_sdk::RecordingStreamBuilder::new("rich_panels_regression").memory()?;
     rec.set_timestamp_nanos_since_epoch("recording", BASE);
     rec.log(
@@ -61,12 +68,17 @@ pub fn fixture() -> Result<Vec<LogMsg>> {
         } else {
             "INFO"
         };
+        let mut text = format!("Controller source event {i}: calibrated sensor update");
+        let severity = if long_logs && i == 42 {
+            text.push_str(&"A".repeat(16_383 - text.len()));
+            text.push_str("中文 😀 İΣ SOURCE_AFTER_TRUNCATION");
+            "ßerror"
+        } else {
+            severity
+        };
         rec.log(
             "logs/controller",
-            &a::TextLog::new(format!(
-                "Controller source event {i}: calibrated sensor update"
-            ))
-            .with_level(severity),
+            &a::TextLog::new(text).with_level(severity),
         )?;
         if i % 20 == 0 {
             rec.log(

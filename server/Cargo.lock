@@ -4913,6 +4913,7 @@ dependencies = [
  "rerun_xr_package",
  "rerun_xr_protocol",
  "rerun_xr_replay",
+ "serde",
  "serde_json",
  "tempfile",
  "tokio",

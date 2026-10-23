@@ -21,6 +21,7 @@ pub enum Encoding {
     U8,
     Bool,
     Utf8,
+    Utf8Text,
 }
 impl Encoding {
     /// Count-prefixed little-endian vectors; floats retain IEEE bits including NaN/gap values.
@@ -35,7 +36,7 @@ impl Encoding {
             Self::F64 => 8,
             Self::F32 | Self::U32 | Self::Rgba8 => 4,
             Self::U8 | Self::Bool => 1,
-            Self::Utf8 => 0,
+            Self::Utf8 | Self::Utf8Text => 0,
         };
         if width != 0 {
             ensure!(
@@ -55,7 +56,13 @@ impl Encoding {
                 let length = u32::from_le_bytes(bytes[cursor..cursor + 4].try_into()?) as usize;
                 cursor += 4;
                 ensure!(
-                    length <= 4096 && length <= bytes.len() - cursor,
+                    length
+                        <= if self == Self::Utf8 {
+                            4096
+                        } else {
+                            PACK_BYTES - 8
+                        }
+                        && length <= bytes.len() - cursor,
                     "Component string exceeds bound"
                 );
                 std::str::from_utf8(&bytes[cursor..cursor + length])?;

@@ -58,7 +58,7 @@ fn bounded(text: &str, limit: usize) -> (&str, bool) {
     }
     (&text[..end], end < text.len())
 }
-fn level(value: &str) -> String {
+pub(crate) fn level(value: &str) -> String {
     let value = value.to_uppercase();
     bounded(&value, 64).0.to_owned()
 }
@@ -104,8 +104,8 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let db = &recording.db;
-        let name = db
-            .timelines()
+        let name = recording
+            .query_timelines()
             .into_keys()
             .find(|t| t.as_str() == timeline)
             .context("Unknown log timeline")?;
@@ -239,8 +239,8 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store)
             .context("Unknown recording")?;
         let db = &recording.db;
-        let name = db
-            .timelines()
+        let name = recording
+            .query_timelines()
             .into_keys()
             .find(|t| t.as_str() == timeline)
             .context("Unknown document timeline")?;

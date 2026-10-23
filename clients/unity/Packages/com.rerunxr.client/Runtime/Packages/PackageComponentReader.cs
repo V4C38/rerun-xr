@@ -39,7 +39,7 @@ namespace RerunXR.Client.Packages
             if(bytes.Length<4||bytes.Length>8*1024*1024)throw new InvalidDataException("Invalid normalized component row length");
             uint count=BinaryPrimitives.ReadUInt32LittleEndian(bytes);
             if(count>1000000)throw new InvalidDataException("Component row exceeds cell admission");
-            int width=encoding switch {"f64"=>8,"f32" or "u32" or "rgba8"=>4,"u8" or "bool"=>1,"utf8"=>0,_=>throw new InvalidDataException("Unsupported component encoding")};
+            int width=encoding switch {"f64"=>8,"f32" or "u32" or "rgba8"=>4,"u8" or "bool"=>1,"utf8" or "utf8_text"=>0,_=>throw new InvalidDataException("Unsupported component encoding")};
             if(width!=0)
             {
                 if(bytes.Length!=4+(long)count*width)throw new InvalidDataException("Component vector length mismatch");
@@ -52,7 +52,7 @@ namespace RerunXR.Client.Packages
                 {
                     if(cursor>bytes.Length-4)throw new InvalidDataException("Truncated component string");
                     uint length=BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(cursor));cursor+=4;
-                    if(length>4096||length>bytes.Length-cursor)throw new InvalidDataException("Component string exceeds bound");
+                    if(length>(encoding=="utf8"?4096:8*1024*1024-8)||length>bytes.Length-cursor)throw new InvalidDataException("Component string exceeds bound");
                     try { _=utf8.GetCharCount(bytes,cursor,(int)length); }catch(DecoderFallbackException error){throw new InvalidDataException("Invalid component UTF8",error);}
                     cursor+=(int)length;
                 }
@@ -60,19 +60,20 @@ namespace RerunXR.Client.Packages
             }
             return (int)count;
         }
-        public string Text(int column)
+        public ReadOnlyMemory<byte> Utf8Bytes(int column)
         {
-            if(Encoding!="utf8")throw new InvalidOperationException("Component is not text");
+            if(Encoding!="utf8"&&Encoding!="utf8_text")throw new InvalidOperationException("Component is not text");
             if(column<0||column>=Count)throw new ArgumentOutOfRangeException(nameof(column));
             int cursor=4;
             for(int i=0;i<=column;i++)
             {
                 int length=(int)BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan(cursor));cursor+=4;
-                if(i==column)return System.Text.Encoding.UTF8.GetString(Bytes,cursor,length);
+                if(i==column)return Bytes.AsMemory(cursor,length);
                 cursor+=length;
             }
             throw new InvalidDataException("Missing normalized string");
         }
+        public string Text(int column)=>System.Text.Encoding.UTF8.GetString(Utf8Bytes(column).Span);
         public double Number(int column)
         {
             if(column<0||column>=Count)throw new ArgumentOutOfRangeException(nameof(column));
@@ -146,38 +147,41 @@ namespace RerunXR.Client.Packages
             if(records[0].Key.CompareTo(page.First)!=0||records[records.Length-1].Key.CompareTo(page.Last)!=0)throw new InvalidDataException("Component page bounds mismatch");
             return records;
         }
-        public async Task VerifyAsync(CancellationToken cancellation)
+        public async Task VerifyAsync(CancellationToken cancellation,Action<NormalizedComponentRow>? inspect=null)
         {
             foreach(var page in pages)
                 foreach(var record in await ReadIndex(page,cancellation).ConfigureAwait(false))
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    _=NormalizedComponentRow.Validate(await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);
+                    var row=new NormalizedComponentRow(record.Key,await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);inspect?.Invoke(row);
                 }
         }
         public Task<IReadOnlyList<NormalizedComponentRow>> RangeAsync(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes=64L*1024*1024)
-            => RangeCore(start,end,bootstrap,cancellation,maximumBytes,null);
+            => RangeCore(start,end,bootstrap,cancellation,maximumBytes,null,null);
         internal Task<IReadOnlyList<NormalizedComponentRow>> RangeChargedAsync(long start,long end,bool bootstrap,CancellationToken cancellation,Action<int> charge)
-            => RangeCore(start,end,bootstrap,cancellation,64L*1024*1024,charge);
-        async Task<IReadOnlyList<NormalizedComponentRow>> RangeCore(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes,Action<int>? charge)
+            => RangeCore(start,end,bootstrap,cancellation,64L*1024*1024,charge,null);
+        /// <summary>Visit bounded payloads one at a time, without retaining the recording's text bodies.</summary>
+        public async Task VisitRangeAsync(long start,long end,bool bootstrap,Action<NormalizedComponentRow> visitor,CancellationToken cancellation,long maximumBytes=128L*1024*1024)
+        {if(visitor==null)throw new ArgumentNullException(nameof(visitor));await RangeCore(start,end,bootstrap,cancellation,maximumBytes,null,visitor).ConfigureAwait(false);}
+        async Task<IReadOnlyList<NormalizedComponentRow>> RangeCore(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes,Action<int>? charge,Action<NormalizedComponentRow>? visitor)
         {
-            if(start>end||maximumBytes<0||maximumBytes>64L*1024*1024)throw new ArgumentOutOfRangeException(nameof(start));
+            if(start>end||maximumBytes<0||maximumBytes>(visitor==null?64L:128L)*1024*1024)throw new ArgumentOutOfRangeException(nameof(start));
             cancellation.ThrowIfCancellationRequested();
-            var result=new List<NormalizedComponentRow>();long bytes=0,cells=0;
+            var result=new List<NormalizedComponentRow>();long bytes=0,cells=0,rowCount=0;
             async Task Add(Record record)
             {
                 cancellation.ThrowIfCancellationRequested();
-                if(result.Count>=1000000||record.Length>maximumBytes-bytes)throw new InvalidDataException("Component query exceeds row/byte admission");
+                if(rowCount>=1000000||record.Length>maximumBytes-bytes)throw new InvalidDataException("Component query exceeds row/byte admission");
                 charge?.Invoke(checked(record.Length+128));
                 var row=new NormalizedComponentRow(record.Key,await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);
                 cells+=row.Count;if(cells>1000000)throw new InvalidDataException("Component query exceeds cell admission");
-                bytes+=row.Bytes.Length;result.Add(row);
+                bytes+=row.Bytes.Length;rowCount++;if(visitor==null)result.Add(row);else visitor(row);
             }
             // Static component rows participate in every range, just as upstream indexed queries do.
             foreach(var page in pages.TakeWhile(p=>p.First.Time==long.MinValue))
                 foreach(var record in await ReadIndex(page,cancellation).ConfigureAwait(false))
                     if(record.Key.Time==long.MinValue)await Add(record).ConfigureAwait(false);
-            if(bootstrap&&result.Count==0)
+            if(bootstrap&&rowCount==0)
             {
                 var page=pages.LastOrDefault(p=>p.First.Time<=start);
                 if(page!=null)
@@ -191,7 +195,7 @@ namespace RerunXR.Client.Packages
             foreach(var page in pages.Where(p=>p.Last.Time>=start&&p.First.Time<=end))
                 foreach(var record in await ReadIndex(page,cancellation).ConfigureAwait(false))
                     if(record.Key.Time!=long.MinValue&&record.Key.Time>=start&&record.Key.Time<=end)await Add(record).ConfigureAwait(false);
-            return result;
+            cancellation.ThrowIfCancellationRequested();return result;
         }
     }
 }

@@ -52,7 +52,7 @@ namespace RerunXR.Client
                 PumpLocalClock();
                 if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock?.BufferAt(presentedLocalFrame.Cursor);
                 localClock?.Suspend();localSuspended=true;
-                CancelLocalPlotRequests();
+                CancelLocalPlotRequests();CancelLocalTextRequests();
             }
             else
             {
@@ -134,6 +134,7 @@ namespace RerunXR.Client
             var backend = localBackend ?? throw new InvalidOperationException("No local source opened");
             var definition = Timelines.SingleOrDefault(d => d.name == name) ?? throw new ArgumentException("Unknown timeline", nameof(name));
             if (cursor < definition.Bounds.Start || cursor > definition.Bounds.End) throw new ArgumentOutOfRangeException(nameof(cursor));
+            if(!playback)CancelLocalTextRequests(true);
             long source = SourceGeneration, query = checked(++QueryGeneration);
             LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
@@ -261,7 +262,7 @@ namespace RerunXR.Client
         }
         void DisposeLocalReplay()
         {
-            DisposeLocalPlotQueries();
+            DisposeLocalPlotQueries();DisposeLocalTextQueries();
             LocalCandidateChanging?.Invoke();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;

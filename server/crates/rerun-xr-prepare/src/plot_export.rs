@@ -15,8 +15,17 @@ use std::{
     path::Path,
 };
 
+#[derive(Clone, serde::Serialize)]
+struct SpoolDescriptor {
+    entity_idx: u32,
+    entity_path: String,
+    source_kind: Value,
+    component: String,
+    encoding: String,
+    default_rgba: Option<[u8; 4]>,
+}
 struct Stream {
-    descriptor: ComponentDescriptor,
+    descriptor: SpoolDescriptor,
     encoding: Encoding,
     scratch: usize,
     rows: u64,
@@ -46,7 +55,39 @@ impl PlotSpool {
         descriptor: ComponentDescriptor,
         rows: &mut Rows<'_>,
     ) -> Result<()> {
-        ensure!(!self.failed, "Plot component spool failed previously");
+        let descriptor = SpoolDescriptor {
+            entity_idx: descriptor.entity_idx,
+            entity_path: descriptor.entity_path,
+            source_kind: serde_json::to_value(descriptor.source_kind)?,
+            component: descriptor.component,
+            encoding: descriptor.encoding,
+            default_rgba: Some(descriptor.default_rgba),
+        };
+        self.append_component(timeline, descriptor, rows)
+    }
+    pub fn append_text(
+        &mut self,
+        timeline: &str,
+        descriptor: rerun_xr_ingest::normalized_text::TextDescriptor,
+        rows: &mut Rows<'_>,
+    ) -> Result<()> {
+        let descriptor = SpoolDescriptor {
+            entity_idx: descriptor.entity_idx,
+            entity_path: descriptor.entity_path,
+            source_kind: serde_json::to_value(descriptor.source_kind)?,
+            component: descriptor.component,
+            encoding: descriptor.encoding,
+            default_rgba: None,
+        };
+        self.append_component(timeline, descriptor, rows)
+    }
+    fn append_component(
+        &mut self,
+        timeline: &str,
+        descriptor: SpoolDescriptor,
+        rows: &mut Rows<'_>,
+    ) -> Result<()> {
+        ensure!(!self.failed, "Component spool failed previously");
         let result = self.append_inner(timeline, descriptor, rows);
         if result.is_err() {
             self.failed = true;
@@ -56,7 +97,7 @@ impl PlotSpool {
     fn append_inner(
         &mut self,
         timeline: &str,
-        descriptor: ComponentDescriptor,
+        descriptor: SpoolDescriptor,
         rows: &mut Rows<'_>,
     ) -> Result<()> {
         let key = (
@@ -64,7 +105,7 @@ impl PlotSpool {
             descriptor.entity_idx,
             descriptor.component.clone(),
         );
-        let kind = serde_json::to_value(descriptor.source_kind)?;
+        let kind = descriptor.source_kind.clone();
         self.sources.entry((timeline.to_owned(),descriptor.entity_idx,kind.to_string())).or_insert_with(||json!({"timeline":timeline,"entity_idx":descriptor.entity_idx,"entity_path":descriptor.entity_path,"kind":kind,"default_rgba":descriptor.default_rgba}));
         if !self.streams.contains_key(&key) {
             ensure!(
@@ -188,13 +229,23 @@ impl PlotSpool {
         Ok(())
     }
     pub fn finish(self, writer: &mut PackageWriter) -> Result<Value> {
+        self.finish_as(writer, "queries/plots.json", 0)
+    }
+    pub fn finish_as(
+        self,
+        writer: &mut PackageWriter,
+        catalogue: &str,
+        first_stream: u32,
+    ) -> Result<Value> {
         ensure!(!self.failed, "Plot component spool failed previously");
         let mut streams = Vec::new();
         let mut total = 0u64;
         for (id, ((timeline, entity, component), stream)) in self.streams.iter().enumerate() {
             let mut output = ComponentWriter::new(
                 writer,
-                id as u32,
+                first_stream
+                    .checked_add(id as u32)
+                    .context("Component stream identity overflow")?,
                 timeline.clone(),
                 *entity,
                 component.clone(),
@@ -228,7 +279,7 @@ impl PlotSpool {
         let sources: Vec<_> = self.sources.into_values().collect();
         let source_count = sources.len();
         writer.write(
-            "queries/plots.json",
+            catalogue,
             &json_bytes(&json!({"schema":1,"sources":sources,"streams":streams}))?,
         )?;
         Ok(json!({"sources":source_count,"streams":count,"rows":total}))
@@ -327,7 +378,17 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                 first.get_or_insert(record.key);
                 last = Some(record.key);
                 let values = reader.read(record.file_id, record.offset, record.length as usize)?;
-                directory.encoding.validate(&values)?;
+                let cells = directory.encoding.validate(&values)?;
+                if directory.encoding == Encoding::Utf8Text {
+                    ensure!(
+                        match directory.component.as_str() {
+                            "TextLog:text" => cells == 0 || cells == 2,
+                            "TextDocument:text" => cells <= 1,
+                            _ => true,
+                        },
+                        "Invalid normalized text row semantics"
+                    );
+                }
             }
             ensure!(
                 first == Some(page.first.read()?) && last == Some(page.last.read()?),
@@ -335,11 +396,11 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
             );
         }
     }
-    if let Some(file) = reader
+    for file in reader
         .manifest
         .files
         .iter()
-        .find(|file| file.path == "queries/plots.json")
+        .filter(|file| file.path == "queries/plots.json" || file.path == "queries/texts.json")
     {
         ensure!(
             reader
@@ -349,13 +410,41 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                 .any(|feature| feature == "component_rows_v1"),
             "Missing normalized component feature declaration"
         );
+        if file.path == "queries/texts.json" {
+            ensure!(
+                reader
+                    .manifest
+                    .required_features
+                    .iter()
+                    .any(|f| f == "text_rows_v1"),
+                "Missing normalized text feature declaration"
+            );
+            let case = reader
+                .manifest
+                .files
+                .iter()
+                .find(|f| f.path == "queries/text-case.json")
+                .context("Missing text case table")?;
+            ensure!(
+                case.length <= rerun_xr_package::MAX_JSON as u64,
+                "Text case table exceeds bound"
+            );
+            let table: rerun_xr_package::text_case::TextCaseTable =
+                reader.read_json(case.id, 0, case.length as usize)?;
+            table.validate()?;
+        }
+        ensure!(
+            file.length <= rerun_xr_package::MAX_JSON as u64,
+            "Query catalogue exceeds bound"
+        );
         let catalogue: Value = reader.read_json(file.id, 0, file.length as usize)?;
         ensure!(catalogue["schema"] == 1, "Unsupported plot catalogue");
-        let mut keys = std::collections::BTreeSet::new();
-        for stream in catalogue["streams"]
+        let mut keys = BTreeMap::new();
+        let streams = catalogue["streams"]
             .as_array()
-            .context("Missing plot streams")?
-        {
+            .context("Missing component streams")?;
+        ensure!(streams.len() <= 16384, "Too many component streams");
+        for stream in streams {
             let id = u32::try_from(
                 stream["directory_file"]
                     .as_u64()
@@ -376,12 +465,122 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                 "Plot component identity differs from its directory"
             );
             ensure!(
-                keys.insert((
-                    directory.timeline_id,
-                    directory.entity_idx,
-                    directory.component
-                )),
-                "Duplicate plot component stream"
+                keys.insert(
+                    (
+                        directory.timeline_id,
+                        directory.entity_idx,
+                        directory.component
+                    ),
+                    directory.encoding
+                )
+                .is_none(),
+                "Duplicate component stream"
+            );
+        }
+        if file.path == "queries/texts.json" {
+            verify_text_sources(reader, &catalogue, &keys)?;
+        }
+    }
+    if reader
+        .manifest
+        .required_features
+        .iter()
+        .any(|f| f == "text_rows_v1")
+    {
+        ensure!(
+            reader
+                .manifest
+                .files
+                .iter()
+                .any(|f| f.path == "queries/texts.json"),
+            "Missing text catalogue"
+        );
+    }
+    Ok(())
+}
+fn verify_text_sources(
+    reader: &rerun_xr_package::PackageReader,
+    catalogue: &Value,
+    streams: &BTreeMap<(String, u32, String), Encoding>,
+) -> Result<()> {
+    let file = reader
+        .manifest
+        .files
+        .iter()
+        .find(|f| f.path == "metadata/recording.json")
+        .context("Missing original recording metadata")?;
+    ensure!(
+        file.length <= rerun_xr_package::MAX_JSON as u64,
+        "Original recording metadata exceeds bound"
+    );
+    let recording: Value = reader.read_json(file.id, 0, file.length as usize)?;
+    let mut original = BTreeMap::new();
+    for entity in recording["entities"]
+        .as_array()
+        .context("Missing original entities")?
+    {
+        let id = u32::try_from(
+            entity["entity_idx"]
+                .as_u64()
+                .context("Invalid original entity identity")?,
+        )?;
+        let path = entity["path"]
+            .as_str()
+            .context("Missing original entity path")?;
+        ensure!(
+            original.insert(id, path).is_none(),
+            "Duplicate original entity identity"
+        );
+    }
+    let sources = catalogue["sources"]
+        .as_array()
+        .context("Missing text sources")?;
+    ensure!(sources.len() <= 8192, "Too many text sources");
+    let mut seen = std::collections::BTreeSet::new();
+    for source in sources {
+        let timeline = source["timeline"]
+            .as_str()
+            .context("Missing text timeline")?;
+        let entity = u32::try_from(
+            source["entity_idx"]
+                .as_u64()
+                .context("Invalid text entity identity")?,
+        )?;
+        let path = source["entity_path"]
+            .as_str()
+            .context("Missing text entity path")?;
+        let kind = source["kind"]
+            .as_str()
+            .context("Missing text source kind")?;
+        ensure!(
+            reader
+                .manifest
+                .timelines
+                .iter()
+                .any(|name| name == timeline)
+                && original.get(&entity) == Some(&path)
+                && seen.insert((timeline, entity, kind)),
+            "Invalid original text source identity/path"
+        );
+        let required: &[(&str, Encoding)] = match kind {
+            "logs" => &[
+                ("TextLog:text", Encoding::Utf8Text),
+                ("TextLog:level", Encoding::Utf8),
+                ("TextLog:color", Encoding::Rgba8),
+                ("RerunXR:effective_clear", Encoding::Bool),
+            ],
+            "documents" => &[
+                ("TextDocument:text", Encoding::Utf8Text),
+                ("TextDocument:media_type", Encoding::Utf8),
+                ("RerunXR:effective_clear", Encoding::Bool),
+            ],
+            _ => anyhow::bail!("Unknown normalized text source kind"),
+        };
+        for (component, encoding) in required {
+            ensure!(
+                streams.get(&(timeline.to_owned(), entity, (*component).to_owned()))
+                    == Some(encoding),
+                "Missing or incorrectly encoded text component"
             );
         }
     }

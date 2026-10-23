@@ -34,8 +34,7 @@ impl StoreHub {
             .find(|(id, _)| id.to_string() == store && id.is_recording())
             .context("Unknown placement recording")?;
         let name = rec
-            .db
-            .timelines()
+            .query_timelines()
             .into_keys()
             .find(|name| name.as_str() == timeline)
             .context("Unknown placement timeline")?;

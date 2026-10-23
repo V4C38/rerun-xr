@@ -67,10 +67,13 @@ namespace RerunXR.Client
         Task<LocalPlotQueryProvider> GetLocalPlotProvider()
         {
             if(localPlotProvider!=null)return localPlotProvider;
-            var channels=new JArray();
-            foreach(var entity in Scene.Representations.Where(e=>e.kind=="series"))
-                if(entity.Parameters["channels"] is JArray source)foreach(var channel in source)channels.Add(channel.DeepClone());
-            return localPlotProvider=LocalPlotQueryProvider.OpenAsync(localStore??throw new InvalidOperationException("Local recording closed"),connectionLifetime.Token,channels);
+            var sources=Scene.Representations.Where(e=>e.kind=="series").Select(e=>e.Parameters["channels"]).OfType<JArray>().ToArray();
+            var store=localStore??throw new InvalidOperationException("Local recording closed");var cancellation=connectionLifetime.Token;
+            return localPlotProvider=Task.Run(()=>
+            {
+                var channels=new JArray();foreach(var source in sources)foreach(var channel in source)channels.Add(channel.DeepClone());
+                return LocalPlotQueryProvider.OpenAsync(store,cancellation,channels);
+            },cancellation);
         }
         async Task PumpLocalPlot(PlotView state)
         {

@@ -357,6 +357,92 @@ impl PreparationSource {
             .with_metadata(|hub| hub.rich_plot_sources(store, &paths))
     }
 
+    pub fn text_sources(&self) -> Result<Vec<rerun_xr_ingest::normalized_text::TextSource>> {
+        use rerun_xr_ingest::normalized_text::{TextKind, TextSource};
+        let layout = self
+            .client
+            .layout
+            .as_ref()
+            .context("Missing component layout")?;
+        let mut sources = std::collections::BTreeMap::new();
+        for (view, paths) in &layout.text_log_views {
+            if !self.client.subscribed.contains(view) {
+                continue;
+            }
+            for path in paths {
+                let id = *self
+                    .client
+                    .entities
+                    .get(path)
+                    .context("Missing text source identity")?;
+                sources.insert(
+                    (id, TextKind::Logs),
+                    TextSource {
+                        entity_idx: id,
+                        path: path.clone(),
+                        kind: TextKind::Logs,
+                    },
+                );
+            }
+        }
+        for (view, path) in &layout.document_views {
+            if !self.client.subscribed.contains(view) {
+                continue;
+            }
+            let id = *self
+                .client
+                .entities
+                .get(path)
+                .context("Missing document source identity")?;
+            sources.insert(
+                (id, TextKind::Documents),
+                TextSource {
+                    entity_idx: id,
+                    path: path.clone(),
+                    kind: TextKind::Documents,
+                },
+            );
+        }
+        Ok(sources.into_values().collect())
+    }
+    pub async fn visit_text_components(
+        &mut self,
+        timeline: &str,
+        window: [i64; 2],
+        sources: &[rerun_xr_ingest::normalized_text::TextSource],
+        visitor: impl FnMut(
+            rerun_xr_ingest::normalized_text::TextDescriptor,
+            &mut rerun_xr_ingest::normalized_plots::Rows<'_>,
+        ) -> Result<()>,
+    ) -> Result<()> {
+        ensure!(
+            sources.len() <= 64,
+            "Normalize at most64 text sources per query"
+        );
+        let allowed = self.text_sources()?;
+        let mut chosen = BTreeSet::new();
+        for source in sources {
+            ensure!(
+                allowed.contains(source),
+                "Text source was not selected by the fixed preparation profile"
+            );
+            ensure!(
+                chosen.insert((source.entity_idx, source.kind)),
+                "Duplicate normalized text source"
+            );
+        }
+        let paths = sources
+            .iter()
+            .map(|s| (s.entity_idx, s.path.clone()))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        self.with_component_snapshot(timeline, window, paths, |hub, store| {
+            hub.visit_normalized_text_components(store, timeline, sources, window, visitor)
+        })
+        .await
+    }
+
     /// Normalize one bounded plot-source interval without assembling/rendering a SERS window.
     /// A separate source instance keeps temporary query state and source-memory leases out of scene export.
     pub async fn visit_plot_components(
@@ -369,6 +455,45 @@ impl PreparationSource {
             &mut rerun_xr_ingest::normalized_plots::Rows<'_>,
         ) -> Result<()>,
     ) -> Result<()> {
+        ensure!(
+            sources.len() <= 64,
+            "Normalize at most64 plot sources per query"
+        );
+        let allowed = self.plot_sources()?;
+        let mut chosen = BTreeSet::new();
+        for source in sources {
+            ensure!(
+                allowed
+                    .iter()
+                    .any(|candidate| candidate.entity_idx == source.entity_idx
+                        && candidate.path == source.path
+                        && candidate.kind == source.kind),
+                "Component source was not selected by the fixed preparation profile"
+            );
+            ensure!(
+                chosen.insert((source.entity_idx, format!("{:?}", source.kind))),
+                "Duplicate normalized source selection"
+            );
+        }
+        let paths: Vec<_> = sources
+            .iter()
+            .map(|source| (source.entity_idx, source.path.clone()))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        self.with_component_snapshot(timeline, window, paths, |hub, store| {
+            hub.visit_normalized_plot_components(store, timeline, sources, window, visitor)
+        })
+        .await
+    }
+
+    async fn with_component_snapshot<T>(
+        &mut self,
+        timeline: &str,
+        window: [i64; 2],
+        paths: Vec<(u32, String)>,
+        operation: impl FnOnce(&mut rerun_xr_ingest::StoreHub, &str) -> Result<T>,
+    ) -> Result<T> {
         use rerun_xr_ingest::paging::{
             plan::{PageEntity, PagePlan},
             snapshot::PageCache,
@@ -403,32 +528,6 @@ impl PreparationSource {
             .store
             .clone()
             .context("Missing component recording")?;
-        ensure!(
-            sources.len() <= 64,
-            "Normalize at most64 plot sources per query"
-        );
-        let allowed = self.plot_sources()?;
-        let mut chosen = BTreeSet::new();
-        for source in sources {
-            ensure!(
-                allowed
-                    .iter()
-                    .any(|candidate| candidate.entity_idx == source.entity_idx
-                        && candidate.path == source.path
-                        && candidate.kind == source.kind),
-                "Component source was not selected by the fixed preparation profile"
-            );
-            ensure!(
-                chosen.insert((source.entity_idx, format!("{:?}", source.kind))),
-                "Duplicate normalized source selection"
-            );
-        }
-        let paths: Vec<_> = sources
-            .iter()
-            .map(|source| (source.entity_idx, source.path.clone()))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
         let source = self
             .owner
             .source()
@@ -476,9 +575,7 @@ impl PreparationSource {
             .as_mut()
             .unwrap()
             .reserve_working(working_bytes, &ticket)?;
-        snapshot.run(|hub| {
-            hub.visit_normalized_plot_components(&store, timeline, sources, window, visitor)
-        })
+        snapshot.run(|hub| operation(hub, &store))
     }
 
     /// Stream original source clocks without the historical two-million-timestamp materialization.

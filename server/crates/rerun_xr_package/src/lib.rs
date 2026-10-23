@@ -5,6 +5,7 @@ pub mod index;
 pub mod json;
 pub mod spool;
 pub mod state;
+pub mod text_case;
 pub mod timeline;
 
 use anyhow::{Context, Result, ensure};

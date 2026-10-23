@@ -62,7 +62,7 @@ namespace RerunXR.Presentation
             var owner=Session;
             var work = localPreparationTask;
             if (work != null) try { await work; } catch (Exception) { }
-            if(owner!=null)await owner.StopLocalPlotQueriesAsync();
+            if(owner!=null)await owner.StopLocalQueriesAsync();
             localPackageStore?.Dispose(); localPackageStore = null;
             localLibraryLease?.Dispose(); localLibraryLease = null;localInstalledIdentity=null;
         }

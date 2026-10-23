@@ -35,7 +35,7 @@ static class LocalPlotChecks
     public static async Task Run(string root)
     {
         string package=Path.Combine(root,"package");var metadata=JObject.Parse(File.ReadAllText(Path.Combine(package,"manifest.json")));
-        var supported=new HashSet<string>{"component_rows_v1","query_anchors_v1","entity_attachments","multi_view","recorded_blueprint","retained_placements","instance_poses","typed_depth","rich_series","capsule_dimensions","line_radii","transform_axes","arrow_radii","tensor_slices","graph_panels","geo_maps","state_timelines","bar_charts","component_mappings","table_panels","splats","volumes","volume_f16"};
+        var supported=new HashSet<string>{"text_rows_v1","component_rows_v1","query_anchors_v1","entity_attachments","multi_view","recorded_blueprint","retained_placements","instance_poses","typed_depth","rich_series","capsule_dimensions","line_radii","transform_axes","arrow_radii","tensor_slices","graph_panels","geo_maps","state_timelines","bar_charts","component_mappings","table_panels","splats","volumes","volume_f16"};
         var manifest=new PackageManifest(File.ReadAllBytes(Path.Combine(package,"manifest.json")),supported);
         using var store=new LocalPackageStore(package,manifest);await store.VerifyAsync(default);
         var reference=JObject.Parse(File.ReadAllText(Path.Combine(root,"reference.json")));var cases=(JArray)reference["cases"]!;

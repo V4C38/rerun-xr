@@ -253,11 +253,13 @@ static class PackageChecks
                 if(next==null)continue;
                 lookaheadRuns++;
                 Check(next.Cursor>active.Bounds.Start&&!session.LocalBuffering,"Lookahead buffered before its deadline");
+                Check(session.LocalPresentationCoversCursor,"Initial presented epoch does not cover the clock");
                 long future=next.Cursor;
                 session.MarkLocalCandidateStaged(session.SceneRevision);
                 clock.Ticks+=checked((long)decimal.Ceiling(((decimal)future-active.Bounds.Start)/((decimal)speed)))+1;
                 session.PumpLocalClock();long expected=session.Timeline.Current.t;
                 Check(session.LocalCandidateDue&&!session.LocalBuffering,"Ready lookahead entered buffering");
+                Check(!session.LocalPresentationCoversCursor,"Expired front epoch still claims the next state boundary");
                 session.MarkPresented(session.SceneRevision);
                 Check(session.Scene.Cursor==future&&session.Timeline.Current.t==expected,"Commit reanchored a healthy playback clock");
                 long generation=session.QueryGeneration;
@@ -272,6 +274,7 @@ static class PackageChecks
                 session.PumpLocalClock();Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"Missing staged deadline did not freeze coherent front");
                 session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
                 Check(!session.LocalBuffering&&session.Timeline.Current.t==due,"Underrun did not resume at the ready candidate");
+                Check(session.LocalPresentationCoversCursor,"Resumed epoch does not cover its exact original boundary");
             }
             await session.SetPlayingAsync(false,default);
             Console.WriteLine($"Local lookahead speed cases exercised: {lookaheadRuns}; clock continuity and underrun checks passed");

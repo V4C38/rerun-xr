@@ -550,6 +550,8 @@ A row payload begins with a little-endian u32 cell count, followed by a homogene
 
 Index pages remain at most 1 MiB and row packs/payloads at most 8 MiB. A requested range admits at most one million rows/cells and 64 MiB of raw result bytes. Static source rows participate in every range; style bootstrap adds the greatest original row key at/before the lower bound, while scalar/variance data do not bootstrap. Package readers do not infer styled results from previously rendered plot windows. Exports with plot sources now require `rich_series` and declare `component_rows_v1`. The local provider bootstraps effective clears as well as style components, matching upstream latest-at suppression after a pre-window clear. Scalar/variance data never bootstrap. The new SDK-corpus Unity gate passes; broader example/device acceptance remains pending, and it does not complete the remaining interactive providers.
 
+Merged responsiveness checkpoint (`06f83ac` plus interval-coverage correction): 685 Rust tests passed (21 ignored), the full portable suite passed, and the active Go2 package exercised 0.5×/1×/2× lookahead plus underrun recovery. `Builds/standalone/merged-local-plots-v2` passed the actual Unity plot gate. `Builds/standalone/merged-source-switch-v4` passed local → host → local → host, including offline playback to the exported interval end. Local loading now tests whether the presented epoch covers the continuous cursor, rather than requiring equality with its original state timestamp. Portable checks reject the old epoch at the next indexed boundary. These receipts do not qualify complete exports or emulator/hardware playback.
+
 ## 10. Downloaded library and optional remote packages
 
 ### 10.1 Installed library

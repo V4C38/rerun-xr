@@ -37,6 +37,11 @@ namespace RerunXR.Client
             ApplyLocalTime();
         }
         double localSpeed = 1;
+        /// <summary>The displayed state covers the continuous clock until the next indexed change.</summary>
+        public bool LocalPresentationCoversCursor => IsLocal && presentedLocalFrame != null
+            && Timeline.Current.timeline == presentedLocalFrame.Timeline
+            && Timeline.Current.t >= presentedLocalFrame.Cursor
+            && (!presentedLocalFrame.NextCursor.HasValue || Timeline.Current.t < presentedLocalFrame.NextCursor.Value);
         public bool LocalPlayingIntent => localPlayingIntent;
         public bool IsLocal => localStore != null;
         public bool LocalBuffering => localUnderrun || (!localPlaybackCandidate && (localPreparing || PendingLocalFrame != null));

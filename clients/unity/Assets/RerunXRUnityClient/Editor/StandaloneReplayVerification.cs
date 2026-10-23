@@ -48,7 +48,7 @@ namespace RerunXR.Spikes.Editor
         static void Verify(WorkspacePresenter p)
         {
             Require(p.Session.IsLocal && p.Session.Hello == null,"local source fabricated a host handshake");
-            Require(p.Session.Scene.MatchesCursor(p.Session.Timeline.Current.timeline,p.Session.Timeline.Current.t),"presented epoch and cursor differ");
+            Require(p.Session.LocalPresentationCoversCursor,"presented epoch does not cover the playback cursor: "+p.Session.LocalReplayDiagnostics);
             var transport = typeof(RerunXRSession).GetField("hostTransport",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(p.Session);
             Require(transport.GetType().GetField("socket",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(transport)==null,"local source created network transport");
             var reps = p.Session.Scene.Representations;

@@ -74,7 +74,7 @@ namespace RerunXR.Presentation
                 return false;
             }
         }
-        public bool Loading => Session?.LocalBuffering==true || (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t)) || dirty || (Session != null && Session.PresentationSceneRevision != appliedSceneRevision) || VideoPending;
+        public bool Loading => Session?.LocalBuffering==true || (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !(Session.IsLocal ? Session.LocalPresentationCoversCursor : Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t))) || dirty || (Session != null && Session.PresentationSceneRevision != appliedSceneRevision) || VideoPending;
         long appliedSceneRevision;
         long meshSceneRevision=-1;
         bool meshMembershipDirty=true;

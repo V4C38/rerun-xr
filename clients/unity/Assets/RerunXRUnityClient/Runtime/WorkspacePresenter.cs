@@ -717,11 +717,12 @@ namespace RerunXR.Presentation
         public void RestoreViews() => WorkspacePanels?.RestoreViews();
         public void ChangeSelectedClassRate(int direction)
         {
+            if(Session?.IsLocal==true){Status="This recording uses fixed prepared quality";return;}
             var name = SelectedRateClass();
             if (name == null || !Session.Scene.ClassRates.TryGetValue(name,out var cap)) return;
-            var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "depth" || name == "splats" || name == "geo" || name == "video_transcoded") ? 5 : 10;
+            if(!RerunXRSession.TryClassRateMaximum(name,out var maximum))return;
             var next = Mathf.Clamp(cap + (direction < 0 ? -1 : 1), Mathf.CeilToInt((float)Session.Scene.MinimumRate), maximum);
-            if (next != cap) {SetDesiredLoadRate(name,next);SendReplayControl(new { type="budget_request", rates=new Dictionary<string,int> {{name,next}} });}
+            if (next != cap) {SetDesiredLoadRate(name,next);ExecuteReplayControl((session,cancellation)=>session.SetClassRatesAsync(new Dictionary<string,int>{{name,next}},cancellation));}
         }
         void RefreshSelectionDetails()
         {
@@ -731,9 +732,9 @@ namespace RerunXR.Presentation
             if (rep == null) {RefreshSplatControls(false);WorkspacePanels.SetSelectionDetails("Select a source to inspect delivery",0,false);return;}
             RefreshSplatControls(true);
             var name = SelectedRateClass(); var cap=0;
-            var enabled = name != null && Session.Scene.ClassRates.TryGetValue(name,out cap);
+            var enabled = Session.SupportsDynamicQuality && name != null && RerunXRSession.TryClassRateMaximum(name,out _) && Session.Scene.ClassRates.TryGetValue(name,out cap);
             var label = name == "points" ? "Spatial class (points/lines/instances)" : name == null ? "Recorded series" : name+" class";
-            WorkspacePanels.SetSelectionDetails($"{rep.Parameters["entity_path"]}  ·  {rep.rate.delivered_hz:0.#}/{rep.rate.source_hz:0.#} Hz\n{rep.density.delivered}/{rep.density.source} {rep.density.unit}  ·  {label}"+(enabled?$" cap {cap} Hz (all sources)":""),cap,enabled);
+            WorkspacePanels.SetSelectionDetails($"{rep.Parameters["entity_path"]}  ·  {rep.rate.delivered_hz:0.#}/{rep.rate.source_hz:0.#} Hz\n{rep.density.delivered}/{rep.density.source} {rep.density.unit}  ·  {label}"+(enabled?$" cap {cap} Hz (all sources)":""),cap,enabled,Session.IsLocal);
         }
         public void SetDominantHand(bool right) => SetDominantHand(right, true);
         void SetDominantHand(bool right, bool persist)

@@ -228,6 +228,13 @@ static class PackageChecks
             var initial = JObject.FromObject(session.Scene.Entities.Values.First());
             var active = session.ActiveTimeline!;
             long query = session.QueryGeneration, revision = session.SceneRevision;
+            Check(!session.SupportsDynamicQuality,"Local source advertised dynamic quality");
+            var fixedProfile=session.FixedReplayProfile?.DeepClone();
+            try{await session.SetClassRatesAsync(new Dictionary<string,int>{{"points",1}},default);throw new Exception("Local class rate changed");}catch(NotSupportedException){}
+            try{await session.SetSplatQualityAsync(1234,null,default);throw new Exception("Local splat quality changed");}catch(NotSupportedException){}
+            await session.SelectRecordingAsync(store.Manifest.StoreId,default);
+            try{await session.SelectRecordingAsync("other-package",default);throw new Exception("Local recording identity changed");}catch(ArgumentException){}
+            Check(query==session.QueryGeneration&&revision==session.SceneRevision&&JToken.DeepEquals(fixedProfile,session.FixedReplayProfile)&&TransportTestAccess.Get(session)==null,"Rejected typed local command changed source/quality or created transport");
             long invalid = active.Bounds.End < long.MaxValue ? active.Bounds.End + 1 : active.Bounds.Start - 1;
             try { await session.SeekAsync(active.name, invalid, default); throw new Exception("Out-of-range local seek succeeded"); }
             catch (ArgumentOutOfRangeException) { }

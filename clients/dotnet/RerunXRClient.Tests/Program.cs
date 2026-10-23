@@ -14,6 +14,7 @@ if (args.Length == 2 && args[0] == "package-generated") { await PackageChecks.Ru
 if (args.Length == 2 && args[0] == "package-prepared") { await PackageChecks.RunPrepared(args[1]); return; }
 
 await TransportRecoveryChecks.Run();
+await ReplayControlChecks.Run();
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
 static void RejectControl(Action action,string message){try{action();}catch(ControlRequestException error)when(error.Code=="request_failed"){return;}throw new Exception(message);}

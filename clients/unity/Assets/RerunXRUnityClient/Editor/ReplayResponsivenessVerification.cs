@@ -17,6 +17,7 @@ namespace RerunXR.Spikes.Editor
     {
         const string Active="rerunxr.responsiveness.verify";
         static int stage,stable;
+        static bool qualitySelected;
         static Task opening;
         static long target;
         static double started,deadline;
@@ -47,6 +48,7 @@ namespace RerunXR.Spikes.Editor
         {
             await p.Session.SetViewsAsync(p.Session.Layout.Views.Keys,CancellationToken.None);
             await p.Session.SetPlayingAsync(false,CancellationToken.None);
+            await p.Session.SetClassRatesAsync(new System.Collections.Generic.Dictionary<string,int>{{"points",9}},CancellationToken.None);
             // This fixture connects directly to its owned loopback host, bypassing the wizard's success callback.
             p.ConnectionWizard.gameObject.SetActive(false);
         }
@@ -72,6 +74,15 @@ namespace RerunXR.Spikes.Editor
                 File.WriteAllText(Path.Combine(Output,"progress.json"),JsonConvert.SerializeObject(new{stage,p.Ready,p.Loading,p.Status,p.PresentationError,local=p.Session?.LocalReplayDiagnostics}));
                 if(!p.Ready||p.Loading||p.motion.Opacity<.99f||++stable<4)return;
                 if(stage==1){
+                    Require(p.Session.SupportsDynamicQuality==Host,"Source quality capability differs");
+                    if(Host&&(!p.Session.Scene.ClassRates.TryGetValue("points",out var cap)||cap!=9))return;
+                    if(!Host){
+                        if(!qualitySelected){var entity=p.Session.Scene.Representations.First(e=>e.rate!=null&&e.density!=null);p.SetSelection(entity.Key);qualitySelected=true;return;}
+                        if(!p.WorkspacePanels.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t=>t.text=="Fixed prepared quality"))return;
+                        long generation=p.Session.QueryGeneration,revision=p.Session.SceneRevision;p.ChangeSelectedClassRate(1);
+                        Require(p.Session.QueryGeneration==generation&&p.Session.SceneRevision==revision,"Local fixed quality changed source state");
+                        Require(p.WorkspacePanels.GetComponentsInChildren<UnityEngine.UI.Text>().Any(t=>t.text=="Fixed prepared quality"),"Local fixed quality explanation missing");
+                    }
                     ReplayTrace.Enable(true);target=p.NavigationBounds.AtFraction(.25);started=EditorApplication.timeSinceStartup;
                     Gesture(p,.25f,.25f);
                     Require(p.RequestedCursor.HasValue,"Pointer did not acknowledge target; routed kind="+p.GetComponent<TimelinePointerInput>().LastTargetKind+", interactive="+p.Timeline.Interactive);
@@ -104,7 +115,7 @@ namespace RerunXR.Spikes.Editor
                 }
                 if(stage==6){
                     if(p.TimelineSeekPending||p.Session.Timeline.Current.mode!="paused")return;
-                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",mode=Host?"host":"local",checks=new[]{"real pointer router","immediate requested cursor","stationary hold dedup","exact click presentation","viewport does not seek","exact final drag release","bounded dispatch","play during pending seek","preserve playing gesture intent","pause during pending seek"},seconds=EditorApplication.timeSinceStartup-started,hardware_verified=false},Formatting.Indented));
+                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",mode=Host?"host":"local",checks=new[]{"real pointer router","immediate requested cursor","stationary hold dedup","exact click presentation","viewport does not seek","exact final drag release","bounded dispatch","source quality capability and controls","play during pending seek","preserve playing gesture intent","pause during pending seek"},seconds=EditorApplication.timeSinceStartup-started,hardware_verified=false},Formatting.Indented));
                     SessionState.SetBool(Active,false);ReplayTrace.Enable(false);EditorApplication.Exit(0);
                 }
             }catch(Exception error){File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="failed",stage,error=error.ToString()},Formatting.Indented));SessionState.SetBool(Active,false);Debug.LogException(error);EditorApplication.Exit(1);}

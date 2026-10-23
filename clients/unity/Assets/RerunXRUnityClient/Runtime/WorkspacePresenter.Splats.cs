@@ -50,8 +50,8 @@ namespace RerunXR.Presentation
             catch(Exception error){if(ReferenceEquals(owner,Session))Debug.LogWarning("Splat view transport: "+error.Message);}
         }
         bool SelectedHasSplats()=>Session!=null&&SelectedEntity.HasValue&&Session.Scene.Representations.Any(e=>e.entity_idx==SelectedEntity.Value.EntityIndex&&e.kind=="splats");
-        public void ChangeSplatDensity(int direction){if(Session==null||!SelectedHasSplats())return;var current=Session.Scene.MaximumSplats;var next=Mathf.Clamp(current+(direction<0?-125000:125000),1,1000000);if(next!=current)SendReplayControl(new{type="budget_request",budgets=new{max_splats=next}});}
-        public void ChangeSplatDegree(int direction){if(Session==null||!SelectedHasSplats())return;var current=Session.Scene.MaximumSplatDegree;var next=Mathf.Clamp(current+(direction<0?-1:1),0,3);if(next!=current)SendReplayControl(new{type="budget_request",budgets=new{max_splat_sh_degree=next}});}
-        void RefreshSplatControls(bool visible){if(WorkspacePanels==null||Session==null)return;WorkspacePanels.SetSplatControls(Session.Scene.MaximumSplats,Session.Scene.MaximumSplatDegree,visible&&SelectedHasSplats());}
+        public void ChangeSplatDensity(int direction){if(Session==null||!Session.SupportsDynamicQuality||!SelectedHasSplats())return;var current=Session.Scene.MaximumSplats;var next=Mathf.Clamp(current+(direction<0?-125000:125000),1,1000000);if(next!=current)ExecuteReplayControl((session,cancellation)=>session.SetSplatQualityAsync(next,null,cancellation));}
+        public void ChangeSplatDegree(int direction){if(Session==null||!Session.SupportsDynamicQuality||!SelectedHasSplats())return;var current=Session.Scene.MaximumSplatDegree;var next=Mathf.Clamp(current+(direction<0?-1:1),0,3);if(next!=current)ExecuteReplayControl((session,cancellation)=>session.SetSplatQualityAsync(null,next,cancellation));}
+        void RefreshSplatControls(bool visible){if(WorkspacePanels==null||Session==null)return;WorkspacePanels.SetSplatControls(Session.Scene.MaximumSplats,Session.Scene.MaximumSplatDegree,visible&&Session.SupportsDynamicQuality&&SelectedHasSplats());}
     }
 }

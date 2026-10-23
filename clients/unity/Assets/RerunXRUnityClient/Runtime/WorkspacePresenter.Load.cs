@@ -62,7 +62,7 @@ namespace RerunXR.Presentation
         async Task SendLoadBudget(LoadBudgetDecision decision)
         {
             var session=Session;if(session==null||lifetime==null)return;var cancellation=lifetime.Token;var epoch=loadEpoch;
-            try{await session.SendAsync(new{type="budget_request",rates=decision.Rates},cancellation);}
+            try{await session.SetClassRatesAsync(decision.Rates,cancellation);}
             catch(OperationCanceledException){}
             catch(Exception error){if(Session==session&&loadEpoch==epoch&&!cancellation.IsCancellationRequested){loadGovernor.Reject(Time.unscaledTimeAsDouble);loadDiagnostic="Load adjustment failed";Status=error.Message;}}
         }

@@ -73,7 +73,7 @@ namespace RerunXR.Presentation
                 var name=(string)c["name"];var value=(int)c["hz"];SetDesiredLoadRate(name,value);
                 bool MatchesRate()=>session.NetworkNegotiated?(int?)session.NetworkStatus?["budget"]?["desired_rates"]?[name]==value:session.Scene.ClassRates.TryGetValue(name,out var rate)&&rate==value;
                 if(MatchesRate())return;
-                await session.SendAsync(new{type="budget_request",rates=new Dictionary<string,int>{{name,value}}},cancellation);
+                await session.SetClassRatesAsync(new Dictionary<string,int>{{name,value}},cancellation);
                 await Accepted(MatchesRate);
             }else if(intent.Kind=="entity_rate"){
                 var id=++rateSerial;bool acknowledged=false;Action<ulong,uint,EntityRate> observe=(request,index,rate)=>{if(request==id&&index==entity.Value)acknowledged=true;};session.EntityRateReceived+=observe;

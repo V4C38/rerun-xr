@@ -51,7 +51,7 @@ namespace RerunXR.Presentation
 
         public event Action<int> RateStepRequested;
         public string SelectionDetailsText=>selectionDetails==null?"":selectionDetails.text;
-        public void SetSelectionDetails(string text,int cap,bool enabled){if(selectionDetails==null)return;selectionDetails.text=text??"Select a source";capLabel.text=$"CLASS cap: {cap} Hz";rateEnabled=enabled;capLabel.color=enabled?theme.text:theme.textSubdued;capMinus.color=capPlus.color=enabled?theme.panel:theme.title;}
+        public void SetSelectionDetails(string text,int cap,bool enabled,bool fixedQuality=false){if(selectionDetails==null)return;selectionDetails.text=text??"Select a source";capLabel.text=fixedQuality?"Fixed prepared quality":$"CLASS cap: {cap} Hz";rateEnabled=enabled;capLabel.color=enabled?theme.text:theme.textSubdued;capMinus.color=capPlus.color=enabled?theme.panel:theme.title;}
         RerunTheme theme;
         string filter="",recordingId="";
         int offset,hoverRow=-1,hoverView=-1;

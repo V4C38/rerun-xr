@@ -43,8 +43,8 @@ namespace RerunXR.Presentation
                         if(Session!=owner||command!=recordingCommand)continue;
                         if(owner.Links.Current.HasValue)await owner.Links.LeaveAsync(cancellation);
                         if(Session!=owner||command!=recordingCommand)continue;
-                        if(target.Store==null)await owner.SendAsync(new{type="subscribe_request",views=Array.Empty<uint>()},cancellation);
-                        else await owner.SendAsync(new{type="recording_request",store_id=target.Store},cancellation);
+                        if(target.Store==null)await owner.SetViewsAsync(Array.Empty<uint>(),cancellation);
+                        else await owner.SelectRecordingAsync(target.Store,cancellation);
                     }
                     catch(OperationCanceledException){}
                     catch(Exception error){if(Session==target.Owner&&target.Serial==recordingCommand){target.Owner.RecordingBrowser.Fail(error.Message);Status=error.Message;ShowRecordings();}}

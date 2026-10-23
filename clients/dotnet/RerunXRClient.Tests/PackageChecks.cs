@@ -85,6 +85,7 @@ static class PackageChecks
         }
         finally { Directory.Delete(root, true); }
 
+        await ComponentRowChecks.Run();
         ClockChecks();
         ProvenanceChecks();
         ImageDemandChecks();

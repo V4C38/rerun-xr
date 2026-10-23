@@ -1,0 +1,183 @@
+#nullable enable
+using System;
+using System.Buffers.Binary;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+
+namespace RerunXR.Client.Packages
+{
+    public readonly struct ComponentRowKey : IComparable<ComponentRowKey>
+    {
+        public long Time { get; }
+        public ulong High { get; }
+        public ulong Low { get; }
+        public ComponentRowKey(long time, ulong high, ulong low) { Time=time; High=high; Low=low; }
+        public int CompareTo(ComponentRowKey other) { int result=Time.CompareTo(other.Time);if(result!=0)return result;result=High.CompareTo(other.High);return result!=0?result:Low.CompareTo(other.Low); }
+        internal static ComponentRowKey Read(JToken token)
+        {
+            string time=PackageManifest.Text(token["time"],21), id=PackageManifest.Text(token["row_id"],32);
+            if(id.Length!=32||id.Any(c=>!(c>='0'&&c<='9'||c>='a'&&c<='f'))||!long.TryParse(time,NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out long t))throw new InvalidDataException("Invalid original component row key");
+            return new ComponentRowKey(t,ulong.Parse(id.Substring(0,16),NumberStyles.HexNumber,CultureInfo.InvariantCulture),ulong.Parse(id.Substring(16),NumberStyles.HexNumber,CultureInfo.InvariantCulture));
+        }
+    }
+    public sealed class NormalizedComponentRow
+    {
+        public ComponentRowKey Key { get; }
+        public byte[] Bytes { get; }
+        public int Count { get; }
+        public string Encoding { get; }
+        internal NormalizedComponentRow(ComponentRowKey key, byte[] bytes, string encoding)
+        { Key=key;Bytes=bytes;Encoding=encoding;Count=Validate(bytes,encoding); }
+        internal static int Validate(byte[] bytes,string encoding)
+        {
+            if(bytes.Length<4||bytes.Length>8*1024*1024)throw new InvalidDataException("Invalid normalized component row length");
+            uint count=BinaryPrimitives.ReadUInt32LittleEndian(bytes);
+            if(count>1000000)throw new InvalidDataException("Component row exceeds cell admission");
+            int width=encoding switch {"f64"=>8,"f32" or "u32" or "rgba8"=>4,"u8" or "bool"=>1,"utf8"=>0,_=>throw new InvalidDataException("Unsupported component encoding")};
+            if(width!=0)
+            {
+                if(bytes.Length!=4+(long)count*width)throw new InvalidDataException("Component vector length mismatch");
+                if(encoding=="bool"&&bytes.Skip(4).Any(b=>b>1))throw new InvalidDataException("Invalid normalized boolean");
+            }
+            else
+            {
+                var utf8=new UTF8Encoding(false,true);int cursor=4;
+                for(uint i=0;i<count;i++)
+                {
+                    if(cursor>bytes.Length-4)throw new InvalidDataException("Truncated component string");
+                    uint length=BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(cursor));cursor+=4;
+                    if(length>4096||length>bytes.Length-cursor)throw new InvalidDataException("Component string exceeds bound");
+                    try { _=utf8.GetCharCount(bytes,cursor,(int)length); }catch(DecoderFallbackException error){throw new InvalidDataException("Invalid component UTF8",error);}
+                    cursor+=(int)length;
+                }
+                if(cursor!=bytes.Length)throw new InvalidDataException("Trailing component string data");
+            }
+            return (int)count;
+        }
+        public string Text(int column)
+        {
+            if(Encoding!="utf8")throw new InvalidOperationException("Component is not text");
+            if(column<0||column>=Count)throw new ArgumentOutOfRangeException(nameof(column));
+            int cursor=4;
+            for(int i=0;i<=column;i++)
+            {
+                int length=(int)BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan(cursor));cursor+=4;
+                if(i==column)return System.Text.Encoding.UTF8.GetString(Bytes,cursor,length);
+                cursor+=length;
+            }
+            throw new InvalidDataException("Missing normalized string");
+        }
+        public double Number(int column)
+        {
+            if(column<0||column>=Count)throw new ArgumentOutOfRangeException(nameof(column));
+            return Encoding switch {
+                "f64"=>BitConverter.Int64BitsToDouble(BinaryPrimitives.ReadInt64LittleEndian(Bytes.AsSpan(4+column*8))),
+                "f32"=>BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(Bytes.AsSpan(4+column*4))),
+                "u32"=>BinaryPrimitives.ReadUInt32LittleEndian(Bytes.AsSpan(4+column*4)),
+                "u8" or "bool"=>Bytes[4+column],_=>throw new InvalidOperationException("Component is not numeric")};
+        }
+    }
+
+    /// <summary>Bounded original component ranges with RowId ties, static rows and latest-at bootstrap.
+    /// Query providers interpret component semantics; this reader never coalesces equal timestamps.</summary>
+    public sealed class PackageComponentReader
+    {
+        sealed class Page { public uint File;public ComponentRowKey First,Last;public int Count; }
+        readonly struct Record
+        {
+            internal readonly ComponentRowKey Key;internal readonly uint File;internal readonly int Length;internal readonly ulong Offset;
+            internal Record(ReadOnlySpan<byte> bytes)
+            {
+                Key=new ComponentRowKey(BinaryPrimitives.ReadInt64LittleEndian(bytes),BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(16)),BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(8)));
+                File=BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(24));uint length=BinaryPrimitives.ReadUInt32LittleEndian(bytes.Slice(28));
+                if(length<4||length>8*1024*1024)throw new InvalidDataException("Invalid component record length");
+                Length=(int)length;Offset=BinaryPrimitives.ReadUInt64LittleEndian(bytes.Slice(32));
+            }
+        }
+        readonly IPackageStore store;readonly Page[] pages;
+        public string TimelineId { get; }
+        public uint EntityIndex { get; }
+        public string Component { get; }
+        public string Encoding { get; }
+        public ulong RowCount { get; }
+        PackageComponentReader(IPackageStore store,JObject directory)
+        {
+            this.store=store;TimelineId=PackageManifest.Text(directory["timeline_id"],4096);EntityIndex=PackageManifest.UInt(directory["entity_idx"]);
+            Component=PackageManifest.Text(directory["component"],4096);
+            if(TimelineId.Length==0||Component.Length==0)throw new InvalidDataException("Invalid normalized component identity");
+            Encoding=PackageManifest.Text(directory["encoding"],16);
+            _=NormalizedComponentRow.Validate(new byte[4],Encoding);
+            RowCount=PackageManifest.ULong(directory["row_count"]);
+            var result=new List<Page>();ulong count=0;
+            foreach(var token in PackageManifest.Array(directory["pages"]))
+            {
+                uint size=PackageManifest.UInt(token["count"]);
+                if(size>PackageIndex.MaximumPageBytes/40)throw new InvalidDataException("Component page count exceeds bound");
+                var page=new Page{File=PackageManifest.UInt(token["file_id"]),First=ComponentRowKey.Read(token["first"]!),Last=ComponentRowKey.Read(token["last"]!),Count=checked((int)size)};
+                if(size==0||size>PackageIndex.MaximumPageBytes/40||result.Count>=16384||page.First.CompareTo(page.Last)>0||result.Count!=0&&result[result.Count-1].Last.CompareTo(page.First)>=0||!store.Manifest.Files.ContainsKey(page.File))throw new InvalidDataException("Invalid component index pages");
+                count=checked(count+size);result.Add(page);
+            }
+            if(count!=RowCount)throw new InvalidDataException("Component directory count mismatch");pages=result.ToArray();
+        }
+        public static async Task<PackageComponentReader> OpenAsync(IPackageStore store,uint fileId,CancellationToken cancellation)
+        {
+            if(!store.Manifest.Files.TryGetValue(fileId,out var file)||file.Length>PackageManifest.MaximumJsonBytes)throw new InvalidDataException("Invalid component directory file");
+            return new PackageComponentReader(store,PackageManifest.ParseObject(await store.ReadAsync(file.Id,0,(int)file.Length,cancellation).ConfigureAwait(false)));
+        }
+        async Task<Record[]> ReadIndex(Page page,CancellationToken cancellation)
+        {
+            var file=store.Manifest.Files[page.File];
+            if(file.Length>PackageIndex.HeaderBytes+PackageIndex.MaximumPageBytes)throw new InvalidDataException("Component index exceeds page bound");
+            byte[] bytes=await store.ReadAsync(page.File,0,(int)file.Length,cancellation).ConfigureAwait(false);
+            if(PackageIndex.Validate(bytes,PackageIndexKind.ComponentRows)!=page.Count)throw new InvalidDataException("Component page count mismatch");
+            var records=new Record[page.Count];
+            for(int i=0;i<records.Length;i++)
+            {
+                var record=new Record(bytes.AsSpan(32+i*40,40));
+                if(i!=0&&records[i-1].Key.CompareTo(record.Key)>=0||!store.Manifest.Files.TryGetValue(record.File,out var pack)||record.Offset>(ulong)pack.Length||(ulong)record.Length>(ulong)pack.Length-record.Offset)throw new InvalidDataException("Unordered or out-of-file component row");
+                records[i]=record;
+            }
+            if(records[0].Key.CompareTo(page.First)!=0||records[records.Length-1].Key.CompareTo(page.Last)!=0)throw new InvalidDataException("Component page bounds mismatch");
+            return records;
+        }
+        public async Task<IReadOnlyList<NormalizedComponentRow>> RangeAsync(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes=64L*1024*1024)
+        {
+            if(start>end||maximumBytes<0||maximumBytes>64L*1024*1024)throw new ArgumentOutOfRangeException(nameof(start));
+            cancellation.ThrowIfCancellationRequested();
+            var result=new List<NormalizedComponentRow>();long bytes=0,cells=0;
+            async Task Add(Record record)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if(result.Count>=1000000||record.Length>maximumBytes-bytes)throw new InvalidDataException("Component query exceeds row/byte admission");
+                var row=new NormalizedComponentRow(record.Key,await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false),Encoding);
+                cells+=row.Count;if(cells>1000000)throw new InvalidDataException("Component query exceeds cell admission");
+                bytes+=row.Bytes.Length;result.Add(row);
+            }
+            // Static component rows participate in every range, just as upstream indexed queries do.
+            foreach(var page in pages.TakeWhile(p=>p.First.Time==long.MinValue))
+                foreach(var record in await ReadIndex(page,cancellation).ConfigureAwait(false))
+                    if(record.Key.Time==long.MinValue)await Add(record).ConfigureAwait(false);
+            if(bootstrap&&result.Count==0)
+            {
+                var page=pages.LastOrDefault(p=>p.First.Time<=start);
+                if(page!=null)
+                {
+                    var records=await ReadIndex(page,cancellation).ConfigureAwait(false);Record? previous=null;
+                    foreach(var record in records)if(record.Key.Time<=start)previous=record;
+                    // Equal-time ties are all in the visible range; bootstrap only adds an older row.
+                    if(previous.HasValue&&previous.Value.Key.Time<start)await Add(previous.Value).ConfigureAwait(false);
+                }
+            }
+            foreach(var page in pages.Where(p=>p.Last.Time>=start&&p.First.Time<=end))
+                foreach(var record in await ReadIndex(page,cancellation).ConfigureAwait(false))
+                    if(record.Key.Time!=long.MinValue&&record.Key.Time>=start&&record.Key.Time<=end)await Add(record).ConfigureAwait(false);
+            return result;
+        }
+    }
+}

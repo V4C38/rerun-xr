@@ -30,6 +30,7 @@ pub mod live;
 mod marker_styles;
 pub mod meshes;
 pub mod navigation;
+pub mod normalized_plots;
 #[cfg(feature = "paging")]
 pub mod paging;
 pub mod palettes;

@@ -1,5 +1,6 @@
 //! Immutable prepared recordings. No network, Unity, or Rerun database dependency.
 pub mod blobs;
+pub mod components;
 pub mod index;
 pub mod json;
 pub mod spool;

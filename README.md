@@ -2,7 +2,7 @@
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: finish native three-platform CI and the contiguous 24-hour software soak.** The expanded host passes all five local installation routes; cross-platform qualification remains pending. Standalone [source importing](docs/SOURCE_IMPORT.md) and [source-bound goal feedback](docs/GOAL_FEEDBACK.md) pass their software source, wire, Unity and signed-package gates. [Calibrated look-through cameras](docs/CAMERA_LOOK_THROUGH.md), spatial parity, compressed transport and client connection recovery pass their software gates. Go2,
+**Active work: complete the contiguous 24-hour software soak.** The expanded host passes all five local installation routes and archived native macOS ARM64, Linux x86-64 and Linux ARM64 CI qualification. Standalone [source importing](docs/SOURCE_IMPORT.md) and [source-bound goal feedback](docs/GOAL_FEEDBACK.md) pass their software source, wire, Unity and signed-package gates. [Calibrated look-through cameras](docs/CAMERA_LOOK_THROUGH.md), spatial parity, compressed transport and client connection recovery pass their software gates. Go2,
 M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay, dataframe tables, state timelines, bar charts and geographic maps pass their
 software gates. See [Geo source provenance](docs/recordings/geo.json) and [Geo protocol](docs/PROTOCOL-GEO.md).
 See [state/bar source semantics and limits](docs/STATE_TIMELINE_BAR_CHART.md).

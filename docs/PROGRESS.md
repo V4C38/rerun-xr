@@ -1386,3 +1386,25 @@ Evidence is external `Builds/m2-foundation-{portable,rust,unity,clippy}.log`,
 `Builds/rgbd/rerun-xr-replay.apk`. This checkpoint does not declare M2 software complete.
 
 Live GC and query-cache qualification: [implementation and measured local 30-minute evidence](LIVE_MEMORY_QUALIFICATION.md). The 24-hour software soak and hardware gates remain open.
+
+
+## Native distribution qualification resumed — 23 October 2026
+
+Archived CI run 39718366426 passes on macOS ARM64, Linux x86-64 and Linux ARM64
+for source feature commit `f8c86e1`. Rechecking the retained artifacts confirms
+all 455 committed server files match on every platform, native binary machine
+types are correct and every installation/public-source report passes. macOS
+covers native/pip/Cargo/binstall/Homebrew; Linux covers the first four routes.
+The independent receipt SHA-256 is
+`d2cdae5bfb22f86d0073656c770fa3bde0d5be92be137399cf6f387bab7df33b`;
+see [host distribution](HOST_DISTRIBUTION.md) for the retained evidence location.
+Current remote CI status was unavailable because this session lacks GitHub CLI
+authentication; these results come from the archived jobs and artifacts.
+
+The prior 24-hour soak stopped without a result after 28,017.590 seconds.
+A fresh detached run now uses the final packaged host and starts its elapsed-time
+requirement from zero. Startup source-value and memory checks pass; the duration
+gate remains open. See [live qualification](LIVE_MEMORY_QUALIFICATION.md).
+Authentic ROS lifetime/DELETEALL input, physical verification and publisher/store
+inputs remain open. Existing untracked Unity XRI files and the standalone replay
+plan were preserved.

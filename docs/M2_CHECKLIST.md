@@ -65,7 +65,7 @@ Unity and signed-package checks. Rich recorded panels pass source/wire/managed/U
 XR recording selection, varying line/arrow radii with solid-arrow picking,
 compatible image/points/document/scalar presentation, and linked point hover/selection
 now pass integrated software and signed-package checks. Original Go2 replay remains
-accepted. Transform-axis presentation, round caps/joins and native primitive style parity now pass the complete source/wire/Unity/package feature gate; see [SPATIAL_PARITY.md](SPATIAL_PARITY.md). DAE/PLY, persistent resource caching, negotiated zstd and automatic client recovery also pass their complete feature gates. SDK compatibility passes eight file/gRPC cases on macOS ARM64 and Linux x86_64. Final distribution qualification remains active. Hardware and authentic ROS lifetime/DELETEALL gates are unchanged.
+accepted. Transform-axis presentation, round caps/joins and native primitive style parity now pass the complete source/wire/Unity/package feature gate; see [SPATIAL_PARITY.md](SPATIAL_PARITY.md). DAE/PLY, persistent resource caching, negotiated zstd and automatic client recovery also pass their complete feature gates. SDK compatibility passes eight file/gRPC cases on macOS ARM64 and Linux x86_64. Final distribution passes archived native three-platform CI and all local installation routes; the contiguous 24-hour soak remains open. Hardware and authentic ROS lifetime/DELETEALL gates are unchanged.
 
 ## Supporting requirement coverage and remaining M2 catalog
 

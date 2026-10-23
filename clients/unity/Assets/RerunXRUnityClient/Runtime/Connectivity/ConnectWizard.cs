@@ -28,6 +28,7 @@ namespace RerunXR.Presentation.Connectivity
         public const int PointerKind=20;
         public int RecentHostCount=>recent.Count;
         public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Interactive=>isActiveAndEnabled;
+        public Exception LastFailure { get; private set; }
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
         {
@@ -144,17 +145,17 @@ namespace RerunXR.Presentation.Connectivity
                 if(version!=generation)return;SetMessage("Host approved. Opening the recording…");await connect(credentials,cancel);Remember(credentials);
                 if(version==generation){busy=false;FinishConnection();}
             }
-            catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("manual");SetMessage(error.Message);}}}
+            catch(OperationCanceledException){}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("manual");SetMessage(error.Message);}}}
         }
         public void ConnectCode(ConnectionCredentials credentials){CancelOperation();FoundCode(credentials);}
         async void FoundCode(ConnectionCredentials credentials)
         {
             if(busy)return;var version=BeginOperation();Show("compare");SetMessage("Checking the QR code's host certificate and source identity…");
             try{await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
-            catch(OperationCanceledException){}catch(Exception error){if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("home");SetMessage(error.Message);}}}
+            catch(OperationCanceledException){}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("home");SetMessage(error.Message);}}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
-        int BeginOperation(){operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(TimeSpan.FromSeconds(75));busy=true;return++generation;}
+        int BeginOperation(){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(TimeSpan.FromSeconds(75));busy=true;return++generation;}
         void CancelOperation(){generation++;operation?.Cancel();busy=false;Show("home");}
         public void ReportFailure(string reason){Reopen();SetMessage(reason);}
         public void Reopen(){ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);}

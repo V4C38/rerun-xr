@@ -1,0 +1,235 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client.Packages;
+
+namespace RerunXR.Client.Replay
+{
+    /// <summary>Explicit lease on a complete validated candidate. Keep it alive until all presentation
+    /// users release its Scene/Blobs. Disposing returns its resources to the shared byte admission.</summary>
+    public sealed class PreparedLocalFrame : IDisposable
+    {
+        Action? release;
+        public long Generation { get; }
+        public string Timeline { get; }
+        public long Cursor { get; }
+        SceneSnapshot? snapshot;
+        SceneState? scene;
+        BlobCache? blobs;
+        JObject? blueprint;
+        JToken? provenance;
+        public SceneSnapshot Snapshot => snapshot ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
+        public SceneState Scene => scene ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
+        public BlobCache Blobs => blobs ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
+        public JObject Blueprint => blueprint ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
+        public JToken Provenance => provenance ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
+        public long FramedBytes => Blobs.Bytes;
+        public bool Disposed => release == null;
+        internal PreparedLocalFrame(long generation, string timeline, long cursor, SceneSnapshot snapshot,
+            SceneState scene, BlobCache blobs, JObject blueprint, JToken provenance, Action release)
+        {
+            Generation = generation; Timeline = timeline; Cursor = cursor; this.snapshot = snapshot;
+            this.scene = scene; this.blobs = blobs; this.blueprint = blueprint; this.provenance = provenance; this.release = release;
+        }
+        public void Dispose()
+        {
+            var action = Interlocked.Exchange(ref release, null);
+            if (action == null) return;
+            snapshot = null; scene = null; blobs = null; blueprint = null; provenance = null;
+            action();
+        }
+    }
+
+    /// <summary>Socket-free, latest-request-wins package reconstruction. Admission counts shared
+    /// framed byte arrays once across every outstanding candidate/presentation lease. Renderer
+    /// staging/native/GPU accounting belongs to the presentation coordinator.</summary>
+    public sealed class LocalReplayBackend : IDisposable
+    {
+        sealed class Resource { public byte[] Bytes = Array.Empty<byte>(); public int References; }
+        readonly IPackageStore store;
+        readonly PackageAssetReader assets;
+        readonly long byteLimit;
+        readonly HashSet<string> extensions;
+        readonly object stateGate = new object();
+        readonly SemaphoreSlim worker = new SemaphoreSlim(1, 1);
+        readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
+        readonly Dictionary<string, HashSet<ulong>> loans = new Dictionary<string, HashSet<ulong>>();
+        CancellationTokenSource? pending;
+        long generation, bytes, peakBytes;
+        int outstandingFrames;
+        bool disposed;
+        string? currentTimeline;
+        PackageTimelineReader? timeline;
+        public long RetainedFramedBytes { get { lock (stateGate) return bytes; } }
+        public long PeakFramedBytes { get { lock (stateGate) return peakBytes; } }
+
+        LocalReplayBackend(IPackageStore store, PackageAssetReader assets, long byteLimit)
+        {
+            if (byteLimit < 1 || byteLimit > 512L * 1024 * 1024) throw new ArgumentOutOfRangeException(nameof(byteLimit));
+            this.store = store; this.assets = assets; this.byteLimit = byteLimit;
+            extensions = new HashSet<string>(PackageManifest.Array(store.Manifest.Metadata["extensions"]).Select(v => PackageManifest.Text(v, 256)));
+        }
+        public static async Task<LocalReplayBackend> OpenAsync(IPackageStore store, long framedByteLimit, CancellationToken cancellation)
+        {
+            var directory = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == "blobs/directory.json")
+                ?? throw new InvalidDataException("Missing blob directory");
+            var assets = await PackageAssetReader.OpenAsync(store, directory.Id, cancellation).ConfigureAwait(false);
+            return new LocalReplayBackend(store, assets, framedByteLimit);
+        }
+        public bool IsCurrent(PreparedLocalFrame frame)
+        {
+            lock (stateGate) return !disposed && !frame.Disposed && frame.Generation == generation;
+        }
+
+        public async Task<PreparedLocalFrame> PrepareAsync(string timelineId, long cursor, CancellationToken cancellation, IReadOnlyCollection<uint>? views = null)
+        {
+            CancellationTokenSource lifetime;
+            CancellationTokenSource? previous;
+            long request;
+            lock (stateGate)
+            {
+                if (disposed) throw new ObjectDisposedException(nameof(LocalReplayBackend));
+                if (!store.Manifest.Timelines.Contains(timelineId)) throw new ArgumentException("Timeline was not exported", nameof(timelineId));
+                lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+                previous = pending; pending = lifetime; request = checked(++generation);
+            }
+            Cancel(previous);
+            var token = lifetime.Token;
+            var held = new List<ulong>();
+            bool entered = false, transferred = false;
+            try
+            {
+                await worker.WaitAsync(token).ConfigureAwait(false); entered = true;
+                lock (stateGate) if (outstandingFrames >= 2) throw new InvalidDataException("Release the obsolete candidate before preparing another frame");
+                if (currentTimeline != timelineId)
+                {
+                    int index = store.Manifest.Timelines.ToList().IndexOf(timelineId);
+                    string path = "timelines/" + index.ToString("D4", System.Globalization.CultureInfo.InvariantCulture) + "/directory.json";
+                    var file = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == path) ?? throw new InvalidDataException("Missing timeline directory");
+                    var candidate = await PackageTimelineReader.OpenAsync(store, file.Id, token).ConfigureAwait(false);
+                    if (candidate.TimelineId != timelineId) throw new InvalidDataException("Timeline directory identity mismatch");
+                    timeline = candidate; currentTimeline = timelineId;
+                }
+                var state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
+                var snapshot = state.SceneAt(cursor);
+                if (views != null) snapshot.entities = snapshot.entities.Where(e => views.Contains(e.view_id)).ToArray();
+                var scene = new SceneState(); scene.Apply(snapshot);
+                var ids = scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct().OrderBy(id => id).ToArray();
+                if (ids.Length > 65536) throw new InvalidDataException("Candidate resource count exceeds admission");
+                var cache = new BlobCache(byteLimit); cache.SetRequired(ids);
+                foreach (ulong id in ids)
+                {
+                    token.ThrowIfCancellationRequested();
+                    byte[]? content = null;
+                    lock (stateGate)
+                    {
+                        if (resources.TryGetValue(id, out var resource))
+                        { resource.References++; content = resource.Bytes; held.Add(id); }
+                    }
+                    if (content == null)
+                    {
+                        var record = await assets.LookupAsync(id, token).ConfigureAwait(false);
+                        lock (stateGate)
+                        {
+                            if (record.Length > byteLimit - bytes) throw new InvalidDataException("Candidate and retained presentation exceed the prepared resource budget");
+                            bytes += record.Length; peakBytes = Math.Max(peakBytes, bytes);
+                        }
+                        try
+                        {
+                            content = await assets.ReadBlobAsync(record, token).ConfigureAwait(false);
+                            lock (stateGate) {
+                                if (resources.Count >= 65536) throw new InvalidDataException("Retained resource count exceeds admission");
+                                resources.Add(id, new Resource { Bytes = content, References = 1 }); held.Add(id);
+                            }
+                        }
+                        catch { lock (stateGate) bytes -= record.Length; throw; }
+                    }
+                    cache.Add(id, content);
+                }
+                await Task.Run(() =>
+                {
+                    foreach (ulong id in ids)
+                    {
+                        token.ThrowIfCancellationRequested(); var content = cache.Get(id)!;
+                        BlobValidator.Validate(BinaryHeader.Read(content), content, store.Manifest.PayloadMinor, extensions.Contains, scene, cache);
+                        if (BinaryHeader.Read(content).FourCC == "MESH")
+                        {
+                            ulong texture = new MeshTile(content).TextureBlobId;
+                            if (texture != 0)
+                            {
+                                var image = cache.Get(texture) ?? throw new InvalidDataException("Missing embedded mesh texture dependency");
+                                _ = new ImageTile(image);
+                                foreach (var owner in scene.Representations.Where(e => e.blob_ids.Contains(id)))
+                                    if (!owner.resource_blob_ids.Contains(texture)) throw new InvalidDataException("Mesh texture was not declared by its scene owner");
+                            }
+                        }
+                    }
+                    scene.Apply(snapshot, cache);
+                }, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                lock (stateGate)
+                {
+                    if (disposed || request != generation) throw new OperationCanceledException(token);
+                    var frame = new PreparedLocalFrame(request, timelineId, cursor, snapshot, scene, cache, state.Blueprint, state.Provenance, () =>
+                    {
+                        Release(held);
+                        lock (stateGate) outstandingFrames--;
+                    });
+                    outstandingFrames++;
+                    transferred = true;
+                    return frame;
+                }
+            }
+            finally
+            {
+                if (!transferred) Release(held);
+                if (entered) worker.Release();
+                lock (stateGate) { if (ReferenceEquals(pending, lifetime)) pending = null; }
+                lifetime.Dispose();
+            }
+        }
+        void Release(List<ulong> ids)
+        {
+            lock (stateGate) foreach (ulong id in ids)
+                if (resources.TryGetValue(id, out var resource) && --resource.References == 0)
+                { bytes -= resource.Bytes.LongLength; resources.Remove(id); }
+        }
+        /// <summary>Count CPU input arrays retained by renderer caches after a frame retires.</summary>
+        public void RetainResources(string owner, IEnumerable<ulong> ids)
+        {
+            if (string.IsNullOrEmpty(owner) || owner.Length > 128) throw new ArgumentException("Invalid resource loan owner");
+            var next = new HashSet<ulong>(ids);
+            if (next.Count > 65536) throw new InvalidDataException("Resource loan exceeds admission");
+            lock (stateGate)
+            {
+                if (disposed) return;
+                if (!loans.TryGetValue(owner, out var previous)) previous = new HashSet<ulong>();
+                next.RemoveWhere(id => !resources.ContainsKey(id));
+                if (next.Count > 0 && !loans.ContainsKey(owner) && loans.Count >= 64) throw new InvalidDataException("Too many resource loan owners");
+                foreach (ulong id in next) if (!previous.Contains(id)) resources[id].References++;
+                Release(previous.Where(id => !next.Contains(id)).ToList());
+                if (next.Count == 0) loans.Remove(owner); else loans[owner] = next;
+            }
+        }
+        public void Dispose()
+        {
+            CancellationTokenSource? cancel;
+            lock (stateGate) {
+                if (disposed) return; disposed = true; generation++; cancel = pending; pending = null;
+                foreach (var loan in loans.Values) Release(loan.ToList());
+                loans.Clear();
+            }
+            Cancel(cancel);
+        }
+        static void Cancel(CancellationTokenSource? source)
+        {
+            // A completed request can dispose its CTS just after another request captures it.
+            try { source?.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+}

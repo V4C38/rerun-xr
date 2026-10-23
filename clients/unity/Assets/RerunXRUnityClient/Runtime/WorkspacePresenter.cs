@@ -74,7 +74,7 @@ namespace RerunXR.Presentation
                 return false;
             }
         }
-        public bool Loading => (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t)) || dirty || (Session != null && Session.SceneRevision != appliedSceneRevision) || VideoPending;
+        public bool Loading => Session?.LocalBuffering==true || (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t)) || dirty || (Session != null && Session.SceneRevision != appliedSceneRevision) || VideoPending;
         long appliedSceneRevision;
         long meshSceneRevision=-1;
         bool meshMembershipDirty=true;
@@ -163,25 +163,7 @@ namespace RerunXR.Presentation
             activeSourceResume=resumePoint==null?null:new SourceResume(resumePoint);
             if(activeSourceResume!=null)attempt.RequireSourceRestore();
             recoveryPanelsApplied=false;recoveryRecordingResetDone=false;recoveryPanelSkips=0;recoveryFinishTask=null;recoveryPresentationFailure=null;
-            var session = new RerunXRSession();session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
-            ConfigureSplats(session);
-            ConfigurePicking(session);
-            session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session;ConfigureTeleop(session);ConfigureLinks(session); ConfigureRecordedTextPanels(session); ConfigureTables(session); ConfigureAudio(session); Ready = fitted = hasFittedGeometry = false;
-            ResetAudio(); ResetMaps(); ResetPicking(); ResetCategories(); ResetTables(); ResetGraphs(); ResetTensors(); ResetSplats(); ReleasePointPresentation(); points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); RecordedCanvases?.ResetScene(); depths.ResetScene(); volumes?.ResetScene(); points.Residency?.Volumes?.Clear(); depthPanels.ResetScene(); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); videos.ResetScene();failedVideoStreams.Clear();
-            session.VideoDecoderCodecs=VideoDecoderCapabilities.GetSupportedCodecs();session.MaxVideoStreams=2;
-            var arguments=Environment.GetCommandLineArgs();
-            for(var i=0;i+1<arguments.Length;i++)if(arguments[i]=="--rerun-xr-max-video-px"&&int.TryParse(arguments[i+1],out var pixels))session.MaxVideoPixels=pixels;
-            for(var i=0;i+1<arguments.Length;i++)if(arguments[i]=="--rerun-xr-max-points"&&int.TryParse(arguments[i+1],out var cap))session.MaxPoints=cap;
-            videos.MaxVideoPixels=session.MaxVideoPixels;
-            session.VideoConfigured+=configuration=>{
-                try{videos.Configure(configuration);}catch(Exception error){ReportVideoFailure(configuration.StreamId,configuration.EntityIdx,error.Message);}
-            };
-            session.VideoStopped+=videos.Stop;session.VideoTargetChanged+=videos.SetTarget;
-            videoConsumedHandler=session.AcknowledgeVideoSample;videos.SampleConsumed+=videoConsumedHandler;
-            SetSelection(null); haveSourceBounds = haveWorkspaceBounds = false; PresentationError = null; ConnectionFailure = null;
-            pendingTime = null; subscriptionRequested = true; subscriptionPending=subscriptionSending=false;subscriptionSignature=null; sceneHalfHeight = fittedExtent = 0;
-            appliedSceneRevision = 0; meshSceneRevision=-1; meshMembershipDirty=true;
-            motion.ContentReady = false; Show();if(resumePoint!=null&&!resumeWorkspaceRequested)motion.requested=false;panelMotion.requested = false;
+            var session = ConfigureSourceSession();
             try
             {
                 Status = "Connecting…";
@@ -237,6 +219,30 @@ namespace RerunXR.Presentation
             }
         }
 
+        RerunXRSession ConfigureSourceSession()
+        {
+            var session = new RerunXRSession();session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
+            ConfigureSplats(session);
+            ConfigurePicking(session);
+            session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session;ConfigureTeleop(session);ConfigureLinks(session); ConfigureRecordedTextPanels(session); ConfigureTables(session); ConfigureAudio(session); Ready = fitted = hasFittedGeometry = false;
+            ResetAudio(); ResetMaps(); ResetPicking(); ResetCategories(); ResetTables(); ResetGraphs(); ResetTensors(); ResetSplats(); ReleasePointPresentation(); points.PoseResources?.Clear(); points.SetScene(Array.Empty<SceneEntity>()); RecordedCanvases?.ResetScene(); depths.ResetScene(); volumes?.ResetScene(); points.Residency?.Volumes?.Clear(); depthPanels.ResetScene(); labels.ResetScene(); grids.ResetScene(); voxels.ResetScene(); images.ResetScene(); videos.ResetScene();failedVideoStreams.Clear();
+            session.VideoDecoderCodecs=VideoDecoderCapabilities.GetSupportedCodecs();session.MaxVideoStreams=2;
+            var arguments=Environment.GetCommandLineArgs();
+            for(var i=0;i+1<arguments.Length;i++)if(arguments[i]=="--rerun-xr-max-video-px"&&int.TryParse(arguments[i+1],out var pixels))session.MaxVideoPixels=pixels;
+            for(var i=0;i+1<arguments.Length;i++)if(arguments[i]=="--rerun-xr-max-points"&&int.TryParse(arguments[i+1],out var cap))session.MaxPoints=cap;
+            videos.MaxVideoPixels=session.MaxVideoPixels;
+            session.VideoConfigured+=configuration=>{
+                try{videos.Configure(configuration);}catch(Exception error){ReportVideoFailure(configuration.StreamId,configuration.EntityIdx,error.Message);}
+            };
+            session.VideoStopped+=videos.Stop;session.VideoTargetChanged+=videos.SetTarget;
+            videoConsumedHandler=session.AcknowledgeVideoSample;videos.SampleConsumed+=videoConsumedHandler;
+            SetSelection(null); haveSourceBounds = haveWorkspaceBounds = false; PresentationError = null; ConnectionFailure = null;
+            pendingTime = null; subscriptionRequested = true; subscriptionPending=subscriptionSending=false;subscriptionSignature=null; sceneHalfHeight = fittedExtent = 0;
+            appliedSceneRevision = 0; meshSceneRevision=-1; meshMembershipDirty=true;
+            motion.ContentReady = false; Show();if(resumePoint!=null&&!resumeWorkspaceRequested)motion.requested=false;panelMotion.requested = false;
+            return session;
+        }
+
         public static Matrix4x4 Axes(string xyz)
         {
             if (xyz == null || xyz.Length != 3) throw new InvalidOperationException("Missing or unsupported recording ViewCoordinates");
@@ -252,6 +258,7 @@ namespace RerunXR.Presentation
         }
         void Update()
         {
+            UpdateLocalReplay();
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
             UpdateTeleop();
@@ -265,14 +272,14 @@ namespace RerunXR.Presentation
             PumpVideo();
             UpdateSplatPlayback();
             if(volumes!=null&&Session!=null){volumes.Playing=Session.Timeline.Current.mode=="playing"||Session.Timeline.Current.mode=="follow_live";volumes.Manipulating=motion.manipulating;}
-            if(Session!=null) { images.Playing = Session.Timeline.Current.mode == "playing"; depths.Playing = Session.Timeline.Current.mode == "playing"; grids.Playing=Session.Timeline.Current.mode=="playing"; voxels.Playing=Session.Timeline.Current.mode=="playing"; }
+            if(Session!=null) { images.Playing = !Session.IsLocal && Session.Timeline.Current.mode == "playing"; depths.Playing = !Session.IsLocal && Session.Timeline.Current.mode == "playing"; grids.Playing=Session.Timeline.Current.mode=="playing"; voxels.Playing=Session.Timeline.Current.mode=="playing"; }
             if (Ready && fitted)
             {
                 if (motion.requested && !subscriptionRequested) SetSubscription(true);
                 else if (motion.Visibility == WorkspaceVisibility.Hidden && subscriptionRequested) SetSubscription(false);
             }
             FlushSubscription();
-            if (Session != null && Ready && Loading)
+            if (Session != null && Ready && Loading && !(Session.IsLocal && Session.LocalBuffering))
             {
                 WorkspacePanels?.Apply(Session.Blueprint, Session.Recording, Session.Scene.Representations);
                 RestoreRecoveryPanels(Session);
@@ -334,6 +341,7 @@ namespace RerunXR.Presentation
                     var meshesReady = points.Residency.ApplyMeshes(meshIds, Session.Blobs, Allow(motion.manipulating ? 64 * 1024 : 256 * 1024));
                     var depthsReady = points.Residency.ApplyDepth(depthIds, Session.Blobs, Allow(motion.manipulating ? 128 * 1024 : 256 * 1024));
                     var imageAllowance=Math.Min(uploadRemaining,motion.manipulating?1024*1024:4*1024*1024);
+                    images.UpdateImageDemands(imageEntities,Session.SceneRevision);
                     var imagesReady = images.Apply(imageIds, Session.Blobs,imageAllowance);
                     uploadRemaining=Math.Max(0,uploadRemaining-images.LastUploadBytes);
                     ApplyTransparentUploads(representations,ref uploadRemaining);
@@ -407,7 +415,7 @@ namespace RerunXR.Presentation
                         }
                     }
                     if (!fitted && (geometry.Length == 0 || !haveSourceBounds)) { fitted = true; Show(); }
-                    if (!dirty) { appliedSceneRevision = Session.SceneRevision; motion.ContentReady = true; }
+                    if (!dirty) { appliedSceneRevision = Session.SceneRevision; if(!Session.IsLocal)Session.MarkPresented(appliedSceneRevision); motion.ContentReady = true; }
                     var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
@@ -450,6 +458,7 @@ namespace RerunXR.Presentation
                 panelCanvas.enabled = panelMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             UpdatePresentation();
+            if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
             UpdateSavedSettings();
         }
         public void Show()
@@ -467,7 +476,7 @@ namespace RerunXR.Presentation
             var definition = Session.ActiveTimeline; if (definition == null || definition.IsNavigation) return;
             CancelObsoleteTensors(); splats?.CancelObsoletePlayback(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback(); grids.CancelObsoletePlayback(); voxels.CancelObsoletePlayback();
             CancelPointPresentation();CancelMapPresentation();
-            SendReplayControl(new { type = "step_request", direction = direction < 0 ? -1 : 1 });
+            ExecuteReplayControl((session,cancellation)=>session.StepAsync(direction < 0 ? -1 : 1,cancellation));
         }
         void PumpVideo()
         {
@@ -520,7 +529,7 @@ namespace RerunXR.Presentation
         {
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
             var current = Session.Timeline.Current; AudioRenderer?.MuteImmediately();
-            SendReplayControl(new { type = "time_request", mode = current.mode == "playing" ? "paused" : "playing" });
+            ExecuteReplayControl((session,cancellation)=>session.SetPlayingAsync(current.mode != "playing",cancellation));
         }
         public void ChangePlaybackSpeed()
         {
@@ -529,14 +538,16 @@ namespace RerunXR.Presentation
             AudioRenderer?.MuteImmediately();
             var next = current.speed < .75 ? 1.0 : current.speed < 1.5 ? 2.0 : .5;
             presentationPreferences?.SavePlaybackSpeed((float)next);
-            SendReplayControl(new { type = "time_request", speed = next });
+            ExecuteReplayControl((session,cancellation)=>session.SetSpeedAsync(next,cancellation));
         }
-        async void SendReplayControl(object request)
+        void SendReplayControl(object request)
+            => ExecuteReplayControl((session,cancellation)=>session.SendAsync(request,cancellation));
+        async void ExecuteReplayControl(Func<RerunXRSession,CancellationToken,Task> execute)
         {
             CancelPickInput();
             if (Session == null || lifetime == null) return;
             var session = Session; var cancellation = lifetime.Token;
-            try { await session.SendAsync(request, cancellation); }
+            try { await execute(session, cancellation); }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
         }
@@ -558,7 +569,7 @@ namespace RerunXR.Presentation
             if (!pendingTime.HasValue || Time.unscaledTime < nextTimeRequest || Session == null || lifetime == null) return;
             var session = Session; var cancellation = lifetime.Token; var time = pendingTime.Value; var timeline = pendingTimeline;
             pendingTime = null; nextTimeRequest = Time.unscaledTime + .1f;
-            try { await session.SendAsync(new { type = "time_request", timeline, t = time, mode = "paused" }, cancellation); }
+            try { await session.SeekAsync(timeline,time,cancellation,false); }
             catch (OperationCanceledException) { }
             catch (Exception error) { if (Session == session && !cancellation.IsCancellationRequested) Status = error.Message; }
         }
@@ -573,7 +584,7 @@ namespace RerunXR.Presentation
             var signature=JObject.FromObject(request).ToString(Newtonsoft.Json.Formatting.None);
             subscriptionPending=false;if(signature==subscriptionSignature)return;
             subscriptionSending=true;
-            try {await session.SendAsync(request,cancellation);if(Session==session)subscriptionSignature=signature;}
+            try {await session.SetViewsAsync(request.views,cancellation,request.active_tabs,request.visibility);if(Session==session)subscriptionSignature=signature;}
             catch(OperationCanceledException){}
             catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested){Status=error.Message;subscriptionPending=true;}}
             finally{if(Session==session)subscriptionSending=false;}
@@ -792,7 +803,7 @@ namespace RerunXR.Presentation
             panelMotion.SetFullPose(position,orientation,1);panelMotion.manipulating=motion.manipulating;
         }
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
-        void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;CancelTransportRecovery();}
+        void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
         void OnApplicationPause(bool paused){if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,"App resumed. Reconnect this verified host explicitly.");ConnectionWizard.Place(view.transform);}}
         [BeforeRenderOrder(220)]
         void AdvancePanelTarget()

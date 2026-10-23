@@ -1,0 +1,95 @@
+#nullable enable
+using System;
+using System.Diagnostics;
+using System.IO;
+
+namespace RerunXR.Client.Replay
+{
+    public interface IReplayTimeSource
+    {
+        long Ticks { get; }
+        long Frequency { get; }
+    }
+
+    public sealed class MonotonicReplayTimeSource : IReplayTimeSource
+    {
+        public long Ticks => Stopwatch.GetTimestamp();
+        public long Frequency => Stopwatch.Frequency;
+    }
+
+    /// <summary>Exact source cursor anchored to injected monotonic time. No server epoch or sleeps.</summary>
+    public sealed class LocalReplayClock
+    {
+        readonly IReplayTimeSource time;
+        readonly bool temporal, navigable;
+        long anchorTicks, anchorCursor;
+        int speedHalves = 2;
+        bool playing;
+        public TimelineRange Bounds { get; }
+        public double Speed => speedHalves / 2.0;
+        public bool Playing { get { _ = Cursor; return playing; } }
+
+        public LocalReplayClock(TimelineDefinition timeline, IReplayTimeSource time)
+        {
+            this.time = time ?? throw new ArgumentNullException(nameof(time));
+            if (time.Frequency <= 0) throw new ArgumentException("Invalid monotonic clock frequency");
+            Bounds = timeline.Bounds;
+            if (timeline.time_type != "temporal" && timeline.time_type != "sequence") throw new InvalidDataException("Unknown clock type");
+            temporal = timeline.time_type == "temporal";
+            navigable = !timeline.IsNavigation;
+            anchorCursor = Bounds.Start;
+            anchorTicks = time.Ticks;
+        }
+
+        public long Cursor
+        {
+            get
+            {
+                if (!playing) return anchorCursor;
+                decimal elapsed = Math.Max(0m, (decimal)time.Ticks - anchorTicks);
+                decimal advance = decimal.Floor(elapsed * (temporal ? 1000000000m : 30m) * speedHalves / ((decimal)time.Frequency * 2));
+                if (advance >= (decimal)Bounds.End - anchorCursor)
+                {
+                    anchorCursor = Bounds.End;
+                    anchorTicks = time.Ticks;
+                    playing = false;
+                    return anchorCursor;
+                }
+                return checked((long)(anchorCursor + advance));
+            }
+        }
+
+        public void Seek(long target)
+        {
+            if (target < Bounds.Start || target > Bounds.End) throw new ArgumentOutOfRangeException(nameof(target));
+            anchorCursor = target;
+            anchorTicks = time.Ticks;
+            if (target == Bounds.End) playing = false;
+        }
+
+        public void SetPlaying(bool value)
+        {
+            if (value && !navigable) throw new InvalidOperationException("Static navigation cannot play");
+            Reanchor();
+            playing = value && anchorCursor < Bounds.End;
+        }
+
+        public void SetSpeed(double speed)
+        {
+            if (speed != .5 && speed != 1 && speed != 2) throw new ArgumentOutOfRangeException(nameof(speed));
+            if (!navigable && speed != 1) throw new InvalidOperationException("Static navigation has fixed speed1");
+            Reanchor();
+            speedHalves = (int)(speed * 2);
+        }
+
+        /// <summary>Buffering freezes source time at the last coherent presented cursor.</summary>
+        public void BufferAt(long presentedCursor)
+        {
+            Seek(presentedCursor);
+            playing = false;
+        }
+
+        public void Suspend() => SetPlaying(false);
+        void Reanchor() { anchorCursor = Cursor; anchorTicks = time.Ticks; }
+    }
+}

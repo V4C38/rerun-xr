@@ -9,6 +9,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+rerun_xr_replay = { path = "../rerun_xr_replay" }
 rerun_xr_adapters = { path = "../rerun_xr_adapters", features = ["viewer"] }
 image = { version = "=0.25.10", default-features = false, features = ["jpeg"] }
 rerun_xr_connectivity = { path = "../rerun_xr_connectivity" }

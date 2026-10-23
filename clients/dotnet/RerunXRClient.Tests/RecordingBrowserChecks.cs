@@ -37,7 +37,7 @@ static class RecordingBrowserChecks
  }
  static async Task StaleSend()
  {
-  using var session=new RerunXRSession();using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));var socket=new HeldSocket();typeof(RerunXRSession).GetField("socket",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!.SetValue(session,socket);
+  using var session=new RerunXRSession();using var deadline=new CancellationTokenSource(TimeSpan.FromSeconds(5));var socket=new HeldSocket();TransportTestAccess.Set(session,socket);
   var first=session.SendAsync(new{type="hello_request"},deadline.Token);await socket.Entered.Task.WaitAsync(deadline.Token);
   var stale=session.SendAsync(new{type="time_request",timeline="old",t=19},deadline.Token);session.InvalidateSourceControls();socket.Release.SetResult();await first;
   try{await stale;throw new Exception("Old source control crossed a recording switch");}catch(OperationCanceledException){}Check(socket.Sends==1,"Obsolete source control reached socket");await session.SendAsync(new{type="recording_request",store_id="new"},deadline.Token);Check(socket.Sends==2,"New recording request was canceled with old controls");

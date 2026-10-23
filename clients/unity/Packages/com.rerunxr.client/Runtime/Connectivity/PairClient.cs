@@ -23,7 +23,9 @@ namespace RerunXR.Client.Connectivity
         public PairClient(Uri httpsOrigin)
         {
             if(httpsOrigin==null||httpsOrigin.Scheme!="https"||httpsOrigin.UserInfo.Length!=0||httpsOrigin.Query.Length!=0||httpsOrigin.Fragment.Length!=0||httpsOrigin.AbsolutePath!="/")throw new ArgumentException("Expected a secure host origin");origin=httpsOrigin;
-            var handler=new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false,MaxConnectionsPerServer=1};
+            // Pairing sends requests sequentially. Unity's Mono handler throws
+            // for MaxConnectionsPerServer, so keep the portable handler defaults.
+            var handler=new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false};
             handler.ServerCertificateCustomValidationCallback=(request,certificate,chain,errors)=>
             {
                 if(certificate==null||request.RequestUri==null||request.RequestUri.GetLeftPart(UriPartial.Authority)!=origin.GetLeftPart(UriPartial.Authority))return false;

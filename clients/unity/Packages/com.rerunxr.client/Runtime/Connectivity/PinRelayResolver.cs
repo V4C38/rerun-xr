@@ -16,7 +16,7 @@ namespace RerunXR.Client.Connectivity
         {
             origin=relay??PublicRelay;
             if(origin.UserInfo.Length!=0||origin.Query.Length!=0||origin.Fragment.Length!=0||origin.AbsolutePath!="/"||origin.Scheme!="https"&&!(allowLoopbackTest&&origin.Scheme=="http"&&IPAddress.TryParse(origin.Host,out var address)&&IPAddress.IsLoopback(address)))throw new ArgumentException("Expected a secure relay origin");
-            client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,MaxConnectionsPerServer=1}){Timeout=TimeSpan.FromSeconds(5)};
+            client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false}){Timeout=TimeSpan.FromSeconds(5)};
             client.DefaultRequestHeaders.UserAgent.ParseAdd("RerunXR/0.1");
         }
         public async Task<Uri> ResolveAsync(string pin,CancellationToken cancellation)

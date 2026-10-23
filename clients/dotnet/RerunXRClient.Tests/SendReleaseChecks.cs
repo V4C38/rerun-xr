@@ -31,7 +31,7 @@ static class SendReleaseChecks
             var second=await ws.ReceiveAsync(data,deadline.Token);Check(Encoding.UTF8.GetString(data,0,second.Count).Contains("second"),"Original second bytes changed");gotSecond.TrySetResult();});
         var old=SynchronizationContext.Current;var owner=new Owner();SynchronizationContext.SetSynchronizationContext(owner);
         try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"memory-only-test-token",deadline.Token));
-            var field=typeof(RerunXRSession).GetField("socket",BindingFlags.Instance|BindingFlags.NonPublic)!;var socket=new DelayedSocket((WebSocket)field.GetValue(session)!);field.SetValue(session,socket);
+            var socket=new DelayedSocket(TransportTestAccess.Get(session));TransportTestAccess.Set(session,socket);
             var ownerThread=Environment.CurrentManagedThreadId;bool resumedOnOwner=false;
             async Task Caller(){await session.SendAsync(new{type="navigation_pose_request",label="first"},deadline.Token);Check(Environment.CurrentManagedThreadId==ownerThread,"Caller resumed off owner");resumedOnOwner=true;}
             var first=Caller();Check(gotFirst.Task.Wait(TimeSpan.FromSeconds(2)),"Real socket first frame not delivered");socket.Gate.TrySetResult();Thread.Sleep(100); // no owner pumping

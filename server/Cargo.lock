@@ -4900,6 +4900,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rerun-xr-prepare"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "re_sdk",
+ "re_sdk_types",
+ "rerun-xr-server",
+ "rerun_xr_package",
+ "rerun_xr_protocol",
+ "rerun_xr_replay",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "rerun-xr-read-path"
 version = "0.1.0"
 dependencies = [
@@ -4935,6 +4952,7 @@ dependencies = [
  "rerun_xr_geo",
  "rerun_xr_ingest",
  "rerun_xr_protocol",
+ "rerun_xr_replay",
  "rerun_xr_scene",
  "serde",
  "serde_json",
@@ -5084,6 +5102,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "rerun_xr_package"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rerun_xr_protocol",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
 name = "rerun_xr_protocol"
 version = "0.1.0"
 dependencies = [
@@ -5093,6 +5123,19 @@ dependencies = [
  "serde",
  "serde_json",
  "zstd",
+]
+
+[[package]]
+name = "rerun_xr_replay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "re_sdk",
+ "re_sdk_types",
+ "rerun_xr_ingest",
+ "rerun_xr_protocol",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

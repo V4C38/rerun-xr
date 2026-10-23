@@ -14,6 +14,7 @@ namespace RerunXR.Presentation
         /// cannot refill the presentation while its replacement is preparing.</summary>
         void CancelPointPresentation(string timeline = null, long? target = null)
         {
+            if(Session?.IsLocal==true)return;
             points.ClearPresentationEpochs();
             pointSceneRevision = -1;
             pointSeekPending = Session != null;
@@ -31,7 +32,7 @@ namespace RerunXR.Presentation
                 pointSeekPending = false; pointTarget = null; pointTimeline = null;
             }
             var mode = Session.Timeline.Current.mode;
-            points.SetPresentationContinuity(mode == "playing" || mode == "follow_live");
+            points.SetPresentationContinuity(!Session.IsLocal && (mode == "playing" || mode == "follow_live"));
             if (pointSceneRevision != Session.SceneRevision || meshMembershipDirty)
             {
                 points.SetScene(representations);

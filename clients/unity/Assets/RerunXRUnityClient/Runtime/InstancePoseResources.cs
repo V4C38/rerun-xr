@@ -27,6 +27,7 @@ namespace RerunXR.Presentation
         public int LastUploadedBytes {get;private set;}
         public int ActivePoseCount {get;private set;}
         readonly Dictionary<ulong,Resource> entries=new Dictionary<ulong,Resource>();
+        public IEnumerable<ulong> CpuInputBlobIds => entries.Keys;
         readonly LinkedList<ulong> lru=new LinkedList<ulong>();
         readonly List<Range> free=new List<Range>();
         readonly double[] affine=new double[12];

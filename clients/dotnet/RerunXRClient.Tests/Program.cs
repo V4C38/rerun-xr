@@ -2,6 +2,11 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+await PackageChecks.Run();
+if (args.Length == 1 && args[0] == "package-only") return;
+if (args.Length == 2 && args[0] == "package-generated") { await PackageChecks.RunGenerated(args[1]); return; }
+if (args.Length == 2 && args[0] == "package-prepared") { await PackageChecks.RunPrepared(args[1]); return; }
+
 await TransportRecoveryChecks.Run();
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 static void Reject(Action action, string message) { try { action(); } catch (InvalidDataException) { return; } throw new Exception(message); }
@@ -231,7 +236,7 @@ if (args.Length >= 2)
         await ImageScene(new {type="time_request",t=20});
         Check(Color().density.delivered==768 && Color().rate.delivered_hz==2,"invalid image budget mutated session");
         var imageRevision=session.SceneRevision; var imageRetained=Color().blob_ids[0];
-        await session.SendAsync(new {type="subscribe_request", views=Array.Empty<uint>()},deadline.Token);
+        await session.SetViewsAsync(Array.Empty<uint>(),deadline.Token);
         while(await session.ReceiveAsync(deadline.Token)!="subscription") { }
         while(await session.ReceiveAsync(deadline.Token)!="time") { }
         await session.SendAsync(new {type="time_request",t=0},deadline.Token);
@@ -267,7 +272,7 @@ if (args.Length >= 2)
         await EncodedScene(new { type = "time_request", t = 20 });
         Check(Wide().density.delivered < Wide().density.source && (long)Jpeg().Parameters["sample_time"]! == 18, "invalid encoded budget mutated session");
         var imageRevision = session.SceneRevision; var imageRetained = Jpeg().blob_ids[0];
-        await session.SendAsync(new { type = "subscribe_request", views = Array.Empty<uint>() }, deadline.Token);
+        await session.SetViewsAsync(Array.Empty<uint>(), deadline.Token);
         while (await session.ReceiveAsync(deadline.Token) != "subscription") { }
         while (await session.ReceiveAsync(deadline.Token) != "time") { }
         await session.SendAsync(new { type = "time_request", t = 0 }, deadline.Token);
@@ -385,7 +390,7 @@ if (args.Length >= 2)
     }
     var revision = session.SceneRevision; var retained = session.Scene.Entities;
     var id = retained.Values.First(e => e.kind == "points").blob_ids[0]; var cached = session.Blobs.Get(id);
-    await session.SendAsync(new { type = "subscribe_request", views = Array.Empty<uint>() }, deadline.Token);
+    await session.SetViewsAsync(Array.Empty<uint>(), deadline.Token);
     while (await session.ReceiveAsync(deadline.Token) != "subscription") { }
     Check(session.SubscribedViews.Count == 0 && session.SceneRevision == revision && ReferenceEquals(session.Scene.Entities, retained), "hide replaced the scene");
     await session.SendAsync(new { type = "time_request", t = 0 }, deadline.Token);

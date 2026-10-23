@@ -1,0 +1,88 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEngine;
+using UnityEngine.XR;
+
+namespace RerunXR.Presentation
+{
+    /// <summary>Opt-in development-player observations; never injects controls or opens a listener.</summary>
+    public sealed class AndroidIntegrationDiagnostics : MonoBehaviour
+    {
+#if UNITY_ANDROID && DEVELOPMENT_BUILD
+        WorkspacePresenter presenter;
+        float next;
+        string path;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Initialize()
+        {
+            using var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            using var activity=player.GetStatic<AndroidJavaObject>("currentActivity");
+            using var intent=activity.Call<AndroidJavaObject>("getIntent");
+            if(!intent.Call<bool>("getBooleanExtra","rerun_xr_diagnostics",false))return;
+            var owner=FindFirstObjectByType<WorkspacePresenter>();
+            if(owner!=null)owner.gameObject.AddComponent<AndroidIntegrationDiagnostics>();
+        }
+        void Start()
+        {
+            presenter=GetComponent<WorkspacePresenter>();
+            path=Path.Combine(Application.persistentDataPath,"integration-state.json");
+        }
+        static JArray Vector(Vector3 value)=>new JArray(value.x,value.y,value.z);
+        static JArray Rotation(Quaternion value)=>new JArray(value.x,value.y,value.z,value.w);
+        static JObject Device(XRNode node)
+        {
+            var device=InputDevices.GetDeviceAtXRNode(node);
+            device.TryGetFeatureValue(CommonUsages.isTracked,out var tracked);
+            device.TryGetFeatureValue(CommonUsages.devicePosition,out var position);
+            device.TryGetFeatureValue(CommonUsages.deviceRotation,out var rotation);
+            device.TryGetFeatureValue(CommonUsages.triggerButton,out var button);
+            device.TryGetFeatureValue(CommonUsages.trigger,out var trigger);
+            var aimPositionValid=device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("PointerPosition"),out var aimPosition);
+            var aimRotationValid=device.TryGetFeatureValue(new InputFeatureUsage<Quaternion>("PointerRotation"),out var aimRotation);
+            var features=new List<InputFeatureUsage>();device.TryGetFeatureUsages(features);
+            return new JObject{["valid"]=device.isValid,["name"]=device.name??"",["characteristics"]=device.characteristics.ToString(),["tracked"]=tracked,["position"]=Vector(position),["rotation"]=Rotation(rotation),["aim_position_valid"]=aimPositionValid,["aim_rotation_valid"]=aimRotationValid,["aim_position"]=Vector(aimPosition),["aim_rotation"]=Rotation(aimRotation),["trigger_button"]=button,["trigger"]=trigger,["features"]=new JArray(features.Select(value=>value.name))};
+        }
+        static JArray Failure(Exception error)
+        {
+            var chain=new JArray();
+            for(var depth=0;error!=null&&depth<6;depth++,error=error.InnerException)
+            {
+                var stack=error.StackTrace??"";
+                chain.Add(new JObject{["type"]=error.GetType().FullName,["hresult"]=error.HResult,["stack"]=stack.Substring(0,Math.Min(stack.Length,8192))});
+            }
+            return chain;
+        }
+        void LateUpdate()
+        {
+            if(Time.realtimeSinceStartup<next||presenter==null)return;next=Time.realtimeSinceStartup+1;
+            try
+            {
+                var pointer=GetComponent<TimelinePointerInput>();
+                var session=presenter.Session;
+                var report=new JObject{["version"]=1,["passthrough"]=GetComponent<WorkspacePassthrough>()?.State,["frame"]=Time.frameCount,["realtime"]=Time.realtimeSinceStartup,["focused"]=Application.isFocused,["ready"]=presenter.Ready,["loading"]=presenter.Loading,["presentation_error"]=!string.IsNullOrEmpty(presenter.PresentationError),["wizard_page"]=presenter.ConnectionWizard?.Page,["connection_failure"]=Failure(presenter.ConnectionWizard?.LastFailure),["scene_revision"]=session?.SceneRevision??0,["entities"]=session?.Scene.Entities.Count??0,["cursor"]=session?.Timeline.Current.t.ToString(),["mode"]=session?.Timeline.Current.mode,["images_completed"]=presenter.images?.CompletedUploadCount??0,["image_staging_bytes"]=presenter.images?.StagingBytes??0,["right"]=Device(XRNode.RightHand),["left"]=Device(XRNode.LeftHand),["head"]=Device(XRNode.Head),["camera_position"]=Vector(presenter.view.transform.position),["camera_rotation"]=Rotation(presenter.view.transform.rotation),["screen"]=new JArray(Screen.width,Screen.height)};
+                if(pointer!=null)
+                {
+                    var ray=pointer.LastRay;
+                    report["pointer"]=new JObject{["source"]=pointer.LastSource,["held"]=pointer.LastHeld,["target_kind"]=pointer.LastTargetKind,["origin"]=Vector(ray.origin),["direction"]=Vector(ray.direction)};
+                    var wizard=presenter.ConnectionWizard;
+                    if(wizard!=null)
+                    {
+                        var plane=new Plane(wizard.transform.forward,wizard.transform.position);
+                        if(plane.Raycast(ray,out var distance))report["wizard_ray_local"]=Vector(wizard.transform.InverseTransformPoint(ray.GetPoint(distance)));
+                        var controls=new JObject();
+                        foreach(var name in new[]{"manual","scan","paste","host","pin","host-field","pin-field","pair","paste-field","clear","erase","connect","back","cancel","retry"})
+                            if(wizard.TryControlRect(name,out var rect))controls[name]=Vector(presenter.view.WorldToScreenPoint(wizard.transform.TransformPoint(rect.center)));
+                        report["wizard_controls"]=controls;
+                    }
+                }
+                // One bounded latest-state file, read through adb shell in development APKs.
+                File.WriteAllText(path,report.ToString(Newtonsoft.Json.Formatting.None));
+            }
+            catch(Exception error){Debug.LogWarning("RERUN_XR_DIAGNOSTICS "+error.GetType().Name);enabled=false;}
+        }
+#endif
+    }
+}

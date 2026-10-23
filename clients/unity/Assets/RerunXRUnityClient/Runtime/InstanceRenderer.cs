@@ -38,6 +38,7 @@ namespace RerunXR.Presentation
             public bool Complete => Built == Wire.Count;
         }
         readonly Dictionary<ulong, Resource> resources = new Dictionary<ulong, Resource>();
+        public IEnumerable<ulong> CpuInputBlobIds => resources.Keys;
         readonly LinkedList<ulong> lru = new LinkedList<ulong>();
         readonly Dictionary<Primitive, Mesh> meshes = new Dictionary<Primitive, Mesh>();
         struct InstanceData{public Matrix4x4 objectToWorld;}
@@ -264,6 +265,7 @@ namespace RerunXR.Presentation
             if(primitive==Primitive.Cylinder||primitive==Primitive.Cone)pickMeshes[primitive]=PickMesh(primitive,vertices,indices);
             var mesh = new Mesh { name = "Rerun " + primitive }; mesh.SetVertices(vertices); mesh.SetTriangles(indices, 0); mesh.RecalculateNormals(); mesh.RecalculateBounds(); mesh.UploadMeshData(true); return mesh;
         }
-        void OnDestroy() { pickMeshes.Clear(); resources.Clear(); lru.Clear(); foreach (var mesh in meshes.Values) Destroy(mesh); Destroy(dimensionalCapsule); Destroy(material); }
+        public void ResetSource(){resources.Clear();lru.Clear();residentBytes=0;Visible.Clear();presentations=null;placements.Clear();}
+        void OnDestroy() { ResetSource();pickMeshes.Clear();foreach (var mesh in meshes.Values) Destroy(mesh); Destroy(dimensionalCapsule); Destroy(material); }
     }
 }

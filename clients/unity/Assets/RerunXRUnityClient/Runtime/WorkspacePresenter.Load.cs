@@ -33,6 +33,7 @@ namespace RerunXR.Presentation
         }
         void UpdateLoadGovernor()
         {
+            if(Session?.IsLocal==true){LoadTelemetryStatus="Prepared fixed quality";return;}
             SynchronizeLoadGovernor();
             if(!Ready||!fitted||Session==null||!motion.ContentReady||!motion.requested||motion.Visibility!=WorkspaceVisibility.Shown||motion.manipulating)return;
             if(Session.Timeline.Current.mode!="playing"&&Session.Timeline.Current.mode!="follow_live")return;

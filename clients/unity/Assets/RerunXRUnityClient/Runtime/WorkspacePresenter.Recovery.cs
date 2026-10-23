@@ -51,6 +51,7 @@ namespace RerunXR.Presentation
         async Task StopBeforeTransportClose(RerunXRSession session)
         {
             if(session==null)return;
+            if(session.IsLocal){await StopLocalBeforeCloseAsync(session);return;}
             using var deadline=new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(500));
             try{await session.StopControlsAsync(deadline.Token);}catch(Exception){} // Offline peers cannot acknowledge Stop; the host's lease watchdog still applies.
         }
@@ -63,6 +64,7 @@ namespace RerunXR.Presentation
         }
         void StartTransportRecovery(bool retainSource,TaskCompletionSource<bool> connecting=null)
         {
+            localOpenCancellation?.Cancel();
             if(!isActiveAndEnabled){connecting?.TrySetCanceled();return;}
             if(blockedTransport){(connecting??connectionCompletion)?.TrySetException(new IOException("An old transport did not shut down; restart the app before connecting again"));return;}
             if(!retainSource){resumePoint=null;resumePanels=null;ClearRecoveryIntents();}

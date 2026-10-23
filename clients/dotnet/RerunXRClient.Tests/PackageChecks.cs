@@ -1,0 +1,289 @@
+using System.Buffers.Binary;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client;
+using RerunXR.Client.Packages;
+using RerunXR.Client.Replay;
+
+static class PackageChecks
+{
+    sealed class FakeTime : IReplayTimeSource { public long Ticks { get; set; } public long Frequency { get; set; } = 1000000000; }
+    static void Check(bool value, string message) { if (!value) throw new Exception(message); }
+    static void Reject(Action action)
+    {
+        try { action(); } catch (InvalidDataException) { return; } catch (ArgumentOutOfRangeException) { return; }
+        throw new Exception("Invalid package operation was accepted");
+    }
+    static byte[] Utf8(JToken value) => Encoding.UTF8.GetBytes((string)value!);
+
+    public static async Task Run()
+    {
+        var fixture = JObject.Parse(File.ReadAllText("tests/fixtures/package-v1.json"));
+        var manifestBytes = Utf8(fixture["manifest_json"]!);
+        string identity = (string)fixture["manifest_sha256"]!;
+        var supported = new HashSet<string> { "scene_v1" };
+        var manifest = new PackageManifest(manifestBytes, supported, identity);
+        Reject(() => new PackageManifest(manifestBytes, new HashSet<string>()));
+        Reject(() => new PackageManifest(manifestBytes, supported, new string('f', 64)));
+        Reject(() => PackageManifest.ParseObject(Encoding.UTF8.GetBytes("{\"x\":1,\"x\":2}")));
+        Reject(() => PackageManifest.ParseObject(Encoding.UTF8.GetBytes("{}{}")));
+        foreach (string path in new[] { "/tmp/x", "../x", "a/../x", "a//x", "C:/x", "a\\x", "./x", "a/", "" }) Reject(() => PackageManifest.ValidatePath(path));
+
+        var bytes = Convert.FromHexString((string)fixture["checkpoint_index_hex"]!);
+        Check(PackageIndex.Validate(bytes, PackageIndexKind.Checkpoints) == 1, "Independent index count");
+        var record = new PackageStateRecord(bytes.AsSpan(32));
+        Check(record.Time == long.MinValue && record.Ordinal == 0, "Exact signed index clock");
+        for (int n = 0; n < bytes.Length; n++) { var truncated = bytes[..n]; Reject(() => PackageIndex.Validate(truncated, PackageIndexKind.Checkpoints)); }
+        var invalid = (byte[])bytes.Clone();
+        BinaryPrimitives.WriteUInt64LittleEndian(invalid.AsSpan(16), ulong.MaxValue);
+        Reject(() => PackageIndex.Validate(invalid, PackageIndexKind.Checkpoints));
+
+        var state = new PackageState(Utf8(fixture["checkpoint_json"]!));
+        Check(state.Time == long.MinValue && state.Snapshot.entities[0].attachments.Length == 1, "Initial checkpoint");
+        state.Apply(Utf8(fixture["delta_json"]!));
+        Check(state.Time == long.MinValue + 1 && state.NextOrdinal == 1 && state.Snapshot.entities[0].attachments.Length == 0, "Whole replacement retained old attachments");
+        var delta = JObject.Parse((string)fixture["delta_json"]!);
+        delta["ordinal"] = 1; delta["t"] = long.MinValue + 2;
+        delta["remove_keys"] = new JArray(new JObject { ["view_id"] = 1, ["entity_idx"] = 2 });
+        Reject(() => state.Apply(Encoding.UTF8.GetBytes(delta.ToString(Formatting.None))));
+        Check(state.Time == long.MinValue + 1 && state.Snapshot.entities.Length == 1, "Failed delta changed candidate");
+
+        string buildRoot = Environment.GetEnvironmentVariable("RERUN_XR_BUILDS") ?? throw new Exception("Run through scripts/dev");
+        string root = Path.Combine(buildRoot, "standalone", "portable-checks", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            foreach (var entry in (JArray)fixture["files"]!)
+            {
+                string path = Path.Combine(root, (string)entry["path"]!);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, Convert.FromHexString((string)entry["hex"]!));
+            }
+            using var store = new LocalPackageStore(root, manifest);
+            await store.VerifyAsync(default);
+            var content = await store.ReadAsync(record.FileId, record.Offset, record.Length, default);
+            Check(new PackageState(content).Time == long.MinValue && store.ReservedReadBytes == 0, "Local exact read/reservation");
+            var timeline = await PackageTimelineReader.OpenAsync(store, (uint)fixture["timeline_directory_file"]!, default);
+            foreach (long target in new[] { long.MinValue + 10, long.MinValue, long.MinValue + 1, long.MinValue + 5, long.MinValue })
+            {
+                var snapshot = await timeline.ReconstructAsync(target, default);
+                Check(snapshot.Time == (target == long.MinValue ? long.MinValue : long.MinValue + 1), "Sparse/reverse reconstruction");
+                Check(snapshot.Snapshot.entities[0].attachments.Length == (target == long.MinValue ? 1 : 0), "Reverse seek attachments");
+            }
+            Check(await timeline.NeighborAsync(long.MinValue, 1, default) == long.MinValue + 7, "Strict original source step");
+            Check(await timeline.NeighborAsync(long.MinValue + 7, -1, default) == long.MinValue, "Strict reverse source step");
+            Check(await timeline.NeighborAsync(long.MinValue, -1, default) == null && await timeline.NeighborAsync(long.MinValue + 7, 1, default) == null, "Step endpoint");
+            try { await store.ReadAsync(0, ulong.MaxValue, 2, default); throw new Exception("Offset overflow accepted"); } catch (InvalidDataException) { }
+            using var canceled = new CancellationTokenSource(); canceled.Cancel();
+            try { await store.ReadAsync(0, 0, 1, canceled.Token); throw new Exception("Canceled read accepted"); } catch (OperationCanceledException) { }
+            Check(store.ReservedReadBytes == 0, "Canceled read leaked reservation");
+            string first = Path.Combine(root, manifest.Files[0].Path);
+            var corrupt = File.ReadAllBytes(first); corrupt[0] ^= 1; File.WriteAllBytes(first, corrupt);
+            try { await store.VerifyAsync(default); throw new Exception("Corruption accepted"); } catch (InvalidDataException) { }
+        }
+        finally { Directory.Delete(root, true); }
+
+        ClockChecks();
+        ProvenanceChecks();
+        ImageDemandChecks();
+        Console.WriteLine("PASS: independent Rust/C# package contract, exact clocks, atomic deltas, bounded file reads, integrity and cancellation");
+    }
+
+    static void ProvenanceChecks()
+    {
+        var scene = JObject.Parse("{\"t\":333333333,\"entities\":[{\"view_id\":1,\"entity_idx\":2,\"kind\":\"points\",\"params\":{\"sample_time\":0,\"color_sample_time\":123}}]}");
+        var metadata = JObject.Parse("{\"query_anchors\":[{\"view_id\":1,\"entity_idx\":2,\"kind\":\"points\",\"pointer\":\"/params/sample_time\",\"anchor\":{\"clock\":{\"mode\":\"temporal\",\"hz\":3},\"floor\":333333333}}]}");
+        Check((long)PackageProvenance.Materialize(scene, metadata, 500000000)["entities"]![0]!["params"]!["sample_time"]! == 333333333, "Exact nested-floor temporal anchor");
+        var restored = PackageProvenance.Materialize(scene, metadata, 666666667);
+        Check((long)restored["entities"]![0]!["params"]!["sample_time"]! == 666666666 && (long)restored["entities"]![0]!["params"]!["color_sample_time"]! == 123, "Query provenance changed RGB-D source association");
+        Check((long)scene["entities"]![0]!["params"]!["sample_time"]! == 0, "Materialization mutated canonical scene");
+        Reject(() => PackageProvenance.Materialize(scene, metadata, 0));
+        var anchor = (JObject)metadata["query_anchors"]![0]!["anchor"]!;
+        anchor["floor"] = null;
+        Reject(() => PackageProvenance.Materialize(scene, metadata, long.MinValue));
+        anchor["clock"] = new JObject { ["mode"] = "cursor" };
+        Check((long)PackageProvenance.Materialize(scene, metadata, long.MaxValue)["entities"]![0]!["params"]!["sample_time"]! == long.MaxValue, "Anchor cursor passed through floating point");
+        anchor["clock"] = new JObject { ["mode"] = "sequence", ["stride"] = 3 };
+        Check((long)PackageProvenance.Materialize(scene, metadata, -1)["entities"]![0]!["params"]!["sample_time"]! == -3, "Negative Euclidean sequence anchor");
+        ((JArray)metadata["query_anchors"]!).Add(metadata["query_anchors"]![0]!.DeepClone());
+        Reject(() => PackageProvenance.Materialize(scene, metadata, 0));
+    }
+
+    static void ImageDemandChecks()
+    {
+        SceneEntity Image(uint source, uint view, ulong id) => new SceneEntity { entity_idx = source, view_id = view, kind = "image", blob_ids = new[] { id }, Parameters = new JObject { ["source_resolution"] = new JArray(2, 2) } };
+        var demands = new ImageSourceDemands();
+        demands.Replace(new[] { Image(7, 1, 88), Image(9, 2, 88), Image(7, 3, 88), new SceneEntity { entity_idx = 42, kind = "mesh", resource_blob_ids = new ulong[] { 88 } } });
+        Check(demands.Sources.OrderBy(v => v).SequenceEqual(new uint[] { 7, 9 }) && demands.SourcesFor(88).SequenceEqual(new uint[] { 7, 9 }), "Shared image consumers lost source ownership or gained a mesh camera source");
+        var exported = demands.SourcesFor(88); exported[0] = 123;
+        Check(demands.SourcesFor(88)[0] == 7, "Image demand ownership escaped by mutable array");
+        var malformed = Image(12, 4, 99); malformed.blob_ids = new ulong[] { 1, 2 };
+        Reject(() => demands.Replace(new[] { Image(12, 4, 99), malformed }));
+        Check(demands.SourcesFor(88).Length == 2, "Invalid image demand partially replaced ownership");
+        demands.Replace(new[] { Image(9, 2, 100) });
+        Check(demands.SourcesFor(88).Length == 0 && demands.SourcesFor(100).SequenceEqual(new uint[] { 9 }), "Replaced image demand retained obsolete consumer");
+        demands.Clear(); Check(!demands.Sources.Any(), "Source reset retained image consumers");
+    }
+
+    static void ClockChecks()
+    {
+        var time = new FakeTime();
+        var clock = new LocalReplayClock(new TimelineDefinition { name = "log_time", time_type = "temporal", range = new[] { long.MinValue, long.MaxValue } }, time);
+        clock.SetPlaying(true); time.Ticks = 3;
+        Check(clock.Cursor == long.MinValue + 3, "Exact temporal clock");
+        clock.SetSpeed(.5); time.Ticks = 7;
+        Check(clock.Cursor == long.MinValue + 5, "Rational speed");
+        long before = clock.Cursor;
+        Reject(() => clock.SetSpeed(double.NaN));
+        Check(clock.Cursor == before && clock.Speed == .5, "Invalid speed changed clock");
+        clock.Seek(long.MaxValue - 3); clock.SetSpeed(2); time.Ticks += 2;
+        Check(clock.Cursor == long.MaxValue && !clock.Playing, "End must clamp and pause");
+        var sequence = new LocalReplayClock(new TimelineDefinition { name = "frame", time_type = "sequence", range = new long[] { 0, 1000 } }, time);
+        sequence.SetSpeed(2); sequence.SetPlaying(true); time.Ticks += time.Frequency;
+        Check(sequence.Cursor == 60, "Sequence 30Hz reference behavior");
+        sequence.Suspend(); long saved = sequence.Cursor; time.Ticks += 100 * time.Frequency;
+        Check(sequence.Cursor == saved && !sequence.Playing, "Background time advanced playback");
+        Reject(() => sequence.Seek(1001));
+        Check(sequence.Cursor == saved, "Invalid seek changed cursor");
+        var navigation = new LocalReplayClock(new TimelineDefinition { name = "@static_navigation", time_type = "sequence", range = new long[] { 0, 0 },
+            navigation = new TimelineDefinition.NavigationClock { kind = "static", source = "derived_ui", label = "Static navigation" } }, time);
+        try { navigation.SetPlaying(true); throw new Exception("Static playback accepted"); } catch (InvalidOperationException) { }
+        try { navigation.SetSpeed(2); throw new Exception("Static speed accepted"); } catch (InvalidOperationException) { }
+        Check(navigation.Cursor == 0 && navigation.Speed == 1 && !navigation.Playing, "Static clock mutated");
+        var extremeTime = new FakeTime { Ticks = long.MinValue, Frequency = 1 };
+        var extreme = new LocalReplayClock(new TimelineDefinition { name = "log_time", time_type = "temporal", range = new[] { long.MinValue, long.MaxValue } }, extremeTime);
+        extreme.SetSpeed(2); extreme.SetPlaying(true); extremeTime.Ticks = long.MaxValue;
+        Check(extreme.Cursor == long.MaxValue && !extreme.Playing, "Full-range monotonic delta overflowed");
+    }
+
+    public static async Task RunPrepared(string root)
+    {
+        var supported = new HashSet<string>(new[] { "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+        var manifest = new PackageManifest(File.ReadAllBytes(Path.Combine(root, "manifest.json")), supported);
+        using var store = new LocalPackageStore(root, manifest);
+        await store.VerifyAsync(default);
+        using var backend = await LocalReplayBackend.OpenAsync(store, 256L * 1024 * 1024, default);
+        foreach (string name in manifest.Timelines)
+        {
+            int number = manifest.Timelines.ToList().IndexOf(name);
+            uint file = manifest.Files.Values.Single(f => f.Path == $"timelines/{number:D4}/directory.json").Id;
+            var timeline = await PackageTimelineReader.OpenAsync(store, file, default);
+            JObject? firstScene = null;
+            foreach (long target in new[] { timeline.Bounds.Start, timeline.Bounds.End, timeline.Bounds.Start })
+            {
+                using var frame = await backend.PrepareAsync(name, target, default);
+                Check(backend.IsCurrent(frame) && frame.Scene.Cursor == target && frame.Scene.Representations.Count > 0, "Prepared package did not produce a complete source candidate");
+                var scene = JObject.FromObject(frame.Snapshot);
+                if (target == timeline.Bounds.Start)
+                {
+                    if (firstScene == null) firstScene = scene;
+                    else Check(JToken.DeepEquals(firstScene, scene), "Prepared source A→B→A changed semantic state");
+                }
+                Console.WriteLine($"Prepared {name}@{target}: {frame.Scene.Representations.Count} representations; {frame.FramedBytes} framed bytes");
+            }
+        }
+        Check(backend.RetainedFramedBytes == 0, "Prepared source leaked resources after presentation release");
+        using (var session = new RerunXRSession())
+        {
+            var clock = new FakeTime();
+            await session.OpenLocalAsync(store, default, clock, allowDiagnostics: true);
+            Check(session.IsLocal && session.Hello == null && TransportTestAccess.Get(session) == null, "Local facade created a WebSocket or fabricated a host hello");
+            Check(session.Scene.Entities.Count == 0 && session.PendingLocalFrame != null && session.PresentedRevision == 0, "Loading published an unstaged local scene");
+            session.CommitLocalPresentation(session.SceneRevision);
+            var initial = JObject.FromObject(session.Scene.Entities.Values.First());
+            var active = session.ActiveTimeline!;
+            long query = session.QueryGeneration, revision = session.SceneRevision;
+            long invalid = active.Bounds.End < long.MaxValue ? active.Bounds.End + 1 : active.Bounds.Start - 1;
+            try { await session.SeekAsync(active.name, invalid, default); throw new Exception("Out-of-range local seek succeeded"); }
+            catch (ArgumentOutOfRangeException) { }
+            Check(session.QueryGeneration == query && session.SceneRevision == revision, "Rejected seek changed local generations");
+            await session.SeekAsync(active.name, active.Bounds.End, default);
+            Check(session.Scene.Cursor == active.Bounds.Start && session.PendingLocalFrame!.Cursor == active.Bounds.End, "Candidate replaced the presented cursor before commit");
+            session.MarkPresented(session.SceneRevision);
+            await session.SeekAsync(active.name, active.Bounds.Start, default);
+            session.MarkPresented(session.SceneRevision);
+            Check(JToken.DeepEquals(initial, JObject.FromObject(session.Scene.Entities.Values.First())), "Facade A→B→A changed source state");
+            var views = session.SubscribedViews.ToArray();
+            await session.SetViewsAsync(Array.Empty<uint>(), default);
+            Check(session.PendingLocalFrame!.FramedBytes == 0, "Hidden local views demanded asset bytes");
+            session.MarkPresented(session.SceneRevision);
+            Check(session.Scene.Entities.Count == 0, "Empty local subscription retained visible entities");
+            await session.SetViewsAsync(views, default); session.MarkPresented(session.SceneRevision);
+            await session.SetPlayingAsync(true, default);
+            Check(session.Scene.Cursor == session.Timeline.Current.t, "Starting playback published an unpresented clock target");
+            clock.Ticks++;
+            await session.AdvanceLocalAsync(default);
+            Check(session.LocalBuffering && session.PendingLocalFrame!.Cursor == active.Bounds.Start + 1 && session.Scene.Cursor == active.Bounds.Start, "Local clock advanced presentation during buffering");
+            session.MarkPresented(session.SceneRevision);
+            Check(session.Timeline.Current.t == active.Bounds.Start + 1 && session.PresentedRevision == session.SceneRevision, "Local presentation did not commit exact clock cursor");
+            await session.SetPlayingAsync(false, default);
+        }
+        Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");
+    }
+
+    public static async Task RunGenerated(string root)
+    {
+        var manifest = new PackageManifest(File.ReadAllBytes(Path.Combine(root, "manifest.json")), new HashSet<string> { "scene_v1" });
+        using var store = new LocalPackageStore(root, manifest);
+        await store.VerifyAsync(default);
+        uint directory = manifest.Files.Values.Single(f => f.Path == "timelines/0000/directory.json").Id;
+        var timeline = await PackageTimelineReader.OpenAsync(store, directory, default);
+        var assets = await PackageAssetReader.OpenAsync(store, manifest.Files.Values.Single(f => f.Path == "blobs/directory.json").Id, default);
+        foreach (long i in new long[] { 599, 0, 257, 256, 258, 1, 598, 257, 0, 599 })
+        {
+            var state = await timeline.ReconstructAsync(long.MinValue + i * 10 + 3, default);
+            var scene = state.Snapshot;
+            Check(state.Time == long.MinValue + i * 10 && (long)scene.entities[0].Parameters["value"]! == i, "Rust-writer/C# reverse reconstruction");
+            Check(scene.entities.Length == 2 && scene.entities[0].blob_ids[0] == scene.entities[1].blob_ids[0], "Shared package resource");
+            byte[] bytes = await assets.ReadBlobAsync(scene.entities[0].blob_ids[0], default);
+            var header = BinaryHeader.Read(bytes);
+            Check(header.EntityIndex == 0 && new PointTile(bytes).Count == 2, "Canonical real typed blob");
+            var validated = new SceneState(); validated.Apply(scene);
+            BlobValidator.Validate(header, bytes, 1, _ => false, validated, new BlobCache(1024 * 1024));
+        }
+        Check(await timeline.NeighborAsync(long.MinValue + 2560, 1, default) == long.MinValue + 2570, "Generated strict source step");
+        using (var backend = await LocalReplayBackend.OpenAsync(store, 1024 * 1024, default))
+        {
+            using var first = await backend.PrepareAsync("log_time", long.MinValue, default);
+            using var last = await backend.PrepareAsync("log_time", long.MinValue + 5990, default);
+            ulong shared = first.Snapshot.entities[0].blob_ids[0];
+            Check(ReferenceEquals(first.Blobs.Get(shared), last.Blobs.Get(shared)), "Local candidates copied shared framed bytes");
+            Check(backend.RetainedFramedBytes == first.FramedBytes && !backend.IsCurrent(first) && backend.IsCurrent(last), "Shared admission or latest candidate generation");
+            first.Dispose();
+            Check(backend.RetainedFramedBytes == last.FramedBytes, "Releasing old frame removed shared candidate data");
+            last.Dispose();
+            Check(backend.RetainedFramedBytes == 0, "Local candidate leases leaked framed bytes");
+            using var cancellation = new CancellationTokenSource(); cancellation.Cancel();
+            try { using var ignored = await backend.PrepareAsync("log_time", long.MinValue, cancellation.Token); throw new Exception("Cancelled local preparation succeeded"); }
+            catch (OperationCanceledException) { }
+            Check(backend.RetainedFramedBytes == 0, "Cancelled candidate leaked resource admission");
+            using var reverse = await backend.PrepareAsync("log_time", long.MinValue, default);
+            Check(reverse.Scene.Cursor == long.MinValue && backend.IsCurrent(reverse), "Reverse local preparation after cancellation");
+        }
+        using (var insufficient = await LocalReplayBackend.OpenAsync(store, 1, default))
+        {
+            try { using var ignored = await insufficient.PrepareAsync("log_time", long.MinValue, default); throw new Exception("Resource admission accepted an oversized frame"); }
+            catch (InvalidDataException) { }
+            Check(insufficient.RetainedFramedBytes == 0, "Rejected candidate leaked read reservation");
+        }
+        Check(store.ReservedReadBytes == 0, "Generated reads leaked reservation");
+        // Two individually admissible10MiB reads must queue behind the16MiB ordinary budget.
+        // This exercises transport admission only; the synthetic scratch file is not published.
+        var pressureBytes = new byte[10 * 1024 * 1024];
+        string pressurePath = Path.Combine(root, "blobs", "read-pressure.pack");
+        await File.WriteAllBytesAsync(pressurePath, pressureBytes);
+        try
+        {
+            var pressureMetadata = manifest.Metadata;
+            uint fileId = manifest.Files.Keys.Max() + 1;
+            ((JArray)pressureMetadata["files"]!).Add(new JObject { ["id"] = fileId, ["path"] = "blobs/read-pressure.pack", ["length"] = pressureBytes.Length, ["sha256"] = PackageManifest.ComputeHash(pressureBytes) });
+            var pressureManifest = new PackageManifest(Encoding.UTF8.GetBytes(pressureMetadata.ToString(Formatting.None)), new HashSet<string> { "scene_v1" });
+            using var pressureStore = new LocalPackageStore(root, pressureManifest);
+            var reads = await Task.WhenAll(pressureStore.ReadAsync(fileId, 0, pressureBytes.Length, default), pressureStore.ReadAsync(fileId, 0, pressureBytes.Length, default));
+            Check(reads.All(b => b.Length == pressureBytes.Length && b[0] == 0 && b[b.Length - 1] == 0) && pressureStore.ReservedReadBytes == 0, "Concurrent read pressure failed or leaked admission");
+        }
+        finally { File.Delete(pressurePath); }
+        Console.WriteLine("PASS: Rust-written packs -> C# paged reconstruction, checkpoint boundaries, canonical shared PNTS and source stepping");
+    }
+}

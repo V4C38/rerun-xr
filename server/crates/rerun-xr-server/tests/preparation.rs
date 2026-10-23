@@ -1,0 +1,209 @@
+use anyhow::{Context, Result};
+use rerun_xr_replay::preparation::ReplayProfile;
+use rerun_xr_server::preparation::{PreparationOptions, PreparationSource};
+use serde_json::json;
+
+fn profile() -> ReplayProfile {
+    ReplayProfile {
+        schema: 1,
+        name: "reference-test".into(),
+        rates: json!({}),
+        min_rates: 1.,
+        budgets: json!({"max_points":1000}),
+        max_minor: 1,
+        extensions: [
+            "entity_attachments",
+            "multi_view",
+            "recorded_blueprint",
+            "retained_placements",
+            "instance_poses",
+            "typed_depth",
+            "rich_series",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        selected_views: None,
+        resource_limits: json!({}),
+    }
+}
+
+#[tokio::test]
+async fn indexed_preparation_uses_original_rows_and_shared_extraction_without_a_socket()
+-> Result<()> {
+    let root =
+        std::env::var_os("RERUN_XR_PACKAGE_TEST_ROOT").context("Explicit external test root")?;
+    std::fs::create_dir_all(&root)?;
+    let temporary = tempfile::tempdir_in(root)?;
+    let source = temporary.path().join("source.rrd");
+    {
+        let recording =
+            re_sdk::RecordingStreamBuilder::new("prepared-reference-test").save(&source)?;
+        recording.set_time_sequence("frame", 0);
+        recording.log(
+            "/points",
+            &re_sdk_types::archetypes::Points3D::new([[0., 0., 0.], [1., 2., 3.]]),
+        )?;
+        recording.set_time_sequence("frame", 10);
+        recording.log(
+            "/points",
+            &re_sdk_types::archetypes::Points3D::new([[10., 0., 0.], [11., 2., 3.]]),
+        )?;
+        recording.flush_blocking()?;
+    }
+    let mut prepared = PreparationSource::open(
+        &source,
+        None,
+        profile(),
+        PreparationOptions {
+            cache: temporary.path().join("index"),
+            memory_bytes: 512 * 1024 * 1024,
+            chunk_bytes: 16 * 1024 * 1024,
+            allow_eager: false,
+        },
+    )
+    .await?;
+    let mut times = vec![];
+    prepared.visit_source_times("frame", |time| {
+        times.push(time);
+        Ok(())
+    })?;
+    assert_eq!(times, [0, 10]);
+    let initial = prepared.frame("frame", 0).await?;
+    let initial_scene = initial.scene.clone();
+    let (canonical, anchors) = rerun_xr_replay::provenance::normalize_scene(&initial.scene, false)?;
+    assert_eq!(
+        rerun_xr_replay::provenance::materialize_scene(&canonical, &anchors, 0)?,
+        initial.scene
+    );
+    let initial_blobs = initial
+        .blobs()
+        .map(|(id, bytes)| (id, bytes.to_vec()))
+        .collect::<Vec<_>>();
+    assert!(initial.blobs().any(|(_, bytes)| bytes.starts_with(b"PNTS")));
+    drop(initial);
+    let interior = prepared.frame("frame", 4).await?;
+    assert_eq!(
+        rerun_xr_replay::provenance::materialize_scene(&canonical, &anchors, 4)?,
+        interior.scene
+    );
+    drop(interior);
+    let later = prepared.frame("frame", 10).await?;
+    assert_ne!(
+        initial_blobs
+            .iter()
+            .map(|(id, bytes)| (*id, bytes.as_slice()))
+            .collect::<Vec<_>>(),
+        later.blobs().collect::<Vec<_>>()
+    );
+    drop(later);
+    let repeated = prepared.frame("frame", 0).await?;
+    assert_eq!(
+        initial_blobs
+            .iter()
+            .map(|(id, bytes)| (*id, bytes.as_slice()))
+            .collect::<Vec<_>>(),
+        repeated.blobs().collect::<Vec<_>>()
+    );
+    assert_eq!(initial_scene, repeated.scene);
+    assert!(prepared.frame("frame", 11).await.is_err());
+    assert!(prepared.source_sha256().is_some());
+    assert!(
+        prepared
+            .peak_source_bytes()
+            .is_some_and(|bytes| bytes <= 512 * 1024 * 1024)
+    );
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "Authentic private Go2 source: set RERUN_XR_PREPARATION_SOURCE and explicit external test root"]
+async fn authentic_go2_reference_frames_preserve_images_costmap_plots_and_reverse_identity()
+-> Result<()> {
+    let path = std::path::PathBuf::from(
+        std::env::var_os("RERUN_XR_PREPARATION_SOURCE").context("Original Go2 recording")?,
+    );
+    let root =
+        std::env::var_os("RERUN_XR_PACKAGE_TEST_ROOT").context("Explicit external test root")?;
+    std::fs::create_dir_all(&root)?;
+    let temporary = tempfile::tempdir_in(root)?;
+    let mut quality = profile();
+    quality.name = "original-go2-reference".into();
+    quality.budgets = json!({"max_points":1000000});
+    let mut source = PreparationSource::open(
+        &path,
+        None,
+        quality,
+        PreparationOptions {
+            cache: temporary.path().join("index"),
+            memory_bytes: 2 * 1024 * 1024 * 1024,
+            chunk_bytes: 256 * 1024 * 1024,
+            allow_eager: false,
+        },
+    )
+    .await?;
+    assert_eq!(
+        source.source_sha256().as_deref(),
+        Some("af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864")
+    );
+    let t = 1_792_351_400_732_557_000_i64;
+    let first = source.frame("log_time", t).await?;
+    let (canonical, anchors) = rerun_xr_replay::provenance::normalize_scene(&first.scene, true)?;
+    assert_eq!(
+        rerun_xr_replay::provenance::materialize_scene(&canonical, &anchors, t)?,
+        first.scene
+    );
+    let entities = first.scene["entities"]
+        .as_array()
+        .context("Missing Go2 entities")?;
+    assert!(
+        entities
+            .iter()
+            .any(|e| e["kind"] == "image" && e["params"]["entity_path"] == "/world/color_image")
+    );
+    assert!(
+        entities
+            .iter()
+            .any(|e| e["kind"] == "mesh" && e["params"]["entity_path"] == "/world/global_costmap")
+    );
+    assert_eq!(entities.iter().filter(|e| e["kind"] == "series").count(), 2);
+    let mut scalar_channels = 0;
+    for (_, bytes) in first
+        .blobs()
+        .filter(|(_, bytes)| bytes.starts_with(b"SERS"))
+    {
+        scalar_channels += rerun_xr_protocol::series::SeriesTile::decode(&bytes[24..])?
+            .series
+            .len();
+    }
+    assert_eq!(scalar_channels, 4);
+    let framed_bytes = first.framed_bytes();
+    let expected = first
+        .blobs()
+        .map(|(id, bytes)| (id, bytes.to_vec()))
+        .collect::<Vec<_>>();
+    let first_scene = first.scene.clone();
+    drop(first);
+    let next = source.frame("log_time", t + 1_000_000_000).await?;
+    assert!(next.framed_bytes() > 0);
+    drop(next);
+    let reverse = source.frame("log_time", t).await?;
+    assert_eq!(
+        expected
+            .iter()
+            .map(|(id, bytes)| (*id, bytes.as_slice()))
+            .collect::<Vec<_>>(),
+        reverse.blobs().collect::<Vec<_>>()
+    );
+    assert_eq!(first_scene, reverse.scene);
+    assert!(
+        source
+            .peak_source_bytes()
+            .is_some_and(|bytes| bytes <= 2 * 1024 * 1024 * 1024)
+    );
+    eprintln!(
+        "RERUN_XR_PREPARATION_GO2_PASS scalar_channels={scalar_channels} framed_bytes={framed_bytes} peak_source_bytes={}",
+        source.peak_source_bytes().unwrap()
+    );
+    Ok(())
+}

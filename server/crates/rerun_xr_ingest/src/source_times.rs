@@ -1,10 +1,8 @@
 //! Exact source timestamps independent of resident geometry. Paged indices map
 //! eight bytes per distinct timestamp rather than allocating BTreeSet nodes.
-use std::{
-    collections::BTreeSet,
-    ops::{Bound, RangeBounds},
-    sync::Arc,
-};
+#[cfg(feature = "paging")]
+use std::ops::Bound;
+use std::{collections::BTreeSet, ops::RangeBounds, sync::Arc};
 pub struct SourceTimes {
     storage: Storage,
     lease: Option<Arc<dyn Send + Sync>>,

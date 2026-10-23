@@ -123,6 +123,8 @@ namespace RerunXR.Presentation
         readonly Dictionary<ulong,ImageTile> pendingInputs=new Dictionary<ulong,ImageTile>();
         readonly Dictionary<uint,ulong> pendingBySource=new Dictionary<uint,ulong>(), completedBySource=new Dictionary<uint,ulong>();
         readonly Dictionary<(PresentationKey,ulong),SceneEntity> snapshots=new Dictionary<(PresentationKey,ulong),SceneEntity>();
+        readonly ImageSourceDemands imageDemands=new ImageSourceDemands();
+        long imageDemandRevision=-1;bool imageDemandPlaying;
         bool playing;
         public bool Playing {get=>playing;set {if(playing==value)return;playing=value;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();foreach(var panel in panels.Values){ResetPanelPresentation(panel);}}}
         public ulong PresentedBlobId(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.PresentedId:0;
@@ -211,11 +213,12 @@ namespace RerunXR.Presentation
             foreach (var id in resources.Keys.ToArray()) RemoveResource(id);
             decodeQueue?.Reset(); failures.Clear();
             foreach(var texture in stagingPool.Values)Destroy(texture);stagingPool.Clear();staging=null;
-            panels.Clear(); borrowers.Clear();priorities.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
+            panels.Clear(); imageDemands.Clear(); imageDemandRevision=-1; borrowers.Clear();priorities.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
         }
+        public System.Threading.Tasks.Task WaitForSourceIdleAsync() => decodeQueue?.WaitForIdleAsync() ?? System.Threading.Tasks.Task.CompletedTask;
         public void SetScene(IEnumerable<SceneEntity> entities, long revision)
         {
-            var visible = entities.ToArray(); var keep = new HashSet<PresentationKey>(visible.Select(e => e.Key));
+            var visible = entities.ToArray(); UpdateImageDemands(visible,revision); var keep = new HashSet<PresentationKey>(visible.Select(e => e.Key));
             foreach (var key in panels.Keys.Where(k => !keep.Contains(k)).ToArray()) { DisposePanel(panels[key]); panels.Remove(key); }
             foreach (var entity in visible)
             {
@@ -250,18 +253,48 @@ namespace RerunXR.Presentation
             }
             Revision = revision;RefreshChrome();
         }
+        public void UpdateImageDemands(IEnumerable<SceneEntity> entities,long revision)
+        {
+            if(imageDemandRevision==revision&&imageDemandPlaying==Playing)return;
+            var current=entities.ToArray();
+            imageDemands.Replace(current);
+            imageDemandRevision=revision;imageDemandPlaying=Playing;
+            if(!Playing)return;
+            foreach(var entity in current.Where(entity=>entity.kind=="image"||entity.kind=="image_overlay_panel")) {
+                if(pendingBySource.TryGetValue(entity.entity_idx,out var prior)&&Settled(prior))pendingBySource.Remove(entity.entity_idx);
+                if(entity.blob_ids.Length>0&&Get(entity.blob_ids[0])==null&&!pendingBySource.ContainsKey(entity.entity_idx))pendingBySource[entity.entity_idx]=entity.blob_ids[0];
+            }
+        }
+        void ClaimPendingImage(ulong id)
+        {
+            foreach(var source in imageDemands.SourcesFor(id))
+                if(!pendingBySource.TryGetValue(source,out var pending)||Settled(pending))pendingBySource[source]=id;
+        }
+        void CompleteImageSources(ulong id,bool priority)
+        {
+            var consumers=imageDemands.SourcesFor(id).Concat(pendingBySource.Where(pair=>pair.Value==id).Select(pair=>pair.Key)).Distinct().ToArray();
+            foreach(var source in consumers) {
+                var primary=pendingBySource.TryGetValue(source,out var pending)&&pending==id;
+                if(!priority||primary||panels.Values.Any(panel=>panel.Entity.entity_idx==source&&panel.Entity.blob_ids.Contains(id)))completedBySource[source]=id;
+                if(primary)pendingBySource.Remove(source);
+            }
+        }
         public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
             var timer = Stopwatch.StartNew(); LastUploadBytes = 0;
             var required = new HashSet<ulong>(references);
-            var sources=new HashSet<uint>(panels.Values.Select(panel=>panel.Entity.entity_idx));var priorityIds=new HashSet<ulong>(priorities.Values.SelectMany(ids=>ids));var work=new HashSet<ulong>(priorityIds);
+            var sources=new HashSet<uint>(imageDemands.Sources);var priorityIds=new HashSet<ulong>(priorities.Values.SelectMany(ids=>ids));var work=new HashSet<ulong>(priorityIds);
             if(Playing)foreach(var entry in pendingBySource)if(sources.Contains(entry.Key))work.Add(entry.Value);
             foreach(var id in required) {
                 var bytes=cache.Get(id);var existing=resources.TryGetValue(id,out var found)?found:null;
                 if(bytes==null&&existing==null)continue;
-                var source=existing!=null?existing.Tile.Header.EntityIndex:BinaryHeader.Read(bytes).EntityIndex;sources.Add(source);
-                if(Playing&&Get(id)==null&&pendingBySource.TryGetValue(source,out var pending)&&!Settled(pending)){work.Add(pending);continue;}
-                work.Add(id);
+                var consumers=imageDemands.SourcesFor(id);
+                var mayRead=consumers.Length==0||!Playing||Get(id)!=null;
+                foreach(var source in consumers) {
+                    if(Playing&&Get(id)==null&&pendingBySource.TryGetValue(source,out var pending)&&!Settled(pending))work.Add(pending);
+                    else mayRead=true;
+                }
+                if(mayRead)work.Add(id);
             }
             foreach(var source in pendingBySource.Keys.Where(source=>!sources.Contains(source)).ToArray())pendingBySource.Remove(source);
             foreach(var source in completedBySource.Keys.Where(source=>!sources.Contains(source)).ToArray())completedBySource.Remove(source);
@@ -287,7 +320,7 @@ namespace RerunXR.Presentation
                             var job = decoder.Get(id);
                             if (tile.Format != ImageTile.Rgba8)
                             {
-                                if (job == null) { if(decoder.Enqueue(id, tile)&&Playing){if(!priorityIds.Contains(id))pendingBySource[tile.Header.EntityIndex]=id;pendingInputs[id]=tile;} continue; }
+                                if (job == null) { if(decoder.Enqueue(id, tile)&&Playing){if(!priorityIds.Contains(id))ClaimPendingImage(id);pendingInputs[id]=tile;} continue; }
                                 if (job.State == ImageDecodeQueue.Phase.Failed) { failures[id] = job.Error; continue; }
                                 if (job.State != ImageDecodeQueue.Phase.Uploading) continue;
                             }
@@ -306,7 +339,7 @@ namespace RerunXR.Presentation
                                 if (!texture.Create()) throw new InvalidOperationException("Could not allocate image texture");
                                 r = new Resource {Tile=tile,Texture=texture,Decoded=job?.Output};
                                 resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
-                                if(Playing&&!priorityIds.Contains(id))pendingBySource[tile.Header.EntityIndex]=id;
+                                if(Playing&&!priorityIds.Contains(id))ClaimPendingImage(id);
                             }
                             catch { texture.Release(); Destroy(texture); throw; }
                         }
@@ -326,7 +359,7 @@ namespace RerunXR.Presentation
                             r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
                         }
                         if (r.Complete) { if(!wasComplete)CompletedUploadCount++;r.Decoded=null; r.Tile.ReleaseEncodedInput(); decoder.Release(id);pendingInputs.Remove(id);
-                            if(Playing){var primary=pendingBySource.TryGetValue(r.Tile.Header.EntityIndex,out var pending)&&pending==id;if(!priorityIds.Contains(id)||primary||panels.Values.Any(panel=>panel.Entity.blob_ids.Contains(id)))completedBySource[r.Tile.Header.EntityIndex]=id;if(primary)pendingBySource.Remove(r.Tile.Header.EntityIndex);}
+                            if(Playing)CompleteImageSources(id,priorityIds.Contains(id));
                         }
                     }
                     catch (Exception error)

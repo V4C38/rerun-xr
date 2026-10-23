@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn real_coalescer_preserves_population_owners_across_inst_and_mesh_parts() -> Result<()> {
         let part = |kind: &str, id: u64, owner: &str, source: u64, delivered: u64| json!({"entity_idx":3,"view_id":0,"kind":kind,"blob_ids":[id],"params":{"archetypes":[owner],"primitive_counts":[source,delivered]}});
-        let result = crate::coalesce_entities(
+        let result = crate::assembly::coalesce_entities(
             vec![
                 part("instances", 1, "Boxes3D", 10, 8),
                 part("instances", 2, "Ellipsoids3D", 7, 5),

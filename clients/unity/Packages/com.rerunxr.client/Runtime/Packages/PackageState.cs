@@ -1,0 +1,100 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+
+namespace RerunXR.Client.Packages
+{
+    /// <summary>Detached checkpoint reconstruction. A failed delta never changes the candidate.</summary>
+    public sealed class PackageState
+    {
+        JObject checkpoint;
+        public string TimelineId => PackageManifest.Text(checkpoint["timeline_id"], 4096);
+        public long Time => PackageManifest.Integer(checkpoint["t"]);
+        public ulong NextOrdinal => PackageManifest.ULong(checkpoint["next_ordinal"]);
+        public JObject Blueprint => (JObject)(checkpoint["blueprint"] as JObject ?? throw new InvalidDataException("Invalid blueprint")).DeepClone();
+        public JToken Provenance => checkpoint["provenance"]!.DeepClone();
+        public SceneSnapshot Snapshot => PackageManifest.Typed<SceneSnapshot>(checkpoint["scene"]!);
+        public SceneSnapshot SceneAt(long cursor)
+        {
+            if (cursor < Time) throw new ArgumentOutOfRangeException(nameof(cursor));
+            var scene = PackageProvenance.Materialize((JObject)checkpoint["scene"]!, Provenance, cursor);
+            return PackageManifest.Typed<SceneSnapshot>(scene);
+        }
+
+        public PackageState(byte[] bytes)
+        {
+            checkpoint = PackageManifest.ParseObject(bytes);
+            Validate(checkpoint);
+        }
+
+        static void Validate(JObject state)
+        {
+            string timeline = PackageManifest.Text(state["timeline_id"], 4096);
+            long time = PackageManifest.Integer(state["t"]);
+            _ = PackageManifest.ULong(state["next_ordinal"]);
+            if (!(state["scene"] is JObject scene) || !(state["blueprint"] is JObject) || state["provenance"] == null ||
+                scene["timeline"]?.Type != JTokenType.String || (string?)scene["timeline"] != timeline || PackageManifest.Integer(scene["t"]) != time)
+                throw new InvalidDataException("Checkpoint cursor/metadata mismatch");
+            _ = ReadEntities(scene["entities"]);
+            if (System.Text.Encoding.UTF8.GetByteCount(scene.ToString(Formatting.None)) > 16 * 1024 * 1024) throw new InvalidDataException("Candidate metadata exceeds16MiB");
+            var typed = PackageManifest.Typed<SceneSnapshot>(scene);
+            new SceneState().Apply(typed);
+        }
+
+        static PresentationKey Key(JToken entity) => new PresentationKey(PackageManifest.UInt(entity["view_id"]), PackageManifest.UInt(entity["entity_idx"]));
+        static Dictionary<PresentationKey, JObject> ReadEntities(JToken? token)
+        {
+            var result = new Dictionary<PresentationKey, JObject>();
+            foreach (var entity in PackageManifest.Array(token))
+            {
+                if (!(entity is JObject value)) throw new InvalidDataException("Invalid entity");
+                var key = Key(value);
+                var kinds = new HashSet<string> { PackageManifest.Text(value["kind"], 256) };
+                if (value.TryGetValue("attachments", out var attachments))
+                    foreach (var part in PackageManifest.Array(attachments))
+                        if (!kinds.Add(PackageManifest.Text(part["kind"], 256))) throw new InvalidDataException("Duplicate representation kind");
+                if (result.ContainsKey(key)) throw new InvalidDataException("Duplicate entity");
+                result.Add(key, value);
+            }
+            return result;
+        }
+
+        public void Apply(byte[] bytes)
+        {
+            var delta = PackageManifest.ParseObject(bytes);
+            long time = PackageManifest.Integer(delta["t"]);
+            ulong ordinal = PackageManifest.ULong(delta["ordinal"]);
+            if (PackageManifest.Text(delta["timeline_id"], 4096) != TimelineId || time <= Time || ordinal != NextOrdinal || ordinal == ulong.MaxValue)
+                throw new InvalidDataException("Delta source/time/ordinal mismatch");
+            var next = (JObject)checkpoint.DeepClone();
+            var scene = (JObject)next["scene"]!;
+            var entities = ReadEntities(scene["entities"]);
+            var removed = new HashSet<PresentationKey>();
+            foreach (var keyToken in PackageManifest.Array(delta["remove_keys"]))
+            {
+                var key = Key(keyToken);
+                if (!removed.Add(key) || !entities.Remove(key)) throw new InvalidDataException("Duplicate/missing entity removal");
+            }
+            var replacements = ReadEntities(delta["replace_entities"]);
+            foreach (var entity in replacements)
+            {
+                if (removed.Contains(entity.Key)) throw new InvalidDataException("Contradictory entity removal/replacement");
+                entities[entity.Key] = entity.Value;
+            }
+            scene["entities"] = new JArray(entities.OrderBy(e => e.Key.ViewId).ThenBy(e => e.Key.EntityIndex).Select(e => e.Value));
+            scene["t"] = time;
+            next["t"] = time;
+            next["next_ordinal"] = ordinal + 1;
+            foreach (string field in new[] { "pinholes", "decimated" })
+                if (delta.TryGetValue(field, out var value)) scene[field] = PackageManifest.Array(value).DeepClone();
+            if (delta.TryGetValue("blueprint", out var blueprint)) next["blueprint"] = (blueprint as JObject ?? throw new InvalidDataException("Invalid blueprint replacement")).DeepClone();
+            next["provenance"] = delta["provenance_updates"]?.DeepClone() ?? throw new InvalidDataException("Missing provenance update");
+            Validate(next);
+            checkpoint = next;
+        }
+    }
+}

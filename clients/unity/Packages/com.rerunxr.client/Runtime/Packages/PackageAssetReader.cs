@@ -1,0 +1,85 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace RerunXR.Client.Packages
+{
+    /// <summary>Unsigned-ID lookup and independent integrity checks; typed validation stays in BlobValidator.</summary>
+    public sealed class PackageAssetReader
+    {
+        sealed class Page { public uint File; public ulong First, Last; public int Count; }
+        readonly IPackageStore store;
+        readonly Page[] pages;
+        PackageAssetReader(IPackageStore store, Newtonsoft.Json.Linq.JObject directory)
+        {
+            this.store = store;
+            var list = new List<Page>();
+            foreach (var entry in PackageManifest.Array(directory["pages"]))
+            {
+                string first = PackageManifest.Text(entry["first"], 16), last = PackageManifest.Text(entry["last"], 16);
+                uint count = PackageManifest.UInt(entry["count"]);
+                var page = new Page { File = PackageManifest.UInt(entry["file_id"]) };
+                if (first.Length != 16 || last.Length != 16 || !ulong.TryParse(first, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out page.First) ||
+                    !ulong.TryParse(last, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out page.Last) || count == 0 || count > PackageIndex.MaximumPageBytes / 64 ||
+                    page.First > page.Last || list.Count > 0 && list[list.Count - 1].Last >= page.First || !store.Manifest.Files.ContainsKey(page.File)) throw new InvalidDataException("Invalid blob directory");
+                page.Count = (int)count;
+                list.Add(page);
+            }
+            pages = list.ToArray();
+        }
+
+        public static async Task<PackageAssetReader> OpenAsync(IPackageStore store, uint directoryFile, CancellationToken cancellation)
+        {
+            if (!store.Manifest.Files.TryGetValue(directoryFile, out var file) || file.Length > PackageManifest.MaximumJsonBytes) throw new InvalidDataException("Invalid blob directory file");
+            var bytes = await store.ReadAsync(file.Id, 0, (int)file.Length, cancellation).ConfigureAwait(false);
+            return new PackageAssetReader(store, PackageManifest.ParseObject(bytes));
+        }
+
+        public async Task<PackageBlobRecord> LookupAsync(ulong id, CancellationToken cancellation)
+        {
+            int lo = 0, hi = pages.Length;
+            while (lo < hi) { int mid = lo + (hi - lo) / 2; if (pages[mid].First <= id) lo = mid + 1; else hi = mid; }
+            if (lo == 0 || pages[lo - 1].Last < id) throw new InvalidDataException("Missing package blob");
+            var page = pages[lo - 1];
+            var file = store.Manifest.Files[page.File];
+            if (file.Length > PackageIndex.HeaderBytes + PackageIndex.MaximumPageBytes) throw new InvalidDataException("Blob index exceeds page bound");
+            var index = await store.ReadAsync(file.Id, 0, (int)file.Length, cancellation).ConfigureAwait(false);
+            if (PackageIndex.Validate(index, PackageIndexKind.Blobs) != page.Count) throw new InvalidDataException("Blob index count differs from directory");
+            PackageBlobRecord? selected = null;
+            ulong previous = 0;
+            for (int i = 0; i < page.Count; i++)
+            {
+                var record = new PackageBlobRecord(index.AsSpan(32 + i * 64, 64));
+                if (i == 0 && record.Id != page.First || i == page.Count - 1 && record.Id != page.Last || i > 0 && record.Id <= previous ||
+                    !store.Manifest.Files.TryGetValue(record.FileId, out var pack) || record.Offset > (ulong)pack.Length || (ulong)record.Length > (ulong)pack.Length - record.Offset)
+                    throw new InvalidDataException("Invalid blob index ordering/range");
+                previous = record.Id;
+                if (record.Id == id) selected = record;
+            }
+            if (!selected.HasValue) throw new InvalidDataException("Missing package blob");
+            return selected.Value;
+        }
+
+        public async Task<byte[]> ReadBlobAsync(ulong id, CancellationToken cancellation) =>
+            await ReadBlobAsync(await LookupAsync(id, cancellation).ConfigureAwait(false), cancellation).ConfigureAwait(false);
+
+        internal async Task<byte[]> ReadBlobAsync(PackageBlobRecord target, CancellationToken cancellation)
+        {
+            ulong id = target.Id;
+            var bytes = await store.ReadAsync(target.FileId, target.Offset, target.Length, cancellation).ConfigureAwait(false);
+            await Task.Run(() =>
+            {
+                cancellation.ThrowIfCancellationRequested();
+                if (PackageManifest.ComputeHash(bytes) != PackageManifest.Hex(target.Sha256)) throw new InvalidDataException("Blob SHA256 mismatch");
+                var header = BinaryHeader.Read(bytes);
+                if (header.EntityIndex != 0 || header.BlobId != id || header.FourCC != target.FourCC || header.Minor != target.Minor || ResourceContentId.Compute(bytes, cancellation) != id)
+                    throw new InvalidDataException("Blob identity/header differs from index");
+            }, cancellation).ConfigureAwait(false);
+            return bytes;
+        }
+    }
+}

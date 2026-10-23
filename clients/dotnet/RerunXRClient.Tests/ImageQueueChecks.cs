@@ -36,6 +36,15 @@ static class ImageQueueChecks
             Check(queue.ReservedBytes==16,"Stale generation leaked/replaced a new result");
             queue.Release(1);
         }
+        entered.Reset(); proceed.Reset();
+        using (var queue=new ImageDecodeQueue(t=>{entered.Set();proceed.Wait();return new byte[t.Pixels*4];}))
+        {
+            queue.Enqueue(1,tile);Check(entered.Wait(TimeSpan.FromSeconds(10)),"Source close decode did not start");
+            queue.Reset();var idle=queue.WaitForIdleAsync();
+            Check(!idle.IsCompleted,"Source close released an active encoded input");
+            proceed.Set();Check(idle.Wait(TimeSpan.FromSeconds(10)),"Source decoder did not retire");
+            Check(queue.ReservedBytes==0&&queue.ActiveCount==0,"Source close retained decoder reservations");
+        }
         calls=0;
         using (var queue=new ImageDecodeQueue(t=> { Interlocked.Increment(ref calls); throw new Exception("malformed PNG"); }))
         {

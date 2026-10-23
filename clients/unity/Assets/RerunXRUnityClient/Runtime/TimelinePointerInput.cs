@@ -28,6 +28,7 @@ namespace RerunXR.Presentation
                 controller.TryGetFeatureValue(CommonUsages.devicePosition, out var position) &&
                 controller.TryGetFeatureValue(CommonUsages.deviceRotation, out var rotation))
             {
+                ReadAimPose(controller, ref position, ref rotation);
                 controller.TryGetFeatureValue(CommonUsages.triggerButton, out var held);
                 Submit(panel, new Ray(ToWorld(position), presenter.view.transform.parent.TransformDirection(rotation * Vector3.forward)), held, 1); return;
             }
@@ -75,7 +76,7 @@ namespace RerunXR.Presentation
             ReleaseAll(); previousHeld = false;
         }
         bool TwoRayGesture(){
-            bool Controller(XRNode node,out Ray ray,out bool held){ray=default;held=false;var device=InputDevices.GetDeviceAtXRNode(node);if((device.characteristics&InputDeviceCharacteristics.Controller)==0||!device.TryGetFeatureValue(CommonUsages.isTracked,out var tracked)||!tracked||!device.TryGetFeatureValue(CommonUsages.devicePosition,out var position)||!device.TryGetFeatureValue(CommonUsages.deviceRotation,out var rotation))return false;device.TryGetFeatureValue(CommonUsages.triggerButton,out held);ray=new Ray(ToWorld(position),presenter.view.transform.parent.TransformDirection(rotation*Vector3.forward));return true;}
+            bool Controller(XRNode node,out Ray ray,out bool held){ray=default;held=false;var device=InputDevices.GetDeviceAtXRNode(node);if((device.characteristics&InputDeviceCharacteristics.Controller)==0||!device.TryGetFeatureValue(CommonUsages.isTracked,out var tracked)||!tracked||!device.TryGetFeatureValue(CommonUsages.devicePosition,out var position)||!device.TryGetFeatureValue(CommonUsages.deviceRotation,out var rotation))return false;ReadAimPose(device,ref position,ref rotation);device.TryGetFeatureValue(CommonUsages.triggerButton,out held);ray=new Ray(ToWorld(position),presenter.view.transform.parent.TransformDirection(rotation*Vector3.forward));return true;}
             if(Controller(XRNode.LeftHand,out var left,out var leftHeld)&&Controller(XRNode.RightHand,out var right,out var rightHeld)&&leftHeld&&rightHeld)return presenter.SubmitMapGesture(left,right,true);
             SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(h=>h.running);
             bool Hand(XRHand hand,out Ray ray){ray=default;if(!hand.isTracked||!hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var tip)||!hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb)||!hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm)||Vector3.Distance(tip.position,thumb.position)>=.025f)return false;ray=new Ray(ToWorld(tip.position),presenter.view.transform.parent.TransformDirection(tip.position-palm.position).normalized);return true;}
@@ -88,14 +89,29 @@ namespace RerunXR.Presentation
         void ReleaseAll() { foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
+        static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
+        {
+            // The emulator's desktop cursor and a headset controller both drive the
+            // OpenXR aim pose. The grip pose describes the held device, not its ray.
+            if (device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("PointerPosition"), out var aimPosition) &&
+                device.TryGetFeatureValue(new InputFeatureUsage<Quaternion>("PointerRotation"), out var aimRotation))
+            {
+                position = aimPosition;
+                rotation = aimRotation;
+            }
+        }
         /// <summary>Last production panel route, for input diagnostics.</summary>
         public int LastTargetKind { get; private set; }
+        public Ray LastRay { get; private set; }
+        public bool LastHeld { get; private set; }
+        public int LastSource { get; private set; }
         public void SubmitRay(Ray ray, bool held, int source = 4)
         {
             if (presenter?.Timeline != null||(presenter?.ConnectionWizard?.Interactive??false)) Submit(presenter.Timeline,ray,held,source);
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
+            LastRay=ray;LastHeld=held;LastSource=source;
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;

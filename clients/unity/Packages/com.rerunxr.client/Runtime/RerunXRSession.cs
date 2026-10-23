@@ -22,7 +22,7 @@ namespace RerunXR.Client
         public Task SetGeoViewportAsync(uint view,double[] center,double zoom,ulong requestId,bool reset,CancellationToken cancellation){if((Hello?["extensions"]as JArray)?.Values<string>().Contains("geo_maps")!=true)throw new InvalidOperationException("Geo maps were not negotiated");if(center==null||center.Length!=2||center.Any(v=>double.IsNaN(v)||double.IsInfinity(v))||center[0]<-90||center[0]>90||double.IsNaN(zoom)||double.IsInfinity(zoom)||zoom<0||zoom>19)throw new ArgumentException("Invalid geographic viewport");return SendAsync(new{type="geo_view_request",view_id=view,center,zoom,request_id=requestId,reset},cancellation);}
         int maxPoints=8000000;
         public int MaxPoints {get=>maxPoints;set{BeforeConnection();if(value<1||value>8000000)throw new ArgumentOutOfRangeException(nameof(value));maxPoints=value;}}
-        WebSocket socket = new ClientWebSocket();
+        readonly Replay.WebSocketReplayTransport hostTransport = new Replay.WebSocketReplayTransport();
         bool connectionStarted;
         double? maxBitrateMbps=120;
         /// <summary>Normal app default120Mbps. Null is an explicit uncapped local/test profile.</summary>
@@ -72,11 +72,11 @@ namespace RerunXR.Client
         public bool EnableTypedDepth
         {
             get => enableTypedDepth;
-            set { if(connectionStarted||socket.State!=WebSocketState.None)throw new InvalidOperationException("Set depth negotiation before connecting");enableTypedDepth=value; }
+            set { if(connectionStarted||hostTransport.State!=WebSocketState.None)throw new InvalidOperationException("Set depth negotiation before connecting");enableTypedDepth=value; }
         }
         string[] videoDecoderCodecs=Array.Empty<string>();
         int maxVideoStreams=2,maxVideoPixels=921600;
-        void BeforeConnection(){if(disposed!=0)throw new ObjectDisposedException(nameof(RerunXRSession));if(connectionStarted||socket.State!=WebSocketState.None)throw new InvalidOperationException("Configure session before connecting");}
+        void BeforeConnection(){if(disposed!=0)throw new ObjectDisposedException(nameof(RerunXRSession));if(connectionStarted||hostTransport.State!=WebSocketState.None)throw new InvalidOperationException("Configure session before connecting");}
         public string[] VideoDecoderCodecs
         {
             get=>(string[])videoDecoderCodecs.Clone();
@@ -119,7 +119,6 @@ namespace RerunXR.Client
                 if(Videos.Acknowledge(ack.StreamId,ack.SampleId))
                     await SendAsync(new{type="video_ack",stream_id=ack.StreamId,sample_id=ack.SampleId},cancellation);
         }
-        readonly SemaphoreSlim sender = new SemaphoreSlim(1, 1);
         readonly Stopwatch clock = Stopwatch.StartNew();
         readonly HashSet<ulong> outstandingBlobs = new HashSet<ulong>();
         readonly BoundedPrefetch boundedPrefetch=new BoundedPrefetch();
@@ -127,8 +126,8 @@ namespace RerunXR.Client
         readonly Dictionary<string,TimelineDensity> densities = new Dictionary<string,TimelineDensity>();
         public IReadOnlyDictionary<string,TimelineDensity> Densities => densities;
         public long DensityRevision { get; private set; }
-        public SceneState Scene { get; } = new SceneState();
-        public BlobCache Blobs { get; }
+        public SceneState Scene { get; private set; } = new SceneState();
+        public BlobCache Blobs { get; private set; }
         public TimelineView Timeline { get; } = new TimelineView();
         public LiveSourceCatalog LiveSources {get;}=new LiveSourceCatalog();
         public ulong LiveRecordingRevision {get;private set;}
@@ -199,7 +198,8 @@ namespace RerunXR.Client
             if(!Writeback.Supports("stop"))return;
             try {await Writeback.StopAsync(cancellation);}catch(Exception error)when(error is OperationCanceledException||error is InvalidOperationException||error is IOException){}
         }
-        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Links=new LinkCommands(SendAsync); }
+        readonly long blobBudget;
+        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { this.blobBudget=blobBudget;Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Links=new LinkCommands(SendAsync); }
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
         {
             if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
@@ -207,11 +207,10 @@ namespace RerunXR.Client
             if(endpoint.Scheme=="ws"&&!endpoint.IsLoopback)throw new ArgumentException("Remote hosts require secure pairing or a verified QR code");
             if(verifiedConnection!=null&&(endpoint!=verifiedConnection.Endpoint||!Connectivity.ConnectionCredentials.ConstantEqual(token,verifiedConnection.Token)))throw new ArgumentException("Connection does not match the paired host");
             cacheOrigin = endpoint.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
-            BeforeConnection();connectionStarted=true;
+            BeforeConnection();connectionStarted=true;SourceGeneration++;
             using var connecting=CancellationTokenSource.CreateLinkedTokenSource(cancellation,connectionLifetime.Token);
-            if(verifiedConnection!=null){socket.Dispose();socket=await Connectivity.PinnedWebSocket.ConnectAsync(verifiedConnection,connecting.Token);}
-            else await ((ClientWebSocket)socket).ConnectAsync(endpoint, connecting.Token);
-            if(Volatile.Read(ref disposed)!=0){socket.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
+            await hostTransport.ConnectAsync(endpoint, verifiedConnection, connecting.Token);
+            if(Volatile.Read(ref disposed)!=0){hostTransport.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
                 extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "transform_axes", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableZstd?new[]{"zstd"}:Array.Empty<string>()).Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
@@ -221,6 +220,7 @@ namespace RerunXR.Client
         static bool SourceControl(string? type)=>type=="time_request"||type=="step_request"||type=="subscribe_request"||type=="select_request"||type=="rate_request"||type=="plot_window_request"||type=="tensor_slice_request"||type=="table_request"||type=="categorical_view_request"||type=="graph_request"||type=="geo_view_request"||type=="client_pose"||type=="splat_view_request"||type=="textlog_request"||type=="audio_window_request";
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
+            if(IsLocal)throw new NotSupportedException("Use typed replay controls for a local package");
             var control=message as JObject??JObject.FromObject(message);
             var controlType=(string?)control["type"];var sourceGeneration=sourceControlGeneration;
             if(controlType=="recording_request"||controlType=="time_request"||controlType=="step_request"||controlType=="subscribe_request")
@@ -229,28 +229,11 @@ namespace RerunXR.Client
                 await StopControlsAsync(cancellation);
             }
             var bytes = Encoding.UTF8.GetBytes(control.ToString(Formatting.None) + "\n");
-            await sender.WaitAsync(cancellation);
-            try { if(SourceControl(controlType)&&sourceGeneration!=sourceControlGeneration)throw new OperationCanceledException("Recording source changed before the control was sent");await socket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, cancellation).ConfigureAwait(false); }
-            finally { sender.Release(); }
+            await hostTransport.SendAsync(bytes, () => {
+                if(SourceControl(controlType)&&sourceGeneration!=sourceControlGeneration)throw new OperationCanceledException("Recording source changed before the control was sent");
+            }, cancellation).ConfigureAwait(false);
         }
-        // Assemble transport fragments off the presentation context. Only the completed
-        // frame returns to the owner, so a large blob never costs one Unity frame per read.
-        async Task<(WebSocketMessageType Kind, byte[] Bytes)> ReadFrameAsync(CancellationToken cancellation)
-        {
-            using var stream = new MemoryStream();
-            var buffer = new byte[16 * 1024]; WebSocketReceiveResult received;
-            WebSocketMessageType? kind = null;
-            do
-            {
-                received = await socket.ReceiveAsync(new ArraySegment<byte>(buffer), cancellation).ConfigureAwait(false);
-                if (received.MessageType == WebSocketMessageType.Close) throw new EndOfStreamException("Server closed the session");
-                if (kind.HasValue && kind.Value != received.MessageType) throw new InvalidDataException("Mixed WebSocket message types");
-                kind = received.MessageType;
-                if (stream.Length + received.Count > BinaryHeader.Size + BinaryHeader.MaxPayload) throw new InvalidDataException("Message exceeds session limit");
-                stream.Write(buffer, 0, received.Count);
-            } while (!received.EndOfMessage);
-            return (kind!.Value, stream.ToArray());
-        }
+        Task<(WebSocketMessageType Kind, byte[] Bytes)> ReadFrameAsync(CancellationToken cancellation) => hostTransport.ReadFrameAsync(cancellation);
         readonly object transportLookaheadGate=new object();
         Task<(WebSocketMessageType Kind,byte[] Bytes)>? transportLookahead;
         int completedReceiveBurst;
@@ -613,69 +596,13 @@ namespace RerunXR.Client
         public void RetainPresentationResources(string owner, IEnumerable<ulong> ids)
         {
             presentationLoans.Set(owner, ids);
+            localBackend?.RetainResources("presentation",presentationLoans.Ids);
             Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
         }
         public void ReleasePresentationResources(string owner) => RetainPresentationResources(owner, Array.Empty<ulong>());
-        void ValidateResourceFrame(BinaryHeader header, byte[] bytes)
-        {
-                if (header.Minor > ((int?)Hello?["minor"] ?? 0)) throw new InvalidDataException("Unnegotiated binary minor");
-                switch (header.FourCC)
-                {
-                    case "PCM ":
-                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("audio_pcm")!=true)throw new InvalidDataException("PCM was not negotiated");
-                        var pcm=new PcmTile(bytes);
-                        foreach(var representation in Scene.Representations.Where(v=>v.kind=="audio"&&v.blob_ids.Contains(header.BlobId))){var source=new RecordedAudio(representation.view_id,representation.entity_idx,representation.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));var part=source.Chunks.Single(c=>c.BlobId==header.BlobId);if(pcm.FrameCount!=part.Frames)throw new InvalidDataException("PCM frame count differs from source");_=new PcmChunk(part.Index,source.StartNs,pcm);}
-                        break;
-                    case "PNTS": _ = new PointTile(bytes); break;
-                    case "LINE": var lineTile = new LineTile(bytes); if(lineTile.VariableRadii&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("line_radii")!=true)throw new InvalidDataException("Varying LINE radii were not negotiated"); break;
-                    case "MESH": _ = new MeshTile(bytes); break;
-                    case "SPLT":
-                        if((Hello?["extensions"]as JArray)?.Values<string>().Contains("splats")!=true)throw new InvalidDataException("SPLT was not negotiated");
-                        var splatTile=new SplatTile(bytes);
-                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="splats"&&e.blob_ids.Contains(header.BlobId))){var p=SplatParameters.Read(presentation.Parameters);if(splatTile.Degree!=p.delivered_degree||splatTile.Count>p.delivered_splats)throw new InvalidDataException("SPLT resource disagrees with scene admission");if(presentation.blob_ids.All(id=>id==header.BlobId||Blobs.Get(id)!=null)){long count=0;foreach(var id in presentation.blob_ids){var partBytes=id==header.BlobId?bytes:Blobs.Get(id)!;if(partBytes.Length<80||partBytes[0]!='S'||partBytes[1]!='P'||partBytes[2]!='L'||partBytes[3]!='T'||BitConverter.ToUInt32(partBytes,72)!=p.delivered_degree)throw new InvalidDataException("SPLT directory contains an incompatible resource");count+=BitConverter.ToUInt32(partBytes,60);}if(count!=p.delivered_splats)throw new InvalidDataException("Complete SPLT directory exceeds admitted source count");}}
-                        break;
-                    case "VOLM":
-                        var volumeTile=new VolumeTile(bytes);
-                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("volumes")!=true || (volumeTile.Format==VolumeTile.F16 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("volume_f16")!=true))throw new InvalidDataException("Volume layout was not negotiated");
-                        foreach(var presentation in Scene.Representations.Where(e=>e.kind=="volume"&&e.blob_ids.Contains(header.BlobId)))VolumeParameters.Read(presentation.Parameters).Validate(volumeTile);
-                        break;
-                    case "DPTH":
-                        var depthTile = new DepthTile(bytes);
-                        if(depthTile.Format==2 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("typed_depth")!=true)throw new InvalidDataException("Typed depth was not negotiated");
-                        foreach(var presentation in Scene.Representations.Where(e=>e.blob_ids.Contains(header.BlobId)))
-                        {
-                            if(presentation.kind=="depth")DepthProjection.Read(presentation.Parameters).Validate(depthTile);
-                            else if(presentation.kind=="depth_panel")DepthPanelParameters.Read(presentation.Parameters).Validate(depthTile);
-                        }
-                        break;
-                    case "INST":
-                        var instWire = new InstanceWire(bytes);if(instWire.WorldArrow&&(Hello?["extensions"]as JArray)?.Values<string>().Contains("arrow_radii")!=true)throw new InvalidDataException("World arrow radii were not negotiated");
-                        if ((bytes[BinaryHeader.Size+1]&2)!=0 && (Hello?["extensions"] as JArray)?.Values<string>().Contains("capsule_dimensions")!=true)throw new InvalidDataException("Capsule dimensions were not negotiated");
-                        break;
-                    case "POSE":
-                        if((Hello?["extensions"] as JArray)?.Values<string>().Contains("instance_poses")!=true)throw new InvalidDataException("Instance poses were not negotiated");
-                        _ = new PoseTile(bytes); break;
-                    case "SERS":
-                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId&&bytes.Length>24+20+640*16)throw new InvalidDataException("Audio waveform exceeds640buckets");}
-                        var seriesTile=new SeriesTile(bytes);
-                        foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId)a.ValidateWaveform(seriesTile);}
-                        if(seriesTile.Series.Any(series=>series.Values!=null)&&(Hello?["extensions"] as JArray)?.Values<string>().Contains("rich_series")!=true)throw new InvalidDataException("Rich series layout was not negotiated");
-                        foreach(var plot in Scene.Representations.Where(entity=>entity.kind=="series"&&entity.blob_ids.Contains(header.BlobId)))
-                            if(plot.Parameters["channels"] is JArray channelMetadata) {
-                                var channels=PlotChannelStyle.Read(channelMetadata);
-                                if(seriesTile.ViewId!=plot.view_id||!seriesTile.Series.Select(series=>series.SeriesIndex).OrderBy(id=>id).SequenceEqual(channels.Select(channel=>channel.SeriesIndex).OrderBy(id=>id)))throw new InvalidDataException("SERS source metadata differs");
-                            }
-                        break;
-                    case "IMG ":
-                        if(bytes.Length>BinaryHeader.Size+4 && bytes[BinaryHeader.Size+4]==ScalarImageTile.Format) {
-                            if((Hello?["extensions"] as JArray)?.Values<string>().Contains("tensor_slices")!=true)throw new InvalidDataException("Scalar tensors were not negotiated");
-                            var scalar=new ScalarImageTile(bytes);
-                            foreach(var entity in Scene.Representations.Where(e=>e.kind=="tensor_panel"&&e.blob_ids.Contains(header.BlobId)))new TensorParameters(entity.Parameters).Validate(scalar);
-                        } else _ = new ImageTile(bytes);
-                        break;
-                    default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
-                }
-        }
+        bool SupportsResourceFeature(string feature) => (Hello?["extensions"] as JArray)?.Values<string>().Contains(feature) == true;
+        void ValidateResourceFrame(BinaryHeader header, byte[] bytes) =>
+            BlobValidator.Validate(header, bytes, (int?)Hello?["minor"] ?? 0, SupportsResourceFeature, Scene, Blobs);
         void PublishResourceFrame(BinaryHeader header, byte[] bytes)
         {
                 var wasRequested=outstandingBlobs.Remove(header.BlobId);
@@ -699,7 +626,7 @@ namespace RerunXR.Client
             outstandingBlobs.UnionWith(missing);
             if (missing.Length != 0) await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
         }
-        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;connectionLifetime.Cancel();ClearTransportLookahead();ResetResourceLookups(null);Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();lock(networkSegments)networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); socket.Dispose(); sender.Dispose();connectionLifetime.Dispose(); }
+        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;SourceGeneration++;connectionLifetime.Cancel();DisposeLocalReplay();ClearTransportLookahead();ResetResourceLookups(null);Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();lock(networkSegments)networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); hostTransport.Dispose();connectionLifetime.Dispose(); }
         public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)
         {
             if(!EnableSplats)throw new InvalidOperationException("Splats are disabled");if(viewFromRoot.Length!=16||focal.Length!=2||tanHalfFov.Length!=2)throw new ArgumentException("Invalid splat view dimensions");return SendAsync(new{type="splat_view_request",view_from_root=viewFromRoot,focal=focal,tan_half_fov=tanHalfFov},cancellation);

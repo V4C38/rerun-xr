@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace RerunXR.Client
 {
@@ -56,6 +57,12 @@ namespace RerunXR.Client
         Job? active;
         bool stopped;
         long generation, reserved;
+        TaskCompletionSource<bool>? idle;
+        public Task WaitForIdleAsync()
+        {
+            lock(gate) return active==null&&waiting.Count==0 ? Task.CompletedTask : (idle??=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+        }
+        void CompleteIdle(){if(active==null&&waiting.Count==0){idle?.TrySetResult(true);idle=null;}}
         public long ReservedBytes { get { lock(gate) return reserved; } }
         public int WaitingCount { get { lock(gate) return waiting.Count; } }
         public int ActiveCount { get { lock(gate) return active == null ? 0 : 1; } }
@@ -105,6 +112,7 @@ namespace RerunXR.Client
                 generation++;
                 foreach (var job in jobs.Values) if (job != active && (job.State == Phase.Queued || job.State == Phase.Uploading)) { reserved -= job.Bytes; job.Output=null; job.Tile=null; }
                 waiting.Clear(); jobs.Clear();
+                CompleteIdle();
             }
         }
         void Work()
@@ -126,10 +134,11 @@ namespace RerunXR.Client
                 {
                     active=null; lastDecodeMilliseconds=job.DecodeMilliseconds=timer.Elapsed.TotalMilliseconds;
                     if (stopped || job.Generation != generation || !jobs.TryGetValue(job.Id,out var current) || current != job)
-                    { reserved -= job.Bytes; job.Tile=null; continue; }
+                    { reserved -= job.Bytes; job.Tile=null; CompleteIdle(); continue; }
                     job.Tile=null; job.Error=error; job.Output=output;
                     job.State=error == null ? Phase.Uploading : Phase.Failed;
                     if (error != null) reserved -= job.Bytes;
+                    CompleteIdle();
                 }
             }
         }

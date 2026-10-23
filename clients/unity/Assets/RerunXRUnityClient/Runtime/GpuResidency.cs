@@ -22,6 +22,7 @@ namespace RerunXR.Presentation
         public bool TryPointPick(ulong id,out PointPickMetadata value)=>pointPick.TryGetValue(id,out value);
         readonly Dictionary<ulong, Bounds> pointBounds=new Dictionary<ulong,Bounds>();
         public IEnumerable<ulong> PointIds => pointPolicy.ResidentIds;
+        public IEnumerable<ulong> CpuInputBlobIds => lines.Keys.Concat(meshes.Keys).Concat(depths.Keys);
         readonly List<ulong> activePoints=new List<ulong>();
         public IReadOnlyList<ulong> ActivePointIds=>activePoints;
         public bool TryPointSlot(ulong id,out uint slot){if(pointPolicy.TrySlot(id,out var value)){slot=(uint)value;return true;}slot=0;return false;}
@@ -258,6 +259,15 @@ namespace RerunXR.Presentation
         }
         public int DepthDrawCount=>depthDraws.Count;
         public void KeepDepthSampleDraws(IEnumerable<DepthSampleKey> samples){var keep=new HashSet<DepthSampleKey>(samples);foreach(var key in depthDraws.Keys.Where(key=>!keep.Contains(key)).ToArray()){depthDraws[key].Dispose();depthDraws.Remove(key);}}
-        public void Dispose() { Splats?.Dispose(); Volumes?.Dispose(); Arena.Dispose(); Slots.Dispose(); foreach (var line in lines.Values) line.Buffer.Dispose(); foreach (var mesh in meshes.Values) mesh.Buffer.Dispose(); foreach (var depth in depths.Values) depth.Buffer.Dispose(); foreach (var draw in depthDraws.Values) draw.Dispose(); }
+        public void ResetSource()
+        {
+            pointPolicy.Clear(); pointBounds.Clear(); pointPick.Clear(); activePoints.Clear(); Count=0;
+            // Keep outstanding point read fences; new slots cannot overwrite a previous GPU draw.
+            foreach(var line in lines.Values)line.Buffer.Dispose();lines.Clear();lineLru.Clear();lineBytes=0;
+            foreach(var mesh in meshes.Values)mesh.Buffer.Dispose();meshes.Clear();meshLru.Clear();meshBytes=0;
+            foreach(var depth in depths.Values)depth.Buffer.Dispose();depths.Clear();depthLru.Clear();depthBytes=0;
+            foreach(var draw in depthDraws.Values)draw.Dispose();depthDraws.Clear();
+        }
+        public void Dispose() { ResetSource();Splats?.Dispose(); Volumes?.Dispose(); Arena.Dispose(); Slots.Dispose(); }
     }
 }

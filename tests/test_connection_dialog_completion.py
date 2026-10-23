@@ -38,6 +38,7 @@ class View { public object transform; }
 class ConnectionCredentials : Credentials {}
 class Presenter {
     public bool isActiveAndEnabled=true, blockedTransport;
+    CancellationTokenSource localOpenCancellation;
     object resumePoint,resumePanels,Session,gracefulStopSession;
     ConnectionCredentials pairedConnection;
     string endpoint,token; public string Status;

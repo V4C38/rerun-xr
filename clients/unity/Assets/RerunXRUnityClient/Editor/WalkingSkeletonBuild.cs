@@ -38,6 +38,7 @@ namespace RerunXR.Spikes.Editor
             renderer.lod = AssetDatabase.LoadAssetAtPath<ComputeShader>(Root + "Shaders/PointLod.compute");
             if (renderer.lod == null) throw new InvalidOperationException("Point LOD compute shader is missing");
             var presenter = new GameObject("RerunXRUnityClient").AddComponent<WorkspacePresenter>();
+            presenter.gameObject.AddComponent<WorkspacePassthrough>();
             var selectionMaterial = AssetDatabase.LoadAssetAtPath<Material>(Root + "Settings/Selection.mat");
             if (selectionMaterial == null) { selectionMaterial = new Material(Shader.Find("Sprites/Default")); AssetDatabase.CreateAsset(selectionMaterial, Root + "Settings/Selection.mat"); }
             presenter.selection = presenter.gameObject.AddComponent<SelectionBoundsRenderer>(); presenter.selection.material = selectionMaterial;

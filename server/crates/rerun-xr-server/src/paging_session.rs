@@ -34,6 +34,24 @@ impl FileOwner {
         budget: Arc<PageBudget>,
         limits: PagingLimits,
     ) -> Arc<Self> {
+        Self::start_with_policy(path, cache, budget, limits, true)
+    }
+    pub(crate) fn start_preparation(
+        path: PathBuf,
+        cache: PathBuf,
+        budget: Arc<PageBudget>,
+        limits: PagingLimits,
+        allow_eager: bool,
+    ) -> Arc<Self> {
+        Self::start_with_policy(path, cache, budget, limits, allow_eager)
+    }
+    fn start_with_policy(
+        path: PathBuf,
+        cache: PathBuf,
+        budget: Arc<PageBudget>,
+        limits: PagingLimits,
+        allow_eager: bool,
+    ) -> Arc<Self> {
         let generation = PageGeneration::default();
         let ticket = generation.next();
         let owner = Arc::new(Self {
@@ -79,6 +97,10 @@ impl FileOwner {
                     })?;
                     metadata
                 } else {
+                    ensure!(
+                        allow_eager,
+                        "Footerless RRD preparation requires explicitly enabled eager compatibility"
+                    );
                     let path = path.clone();
                     tokio::task::spawn_blocking(move || rerun_xr_ingest::open_rrd(&path)).await??
                 };
@@ -268,8 +290,8 @@ impl Worker {
                         // share of the source budget so sustained playback cannot
                         // consume the arena needed by the next complete scene.
                         // Current visible frames retain their independent hard cap.
-                        candidate.blob_history_limit =
-                            (source.budget.limit() / 32).min(256 * 1024 * 1024) as usize;
+                        candidate.blob_history_limit = candidate.blob_history_limit.min(
+                            (source.budget.limit() / 32).min(256 * 1024 * 1024) as usize);
                         if let Some(previous) = latest
                             .lock()
                             .map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))?

@@ -1,0 +1,57 @@
+# Build storage and cleanup
+
+These instructions apply to this repository and its agents' outputs under
+`/Volumes/M2_EXT_1/Development`. The user has authorized routine cleanup of
+obsolete, reproducible build artifacts. Perform that cleanup as part of build
+work without asking for approval again.
+
+## Avoid accumulating compiler outputs
+
+- Reuse the configured external `CARGO_TARGET_DIR` (normally
+  `Development/Builds/cargo`) for compatible sequential builds. Cargo already
+  reuses and replaces its outputs; do not create a new compiler cache for every
+  task, feature, checkpoint, or verification attempt.
+- Use a separate target directory only when concurrent builds, incompatible
+  toolchains/options, or an explicit isolation requirement justify it. Never
+  copy or clone a complete existing compiler cache into a new task directory.
+- Treat isolated Rust targets, Unity disposable-project intermediates, managed
+  `bin`/`obj`, and installer-test staging directories as temporary. Once the task
+  is validated and any required artifacts/evidence are saved, remove the
+  temporary outputs created by that task before reporting completion.
+- Do not run blanket `cargo clean` against the shared target directory. Preserve
+  shared tools and binaries needed by ongoing work.
+
+## Preserve working builds and evidence
+
+- Before deleting anything, inspect running processes and open files. Never
+  delete an executable, library, compiler output, installation, or data/cache
+  directory used by a running build, server, emulator, verification, or soak
+  test. Finder browsing a directory alone does not make it an active build.
+- Keep the latest validated runnable build for each supported platform and one
+  previous known-good build for rollback. Do not replace a known-good build
+  until its replacement passes validation. If the current build cannot be
+  identified reliably, preserve it and clean only clearly disposable outputs.
+- Preserve source code, uncommitted changes, signing material, datasets, SDKs,
+  toolchains, emulator data, checkpoint archives, and evidence referenced by
+  documentation or manifests. Some `Builds` subdirectories contain unique
+  source snapshots, scripts, reports, or captures: never delete the whole
+  `Builds` tree or infer disposability from its name alone.
+- The server observed during the October 23 cleanup runs from
+  `Builds/distribution-expanded-next/installs-v2/native/bin/rerun-xr-server`
+  and uses `Builds/pico-integration-20261023`. Preserve those paths while in
+  use; recheck actual processes on future tasks rather than assuming these
+  will always be the current build.
+- Clean other agents' outputs only after confirming they are obsolete,
+  reproducible, and unused. Coordinate with agents doing concurrent work.
+
+## Check space and finish cleanup
+
+- Check external-drive free space before large builds and after cleanup. Below
+  30 GiB free, clean confirmed obsolete generated outputs before starting a
+  large build; do not silently fill the drive with another isolated cache.
+- Remove obsolete intermediate outputs rather than retaining all old builds.
+  Older runnable packages beyond the retention rule may be removed only when
+  reproducible and not required by retained evidence or an active task.
+- Report the folders removed, actual space recovered, and remaining free space.
+  APFS clones and hard links share storage, so directory sizes cannot be summed
+  to predict reclaimed space; measure filesystem free space before and after.

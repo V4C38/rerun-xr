@@ -34,7 +34,7 @@ static class ReceiveOwnerHopChecks
         });
         var old=SynchronizationContext.Current;var owner=new Owner();SynchronizationContext.SetSynchronizationContext(owner);
         try {using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"memory-only-owner-hop-token",deadline.Token));owner.Complete(session.ReceiveAsync(deadline.Token));
-            var field=typeof(RerunXRSession).GetField("socket",BindingFlags.Instance|BindingFlags.NonPublic)!;field.SetValue(session,new DelayedReceive((WebSocket)field.GetValue(session)!));
+            TransportTestAccess.Set(session,new DelayedReceive(TransportTestAccess.Get(session)));
             var ownerThread=Environment.CurrentManagedThreadId;int received=0;
             async Task Drain(){while(received<Frames){var type=await session.ReceiveAsync(deadline.Token);Check(Environment.CurrentManagedThreadId==ownerThread,"Session publication escaped owner");Check(type=="time","Unexpected source control");received++;}}
             var drain=Drain();begin.TrySetResult();Thread.Sleep(100); // raw socket work must finish without any owner callback

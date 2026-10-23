@@ -48,7 +48,7 @@ namespace RerunXR.Presentation
             restoreSavedPlaybackSpeed=false;
             if(Session.Timeline.Current.mode!="paused")return;
             var preferred=presentationPreferences.PlaybackSpeed();
-            if(Math.Abs(Session.Timeline.Current.speed-preferred)>.0001)SendReplayControl(new{type="time_request",speed=preferred});
+            if(Math.Abs(Session.Timeline.Current.speed-preferred)>.0001)ExecuteReplayControl((session,cancellation)=>session.SetSpeedAsync(preferred,cancellation));
         }
         public void ResetCurrentApplicationSettings()
         {
@@ -64,7 +64,7 @@ namespace RerunXR.Presentation
             // A reset changes scale/arc displacements, never the workspace's room position or recording facts.
             if(motion!=null&&fittedExtent>0&&!float.IsNaN(fittedExtent)&&!float.IsInfinity(fittedExtent))motion.SetInitialScale(Mathf.Min(theme.grabMaxScale,.6f/fittedExtent));
             restoreSavedPlaybackSpeed=false;
-            if(Ready&&Session?.ActiveTimeline!=null&&!Session.Links.Current.HasValue&&!Session.ActiveTimeline.IsNavigation&&Session.Timeline.Current.mode!="follow_live")SendReplayControl(new{type="time_request",speed=1.0});
+            if(Ready&&Session?.ActiveTimeline!=null&&!Session.Links.Current.HasValue&&!Session.ActiveTimeline.IsNavigation&&Session.Timeline.Current.mode!="follow_live")ExecuteReplayControl((session,cancellation)=>session.SetSpeedAsync(1.0,cancellation));
             Status="Saved application settings reset. The workspace stays in its current room position.";
         }
     }

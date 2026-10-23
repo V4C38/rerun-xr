@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "name": "pico-replay-v1-development",
+  "rates": {"points": 10, "images": 10, "depth": 5, "meshes": 2, "transforms": 30, "graphs": 5, "geo": 5, "splats": 5, "volumes": 2, "video_transcoded": 5},
+  "min_rates": 1,
+  "budgets": {"max_points": 1000000, "max_triangles": 200000, "max_image_px": 921600, "max_depth_px": 76800, "max_texture_px": 16777216, "max_instance_poses": 256, "max_labels": 200},
+  "max_minor": 1,
+  "extensions": ["entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16"],
+  "selected_views": null,
+  "resource_limits": {"blob_bytes": 268435456, "image_staging_bytes": 16777216, "image_resident_pixels": 16777216, "max_candidate_metadata_bytes": 16777216}
+}

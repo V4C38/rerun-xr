@@ -1,0 +1,148 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client;
+using RerunXR.Client.Packages;
+using UnityEngine;
+
+namespace RerunXR.Presentation
+{
+    public sealed partial class WorkspacePresenter
+    {
+        LocalPackageStore localPackageStore;
+        SceneApplySystem localSceneApply;
+        Task localPreparationTask;
+        CancellationTokenSource localOpenCancellation;
+        bool localPresentationFailed;
+        public string LocalPackageIdentity => localPackageStore?.Manifest.Identity;
+
+        public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
+        {
+            if (!isActiveAndEnabled) throw new InvalidOperationException("Workspace is inactive");
+            localOpenCancellation?.Cancel();
+            var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+            localOpenCancellation = opening;
+            LocalPackageStore store = null;
+            RerunXRSession owner = null;
+            try
+            {
+                Status = "Checking local recording…";
+                var supported = new HashSet<string>(new[] { "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+                var manifest = await Task.Run(() =>
+                {
+                    var file = new FileInfo(Path.Combine(path, "manifest.json"));
+                    if (file.Length > PackageManifest.MaximumJsonBytes) throw new InvalidDataException("Manifest exceeds bound");
+                    return new PackageManifest(File.ReadAllBytes(file.FullName), supported);
+                }, opening.Token);
+                if (!manifest.Complete && !allowDiagnostics) throw new InvalidDataException("This recording is an incomplete development export");
+                store = new LocalPackageStore(path, manifest);
+                await store.VerifyAsync(opening.Token);
+                opening.Token.ThrowIfCancellationRequested();
+                var previous = recoveryTask;
+                CancelTransportRecovery();
+                if (gracefulStopTask != null) await gracefulStopTask;
+                if (previous != null) await previous;
+                opening.Token.ThrowIfCancellationRequested();
+                if (blockedTransport) throw new InvalidOperationException("The previous source has not finished shutting down");
+                recoveryOwner?.Dispose(); recoveryOwner = null; currentRecoveryAttempt = null;
+                activeSourceResume = null; resumePoint = null; resumePanels = null; ClearRecoveryIntents();
+                lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
+                lifetime = CancellationTokenSource.CreateLinkedTokenSource(opening.Token);
+                ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();
+                owner = ConfigureSourceSession();
+                localPackageStore = store; store = null;
+                localSceneApply = new SceneApplySystem(points, instances, images);
+                localPresentationFailed = false; stoppingRecovery = false;
+                // Borrowed store stays owned here until jobs and renderer input loans retire.
+                localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, allowDiagnostics: allowDiagnostics);
+                await localPreparationTask;
+                if (Session != owner) throw new OperationCanceledException(opening.Token);
+                Status = "Preparing local recording…";
+                dirty = true;
+            }
+            catch
+            {
+                if (owner != null && Session == owner)
+                {
+                    ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();
+                    owner.Dispose(); Session = null; localPackageStore?.Dispose(); localPackageStore = null;
+                }
+                throw;
+            }
+            finally
+            {
+                store?.Dispose();
+                if (ReferenceEquals(localOpenCancellation, opening)) localOpenCancellation = null;
+                // lifetime is linked to this token while local replay is active. Disposal removes
+                // upstream registrations, but does not cancel that source on successful opening.
+                opening.Dispose();
+            }
+        }
+
+        void UpdateLocalReplay()
+        {
+            var session = Session;
+            if (session?.IsLocal != true || stoppingRecovery || localPresentationFailed || localSceneApply == null) return;
+            if (localPreparationTask != null)
+            {
+                if (!localPreparationTask.IsCompleted) return;
+                if (localPreparationTask.IsFaulted)
+                {
+                    Status = PresentationError = localPreparationTask.Exception.GetBaseException().Message;
+                    localPresentationFailed = true; return;
+                }
+                localPreparationTask = null;
+            }
+            try
+            {
+                var candidate = session.PendingLocalFrame;
+                if (candidate != null)
+                {
+                    images.Playing = false; depths.Playing = false;
+                    if (!localSceneApply.Stage(session, candidate, (motion.manipulating ? 2 : 6) * 1024 * 1024)) return;
+                    bool initial = !Ready;
+                    session.CommitLocalPresentation(session.SceneRevision);
+                    var spatial = (session.Blueprint["views"] as JArray)?.FirstOrDefault(value => (string)value["class"] == "Spatial3D" && value["view_coordinates"] != null);
+                    points.wireToUnity = Axes((string)spatial?["view_coordinates"] ?? "RDF");
+                    PanelMotion.SetPreferenceViews(session.Blueprint);
+                    Ready = true; dirty = true;
+                    if (initial)
+                    {
+                        ConfigureApplicationSettings(); ResetLoadGovernor();
+                        ConnectionWizard?.gameObject.SetActive(false);
+                    }
+                }
+                else if (Ready && !Loading && lifetime != null)
+                    localPreparationTask = session.AdvanceLocalAsync(lifetime.Token);
+            }
+            catch (Exception error)
+            {
+                Status = PresentationError = error.Message;
+                localPresentationFailed = true;
+            }
+        }
+
+        async Task StopLocalBeforeCloseAsync(RerunXRSession owner)
+        {
+            lifetime?.Cancel();
+            var work = localPreparationTask;
+            if (work != null) try { await work; } catch (Exception) { }
+            if (Session != owner) return;
+            if (!recoveryDestroyed)
+            {
+                ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();
+                var drain=images.WaitForSourceIdleAsync();
+                if(await Task.WhenAny(drain,Task.Delay(3000))!=drain){blockedTransport=true;Status="Image decoding did not retire before the source changed";throw new IOException(Status);}
+                await drain;
+                owner.ReleasePresentationResources("local-cpu-inputs");
+            }
+            owner.Dispose(); Session = null;
+            localPackageStore?.Dispose(); localPackageStore = null;
+            localPreparationTask = null; localSceneApply = null;
+        }
+    }
+}

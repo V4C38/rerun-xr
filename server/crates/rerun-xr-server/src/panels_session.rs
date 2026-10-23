@@ -103,45 +103,6 @@ pub fn textlog(
     );
     Ok(response)
 }
-/// Extract channel classes directly from recorded SDK component descriptors;
-/// source-generated ROS cards are not duplicated as ordinary document panels.
-pub fn text_sources(hub: &StoreHub, store: &str) -> Result<(Vec<String>, Vec<String>)> {
-    let inventory = hub.inventory();
-    let recording = inventory
-        .as_array()
-        .context("Invalid inventory")?
-        .iter()
-        .find(|v| v["store_id"].as_str() == Some(store))
-        .context("Unknown recording")?;
-    let entities = recording["entities"]
-        .as_object()
-        .context("Missing entity inventory")?;
-    let (mut logs, mut docs) = (vec![], vec![]);
-    for (path, descriptors) in entities {
-        let descriptors = descriptors
-            .as_array()
-            .context("Invalid component inventory")?;
-        let contains = |prefix: &str| {
-            descriptors
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|d| d.starts_with(prefix))
-        };
-        if contains("rerun.archetypes.TextLog:") {
-            logs.push(path.clone());
-        }
-        if contains("rerun.archetypes.TextDocument:")
-            && !descriptors
-                .iter()
-                .filter_map(Value::as_str)
-                .any(|d| d.ends_with(":rerunxr.ros_source") || d.ends_with(":rerunxr.ros_marker"))
-        {
-            docs.push(path.clone());
-        }
-    }
-    Ok((logs, docs))
-}
-
 /// A source failure is a visible view state, never a fabricated source document.
 pub fn diagnostic(
     entity_idx: u32,

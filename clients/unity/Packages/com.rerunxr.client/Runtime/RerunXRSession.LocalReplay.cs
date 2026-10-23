@@ -31,8 +31,11 @@ namespace RerunXR.Client
         public void PumpLocalClock()
         {
             if(!IsLocal||localClock==null)return;
-            if(localPlaybackCandidate&&!localCandidateStaged&&!localUnderrun&&localClock.Cursor>=localCandidateCursor){
-                localUnderrun=true;localClock.BufferAt(presentedLocalFrame?.Cursor??localCandidateCursor);
+            // A frame can miss a boundary before the next lookahead has even been admitted.
+            // A staged candidate permits clock progress only through its own covered interval.
+            long? deadline=localPlaybackCandidate&&localCandidateStaged?PendingLocalFrame?.NextCursor:presentedLocalFrame?.NextCursor;
+            if(localPlayingIntent&&!localUnderrun&&deadline.HasValue&&localClock.Cursor>=deadline.Value){
+                localUnderrun=true;localClock.BufferAt(presentedLocalFrame!.Cursor);
             }
             ApplyLocalTime();
         }
@@ -138,7 +141,7 @@ namespace RerunXR.Client
             long source = SourceGeneration, query = checked(++QueryGeneration);
             LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
-            localPlaybackCandidate=playback;localCandidateCursor=cursor;localUnderrun=localCandidateStaged=false;
+            localPlaybackCandidate=playback;localCandidateCursor=cursor;localUnderrun=playback&&localUnderrun;localCandidateStaged=false;
             if(!playback)localClock?.BufferAt(presentedLocalFrame?.Cursor??definition.Bounds.Start);
             ApplyLocalTime(); localPreparing = true;
             ReplayTrace.Record(ReplayStage.LocalPrepareStart,SourceGeneration,query,cursor:cursor);

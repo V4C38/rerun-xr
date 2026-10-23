@@ -299,6 +299,30 @@ static class PackageChecks
                 Check(session.LocalPresentationCoversCursor,"Resumed epoch does not cover its exact original boundary");
             }
             await session.SetPlayingAsync(false,default);
+            await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+            // The real package's next transition was observed above; stall before admitting any lookahead.
+            if(lookaheadRuns>0){
+                await session.SetSpeedAsync(1,default);await session.SetPlayingAsync(true,default);
+                clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;
+                session.PumpLocalClock();
+                Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"Unadmitted lookahead let clock outlive its presented epoch");
+                await session.AdvanceLocalAsync(default);
+                Check(session.PendingLocalFrame!=null&&session.LocalBuffering&&session.LocalCandidateDue,"Admitting delayed lookahead lost underrun/resume state");
+                long delayed=session.PendingLocalFrame!.Cursor;
+                session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
+                Check(!session.LocalBuffering&&session.Timeline.Current.t==delayed&&session.LocalPlayingIntent,"Delayed lookahead did not recover at its coherent boundary");
+                await session.SetPlayingAsync(false,default);
+                await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);
+                var staged=session.PendingLocalFrame!;session.MarkLocalCandidateStaged(session.SceneRevision);
+                if(staged.NextCursor.HasValue){
+                    clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;session.PumpLocalClock();
+                    Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"One staged candidate covered multiple missing epochs");
+                    session.MarkPresented(session.SceneRevision);
+                    Check(session.Timeline.Current.t==staged.Cursor&&session.LocalPlayingIntent,"Multi-boundary stall skipped its ready candidate");
+                }
+                await session.SetPlayingAsync(false,default);
+            }
             Console.WriteLine($"Local lookahead speed cases exercised: {lookaheadRuns}; clock continuity and underrun checks passed");
         }
         Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");

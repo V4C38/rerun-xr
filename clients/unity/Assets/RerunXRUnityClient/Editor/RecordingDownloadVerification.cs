@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -39,6 +40,11 @@ namespace RerunXR.Spikes.Editor
                 string identity=Environment.GetEnvironmentVariable("RERUN_XR_TEST_DOWNLOAD_IDENTITY");
                 var recording=await downloader.InstallAsync(library,prefix,identity,CancellationToken.None);
                 if(library.List().Count!=1||recording.Manifest.Identity!=identity)throw new InvalidOperationException("Installed recording identity differs");
+                string timeline=recording.Manifest.Timelines.First();
+                library.SaveResume(identity,new RecordingResumeState(timeline,long.MinValue,.5));
+                library.SaveResume(identity,new RecordingResumeState(timeline,long.MaxValue,2));
+                var resume=new RecordingLibrary(Path.Combine(output,"library"),new HashSet<string>{"scene_v1"}).ReadResume(identity);
+                if(resume==null||resume.Timeline!=timeline||resume.Cursor!=long.MaxValue||resume.Speed!=2)throw new InvalidOperationException("Unity resume preferences lost exact state");
                 // Second install verifies disk data and fetches only the manifest, never payload files.
                 await downloader.InstallAsync(library,prefix,identity,CancellationToken.None);
                 await library.DeleteAsync(identity,CancellationToken.None);
@@ -46,7 +52,7 @@ namespace RerunXR.Spikes.Editor
                 try { await downloader.InstallAsync(library,new Uri(prefix,"corrupt/"),identity,CancellationToken.None); }
                 catch(InvalidDataException) { rejected=true; }
                 if(!rejected||library.List().Count!=0)throw new InvalidOperationException("Corrupt HTTP package was advertised offline");
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,identity,file_backed_http=true,atomic_install=true,corrupt_download_rejected=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,identity,file_backed_http=true,atomic_install=true,exact_resume_persistence=true,corrupt_download_rejected=true,hardware_verified=false},Formatting.Indented));
                 UnityEngine.Object.DestroyImmediate(obj);
                 EditorApplication.Exit(0);
             }

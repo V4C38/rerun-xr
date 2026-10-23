@@ -864,6 +864,6 @@ namespace RerunXR.Presentation
             WorkspacePanels.RateStepRequested += ChangeSelectedClassRate;
             var pointer = gameObject.AddComponent<TimelinePointerInput>(); pointer.presenter = this;
         }
-        void OnDestroy() { recoveryDestroyed=true;CancelTransportRecovery(); recoveryOwner?.Dispose(); StopTeleop(); PanelMotion.SetPreferenceViews(null); DisposeConnectivity();connectionCompletion?.TrySetCanceled(); if(ConnectionWizard!=null)Destroy(ConnectionWizard.gameObject); ResetAudio(); ResetMaps(); ResetPicking(); ResetCategories(); ResetTables(); ResetGraphs(); ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); _ = RetireLocalLibraryOnDestroyAsync(); diskResources?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
+        void OnDestroy() { SaveLocalResume();recoveryDestroyed=true;CancelTransportRecovery(); recoveryOwner?.Dispose(); StopTeleop(); PanelMotion.SetPreferenceViews(null); DisposeConnectivity();connectionCompletion?.TrySetCanceled(); if(ConnectionWizard!=null)Destroy(ConnectionWizard.gameObject); ResetAudio(); ResetMaps(); ResetPicking(); ResetCategories(); ResetTables(); ResetGraphs(); ResetTensors(); TensorResources?.Dispose(); lifetime?.Cancel(); Session?.Dispose(); _ = RetireLocalLibraryOnDestroyAsync(); diskResources?.Dispose(); lifetime?.Dispose(); if (panelMotion != null) Destroy(panelMotion.gameObject); }
     }
 }

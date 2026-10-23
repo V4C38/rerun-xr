@@ -27,6 +27,22 @@ static class RecordingLibraryChecks
         Check(resumed == manifest.Files.Count - 1, "Verified interrupted download was fetched again");
         Check(library.List().Single().Manifest.Identity == manifest.Identity, "Installed identity changed");
         Check(File.ReadAllBytes(Path.Combine(installed.Path, "manifest.json")).SequenceEqual(bytes), "Manifest bytes changed");
+        string resumeFile=Path.Combine(root,".resume-"+manifest.Identity+".json");
+        string resumeTimeline=manifest.Timelines.First();
+        library.SaveResume(manifest.Identity,new RecordingResumeState(resumeTimeline,long.MinValue,.5));
+        var resume=new RecordingLibrary(root,supported).ReadResume(manifest.Identity);
+        Check(resume!=null&&resume.Cursor==long.MinValue&&resume.Timeline==resumeTimeline&&resume.Speed==.5,"Resume preferences lost exact i64 state on restart");
+        library.SaveResume(manifest.Identity,new RecordingResumeState(resumeTimeline,long.MaxValue,2));
+        Check(library.ReadResume(manifest.Identity)!.Cursor==long.MaxValue&&library.ReadResume(manifest.Identity)!.Speed==2,"Atomic replacement lost exact cursor/speed");
+        Check(library.ReadResume(new string('0',64))==null,"Another package inherited resume preferences");
+        try{library.SaveResume(manifest.Identity,new RecordingResumeState("not-exported",0,1));throw new Exception("Unknown resume timeline saved");}catch(ArgumentException){}
+        Check(library.ReadResume(manifest.Identity)!.Cursor==long.MaxValue,"Rejected resume changed previous preferences");
+        File.WriteAllText(resumeFile,"{broken");Check(library.ReadResume(manifest.Identity)==null,"Corrupt preferences prevented default opening");
+        File.WriteAllText(resumeFile,new JObject{["schema"]=1,["identity"]=new string('0',64),["timeline"]=resumeTimeline,["cursor"]="1",["speed"]=1}.ToString());
+        Check(library.ReadResume(manifest.Identity)==null,"Resume identity mismatch accepted");
+        File.WriteAllText(resumeFile,new string('x',32769));Check(library.ReadResume(manifest.Identity)==null,"Oversized resume metadata read");
+        library.SaveResume(manifest.Identity,new RecordingResumeState(resumeTimeline,0,1));
+        Check(File.ReadAllBytes(Path.Combine(installed.Path,"manifest.json")).SequenceEqual(bytes),"Resume changed immutable package manifest");
         var incompatible = new RecordingLibrary(root, new HashSet<string>());
         Check(!incompatible.List().Single().Compatible, "Incompatible installation disappeared or was labelled compatible");
         try { using var pin = incompatible.Pin(manifest.Identity); throw new Exception("Incompatible installation pinned"); }
@@ -39,6 +55,7 @@ static class RecordingLibraryChecks
         await library.InstallAsync(bytes, manifest.Identity, (_, _, _) => throw new Exception("Installed files redownloaded"), default);
         await library.DeleteAsync(manifest.Identity, default);
         Check(library.List().Count == 0, "Deleted recording retained");
+        Check(!File.Exists(resumeFile)&&library.ReadResume(manifest.Identity)==null,"Deleted package retained resume state");
         try {
             await library.InstallAsync(bytes, manifest.Identity, (file, target, _) => {
                 File.WriteAllBytes(target, new byte[file.Length]); return Task.CompletedTask;

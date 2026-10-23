@@ -20,7 +20,7 @@ namespace RerunXR.Client.Packages
 
     /// <summary>Immutable offline installations. Download adapters write one bounded file at a time.
     /// Verified files survive cancellation; a complete directory is published by an atomic rename.</summary>
-    public sealed class RecordingLibrary
+    public sealed partial class RecordingLibrary
     {
         readonly string root, partial;
         readonly HashSet<string> supported;
@@ -133,6 +133,7 @@ namespace RerunXR.Client.Packages
                     if (leases.ContainsKey(identity)) throw new InvalidOperationException("Close this recording before deleting it");
                     string path = Destination(identity);
                     if (Directory.Exists(path)) { CheckTree(path); Directory.Delete(path, true); }
+                    string resume=ResumePath(identity);Safe(resume);if(File.Exists(resume))File.Delete(resume);
                 }
             }
             finally { mutation.Release(); }

@@ -12,6 +12,7 @@ namespace RerunXR.Presentation
     {
         RecordingLibrary recordingLibrary;
         IDisposable localLibraryLease;
+        string localInstalledIdentity;
         public RecordingLibrary LocalRecordingLibrary => recordingLibrary;
         void ConfigureLocalRecordingLibrary()
         {
@@ -35,8 +36,26 @@ namespace RerunXR.Presentation
                 await OpenLocalPackageAsync(installed.Path, cancellation);
                 if (LocalPackageIdentity != installed.Manifest.Identity) throw new OperationCanceledException(cancellation);
                 localLibraryLease?.Dispose(); localLibraryLease = lease; lease = null;
+                localInstalledIdentity=installed.Manifest.Identity;
+                var resume=recordingLibrary.ReadResume(localInstalledIdentity);
+                var definition=resume==null?null:Session.Timelines.SingleOrDefault(t=>t.name==resume.Timeline);
+                if(definition!=null&&resume.Cursor>=definition.Bounds.Start&&resume.Cursor<=definition.Bounds.End&&(!definition.IsNavigation||resume.Speed==1))
+                {
+                    await Session.SetSpeedAsync(resume.Speed,cancellation);
+                    await Session.SeekAsync(resume.Timeline,resume.Cursor,cancellation,false);
+                }
             }
             finally { lease?.Dispose(); }
+        }
+        void SaveLocalResume()
+        {
+            if(recordingLibrary==null||localInstalledIdentity==null||LocalPackageIdentity!=localInstalledIdentity||Session?.LocalPresentationCoversCursor!=true)return;
+            try
+            {
+                var time=Session.Timeline.Current;
+                recordingLibrary.SaveResume(localInstalledIdentity,new RecordingResumeState(time.timeline,time.t,time.speed));
+            }
+            catch(Exception error){Debug.LogWarning("Could not save recording position: "+error.Message);}
         }
         async Task RetireLocalLibraryOnDestroyAsync()
         {
@@ -45,7 +64,7 @@ namespace RerunXR.Presentation
             if (work != null) try { await work; } catch (Exception) { }
             if(owner!=null)await owner.StopLocalPlotQueriesAsync();
             localPackageStore?.Dispose(); localPackageStore = null;
-            localLibraryLease?.Dispose(); localLibraryLease = null;
+            localLibraryLease?.Dispose(); localLibraryLease = null;localInstalledIdentity=null;
         }
     }
 }

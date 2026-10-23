@@ -18,7 +18,11 @@ namespace RerunXR.Presentation
         Task localPreparationTask;
         CancellationTokenSource localOpenCancellation;
         bool localPresentationFailed, localApplicationPaused, localFocusLost;
-        void UpdateLocalSuspension() => Session?.SetLocalSuspended(localApplicationPaused||localFocusLost);
+        void UpdateLocalSuspension()
+        {
+            Session?.SetLocalSuspended(localApplicationPaused||localFocusLost);
+            if(localApplicationPaused||localFocusLost){AudioRenderer?.MuteImmediately();SaveLocalResume();}
+        }
         public string LocalPackageIdentity => localPackageStore?.Manifest.Identity;
 
         static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
@@ -138,6 +142,7 @@ namespace RerunXR.Presentation
 
         async Task StopLocalBeforeCloseAsync(RerunXRSession owner)
         {
+            if(Session==owner)SaveLocalResume();
             lifetime?.Cancel();
             var work = localPreparationTask;
             if (work != null) try { await work; } catch (Exception) { }
@@ -153,7 +158,7 @@ namespace RerunXR.Presentation
             }
             owner.Dispose(); Session = null;
             localPackageStore?.Dispose(); localPackageStore = null;
-            localLibraryLease?.Dispose(); localLibraryLease = null;
+            localLibraryLease?.Dispose(); localLibraryLease = null;localInstalledIdentity=null;
             localPreparationTask = null; localSceneApply = null;
         }
     }

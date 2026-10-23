@@ -22,10 +22,25 @@ namespace RerunXR.Client
         HashSet<string> localExtensions = new HashSet<string>();
         uint[]? candidateViews;
         bool localPlayingIntent, localPreparing;
+        bool localPlaybackCandidate, localUnderrun, localCandidateStaged;
+        public long PresentationSceneRevision => IsLocal?PresentedRevision:SceneRevision;
+        public void MarkLocalCandidateStaged(long revision){if(revision!=SceneRevision||PendingLocalFrame==null)throw new InvalidOperationException("Obsolete staged candidate");localCandidateStaged=true;}
+        long localCandidateCursor;
+        public bool LocalCandidateDue => !localPlaybackCandidate || localUnderrun || localClock?.Cursor>=localCandidateCursor;
+        /// <summary>Advance clock facts without publishing uncommitted scene resources.</summary>
+        public void PumpLocalClock()
+        {
+            if(!IsLocal||localClock==null)return;
+            if(localPlaybackCandidate&&!localCandidateStaged&&!localUnderrun&&localClock.Cursor>=localCandidateCursor){
+                localUnderrun=true;localClock.BufferAt(presentedLocalFrame?.Cursor??localCandidateCursor);
+            }
+            ApplyLocalTime();
+        }
         double localSpeed = 1;
+        public bool LocalPlayingIntent => localPlayingIntent;
         public bool IsLocal => localStore != null;
-        public bool LocalBuffering => localPreparing || PendingLocalFrame != null;
-        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
+        public bool LocalBuffering => localUnderrun || (!localPlaybackCandidate && (localPreparing || PendingLocalFrame != null));
+        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["cached_state_bytes"]=localBackend?.CachedStateBytes,["cached_index_bytes"]=localBackend?.CachedIndexBytes, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
         public long SourceGeneration { get; private set; }
         public long QueryGeneration { get; private set; }
         public long PresentedRevision { get; private set; }
@@ -37,6 +52,7 @@ namespace RerunXR.Client
         public bool SupportsDataFeature(string feature) => IsLocal ? localExtensions.Contains(feature) : (Hello?["extensions"] as JArray)?.Values<string>().Contains(feature) == true;
         public JObject? FixedReplayProfile => localStore?.Manifest.Metadata["profile"] as JObject;
         public event Action<long>? LocalCandidateReady;
+        public event Action? LocalCandidateChanging;
 
         /// <summary>The store is borrowed; its owner closes it after this session and its jobs retire.
         /// Opening stages a candidate, without fabricating host hello/time-sync messages.</summary>
@@ -89,21 +105,25 @@ namespace RerunXR.Client
             catch { DisposeLocalReplay(); throw; }
         }
 
-        async Task PrepareLocalAsync(string name, long cursor, uint[]? views, CancellationToken cancellation, bool notify = true)
+        async Task PrepareLocalAsync(string name, long cursor, uint[]? views, CancellationToken cancellation, bool notify = true, bool playback = false)
         {
             var backend = localBackend ?? throw new InvalidOperationException("No local source opened");
             var definition = Timelines.SingleOrDefault(d => d.name == name) ?? throw new ArgumentException("Unknown timeline", nameof(name));
             if (cursor < definition.Bounds.Start || cursor > definition.Bounds.End) throw new ArgumentOutOfRangeException(nameof(cursor));
             long source = SourceGeneration, query = checked(++QueryGeneration);
+            LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
-            localClock?.BufferAt(presentedLocalFrame?.Cursor ?? definition.Bounds.Start);
+            localPlaybackCandidate=playback;localCandidateCursor=cursor;localUnderrun=localCandidateStaged=false;
+            if(!playback)localClock?.BufferAt(presentedLocalFrame?.Cursor??definition.Bounds.Start);
             ApplyLocalTime(); localPreparing = true;
+            ReplayTrace.Record(ReplayStage.LocalPrepareStart,SourceGeneration,query,cursor:cursor);
             using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation, connectionLifetime.Token);
             try
             {
                 var frame = await backend.PrepareAsync(name, cursor, request.Token, views);
                 if (source != SourceGeneration || query != QueryGeneration || !backend.IsCurrent(frame)) { frame.Dispose(); throw new OperationCanceledException(request.Token); }
                 PendingLocalFrame = frame; candidateViews = views;
+                ReplayTrace.Record(ReplayStage.LocalPrepareEnd,SourceGeneration,query,cursor:cursor);
                 SceneRevision++; AssetRevision++;
                 if (notify) LocalCandidateReady?.Invoke(SceneRevision);
             }
@@ -115,6 +135,7 @@ namespace RerunXR.Client
         public void CommitLocalPresentation(long revision)
         {
             var frame = PendingLocalFrame ?? throw new InvalidOperationException("No prepared local candidate");
+            if(!LocalCandidateDue)throw new InvalidOperationException("Local candidate is not due");
             if (revision != SceneRevision || localBackend?.IsCurrent(frame) != true) throw new InvalidOperationException("Obsolete local presentation");
             var layout = BlueprintLayout.Read(frame.Blueprint);
             var old = presentedLocalFrame;
@@ -123,7 +144,8 @@ namespace RerunXR.Client
             presentedLocalFrame = frame; PendingLocalFrame = null;
             var definition = Timelines.Single(d => d.name == frame.Timeline);
             if (localClock == null || Timeline.Current.timeline != frame.Timeline) localClock = new LocalReplayClock(definition, localTimeSource ?? new MonotonicReplayTimeSource());
-            localClock.Seek(frame.Cursor); localClock.SetSpeed(localSpeed); localClock.SetPlaying(localPlayingIntent);
+            if(!localPlaybackCandidate||localUnderrun){localClock.Seek(frame.Cursor);localClock.SetSpeed(localSpeed);localClock.SetPlaying(localPlayingIntent);}
+            localPlaybackCandidate=localUnderrun=false;
             localPlayingIntent = localClock.Playing;
             ApplyLocalTime(); PresentedRevision = revision;
             RecordingBrowser.ObserveScene(frame.Timeline,frame.Cursor);
@@ -133,7 +155,7 @@ namespace RerunXR.Client
         void ApplyLocalTime()
         {
             if (localClock == null || presentedLocalFrame == null) return;
-            Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = presentedLocalFrame.Cursor, mode = localClock.Playing ? "playing" : "paused", speed = localSpeed, ts_server = Now });
+            Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = localClock.Cursor, mode = localClock.Playing ? "playing" : "paused", speed = localSpeed, ts_server = Now });
         }
         public void MarkPresented(long revision)
         {
@@ -158,7 +180,7 @@ namespace RerunXR.Client
             if (localClock == null) throw new InvalidOperationException("Local source is not open");
             if (playing && Timelines.Single(d => d.name == (PendingLocalFrame?.Timeline ?? Timeline.Current.timeline)).IsNavigation) throw new InvalidOperationException("Static navigation cannot play");
             localPlayingIntent = playing;
-            if (PendingLocalFrame == null) localClock.SetPlaying(playing);
+            if (!LocalBuffering) localClock.SetPlaying(playing);
             ApplyLocalTime();
         }
         public async Task SetSpeedAsync(double speed, CancellationToken cancellation)
@@ -181,13 +203,15 @@ namespace RerunXR.Client
             if (next.HasValue) await SeekAsync(name, next.Value, cancellation, false);
             else await SetPlayingAsync(false, cancellation);
         }
-        /// <summary>Owner pump: freeze at the last coherent cursor while preparing the next frame.</summary>
+        /// <summary>One admitted lookahead at the next actual state boundary; sparse intervals only move the clock.</summary>
         public async Task AdvanceLocalAsync(CancellationToken cancellation)
         {
-            if (!IsLocal || localClock == null || presentedLocalFrame == null || LocalBuffering || !localPlayingIntent) return;
-            long cursor = localClock.Cursor;
-            if (cursor == presentedLocalFrame.Cursor) { ApplyLocalTime(); return; }
-            await PrepareLocalAsync(presentedLocalFrame.Timeline, cursor, SubscribedViews.ToArray(), cancellation);
+            if(!IsLocal||localClock==null||presentedLocalFrame==null)return;
+            PumpLocalClock();
+            if(localPreparing||PendingLocalFrame!=null||!localPlayingIntent)return;
+            if(presentedLocalFrame.NextCursor.HasValue)
+                await PrepareLocalAsync(presentedLocalFrame.Timeline,presentedLocalFrame.NextCursor.Value,SubscribedViews.ToArray(),cancellation,playback:true);
+            else if(!localClock.Playing)localPlayingIntent=false;
         }
         public Task SelectTimelineAsync(string name, CancellationToken cancellation)
         {
@@ -214,6 +238,7 @@ namespace RerunXR.Client
         void DisposeLocalReplay()
         {
             DisposeLocalPlotQueries();
+            LocalCandidateChanging?.Invoke();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;
         }

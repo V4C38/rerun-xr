@@ -25,6 +25,9 @@ namespace RerunXR.Client.Packages
             return PackageManifest.Typed<SceneSnapshot>(scene);
         }
 
+        internal PackageState Copy()=>new PackageState((JObject)checkpoint.DeepClone());
+        PackageState(JObject validated){checkpoint=validated;}
+        internal int EncodedBytes=>System.Text.Encoding.UTF8.GetByteCount(checkpoint.ToString(Formatting.None));
         public PackageState(byte[] bytes)
         {
             checkpoint = PackageManifest.ParseObject(bytes);

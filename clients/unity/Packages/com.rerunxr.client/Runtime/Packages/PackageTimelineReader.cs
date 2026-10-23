@@ -21,6 +21,15 @@ namespace RerunXR.Client.Packages
         }
         readonly IPackageStore store;
         readonly Page[] checkpoints, transitions, steps;
+        readonly SemaphoreSlim pageGate=new SemaphoreSlim(1,1),reconstructionGate=new SemaphoreSlim(1,1);
+        PackageState? forwardState;
+        long forwardCheckpoint;
+        int forwardTransactions,forwardBytes;
+        public int CachedStateBytes {get;private set;}
+        readonly Dictionary<(uint,PackageIndexKind,long,long,int),PackageStateRecord[]> recordPages=new Dictionary<(uint,PackageIndexKind,long,long,int),PackageStateRecord[]>();
+        readonly LinkedList<(uint,PackageIndexKind,long,long,int)> recordLru=new LinkedList<(uint,PackageIndexKind,long,long,int)>();
+        public int CachedRecordPageCount {get {lock(recordPages)return recordPages.Count;}}
+        public int CachedRecordBytes {get {lock(recordPages)return recordPages.Values.Sum(records=>records.Length*32);}}
         public string TimelineId { get; }
         public TimelineRange Bounds { get; }
 
@@ -76,6 +85,11 @@ namespace RerunXR.Client.Packages
 
         async Task<PackageStateRecord[]> ReadRecords(Page page, PackageIndexKind kind, CancellationToken cancellation)
         {
+            var key=(page.File,kind,page.First,page.Last,page.Count);
+            await pageGate.WaitAsync(cancellation).ConfigureAwait(false);
+            try {
+                cancellation.ThrowIfCancellationRequested();
+                lock(recordPages)if(recordPages.TryGetValue(key,out var hit)){recordLru.Remove(key);recordLru.AddLast(key);return hit;}
             byte[] bytes = await ReadPage(page, kind, cancellation).ConfigureAwait(false);
             var records = new PackageStateRecord[page.Count];
             for (int i = 0; i < records.Length; i++)
@@ -86,7 +100,14 @@ namespace RerunXR.Client.Packages
                 records[i] = r;
             }
             if (records[0].Time != page.First || records[records.Length - 1].Time != page.Last) throw new InvalidDataException("Index range differs from directory");
+            cancellation.ThrowIfCancellationRequested();
+            lock(recordPages){
+                if(recordPages.Count==2){recordPages.Remove(recordLru.First!.Value);recordLru.RemoveFirst();}
+                recordPages.Add(key,records);recordLru.AddLast(key);
+            }
             return records;
+            }
+            finally{pageGate.Release();}
         }
 
         async IAsyncEnumerable<PackageStateRecord> AllRecords(Page[] pages, PackageIndexKind kind,
@@ -97,7 +118,7 @@ namespace RerunXR.Client.Packages
                 { cancellation.ThrowIfCancellationRequested(); yield return record; }
         }
 
-        /// <summary>Validate every retained epoch and original step with at most two index pages resident.</summary>
+        /// <summary>Validate all epochs and original steps. Two cached pages plus bounded iterator/read scratch.</summary>
         public async Task VerifyAsync(Func<PackageState, CancellationToken, Task> verifyState, CancellationToken cancellation)
         {
             await using var cp = AllRecords(checkpoints, PackageIndexKind.Checkpoints, cancellation).GetAsyncEnumerator(cancellation);
@@ -139,15 +160,18 @@ namespace RerunXR.Client.Packages
 
         public async Task<PackageState> ReconstructAsync(long target, CancellationToken cancellation)
         {
+            await reconstructionGate.WaitAsync(cancellation).ConfigureAwait(false);
+            try {
             if (target < Bounds.Start || target > Bounds.End) throw new ArgumentOutOfRangeException(nameof(target));
             int index = LastAtOrBefore(checkpoints, target);
             if (index < 0) throw new InvalidDataException("Missing checkpoint");
             var records = await ReadRecords(checkpoints[index], PackageIndexKind.Checkpoints, cancellation).ConfigureAwait(false);
             var checkpoint = records.Last(r => r.Time <= target);
-            var state = new PackageState(await store.ReadAsync(checkpoint.FileId, checkpoint.Offset, checkpoint.Length, cancellation).ConfigureAwait(false));
-            if (state.TimelineId != TimelineId || state.Time != checkpoint.Time || state.NextOrdinal != checkpoint.Ordinal) throw new InvalidDataException("Checkpoint index mismatch");
-            long anchor = state.Time;
-            int transactions = 0, bytes = 0;
+            bool incremental=forwardState!=null&&forwardCheckpoint==checkpoint.Time&&forwardState.Time<=target;
+            var state=incremental?forwardState!.Copy():new PackageState(await store.ReadAsync(checkpoint.FileId,checkpoint.Offset,checkpoint.Length,cancellation).ConfigureAwait(false));
+            if(state.TimelineId!=TimelineId||!incremental&&(state.Time!=checkpoint.Time||state.NextOrdinal!=checkpoint.Ordinal))throw new InvalidDataException("Checkpoint index mismatch");
+            long anchor=state.Time;
+            int transactions=incremental?forwardTransactions:0,bytes=incremental?forwardBytes:0;
             int firstPage = Math.Max(0, LastAtOrBefore(transitions, anchor));
             for (int p = firstPage; p < transitions.Length && transitions[p].First <= target; p++)
             {
@@ -164,7 +188,34 @@ namespace RerunXR.Client.Packages
                     state.Apply(delta);
                 }
             }
+            cancellation.ThrowIfCancellationRequested();
+            if(!incremental||forwardState!.Time!=state.Time){
+                int encoded=state.EncodedBytes;
+                // One detached, validated forward state. Large valid states retain random access.
+                forwardState=encoded<=16*1024*1024?state.Copy():null;
+                CachedStateBytes=forwardState==null?0:encoded;
+                forwardCheckpoint=checkpoint.Time;forwardTransactions=transactions;forwardBytes=bytes;
+            }
             return state;
+            }
+            finally{reconstructionGate.Release();}
+        }
+
+        /// <summary>Next prepared state boundary; original sensor steps remain a separate index.</summary>
+        public async Task<long?> NextTransitionAsync(long cursor,CancellationToken cancellation)
+        {
+            if(cursor<Bounds.Start||cursor>Bounds.End)throw new ArgumentOutOfRangeException(nameof(cursor));
+            long? next=null;
+            foreach(var pair in new[]{(checkpoints,PackageIndexKind.Checkpoints),(transitions,PackageIndexKind.Transitions)}){
+                int page=Math.Max(0,LastAtOrBefore(pair.Item1,cursor));
+                while(page<pair.Item1.Length){
+                    if(pair.Item1[page].Last<=cursor){page++;continue;}
+                    var records=await ReadRecords(pair.Item1[page],pair.Item2,cancellation).ConfigureAwait(false);
+                    int lo=0,hi=records.Length;while(lo<hi){int mid=lo+(hi-lo)/2;if(records[mid].Time<=cursor)lo=mid+1;else hi=mid;}
+                    if(lo<records.Length){next=next.HasValue?Math.Min(next.Value,records[lo].Time):records[lo].Time;break;}page++;
+                }
+            }
+            return next;
         }
 
         public async Task<long?> NeighborAsync(long cursor, int direction, CancellationToken cancellation)

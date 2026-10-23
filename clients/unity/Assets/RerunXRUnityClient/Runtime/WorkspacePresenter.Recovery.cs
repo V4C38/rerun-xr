@@ -113,7 +113,7 @@ namespace RerunXR.Presentation
             StopTeleop();AudioRenderer?.MuteImmediately();
             goalGeneration++;goalHit=null;GoalDeliveryAcknowledged=false;GoalMarker?.Clear();Teleop?.SetGoal(false,"Select a new goal after reconnecting");Teleop?.SetAvailable(false,"Connection unavailable",false);
             UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.RequireInputRelease();
-            CancelPickInput();pendingTime=null;pendingRecording=null;recordingCommand++;
+            CancelPickInput();ResetTimelineSeek();pendingRecording=null;recordingCommand++;
         }
         void RevokeTransportControls()
         {

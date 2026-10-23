@@ -67,9 +67,15 @@ static class TransportFenceChecks
     static void DisposeDecode()=>WithSession((host,session,owner)=>{
         var fixture=JObject.Parse(File.ReadAllText("tests/fixtures/zstd/transport.json"));var valid=fixture["valid"]![1]!;var raw=Convert.FromHexString((string)valid["canonical_hex"]!);var compressed=Convert.FromHexString((string)valid["wire_hex"]!);ulong id=BinaryHeader.Read(raw).BlobId;
         host.Send(Json(new{type="scene",entities=new[]{new{entity_idx=73,kind="points",blob_ids=new[]{id}}}}));owner.Complete(session.ReceiveAsync(CancellationToken.None));
-        var future=FieldTask(session,"transportLookahead")!;host.Send(compressed,true);Wait(()=>future.IsCompleted);
+        var future=FieldTask(session,"transportLookahead")!;
         var workers=(SemaphoreSlim)typeof(BinaryFrameCompression).GetField("Workers",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;Check(workers.Wait(1000)&&workers.Wait(1000),"Codec workers not idle before isolated scheduling test");
-        Task read;try{read=session.ReceiveAsync(CancellationToken.None);Check(!read.IsCompleted&&BinaryFrameCompression.StagingBytes>0,"Codec scheduling gate did not hold real decode");session.Dispose();}finally{workers.Release(2);}
-        bool rejected=false;try{owner.Complete(read);}catch(ObjectDisposedException){rejected=true;}Check(rejected&&session.Blobs.Get(id)==null,"Decoded resource published after disposal");Wait(()=>BinaryFrameCompression.StagingBytes==0);
+        Task read;
+        try{
+            host.Send(compressed,true);Wait(()=>BinaryFrameCompression.StagingBytes>0);
+            Check(!future.IsCompleted,"Bounded transport did not await immutable decode");
+            read=session.ReceiveAsync(CancellationToken.None);Check(!read.IsCompleted,"Owner published a resource before decode completed");session.Dispose();
+        }finally{workers.Release(2);}
+        bool rejected=false;try{owner.Complete(read);}catch(ObjectDisposedException){rejected=true;}catch(OperationCanceledException){rejected=true;}
+        Check(rejected&&session.Blobs.Get(id)==null,"Decoded resource published after disposal");Wait(()=>BinaryFrameCompression.StagingBytes==0);
     });
 }

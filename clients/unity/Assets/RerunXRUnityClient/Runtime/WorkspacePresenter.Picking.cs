@@ -44,7 +44,7 @@ namespace RerunXR.Presentation
             var session=Session;if(session==null||!Ready||picking==null)return 0;var representation=session.Scene.Representations.FirstOrDefault(entity=>entity.view_id==viewId&&WorkspacePanels.SourceVisible(entity.entity_idx));if(representation==null)return 0;
             if(!session.Scene.SelectionOffer.HasValue){Status="This scene exceeds offered-selection metadata bounds or did not negotiate picking";return 0;}
             var context=ViewContext.Read(representation.Parameters);var epoch=pickingEpoch;var generation=pickInputGeneration;var time=session.Scene.Cursor??session.Timeline.Current.t;var request=session.ReserveSelectionRequestId();SelectionPanel?.ResetScene();awaitingHit=null;
-            return picking.RequestPick(viewId,context.Origin,RoboticsMeshRenderer.Matrix(context.ViewFromRoot),renderRay,time,()=>Session==session&&pickingEpoch==epoch&&pickInputGeneration==generation&&!pendingTime.HasValue&&motion.requested&&!motion.manipulating,request,epoch,session.Scene.SelectionOffer.Value);
+            return picking.RequestPick(viewId,context.Origin,RoboticsMeshRenderer.Matrix(context.ViewFromRoot),renderRay,time,()=>Session==session&&pickingEpoch==epoch&&pickInputGeneration==generation&&!TimelineSeekPending&&motion.requested&&!motion.manipulating,request,epoch,session.Scene.SelectionOffer.Value);
         }
         async void ResolvePick(PickResult result)
         {

@@ -76,7 +76,7 @@ namespace RerunXR.Presentation
         void ResetRecordingPresentation()
         {
             if(panelMotion!=null)panelMotion.requested=false;if(panelCanvas!=null)panelCanvas.enabled=false;
-            Ready=fitted=hasFittedGeometry=false;sceneHalfHeight=fittedExtent=0;pendingTime=null;
+            Ready=fitted=hasFittedGeometry=false;sceneHalfHeight=fittedExtent=0;ResetTimelineSeek();
             haveSourceBounds=haveWorkspaceBounds=false;SetSelection(null);PresentationError=null;motion.ContentReady=false;
             foreach(var oldPlot in plotPanels.Values)Destroy(oldPlot.gameObject);plotPanels.Clear();ResetRecordedTextPanels();
             ResetAudio();ResetMaps();ResetPicking();ResetCategories();ResetTables();ResetGraphs();ResetTensors();ResetSplats();ReleasePointPresentation();points.PoseResources?.Clear();points.SetScene(Array.Empty<SceneEntity>());

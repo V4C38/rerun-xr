@@ -24,8 +24,8 @@ namespace RerunXR.Client
         Task<ResourceCacheScope?>? resourceScope;
         CancellationTokenSource resourceLookupsLifetime = new CancellationTokenSource();
         readonly Dictionary<ulong, Task<CachedResource?>> resourceLookups = new Dictionary<ulong, Task<CachedResource?>>();
-        Task<(WebSocketMessageType Kind, byte[] Bytes)>? resourceTransportRead;
-        (WebSocketMessageType Kind, byte[] Bytes) resourceTransport;
+        Task<ReplayTransportFrame>? resourceTransportRead;
+        ReplayTransportFrame resourceTransport;
         bool HasResourceScope => ResourceCache?.Enabled == true && resourceScope?.Status == TaskStatus.RanToCompletion && resourceScope.Result != null;
         bool ReusableResource(ulong id) => Scene.Representations.Any(entity =>
             (entity.kind == "mesh" || entity.kind == "grid_map" || entity.kind == "voxel_grid" || entity.kind == "volume") &&
@@ -105,6 +105,6 @@ namespace RerunXR.Client
             if (published != null) await RequestMissingAsync(cancellation);
             return published;
         }
-        (WebSocketMessageType Kind, byte[] Bytes) TakeResourceTransport() { var value = resourceTransport; resourceTransport = default; return value; }
+        ReplayTransportFrame TakeResourceTransport() { var value = resourceTransport; resourceTransport = default; return value; }
     }
 }

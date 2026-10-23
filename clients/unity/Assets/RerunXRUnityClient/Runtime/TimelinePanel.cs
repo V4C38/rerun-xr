@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity }
         public static readonly Rect PreviousRect = new Rect(-310, -71, 40, 32);
         public static readonly Rect NextRect = new Rect(-264, -71, 40, 32);
         public static readonly Rect RailRect = new Rect(-210, -66, 474, 22);
@@ -30,7 +30,9 @@ namespace RerunXR.Presentation
         RerunTheme theme;
         CanvasGroup opacity;
         Text timeline, time, status;
-        Graphic previous, next, selector, hide, fill, thumb, cursor, play, speed, reduced;
+        Graphic previous, next, selector, hide, fill, thumb, requestedThumb, presentedThumb, cursor, play, speed, reduced;
+        readonly Dictionary<Control,Rect> navigationRects=new Dictionary<Control,Rect>();
+        float lastRailFraction;
         Image playIcon;
         RerunPanelChrome chrome;
         TimelineDensityGraphic densityGraph;
@@ -58,6 +60,9 @@ namespace RerunXR.Presentation
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,ViewsRect,theme.text);
             hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "x", HideRect, 16, TextAnchor.MiddleCenter);
             reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
+            var actions=new[]{Control.ZoomIn,Control.ZoomOut,Control.PanLeft,Control.PanRight,Control.FitActivity,Control.FullRange};
+            var captions=new[]{"+","−","‹","›","Fit","All"};
+            for(int i=0;i<actions.Length;i++){var rect=new Rect(-310+i*47,44,44,26);navigationRects.Add(actions[i],rect);Surface("Timeline "+actions[i],rect,theme.title);Label("Timeline "+actions[i]+" text",captions[i],rect,12,TextAnchor.MiddleCenter);}
             time = Label("Time", "", new Rect(80, 16, 230, 28), theme.Size(theme.bodySize), TextAnchor.MiddleRight);
             timeline.font=theme.MonoFont;time.font=theme.MonoFont;
             play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+8,PlayRect.y+7,16,16),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+24,PlayRect.y,PlayRect.width-26,PlayRect.height), theme.Size(theme.bodySize), TextAnchor.MiddleCenter);
@@ -70,6 +75,8 @@ namespace RerunXR.Presentation
             var densityRect=densityObject.GetComponent<RectTransform>();densityRect.anchorMin=Vector2.zero;densityRect.anchorMax=Vector2.one;densityRect.offsetMin=Vector2.zero;densityRect.offsetMax=Vector2.zero;
             densityGraph=densityObject.GetComponent<TimelineDensityGraphic>();
             thumb = Surface("Authoritative cursor", new Rect(RailRect.x - .5f, -67, 1, 26), theme.cursor);
+            requestedThumb=Surface("Requested cursor",new Rect(0,-69,3,30),theme.warning);requestedThumb.gameObject.SetActive(false);
+            presentedThumb=Surface("Presented cursor",new Rect(0,-64,3,20),theme.selection);presentedThumb.gameObject.SetActive(false);
             cursor = Surface("Pointer", new Rect(-3, -3, 6, 6), theme.selection); cursor.gameObject.SetActive(false);
         }
         public void Refresh()
@@ -84,8 +91,9 @@ namespace RerunXR.Presentation
             if(owner.NetworkStatusText.Length>0)status.text=(owner.LoadStatusText.Length>0?owner.LoadStatusText:owner.LiveStatusText)+"\n"+owner.NetworkStatusText;
             networkText.text=owner.NetworkButtonText;networkButton.color=Tint(Control.Network);
             status.color=owner.LoadReduced?theme.warning:theme.text;
-            playText.text = definition?.IsNavigation==true?"Static":owner.Session?.Timeline.Current.mode == "playing" ? "Pause" : "Play";
-            playIcon.sprite=theme.Icon(owner.Session?.Timeline.Current.mode=="playing"?PanelIcon.Pause:PanelIcon.Play);
+            var playbackRequested=owner.Session?.IsLocal==true?owner.Session.LocalPlayingIntent:owner.Session?.Timeline.Current.mode=="playing";
+            playText.text = definition?.IsNavigation==true?"Static":playbackRequested ? "Pause" : "Play";
+            playIcon.sprite=theme.Icon(playbackRequested?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
             chrome.SetState(hover!=Control.None,Captured);
@@ -93,9 +101,16 @@ namespace RerunXR.Presentation
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
-            var fraction = definition == null ? 0 : (float)owner.AudioNavigationBounds.Fraction(owner.Session.Timeline.Current.t);
+            var fraction = definition == null ? 0 : (float)owner.NavigationBounds.Fraction(owner.Session.Timeline.Current.t);
             SetRect(fill.rectTransform, new Rect(RailRect.x, -58, RailRect.width * fraction, 6));
             SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - .5f, -67, 1, 26));
+            var requested=owner.RequestedCursor;
+            requestedThumb.gameObject.SetActive(requested.HasValue&&owner.RequestedTimeline==definition?.name);
+            if(requested.HasValue)SetRect(requestedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(requested.Value)-1.5f,-69,3,30));
+            var presented=owner.TimelinePresentedCursor;
+            presentedThumb.gameObject.SetActive(presented.HasValue&&owner.TimelinePresentedName==definition?.name);
+            if(presented.HasValue)SetRect(presentedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(presented.Value)-1.5f,-64,3,20));
+            if(requested.HasValue)status.text="Seeking… "+status.text;
             RefreshDensity(definition);
             RefreshActivity(definition);
             if(connectButton!=null)connectButton.color=Tint(Control.Connect);
@@ -111,8 +126,8 @@ namespace RerunXR.Presentation
             densityGraph.gameObject.SetActive(available);fill.gameObject.SetActive(!available);
             if(!available){chrome.Metadata.text="";return;}
             var data=owner.Session.Densities[definition.name];
-            var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:owner.AudioNavigationBounds;
-            densityGraph.Configure(data,selected,new Rect(RailRect.x,-66,RailRect.width,22),theme,owner.AudioNavigationBounds);
+            var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:owner.NavigationBounds;
+            densityGraph.Configure(data,selected,new Rect(RailRect.x,-66,RailRect.width,22),theme,owner.NavigationBounds);
             chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+" source rows"+(owner.HasAudioNavigation?" · derived audio extent":"");
         }
         void RefreshActivity(TimelineDefinition definition)
@@ -127,10 +142,10 @@ namespace RerunXR.Presentation
                     {
                         if(used==128)break;
                         if(range is not JArray pair || pair.Count!=2 || pair[0].Type!=JTokenType.Integer || pair[1].Type!=JTokenType.Integer)continue;
-                        var lo=System.Math.Max(owner.AudioNavigationBounds.Start,pair[0].Value<long>());
-                        var hi=System.Math.Min(owner.AudioNavigationBounds.End,pair[1].Value<long>());
+                        var lo=System.Math.Max(owner.NavigationBounds.Start,pair[0].Value<long>());
+                        var hi=System.Math.Min(owner.NavigationBounds.End,pair[1].Value<long>());
                         if(lo>hi)continue;
-                        var start=(float)owner.AudioNavigationBounds.Fraction(lo);var end=(float)owner.AudioNavigationBounds.Fraction(hi);
+                        var start=(float)owner.NavigationBounds.Fraction(lo);var end=(float)owner.NavigationBounds.Fraction(hi);
                         var width=Mathf.Max(2,(end-start)*RailRect.width);
                         var left=Mathf.Min(RailRect.x+start*RailRect.width,RailRect.xMax-width);
                         if(activityBands.Count<=used)activityBands.Add(Surface("Recorded camera activity",new Rect(0,0,2,3),theme.warning));
@@ -148,6 +163,7 @@ namespace RerunXR.Presentation
         {
             if(owner!=null&&!owner.Ready)return owner.NetworkRecovery?(NetworkRect.Contains(p)?Control.Network:ConnectRect.Contains(p)?Control.Connect:Control.None):Control.None;
             if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||TimelineRect.Contains(p)||new Rect(RailRect.x-6,-73,RailRect.width+12,36).Contains(p)))return Control.None;
+            if(owner?.Session?.ActiveTimeline?.IsNavigation!=true)foreach(var entry in navigationRects)if(entry.Value.Contains(p))return entry.Key;
             if(ConnectRect.Contains(p))return Control.Connect;
             if (ViewsRect.Contains(p)) return Control.Views;
             if (ReducedRect.Contains(p)) return Control.Reduced;
@@ -175,10 +191,12 @@ namespace RerunXR.Presentation
             hover = inside ? Hit(local) : Control.None;
             cursor.gameObject.SetActive(inside);
             if (inside) cursor.rectTransform.anchoredPosition = local;
-            if (!held) { Captured = false; active = Control.None; return; }
+            if (!held) { if(Captured&&active==Control.Rail)owner.FinishTimelineGesture(); Captured = false; active = Control.None; return; }
             if (pressed && inside)
             {
                 active = Hit(local); Captured = active != Control.None;
+                ReplayTrace.Record(ReplayStage.PointerHit,owner.Session?.SourceGeneration??0,owner.Session?.QueryGeneration??0,value:(long)active);
+                if(navigationRects.ContainsKey(active))owner.NavigateTimeline(active);
                 switch (active)
                 {
                     case Control.Network: owner.CycleNetworkBudget();break;
@@ -194,11 +212,14 @@ namespace RerunXR.Presentation
                     case Control.Hide: owner.Toggle(); break;
                 }
             }
-            if (Captured && active == Control.Rail && intersects)
-                owner.SeekFraction(Mathf.Clamp01((local.x - RailRect.x) / RailRect.width));
+            if (Captured && active == Control.Rail && intersects) {
+                lastRailFraction=Mathf.Clamp01((local.x-RailRect.x)/RailRect.width);
+                owner.SeekFraction(lastRailFraction,pressed);
+            }
         }
         public void Release()
         {
+            if(Captured&&active==Control.Rail)owner?.FinishTimelineGesture();
             active = hover = Control.None; Captured = false;
             if (cursor != null) cursor.gameObject.SetActive(false);
         }

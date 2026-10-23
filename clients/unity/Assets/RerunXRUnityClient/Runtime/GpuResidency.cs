@@ -102,10 +102,11 @@ namespace RerunXR.Presentation
             Slots = new GraphicsBuffer(GraphicsBuffer.Target.Structured, capacity, 4);
             pointPolicy=new PointSlotPolicy(capacity);ConfiguredLivePointSlots=Math.Min(32,capacity);
         }
+        public int LastUploadBytes {get;private set;}
         public bool Apply(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)=>ApplyPoints(references,Array.Empty<ulong>(),cache,uploadBytes);
         public bool ApplyPoints(IEnumerable<ulong> references,IEnumerable<ulong> liveReferences,BlobCache cache,int uploadBytes)
         {
-            if(uploadBytes<0)throw new ArgumentOutOfRangeException(nameof(uploadBytes));
+            LastUploadBytes=0;if(uploadBytes<0)throw new ArgumentOutOfRangeException(nameof(uploadBytes));
             var required=new HashSet<ulong>(references);var live=new HashSet<ulong>(liveReferences);
             if(live.Count!=0&&!SystemInfo.supportsGraphicsFence)throw new InvalidOperationException("Live point slot reuse requires GPU fences on this graphics device");
             // Begin atomically validates the complete visible partition. No slot
@@ -128,7 +129,7 @@ namespace RerunXR.Presentation
                         NativeArray<byte>.Copy(bytes,BinaryHeader.Size,mapped.Reinterpret<byte>(4),0,tile.Header.PayloadLength);
                         Arena.UnlockBufferAfterWrite<uint>(tile.Header.PayloadLength/4);locked=false;
                         var bounds=new Bounds();bounds.SetMinMax(new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]),new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]));
-                        pointBounds[id]=bounds;pointPick[id]=new PointPickMetadata(tile);pointPolicy.Complete(reservation);slot=reservation.Slot;uploadBytes-=tile.Header.PayloadLength;
+                        pointBounds[id]=bounds;pointPick[id]=new PointPickMetadata(tile);pointPolicy.Complete(reservation);slot=reservation.Slot;uploadBytes-=tile.Header.PayloadLength;LastUploadBytes+=tile.Header.PayloadLength;
                     }catch{
                         if(locked)Arena.UnlockBufferAfterWrite<uint>(0);
                         pointPolicy.Abort(reservation);throw;
@@ -142,6 +143,7 @@ namespace RerunXR.Presentation
         public LineResource Line(ulong id) => lines.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
         public bool ApplyLines(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
+            LastUploadBytes=0;
             const long limit = 32 * 1024 * 1024;
             var required = new HashSet<ulong>(references);
             foreach (var id in required)
@@ -168,7 +170,7 @@ namespace RerunXR.Presentation
                 {
                     var mapped = pending.Buffer.LockBufferForWrite<uint>(pending.Uploaded / 4, copy / 4);
                     NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
-                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;
+                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;LastUploadBytes+=copy;
                 }
                 lineLru.Remove(id); lineLru.AddLast(id);
             }
@@ -177,6 +179,7 @@ namespace RerunXR.Presentation
         public MeshResource Mesh(ulong id) => meshes.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
         public bool ApplyMeshes(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
+            LastUploadBytes=0;
             const long limit = 64 * 1024 * 1024;
             var required = new HashSet<ulong>(references);
             foreach (var id in required)
@@ -203,7 +206,7 @@ namespace RerunXR.Presentation
                 {
                     var mapped = pending.Buffer.LockBufferForWrite<uint>(pending.Uploaded / 4, copy / 4);
                     NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
-                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;
+                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;LastUploadBytes+=copy;
                 }
                 meshLru.Remove(id); meshLru.AddLast(id);
             }
@@ -212,6 +215,7 @@ namespace RerunXR.Presentation
         public DepthResource Depth(ulong id) => depths.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
         public bool ApplyDepth(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
+            LastUploadBytes=0;
             const long limit = 16 * 1024 * 1024;
             var required = new HashSet<ulong>(references);
             foreach (var id in required)
@@ -235,7 +239,7 @@ namespace RerunXR.Presentation
                 {
                     var mapped = pending.Buffer.LockBufferForWrite<uint>(pending.Uploaded / 4, copy / 4);
                     NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
-                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;
+                    pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;LastUploadBytes+=copy;
                 }
                 depthLru.Remove(id); depthLru.AddLast(id);
             }

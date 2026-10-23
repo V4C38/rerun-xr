@@ -53,6 +53,8 @@ namespace RerunXR.Client
         readonly Dictionary<ulong, Job> jobs = new Dictionary<ulong, Job>();
         readonly Queue<Job> waiting = new Queue<Job>();
         readonly Func<ImageTile, byte[]> decode;
+        readonly long byteLimit;
+        public long MaximumOutputBytes => byteLimit;
         readonly Thread worker;
         Job? active;
         bool stopped;
@@ -68,8 +70,9 @@ namespace RerunXR.Client
         public int ActiveCount { get { lock(gate) return active == null ? 0 : 1; } }
         double lastDecodeMilliseconds;
         public double LastDecodeMilliseconds { get { lock(gate) return lastDecodeMilliseconds; } }
-        public ImageDecodeQueue(Func<ImageTile, byte[]>? decoder = null)
+        public ImageDecodeQueue(Func<ImageTile, byte[]>? decoder = null, long byteLimit = ByteLimit-16384)
         {
+            if(byteLimit<4||byteLimit>ByteLimit)throw new ArgumentOutOfRangeException(nameof(byteLimit));this.byteLimit=byteLimit;
             decode = decoder ?? NativeImageDecoder.Decode;
             worker = new Thread(Work) { IsBackground=true, Name="Rerun image decoder" }; worker.Start();
         }
@@ -80,8 +83,9 @@ namespace RerunXR.Client
             {
                 if (stopped || jobs.ContainsKey(id)) return false;
                 var bytes = tile.Pixels*4;
-                if (waiting.Count >= 2 || reserved + bytes > ByteLimit - 16384) return false;
+                if (waiting.Count >= 2 || reserved + bytes > byteLimit) return false;
                 var job = new Job(id,tile,generation); jobs.Add(id,job); waiting.Enqueue(job); reserved += bytes;
+                ReplayTrace.Record(ReplayStage.DecodeQueued,resource:id,value:reserved);
                 Monitor.Pulse(gate); return true;
             }
         }
@@ -124,7 +128,7 @@ namespace RerunXR.Client
                 {
                     while (!stopped && waiting.Count == 0) Monitor.Wait(gate);
                     if (stopped) return;
-                    job = waiting.Dequeue(); active=job; job.State=Phase.Decoding;
+                    job = waiting.Dequeue(); active=job; job.State=Phase.Decoding;ReplayTrace.Record(ReplayStage.DecodeStart,resource:job.Id);
                 }
                 byte[]? output=null; string? error=null;
                 var timer=Stopwatch.StartNew();
@@ -132,9 +136,10 @@ namespace RerunXR.Client
                 catch(Exception exception) { error=exception.Message; output=null; }
                 lock(gate)
                 {
+                    ReplayTrace.Record(ReplayStage.DecodeEnd,resource:job.Id,value:timer.ElapsedTicks);
                     active=null; lastDecodeMilliseconds=job.DecodeMilliseconds=timer.Elapsed.TotalMilliseconds;
                     if (stopped || job.Generation != generation || !jobs.TryGetValue(job.Id,out var current) || current != job)
-                    { reserved -= job.Bytes; job.Tile=null; CompleteIdle(); continue; }
+                    { ReplayTrace.Record(ReplayStage.DecodeDiscarded,resource:job.Id);reserved -= job.Bytes; job.Tile=null; CompleteIdle(); continue; }
                     job.Tile=null; job.Error=error; job.Output=output;
                     job.State=error == null ? Phase.Uploading : Phase.Failed;
                     if (error != null) reserved -= job.Bytes;

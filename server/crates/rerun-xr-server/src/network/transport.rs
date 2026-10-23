@@ -95,8 +95,9 @@ impl WebSocket {
         let state = shared.clone();
         let writer = tokio::spawn(async move {
             let result = write(sink, cr, dr, &state).await;
-            state.queued.store(0, Ordering::Release);
+            let queued = state.queued.swap(0, Ordering::AcqRel);
             if let Err(error) = result {
+                tracing::warn!(queued_bytes = queued, reason = %error, "Network writer failed");
                 *state.error.lock().unwrap() = Some(error.to_string());
             }
             state.done.notify_waiters();
@@ -172,6 +173,10 @@ impl WebSocket {
             self.shared.queued.load(Ordering::Acquire),
             self.shared.peak.load(Ordering::Acquire),
         )
+    }
+    fn writer_error(&self) -> anyhow::Error {
+        let reason = self.shared.error.lock().unwrap().clone().unwrap_or_else(|| "writer task ended".into());
+        anyhow!("Network writer stopped: {reason}")
     }
     pub async fn recv(&mut self) -> Option<std::result::Result<Message, axum::Error>> {
         if self.writer.is_finished() {
@@ -277,11 +282,11 @@ impl WebSocket {
         };
         if result.is_err() {
             self.shared.queued.fetch_sub(n as u64, Ordering::AcqRel);
-            bail!("Network writer stopped");
+            return Err(self.writer_error());
         }
         if !enabled || !data {
             rx.await
-                .map_err(|_| anyhow!("Network writer stopped"))?
+                .map_err(|_| self.writer_error())?
                 .map_err(|e| anyhow!(e))?;
         }
         Ok(())
@@ -309,7 +314,7 @@ impl WebSocket {
         self.account(n);
         if self.data.send(item).await.is_err() {
             self.shared.queued.fetch_sub(n as u64, Ordering::AcqRel);
-            bail!("Network writer stopped");
+            return Err(self.writer_error());
         }
         Ok(())
     }

@@ -18,6 +18,7 @@ namespace RerunXR.Client.Replay
         public long Generation { get; }
         public string Timeline { get; }
         public long Cursor { get; }
+        public long? NextCursor {get;internal set;}
         SceneSnapshot? snapshot;
         SceneState? scene;
         BlobCache? blobs;
@@ -116,6 +117,7 @@ namespace RerunXR.Client.Replay
                     timeline = candidate; currentTimeline = timelineId;
                 }
                 var state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
+                long? nextCursor=await timeline.NextTransitionAsync(cursor,token).ConfigureAwait(false);
                 var snapshot = state.SceneAt(cursor);
                 if (views != null) snapshot.entities = snapshot.entities.Where(e => views.Contains(e.view_id)).ToArray();
                 var scene = new SceneState(); scene.Apply(snapshot);
@@ -180,6 +182,7 @@ namespace RerunXR.Client.Replay
                         Release(held);
                         lock (stateGate) outstandingFrames--;
                     });
+                    frame.NextCursor=nextCursor;
                     outstandingFrames++;
                     transferred = true;
                     return frame;

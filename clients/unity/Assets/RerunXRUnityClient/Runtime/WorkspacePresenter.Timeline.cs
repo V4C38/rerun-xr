@@ -1,0 +1,91 @@
+using System;
+using System.Linq;
+using System.Threading;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client;
+using UnityEngine;
+
+namespace RerunXR.Presentation
+{
+    public sealed partial class WorkspacePresenter
+    {
+        readonly TimelineSeekRequests seekRequests = new TimelineSeekRequests();
+        readonly TimelineViewport timelineViewport = new TimelineViewport();
+        RerunXRSession seekOwner, viewportOwner;
+        string seekViews, viewportTimeline;
+        long seekSource;
+        TimelineRange viewportFull;
+        CancellationTokenSource seekCancellation;
+        public long? TimelinePresentedCursor {get;private set;}
+        public string TimelinePresentedName {get;private set;}
+        void ObserveTimelinePresentation()
+        {
+            TimelinePresentedCursor=Session?.Scene.Cursor;TimelinePresentedName=Session?.Scene.Timeline;
+            ReplayTrace.Record(ReplayStage.Presented,Session?.SourceGeneration??0,Session?.QueryGeneration??0,cursor:TimelinePresentedCursor??0,value:Session?.PresentedRevision??0);
+        }
+        public long? RequestedCursor => seekRequests.Requested?.Cursor;
+        public string RequestedTimeline => seekRequests.Requested?.Timeline;
+        public TimelineRange NavigationBounds
+        {
+            get {
+                var full=AudioNavigationBounds;var name=Session?.ActiveTimeline?.name;
+                if(viewportOwner!=Session||viewportTimeline!=name||viewportFull.Start!=full.Start||viewportFull.End!=full.End){
+                    viewportOwner=Session;viewportTimeline=name;viewportFull=full;timelineViewport.Reset(full);
+                }
+                return timelineViewport.Visible;
+            }
+        }
+        public void NavigateTimeline(TimelinePanel.Control action)
+        {
+            var bounds=NavigationBounds;
+            if(action==TimelinePanel.Control.ZoomIn||action==TimelinePanel.Control.ZoomOut)timelineViewport.Zoom(action==TimelinePanel.Control.ZoomIn,RequestedCursor??Session.Timeline.Current.t);
+            else if(action==TimelinePanel.Control.PanLeft||action==TimelinePanel.Control.PanRight)timelineViewport.Pan(action==TimelinePanel.Control.PanLeft?-1:1);
+            else if(action==TimelinePanel.Control.FullRange)timelineViewport.Reset(viewportFull);
+            else if(action==TimelinePanel.Control.FitActivity){
+                long? lo=null,hi=null;
+                if((string)Session.Recording?["image_activity_timeline"]==viewportTimeline&&Session.Recording?["image_activity"] is JArray streams)
+                    foreach(var pair in streams.SelectMany(s=>(s["ranges"] as JArray)??new JArray()).OfType<JArray>().Where(p=>p.Count==2&&p.All(t=>t.Type==JTokenType.Integer))){lo=Math.Min(lo??long.MaxValue,pair[0].Value<long>());hi=Math.Max(hi??long.MinValue,pair[1].Value<long>());}
+                if(!lo.HasValue&&Session.Densities.TryGetValue(viewportTimeline,out var density))
+                    foreach(var bin in density.Bins.Where(b=>b.Count>0)){lo=Math.Min(lo??long.MaxValue,bin.Start);hi=Math.Max(hi??long.MinValue,bin.End);}
+                if(lo.HasValue&&hi>=lo)timelineViewport.Fit(lo.Value,hi.Value);
+            }
+        }
+        void ResetTimelineSeek()
+        {
+            seekCancellation?.Cancel();seekCancellation=null;seekRequests.Reset();pendingTime=null;pendingTimeline=null;seekOwner=null;TimelinePresentedCursor=null;TimelinePresentedName=null;
+        }
+        void EnsureSeekContext()
+        {
+            if(seekOwner==Session&&seekSource==(Session?.SourceGeneration??0)&&seekViews==subscriptionSignature)return;
+            ResetTimelineSeek();seekOwner=Session;seekSource=Session?.SourceGeneration??0;seekViews=subscriptionSignature;
+        }
+        void QueueTime(string timeline,long time,bool immediate=true)
+        {
+            if(Session==null||lifetime==null)return;
+            var definition=Session.Timelines.FirstOrDefault(t=>t.name==timeline);
+            if(definition==null||time<definition.Bounds.Start||time>definition.Bounds.End)return;
+            EnsureSeekContext();
+            if(!seekRequests.Enqueue(timeline,time,immediate))return;
+            ReplayTrace.Record(ReplayStage.Input,Session.SourceGeneration,Session.QueryGeneration,seekRequests.Requested.Value.Id,time);
+            // Run source safety/cancellation only for a new logical target, never every held frame.
+            AudioRenderer?.SuspendForSeek();CancelMapPresentation();CancelPointPresentation(timeline,time);CancelPickInput();CancelObsoleteTensors();
+            splats?.CancelObsoletePlayback();volumes?.CancelObsoletePlayback();depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
+            pendingTimeline=timeline;pendingTime=time;seekCancellation?.Cancel();
+        }
+        public void FinishTimelineGesture(){seekRequests.FinishGesture();}
+        async void FlushTimeRequest()
+        {
+            EnsureSeekContext();
+            if(Session==null||lifetime==null)return;
+            if(!Loading&&Session.Scene.Cursor.HasValue)seekRequests.ObservePresented(Session.Scene.Timeline,Session.Scene.Cursor.Value);
+            if(!seekRequests.TryDispatch(Time.unscaledTimeAsDouble,out var target))return;
+            var session=Session;var lane=seekRequests;var cancellation=CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);seekCancellation=cancellation;
+            pendingTime=null;pendingTimeline=null;
+            ReplayTrace.Record(ReplayStage.Dispatch,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);
+            try {await session.SeekAsync(target.Timeline,target.Cursor,cancellation.Token,false);lane.Complete(target.Id);ReplayTrace.Record(ReplayStage.CommandComplete,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);}
+            catch(OperationCanceledException){lane.Complete(target.Id,true);ReplayTrace.Record(ReplayStage.Cancelled,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);}
+            catch(Exception error){lane.Complete(target.Id,true);ReplayTrace.Record(ReplayStage.Failed,session.SourceGeneration,session.QueryGeneration,target.Id,target.Cursor);if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
+            finally{if(ReferenceEquals(seekCancellation,cancellation))seekCancellation=null;cancellation.Dispose();}
+        }
+    }
+}

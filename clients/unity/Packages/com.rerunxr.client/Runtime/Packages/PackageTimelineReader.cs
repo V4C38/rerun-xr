@@ -21,6 +21,10 @@ namespace RerunXR.Client.Packages
         }
         readonly IPackageStore store;
         readonly Page[] checkpoints, transitions, steps;
+        readonly SemaphoreSlim pageGate=new SemaphoreSlim(1,1);
+        readonly Dictionary<uint,PackageStateRecord[]> recordPages=new Dictionary<uint,PackageStateRecord[]>();
+        readonly LinkedList<uint> recordLru=new LinkedList<uint>();
+        public int CachedRecordPageCount {get {lock(recordPages)return recordPages.Count;}}
         public string TimelineId { get; }
         public TimelineRange Bounds { get; }
 
@@ -76,6 +80,10 @@ namespace RerunXR.Client.Packages
 
         async Task<PackageStateRecord[]> ReadRecords(Page page, PackageIndexKind kind, CancellationToken cancellation)
         {
+            await pageGate.WaitAsync(cancellation).ConfigureAwait(false);
+            try {
+                cancellation.ThrowIfCancellationRequested();
+                lock(recordPages)if(recordPages.TryGetValue(page.File,out var hit)){recordLru.Remove(page.File);recordLru.AddLast(page.File);return hit;}
             byte[] bytes = await ReadPage(page, kind, cancellation).ConfigureAwait(false);
             var records = new PackageStateRecord[page.Count];
             for (int i = 0; i < records.Length; i++)
@@ -86,7 +94,14 @@ namespace RerunXR.Client.Packages
                 records[i] = r;
             }
             if (records[0].Time != page.First || records[records.Length - 1].Time != page.Last) throw new InvalidDataException("Index range differs from directory");
+            cancellation.ThrowIfCancellationRequested();
+            lock(recordPages){
+                if(recordPages.Count==2){recordPages.Remove(recordLru.First!.Value);recordLru.RemoveFirst();}
+                recordPages.Add(page.File,records);recordLru.AddLast(page.File);
+            }
             return records;
+            }
+            finally{pageGate.Release();}
         }
 
         async IAsyncEnumerable<PackageStateRecord> AllRecords(Page[] pages, PackageIndexKind kind,
@@ -165,6 +180,22 @@ namespace RerunXR.Client.Packages
                 }
             }
             return state;
+        }
+
+        /// <summary>Next prepared state boundary; original sensor steps remain a separate index.</summary>
+        public async Task<long?> NextTransitionAsync(long cursor,CancellationToken cancellation)
+        {
+            long? next=null;
+            foreach(var pair in new[]{(checkpoints,PackageIndexKind.Checkpoints),(transitions,PackageIndexKind.Transitions)}){
+                int page=Math.Max(0,LastAtOrBefore(pair.Item1,cursor));
+                while(page<pair.Item1.Length){
+                    if(pair.Item1[page].Last<=cursor){page++;continue;}
+                    var records=await ReadRecords(pair.Item1[page],pair.Item2,cancellation).ConfigureAwait(false);
+                    int lo=0,hi=records.Length;while(lo<hi){int mid=lo+(hi-lo)/2;if(records[mid].Time<=cursor)lo=mid+1;else hi=mid;}
+                    if(lo<records.Length){next=next.HasValue?Math.Min(next.Value,records[lo].Time):records[lo].Time;break;}page++;
+                }
+            }
+            return next;
         }
 
         public async Task<long?> NeighborAsync(long cursor, int direction, CancellationToken cancellation)

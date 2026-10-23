@@ -71,6 +71,8 @@ static class PackageChecks
                 Check(snapshot.Time == (target == long.MinValue ? long.MinValue : long.MinValue + 1), "Sparse/reverse reconstruction");
                 Check(snapshot.Snapshot.entities[0].attachments.Length == (target == long.MinValue ? 1 : 0), "Reverse seek attachments");
             }
+            Check(await timeline.NextTransitionAsync(long.MinValue,default)==long.MinValue+1&&await timeline.NextTransitionAsync(long.MinValue+1,default)==null,"Prepared transitions confused with original steps");
+            Check(timeline.CachedRecordPageCount<=2,"Unbounded index pages");
             Check(await timeline.NeighborAsync(long.MinValue, 1, default) == long.MinValue + 7, "Strict original source step");
             Check(await timeline.NeighborAsync(long.MinValue + 7, -1, default) == long.MinValue, "Strict reverse source step");
             Check(await timeline.NeighborAsync(long.MinValue, -1, default) == null && await timeline.NeighborAsync(long.MinValue + 7, 1, default) == null, "Step endpoint");
@@ -212,14 +214,34 @@ static class PackageChecks
             session.MarkPresented(session.SceneRevision);
             Check(session.Scene.Entities.Count == 0, "Empty local subscription retained visible entities");
             await session.SetViewsAsync(views, default); session.MarkPresented(session.SceneRevision);
-            await session.SetPlayingAsync(true, default);
-            Check(session.Scene.Cursor == session.Timeline.Current.t, "Starting playback published an unpresented clock target");
-            clock.Ticks++;
-            await session.AdvanceLocalAsync(default);
-            Check(session.LocalBuffering && session.PendingLocalFrame!.Cursor == active.Bounds.Start + 1 && session.Scene.Cursor == active.Bounds.Start, "Local clock advanced presentation during buffering");
-            session.MarkPresented(session.SceneRevision);
-            Check(session.Timeline.Current.t == active.Bounds.Start + 1 && session.PresentedRevision == session.SceneRevision, "Local presentation did not commit exact clock cursor");
-            await session.SetPlayingAsync(false, default);
+            foreach(double speed in new[]{.5,1.0,2.0}){
+                await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                await session.SetSpeedAsync(speed,default);await session.SetPlayingAsync(true,default);
+                await session.AdvanceLocalAsync(default);
+                var next=session.PendingLocalFrame;
+                if(next==null)continue;
+                Check(next.Cursor>active.Bounds.Start&&!session.LocalBuffering,"Lookahead buffered before its deadline");
+                long future=next.Cursor;
+                session.MarkLocalCandidateStaged(session.SceneRevision);
+                clock.Ticks+=checked((long)decimal.Ceiling(((decimal)future-active.Bounds.Start)/((decimal)speed)))+1;
+                session.PumpLocalClock();long expected=session.Timeline.Current.t;
+                Check(session.LocalCandidateDue&&!session.LocalBuffering,"Ready lookahead entered buffering");
+                session.MarkPresented(session.SceneRevision);
+                Check(session.Scene.Cursor==future&&session.Timeline.Current.t==expected,"Commit reanchored a healthy playback clock");
+                long generation=session.QueryGeneration;
+                session.PumpLocalClock();Check(session.QueryGeneration==generation,"Clock-only tick reconstructed a scene");
+                await session.SetPlayingAsync(false,default);
+            }
+            await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+            await session.SetSpeedAsync(1,default);await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);
+            if(session.PendingLocalFrame!=null){
+                long due=session.PendingLocalFrame.Cursor;
+                clock.Ticks+=checked((long)((decimal)due-active.Bounds.Start))+1;
+                session.PumpLocalClock();Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"Missing staged deadline did not freeze coherent front");
+                session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
+                Check(!session.LocalBuffering&&session.Timeline.Current.t==due,"Underrun did not resume at the ready candidate");
+            }
+            await session.SetPlayingAsync(false,default);
         }
         Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");
     }

@@ -565,7 +565,7 @@ namespace RerunXR.Client
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("transform_axes")!=true&&snapshot.entities.SelectMany(entity=>new ScenePart[]{entity}.Concat(entity.attachments??Array.Empty<ScenePart>())).Any(part=>part.kind=="lines"&&(part.Parameters?["axes_draws"]!=null||(part.Parameters?["archetypes"]as JArray)?.Values<string>().Contains("rerun.archetypes.TransformAxes3D")==true)))throw new InvalidDataException("Transform axes frame placements were not negotiated");
                     Scene.Apply(snapshot,Blobs);
                     Maps.Expect(Scene.Representations.Where(e=>e.kind=="geo").Select(e=>new KeyValuePair<uint,ulong>(e.view_id,StrictJson.Unsigned64(e.Parameters["geo_revision"]))));
-                    SceneRevision++;
+                    SceneRevision++;ReplayTrace.Record(ReplayStage.Scene,SourceGeneration,QueryGeneration,cursor:Scene.Cursor??0,value:SceneRevision);
                     var audioKeys=new HashSet<PresentationKey>(Scene.Representations.Where(v=>v.kind=="audio").Select(v=>v.Key));foreach(var oldAudio in audioTargets.Keys.Where(k=>!audioKeys.Contains(k)).ToArray())audioTargets.Remove(oldAudio);
                     if(pendingRate!=null){var ack=pendingRate;pendingRate=null;var entity=StrictJson.Unsigned64(ack["entity_idx"]);if(entity>uint.MaxValue)throw new InvalidDataException("Invalid rate source identity");EntityRateReceived?.Invoke(StrictJson.Unsigned64(ack["request_id"]),(uint)entity,new EntityRate(ack));}
                     Blobs.SetRequired(Scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
@@ -610,6 +610,7 @@ namespace RerunXR.Client
                 var speculative=boundedPrefetch.IsSpeculative(header.BlobId);
                 if(boundedPrefetch.Complete(header.BlobId,bytes.Length,requiredNow)&&(wasRequested||requiredNow)){
                     if(speculative&&!requiredNow)Blobs.TryAddPrefetch(header.BlobId,bytes);else Blobs.Add(header.BlobId,bytes);
+                    ReplayTrace.Record(ReplayStage.Blob,SourceGeneration,QueryGeneration,resource:header.BlobId,value:bytes.Length);
                 }
         }
         async Task RequestMissingAsync(CancellationToken cancellation)

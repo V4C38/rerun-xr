@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
+using RerunXR.Client;
 using UnityEngine;
 using UnityEngine.XR;
 
@@ -27,6 +28,7 @@ namespace RerunXR.Presentation
         }
         void Start()
         {
+            ReplayTrace.Enable(true);
             presenter=GetComponent<WorkspacePresenter>();
             path=Path.Combine(Application.persistentDataPath,"integration-state.json");
         }
@@ -57,6 +59,7 @@ namespace RerunXR.Presentation
         }
         void LateUpdate()
         {
+            ReplayTrace.Record(ReplayStage.FrameSubmitted,presenter?.Session?.SourceGeneration??0,presenter?.Session?.QueryGeneration??0,cursor:presenter?.TimelinePresentedCursor??0,value:Time.frameCount);
             if(Time.realtimeSinceStartup<next||presenter==null)return;next=Time.realtimeSinceStartup+1;
             try
             {
@@ -77,6 +80,15 @@ namespace RerunXR.Presentation
                             if(wizard.TryControlRect(name,out var rect))controls[name]=Vector(presenter.view.WorldToScreenPoint(wizard.transform.TransformPoint(rect.center)));
                         report["wizard_controls"]=controls;
                     }
+                }
+                report["requested_cursor"]=presenter.RequestedCursor?.ToString();report["presented_cursor"]=presenter.TimelinePresentedCursor?.ToString();
+                report["trace_dropped"]=ReplayTrace.Dropped;
+                var requestPath=Path.Combine(Application.persistentDataPath,"replay-trace-request");
+                if(File.Exists(requestPath)){
+                    File.Delete(requestPath);
+                    var events=new JArray();foreach(var item in ReplayTrace.Snapshot())events.Add(new JObject{["seq"]=item.Sequence,["ticks"]=item.Ticks,["stage"]=item.Stage.ToString(),["source"]=item.Source,["query"]=item.Query,["request"]=item.Request,["cursor"]=item.Cursor.ToString(),["resource"]=item.Resource.ToString(),["value"]=item.Value});
+                    var trace=new JObject{["version"]=1,["frequency"]=ReplayTrace.Frequency,["dropped"]=ReplayTrace.Dropped,["frame"]=Time.frameCount,["events"]=events};
+                    File.WriteAllText(Path.Combine(Application.persistentDataPath,"replay-trace.json"),trace.ToString(Newtonsoft.Json.Formatting.None));
                 }
                 // One bounded latest-state file, read through adb shell in development APKs.
                 File.WriteAllText(path,report.ToString(Newtonsoft.Json.Formatting.None));

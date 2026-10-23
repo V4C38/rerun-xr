@@ -89,6 +89,7 @@ namespace RerunXR.Presentation
         {
             var session = Session;
             if (session?.IsLocal != true || stoppingRecovery || localPresentationFailed || localSceneApply == null) return;
+            session.PumpLocalClock();
             if (localPreparationTask != null)
             {
                 if (!localPreparationTask.IsCompleted) return;
@@ -107,7 +108,9 @@ namespace RerunXR.Presentation
                     images.Playing = false; depths.Playing = false;
                     if (!localSceneApply.Stage(session, candidate, (motion.manipulating ? 2 : 6) * 1024 * 1024)) return;
                     bool initial = !Ready;
-                    session.CommitLocalPresentation(session.SceneRevision);
+                    session.MarkLocalCandidateStaged(session.SceneRevision);
+                    if(!session.LocalCandidateDue)return;
+                    session.CommitLocalPresentation(session.SceneRevision);ObserveTimelinePresentation();
                     var spatial = (session.Blueprint["views"] as JArray)?.FirstOrDefault(value => (string)value["class"] == "Spatial3D" && value["view_coordinates"] != null);
                     points.wireToUnity = Axes((string)spatial?["view_coordinates"] ?? "RDF");
                     PanelMotion.SetPreferenceViews(session.Blueprint);

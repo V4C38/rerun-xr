@@ -2,6 +2,8 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+ReplayResponsivenessChecks.Run();
+if(args.Length==1&&args[0]=="responsiveness-only")return;
 await PackageChecks.Run();
 if (args.Length == 1 && args[0] == "package-only") return;
 if (args.Length == 2 && args[0] == "package-generated") { await PackageChecks.RunGenerated(args[1]); return; }

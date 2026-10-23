@@ -41,6 +41,8 @@ namespace RerunXR.Presentation
         }
         void Bar(VertexHelper mesh,decimal start,decimal end,float height,Color tint)
         {
+            start=System.Math.Max(start,displayBounds.Start);end=System.Math.Min(end,(decimal)displayBounds.End+1);
+            if(end<=start)return;
             var span=(decimal)displayBounds.End-displayBounds.Start+1;
             var left=area.x+(float)((start-displayBounds.Start)/span)*area.width;
             var right=area.x+(float)((end-displayBounds.Start)/span)*area.width;

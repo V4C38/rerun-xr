@@ -324,7 +324,7 @@ namespace RerunXR.Presentation
                                 if (job.State == ImageDecodeQueue.Phase.Failed) { failures[id] = job.Error; continue; }
                                 if (job.State != ImageDecodeQueue.Phase.Uploading) continue;
                             }
-                            if (uploadBytes < tile.Width * 4 || timer.Elapsed.TotalMilliseconds >= applyMilliseconds) continue;
+                            if (uploadBytes < tile.Width * 4 || timer.Elapsed.TotalMilliseconds >= applyMilliseconds) {ReplayTrace.Record(ReplayStage.UploadDeferred,resource:id,value:uploadBytes<tile.Width*4?1:2);continue;}
                             while (pixels + tile.Pixels > 16777216)
                             {
                                 var victim = lru.First;
@@ -356,7 +356,7 @@ namespace RerunXR.Presentation
                             else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
                             staging.Apply(false,false);
                             Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
-                            r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;
+                            r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;ReplayTrace.Record(ReplayStage.Upload,resource:id,value:count);
                         }
                         if (r.Complete) { if(!wasComplete)CompletedUploadCount++;r.Decoded=null; r.Tile.ReleaseEncodedInput(); decoder.Release(id);pendingInputs.Remove(id);
                             if(Playing)CompleteImageSources(id,priorityIds.Contains(id));
@@ -392,6 +392,7 @@ namespace RerunXR.Presentation
                 if(panel.PendingEntity==null&&!Ready(panel.Composition)&&!Failed(panel.Composition)){panel.PendingEntity=panel.Entity;panel.PendingComposition=panel.Composition;}
                 SetPriorityReferences(panel,(panel.PendingComposition??panel.Composition).RequiredIds);
                 var id=panel.PresentedEntity?.blob_ids.FirstOrDefault()??0;var r=panel.PresentedEntity==null||panel.PresentedComposition.OverlayOnly?null:Get(id);
+                if(panel.PresentedId!=(r==null?0:id))ReplayTrace.Record(ReplayStage.Presented,resource:r==null?0:id,value:panel.Entity.view_id);
                 panel.PresentedId=r==null?0:id;
                 panel.Canvas.enabled = false;
                 if (r == null&&panel.PresentedComposition?.OverlayOnly!=true)

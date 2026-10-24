@@ -56,6 +56,14 @@ namespace RerunXR.Presentation
                 var report=new JObject{["version"]=1,["frame"]=Time.frameCount,["realtime"]=Time.realtimeSinceStartup,["local"]=session.IsLocal,
                     ["ready"]=presenter.Ready,["loading"]=presenter.Loading,["scene_revision"]=session.SceneRevision,["presented_revision"]=session.PresentedRevision,
                     ["cursor"]=session.Timeline.Current.t.ToString(),["local_queries"]=session.IsLocal?session.LocalTableDiagnostics:null,["tables"]=tables};
+                var wizard=presenter.ConnectionWizard;
+                if(wizard!=null)
+                {
+                    var controls=new JObject();
+                    foreach(string name in new[]{"return-recording","local-library","development-recording","preferences","cancel","back"})
+                        if(wizard.TryControlRect(name,out var rect))controls[name]=new JArray(rect.center.x,rect.center.y);
+                    report["wizard_points"]=controls;
+                }
                 File.WriteAllText(Path.Combine(Application.persistentDataPath,"table-state.json"),report.ToString(Newtonsoft.Json.Formatting.None));
             }
             catch(Exception error){Debug.LogWarning("RERUN_XR_TABLE_DIAGNOSTICS "+error.GetType().Name);enabled=false;}

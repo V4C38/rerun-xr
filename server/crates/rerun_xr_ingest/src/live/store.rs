@@ -336,7 +336,7 @@ impl StoreHub {
                 #[cfg(feature = "volumes")]
                 let bytes = bytes.saturating_add(recording.volume_cache.bytes());
                 #[cfg(feature = "ros")]
-                let bytes = bytes.saturating_add(recording.asset_cache.resident_bytes());
+                let bytes = bytes.saturating_add(recording.asset_cache.application_bytes());
                 bytes as u64
             })
             .fold(
@@ -361,7 +361,7 @@ impl StoreHub {
             recording.volume_cache.clear();
             #[cfg(feature = "ros")]
             {
-                recording.asset_cache = Default::default();
+                recording.asset_cache.clear();
             }
         }
     }

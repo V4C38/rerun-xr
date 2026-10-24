@@ -77,6 +77,10 @@ impl PagedSource {
                 db.add_chunk(&Arc::new(re_chunk::Chunk::empty(ChunkId::new(), path)))?;
             }
             let mut rec = Recording::from_db(db);
+            #[cfg(feature = "ros")]
+            {
+                rec.asset_cache = self.asset_caches[&store.id.to_string()].clone();
+            }
             rec.density_cache = self.density_caches[&store.id.to_string()].clone();
             rec.tensor_ranges = self.tensor_ranges[&store.id.to_string()].clone();
             hub.recordings.insert(store.id.clone(), rec);
@@ -209,6 +213,10 @@ impl PageCache {
                         .min_by_key(|(_, entry)| entry.touch)
                         .map(|(key, _)| key.clone());
                     let Some(victim) = victim else {
+                        #[cfg(feature = "ros")]
+                        if self.source.clear_asset_caches() {
+                            continue;
+                        }
                         return Err(error);
                     };
                     self.entries.remove(&victim);
@@ -270,6 +278,16 @@ impl PageCache {
             let estimate = manifest.col_chunk_byte_size()[row]
                 .max(manifest.col_chunk_byte_size_uncompressed()[row]);
             self.evict(&required, estimate)?;
+            #[cfg(feature = "ros")]
+            if self
+                .source
+                .budget
+                .used()
+                .checked_add(estimate)
+                .is_none_or(|sum| sum > self.source.budget.limit())
+            {
+                self.source.clear_asset_caches();
+            }
             let held = self.source.load_chunk(&key.0, key.1, ticket).await?;
             self.evict(&required, held.bytes)?;
             self.clock = self.clock.wrapping_add(1);

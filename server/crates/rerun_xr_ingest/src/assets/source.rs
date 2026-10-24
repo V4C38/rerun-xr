@@ -7,17 +7,80 @@ use re_sdk_types::{archetypes::Asset3D, components as c};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 const MODEL_CACHE_ENTRIES: usize = 16;
 const MODEL_CACHE_BYTES: usize = 64 * 1024 * 1024;
+#[derive(Default, Clone)]
+pub struct AssetCache(Arc<Mutex<AssetCacheState>>);
+#[derive(Default, Clone, Copy, Debug)]
+pub struct AssetCacheStats {
+    pub entries: usize,
+    pub bytes: usize,
+    pub loads: usize,
+}
+struct CachedAsset {
+    model: CpuAsset,
+    _charge: Option<Arc<crate::paging::budget::PageCharge>>,
+}
+impl std::ops::Deref for CachedAsset {
+    type Target = CpuAsset;
+    fn deref(&self) -> &CpuAsset {
+        &self.model
+    }
+}
 #[derive(Default)]
-pub struct AssetCache {
-    entries: BTreeMap<String, Arc<CpuAsset>>,
+struct AssetCacheState {
+    entries: BTreeMap<String, Arc<CachedAsset>>,
     bytes: usize,
     recent: VecDeque<String>,
-    #[cfg(test)]
     loads: usize,
+    budget: Option<Arc<crate::paging::budget::PageBudget>>,
+}
+impl AssetCache {
+    pub(crate) fn paged(budget: Arc<crate::paging::budget::PageBudget>) -> Self {
+        Self(Arc::new(Mutex::new(AssetCacheState {
+            budget: Some(budget),
+            ..Default::default()
+        })))
+    }
+    #[cfg(test)]
+    pub(crate) fn resident_bytes(&self) -> usize {
+        self.stats().bytes
+    }
+    // Paged models carry independent source-budget leases; application leases must
+    // not charge their shared allocation again for every detached snapshot.
+    pub(crate) fn application_bytes(&self) -> usize {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if state.budget.is_some() {
+            0
+        } else {
+            state.bytes
+        }
+    }
+    pub(crate) fn stats(&self) -> AssetCacheStats {
+        let state = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        AssetCacheStats {
+            entries: state.entries.len(),
+            bytes: state.bytes,
+            loads: state.loads,
+        }
+    }
+    pub(crate) fn clear(&self) {
+        self.0.lock().unwrap_or_else(|p| p.into_inner()).clear();
+    }
+    fn get_or_load(
+        &self,
+        key: String,
+        bytes: &[u8],
+        media: Option<&str>,
+        base: Option<&Path>,
+    ) -> Result<Arc<CachedAsset>> {
+        self.0
+            .lock()
+            .map_err(|_| anyhow::anyhow!("CPU asset cache poisoned"))?
+            .get_or_load(key, bytes, media, base)
+    }
 }
 #[derive(Clone, Debug)]
 pub struct AssetDraw {
@@ -52,9 +115,11 @@ fn resident(model: &CpuAsset) -> usize {
         + model.warnings.capacity() * std::mem::size_of::<String>()
         + model.warnings.iter().map(String::capacity).sum::<usize>()
 }
-impl AssetCache {
-    pub(crate) fn resident_bytes(&self) -> usize {
-        self.bytes
+impl AssetCacheState {
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.recent.clear();
+        self.bytes = 0;
     }
 
     fn get_or_load(
@@ -63,7 +128,7 @@ impl AssetCache {
         bytes: &[u8],
         media: Option<&str>,
         base: Option<&Path>,
-    ) -> Result<Arc<CpuAsset>> {
+    ) -> Result<Arc<CachedAsset>> {
         if let Some(model) = self
             .entries
             .get(&key)
@@ -77,24 +142,49 @@ impl AssetCache {
             self.bytes = self.bytes.saturating_sub(resident(&old));
             self.recent.retain(|entry| entry != &key);
         }
-        #[cfg(test)]
-        {
-            self.loads += 1;
-        }
-        let model = Arc::new(load(bytes, media, base, &AssetLimits::default())?);
+        self.loads = self.loads.saturating_add(1);
+        let model = load(bytes, media, base, &AssetLimits::default())?;
         let size = resident(&model);
         ensure!(
             size <= 256 * 1024 * 1024,
             "CPU asset model exceeds256MiB cache"
         );
-        self.retain(key, model.clone(), MODEL_CACHE_BYTES)?;
+        let mut cacheable = size <= MODEL_CACHE_BYTES;
+        let charge = if cacheable {
+            if let Some(budget) = self.budget.clone() {
+                match budget.reserve(size as u64) {
+                    Ok(charge) => Some(charge),
+                    Err(_) => {
+                        self.clear();
+                        match budget.reserve(size as u64) {
+                            Ok(charge) => Some(charge),
+                            Err(_) => {
+                                cacheable = false;
+                                None
+                            }
+                        }
+                    }
+                }
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let model = Arc::new(CachedAsset {
+            model,
+            _charge: charge,
+        });
+        if cacheable {
+            self.retain(key, model.clone(), MODEL_CACHE_BYTES)?;
+        }
         Ok(model)
     }
     fn touch(&mut self, key: &str) {
         self.recent.retain(|entry| entry != key);
         self.recent.push_back(key.to_owned());
     }
-    fn retain(&mut self, key: String, model: Arc<CpuAsset>, byte_limit: usize) -> Result<()> {
+    fn retain(&mut self, key: String, model: Arc<CachedAsset>, byte_limit: usize) -> Result<()> {
         let size = resident(&model);
         // Large previously supported models remain full fidelity and are returned
         // uncached. The existing 256MiB single-model admission bound is unchanged.
@@ -432,8 +522,51 @@ mod tests {
     use super::*;
     use re_sdk_types::archetypes as a;
     #[test]
+    fn paged_cache_leases_follow_models_across_snapshot_clones_and_clear() -> Result<()> {
+        let budget = crate::paging::budget::PageBudget::new(1024 * 1024)?;
+        let cache = AssetCache::paged(budget.clone());
+        let snapshot = cache.clone();
+        let bytes = b"v 0 0 0\nv 0 1 0\nv 0 0 1\nf 1 2 3\n";
+        let first = cache.get_or_load("original".into(), bytes, Some("model/obj"), None)?;
+        let size = resident(&first);
+        assert_eq!(budget.used(), size as u64);
+        assert_eq!(
+            cache.application_bytes(),
+            0,
+            "source-charged models must not be charged again per snapshot"
+        );
+        let second = snapshot.get_or_load("original".into(), bytes, Some("model/obj"), None)?;
+        assert!(Arc::ptr_eq(&first, &second));
+        assert_eq!(snapshot.stats().loads, 1);
+        cache.clear();
+        assert_eq!(cache.stats().bytes, 0);
+        assert_eq!(
+            budget.used(),
+            size as u64,
+            "borrowed model released its lease early"
+        );
+        drop(first);
+        drop(second);
+        assert_eq!(budget.used(), 0);
+        let model = snapshot.get_or_load("original".into(), bytes, Some("model/obj"), None)?;
+        drop(model);
+        assert!(budget.used() > 0);
+        drop(cache);
+        assert!(budget.used() > 0);
+        drop(snapshot);
+        assert_eq!(budget.used(), 0);
+        let tight = crate::paging::budget::PageBudget::new(1)?;
+        let uncached = AssetCache::paged(tight.clone());
+        let model = uncached.get_or_load("original".into(), bytes, Some("model/obj"), None)?;
+        assert!(
+            uncached.stats().entries == 0 && tight.used() == 0 && !model.meshes.is_empty(),
+            "optional cache pressure must preserve full original uncached extraction"
+        );
+        Ok(())
+    }
+    #[test]
     fn cpu_model_cache_retains_a_complete_arm_and_enforces_lru_byte_limits() -> Result<()> {
-        let mut cache = AssetCache::default();
+        let mut cache = AssetCacheState::default();
         let mut models = Vec::new();
         for i in 0..13 {
             let bytes = format!("v {i} 0 0\nv {i} 1 0\nv {i} 0 1\nf 1 2 3\n").into_bytes();
@@ -466,13 +599,13 @@ mod tests {
         assert!(cache.bytes <= MODEL_CACHE_BYTES);
         let model = models[0].2.clone();
         let size = resident(&model);
-        let mut bounded = AssetCache::default();
+        let mut bounded = AssetCacheState::default();
         bounded.retain("first".into(), model.clone(), size)?;
         bounded.retain("second".into(), model.clone(), size)?;
         assert_eq!(bounded.entries.len(), 1);
         assert_eq!(bounded.bytes, size);
         assert!(bounded.entries.contains_key("second"));
-        let mut uncached = AssetCache::default();
+        let mut uncached = AssetCacheState::default();
         uncached.retain("large".into(), model.clone(), size - 1)?;
         assert!(uncached.entries.is_empty() && uncached.bytes == 0);
         assert!(
@@ -623,9 +756,9 @@ mod tests {
                 .asset_cache;
             eprintln!(
                 "URDF CPU model cache: {} entries, {} bytes, {} total loads",
-                cache.entries.len(),
-                cache.bytes,
-                cache.loads
+                cache.stats().entries,
+                cache.stats().bytes,
+                cache.stats().loads
             );
         }
         assert!(changed, "joint poses must animate");
@@ -711,8 +844,8 @@ mod tests {
                 .unwrap()
                 .1
                 .asset_cache
-                .entries
-                .len(),
+                .stats()
+                .entries,
             1
         );
         Ok(())
@@ -754,7 +887,7 @@ mod tests {
         let path = directory.path().join("paint.mtl");
         std::fs::write(&path, b"newmtl paint\nKd 1 0 0\n")?;
         let obj = b"mtllib paint.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl paint\nf 1 2 3\n";
-        let mut cache = AssetCache::default();
+        let mut cache = AssetCacheState::default();
         let first =
             cache.get_or_load("one".into(), obj, Some("model/obj"), Some(directory.path()))?;
         assert_eq!(first.meshes[0].albedo_factor, [255, 0, 0, 255]);

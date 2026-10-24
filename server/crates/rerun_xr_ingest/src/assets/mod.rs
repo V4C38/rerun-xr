@@ -10,7 +10,7 @@ mod obj;
 mod ply;
 mod source;
 mod stl;
-pub use source::{AssetCache, AssetDraw, AssetEntity};
+pub use source::{AssetCache, AssetCacheStats, AssetDraw, AssetEntity};
 #[cfg(test)]
 mod tests;
 use anyhow::{Context, Result, bail, ensure};

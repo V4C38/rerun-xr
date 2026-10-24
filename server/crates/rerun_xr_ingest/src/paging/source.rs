@@ -114,6 +114,8 @@ pub struct PagedSource {
     pub budget: Arc<PageBudget>,
     pub limits: PagingLimits,
     pub progress: Arc<Mutex<PagingProgress>>,
+    #[cfg(feature = "ros")]
+    pub(crate) asset_caches: BTreeMap<String, crate::assets::AssetCache>,
     pub(crate) density_caches: BTreeMap<String, crate::density::DensityCache>,
     pub(crate) tensor_ranges: BTreeMap<String, crate::tensors::RangeCache>,
     _footer: Vec<Arc<PageCharge>>,
@@ -221,6 +223,27 @@ async fn load_admitted(
     })
 }
 impl PagedSource {
+    #[cfg(feature = "ros")]
+    pub fn asset_cache_stats(&self) -> crate::assets::AssetCacheStats {
+        self.asset_caches
+            .values()
+            .map(crate::assets::AssetCache::stats)
+            .fold(Default::default(), |mut sum, next| {
+                sum.entries += next.entries;
+                sum.bytes += next.bytes;
+                sum.loads += next.loads;
+                sum
+            })
+    }
+    #[cfg(feature = "ros")]
+    pub(crate) fn clear_asset_caches(&self) -> bool {
+        let before = self.budget.used();
+        for cache in self.asset_caches.values() {
+            cache.clear();
+        }
+        self.budget.used() < before
+    }
+
     /// `None` preserves the eager compatibility path for a valid footerless RRD.
     /// `cache_root` must be an absolute external-SSD path supplied by the launcher.
     pub async fn open(
@@ -661,6 +684,11 @@ impl PagedSource {
             p.resident_bytes = budget.used();
             p.peak_bytes = budget.peak();
         })?;
+        #[cfg(feature = "ros")]
+        let asset_caches = stores
+            .keys()
+            .map(|id| (id.clone(), crate::assets::AssetCache::paged(budget.clone())))
+            .collect();
         let source = Arc::new(Self {
             stamp,
             metadata,
@@ -675,6 +703,8 @@ impl PagedSource {
             budget,
             limits,
             progress: status,
+            #[cfg(feature = "ros")]
+            asset_caches,
             density_caches,
             tensor_ranges,
             _footer: admitted.charges,

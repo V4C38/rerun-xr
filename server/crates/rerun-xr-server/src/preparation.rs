@@ -847,3 +847,7 @@ impl Drop for PreparationSource {
         self.owner.cancel();
     }
 }
+
+#[cfg(test)]
+#[path = "preparation_asset_cache_tests.rs"]
+mod asset_cache_tests;

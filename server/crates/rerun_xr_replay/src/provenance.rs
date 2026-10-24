@@ -189,6 +189,18 @@ pub fn normalize_scene(scene: &Value, temporal: bool) -> Result<(Value, Vec<Scen
             let class = match kind.as_str() {
                 "points" | "labels" => Some("points"),
                 "image" => Some("images"),
+                "mesh" | "unsupported"
+                    if part["params"]["archetypes"]
+                        .as_array()
+                        .is_some_and(|types| {
+                            types
+                                .iter()
+                                .any(|value| value == "rerun.archetypes.Asset3D")
+                        }) =>
+                {
+                    Some("meshes")
+                }
+                "skeleton" => Some("points"),
                 // Typed depth exposes the actual selected row, used for RGB registration.
                 // It must remain literal; legacy depth requires its own classification.
                 "depth" | "depth_panel" => None,
@@ -265,6 +277,25 @@ pub fn normalize_scene(scene: &Value, temporal: bool) -> Result<(Value, Vec<Scen
                         .context("Missing transform source rate")?,
                     &mut anchors,
                 )?;
+            }
+            // Asset3D attaches independent pose delivery to each mesh draw.
+            // The pose sampler uses the transform cap, independently of asset geometry.
+            let draws = part["params"]["mesh_draws"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            for (index, draw) in draws.iter().enumerate() {
+                if let Some(poses) = draw.get("pose_delivery").filter(|value| value.is_object()) {
+                    context.encode_field(
+                        part,
+                        format!("/params/mesh_draws/{index}/pose_delivery/sample_time"),
+                        "transforms",
+                        poses["source_hz"]
+                            .as_f64()
+                            .context("Missing mesh draw pose source rate")?,
+                        &mut anchors,
+                    )?;
+                }
             }
             if let Some(poses) = part["params"]
                 .get("pose_delivery")
@@ -364,6 +395,16 @@ fn valid_pointer(pointer: &str) -> bool {
         [
             "",
             "params",
+            "mesh_draws",
+            index,
+            "pose_delivery",
+            "sample_time",
+        ] => index
+            .parse::<usize>()
+            .is_ok_and(|i| i.to_string() == *index),
+        [
+            "",
+            "params",
             "image_layers" | "transform_sources",
             index,
             "sample_time",
@@ -444,6 +485,31 @@ mod tests {
         assert_eq!(params["content_sample_time"], cursor + 1);
         assert_eq!(params["sample_time"], 8_312_800_000_000_i64);
         assert_eq!(params["source_row_time"], 17);
+        Ok(())
+    }
+    #[test]
+    fn asset_geometry_and_nested_draw_poses_keep_independent_query_clocks() -> Result<()> {
+        let scene = json!({"t":0,"class_rates":{"meshes":2,"transforms":30},"entities":[
+            {"view_id":0,"entity_idx":6,"kind":"mesh","rate":{"source_hz":0},"params":{
+                "archetypes":["rerun.archetypes.Asset3D"],"sample_time":0,
+                "mesh_draws":[
+                    {"pose_delivery":{"sample_time":0,"source_hz":0},"source_row_time":17},
+                    {"pose_delivery":{"sample_time":0,"source_hz":60}}]}}
+        ]});
+        let (normalized, anchors) = normalize_scene(&scene, true)?;
+        assert_eq!(anchors.len(), 3);
+        assert_eq!(materialize_scene(&normalized, &anchors, 0)?, scene);
+        let one = materialize_scene(&normalized, &anchors, 1)?;
+        let params = &one["entities"][0]["params"];
+        assert_eq!(params["sample_time"], 1);
+        assert_eq!(params["mesh_draws"][0]["pose_delivery"]["sample_time"], 1);
+        assert_eq!(params["mesh_draws"][1]["pose_delivery"]["sample_time"], 0);
+        assert_eq!(params["mesh_draws"][0]["source_row_time"], 17);
+        let later = materialize_scene(&normalized, &anchors, 50_000_000)?;
+        assert_eq!(
+            later["entities"][0]["params"]["mesh_draws"][1]["pose_delivery"]["sample_time"],
+            33_333_333
+        );
         Ok(())
     }
     #[test]

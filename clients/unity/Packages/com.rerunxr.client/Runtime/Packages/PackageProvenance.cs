@@ -68,6 +68,14 @@ namespace RerunXR.Client.Packages
             if (pointer == "/params/pose_delivery/sample_time")
                 return (parameters["pose_delivery"] as JObject)?.Property("sample_time") ?? throw new InvalidDataException("Missing pose query anchor");
             var tokens = pointer.Split('/');
+            if (tokens.Length == 6 && tokens[0] == "" && tokens[1] == "params" && tokens[2] == "mesh_draws" && tokens[4] == "pose_delivery" && tokens[5] == "sample_time")
+            {
+                if (!int.TryParse(tokens[3], NumberStyles.None, CultureInfo.InvariantCulture, out int drawIndex) || drawIndex.ToString(CultureInfo.InvariantCulture) != tokens[3])
+                    throw new InvalidDataException("Invalid mesh draw query anchor index");
+                var draws = PackageManifest.Array(parameters["mesh_draws"]);
+                if (drawIndex < 0 || drawIndex >= draws.Count) throw new InvalidDataException("Missing query anchor mesh draw");
+                return (draws[drawIndex]["pose_delivery"] as JObject)?.Property("sample_time") ?? throw new InvalidDataException("Missing mesh draw pose query anchor");
+            }
             if (tokens.Length != 5 || tokens[0] != "" || tokens[1] != "params" || (tokens[2] != "image_layers" && tokens[2] != "transform_sources") || tokens[4] != "sample_time" ||
                 !int.TryParse(tokens[3], NumberStyles.None, CultureInfo.InvariantCulture, out int index) || index.ToString(CultureInfo.InvariantCulture) != tokens[3])
                 throw new InvalidDataException("Unsupported anchor field pointer");

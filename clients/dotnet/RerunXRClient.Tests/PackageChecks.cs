@@ -137,6 +137,12 @@ static class PackageChecks
         var labelLater = PackageProvenance.Materialize(labelScene, labelMetadata, 8312877000001);
         Check((long)labelLater["entities"]![0]!["attachments"]![0]!["params"]!["content_sample_time"]! == 8312877000001, "Nested label content query clock was frozen");
         Check((long)labelLater["entities"]![0]!["attachments"]![0]!["params"]!["source_row_time"]! == 17, "Literal label source row changed");
+        var meshScene = JObject.Parse("{\"entities\":[{\"view_id\":0,\"entity_idx\":6,\"kind\":\"mesh\",\"params\":{\"sample_time\":0,\"mesh_draws\":[{\"pose_delivery\":{\"sample_time\":0},\"source_row_time\":17}]}}]}");
+        var meshMetadata = JObject.Parse("{\"query_anchors\":[{\"view_id\":0,\"entity_idx\":6,\"kind\":\"mesh\",\"pointer\":\"/params/sample_time\",\"anchor\":{\"clock\":{\"mode\":\"cursor\"}}},{\"view_id\":0,\"entity_idx\":6,\"kind\":\"mesh\",\"pointer\":\"/params/mesh_draws/0/pose_delivery/sample_time\",\"anchor\":{\"clock\":{\"mode\":\"cursor\"}}}]}");
+        var meshLater = PackageProvenance.Materialize(meshScene, meshMetadata, 1)["entities"]![0]!["params"]!;
+        Check((long)meshLater["sample_time"]! == 1 && (long)meshLater["mesh_draws"]![0]!["pose_delivery"]!["sample_time"]! == 1 && (long)meshLater["mesh_draws"]![0]!["source_row_time"]! == 17, "Asset geometry/nested draw query clocks frozen or source row changed");
+        meshMetadata["query_anchors"]![1]!["pointer"] = "/params/mesh_draws/00/pose_delivery/sample_time";
+        Reject(() => PackageProvenance.Materialize(meshScene, meshMetadata, 1));
         var anchor = (JObject)metadata["query_anchors"]![0]!["anchor"]!;
         anchor["floor"] = null;
         Reject(() => PackageProvenance.Materialize(scene, metadata, long.MinValue));

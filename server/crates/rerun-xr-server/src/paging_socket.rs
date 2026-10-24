@@ -362,13 +362,13 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
                             let rate_request=completed.rate_request;
                             let network_request=completed.network_request;
                             let worker=connection.worker.as_mut().unwrap();
-                            worker.reject();worker.discard(*completed);
-                            request_failure(&mut socket,rate_request,network_request,error).await?;
+                            worker.discard(*completed);
+                            connection.source_failure(&mut socket,rate_request,network_request,error).await?;
                             continue;
                         }
                         match completed.result {
                             Ok(prepared)=>{let worker=connection.worker.as_mut().unwrap();let(candidate,frames)=worker.commit(prepared)?;let reset=worker.take_video_reset();connection.publish(candidate,frames,reset,&mut socket).await?;},
-                            Err(error)=>{connection.worker.as_mut().unwrap().reject();request_failure(&mut socket,completed.rate_request,completed.network_request,error).await?;}
+                            Err(error)=>{connection.source_failure(&mut socket,completed.rate_request,completed.network_request,error).await?;}
                         }
                     }
                 }
@@ -703,7 +703,13 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         }
         let reset = matches!(
             &request,
-            Request::Recording { .. } | Request::Step { .. } | Request::Time { t: Some(_), .. }
+            Request::Recording { .. }
+                | Request::Step { .. }
+                | Request::Time { t: Some(_), .. }
+                | Request::Time {
+                    timeline: Some(_),
+                    ..
+                }
         );
         let rate_request = if let Request::Rate(request) = &request {
             Some(request.request_id)
@@ -715,6 +721,17 @@ pub async fn session(mut socket: WebSocket, app: App, owner: Arc<FileOwner>) -> 
         } else {
             None
         };
+        if crate::control_request::mode_only_pause(&request)
+            && connection
+                .worker
+                .as_ref()
+                .is_some_and(Worker::has_active_front)
+        {
+            if let Err(error) = connection.pause_front(&request, &mut socket).await {
+                request_failure(&mut socket, None, None, error).await?;
+            }
+            continue;
+        }
         let mut candidate = connection.desired().clone();
         crate::paging_session::inherit_delivery(&mut candidate, &connection.client);
         let result = if matches!(&request, Request::TensorSlice(_)) {
@@ -781,6 +798,82 @@ struct Connection {
     video_pages: crate::paging_video::VideoPages,
 }
 impl Connection {
+    async fn source_failure(
+        &mut self,
+        socket: &mut WebSocket,
+        rate: Option<u64>,
+        network: Option<u64>,
+        error: anyhow::Error,
+    ) -> Result<()> {
+        let playing = self
+            .desired()
+            .playback
+            .as_ref()
+            .is_some_and(|clock| clock.playing())
+            || self
+                .client
+                .playback
+                .as_ref()
+                .is_some_and(|clock| clock.playing());
+        let message = format!("{error:#}");
+        self.worker
+            .as_mut()
+            .context("Paged worker is missing")?
+            .reject();
+        if playing && self.worker.as_ref().is_some_and(Worker::has_active_front) {
+            let mut front = self.client.clone();
+            crate::control_request::freeze_at_front(&mut front)?;
+            let audio = crate::audio_session::targets(&mut front)?;
+            self.worker.as_mut().unwrap().pause_front(&front)?;
+            self.client = front;
+            self.prefetched = None;
+            // Keep correlated/floor error semantics, then publish the same explicit
+            // paused-clock diagnostic and authoritative time as the eager path.
+            request_failure(socket, rate, network, error).await?;
+            failure(socket, "playback_paused", anyhow::anyhow!(message)).await?;
+            send_negotiated(
+                socket,
+                crate::control_request::paused_time(&self.client),
+                self.client.metadata_chunks,
+            )
+            .await?;
+            for target in audio {
+                send_negotiated(socket, target, self.client.metadata_chunks).await?;
+            }
+            Ok(())
+        } else {
+            request_failure(socket, rate, network, error).await
+        }
+    }
+    async fn pause_front(&mut self, request: &Request, socket: &mut WebSocket) -> Result<()> {
+        self.owner
+            .with_metadata(|hub| crate::navigation_session::validate(hub, &self.client, request))?;
+        let mut front = self.client.clone();
+        if let Some(desired) = self.worker.as_ref().and_then(Worker::desired) {
+            front.link_intent = front.link_intent.max(desired.link_intent);
+        }
+        crate::adapters_session::local_intent(&mut front, request)?;
+        crate::control_request::freeze_at_front(&mut front)?;
+        let audio = crate::audio_session::targets(&mut front)?;
+        self.worker
+            .as_mut()
+            .context("Paged worker is missing")?
+            .pause_front(&front)?;
+        self.prefetched = None;
+        self.client = front;
+        // Clock facts are truthful for the retained scene. No future cursor,
+        // source pages, decoder setup or replacement GPU resources are promised.
+        send_negotiated(
+            socket,
+            crate::control_request::paused_time(&self.client),
+            self.client.metadata_chunks,
+        )
+        .await?;
+        for target in audio {
+            send_negotiated(socket, target, self.client.metadata_chunks).await?;
+        }
+        Ok(())
+    }
     async fn acknowledge_video(
         &mut self,
         stream_id: u32,
@@ -901,7 +994,7 @@ impl Connection {
         if let Some(worker) = &mut self.worker {
             self.prefetched = None;
             let admission = if explicit {
-                worker.submit(candidate, leading)
+                worker.submit_controls(candidate, leading, reset)
             } else {
                 worker.advance(candidate, leading)
             };

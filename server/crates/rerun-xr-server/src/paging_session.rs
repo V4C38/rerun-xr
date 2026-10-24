@@ -185,6 +185,8 @@ pub struct Job {
     pub candidate: ClientSession,
     pub plan: CompiledPage,
     pub leading: Vec<Value>,
+    cursor_intent: bool,
+    replan: bool,
 }
 pub struct Prepared {
     revision: u64,
@@ -200,6 +202,21 @@ pub struct Completed {
     pub ticket: PageTicket,
     pub result: Result<Prepared>,
 }
+#[derive(Clone)]
+struct PendingCursor {
+    store: Option<String>,
+    timeline: String,
+    time: i64,
+    activation: u64,
+    revision: u64,
+}
+impl PendingCursor {
+    fn same_source(&self, client: &ClientSession) -> bool {
+        self.store == client.store
+            && self.timeline == client.timeline
+            && self.activation == client.activation_generation
+    }
+}
 pub struct Worker {
     pub owner: Arc<FileOwner>,
     commands: watch::Sender<Option<Arc<Job>>>,
@@ -211,6 +228,8 @@ pub struct Worker {
     desired: Option<ClientSession>,
     requested_revision: u64,
     committed_revision: u64,
+    explicit_job: Option<Arc<Job>>,
+    pending_cursor: Option<PendingCursor>,
     active: Option<QuerySnapshot>,
     active_memory: Option<Arc<PageCharge>>,
     committed: Arc<Mutex<Option<ClientSession>>>,
@@ -240,13 +259,12 @@ impl Worker {
                 PageCache::new(source, cache_allowance).expect("Validated page allowance");
             let mut speculation_diagnostic = false;
             while commands.changed().await.is_ok() {
+                // Cancellation-only controls also release optional hints.
+                prefetch.send_if_modified(|value| value.take().is_some());
                 let Some(job) = commands.borrow_and_update().clone() else {
                     continue;
                 };
                 let ticket = job.ticket.clone();
-                // Hints belong to their anchor, not to the next authoritative query.
-                // Withdraw the watch-owned copy before reserving its conversion.
-                prefetch.send_if_modified(|value| value.take().is_some());
                 let mut planned_job = job.clone();
                 let mut _network_retry_memory = None;
                 let result = loop {
@@ -261,7 +279,7 @@ impl Worker {
                         .map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))?.as_ref() {
                         inherit_delivery(&mut delivery, previous);
                     }
-                    let mut plan = job.plan.clone();
+                    let mut plan = if job.replan {worker_owner.with_metadata(|hub|plan(&job.candidate,hub,&worker_source))?}else{job.plan.clone()};
                     worker_owner.with_metadata(|hub| crate::paging_placements::augment(
                         &delivery, hub, &worker_source, &mut plan, &ticket))?;
                     let mut snapshot = cache.prepare(&plan, &ticket).await?;
@@ -448,6 +466,8 @@ impl Worker {
             desired: None,
             requested_revision: 0,
             committed_revision: 0,
+            explicit_job: None,
+            pending_cursor: None,
             active: None,
             active_memory: None,
             committed,
@@ -457,16 +477,123 @@ impl Worker {
     /// Explicit seeks, source/view changes and manual budgets invalidate older
     /// extraction. Validation and page-plan construction precede cancellation.
     pub fn submit(&mut self, candidate: ClientSession, leading: Vec<Value>) -> Result<()> {
-        self.offer(candidate, leading, true)
+        self.offer(candidate, leading, true, true)
+    }
+    pub fn submit_controls(
+        &mut self,
+        candidate: ClientSession,
+        leading: Vec<Value>,
+        cursor_intent: bool,
+    ) -> Result<()> {
+        self.offer(candidate, leading, true, cursor_intent)
     }
     /// Playback offers replace only the one waiting target. They do not cancel
     /// the running query every 33ms: that would starve any extraction taking
     /// longer than a display tick, leaving a large recording permanently blank.
     pub fn advance(&mut self, candidate: ClientSession, leading: Vec<Value>) -> Result<()> {
-        self.offer(candidate, leading, false)
+        self.offer(candidate, leading, false, false)
     }
     pub fn desired(&self) -> Option<&ClientSession> {
         self.desired.as_ref()
+    }
+    pub fn has_active_front(&self) -> bool {
+        self.active.is_some()
+    }
+    /// Stop on the committed epoch without another source/working reservation.
+    /// Old jobs lose their tickets; queued settings remain desired, never falsely
+    /// become part of the visible scene. A pending explicit seek retains its target.
+    pub fn pause_front(&mut self, front: &ClientSession) -> Result<()> {
+        ensure!(self.active.is_some(), "No admitted visible front to pause");
+        let mut committed = self
+            .committed
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))?;
+        let previous = committed.as_ref().context("No committed replay state")?;
+        ensure!(
+            previous.store == front.store
+                && previous.timeline == front.timeline
+                && previous.time == front.time
+                && previous.activation_generation == front.activation_generation,
+            "Pause differs from committed visible epoch"
+        );
+        ensure!(
+            front
+                .playback
+                .as_ref()
+                .is_some_and(|clock| !clock.playing())
+                && !front.follow_live,
+            "Pause front clock is not stopped"
+        );
+        let pending_explicit = self.explicit_job.clone();
+        let revision = self
+            .requested_revision
+            .checked_add(1)
+            .context("Replay request revision exhausted")?;
+        let mut desired = pending_explicit
+            .as_ref()
+            .map(|job| job.candidate.clone())
+            .or_else(|| self.desired.clone())
+            .unwrap_or_else(|| front.clone());
+        if desired.store == front.store
+            && desired.timeline == front.timeline
+            && desired.activation_generation == front.activation_generation
+        {
+            if pending_explicit
+                .as_ref()
+                .is_none_or(|job| !job.cursor_intent)
+            {
+                desired.time = front.time;
+            }
+            desired.link_intent = front.link_intent;
+        }
+        let cursor_target = self
+            .pending_cursor
+            .as_ref()
+            .filter(|target| target.same_source(&desired))
+            .cloned();
+        if let Some(target) = &cursor_target {
+            desired.time = target.time;
+        }
+        crate::control_request::freeze_at_front(&mut desired)?;
+        self.ticket = self.generation.next();
+        self.requested_revision = revision;
+        if let Some(previous) = pending_explicit {
+            let pending = Arc::new(Job {
+                revision,
+                ticket: self.ticket.clone(),
+                candidate: desired.clone(),
+                plan: previous.plan.clone(),
+                cursor_intent: cursor_target.is_some(),
+                replan: !previous.cursor_intent || previous.candidate.time != desired.time,
+                leading: previous
+                    .leading
+                    .iter()
+                    .filter(|frame| {
+                        !matches!(frame["type"].as_str(), Some("time" | "audio_target"))
+                    })
+                    .cloned()
+                    .collect(),
+            });
+            if let Some(target) = &mut self.pending_cursor {
+                target.revision = revision;
+            }
+            self.explicit_job = Some(pending.clone());
+            self.commands.send_replace(Some(pending));
+        } else {
+            self.explicit_job = None;
+            self.committed_revision = revision;
+            if self
+                .pending_cursor
+                .as_ref()
+                .is_some_and(|target| revision >= target.revision)
+            {
+                self.pending_cursor = None;
+            }
+            self.commands.send_replace(None);
+        }
+        self.desired = Some(desired);
+        *committed = Some(front.clone());
+        Ok(())
     }
     pub fn presentation_current(&self) -> bool {
         self.desired.is_some()
@@ -485,6 +612,8 @@ impl Worker {
     pub fn reject(&mut self) {
         self.ticket = self.generation.next();
         self.desired = None;
+        self.explicit_job = None;
+        self.pending_cursor = None;
         self.reset_video = false;
         self.commands.send_replace(None);
     }
@@ -513,6 +642,20 @@ impl Worker {
             .map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))? =
             Some(candidate.clone());
         self.committed_revision = revision;
+        if self
+            .pending_cursor
+            .as_ref()
+            .is_some_and(|target| revision >= target.revision)
+        {
+            self.pending_cursor = None;
+        }
+        if self
+            .explicit_job
+            .as_ref()
+            .is_some_and(|pending| revision >= pending.revision)
+        {
+            self.explicit_job = None;
+        }
         self.active = Some(snapshot);
         self.active_memory = Some(memory);
         Ok((candidate, frames))
@@ -579,6 +722,7 @@ impl Worker {
         mut candidate: ClientSession,
         leading: Vec<Value>,
         supersede: bool,
+        cursor_intent: bool,
     ) -> Result<()> {
         let source = self.owner.source().context("Paged source not ready")?;
         let plan = self
@@ -608,13 +752,28 @@ impl Worker {
         desired.graph.advance_only = false;
         self.desired = Some(desired);
         self.requested_revision = revision;
-        self.commands.send_replace(Some(Arc::new(Job {
+        let job = Arc::new(Job {
             revision,
             ticket: self.ticket.clone(),
             candidate,
             plan,
             leading,
-        })));
+            cursor_intent,
+            replan: false,
+        });
+        if supersede {
+            if cursor_intent {
+                self.pending_cursor = Some(PendingCursor {
+                    store: job.candidate.store.clone(),
+                    timeline: job.candidate.timeline.clone(),
+                    time: job.candidate.time,
+                    activation: job.candidate.activation_generation,
+                    revision,
+                });
+            }
+            self.explicit_job = Some(job.clone());
+        }
+        self.commands.send_replace(Some(job));
         Ok(())
     }
     pub fn cancel(&self) {
@@ -1596,6 +1755,174 @@ mod tests {
             .await?
             .context("Worker stopped")?
             .result
+    }
+    #[tokio::test]
+    async fn pause_front_needs_no_arena_fences_late_playback_and_preserves_explicit_controls()
+    -> Result<()> {
+        let (_directory, owner, mut client, range) = fixture().await?;
+        client
+            .playback
+            .as_mut()
+            .unwrap()
+            .set_playing(true, std::time::Instant::now());
+        let mut worker = Worker::new(owner.clone())?;
+        worker.submit(client, vec![])?;
+        let prepared = result(&mut worker).await?;
+        let (front, _) = worker.commit(prepared)?;
+        worker.publication_ready();
+        let mut future = front.clone();
+        future.time = range[1];
+        worker.advance(future, vec![])?;
+        let late = result(&mut worker).await?;
+        let source = owner.source().unwrap();
+        let pressure = source
+            .budget
+            .reserve(source.budget.limit() - source.budget.used())?;
+        assert!(source.budget.reserve(1).is_err());
+        let before = source.budget.used();
+        let mut paused = front.clone();
+        crate::control_request::freeze_at_front(&mut paused)?;
+        worker.pause_front(&paused)?;
+        assert!(
+            source.budget.used() <= before,
+            "Pause reserved a fresh conversion arena"
+        );
+        let ack = crate::control_request::paused_time(&paused);
+        assert_eq!(ack["mode"], "paused");
+        assert_eq!(ack["t"], front.time);
+        assert!(worker.presentation_current());
+        assert_eq!(worker.desired().unwrap().time, front.time);
+        assert!(
+            !worker
+                .desired()
+                .unwrap()
+                .playback
+                .as_ref()
+                .unwrap()
+                .playing()
+        );
+        assert!(
+            worker.commit(late).is_err(),
+            "Old playing frame published after paused acknowledgement"
+        );
+        assert_eq!(
+            worker.committed.lock().unwrap().as_ref().unwrap().time,
+            front.time
+        );
+        drop(pressure);
+        let mut settings = paused.clone();
+        settings.cap = 7;
+        settings.time = range[0] + (range[1] - range[0]) / 2;
+        let explicit_time = settings.time;
+        let pending_ack = serde_json::json!({"type":"rate","request_id":42});
+        worker.submit(
+            settings,
+            vec![
+                pending_ack.clone(),
+                serde_json::json!({"type":"time","mode":"playing"}),
+                serde_json::json!({"type":"audio_target","playing":true}),
+            ],
+        )?;
+        worker.request_video_reset();
+        let late = result(&mut worker).await?;
+        let mut automatic = worker.desired().unwrap().clone();
+        automatic.time = range[1];
+        worker.advance(automatic, vec![])?;
+        worker.pause_front(&paused)?;
+        assert!(!worker.presentation_current());
+        assert_eq!(worker.desired().unwrap().cap, 7);
+        assert_eq!(
+            worker.desired().unwrap().time,
+            explicit_time,
+            "Pause discarded an explicit seek target"
+        );
+        assert!(worker.commit(late).is_err());
+        let prepared = result(&mut worker).await?;
+        let (committed, frames) = worker.commit(prepared)?;
+        assert_eq!(committed.cap, 7);
+        assert_eq!(committed.time, explicit_time);
+        assert!(!committed.playback.as_ref().unwrap().playing());
+        assert!(frames.contains(&pending_ack));
+        assert!(!frames.iter().any(
+            |frame| frame["type"] == "time" && frame["mode"] == "playing"
+                || frame["type"] == "audio_target" && frame["playing"] == true
+        ));
+        assert!(
+            frames
+                .iter()
+                .any(|f| f["type"] == "time" && f["mode"] == "paused")
+        );
+        worker.publication_ready();
+        let mut settings = committed.clone();
+        settings.time = range[1];
+        settings.cap = 8;
+        worker.submit_controls(settings, vec![pending_ack.clone()], false)?;
+        let late = result(&mut worker).await?;
+        let mut automatic = worker.desired().unwrap().clone();
+        automatic.time = range[1];
+        worker.advance(automatic, vec![])?;
+        worker.pause_front(&committed)?;
+        assert_eq!(
+            worker.desired().unwrap().time,
+            committed.time,
+            "Settings-only Pause jumped to an unadmitted future cursor"
+        );
+        assert!(worker.commit(late).is_err());
+        let prepared = result(&mut worker).await?;
+        let (settings_front, frames) = worker.commit(prepared)?;
+        assert_eq!(settings_front.time, committed.time);
+        assert_eq!(settings_front.cap, 8);
+        assert!(frames.contains(&pending_ack));
+        assert!(!settings_front.playback.as_ref().unwrap().playing());
+        worker.publication_ready();
+        let target = range[0] + (range[1] - range[0]) / 3;
+        let mut seek = settings_front.clone();
+        seek.time = target;
+        worker.submit(seek, vec![])?;
+        let late = result(&mut worker).await?;
+        let mut advance = worker.desired().unwrap().clone();
+        advance.time = range[1];
+        worker.advance(advance, vec![])?;
+        let mut rate = worker.desired().unwrap().clone();
+        rate.cap = 9;
+        worker.submit_controls(rate, vec![pending_ack.clone()], false)?;
+        worker.pause_front(&settings_front)?;
+        assert_eq!(
+            worker.desired().unwrap().time,
+            target,
+            "Later settings lost a pending manual seek"
+        );
+        assert!(worker.commit(late).is_err());
+        let prepared = result(&mut worker).await?;
+        let (compound, frames) = worker.commit(prepared)?;
+        assert_eq!(compound.time, target);
+        assert_eq!(compound.cap, 9);
+        assert!(frames.contains(&pending_ack));
+        worker.publication_ready();
+        let mut seek = compound.clone();
+        seek.time = range[0];
+        seek.playback
+            .as_mut()
+            .unwrap()
+            .set_playing(true, std::time::Instant::now());
+        worker.submit(seek, vec![])?;
+        let first = result(&mut worker).await?;
+        worker.commit(first)?;
+        worker.publication_ready();
+        let mut continuation = worker.desired().unwrap().clone();
+        continuation.time = range[1];
+        worker.advance(continuation, vec![])?;
+        let prepared = result(&mut worker).await?;
+        let (mut continuation, _) = worker.commit(prepared)?;
+        worker.publication_ready();
+        crate::control_request::freeze_at_front(&mut continuation)?;
+        worker.pause_front(&continuation)?;
+        assert_eq!(
+            worker.desired().unwrap().time,
+            range[1],
+            "Pause rewound an already committed continuation to an expired seek intent"
+        );
+        Ok(())
     }
     #[tokio::test]
     async fn explicit_seek_rejects_stale_prepared_result_and_hidden_pages_load_nothing()

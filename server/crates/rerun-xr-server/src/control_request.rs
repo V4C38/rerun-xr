@@ -4,6 +4,23 @@ use anyhow::{Context, Result, bail, ensure};
 use rerun_xr_ingest::StoreHub;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+/// A pure Pause is a control on the already committed visible epoch. It must
+/// not require another geometry arena merely to stop its authoritative clock.
+pub(crate) fn mode_only_pause(request: &Request) -> bool {
+    matches!(request,Request::Time{timeline:None,t:None,mode:Some(mode),speed:None} if mode=="paused")
+}
+pub(crate) fn freeze_at_front(client: &mut ClientSession) -> Result<()> {
+    let now = std::time::Instant::now();
+    let clock = client.playback.as_mut().context("Playback is inactive")?;
+    clock.seek(client.time, now);
+    clock.set_playing(false, now);
+    client.follow_live = false;
+    Ok(())
+}
+pub(crate) fn paused_time(client: &ClientSession) -> Value {
+    json!({"type":"time","timeline":client.timeline,"t":client.time,"mode":"paused","speed":client.playback.as_ref().map_or(1.,|clock|clock.speed()),"ts_server":crate::now()})
+}
+
 pub(crate) fn apply(
     candidate: &mut ClientSession,
     request: Request,

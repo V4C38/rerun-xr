@@ -280,7 +280,8 @@ async fn ordinary_file_entity_override_pages_its_grid_and_offered_inspection_rea
         }
     }
     command(&mut peer, json!({"type":"time_request","mode":"paused"})).await?;
-    control(&mut peer, "scene").await?;
+    let paused = control(&mut peer, "time").await?;
+    assert_eq!(paused["mode"], "paused");
     command(&mut peer,json!({"type":"select_request","request_id":2,"offer_id":captured["selection_offer"],"entity_idx":entity_id,"view_id":view,"entity_path":"/points","space_origin":"/","sample_time":54,"hit":{"kind":"point","primitive_index":0,"pose_index":0,"blob_id":blob,"pos":[50.,0.,0.]}})).await?;
     let selection = control(&mut peer, "selection").await?;
     assert_eq!(selection["t"], 54);
@@ -540,4 +541,140 @@ fn source_chunk_profile_is_explicit_and_bounded() {
         Args::try_parse_from(["server", "--file", "source.rrd", "--replay-chunk-mib", "0"])
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn paged_playback_failure_and_mode_only_pause_acknowledge_the_retained_front_under_pressure()
+-> Result<()> {
+    let directory = tempfile::tempdir_in(std::env::var("RERUN_XR_PACKAGE_TEST_ROOT")?)?;
+    let file = directory.path().join("pause-pressure.rrd");
+    {
+        let rec = re_sdk::RecordingStreamBuilder::new("pause-pressure").save(&file)?;
+        rec.disable_timeline("log_time");
+        rec.disable_timeline("log_tick");
+        for t in 0..31 {
+            rec.set_time(
+                "recording",
+                re_log_types::TimeCell::from_duration_nanos(t * 1_000_000_000),
+            );
+            rec.log(
+                "points",
+                &re_sdk_types::archetypes::Points3D::new([[t as f32, 0., 0.]]),
+            )?;
+        }
+        rec.flush_blocking()?;
+    }
+    let (mut peer, running) =
+        open_peer(&file, &directory.path().join("cache"), false, false).await?;
+    let _ = control(&mut peer, "scene").await?;
+    command(&mut peer, json!({"type":"time_request","mode":"playing"})).await?;
+    let playing = control(&mut peer, "time").await?;
+    assert_eq!(playing["mode"], "playing");
+    let scene = control(&mut peer, "scene").await?;
+    let mut last_scene = scene["t"].as_i64().unwrap();
+    let source = running.owner.source().unwrap();
+    let mut pressure = Vec::new();
+    loop {
+        let available = source.budget.limit() - source.budget.used();
+        match source.budget.reserve(available) {
+            Ok(charge) => {
+                pressure.push(charge);
+                break;
+            }
+            Err(_) => tokio::task::yield_now().await,
+        }
+    }
+    let paused = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut diagnostic = false;
+        loop {
+            let frame = next(&mut peer).await?;
+            if !frame.is_text() {
+                continue;
+            }
+            let value: Value = serde_json::from_str(frame.to_text()?)?;
+            if value["type"] == "scene" {
+                last_scene = value["t"].as_i64().unwrap();
+            }
+            if value["type"] == "error" {
+                ensure!(
+                    value["code"] == "request_failed" || value["code"] == "playback_paused",
+                    "Unexpected failure: {value}"
+                );
+                diagnostic |= value["code"] == "playback_paused";
+            }
+            if value["type"] == "time" && value["mode"] == "paused" {
+                ensure!(
+                    diagnostic,
+                    "Playback stopped without its explicit failure diagnostic"
+                );
+                break Ok::<_, anyhow::Error>(value);
+            }
+        }
+    })
+    .await??;
+    assert_eq!(
+        paused["t"], last_scene,
+        "Failure acknowledged an unadmitted future cursor"
+    );
+    loop {
+        let available = source.budget.limit() - source.budget.used();
+        match source.budget.reserve(available) {
+            Ok(charge) => {
+                pressure.push(charge);
+                break;
+            }
+            Err(_) => tokio::task::yield_now().await,
+        }
+    }
+    assert!(source.budget.reserve(1).is_err());
+    command(&mut peer, json!({"type":"time_request","mode":"paused"})).await?;
+    let ack = tokio::time::timeout(Duration::from_secs(2), control(&mut peer, "time")).await??;
+    assert_eq!(ack["mode"], "paused");
+    assert_eq!(ack["t"], last_scene);
+    if let Ok(Some(Ok(frame))) = tokio::time::timeout(Duration::from_millis(200), peer.next()).await
+    {
+        if frame.is_text() {
+            let value: Value = serde_json::from_str(frame.to_text()?)?;
+            if value["type"] == "time" {
+                assert_eq!(value["mode"], "paused");
+                assert_eq!(value["t"], last_scene);
+            }
+            ensure!(
+                value["type"] != "error",
+                "Pure Pause attempted fresh admission: {value}"
+            );
+        }
+    }
+    // A resource-starved Resume may reject, but must publish truthful paused
+    // clock facts again rather than leave an optimistic/frozen playing mode.
+    command(&mut peer, json!({"type":"time_request","mode":"playing"})).await?;
+    let rejected = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut diagnosed = false;
+        loop {
+            let frame = next(&mut peer).await?;
+            if !frame.is_text() {
+                continue;
+            }
+            let value: Value = serde_json::from_str(frame.to_text()?)?;
+            if value["type"] == "error" {
+                diagnosed |= value["code"] == "playback_paused";
+            }
+            if value["type"] == "time" {
+                ensure!(
+                    value["mode"] == "paused",
+                    "Unadmitted Resume published playing"
+                );
+                ensure!(diagnosed, "Rejected Resume omitted paused diagnostic");
+                break Ok::<_, anyhow::Error>(value);
+            }
+        }
+    })
+    .await??;
+    assert_eq!(rejected["t"], last_scene);
+    drop(pressure);
+    command(&mut peer, json!({"type":"time_request","mode":"playing"})).await?;
+    let resumed = control(&mut peer, "time").await?;
+    assert_eq!(resumed["mode"], "playing");
+    peer.close(None).await?;
+    Ok(())
 }

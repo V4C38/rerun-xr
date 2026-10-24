@@ -122,7 +122,7 @@ namespace RerunXR.Presentation
                 if(stage==6)
                 {
                     Need(Time.realtimeSinceStartupAsDouble-restartStarted<30&&Time.realtimeSinceStartupAsDouble-playStarted<120,"Go2 restart playback deadline");
-                    if(!presenter.Session.LocalPlayingIntent||presenter.Session.Timeline.Current.t>=playEnd)return;
+                    if(!presenter.Session.LocalPlayingIntent||presenter.Session.Timeline.Current.mode!="playing"||presenter.Session.Timeline.Current.t>=playEnd)return;
                     firstProof["playback"]["play_at_end_restarted"]=true;firstProof["playback"]["restart_cursor"]=presenter.Session.Timeline.Current.t.ToString();
                     operation=PauseAndResetGo2();stage=7;stable=0;return;
                 }

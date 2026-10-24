@@ -49,6 +49,7 @@ namespace RerunXR.Presentation.Connectivity
         public void Place(Transform camera)
         {
             var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*.95f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
         }
         void AcquireMulticast()
         {

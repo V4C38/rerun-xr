@@ -334,18 +334,10 @@ pub async fn export(
                     rows += count;
                     presence.push(directory);
                     if selector.is_some() {
-                        for column in 0..columns.len() {
-                            // Validate every filter against shared native cell lanes; no SDK semantics are guessed on-device.
-                            // This validation writer is temporary and discarded, not published package output.
-                            validate_filter(
-                                source,
-                                view,
-                                timeline,
-                                &settings,
-                                column,
-                                &histories[mode_index][column],
-                            )
-                            .await?;
+                        for (column, history) in histories[mode_index].iter().enumerate() {
+                            // Validate every filter using bounded on-disk lane lookups.
+                            validate_filter(source, view, timeline, &settings, column, history)
+                                .await?;
                         }
                     }
                 }

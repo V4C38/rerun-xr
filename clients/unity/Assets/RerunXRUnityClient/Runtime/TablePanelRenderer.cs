@@ -5,6 +5,7 @@ using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 namespace RerunXR.Presentation
 {
@@ -69,7 +70,7 @@ namespace RerunXR.Presentation
             else if(p.y>190&&descriptor?.NavigationOnly!=true){if(p.x<Left+180)timelineInput.ActivateInputField();else if(p.x<Left+376)startInput.ActivateInputField();else if(p.x<Left+572)endInput.ActivateInputField();else ApplyRangeFields();}
             else if(Page!=null){int col=(int)((p.x-Left-ClockWidth)/ColumnWidth),row=(int)((154-p.y)/24);if(p.x>=Left+ClockWidth&&col>=0&&col<Page.Columns.Length){var column=Page.Columns[col];if(column.EntityIndex.HasValue&&sourceVisible(column.EntityIndex.Value)){selectedSource=column.EntityIndex;selectedPath=column.EntityPath;selectedComponent=column.Component;SelectionRequested?.Invoke(new PresentationKey(ViewId,column.EntityIndex.Value));if(row>=0&&row<Page.Rows.Length){var cell=Page.Rows[row].Cells[col];detail.text=column.EntityPath+" · "+column.Datatype+" · "+cell.Instances+" instances · "+(cell.DerivedClear?"SDK-derived clear · no original component row":"source ")+(cell.SourceTime?.ToString()??"static")+" · "+cell.SourceRowId+" · "+cell.Text;}else detail.text=column.EntityPath+" · "+column.Component+" · "+column.Datatype;}}}
         }
-        void Update(){if(hover&&Interactive&&Mathf.Abs(UnityEngine.Input.mouseScrollDelta.y)>.01f)PageBy(UnityEngine.Input.mouseScrollDelta.y>0?-1:1);}
+        void Update(){if(!hover||!Interactive)return;var mouse=Mouse.current;if(mouse==null)return;float scroll=mouse.scroll.ReadValue().y;if(Mathf.Abs(scroll)>.01f)PageBy(scroll>0?-1:1);}
         public void Release(){Captured=false;hover=false;chrome?.SetState(false,false);}void OnDisable(){Release();queued=null;}
     }
 }

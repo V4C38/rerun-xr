@@ -25,6 +25,13 @@ namespace RerunXR.Presentation
                         var resource=images?.Get(images.PresentedBlobId(entity.Key));if(resource?.Texture==null)continue;
                         RecordingThumbnailCache.Save(identity,resource.Texture);recordingThumbnailCapture=null;yield break;
                     }
+                    // Geometry-only recordings still get an actual rendered preview.
+                    yield return new WaitForEndOfFrame();
+                    if(LocalPackageIdentity!=identity||Session?.IsLocal!=true)yield break;
+                    Texture2D preview=null;
+                    try{preview=ScreenCapture.CaptureScreenshotAsTexture();if(preview!=null)RecordingThumbnailCache.Save(identity,preview);}
+                    finally{if(preview!=null)Destroy(preview);}
+                    recordingThumbnailCapture=null;yield break;
                 }
                 yield return null;
             }

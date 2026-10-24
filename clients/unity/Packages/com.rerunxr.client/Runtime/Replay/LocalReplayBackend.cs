@@ -131,7 +131,7 @@ namespace RerunXR.Client.Replay
                 var snapshot = state.SceneAt(cursor);
                 var originalEntities=snapshot.entities;
                 if (views != null) snapshot.entities = snapshot.entities.Where(e => views.Contains(e.view_id)).ToArray();
-                var scene = new SceneState(); scene.Apply(snapshot);
+                var scene = new SceneState(store.Manifest.AllowLargeF16Volumes); scene.Apply(snapshot);
                 var ids = scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct().OrderBy(id => id).ToArray();
                 if (ids.Length > 65536) throw new InvalidDataException("Candidate resource count exceeds admission");
                 var cache = new BlobCache(byteLimit); cache.SetRequired(ids);

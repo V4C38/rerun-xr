@@ -18,7 +18,7 @@ namespace RerunXR.Client
         Task? localTensorControlTask;
         long localTensorControlVersion;
         Task<LocalTensorQueryProvider> LocalTensorProvider(CancellationToken cancellation)
-            =>localTensorProvider??=LocalTensorQueryProvider.OpenAsync(localStore??throw new InvalidOperationException("Local source is unavailable"),cancellation);
+            =>localTensorProvider??=LocalTensorQueryProvider.OpenAsync(localStore??throw new InvalidOperationException("Local source is unavailable"),connectionLifetime.Token);
         async Task ApplyLocalTensorFramesAsync(PreparedLocalFrame frame,uint[]? views,CancellationToken cancellation)
         {
             if(localStore?.Manifest.RequiredFeatures.Contains("tensor_rows_v1")!=true)return;

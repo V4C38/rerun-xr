@@ -73,6 +73,14 @@ namespace RerunXR.Spikes.Editor
             }
             Need(p.TensorResources.ResidentBytes<=TensorResidency.MaximumBytes&&p.volumes.Residency.ResidentBytes+p.volumes.Residency.StagingBytes<=p.VolumeGpuBytes,"MRI typed GPU resources exceeded negotiated admission");
         }
+        static void CaptureWorkspace(WorkspacePresenter p,string name)
+        {
+            var volume=p.volumes.Visible.Single();var matrix=p.points.SceneMatrixFor(volume.Entity.view_id)*VolumeRenderer.Matrix(volume.Parameters.world_from_volume);
+            var center=matrix.MultiplyPoint3x4(Vector3.one*.5f);var corners=Enumerable.Range(0,8).Select(i=>matrix.MultiplyPoint3x4(new Vector3(i&1,(i>>1)&1,(i>>2)&1))).ToArray();
+            File.WriteAllText(Path.Combine(Output,"volume-workspace-diagnostics.json"),JsonConvert.SerializeObject(new{matrix=matrix.ToString(),center=center.ToString("R"),corners=corners.Select(c=>c.ToString("R")),viewport=p.view.WorldToViewportPoint(center).ToString("R"),camera=p.view.transform.position.ToString("R"),camera_forward=p.view.transform.forward.ToString("R"),recording_center=p.points.recordingCenter.ToString("R"),scale=p.motion.transform.lossyScale.ToString("R"),allowed=p.points.Allows(volume.Entity.view_id),p.volumes.DrawnVolumes,volume_parameters=volume.Entity.Parameters},Formatting.Indented));
+            // Manual editor Camera.Render can run before normal LateUpdate submissions.
+            p.volumes.RenderPass();Go2ReplayVerification.Capture(p,Path.Combine(Output,name));
+        }
         static int CaptureShader(TensorPanelRenderer panel,string name)
         {
             int width=panel.Parameters.Width,height=panel.Parameters.Height;var root=new GameObject("Original MRI isolated shader proof",typeof(Canvas));var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;root.layer=30;
@@ -106,7 +114,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==1)
                 {
                     var entity=p.Session.Scene.Representations.Single(e=>e.kind=="volume");originalVolume=entity.blob_ids.Single();identity=p.LocalPackageIdentity;cursor=p.Session.Timeline.Current.t;VerifyGpu(p);
-                    var panel=Panel(p);brainPixels+=CaptureShader(panel,"original-mri-initial-slice.png");Go2ReplayVerification.Capture(p,Path.Combine(Output,"original-mri-workspace.png"));
+                    var panel=Panel(p);brainPixels+=CaptureShader(panel,"original-mri-initial-slice.png");CaptureWorkspace(p,"original-mri-workspace.png");
                     hiddenDimension=(int)((JArray)panel.Parameters.Selection["sliders"])[0];int old=(int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()];expectedIndex=Math.Min((int)panel.Parameters.Dimensions[hiddenDimension]["size"]-1,old+1);
                     Click(p,panel,panel.ControlBounds[9]);stage=2;stable=0;return;
                 }
@@ -131,7 +139,7 @@ namespace RerunXR.Spikes.Editor
                     Need(p.LocalPackageIdentity!=identity&&!p.TensorPanels.Any()&&(p.TensorResources?.Count??0)==0&&(p.volumes?.Residency?.ResourceCount??0)==0,"MRI GPU resources leaked into another local recording");
                     Need(p.Session.Scene.Representations.Any(e=>e.kind=="image"),"replacement Go2 recording has no original camera");work=p.OpenLocalPackageAsync(Package,CancellationToken.None,true);stage=6;stable=0;return;
                 }
-                if(stage==6){Need(p.LocalPackageIdentity==identity,"reopened MRI has another source identity");sourceSwitch=true;VerifyGpu(p);Go2ReplayVerification.Capture(p,Path.Combine(Output,"original-mri-reopened.png"));Finish(p);}
+                if(stage==6){Need(p.LocalPackageIdentity==identity,"reopened MRI has another source identity");sourceSwitch=true;VerifyGpu(p);CaptureWorkspace(p,"original-mri-reopened.png");Finish(p);}
             }
             catch(Exception error){File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="failed",stage,error=error.ToString(),hardware_verified=false},Formatting.Indented));SessionState.SetBool(Active,false);Debug.LogException(error);EditorApplication.Exit(1);}
         }

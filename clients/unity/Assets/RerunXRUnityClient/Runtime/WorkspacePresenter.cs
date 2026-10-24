@@ -221,6 +221,7 @@ namespace RerunXR.Presentation
 
         RerunXRSession ConfigureSourceSession()
         {
+            VolumeGpuBytes=128L*1024*1024;
             var session = new RerunXRSession();session.SceneAccepted += (timeline,cursor,revision) => {if(Session==session){seekRequests.ObserveAccepted(timeline,cursor,revision);pointAcceptance.Observe(timeline,cursor,revision);}};session.LocalBarChanged += view => {if(Session==session){categoryRevision=-1;dirty=true;}};session.LocalPlotChanged += view => { if(Session==session){dirty=true;PresentLocalPlot(view);} };session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
             ConfigureSplats(session);
             ConfigurePicking(session);
@@ -309,7 +310,7 @@ namespace RerunXR.Presentation
                 RetainTransparentResources();RetainPickResources();
                 var splatEntities=representations.Where(e=>e.kind=="splats").ToArray();
                 var volumeEntities=representations.Where(e=>e.kind=="volume").ToArray();
-                if(volumes!=null&&(volumeEntities.Length>0||volumes.Residency!=null)){if(volumes.Residency==null)volumes.Initialize(points.Residency.ConfigureVolumes(volumeUpload,VolumeGpuBytes));volumes.SetScene(volumeEntities,Session.PresentationSceneRevision);VolumeGpuBytes=Session.Scene.VolumeGpuBytes;if(volumes.Residency.BudgetBytes!=VolumeGpuBytes)volumes.Residency.BudgetBytes=VolumeGpuBytes;Session.RetainPresentationResources("volume",volumes.RequiredBlobIds);}
+                if(volumes!=null&&(volumeEntities.Length>0||volumes.Residency!=null)){EnsureLocalVolumeResidency(Session,Session.Scene.VolumeGpuBytes);volumes.SetScene(volumeEntities,Session.PresentationSceneRevision);Session.RetainPresentationResources("volume",volumes.RequiredBlobIds);}
                 var imageEntities = representations.Where(e => e.kind == "image" || e.kind == "image_overlay_panel").ToArray();
                 var poseIds = representations.SelectMany(PoseResourceIds).Concat(points.RequiredPointPoseIds).Distinct().ToArray();
                 var imageIds = imageEntities.SelectMany(e => e.blob_ids).Concat(representations.SelectMany(e => e.resource_blob_ids).Except(poseIds)).Concat(depths.RetainedColorBlobIds).Concat(gridEntities.SelectMany(e=>e.blob_ids)).Concat(grids.ImageBlobIds).Concat(GeoImageIds).Distinct().ToArray();

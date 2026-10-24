@@ -10,6 +10,7 @@ namespace RerunXR.Presentation
     /// front epoch, then let the presenter change every visible representation in one owner update.</summary>
     public sealed class SceneApplySystem
     {
+        readonly WorkspacePresenter owner;
         readonly PointRenderer points;
         readonly InstanceRenderer instances;
         readonly ImagePanelRenderer images;
@@ -19,10 +20,10 @@ namespace RerunXR.Presentation
         public void Reset(RerunXRSession session){prepared=null;preparedCache=null;preparedTypes=null;session.ReleasePresentationResources("local-stage");}
         static readonly HashSet<string> supported = new HashSet<string> {
             "points", "lines", "skeleton", "mesh", "instances", "image", "image_overlay_panel",
-            "depth", "depth_panel", "series", "text_document", "text_log", "bars", "table", "unsupported"
+            "depth", "depth_panel", "volume", "tensor_panel", "series", "text_document", "text_log", "bars", "table", "unsupported"
         };
-        public SceneApplySystem(PointRenderer points, InstanceRenderer instances, ImagePanelRenderer images)
-        { this.points = points; this.instances = instances; this.images = images; }
+        public SceneApplySystem(WorkspacePresenter owner)
+        { this.owner=owner;points=owner.points;instances=owner.instances;images=owner.images; }
 
         public void RetainCpuInputs(RerunXRSession session)
         {
@@ -65,7 +66,37 @@ namespace RerunXR.Presentation
             Charge(points.Residency.LastUploadBytes);
             ready &= points.Residency.ApplyDepth(Of("DPTH"), preparedCache, Allow(256 * 1024));
             Charge(points.Residency.LastUploadBytes);
-            ready &= images.Apply(Of("IMG "), preparedCache, uploadBytes);
+            var volumeIds=Of("VOLM").ToArray();
+            if(volumeIds.Length>0)
+            {
+                var residency=owner.EnsureLocalVolumeResidency(session,candidate.Scene.VolumeGpuBytes);
+                residency.Retain(volumeIds);
+                foreach(var id in volumeIds)
+                {
+                    if(residency.Contains(id))continue;
+                    var tile=new VolumeTile(preparedCache.Get(id));
+                    foreach(var entity in candidate.Scene.Representations.Concat(session.Scene.Representations).Where(e=>e.kind=="volume"&&e.blob_ids.Contains(id)))VolumeParameters.Read(entity.Parameters).Validate(tile);
+                    if(!residency.Admit(tile,out var reason))throw new InvalidOperationException(reason??"Local volume admission failed");
+                }
+                Charge(residency.Pump(Allow(4*1024*1024),owner.motion.manipulating?.5:1.5));
+                ready&=volumeIds.All(id=>residency.Get(id)!=null);
+            }
+            var scalarIds=Of("IMG ").Where(id=>preparedCache.Get(id)[BinaryHeader.Size+4]==ScalarImageTile.Format).ToArray();
+            if(scalarIds.Length>0)
+            {
+                var residency=owner.StageTensorResources;residency.Retain(scalarIds);
+                foreach(var id in scalarIds)
+                {
+                    if(residency.Get(id)!=null)continue;
+                    var tile=new ScalarImageTile(preparedCache.Get(id));
+                    foreach(var entity in candidate.Scene.Representations.Concat(session.Scene.Representations).Where(e=>e.kind=="tensor_panel"&&e.blob_ids.Contains(id)))new TensorParameters(entity.Parameters).Validate(tile);
+                    if(!residency.Admit(tile))throw new InvalidOperationException("Local tensor admission exceeds the bounded GPU cache");
+                }
+                Charge(residency.Pump(Allow(1024*1024),owner.motion.manipulating?.5:1.5));
+                ready&=scalarIds.All(id=>residency.Get(id)!=null);
+            }
+            // Scalar IMG is a separate typed provider; sending it to RGBA decoding corrupts its values.
+            ready &= images.Apply(Of("IMG ").Except(scalarIds), preparedCache, uploadBytes);
             RetainCpuInputs(session);
             return ready;
         }

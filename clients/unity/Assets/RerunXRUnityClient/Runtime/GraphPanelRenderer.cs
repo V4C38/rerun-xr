@@ -10,6 +10,9 @@ namespace RerunXR.Presentation
     /// <summary>Bounded, clipped graph panel with recycled labels and captured pan/zoom/fit.</summary>
     public sealed class GraphPanelRenderer:MonoBehaviour
     {
+        public static readonly Vector2 PanelSize=new Vector2(720,540);
+        public static readonly Rect PanelRect=new Rect(-360,-270,720,540);
+        public static Rect ToolbarRect(int index)=>new Rect(-344+index*70,178,62,60);
         public GraphPanel Data{get;private set;}public uint ViewId=>Data?.ViewId??0;public bool Captured{get;private set;}
         public bool Interactive=>Data!=null&&isActiveAndEnabled&&GetComponent<Canvas>().enabled&&GetComponent<CanvasGroup>().alpha>.8f;
         public RerunPanelChrome Chrome{get;private set;}public int TraceVertexCount=>graphic?.VertexCount??0;public int VisibleLabelCount=>labels.Count(t=>t.enabled);public int LabelPoolCount=>labels.Count;
@@ -18,13 +21,13 @@ namespace RerunXR.Presentation
         public void Initialize(RerunTheme colors,TMP_FontAsset textFont,string title)
         {
             theme=colors;font=textFont;GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;
-            Chrome=gameObject.AddComponent<RerunPanelChrome>();Chrome.Initialize(theme,PanelIcon.Spatial,title,new Vector2(720,460));
+            Chrome=gameObject.AddComponent<RerunPanelChrome>();Chrome.Initialize(theme,PanelIcon.Spatial,title,PanelSize);
             var well=new GameObject("Clipped graph",typeof(RectTransform),typeof(RectMask2D));well.transform.SetParent(transform,false);var rt=well.GetComponent<RectTransform>();graphRect=new Rect(-344,-214,688,380);rt.anchoredPosition=graphRect.center;rt.sizeDelta=graphRect.size;
             background=RerunPanelChrome.Surface(well.transform,"Authored graph background",new Rect(-graphRect.width/2,-graphRect.height/2,graphRect.width,graphRect.height),theme.dataWell);
             var draw=new GameObject("Graph nodes and edges",typeof(RectTransform),typeof(CanvasRenderer),typeof(GraphGraphic));draw.transform.SetParent(well.transform,false);graphic=draw.GetComponent<GraphGraphic>();graphic.rectTransform.sizeDelta=graphRect.size;graphic.Owner=this;graphic.raycastTarget=false;
             for(int i=0;i<64;i++){var go=new GameObject("Recycled graph label",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));go.transform.SetParent(well.transform,false);var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.fontSize=theme.Size(12);text.color=theme.text;text.raycastTarget=false;text.richText=false;text.textWrappingMode=TextWrappingModes.NoWrap;text.overflowMode=TextOverflowModes.Ellipsis;text.alignment=TextAlignmentOptions.Center;text.enabled=false;labels.Add(text);}
-            var info=new GameObject("Graph source instance",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));info.transform.SetParent(transform,false);details=info.GetComponent<TextMeshProUGUI>();details.font=font;details.fontSize=theme.Size(10);details.color=theme.text;details.richText=false;details.raycastTarget=false;details.textWrappingMode=TextWrappingModes.NoWrap;details.overflowMode=TextOverflowModes.Ellipsis;details.rectTransform.anchoredPosition=new Vector2(0,-205);details.rectTransform.sizeDelta=new Vector2(670,18);
-            foreach(var button in new[]{new KeyValuePair<float,string>(-344,"Fit"),new KeyValuePair<float,string>(-274,"−"),new KeyValuePair<float,string>(-204,"+")}){RerunPanelChrome.Surface(transform,button.Value,new Rect(button.Key,174,62,24),theme.title,theme.radiusChip);RerunPanelChrome.Label(transform,button.Value,new Rect(button.Key,174,62,24),theme,theme.smallSize);}
+            var info=new GameObject("Graph source instance",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));info.transform.SetParent(transform,false);details=info.GetComponent<TextMeshProUGUI>();details.font=font;details.fontSize=theme.Size(10);details.color=theme.text;details.richText=false;details.raycastTarget=false;details.textWrappingMode=TextWrappingModes.NoWrap;details.overflowMode=TextOverflowModes.Ellipsis;details.rectTransform.anchoredPosition=new Vector2(0,-238);details.rectTransform.sizeDelta=new Vector2(670,28);
+            var captions=new[]{"Fit","−","+"};for(int i=0;i<captions.Length;i++){var rect=ToolbarRect(i);RerunPanelChrome.Surface(transform,captions[i],rect,theme.title,theme.radiusChip);var label=RerunPanelChrome.Label(transform,captions[i],rect,theme,18);label.alignment=TextAnchor.MiddleCenter;}
         }
         public void Apply(GraphPanel data,string title)
         {
@@ -38,14 +41,14 @@ namespace RerunXR.Presentation
         public Vector2 NodePosition(int index){var n=Data.Nodes[index];return (new Vector2(n.X,-n.Y)-center)*(fitScale*zoom)+pan;}
         public Vector2 NodeSize(int index){var n=Data.Nodes[index];return n.Label==null?Vector2.one*(n.Radius*2*zoom):new Vector2(Mathf.Clamp(n.Label.Length*7+12,20,160),20)*Mathf.Clamp(zoom,.5f,2);}
         void Redraw(){graphic?.SetVerticesDirty();if(Data==null)return;int used=0;var bounds=new Rect(-graphRect.width/2,-graphRect.height/2,graphRect.width,graphRect.height);for(int i=0;i<Data.Nodes.Length&&used<labels.Count;i++){var node=Data.Nodes[i];if(node.Label==null)continue;var position=NodePosition(i);var size=NodeSize(i);if(!bounds.Overlaps(new Rect(position-size/2,size)))continue;var text=labels[used++];text.text=node.Label;text.enabled=true;text.rectTransform.anchoredPosition=position;text.rectTransform.sizeDelta=size;text.fontSize=theme.Size(12)*Mathf.Clamp(zoom,.5f,2);}for(int i=used;i<labels.Count;i++)labels[i].enabled=false;}
-        public bool RaycastDistance(Ray ray,out float distance){distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&new Rect(-360,-230,720,460).Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
-        public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance){distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);return Interactive&&distance<=.012f&&new Rect(-360,-230,720,460).Contains((Vector2)transform.InverseTransformPoint(tip));}
+        public bool RaycastDistance(Ray ray,out float distance){distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
+        public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance){distance=Mathf.Abs(Vector3.Dot(tip-transform.position,transform.forward));ray=new Ray(tip-transform.forward*.1f,transform.forward);return Interactive&&distance<=.012f&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(tip));}
         public void Pointer(Ray ray,bool pressed,bool held)
         {
             bool hit=RaycastDistance(ray,out var distance);Chrome.SetState(hit,selection.HasValue);
             if(!held){if(Captured&&picked>=0&&(pan-initialPan).sqrMagnitude<16){var node=Data.Nodes[picked];details.text=node.Id+" · source "+node.EntityIndex+" · instance "+(node.Implicit?"implicit":node.Instance.ToString());SelectionRequested?.Invoke(new PresentationKey(ViewId,node.EntityIndex));}Release();return;}
             if(!Captured&&!hit)return;if(!new Plane(transform.forward,transform.position).Raycast(ray,out distance))return;var point=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));
-            if(pressed&&hit){Captured=true;picked=-1;dragStart=point;initialPan=pan;if(point.y>=174&&point.y<=198){if(point.x>=-344&&point.x<-282)Fit();else if(point.x>=-274&&point.x<-212){autoFit=false;zoom=Mathf.Max(.1f,zoom/1.25f);Redraw();}else if(point.x>=-204&&point.x<-142){autoFit=false;zoom=Mathf.Min(16,zoom*1.25f);Redraw();}return;}for(int i=Data.Nodes.Length-1;i>=0;i--){var p=NodePosition(i)+graphRect.center;var size=NodeSize(i);if(Data.Nodes[i].Interactive&&new Rect(p-size/2,size).Contains(point)){picked=i;break;}}}
+            if(pressed&&hit){Captured=true;picked=-1;dragStart=point;initialPan=pan;if(ToolbarRect(0).Contains(point)||ToolbarRect(1).Contains(point)||ToolbarRect(2).Contains(point)){if(ToolbarRect(0).Contains(point))Fit();else if(ToolbarRect(1).Contains(point)){autoFit=false;zoom=Mathf.Max(.1f,zoom/1.25f);Redraw();}else {autoFit=false;zoom=Mathf.Min(16,zoom*1.25f);Redraw();}return;}for(int i=Data.Nodes.Length-1;i>=0;i--){var p=NodePosition(i)+graphRect.center;var size=NodeSize(i);if(Data.Nodes[i].Interactive&&new Rect(p-size/2,size).Contains(point)){picked=i;break;}}}
             if(Captured&&dragStart.y<174){if((point-dragStart).sqrMagnitude>16)autoFit=false;pan=initialPan+point-dragStart;Redraw();}
         }
         public void Release(){Captured=false;picked=-1;Chrome?.SetState(false,selection.HasValue);}

@@ -1,8 +1,14 @@
 # Saved workspace settings
 
-Open **Preferences** from the connection wizard to change reduced motion or the dominant hand, reset saved presentation settings, or forget recent hosts. Changing hands first ends active grabs. The preferences page uses the same bounded pointer/modal-capture path as connection setup.
+Open **Settings** from the main menu to change reduced motion or the dominant hand, reset saved presentation settings, or forget recent hosts. Changing hands first ends active grabs. The preferences page uses the same bounded pointer/modal-capture path as connection setup.
 
 Map scale, title-row panel moves and the selected playback speed belong to the recording's `application_id`. Panel identities prefer authored view UUIDs; automatic views use class, name, origin and filters. Numeric delivery IDs and recording StoreIds are not persistence identities. Identical automatic view definitions deliberately share their semantic placement. Individual raster panels additionally identify their source path. The source entity IDs, RowIds, clocks and recorded blueprints are unchanged.
+
+Drag a panel title with the desktop left mouse button or a controller trigger,
+or use the existing controller grip/hand pinch grab. Hidden recorded titles
+retain their grab region. Controller grabbing uses the pointer aim pose. Moves
+are bounded horizontal/vertical offsets on the workspace arc, saved per
+recording; they do not provide arbitrary depth or rotation.
 
 Room position is never saved. Reopening places the workspace in front of the user. Reset changes scale and arc offsets without moving the current room position or changing the source cursor. A saved playback preference is restored only on initial paused, non-navigation playback. Restoring or resetting local preferences never changes a linked group's shared playback clock; follow-live is left alone.
 

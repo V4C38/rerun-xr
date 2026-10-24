@@ -43,8 +43,9 @@ rollback, stale-page rejection, visibility restoration and paused auto-scroll:
 - `Builds/standalone/local-table-unity-v3`
 - `Builds/standalone/host-table-unity-v3`
 
-Portable native-reference comparisons pass 96 SDK windows, including narrow
-ranges, recursive clears and global latest-at bootstrap; two static windows;
+Portable native-reference comparisons pass 102 SDK windows, including narrow
+ranges, recursive clears, global latest-at bootstrap and filters retained across
+timelines where their component is absent; two static windows;
 and 16 authentic Go2 windows. The Go2 source is the existing source-preserving
 table corpus described below, restricted to exact interval
 `1792330119445764000..1792330121445764000`. Its independent oracle verifies 142
@@ -60,8 +61,13 @@ The Go2 input corpus is 562,280 bytes over its full range; that is not an
 interval-matched expansion comparison. Preparation uses an explicit 768 MiB
 source budget for these receipts; local query payload admission remains 64 MiB
 plus bounded index and metadata allowances. These are software checks, not
-physical device performance qualification. Fresh APK/emulator acceptance is
-recorded separately when complete. Strict full-feature export remains blocked
+physical device performance qualification. Android hover testing caught a legacy
+input API call incompatible with the app's Input System configuration. The wheel
+path now uses `Mouse.current`; both `local-table-unity-input-v1` and
+`host-table-unity-input-v1` pass the added next/reverse wheel regression and the
+prior 82 GPU reads. Their shared source digest is
+`a67456a4e81ada6d3009b6bcdff86987f640be315323029269eb86b2e597652d`.
+Fresh APK/emulator acceptance is recorded separately when complete. Strict full-feature export remains blocked
 by other unfinished providers; these retained development packages remain
 `complete:false`.
 

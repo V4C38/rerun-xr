@@ -14,7 +14,13 @@ current six-digit PIN, temporary QR code, source inventory, clients, charged
 memory and paginated source/delivered rates. Source timestamps are decimal
 strings so browser JavaScript cannot round nanosecond clocks.
 
-On the headset, open **Connect**. Choose a discovered or recent host, enter the
+On startup, a compact main menu offers **Connect to Rerun** and **Local replays**.
+The small **Menu** button remains available during replay. It reopens navigation
+without closing the current recording; **Back to replay** returns to it. Choose
+another local recording or connect to a host from this menu without restarting
+the app. Expanded pages provide a **Main menu** action.
+
+Choose **Connect to Rerun**, then a discovered or recent host, enter the
 host address and PIN, use **Find host by PIN** when the host has explicitly enabled
 the optional relay, or scan the QR code on the trusted host screen. IP entry has
 an on-screen keyboard; copying a complete connect code is also supported. Recent

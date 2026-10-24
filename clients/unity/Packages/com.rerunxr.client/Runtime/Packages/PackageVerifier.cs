@@ -26,9 +26,10 @@ namespace RerunXR.Client.Packages
                 var text=await LocalTextQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
                 await text.VerifyCatalogueAsync(cancellation).ConfigureAwait(false);
             }
+            LocalTableQueryProvider? tables=null;
             if(store.Manifest.RequiredFeatures.Contains("table_rows_v1"))
             {
-                var tables=await LocalTableQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
+                tables=await LocalTableQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
                 await tables.VerifyCatalogueAsync(cancellation).ConfigureAwait(false);
             }
             if(store.Manifest.RequiredFeatures.Contains("bar_rows_v1"))_=await LocalBarQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
@@ -45,7 +46,10 @@ namespace RerunXR.Client.Packages
                 await timeline.VerifyAsync(async (state, token) =>
                 {
                     var scene = new SceneState(); scene.Apply(state.SceneAt(state.Time));
-                    if(scene.Representations.Any(e=>e.kind=="table")&&!store.Manifest.RequiredFeatures.Contains("table_rows_v1"))throw new InvalidDataException("Prepared table scene is missing its query provider");
+                    foreach(var table in scene.Representations.Where(e=>e.kind=="table")){
+                        if(tables==null)throw new InvalidDataException("Prepared table scene is missing its query provider");
+                        tables.VerifyDescriptor(table.view_id,table.entity_idx,table.Parameters["table"] as Newtonsoft.Json.Linq.JObject??throw new InvalidDataException("Missing prepared table descriptor"));
+                    }
                     foreach (ulong id in scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct())
                     {
                         if (assets == null) throw new InvalidDataException("Missing package resource directory");

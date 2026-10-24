@@ -25,16 +25,17 @@ static class LocalTableChecks
     }
     sealed class TableGoldenStore : IPackageStore
     {
-        readonly Dictionary<uint,byte[]> files=new();readonly JArray entries=new();uint next;
+        readonly Dictionary<uint,byte[]> files=new();readonly JArray entries=new();uint next;readonly bool staticOnly;string Timeline=>staticOnly?"@static_navigation":"frame";
         public PackageManifest Manifest{get;private set;}=null!;
         public JObject Catalogue{get;}public JObject Settings{get;}
         public int LargestRead,PayloadReads;public uint CatalogueFile;
-        public JObject Descriptor=>new JObject{["version"]=1,["epoch"]="table_golden",["timeline"]="frame",["cursor"]=10,["navigation_only"]=false,["source_ids"]=new JArray(42),["query"]=new JObject{["timeline"]=null,["range"]=null,["not_null"]=null,["latest_at"]=false,["auto_scroll"]=false,["selected_columns"]=null}};
+        public JObject Descriptor=>new JObject{["version"]=1,["epoch"]="table_golden",["timeline"]=Timeline,["cursor"]=staticOnly?0:10,["navigation_only"]=staticOnly,["source_ids"]=new JArray(42),["query"]=new JObject{["timeline"]=null,["range"]=null,["not_null"]=null,["latest_at"]=false,["auto_scroll"]=false,["selected_columns"]=null}};
         uint Add(string path,byte[] data){uint id=next++;files[id]=data;entries.Add(new JObject{["id"]=id,["path"]=path,["length"]=data.Length,["sha256"]=PackageManifest.ComputeHash(data)});return id;}
         uint Json(string path,JObject json)=>Add(path,Encoding.UTF8.GetBytes(json.ToString(Formatting.None)));
         static JObject Cell(string text,long? sourceTime=null,bool derived=false,bool empty=false)=>new JObject{["text"]=text,["null"]=empty,["instances"]=empty||derived?0:1,["truncated"]=false,["derived_clear"]=derived,["source_time"]=sourceTime.HasValue?new JValue(sourceTime.Value):JValue.CreateNull(),["source_row_id"]=empty||derived?JValue.CreateNull():new JValue("row_0000000000000000000000000000002A")};
         uint Lane(string name,string encoding,(long Time,JObject? Cell)[] rows)
         {
+            if(staticOnly)rows=rows.Take(1).Select(r=>{var cell=r.Cell==null?null:(JObject)r.Cell.DeepClone();if(cell!=null)cell["source_time"]=JValue.CreateNull();return(0L,cell);}).ToArray();
             using var packed=new MemoryStream();var records=new byte[32+rows.Length*40];Encoding.ASCII.GetBytes("RXPK").CopyTo(records,0);BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(4),1);BinaryPrimitives.WriteUInt16LittleEndian(records.AsSpan(6),6);BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(8),32);BinaryPrimitives.WriteUInt32LittleEndian(records.AsSpan(12),40);BinaryPrimitives.WriteUInt64LittleEndian(records.AsSpan(16),(ulong)rows.Length);
             uint packId=next;
             for(int i=0;i<rows.Length;i++){
@@ -42,20 +43,21 @@ static class LocalTableChecks
                 var r=records.AsSpan(32+i*40,40);BinaryPrimitives.WriteInt64LittleEndian(r,rows[i].Time);BinaryPrimitives.WriteUInt32LittleEndian(r.Slice(24),packId);BinaryPrimitives.WriteUInt32LittleEndian(r.Slice(28),(uint)body.Length);BinaryPrimitives.WriteUInt64LittleEndian(r.Slice(32),(ulong)packed.Position);packed.Write(body);
             }
             Add("components/table/"+name+".pack",packed.ToArray());uint index=Add("components/table/"+name+".idx",records);JObject Key(long t)=>new JObject{["time"]=t.ToString(System.Globalization.CultureInfo.InvariantCulture),["row_id"]=new string('0',32)};
-            return Json("components/table/"+name+"/directory.json",new JObject{["timeline_id"]="frame",["entity_idx"]=7,["component"]=name,["encoding"]=encoding,["row_count"]=rows.Length,["pages"]=rows.Length==0?new JArray():new JArray(new JObject{["file_id"]=index,["count"]=rows.Length,["first"]=Key(rows[0].Time),["last"]=Key(rows[^1].Time)})});
+            return Json("components/table/"+name+"/directory.json",new JObject{["timeline_id"]=Timeline,["entity_idx"]=7,["component"]=name,["encoding"]=encoding,["row_count"]=rows.Length,["pages"]=rows.Length==0?new JArray():new JArray(new JObject{["file_id"]=index,["count"]=rows.Length,["first"]=Key(rows[0].Time),["last"]=Key(rows[^1].Time)})});
         }
-        public TableGoldenStore()
+        public TableGoldenStore(bool staticOnly=false)
         {
+            this.staticOnly=staticOnly;
             Settings=new JObject{["timeline"]=null,["range"]=null,["not_null"]=null,["latest_at"]=false,["auto_scroll"]=false,["select"]=null,["entity_order"]=new JArray()};
-            var column=new JObject{["id"]="component:/sensor:Scalars:scalars",["entity_idx"]=42,["entity_path"]="/sensor",["component"]="Scalars:scalars",["timeline"]=null,["datatype"]="Float64",["static_data"]=false};
+            var column=new JObject{["id"]="component:/sensor:Scalars:scalars",["entity_idx"]=42,["entity_path"]="/sensor",["component"]="Scalars:scalars",["timeline"]=null,["datatype"]="Float64",["static_data"]=staticOnly};
             var all=new[]{10L,20L,30L,40L}.Select(t=>(t,(JObject?)null)).ToArray();
             uint candidates=Lane("candidates","bool",all),sparse=Lane("sparse_presence","bool",new[]{all[0],all[2]}),filled=Lane("filled_presence","bool",all);
             uint sparseCells=Lane("sparse_cells","utf8_text",new[]{(10L,(JObject?)Cell("[0.25]",10)),(30L,(JObject?)Cell("[]",30))});
             uint filledCells=Lane("filled_cells","utf8_text",new[]{(10L,(JObject?)Cell("[0.25]",10)),(20L,(JObject?)Cell("",empty:true)),(30L,(JObject?)Cell("[]",30)),(40L,(JObject?)Cell("[]",derived:true))});
-            Catalogue=new JObject{["schema"]=1,["views"]=new JArray(new JObject{["view_id"]=7,["epoch"]="table_golden",["source_ids"]=new JArray(42),["settings"]=Settings.DeepClone(),["contexts"]=new JArray(new JObject{["timeline"]="frame",["time_type"]="sequence",["navigation_only"]=false,["range"]=new JArray("10","40"),["columns"]=new JArray(column),["filters"]=new JArray(new JObject{["selector"]=null,["candidates"]=candidates,["sparse_rows"]=sparse,["latest_at_rows"]=filled}),["sparse"]=new JObject{["cells"]=new JArray(sparseCells)},["latest_at"]=new JObject{["cells"]=new JArray(filledCells)}})})};
+            Catalogue=new JObject{["schema"]=1,["views"]=new JArray(new JObject{["view_id"]=7,["epoch"]="table_golden",["source_ids"]=new JArray(42),["settings"]=Settings.DeepClone(),["contexts"]=new JArray(new JObject{["timeline"]=Timeline,["time_type"]="sequence",["navigation_only"]=staticOnly,["range"]=staticOnly?new JArray("0","0"):new JArray("10","40"),["columns"]=new JArray(column),["filters"]=new JArray(new JObject{["selector"]=null,["candidates"]=candidates,["sparse_rows"]=sparse,["latest_at_rows"]=filled}),["sparse"]=new JObject{["cells"]=new JArray(sparseCells)},["latest_at"]=new JObject{["cells"]=new JArray(filledCells)}})})};
             CatalogueFile=Json("queries/tables.json",Catalogue);Json("metadata/recording.json",new JObject{["entities"]=new JArray(new JObject{["entity_idx"]=42,["path"]="/sensor"})});
-            uint dummy=Add("timelines/checkpoint.idx",new byte[64]);Json("timelines/0000/directory.json",new JObject{["timeline_id"]="frame",["range"]=new JArray("10","40"),["checkpoints"]=new JArray(new JObject{["file_id"]=dummy,["first"]="10",["last"]="10",["count"]=1}),["transitions"]=new JArray(),["steps"]=new JArray()});
-            var fixture=JObject.Parse(File.ReadAllText("tests/fixtures/component-rows.json"));var metadata=JObject.Parse((string)fixture["manifest_json"]!);metadata["default_timeline"]="frame";metadata["timelines"]=new JArray("frame");metadata["required_features"]=new JArray("component_rows_v1","table_panels","table_rows_v1");metadata["files"]=entries;metadata["report_file"]=CatalogueFile;
+            uint dummy=Add("timelines/checkpoint.idx",new byte[64]);Json("timelines/0000/directory.json",new JObject{["timeline_id"]=Timeline,["range"]=staticOnly?new JArray("0","0"):new JArray("10","40"),["checkpoints"]=new JArray(new JObject{["file_id"]=dummy,["first"]=staticOnly?"0":"10",["last"]=staticOnly?"0":"10",["count"]=1}),["transitions"]=new JArray(),["steps"]=new JArray()});
+            var fixture=JObject.Parse(File.ReadAllText("tests/fixtures/component-rows.json"));var metadata=JObject.Parse((string)fixture["manifest_json"]!);metadata["default_timeline"]=Timeline;metadata["timelines"]=new JArray(Timeline);metadata["required_features"]=new JArray("component_rows_v1","table_panels","table_rows_v1");metadata["files"]=entries;metadata["report_file"]=CatalogueFile;
             Manifest=new PackageManifest(Encoding.UTF8.GetBytes(metadata.ToString()),new HashSet<string>{"component_rows_v1","table_panels","table_rows_v1"});
         }
         public void ReplaceCatalogue(JObject value){files[CatalogueFile]=Encoding.UTF8.GetBytes(value.ToString(Formatting.None));var metadata=Manifest.Metadata;var file=((JArray)metadata["files"]!).Single(f=>(uint)f["id"]! ==CatalogueFile);file["length"]=files[CatalogueFile].Length;file["sha256"]=PackageManifest.ComputeHash(files[CatalogueFile]);Manifest=new PackageManifest(Encoding.UTF8.GetBytes(metadata.ToString()),Manifest.RequiredFeatures.ToHashSet());}
@@ -103,6 +105,9 @@ static class LocalTableChecks
         var changed=(JObject)store.Catalogue.DeepClone();changed["views"]![0]!["contexts"]![0]!["columns"]![0]!["entity_path"]="/relabelled";store.ReplaceCatalogue(changed);
         try{await LocalTableQueryProvider.OpenAsync(store,default);throw new Exception("Checksum-valid relabelled table schema accepted");}catch(InvalidDataException){}
         Check(store.LargestRead<64*1024,"Small provider golden made a history-sized read");
+        using var staticStore=new TableGoldenStore(true);var staticProvider=await LocalTableQueryProvider.OpenAsync(staticStore,default);await staticProvider.VerifyCatalogueAsync(default);
+        page=await staticProvider.QueryAsync("@static_navigation",0,7,42,staticStore.Descriptor,Window(),null,default);
+        Check((int)page["scanned_candidates"]! ==0&&page["rows"]!.Count()==1&&page["rows"]![0]!["time"]!.Type==JTokenType.Null&&page["rows"]![0]!["cells"]![0]!["source_time"]!.Type==JTokenType.Null,"Static table fabricated source clock or scanned temporal candidates");
     }
     public static async Task RunPrepared(string root)
     {

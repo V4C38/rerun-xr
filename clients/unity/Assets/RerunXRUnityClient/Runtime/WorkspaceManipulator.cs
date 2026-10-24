@@ -7,7 +7,7 @@ using UnityEngine.XR.Hands;
 namespace RerunXR.Presentation
 {
     /// <summary>Filtered near/ray grabs, midpoint scale/yaw, and immediate release on tracking loss.</summary>
-    public sealed class WorkspaceManipulator : MonoBehaviour
+    public sealed partial class WorkspaceManipulator : MonoBehaviour
     {
         public WorkspacePresenter presenter;
         public MotionSystem motion;
@@ -39,6 +39,7 @@ namespace RerunXR.Presentation
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
+            if(PollPointerGrab(actions))return;
             var left=InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);var right=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             var toggleController=dominantRight?left:right;
             toggleController.TryGetFeatureValue(CommonUsages.primaryButton,out var toggle);
@@ -120,6 +121,7 @@ namespace RerunXR.Presentation
         public void Release()
         {
             if(motion==null)return;
+            EndPointerWorkspaceGrab();
             if(grabbedPanel!=null){grabbedPanel.EndGrab();grabbedPanel=null;}
             var grabbed=one;
             if(grabbed)

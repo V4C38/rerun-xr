@@ -48,7 +48,11 @@ and routes to another local recording or the host connection flow. Navigation
 preserves the current session until a replacement source is chosen. Panel titles
 support controller-trigger and desktop-mouse dragging as well as grip/pinch;
 controller aim and UI capture are verified, including hidden-title grab regions
-and saved arc offsets (`Builds/standalone/panel-grab-fix-v1`).
+and saved arc offsets (`Builds/standalone/panel-grab-fix-v1`). Follow-up
+`Builds/standalone/timeline-map-grab-v1` verifies independent timeline dragging
+and placement ahead of the actual base disk and 3D bounds. It also verifies
+mouse/trigger map dragging, pivot-preserving scaling, captured scaling without
+position jumps, click position preservation and UI capture isolation.
 
 A fresh five-second original-Go2 package passes all 2,337 original-source reference
 targets, native deep validation and portable seek/lifecycle checks. Actual Unity
@@ -59,6 +63,16 @@ samples in this slice; the two command channels correctly query empty. Opening a
 plot window does not move the geometry clock. The navigation Android package also
 renders this authentic package offline in the PICO emulator, with its camera,
 plots, map and geometry visible. Headset performance remains unverified.
+
+The covered local playback marker now follows the clock without accepting a
+pending seek early. Starting the existing single lookahead immediately after a
+coherent commit removes one owner-update scheduling gap, without another queued
+candidate. The authentic 1× comparison improved a five-second clip from 9.587s
+to 8.207s Editor wall time and sampled buffering from 3.521s to 2.229s, with the
+same 50 presented camera identities, 57 uploads and resource peaks. This is one
+Editor comparison, still below real-time throughput. The production scheduling
+regression, source switching and rendering pass in
+`Builds/standalone/actual-go2-lookahead-v1`; the full portable suite also passes.
 
 ## Calibrated look-through camera: software accepted
 

@@ -24,7 +24,7 @@ namespace RerunXR.Presentation
         {
             var panel = presenter.Timeline;
             if ((panel == null || !panel.Interactive)&&!(presenter.ConnectionWizard?.Interactive??false)&&!(presenter.NavigationMenu?.Interactive??false)) { ReleaseAll(); previousHeld = false; return; }
-            if(panel!=null&&panel.Interactive&&TwoRayGesture()){previousHeld=false;return;}
+            if(panel!=null&&panel.Interactive&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
             var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 &&
                 controller.TryGetFeatureValue(CommonUsages.isTracked, out var tracked) && tracked &&
@@ -90,7 +90,7 @@ namespace RerunXR.Presentation
         public bool WaitingForInputRelease => requireInputRelease;
         public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
         public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;}
-        void ReleaseAll() { EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        void ReleaseAll() { presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
         internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
@@ -119,7 +119,24 @@ namespace RerunXR.Presentation
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
-            if(presenter.ConnectionWizard?.Interactive??false){EndPointerGrab();presenter.ClearPointHover();presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
+            if(presenter.ConnectionWizard?.Interactive??false){presenter.Manipulator?.EndPointerWorkspaceGrab();EndPointerGrab();presenter.ClearPointHover();presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
+            if(presenter.Manipulator?.PointerWorkspaceCaptured==true)
+            {
+                LastTargetKind=23;presenter.ClearPointHover();
+                if(held)
+                {
+                    tap.Move(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z);
+                    presenter.Manipulator.UpdatePointerWorkspaceGrab(ray);
+                    if(source==4&&Mouse.current!=null)presenter.Manipulator.ScalePointerWorkspace(Mouse.current.scroll.ReadValue().y*.0015f);
+                }
+                else
+                {
+                    bool moved=presenter.Manipulator.EndPointerWorkspaceGrab();
+                    if(!moved&&tap.Release(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z))presenter.RequestScenePick(ray);
+                    else tap.Cancel();
+                }
+                previousHeld=held;return;
+            }
             if(pointerGrab!=null)
             {
                 LastTargetKind=22;presenter.ClearPointHover();
@@ -233,6 +250,10 @@ namespace RerunXR.Presentation
             else if(kind==14)targetTable.Pointer(ray,pressed,held);
             else if(kind==9)targetTensor.Pointer(ray,pressed,held);
             else if(kind==8)presenter.RecordedCanvases.Pointer(ray,pressed,held);
+            if((kind==0||kind==13)&&source==4&&Mouse.current!=null)
+                presenter.Manipulator?.ScaleWorkspaceAtRay(ray,Mouse.current.scroll.ReadValue().y*.0015f);
+            if((kind==0||kind==13)&&pressed&&(source==1||source==4)&&presenter.Manipulator?.BeginPointerWorkspaceGrab(ray,source)==true)
+            {tap.Begin(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z);presenter.ClearPointHover();LastTargetKind=23;previousHeld=held;return;}
             if(kind==0||kind==13){var pos=ray.origin;double now=Time.realtimeSinceStartupAsDouble;if(pressed)tap.Begin(now,source,pos.x,pos.y,pos.z);else if(held)tap.Move(now,source,pos.x,pos.y,pos.z);else if(previousHeld&&tap.Release(now,source,pos.x,pos.y,pos.z))presenter.RequestScenePick(ray);}else tap.Cancel();
             previousHeld = held;
         }

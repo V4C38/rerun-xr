@@ -10,6 +10,17 @@ retain their grab region. Controller grabbing uses the pointer aim pose. Moves
 are bounded horizontal/vertical offsets on the workspace arc, saved per
 recording; they do not provide arbitrary depth or rotation.
 
+The timeline sits in front of both the map base and the 3D bounds, below the
+base. Its title is independently grabbable; the saved timeline displacement
+survives layout updates.
+
+For the map/3D workspace, hold the right controller trigger or desktop left mouse
+button and drag. A short stationary click still picks an entity. Scroll while
+pointing at the workspace, or while dragging it, to scale around that point.
+With a controller, hold the trigger and move the right thumbstick vertically to
+scale. Existing one-hand grip translation and two-hand grip scale/yaw remain
+available. UI capture and tracking loss release/block background manipulation.
+
 Room position is never saved. Reopening places the workspace in front of the user. Reset changes scale and arc offsets without moving the current room position or changing the source cursor. A saved playback preference is restored only on initial paused, non-navigation playback. Restoring or resetting local preferences never changes a linked group's shared playback clock; follow-live is left alone.
 
 Storage retains up to 16 applications, 128 panel moves per application and eight canonical HTTPS origins. Least recently used entries are evicted. Per-application and panel identities are SHA-256 hashes, not plaintext source/application names. Offsets and scales must be finite and are clamped to current presentation limits. Storage is two checksum-validated JSON slots of at most 512 KiB each, with strict schema/count/depth validation and backup/default recovery. Changes apply in memory if device storage fails; the preferences page displays the storage diagnostic. Reset and forget operations write both slots so a valid old backup does not resurrect forgotten state. Reset also blocks migration from old keys.

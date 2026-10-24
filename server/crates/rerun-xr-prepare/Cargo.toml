@@ -19,6 +19,7 @@ rerun_xr_protocol = { path = "../rerun_xr_protocol" }
 rerun-xr-server = { path = "../rerun-xr-server" }
 
 [dev-dependencies]
+re_log_msg.workspace = true
 re_log_encoding.workspace = true
 re_sdk.workspace = true
 re_sdk_types.workspace = true

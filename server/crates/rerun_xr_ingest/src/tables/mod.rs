@@ -160,6 +160,98 @@ fn selection(
     columns
 }
 impl crate::StoreHub {
+    /// Query metadata only. Uses the same native schema selection as table pages,
+    /// without loading source values or materializing event histories.
+    pub fn table_schema(
+        &self,
+        store: &str,
+        default_timeline: &str,
+        paths: &[(u32, String)],
+        settings: &Settings,
+    ) -> Result<Vec<Column>> {
+        settings.validate()?;
+        ensure!(
+            paths.len() <= MAX_VIEW_PATHS,
+            "Table source membership allowance exceeded"
+        );
+        let recording = self
+            .recordings
+            .iter()
+            .find(|(id, _)| id.to_string() == store && id.is_recording())
+            .map(|(_, r)| r)
+            .context("Unknown table recording")?;
+        let timeline = settings.timeline.as_deref().unwrap_or(default_timeline);
+        let timelines = recording.db.timelines();
+        let temporal = timelines.iter().find(|(n, _)| n.as_str() == timeline);
+        ensure!(
+            temporal.is_some()
+                || (timelines.is_empty() && timeline == crate::navigation::STATIC_TIMELINE),
+            "Unknown table timeline"
+        );
+        let name = TimelineName::try_new(timeline)?;
+        let engine = QueryEngine {
+            engine: recording.db.storage_engine_arc(),
+        };
+        let schema = engine
+            .schema_for_query(&QueryExpression {
+                view_contents: Some(
+                    paths
+                        .iter()
+                        .map(|(_, p)| (EntityPath::parse_forgiving(p), None))
+                        .collect(),
+                ),
+                filtered_index: temporal.map(|_| name),
+                filtered_index_range: settings.range.map(|r| AbsoluteTimeRange::new(r[0], r[1])),
+                filtered_is_not_null: settings.not_null.as_ref().map(|s| {
+                    re_sorbet::ComponentColumnSelector {
+                        entity_path: EntityPath::parse_forgiving(&s.entity_path),
+                        component: s.component.clone(),
+                    }
+                }),
+                sparse_fill_strategy: if settings.latest_at {
+                    SparseFillStrategy::LatestAtGlobal
+                } else {
+                    SparseFillStrategy::None
+                },
+                include_semantically_empty_columns: false,
+                include_tombstone_columns: false,
+                include_static_columns: StaticColumnSelection::Both,
+                ..Default::default()
+            })
+            .indices_and_components();
+        ensure!(
+            schema.len() <= MAX_SCHEMA_COLUMNS,
+            "Table schema exceeds8192-column metadata allowance"
+        );
+        Ok(selection(schema, settings, name)
+            .iter()
+            .map(|column| match column {
+                ColumnDescriptor::Component(c) => Column {
+                    id: format!("component:{}:{}", c.entity_path, c.component),
+                    entity_idx: paths
+                        .iter()
+                        .find(|(_, p)| EntityPath::parse_forgiving(p) == c.entity_path)
+                        .map(|(id, _)| *id),
+                    entity_path: Some(c.entity_path.to_string()),
+                    component: Some(c.component.to_string()),
+                    timeline: None,
+                    datatype: c.store_datatype.to_string(),
+                    static_data: c.is_static,
+                },
+                ColumnDescriptor::Time(c) => Column {
+                    id: format!("time:{}", c.timeline().name()),
+                    entity_idx: None,
+                    entity_path: None,
+                    component: None,
+                    timeline: Some(c.timeline().name().to_string()),
+                    datatype: format!("{:?}", c.timeline().typ()),
+                    static_data: false,
+                },
+                ColumnDescriptor::RowId(_) => unreachable!(),
+            })
+            .collect())
+    }
+
     pub fn table_page(
         &self,
         store: &str,

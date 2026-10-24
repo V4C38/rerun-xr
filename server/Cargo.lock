@@ -4906,6 +4906,7 @@ dependencies = [
  "anyhow",
  "clap",
  "re_log_encoding",
+ "re_log_msg",
  "re_sdk",
  "re_sdk_types",
  "rerun-xr-server",

@@ -23,6 +23,19 @@ pub struct PreparationOptions {
     pub allow_eager: bool,
 }
 
+#[derive(Clone, serde::Serialize)]
+pub struct PreparedTableView {
+    pub view_id: u32,
+    pub epoch: String,
+    pub source_ids: Vec<u32>,
+    pub settings: rerun_xr_ingest::tables::Settings,
+    pub paths: Vec<(u32, String)>,
+}
+pub struct PreparedTableBatch {
+    pub candidates: Vec<i64>,
+    pub page: rerun_xr_ingest::tables::Page,
+}
+
 /// One original recording and fixed profile. No socket, host credentials, pairing or discovery starts.
 pub struct PreparationSource {
     owner: Arc<FileOwner>,
@@ -633,6 +646,136 @@ impl PreparationSource {
             .unwrap()
             .reserve_working(working_bytes, &ticket)?;
         snapshot.run(|hub| operation(hub, &store))
+    }
+
+    /// Original authored table identities, with no socket or source-cell reads.
+    pub fn table_views(&self) -> Result<Vec<PreparedTableView>> {
+        let mut result = Vec::new();
+        let layout = self
+            .client
+            .layout
+            .as_ref()
+            .context("Missing table layout")?;
+        let ids = layout
+            .data_views
+            .iter()
+            .filter(|v| v.class == "Dataframe" && self.client.subscribed.contains(&v.view_id))
+            .map(|v| v.view_id)
+            .collect::<BTreeSet<_>>();
+        ensure!(
+            ids.len() <= crate::table_session::MAX_VIEWS,
+            "Table view admission exceeded"
+        );
+        for id in ids {
+            let members = layout
+                .data_views
+                .iter()
+                .filter(|v| v.view_id == id && v.class == "Dataframe")
+                .collect::<Vec<_>>();
+            let raw = &members[0].settings;
+            let paths = members
+                .iter()
+                .filter_map(|v| {
+                    self.client
+                        .entities
+                        .get(&v.path)
+                        .map(|index| (*index, v.path.clone()))
+                })
+                .collect::<Vec<_>>();
+            if paths.is_empty() {
+                continue;
+            }
+            let view_id = crate::recorded_views::delivery_view(id);
+            let epoch = crate::table_session::epoch(&self.client, view_id, &paths, raw)?;
+            result.push(PreparedTableView {
+                view_id,
+                epoch,
+                source_ids: paths.iter().map(|(id, _)| *id).collect(),
+                settings: rerun_xr_ingest::tables::Settings::recorded(raw)?,
+                paths,
+            });
+        }
+        Ok(result)
+    }
+
+    pub fn table_schema(
+        &self,
+        timeline: &str,
+        view: &PreparedTableView,
+        settings: &rerun_xr_ingest::tables::Settings,
+    ) -> Result<Vec<rerun_xr_ingest::tables::Column>> {
+        self.owner.with_metadata(|hub| {
+            hub.table_schema(
+                self.client
+                    .store
+                    .as_deref()
+                    .context("Missing table store")?,
+                timeline,
+                &view.paths,
+                settings,
+            )
+        })
+    }
+
+    /// Independent native dataframe conversion with its own bounded page plan.
+    /// It never replaces a playback worker generation or borrows scene residency.
+    pub async fn table_batch(
+        &mut self,
+        timeline: &str,
+        view: &PreparedTableView,
+        settings: &rerun_xr_ingest::tables::Settings,
+        request: &rerun_xr_ingest::tables::Request,
+    ) -> Result<PreparedTableBatch> {
+        use rerun_xr_ingest::paging::snapshot::PageCache;
+        ensure!(
+            !self.frame_started,
+            "Use a fresh source for table preparation"
+        );
+        let store = self.client.store.clone().context("Missing table store")?;
+        let source = self
+            .owner
+            .source()
+            .context("Tables need indexed source access")?;
+        let ticket = self.owner.source_ticket();
+        let plan = self.owner.with_metadata(|hub| {
+            source.table_page_plan(
+                hub,
+                &store,
+                timeline,
+                &view.paths,
+                settings,
+                request,
+                &ticket,
+            )
+        })?;
+        if self.component_cache.is_none() {
+            self.worker.take();
+            let allowance = source
+                .limits
+                .chunk_bytes
+                .max(256 * 1024 * 1024)
+                .min(source.budget.limit());
+            self.component_cache = Some(PageCache::new(source, allowance)?);
+        }
+        let mut snapshot = self
+            .component_cache
+            .as_mut()
+            .unwrap()
+            .prepare(&plan, &ticket)
+            .await?;
+        ticket.check()?;
+        let working_bytes = crate::paging_session::working_admission(&snapshot, &self.client)?;
+        let _working = self
+            .component_cache
+            .as_mut()
+            .unwrap()
+            .reserve_working(working_bytes, &ticket)?;
+        let page =
+            snapshot.run(|hub| hub.table_page(&store, timeline, &view.paths, settings, request))?;
+        Ok(PreparedTableBatch {
+            candidates: plan.candidates.clone(),
+            page,
+        })
     }
 
     /// Stream original source clocks without the historical two-million-timestamp materialization.

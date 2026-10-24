@@ -185,6 +185,8 @@ pub(super) fn window(
 }
 pub struct PlannedTablePage {
     pub page: CompiledPage,
+    /// Exact pre-filter source clocks, including clear-only scan candidates.
+    pub candidates: Vec<i64>,
     _metadata: std::sync::Arc<crate::paging::budget::PageCharge>,
 }
 impl std::ops::Deref for PlannedTablePage {
@@ -319,6 +321,7 @@ impl PagedSource {
             + 4096;
         let metadata_charge = self.budget.reserve(bytes)?;
         Ok(PlannedTablePage {
+            candidates: times.iter().copied().collect(),
             page: CompiledPage {
                 store: store.into(),
                 timeline: timeline.into(),

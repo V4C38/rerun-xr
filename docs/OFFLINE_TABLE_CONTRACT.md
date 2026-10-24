@@ -54,7 +54,7 @@ index ordering, zero derived keys, payload shape and cell provenance before
 publication. Maximums retain native policy: 8 active views, 8192 schema columns,
 2048 members, 128 returned rows, 129 scanned candidates, 8 columns and 512 KiB
 per page. Query work has 64 MiB payload admission; index scratch has 4 MiB.
-The catalogue and reader metadata retain existing 16 MiB JSON/32 MiB metadata
+The catalogue and reader metadata retain existing 4 MiB JSON/16 MiB metadata
 admissions. A query uses bounded neighboring/exact/latest index reads, never a
 full-history array. A too-large query fails transactionally with the old page
 and controls retained. Native export measures output expansion and memory;

@@ -48,7 +48,7 @@ fn membership(client: &ClientSession, id: u32) -> Result<(Vec<(u32, String)>, Va
     );
     Ok((paths, settings))
 }
-fn epoch(
+pub(crate) fn epoch(
     client: &ClientSession,
     id: u32,
     paths: &[(u32, String)],

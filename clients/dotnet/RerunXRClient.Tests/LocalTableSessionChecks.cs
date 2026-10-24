@@ -44,6 +44,15 @@ static class LocalTableSessionChecks
         await session.RequestTableAsync(entity.view_id,++id,descriptor.Epoch,Window(),Controls(latest:true),default);
         await session.RequestTableAsync(entity.view_id,++id,descriptor.Epoch,Window(),null,default);
         Check((bool)page!.Query["latest_at"]!,"Successful local controls were not reused");
+        // Production TableReceived handlers may synchronously dispatch their queued successor.
+        Task? reentrant=null;ulong trigger=++id,successor=++id;
+        void QueueSuccessor(TablePage value){if(value.RequestId==trigger)reentrant=session.RequestTableAsync(entity.view_id,successor,descriptor.Epoch,Window(),null,default);}
+        session.TableReceived+=QueueSuccessor;
+        await session.RequestTableAsync(entity.view_id,trigger,descriptor.Epoch,Window(),Controls(latest:false),default);
+        Check(reentrant!=null,"Table publication did not enter the queued callback");await reentrant!;
+        session.TableReceived-=QueueSuccessor;
+        Check(page!.RequestId==successor&&!(bool)page.Query["latest_at"]!,"Reentrant successor inherited stale controls");
+        await session.RequestTableAsync(entity.view_id,++id,descriptor.Epoch,Window(),Controls(latest:true),default);
         var previous=page;
         try{await session.RequestTableAsync(entity.view_id,++id,descriptor.Epoch,Window(),Controls("missing-prepared-timeline"),default);throw new Exception("Unknown table timeline succeeded");}catch(ArgumentException){}
         Check(ReferenceEquals(page,previous)&&failed==1,"Failed query replaced its previous valid page");

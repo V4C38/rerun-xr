@@ -51,7 +51,7 @@ namespace RerunXR.Client
                 ["pending"]=localTableViews.Values.Count(v=>v.Pending!=null) }; }
         }
 
-        bool PublishTablePage(TablePage page)
+        bool PublishTablePage(TablePage page,Action? accepted=null)
         {
             if(!tableRequests.TryGetValue(page.ViewId,out var expected)||expected.Request!=page.RequestId||expected.Epoch!=page.Epoch||!SubscribedViews.Contains(page.ViewId))return false;
             var entity=Scene.Representations.SingleOrDefault(e=>e.view_id==page.ViewId&&e.kind=="table");
@@ -60,6 +60,7 @@ namespace RerunXR.Client
             if(descriptor.Epoch!=page.Epoch)return false;
             if(descriptor.NavigationOnly&&(page.Rows.Any(row=>row.Time.HasValue)||page.Columns.Any(column=>column.Timeline!=null)||page.Rows.SelectMany(row=>row.Cells).Any(cell=>cell.SourceTime.HasValue)))throw new InvalidDataException("Static table fabricated temporal rows");
             if(page.Columns.Any(column=>column.EntityIndex.HasValue&&!descriptor.Sources.Contains(column.EntityIndex.Value)))throw new InvalidDataException("Table page source is outside recorded membership");
+            accepted?.Invoke();
             TableReceived?.Invoke(page);
             return true;
         }
@@ -116,8 +117,7 @@ namespace RerunXR.Client
                     {
                         ct.ThrowIfCancellationRequested();
                         if(state.Source!=SourceGeneration||request.Navigation!=localTableNavigation||state.Pending!=null||request.Timeline!=Timeline.Current.timeline)throw new OperationCanceledException();
-                        if(!PublishTablePage(page))throw new OperationCanceledException("Obsolete local table page");
-                        state.Controls=request.Controls;
+                        if(!PublishTablePage(page,()=>state.Controls=request.Controls))throw new OperationCanceledException("Obsolete local table page");
                     }
                     request.Completion.TrySetResult(true);
                 }

@@ -23,7 +23,7 @@ namespace RerunXR.Presentation
             {
                 var installedFeatures = LocalPackageFeatures();
                 // These retained providers still need package query/resource staging before installation can advertise them.
-                installedFeatures.ExceptWith(new[]{"tensor_slices","graph_panels","geo_maps","state_timelines","component_mappings","table_panels","splats","volumes","volume_f16"});
+                installedFeatures.ExceptWith(new[]{"tensor_slices","graph_panels","geo_maps","state_timelines","component_mappings","splats","volumes","volume_f16"});
                 recordingLibrary ??= new RecordingLibrary(Path.Combine(Application.persistentDataPath, "Recordings"), installedFeatures);
                 ConnectionWizard.ConfigureLocalLibrary(recordingLibrary.List, OpenInstalledRecordingAsync, recordingLibrary.DeleteAsync);
 #if DEVELOPMENT_BUILD || UNITY_EDITOR

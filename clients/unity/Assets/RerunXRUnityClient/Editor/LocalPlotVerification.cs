@@ -49,7 +49,7 @@ namespace RerunXR.Spikes.Editor
                     long oldStart=panel.Window.Start,oldEnd=panel.Window.End;
                     var expected=new PlotWindow(oldStart,oldEnd);expected.Zoom(.5);expected.Zoom(.5);start=expected.Start;end=expected.End;
                     // Two actual zoom presses compose against desired state while retaining the committed frame.
-                    var ray=new Ray(panel.transform.TransformPoint(new Vector3(70,-128,-500)),panel.transform.forward);
+                    var ray=new Ray(panel.transform.TransformPoint(new Vector3(SeriesPanelRenderer.NavigationRect(2).center.x,SeriesPanelRenderer.NavigationRect(2).center.y,-500)),panel.transform.forward);
                     panel.Pointer(ray,true,true);panel.Release();panel.Pointer(ray,true,true);panel.Release();
                     Require(panel.Window.Start==oldStart&&panel.Window.End==oldEnd,"plot controls published an unqueried window");
                     stage=2;stable=0;return;

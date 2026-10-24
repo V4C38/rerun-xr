@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client.Packages;
+using RerunXR.Client;
 
 static class LocalTableChecks
 {
@@ -85,6 +86,12 @@ static class LocalTableChecks
         Check(await staticReader.ExactAsync(1000,default)==null,"Exact lookup silently applied static precedence");
         using var canceled=new CancellationTokenSource();canceled.Cancel();
         try{await reader.NeighborAsync(0,false,false,canceled.Token);throw new Exception("Neighbor ignored cancellation");}catch(OperationCanceledException){}
+        var canonical=new JObject{["entities"]=new JArray(new JObject{["view_id"]=7,["entity_idx"]=42,["kind"]="table",["params"]=new JObject{["table"]=new JObject{["cursor"]=0}}})};
+        var anchors=new JObject{["query_anchors"]=new JArray(new JObject{["view_id"]=7,["entity_idx"]=42,["kind"]="table",["pointer"]="/params/table/cursor",["anchor"]=new JObject{["clock"]=new JObject{["mode"]="cursor"},["floor"]=null}})};
+        foreach(long cursor in new[]{long.MinValue,1700000000000000001L,long.MaxValue})Check((long)PackageProvenance.Materialize(canonical,anchors,cursor)["entities"]![0]!["params"]!["table"]!["cursor"]! ==cursor,"Prepared table cursor anchor lost exact requested time");
+        Check((long)canonical["entities"]![0]!["params"]!["table"]!["cursor"]! ==0,"Table anchor mutated immutable prepared source");
+        canonical["entities"]![0]!["kind"]="points";anchors["query_anchors"]![0]!["kind"]="points";
+        try{PackageProvenance.Materialize(canonical,anchors,1);throw new Exception("Table cursor anchor targeted another representation");}catch(InvalidDataException){}
         await ProviderGolden();
         Console.WriteLine("PASS: independent paged exact/neighbor lookup, cross-page RowId ties, i64 endpoints and selected-payload-only reads");
     }
@@ -94,6 +101,9 @@ static class LocalTableChecks
         using var store=new TableGoldenStore();var provider=await LocalTableQueryProvider.OpenAsync(store,default);await provider.VerifyCatalogueAsync(default);
         var page=await provider.QueryAsync("frame",10,7,42,store.Descriptor,Window(),null,default);
         Check(page["rows"]!.Select(r=>(long)r["time"]!).SequenceEqual(new[]{10L,30L})&&(int)page["scanned_candidates"]! ==3&&(long)page["next"]! ==30,"Sparse eligibility or keyset scan holes changed");
+        var nullable=(JObject)store.Settings.DeepClone();nullable["timeline"]=new JValue((string?)null);
+        var normalized=await provider.QueryAsync("frame",10,7,42,store.Descriptor,Window(),nullable,default);
+        Check(JToken.DeepEquals(page,normalized),"Null-valued string controls differ from wire JSON null semantics");
         var filled=(JObject)store.Settings.DeepClone();filled["latest_at"]=true;
         page=await provider.QueryAsync("frame",10,7,42,store.Descriptor,Window(rows:4),filled,default);
         Check(page["rows"]!.Count()==4&&(bool)page["rows"]![1]!["cells"]![0]!["null"]!&&(bool)page["rows"]![3]!["cells"]![0]!["derived_clear"]!,"Filled explicit null or derived clear became stale cell data");
@@ -113,7 +123,7 @@ static class LocalTableChecks
     {
         var package=Path.Combine(root,"package");var bytes=await File.ReadAllBytesAsync(Path.Combine(package,"manifest.json"));var metadata=JObject.Parse(Encoding.UTF8.GetString(bytes));var manifest=new PackageManifest(bytes,metadata["required_features"]!.Values<string>().ToHashSet()!);
         using var store=new LocalPackageStore(package,manifest);await store.VerifyAsync(default);await PackageVerifier.VerifyAsync(store,default);var provider=await LocalTableQueryProvider.OpenAsync(store,default);
-        var reference=JObject.Parse(await File.ReadAllTextAsync(Path.Combine(root,"table-reference.json")));int count=0;
+        var reference=StrictJson.ControlObject(await File.ReadAllTextAsync(Path.Combine(root,"table-reference.json")));int count=0;
         foreach(var item in (JArray)reference["cases"]!){var actual=await provider.QueryAsync((string)item["viewer_timeline"]!,long.Parse((string)item["viewer_cursor"]!,System.Globalization.CultureInfo.InvariantCulture),(uint)item["view_id"]!,(uint)item["owner"]!,(JObject)item["descriptor"]!,(JObject)item["window"]!,item["controls"] as JObject,default);Check(JToken.DeepEquals(actual,item["expected"]),"Native prepared table case differs: "+item+"\nactual: "+actual);count++;}
         Check(count>0,"Native table reference had no cases");Console.WriteLine("PASS: "+count+" exact native/offline table windows including provenance and keysets");
     }

@@ -57,6 +57,11 @@ namespace RerunXR.Client.Packages
             var parameters = part["params"] as JObject ?? throw new InvalidDataException("Missing anchor parameters");
             if (pointer == "/params/sample_time" || pointer == "/params/sample_t")
                 return parameters.Property(pointer.Substring(8)) ?? throw new InvalidDataException("Missing anchor field");
+            if (pointer == "/params/table/cursor")
+            {
+                if ((string?)part["kind"] != "table") throw new InvalidDataException("Table cursor anchor targets another representation");
+                return (parameters["table"] as JObject)?.Property("cursor") ?? throw new InvalidDataException("Missing table cursor anchor");
+            }
             if (pointer == "/params/pose_delivery/sample_time")
                 return (parameters["pose_delivery"] as JObject)?.Property("sample_time") ?? throw new InvalidDataException("Missing pose query anchor");
             var tokens = pointer.Split('/');

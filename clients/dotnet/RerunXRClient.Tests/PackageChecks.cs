@@ -330,6 +330,16 @@ static class PackageChecks
                 }
                 await session.SetPlayingAsync(false,default);
             }
+            if(!active.IsNavigation)
+            {
+                await session.SeekAsync(active.name,active.Bounds.End,default,false);session.MarkPresented(session.SceneRevision);
+                await session.SetSpeedAsync(2,default);
+                await session.SetPlayingAsync(true,default);
+                Check(session.PendingLocalFrame?.Cursor==active.Bounds.Start&&session.Scene.Cursor==active.Bounds.End,"End Play did not stage start while retaining coherent end front");
+                session.MarkPresented(session.SceneRevision);
+                Check(session.Scene.Cursor==active.Bounds.Start&&session.LocalPlayingIntent&&session.Timeline.Current.mode=="playing"&&session.Timeline.Current.speed==2,"End Play did not restart at exact start with retained speed");
+                await session.SetPlayingAsync(false,default);
+            }
             Console.WriteLine($"Local lookahead speed cases exercised: {lookaheadRuns}; clock continuity and underrun checks passed");
         }
         Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");

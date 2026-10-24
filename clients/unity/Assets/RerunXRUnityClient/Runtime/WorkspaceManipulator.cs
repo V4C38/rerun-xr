@@ -35,14 +35,13 @@ namespace RerunXR.Presentation
         void Update(){Poll(true);}
         [BeforeRenderOrder(-100)]
         void BeforeRender(){Poll(false);}
-        bool Captured=>presenter!=null && ((presenter.GetComponent<TimelinePointerInput>()?.PanelDragActive??false) || (presenter.ConnectionWizard?.Interactive??false) || (presenter.NavigationMenu?.Captured??false) || (presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || (presenter.Teleop?.Captured??false) || (presenter.LinkPanel?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured) || presenter.TextPanels.Any(p=>p.Captured) || presenter.AudioPanels.Any(p=>p.Captured) || presenter.TablePanels.Any(p=>p.Captured) || presenter.TensorPanels.Any(p=>p.Captured) || presenter.GraphPanels.Any(p=>p.Captured) || presenter.GeoPanels.Any(p=>p.Captured) || presenter.StatePanels.Any(p=>p.Captured) || presenter.BarPanels.Any(p=>p.Captured));
+        bool Captured=>presenter!=null && ((presenter.GetComponent<TimelinePointerInput>()?.PanelDragActive??false) || (presenter.ConnectionWizard?.Captured??false) || (presenter.NavigationMenu?.Captured??false) || (presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || (presenter.Teleop?.Captured??false) || (presenter.LinkPanel?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured) || presenter.TextPanels.Any(p=>p.Captured) || presenter.AudioPanels.Any(p=>p.Captured) || presenter.TablePanels.Any(p=>p.Captured) || presenter.TensorPanels.Any(p=>p.Captured) || presenter.GraphPanels.Any(p=>p.Captured) || presenter.GeoPanels.Any(p=>p.Captured) || presenter.StatePanels.Any(p=>p.Captured) || presenter.BarPanels.Any(p=>p.Captured));
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
             if(PollPointerGrab(actions))return;
             var left=InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);var right=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-            var toggleController=dominantRight?left:right;
-            toggleController.TryGetFeatureValue(CommonUsages.primaryButton,out var toggle);
+            var toggle=false; // Menu affordance owns the controller primary action.
             left.TryGetFeatureValue(CommonUsages.gripButton,out var gripL);right.TryGetFeatureValue(CommonUsages.gripButton,out var gripR);
             var trackedL=left.TryGetFeatureValue(CommonUsages.isTracked,out var tl) && tl && left.TryGetFeatureValue(CommonUsages.devicePosition,out var l);
             var trackedR=right.TryGetFeatureValue(CommonUsages.isTracked,out var tr) && tr && right.TryGetFeatureValue(CommonUsages.devicePosition,out var r);
@@ -71,7 +70,7 @@ namespace RerunXR.Presentation
             sourceInitialized=true;handSourceL=fromHandL;handSourceR=fromHandR;
             if(trackedL && !gripL)blockedL=false;if(trackedR && !gripR)blockedR=false;
             gripL&=!blockedL;gripR&=!blockedR;
-            if(wrist!=null){var press=wrist.UpdateTracking(subsystem,left,right,view,dominantRight,motion.requested,motion.reducedMotion,actions);if(actions)toggle|=press;}
+            if(wrist!=null)wrist.enabled=false; // Either-palm menu affordance supersedes the old viewport wrist button.
             if(actions){if(toggle && !wasToggle)presenter.Toggle();wasToggle=toggle;}
             var theme=motion.theme;var now=Time.realtimeSinceStartupAsDouble;
             var rawL=ToWorld(l);var rawR=ToWorld(r);
@@ -90,9 +89,9 @@ namespace RerunXR.Presentation
                 PanelGrabAnchor panel=null;float distance=0;bool useLeft=false;
                 if(trackedL && gripL && PanelMotion.TryTitleHit(rayL,out panel,out distance))useLeft=true;
                 else if(trackedR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
-                if(panel!=null){Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab((useLeft?rayL:rayR).GetPoint(distance));mapBase?.SetInteraction(false,false);return;}
+                if(panel!=null){Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
-            var hitL=trackedL && (Near(l)||RayHit(rayL));var hitR=trackedR && (Near(r)||RayHit(rayR));
+            var hitL=trackedL && !UiBlocks(rayL) && (Near(l)||RayHit(rayL));var hitR=trackedR && !UiBlocks(rayR) && (Near(r)||RayHit(rayR));
             Hovered=motion.requested && !Captured && (hitL||hitR);
             gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
@@ -131,6 +130,11 @@ namespace RerunXR.Presentation
             }
             one=two=activeLeft=activeRight=motion.manipulating=false;
             if(grabbed)Released?.Invoke();
+        }
+        bool UiBlocks(Ray ray)
+        {
+            var router=presenter.GetComponent<TimelinePointerInput>();
+            return router!=null&&WorkspaceRaycast(ray,out var hit)&&router.NearestUiDistance(ray)<hit;
         }
         bool Near(Vector3 p){var bounds=grabBounds;if(hasBounds){bounds.Expand(motion.theme.grabNearMargin*2);if(bounds.Contains(p))return true;}return mapBase!=null && mapBase.Contains(p,motion.theme.grabNearMargin);}
         bool RayHit(Ray ray){if(mapBase!=null && mapBase.Raycast(ray,out var d) && d<=motion.theme.grabRayDistance)return true;return hasBounds && grabBounds.IntersectRay(ray,out d) && d>=0 && d<=motion.theme.grabRayDistance;}

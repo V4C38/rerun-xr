@@ -88,7 +88,8 @@ namespace RerunXR.Presentation
             if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
             motion.requested=visible && workspace.ContentReady && workspace.requested;
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
-            anchor.Configure(workspace,motion);anchor.SetSlot(target,rotation);anchor.TargetVisible=motion.requested;anchor.ExplicitOrder=order;
+            anchor.Configure(workspace,motion);anchor.SetSlot(target,rotation,scale);anchor.TargetVisible=motion.requested;
+            panel.GetComponent<PanelWindowController>()?.SetSourceVisible(motion.requested);anchor.ExplicitOrder=order;
             Rank(workspace);
             return motion;
         }

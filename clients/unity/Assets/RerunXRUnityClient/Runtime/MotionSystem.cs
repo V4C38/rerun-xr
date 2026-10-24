@@ -104,7 +104,7 @@ namespace RerunXR.Presentation
                 x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;
             }
             else {x.Step(dt,response);y.Step(dt,response);z.Step(dt,response);yaw.Step(dt,response);scale.Step(dt,response);}
-            if(fullRotation){if(reducedMotion || manipulating)rotation.Reset(targetRotation);else rotation.Step(targetRotation,dt,response);}
+            if(fullRotation){if(reducedMotion || manipulating)rotation.Reset(targetRotation);else rotation.Step(targetRotation,dt,role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFacingSettle:response);}
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
             transform.SetPositionAndRotation(new Vector3((float)x.Value,(float)y.Value,(float)z.Value),fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0));
             transform.localScale=Vector3.one*(float)scale.Value;

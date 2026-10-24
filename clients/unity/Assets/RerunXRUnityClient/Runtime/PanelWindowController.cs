@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEngine;
+using UnityEngine.UI;
+namespace RerunXR.Presentation
+{
+    /// <summary>Common chrome, independent of recorded contents and their canvas lifetime.</summary>
+    [DefaultExecutionOrder(900)]
+    public sealed class PanelWindowController : MonoBehaviour
+    {
+        public enum Handle {None,Move,ResizeLeft,ResizeRight,Minimize,Close,Restore}
+        static readonly List<PanelWindowController> windows=new List<PanelWindowController>();
+        public static IReadOnlyList<PanelWindowController> Windows=>windows;
+        public static event Action Changed;
+        RerunPanelChrome chrome;RerunTheme theme;PanelGrabAnchor anchor;
+        Transform target;Canvas targetCanvas,windowCanvas;GameObject widgets;
+        RoundedPanelGraphic drag,left,right,minimize,close,collapsed;
+        Text collapsedTitle,minimizeLabel;
+        Action customClose;
+        bool sourceVisible=true,standalone,hovered;
+        Handle capture;
+        public bool Closed {get;private set;}
+        public bool Minimized {get;private set;}
+        public bool Captured=>capture!=Handle.None;
+        public bool Standalone=>standalone;
+        public bool ContentInteractive=>!Closed&&!Minimized;
+        public string Title=>chrome?.Title?.text??name;
+        public Transform Target=>target;
+        public Rect MoveRect {get;private set;}
+        public Rect LeftResizeRect {get;private set;}
+        public Rect RightResizeRect {get;private set;}
+        public Rect MinimizeRect {get;private set;}
+        public Rect CloseRect {get;private set;}
+        public Rect RestoreRect {get;private set;}
+        bool Available=>target!=null&&target.gameObject.activeInHierarchy&&sourceVisible&&(standalone||anchor?.Workspace!=null&&anchor.Workspace.requested&&anchor.Workspace.ContentReady);
+        public static PanelWindowController Attach(RerunPanelChrome chrome,RerunTheme theme)
+        {
+            var value=chrome.GetComponent<PanelWindowController>();if(value==null)value=chrome.gameObject.AddComponent<PanelWindowController>();
+            value.chrome=chrome;value.theme=theme;value.target=chrome.transform;value.targetCanvas=chrome.GetComponent<Canvas>();
+            if(value.widgets==null)value.Build();value.Bind(chrome.GetComponent<PanelGrabAnchor>());return value;
+        }
+        void OnEnable(){if(!windows.Contains(this))windows.Add(this);if(widgets!=null)widgets.SetActive(true);Application.onBeforeRender+=BeforeRender;}
+        void OnDisable(){Application.onBeforeRender-=BeforeRender;Release();if(widgets!=null)widgets.SetActive(false);}
+        void OnDestroy(){windows.Remove(this);if(widgets!=null)Destroy(widgets);Changed?.Invoke();}
+        public void Bind(PanelGrabAnchor value){if(value!=null)anchor=value;}
+        public void BindStandalone(Transform owner,Camera head,string identity,Action onClose)
+        {
+            target=owner;targetCanvas=owner.GetComponent<Canvas>();standalone=true;customClose=onClose;
+            anchor=owner.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=owner.gameObject.AddComponent<PanelGrabAnchor>();
+            anchor.ConfigureStandalone(theme,head);anchor.SetPersistenceIdentity("application",identity);sourceVisible=true;Open();
+        }
+        public void SetSourceVisible(bool visible){sourceVisible=visible;}
+        void Build()
+        {
+            widgets=new GameObject("Window controls",typeof(RectTransform),typeof(Canvas));windowCanvas=widgets.GetComponent<Canvas>();windowCanvas.renderMode=RenderMode.WorldSpace;
+            drag=RerunPanelChrome.Surface(widgets.transform,"Move panel",new Rect(),theme.textSubdued,5);
+            left=RerunPanelChrome.Surface(widgets.transform,"Resize left corner",new Rect(),theme.title,12);
+            right=RerunPanelChrome.Surface(widgets.transform,"Resize right corner",new Rect(),theme.title,12);
+            minimize=RerunPanelChrome.Surface(widgets.transform,"Minimize panel",new Rect(),theme.title,theme.radiusChip);
+            close=RerunPanelChrome.Surface(widgets.transform,"Close panel",new Rect(),theme.title,theme.radiusChip);
+            collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);
+            collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
+            minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
+            var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
+            var l=RerunPanelChrome.Label(left.transform,"⌜",new Rect(-25,-25,50,50),theme,26);l.alignment=TextAnchor.MiddleCenter;
+            var r=RerunPanelChrome.Label(right.transform,"⌝",new Rect(-25,-25,50,50),theme,26);r.alignment=TextAnchor.MiddleCenter;
+        }
+        void Layout()
+        {
+            var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
+            float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
+            float hit=theme.minimumControlSize,gap=theme.controlGap;
+            MoveRect=new Rect(-80,bottom-hit-8,160,hit);
+            LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
+            RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
+            CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
+            RestoreRect=new Rect(-half,-30,half*2,60);
+            Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-3,MoveRect.width-48,6));Set(left,LeftResizeRect);Set(right,RightResizeRect);Set(minimize,MinimizeRect);Set(close,CloseRect);Set(collapsed,RestoreRect);
+            collapsed.gameObject.SetActive(Minimized);collapsedTitle.gameObject.SetActive(Minimized);collapsedTitle.text=Title;
+            collapsedTitle.rectTransform.anchoredPosition=RestoreRect.center;collapsedTitle.rectTransform.sizeDelta=new Vector2(RestoreRect.width-32,60);
+            left.gameObject.SetActive(!Minimized);right.gameObject.SetActive(!Minimized);minimizeLabel.text=Minimized?"+":"−";
+        }
+        static void Set(Graphic graphic,Rect rect){graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;}
+        void LateUpdate(){Refresh();}
+        [BeforeRenderOrder(1000)]void BeforeRender(){Refresh();}
+        void Refresh()
+        {
+            if(chrome==null||widgets==null||target==null)return;
+            if(anchor==null)anchor=target.GetComponent<PanelGrabAnchor>();
+            Layout();widgets.transform.SetPositionAndRotation(target.position,target.rotation);widgets.transform.localScale=target.lossyScale;
+            bool show=Available&&!Closed;windowCanvas.enabled=show;
+            if(targetCanvas!=null&&(Closed||Minimized))targetCanvas.enabled=false;
+            if(!show&&Captured)Release();
+        }
+        public bool RaycastDistance(Ray ray,out float distance)=>Hit(ray,out _,out distance);
+        public bool Hit(Ray ray,out Handle handle,out float distance)
+        {
+            handle=Handle.None;distance=0;
+            if(!Available||Closed||widgets==null||!new Plane(widgets.transform.forward,widgets.transform.position).Raycast(ray,out distance)||distance<0||distance>5)return false;
+            Layout();var p=(Vector2)widgets.transform.InverseTransformPoint(ray.GetPoint(distance));
+            if(CloseRect.Contains(p))handle=Handle.Close;else if(MinimizeRect.Contains(p))handle=Handle.Minimize;
+            else if(MoveRect.Contains(p))handle=Handle.Move;
+            else if(!Minimized&&LeftResizeRect.Contains(p))handle=Handle.ResizeLeft;
+            else if(!Minimized&&RightResizeRect.Contains(p))handle=Handle.ResizeRight;
+            else if(Minimized&&RestoreRect.Contains(p))handle=Handle.Restore;
+            return handle!=Handle.None;
+        }
+        public bool Pointer(Ray ray,bool pressed,bool held)
+        {
+            bool hit=Hit(ray,out var handle,out var distance);hovered=hit;
+            if(pressed&&hit)
+            {
+                if(handle==Handle.Close){Close();return true;}
+                if(handle==Handle.Minimize||handle==Handle.Restore){ToggleMinimized();return true;}
+                if(anchor==null)return true;
+                capture=handle;
+                if(handle==Handle.Move)anchor.BeginGrab(ray,distance);
+                else
+                {
+                    var size=chrome.PanelSize;float side=handle==Handle.ResizeLeft?-1:1;
+                    var corner=target.TransformPoint(new Vector3(side*size.x*.5f,-size.y*.5f,0));
+                    var opposite=target.TransformPoint(new Vector3(-side*size.x*.5f,size.y*.5f,0));
+                    anchor.BeginResize(ray,opposite,corner);
+                }
+            }
+            if(Captured){if(held)anchor?.UpdateGrab(ray);else Release();}
+            drag.color=hit?theme.text:theme.textSubdued;
+            return hit||Captured;
+        }
+        public void AdjustDepth(float delta){if(capture==Handle.Move)anchor?.AdjustDepth(delta);}
+        public void Release(){capture=Handle.None;anchor?.EndGrab();hovered=false;}
+        public void ToggleMinimized(){Release();Minimized=!Minimized;if(!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
+        public void Close(){Release();Closed=true;Refresh();customClose?.Invoke();Changed?.Invoke();}
+        public void Open(){Closed=false;Minimized=false;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
+        public static bool AllowsContent(Transform value)
+        {
+            foreach(var window in windows)if(window!=null&&window.target==value)return window.ContentInteractive;
+            return true;
+        }
+        public static bool TryHit(Ray ray,out PanelWindowController window,out float distance)
+        {
+            window=null;distance=float.PositiveInfinity;
+            foreach(var value in windows)if(value!=null&&value.Hit(ray,out _,out var hit)&&hit<distance){window=value;distance=hit;}
+            return window!=null;
+        }
+        public static bool TryNear(Vector3 point,out Ray ray,out float distance)
+        {
+            ray=default;distance=float.PositiveInfinity;bool found=false;
+            foreach(var window in windows)
+            {
+                if(window==null||window.widgets==null)continue;var normal=window.widgets.transform.forward;
+                float gap=Mathf.Abs(Vector3.Dot(point-window.widgets.transform.position,normal));
+                if(gap>.015f||gap>=distance)continue;
+                var probe=new Ray(point-normal*.1f,normal);if(window.Hit(probe,out _,out _)){ray=probe;distance=gap;found=true;}
+            }
+            return found;
+        }
+    }
+}

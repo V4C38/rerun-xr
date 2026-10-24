@@ -43,6 +43,7 @@ namespace RerunXR.Presentation
         Image titleIcon; Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
         public Text Title {get;private set;}
         public Text Metadata {get;private set;}
+        public Vector2 PanelSize {get;private set;}
         public Rect ContentRect {get;private set;}
         public Rect TitleRect {get;private set;}
         // Grabbing remains available when a recorded blueprint hides visual chrome.
@@ -52,7 +53,7 @@ namespace RerunXR.Presentation
         public bool Selected {get;private set;}
         public void Initialize(RerunTheme colors,PanelIcon icon,string title,Vector2 size)
         {
-            theme=colors;GetComponent<RectTransform>().sizeDelta=size;
+            theme=colors;PanelSize=size;GetComponent<RectTransform>().sizeDelta=size;
             var rect=new Rect(-size.x/2,-size.y/2,size.x,size.y);
             rim=Surface(transform,"Panel hairline",rect,theme.stroke,theme.radiusPanel);
             Surface(transform,"Panel surface",Inset(rect,theme.hairline),theme.panel,theme.radiusPanel-theme.hairline);
@@ -64,6 +65,7 @@ namespace RerunXR.Presentation
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
+            PanelWindowController.Attach(this,theme);
         }
         public void SetTitleVisible(bool visible){if(TitleVisible==visible)return;TitleVisible=visible;TitleRect=visible?fullTitleRect:Rect.zero;titleSurface?.gameObject.SetActive(visible);titleIcon?.gameObject.SetActive(visible);Title?.gameObject.SetActive(visible);Metadata?.gameObject.SetActive(visible);}
         public void SetState(bool hover,bool selected)

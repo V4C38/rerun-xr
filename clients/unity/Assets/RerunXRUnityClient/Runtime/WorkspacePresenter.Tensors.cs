@@ -39,8 +39,8 @@ namespace RerunXR.Presentation
         {
             if(TensorResources==null)TensorResources=new TensorResidency();
             bool playing=Session.Timeline.Current.mode=="playing"||Session.Timeline.Current.mode=="follow_live";if(tensorPlaying&&!playing)CancelObsoleteTensors();tensorPlaying=playing;
-            if(tensorRevision!=Session.SceneRevision||meshMembershipDirty){
-                tensorRevision=Session.SceneRevision;tensorRequested.Clear();foreach(var entity in entities.Where(e=>e.kind=="tensor_panel")){if(entity.blob_ids.Length!=1)throw new InvalidOperationException("Tensor panel requires exactly one scalar resource");tensorRequested.Add(entity.Key,new TensorPresentation{Entity=entity,Parameters=new TensorParameters(entity.Parameters),Blob=entity.blob_ids[0]});}
+            if(tensorRevision!=Session.PresentationSceneRevision||meshMembershipDirty){
+                tensorRevision=Session.PresentationSceneRevision;tensorRequested.Clear();foreach(var entity in entities.Where(e=>e.kind=="tensor_panel")){if(entity.blob_ids.Length!=1)throw new InvalidOperationException("Tensor panel requires exactly one scalar resource");tensorRequested.Add(entity.Key,new TensorPresentation{Entity=entity,Parameters=new TensorParameters(entity.Parameters),Blob=entity.blob_ids[0]});}
                 if(tensorRequested.Count>64)throw new InvalidOperationException("Tensor panel presentation bound exceeded");
                 foreach(var key in tensorPanels.Keys.Where(k=>!tensorRequested.ContainsKey(k)).ToArray()){Destroy(tensorPanels[key].gameObject);tensorPanels.Remove(key);}
                 foreach(var key in tensorPending.Keys.Where(k=>!tensorRequested.ContainsKey(k)).ToArray())tensorPending.Remove(key);
@@ -74,7 +74,7 @@ namespace RerunXR.Presentation
         async void SendTensorControls()
         {
             sendingTensorControl=true;var session=Session;var cancellation=lifetime?.Token??System.Threading.CancellationToken.None;
-            try{while(queuedTensorControl.HasValue&&Session==session&&!cancellation.IsCancellationRequested){var key=queuedTensorControl.Value;var controls=queuedTensorSettings;queuedTensorControl=null;queuedTensorSettings=null;CancelObsoleteTensors();await session.SendAsync(new{type="tensor_slice_request",view_id=key.ViewId,entity_idx=key.EntityIndex,controls},cancellation);}}
+            try{while(queuedTensorControl.HasValue&&Session==session&&!cancellation.IsCancellationRequested){var key=queuedTensorControl.Value;var controls=queuedTensorSettings;queuedTensorControl=null;queuedTensorSettings=null;CancelObsoleteTensors();await session.SetTensorControlsAsync(key,controls,cancellation);}}
             catch(OperationCanceledException){}catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
             finally{if(Session==session)sendingTensorControl=false;}
         }

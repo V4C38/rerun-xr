@@ -122,7 +122,9 @@ namespace RerunXR.Spikes.Editor
                 var replayAnchor=replay.GetComponent<PanelGrabAnchor>();
                 Need(replayAnchor!=null,"production timeline has no independent grab anchor");
                 replayAnchor.SendMessage("OnEnable",SendMessageOptions.RequireReceiver);
-                var replayDriver=replay.transform.parent.GetComponent<MotionSystem>();replayDriver.enabled=false;replayDriver.SetReducedMotion(true);replayDriver.ContentReady=true;
+                var replayDriver=replay.transform.parent.GetComponent<MotionSystem>();
+                Need(!replayDriver.requested&&!replay.Rendering&&!presenter.WorkspacePanels.gameObject.activeSelf,"startup exposes replay controls or empty browser beside source chooser");
+                replayDriver.requested=true;replay.GetComponent<Canvas>().enabled=true;replayDriver.enabled=false;replayDriver.SetReducedMotion(true);replayDriver.ContentReady=true;
                 var mapBounds=new Bounds(new Vector3(0,1.3f,1.4f),new Vector3(1,.6f,.8f));
                 var placement=(Vector3)typeof(WorkspacePresenter).GetMethod("TimelineTarget",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{mapBounds,new Vector3(0,1.65f,0),theme.timelineBelowBase})!;
                 var setSlot=typeof(PanelGrabAnchor).GetMethod("SetSlot",BindingFlags.Instance|BindingFlags.NonPublic)!;
@@ -183,7 +185,7 @@ namespace RerunXR.Spikes.Editor
                 Need(Vector3.Distance(expected,motion.targetPosition)<1e-5f,"workspace scale failed to preserve hovered pivot");
                 table.Pointer(bodyRay,true,true);
                 Need(!manipulator.BeginPointerWorkspaceGrab(mapRay,4)&&!manipulator.ScaleWorkspaceAtRay(mapRay,.2f),"captured table allowed background map manipulation");table.Release();
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,map_pointer_drag_sources=new[]{4,1},map_click_preserves_position=true,map_captured_scale_rebases_without_jump=true,map_scale_preserves_pivot=true,map_capture_isolation=true,timeline_front_below_map=true,timeline_pointer_drag_moves_scaled_canvas=true,timeline_refresh_preserves_displacement=true,timeline_release_restores=true,production_aim_geometry=true,grip_pose_fallback=true,title_grab_moves_panel=true,hidden_title_remains_grabbable=true,release_persists_position=true,restored_position=true,table_capture_blocks_workspace=true,modal_blocks_background_grab=true,pointer_title_drag_sources=new[]{4,1},physical_input_verified=false,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,map_pointer_drag_sources=new[]{4,1},map_click_preserves_position=true,map_captured_scale_rebases_without_jump=true,map_scale_preserves_pivot=true,map_capture_isolation=true,startup_replay_controls_hidden=true,startup_empty_browser_hidden=true,timeline_front_below_map=true,timeline_pointer_drag_moves_scaled_canvas=true,timeline_refresh_preserves_displacement=true,timeline_release_restores=true,production_aim_geometry=true,grip_pose_fallback=true,title_grab_moves_panel=true,hidden_title_remains_grabbable=true,release_persists_position=true,restored_position=true,table_capture_blocks_workspace=true,modal_blocks_background_grab=true,pointer_title_drag_sources=new[]{4,1},physical_input_verified=false,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_PANEL_GRAB_PASS aim_title_move_persist_capture");
             }
             catch(Exception error)

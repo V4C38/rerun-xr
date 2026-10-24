@@ -454,7 +454,7 @@ namespace RerunXR.Presentation
             UpdateRecordedTextPanels();
             UpdateTensorPanels(); UpdateGraphPanels(); UpdateTablePanels(); UpdateCategoryPanels(); UpdateAudioPanels(); UpdateMaps();
             UpdateLoadGovernor(); UpdateNetworkDelivery();
-            if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive(motion.Visibility != WorkspaceVisibility.Hidden || !Ready);
+            if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive((Ready||NetworkRecovery)&&(motion.Visibility != WorkspaceVisibility.Hidden||NetworkRecovery));
             if (panel != null)
             {
                 if(NetworkRecovery)panelMotion.requested=motion.requested;
@@ -463,8 +463,9 @@ namespace RerunXR.Presentation
                     panelMotion.requested = motion.requested && motion.ContentReady;
                     panelMotion.ConfigureChoreography(MotionRole.Timeline, 0, PanelMotion.ActivePanelCount(motion));
                 }
+                else panelMotion.requested=false;
                 panel.alpha = panelMotion.Opacity;
-                panelCanvas.enabled = panelMotion.Visibility != WorkspaceVisibility.Hidden;
+                panelCanvas.enabled = (Ready||NetworkRecovery)&&panelMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             UpdatePresentation();
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
@@ -866,12 +867,12 @@ namespace RerunXR.Presentation
             var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
             if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
             panelMotion.Place(view.transform.position + forward * 1.15f - Vector3.up * .6f, Quaternion.LookRotation(forward).eulerAngles.y);
-            panelMotion.requested = true;
+            panelMotion.requested = false;
             var root = new GameObject("Replay controls", typeof(Canvas), typeof(CanvasGroup)); root.transform.SetParent(anchor.transform, false);
             root.transform.localScale = Vector3.one * .000625f * theme.xrScale;
             var canvas = root.GetComponent<Canvas>(); canvas.renderMode = RenderMode.WorldSpace;
-            panelCanvas = canvas;
-            panel = root.GetComponent<CanvasGroup>();
+            panelCanvas = canvas;canvas.enabled=false;
+            panel = root.GetComponent<CanvasGroup>();panel.alpha=0;
             Timeline = root.AddComponent<TimelinePanel>(); Timeline.Initialize(this, panel);
             // The chrome/hit region belongs to the canvas, while its existing
             // parent driver retains timeline reveal and opacity choreography.
@@ -879,7 +880,7 @@ namespace RerunXR.Presentation
             timelineGrab.SetSlot(panelMotion.targetPosition,Quaternion.Euler(0,panelMotion.targetYaw,0));
             timelineGrab.SetPersistenceIdentity("workspace","replay-timeline");
             var workspaceRoot = new GameObject("Workspace browser"); workspaceRoot.transform.SetParent(anchor.transform, false);
-            WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);
+            WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);workspaceRoot.SetActive(false);
             WorkspacePanels.SplatDensityStepRequested+=ChangeSplatDensity;WorkspacePanels.SplatDegreeStepRequested+=ChangeSplatDegree;
             WorkspacePanels.VisibilityChanged += () => { CancelPickInput(); meshMembershipDirty=true; labels.InvalidateScene(); splats?.InvalidateScene(); volumes?.InvalidateScene(); voxels.InvalidateScene(); grids.InvalidateScene(); dirty = true; if (Ready) SetSubscription(motion.requested); };
             WorkspacePanels.CameraAvailable=CameraAvailable;WorkspacePanels.CameraRequested+=LookThroughCamera;

@@ -31,6 +31,35 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
+## Offline replay tables and application navigation (October 24)
+
+Prepared offline table queries now reuse the table renderer with native sparse,
+latest-at, candidate and presence indexes, bounded reads and cancellation/stale
+result guards. Native/reference comparisons pass 102 SDK windows, 16 authentic
+Go2 windows and an independent 142-cell source oracle. The full native workspace
+passes 696 tests (22 ignored); strict Clippy, formatting, 36 Python tests and the
+portable/managed host loops pass. See [table evidence and scope](TABLE_REPLAY.md).
+These development packages remain `complete:false`; this does not close the
+remaining full-feature offline provider or device gates.
+
+Startup now offers one compact **Connect to Rerun / Local replays** menu. A small
+persistent **Menu** button reopens it during a recording, with **Back to replay**
+and routes to another local recording or the host connection flow. Navigation
+preserves the current session until a replacement source is chosen. Panel titles
+support controller-trigger and desktop-mouse dragging as well as grip/pinch;
+controller aim and UI capture are verified, including hidden-title grab regions
+and saved arc offsets (`Builds/standalone/panel-grab-fix-v1`).
+
+A fresh five-second original-Go2 package passes all 2,337 original-source reference
+targets, native deep validation and portable seek/lifecycle checks. Actual Unity
+verification (`Builds/standalone/actual-go2-current-v4`) passes local→Rust host→local,
+camera/map/points/axes, reverse source identities, navigation, exact endpoint
+presentation and normalized plot queries. The two odometry channels contain
+samples in this slice; the two command channels correctly query empty. Opening a
+plot window does not move the geometry clock. The navigation Android package also
+renders this authentic package offline in the PICO emulator, with its camera,
+plots, map and geometry visible. Headset performance remains unverified.
+
 ## Calibrated look-through camera: software accepted
 
 The original Go2 source now passes a separate calibrated scene viewport, three independent pinhole pixel equations, actual near-pointer open/close, exact render-target release, unchanged headset pose and the full Go2 regression (182 scene revisions, 15 camera images over 30 seconds). The entity browser also exposes the camera action for titleless layouts. Portable malformed-input checks and the fresh signed Android ARM64 IL2CPP package pass (APK SHA-256 `baddfa83a5fb6f763d59490bc7944ffd5374f6a0289946fafe29278ce6f0e9ff`), including every retained package/plugin/license guard. See [camera behavior and verification](CAMERA_LOOK_THROUGH.md). Source-bound goal feedback is accepted separately below; navigation delivery ACKs continue to establish delivery only.

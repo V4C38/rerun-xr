@@ -49,7 +49,7 @@ namespace RerunXR.Presentation
         }
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
-        public bool Interactive => owner != null && (owner.Ready||owner.NetworkRecovery) && owner.motion.requested && opacity.alpha > .8f;
+        public bool Interactive => GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && owner.motion.requested && opacity.alpha > .8f;
         WorkspacePresenter owner;
         RerunTheme theme;
         CanvasGroup opacity;

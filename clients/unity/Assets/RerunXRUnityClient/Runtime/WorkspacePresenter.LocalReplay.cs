@@ -25,7 +25,7 @@ namespace RerunXR.Presentation
         }
         public string LocalPackageIdentity => localPackageStore?.Manifest.Identity;
 
-        static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "table_rows_v1", "bar_rows_v1", "text_rows_v1", "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+        static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "large_volume_f16", "table_rows_v1", "bar_rows_v1", "text_rows_v1", "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
 
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
         {

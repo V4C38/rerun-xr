@@ -9,15 +9,15 @@ namespace RerunXR.Presentation
     [DefaultExecutionOrder(900)]
     public sealed class PanelWindowController : MonoBehaviour
     {
-        public enum Handle {None,Move,ResizeLeft,ResizeRight,Minimize,Close,Restore}
+        public enum Handle {None,Move,ResizeLeft,ResizeRight,Minimize,Close,Restore,Primary}
         static readonly List<PanelWindowController> windows=new List<PanelWindowController>();
         public static IReadOnlyList<PanelWindowController> Windows=>windows;
         public static event Action Changed;
         RerunPanelChrome chrome;RerunTheme theme;PanelGrabAnchor anchor;
         Transform target;Canvas targetCanvas,windowCanvas;GameObject widgets;
-        RoundedPanelGraphic drag,left,right,minimize,close,collapsed;
-        Text collapsedTitle,minimizeLabel;
-        Action customClose;
+        RoundedPanelGraphic drag,left,right,minimize,close,collapsed,primary;
+        Text collapsedTitle,minimizeLabel,primaryLabel;
+        Action customClose,primaryAction;Func<bool> primaryEnabled;
         bool sourceVisible=true,standalone,hovered;
         Handle capture;
         public bool Closed {get;private set;}
@@ -33,6 +33,7 @@ namespace RerunXR.Presentation
         public Rect MinimizeRect {get;private set;}
         public Rect CloseRect {get;private set;}
         public Rect RestoreRect {get;private set;}
+        public Rect PrimaryRect {get;private set;}
         bool Available=>target!=null&&target.gameObject.activeInHierarchy&&sourceVisible&&(standalone||anchor?.Workspace!=null&&anchor.Workspace.requested&&anchor.Workspace.ContentReady);
         public static PanelWindowController Attach(RerunPanelChrome chrome,RerunTheme theme)
         {
@@ -50,6 +51,8 @@ namespace RerunXR.Presentation
             anchor=owner.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=owner.gameObject.AddComponent<PanelGrabAnchor>();
             anchor.ConfigureStandalone(theme,head);anchor.SetPersistenceIdentity("application",identity);sourceVisible=true;Open();
         }
+        public void SetPrimaryAction(string label,Action action,Func<bool> enabled)
+        {primaryLabel.text=label;primaryAction=action;primaryEnabled=enabled;}
         public void SetSourceVisible(bool visible){sourceVisible=visible;}
         void Build()
         {
@@ -59,6 +62,8 @@ namespace RerunXR.Presentation
             right=RerunPanelChrome.Surface(widgets.transform,"Resize right corner",new Rect(),theme.title,12);
             minimize=RerunPanelChrome.Surface(widgets.transform,"Minimize panel",new Rect(),theme.title,theme.radiusChip);
             close=RerunPanelChrome.Surface(widgets.transform,"Close panel",new Rect(),theme.title,theme.radiusChip);
+            primary=RerunPanelChrome.Surface(widgets.transform,"Panel action",new Rect(),theme.title,theme.radiusChip);
+            primaryLabel=RerunPanelChrome.Label(primary.transform,"",new Rect(-30,-30,60,60),theme,16);primaryLabel.alignment=TextAnchor.MiddleCenter;
             collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);
             collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
@@ -76,6 +81,7 @@ namespace RerunXR.Presentation
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
             RestoreRect=new Rect(-half,-30,half*2,60);
+            PrimaryRect=new Rect(half-3*hit-2*gap,top+gap,hit,hit);Set(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
             Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-3,MoveRect.width-48,6));Set(left,LeftResizeRect);Set(right,RightResizeRect);Set(minimize,MinimizeRect);Set(close,CloseRect);Set(collapsed,RestoreRect);
             collapsed.gameObject.SetActive(Minimized);collapsedTitle.gameObject.SetActive(Minimized);collapsedTitle.text=Title;
             collapsedTitle.rectTransform.anchoredPosition=RestoreRect.center;collapsedTitle.rectTransform.sizeDelta=new Vector2(RestoreRect.width-32,60);
@@ -99,7 +105,7 @@ namespace RerunXR.Presentation
             handle=Handle.None;distance=0;
             if(!Available||Closed||widgets==null||!new Plane(widgets.transform.forward,widgets.transform.position).Raycast(ray,out distance)||distance<0||distance>5)return false;
             Layout();var p=(Vector2)widgets.transform.InverseTransformPoint(ray.GetPoint(distance));
-            if(CloseRect.Contains(p))handle=Handle.Close;else if(MinimizeRect.Contains(p))handle=Handle.Minimize;
+            if(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true)&&PrimaryRect.Contains(p))handle=Handle.Primary;else if(CloseRect.Contains(p))handle=Handle.Close;else if(MinimizeRect.Contains(p))handle=Handle.Minimize;
             else if(MoveRect.Contains(p))handle=Handle.Move;
             else if(!Minimized&&LeftResizeRect.Contains(p))handle=Handle.ResizeLeft;
             else if(!Minimized&&RightResizeRect.Contains(p))handle=Handle.ResizeRight;
@@ -111,6 +117,7 @@ namespace RerunXR.Presentation
             bool hit=Hit(ray,out var handle,out var distance);hovered=hit;
             if(pressed&&hit)
             {
+                if(handle==Handle.Primary){primaryAction?.Invoke();return true;}
                 if(handle==Handle.Close){Close();return true;}
                 if(handle==Handle.Minimize||handle==Handle.Restore){ToggleMinimized();return true;}
                 if(anchor==null)return true;

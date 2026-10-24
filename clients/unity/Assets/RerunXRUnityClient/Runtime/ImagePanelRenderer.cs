@@ -247,6 +247,7 @@ namespace RerunXR.Presentation
                     var layerPresenter=root.AddComponent<ImageLayerPresenter>();layerPresenter.Initialize(raw,theme,filteredMaterial);
                     var caption=chrome.Metadata;
                     panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption,Chrome=chrome,Layers=layerPresenter}; panels.Add(entity.Key,panel);
+                    panel.Chrome.GetComponent<PanelWindowController>().SetPrimaryAction("Camera",()=>{SelectionRequested?.Invoke(panel.Entity.Key);CameraRequested?.Invoke(panel.Entity.Key);},()=>panel.Entity!=null&&CameraAvailable?.Invoke(panel.Entity.Key)==true);
                 }
                 panel.Entity = entity;panel.Composition=ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if(!Playing){panel.PendingEntity=entity;panel.PendingComposition=panel.Composition;}

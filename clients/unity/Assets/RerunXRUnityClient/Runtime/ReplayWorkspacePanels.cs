@@ -223,7 +223,7 @@ namespace RerunXR.Presentation
             foreach(var button in viewButtons)if(button.Fill.gameObject.activeSelf){button.Icon.sprite=theme.Icon(rectangles.ContainsKey(button.Id)?PanelIcon.Visible:PanelIcon.Hidden);button.Fill.color=hoverView==knownViews.IndexOf(button.Id)?theme.hover:theme.title;}
             detail.text=hoverRow>=0&&offset+hoverRow<filtered.Count?filtered[offset+hoverRow].Reason:budgetNotice;
         }
-        bool Hit(Transform surface,Rect bounds,bool visible,Ray ray,out float distance){distance=0;return visible&&new Plane(surface.forward,surface.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&bounds.Contains((Vector2)surface.InverseTransformPoint(ray.GetPoint(distance)));}
+        bool Hit(Transform surface,Rect bounds,bool visible,Ray ray,out float distance){distance=0;return visible&&surface.GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(surface)&&new Plane(surface.forward,surface.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&bounds.Contains((Vector2)surface.InverseTransformPoint(ray.GetPoint(distance)));}
         bool TreeHit(Ray ray,out float distance)=>Hit(tree,new Rect(-Width/2,-Height/2,Width,Height),BrowserVisible&&tree.GetComponent<CanvasGroup>().alpha>.8f,ray,out distance);
         public bool RaycastDistance(Ray ray,out float distance){distance=float.PositiveInfinity;if(tree!=null&&TreeHit(ray,out var hit))distance=hit;foreach(var tab in tabs.Values)if(Hit(tab.Root.transform,new Rect(-Width/2,-theme.titleBarHeight/2,Width,theme.titleBarHeight),tab.Canvas.enabled&&tab.Group.alpha>.8f,ray,out hit)&&hit<distance)distance=hit;return !float.IsPositiveInfinity(distance);}
         public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance)

@@ -63,6 +63,7 @@ namespace RerunXR.Presentation
                     var shader=material!=null?material.shader:Shader.Find("RerunXR/DepthPanel");if(shader==null)throw new InvalidOperationException("DepthPanel shader missing from build");
                     var owned=new Material(shader){name="Shared DPTH panel"};
                     panel=new Panel{Canvas=canvas,Group=root.GetComponent<CanvasGroup>(),Chrome=chrome,Pixels=pixels.GetComponent<DepthPanelGraphic>(),Material=owned};panel.Pixels.material=owned;panel.Pixels.raycastTarget=false;panel.Pixels.rectTransform.sizeDelta=new Vector2(640,480);panels.Add(entity.Key,panel);
+                    panel.Chrome.GetComponent<PanelWindowController>().SetPrimaryAction("Camera",()=>{SelectionRequested?.Invoke(panel.Entity.Key);CameraRequested?.Invoke(panel.Entity.Key);},()=>panel.Entity!=null&&CameraAvailable?.Invoke(panel.Entity.Key)==true);
                 }
                 panel.Entity=entity;panel.Parameters=parameters;panel.ValidatedResource=null;panel.MaterialDirty=true;panel.Canvas.sortingOrder=Mathf.RoundToInt(entity.Parameters["draw_order"]?.Value<float>()??0);panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
                 panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?"Look through camera":$"depth · {entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";

@@ -93,7 +93,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==0)
                 {
                     p.ConnectionWizard.Reopen();Need(p.ConnectionWizard.Page=="home"&&p.ConnectionWizard.TryControlRect("connect-rerun",out var connect)&&p.ConnectionWizard.TryControlRect("local-library",out var local)&&!connect.Overlaps(local),"startup must offer one compact local/server choice");
-                    Click(p,"connect-rerun");Need(p.ConnectionWizard.Page=="connect","server branch unreachable");Click(p,"main-menu");Click(p,"local-library");Need(p.ConnectionWizard.Page=="local-library","local branch unreachable");
+                    Click(p,"connect-rerun");Need(p.ConnectionWizard.Page=="connect","server branch unreachable");Click(p,"back");Click(p,"local-library");Need(p.ConnectionWizard.Page=="local-library","local branch unreachable");
                     work=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=1;return;
                 }
                 if(stage==4)
@@ -130,7 +130,7 @@ namespace RerunXR.Spikes.Editor
                     CheckRendering(p,true);first=p.Session.ActiveTimeline.Bounds.Start;last=p.Session.ActiveTimeline.Bounds.End;initialIds=Ids(p);identity=p.LocalPackageIdentity;
                     var owner=p.Session;long cursor=owner.Timeline.Current.t;
                     Need(p.NavigationMenu?.Interactive==true,"compact menu unavailable during replay");
-                    var dock=p.NavigationMenu;var ray=new Ray(dock.transform.position-dock.transform.forward*.5f,dock.transform.forward);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);Need(input.LastTargetKind==21&&p.ConnectionWizard.Page=="home","persistent menu did not open");input.SubmitRay(ray,false);Click(p,"return-recording");Need(!p.ConnectionWizard.Interactive&&p.Session==owner&&owner.Timeline.Current.t==cursor,"opening/closing navigation changed the recording");menuFlow=true;
+                    var dock=p.NavigationMenu;var ray=new Ray(dock.transform.position-dock.transform.forward*.5f,dock.transform.forward);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);Need(input.LastTargetKind==21&&p.ConnectionWizard.Page=="home","persistent menu did not open");input.SubmitRay(ray,false);p.ConnectionWizard.CloseMenu();Need(!p.ConnectionWizard.Interactive&&p.Session==owner&&owner.Timeline.Current.t==cursor,"opening/closing navigation changed the recording");menuFlow=true;
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-local-start.png"));Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-local-spatial.png"),true);
                     if(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PLOTS")=="1")
                     {

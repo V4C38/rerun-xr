@@ -146,6 +146,12 @@ namespace RerunXR.Spikes.Editor
                 Verify(p);
                 if(stage==1)
                 {
+                    p.ShowConnectionWizard();p.ConnectionWizard.ShowSettings();
+                    Require(p.ConnectionWizard.TryControlRect("return-recording",out var dismiss),"local settings have no return to recording");
+                    var hit=p.ConnectionWizard.transform.TransformPoint(new Vector3(dismiss.center.x,dismiss.center.y,0));
+                    var ray=new Ray(hit-p.ConnectionWizard.transform.forward*.5f,p.ConnectionWizard.transform.forward);
+                    p.ConnectionWizard.Pointer(ray,true,true);p.ConnectionWizard.Pointer(ray,false,false);
+                    Require(!p.ConnectionWizard.Interactive&&p.Ready&&p.Session.IsLocal,"return to recording left a connection modal or replaced local playback");
                     first=p.Session.ActiveTimeline.Bounds.Start;last=p.Session.ActiveTimeline.Bounds.End;firstIds=Ids(p);localIdentity=p.LocalPackageIdentity;
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"local-paused.png"));
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"local-spatial.png"),true);

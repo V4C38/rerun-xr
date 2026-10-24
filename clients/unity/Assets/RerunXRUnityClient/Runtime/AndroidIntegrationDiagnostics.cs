@@ -76,7 +76,7 @@ namespace RerunXR.Presentation
                         var plane=new Plane(wizard.transform.forward,wizard.transform.position);
                         if(plane.Raycast(ray,out var distance))report["wizard_ray_local"]=Vector(wizard.transform.InverseTransformPoint(ray.GetPoint(distance)));
                         var controls=new JObject();
-                        foreach(var name in new[]{"local-library","development-recording","local-open-0","preferences","manual","scan","paste","host","pin","host-field","pin-field","pair","paste-field","clear","erase","connect","back","cancel","retry"})
+                        foreach(var name in new[]{"return-recording","local-library","development-recording","local-open-0","preferences","manual","scan","paste","host","pin","host-field","pin-field","pair","paste-field","clear","erase","connect","back","cancel","retry"})
                             if(wizard.TryControlRect(name,out var rect))controls[name]=Vector(presenter.view.WorldToScreenPoint(wizard.transform.TransformPoint(rect.center)));
                         report["wizard_controls"]=controls;
                     }

@@ -14,6 +14,10 @@ namespace RerunXR.Presentation.Connectivity
     {
         sealed class Control{internal string Name;internal Rect Rect;internal Graphic Background;internal Action Action;}
         readonly List<Uri> recent=new List<Uri>();
+        Func<bool> presentationAvailable;
+        public void ConfigurePresentation(Func<bool> available){presentationAvailable=available;}
+        bool CanReturnToRecording=>!busy&&presentationAvailable?.Invoke()==true;
+        void ReturnToRecording(){if(CanReturnToRecording){CancelOperation();gameObject.SetActive(false);}}
         Func<bool> reducedMotion,dominantRight;Action<bool> setReducedMotion,setDominantRight;Action resetCurrent,resetAll;Func<string> settingsContext;int recentPage;
         public void ConfigureSettings(Func<bool> reduced,Action<bool> setReduced,Func<bool> dominant,Action<bool> setDominant,Action current,Action all,Func<string> context){reducedMotion=reduced;setReducedMotion=setReduced;dominantRight=dominant;setDominantRight=setDominant;resetCurrent=current;resetAll=all;settingsContext=context;}
         void ReloadRecent(){recent.Clear();foreach(var origin in UnityWorkspacePreferences.Current.RecentHosts)recent.Add(new Uri(origin));}
@@ -69,6 +73,7 @@ namespace RerunXR.Presentation.Connectivity
                 Button("paste","Paste connect code",new Rect(-300,72,290,42),PasteCode);Button("relay","Find host by PIN",new Rect(10,72,290,42),()=>{input="pin";Show("relay");});
                 Button("local-library","Open recording",new Rect(-300,20,600,38),()=>Show("local-library"));
                 DrawHosts();var hasRecordings=recordingBrowser?.Invoke()?.HasCatalog==true;Button("preferences","Workspace settings",new Rect(-300,-208,hasRecordings?290:600,30),()=>Show("settings"));if(hasRecordings)Button("recordings","Recordings",new Rect(10,-208,290,30),ShowRecordings);
+                if(CanReturnToRecording)Button("return-recording","Return to recording",new Rect(-300,-248,600,38),ReturnToRecording);
             }
             else if(target=="local-library")DrawLocalLibrary();
             else if(target=="recording-catalogue")DrawCatalogue();
@@ -89,7 +94,8 @@ namespace RerunXR.Presentation.Connectivity
                 Button("resource-cache","Resource cache",new Rect(-300,-160,600,30),()=>Show("resource-cache"));
                 if(recent.Count>4)Button("recent-page","Next recent hosts",new Rect(-300,-200,290,30),()=>{recentPage=(recentPage+1)%((recent.Count+3)/4);Show("settings");});
                 Button("forget-all","Forget all recent hosts",new Rect(10,-200,290,30),()=>{preferences.ForgetHosts();ReloadRecent();recentPage=0;Show("settings");});
-                Button("back","Back",new Rect(-300,-248,600,38),()=>Show("home"));
+                Button("back","Back",new Rect(-300,-248,CanReturnToRecording?290:600,38),()=>Show("home"));
+                if(CanReturnToRecording)Button("return-recording","Return to recording",new Rect(10,-248,290,38),ReturnToRecording);
             }
             else if(target=="manual"||target=="relay")
             {

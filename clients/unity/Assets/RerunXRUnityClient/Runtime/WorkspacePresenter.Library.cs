@@ -26,6 +26,13 @@ namespace RerunXR.Presentation
                 installedFeatures.ExceptWith(new[]{"tensor_slices","graph_panels","geo_maps","state_timelines","component_mappings","table_panels","splats","volumes","volume_f16"});
                 recordingLibrary ??= new RecordingLibrary(Path.Combine(Application.persistentDataPath, "Recordings"), installedFeatures);
                 ConnectionWizard.ConfigureLocalLibrary(recordingLibrary.List, OpenInstalledRecordingAsync, recordingLibrary.DeleteAsync);
+#if DEVELOPMENT_BUILD || UNITY_EDITOR
+                // Explicitly opt in by preloading this app-private directory. Never install or
+                // relabel an incomplete export as a qualified offline recording.
+                var preview=Path.Combine(Application.persistentDataPath,"DevelopmentRecordings","preloaded");
+                if(File.Exists(Path.Combine(preview,"manifest.json")))
+                    ConnectionWizard.ConfigureDevelopmentRecording(cancellation=>OpenLocalPackageAsync(preview,cancellation,true));
+#endif
                 recordingDownloader??=GetComponent<RecordingDownload>()??gameObject.AddComponent<RecordingDownload>();
                 ConnectionWizard.ConfigureCatalogue(
                     cancellation=>string.IsNullOrWhiteSpace(recordingCatalogueUrl)?Task.FromException<RecordingCatalogue>(new InvalidOperationException("Examples are not configured for this build. Installed recordings remain available offline.")):recordingDownloader.LoadCatalogueAsync(RecordingCatalogue.DownloadUri(recordingCatalogueUrl),cancellation),

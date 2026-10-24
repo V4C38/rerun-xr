@@ -2,11 +2,11 @@
 
 **Status:** implementation in progress, starting from `5397c4a` on 23 October 2026.
 
-## Current execution contract (23 October 2026)
+## Current execution contract (24 October 2026)
 
 - Implement directly in the existing `main` checkout. Do not create branches or worktrees.
 - The user pauses the other development agent. Preserve existing uncommitted changes.
-- Complete local-playback software before resuming the paused emulator testing. Continue necessary Rust, portable C#, Unity Editor and build verification during development. Emulator and physical-device acceptance remain separate.
+- The initial execution order paused emulator testing until local playback was complete. On 24 October the user explicitly requested emulator verification and a 90-second remote/local walkthrough; resume that requested testing now. Continue Rust, portable C#, Unity Editor and build verification during development. A walkthrough does not establish full emulator or physical-device acceptance.
 - Offline scope includes all currently accepted replay renderers and interactive queries, including tables, logs, tensors, categorical panels, graphs, volumes, splats, maps, audio, video, picking and inspection.
 - Preparation quality stays fixed. Live ingestion, write-back, external synchronization and source-quality re-extraction remain host operations.
 - Prepare both native video and JPEG fallback. Maps retain navigation everywhere with background tiles inside declared package coverage.
@@ -747,3 +747,10 @@ Typed-control migration follow-up: recording selection, class-rate requests and 
 Typed-control evidence: the full portable suite passes real WebSocket validation/serialization/owned-input checks, and the active Go2 package passes rejected-local-operation revision/profile/socket assertions. `Builds/standalone/typed-replay-unity-v2` passes the local fixed-quality UI and timeline controls; `typed-replay-host-unity-v1` passes the same host controls after a real native 9 Hz point-class request is acknowledged in scene state. These are Editor/software receipts, not emulator or hardware acceptance.
 
 Step/timeline interaction follow-up: original-source stepping cancels any queued seek and its pending resume, while changing timelines explicitly requests paused playback at the new range minimum. `Builds/standalone/replay-step-unity-v1` and `replay-step-host-unity-v1` pass the actual local/host pointer route, a step superseding a queued Play/seek, and a playing → timeline switch → paused-minimum transition. Portable lane regressions cover canceled resume ownership and explicit paused intent.
+
+
+## Development emulator walkthrough (24 October 2026)
+
+Development builds can expose an explicitly labeled **Preloaded development recording / Incomplete export · playback preview** card under **Connect → Open recording** when an existing package is preloaded at `Application.persistentDataPath/DevelopmentRecordings/preloaded/`. This card invokes the normal verified package store and local presentation pipeline with the existing diagnostics opt-in. It does not install the package, change its `complete` flag, bypass integrity validation, or qualify the remaining providers. Release builds omit the entry. The normal installed library continues to reject incomplete exports.
+
+Use the package directory as-is, including `manifest.json`, indexes, query catalogs and blobs. On Android, the development location is `/sdcard/Android/data/com.rerunxr.client/files/DevelopmentRecordings/preloaded/`. The walkthrough must show remote host replay and local replay, actual controller playback/seek inputs, and local progress after stopping the owned walkthrough host. Keep raw capture, observation receipts, package/APK identities and the final 90-second video outside Git under the configured external build root.

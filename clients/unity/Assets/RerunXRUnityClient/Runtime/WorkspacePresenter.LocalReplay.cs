@@ -130,7 +130,9 @@ namespace RerunXR.Presentation
                         ConnectionWizard?.gameObject.SetActive(false);
                     }
                 }
-                else if (Ready && !Loading && lifetime != null)
+                // Buffering freezes the clock; it must not block the lookahead that can
+                // clear that condition. Candidate staging still enforces renderer admission.
+                else if (Ready && (!Loading || session.LocalBuffering) && lifetime != null)
                     localPreparationTask = session.AdvanceLocalAsync(lifetime.Token);
             }
             catch (Exception error)

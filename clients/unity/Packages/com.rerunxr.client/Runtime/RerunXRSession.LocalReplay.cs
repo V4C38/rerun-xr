@@ -31,12 +31,6 @@ namespace RerunXR.Client
         public void PumpLocalClock()
         {
             if(!IsLocal||localClock==null)return;
-            // A frame can miss a boundary before the next lookahead has even been admitted.
-            // A staged candidate permits clock progress only through its own covered interval.
-            long? deadline=localPlaybackCandidate&&localCandidateStaged?PendingLocalFrame?.NextCursor:presentedLocalFrame?.NextCursor;
-            if(localPlayingIntent&&!localUnderrun&&deadline.HasValue&&localClock.Cursor>=deadline.Value){
-                localUnderrun=true;localClock.BufferAt(presentedLocalFrame!.Cursor);
-            }
             ApplyLocalTime();
         }
         double localSpeed = 1;
@@ -185,7 +179,16 @@ namespace RerunXR.Client
         void ApplyLocalTime()
         {
             if (localClock == null || presentedLocalFrame == null) return;
-            Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = localClock.Cursor, mode = localClock.Playing ? "playing" : "paused", speed = localSpeed, ts_server = Now });
+            // Sample once: another clock read after testing the admission deadline can
+            // cross a boundary during a frame stall and publish an uncovered cursor.
+            long cursor=localClock.Cursor;
+            long? deadline=localPlaybackCandidate&&localCandidateStaged?PendingLocalFrame?.NextCursor:presentedLocalFrame.NextCursor;
+            if(localPlayingIntent&&!localUnderrun&&deadline.HasValue&&cursor>=deadline.Value)
+            {
+                localUnderrun=true;localClock.BufferAt(presentedLocalFrame.Cursor);
+                cursor=presentedLocalFrame.Cursor;
+            }
+            Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = cursor, mode = localClock.Playing ? "playing" : "paused", speed = localSpeed, ts_server = Now });
         }
         public void MarkPresented(long revision)
         {

@@ -39,7 +39,10 @@ class Desktop:
     def focus(self):
         if not self.permissions()["input"]:
             raise RuntimeError("Enable Accessibility for this session's terminal/app")
-        subprocess.run(["osascript", "-e", 'tell application "System Events" to tell process "qemu-system-aarch64" to set frontmost to true'], check=True, capture_output=True)
+        subprocess.run(["osascript", "-e", 'tell application "System Events" to tell process "qemu-system-aarch64"',
+                        "-e", "set frontmost to true",
+                        "-e", 'perform action "AXRaise" of window "PICO Emulator - 6.1.0"',
+                        "-e", "end tell"], check=True, capture_output=True)
         time.sleep(.3)
 
     def post(self, event):

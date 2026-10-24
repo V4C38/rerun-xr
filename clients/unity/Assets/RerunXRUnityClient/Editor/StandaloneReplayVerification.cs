@@ -63,7 +63,7 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p,bool switches)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=localIdentity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,local_host_handshake=false,canonical_images=true,camera_plane=true,costmap_texture=true,scalar_channels=4,reverse_seek=true,app_pause_resume=true,coherent_revisions=true,source_switches=switches?new[]{"local","host","local","host"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=localIdentity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,local_host_handshake=false,canonical_images=true,camera_plane=true,costmap_texture=true,scalar_channels=4,reverse_seek=true,app_pause_resume=true,missed_lookahead_recovered=true,coherent_revisions=true,source_switches=switches?new[]{"local","host","local","host"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_STANDALONE_PASS");EditorApplication.Exit(0);
         }
         static async Task ExerciseLocalLifecycle(WorkspacePresenter p)
@@ -79,6 +79,11 @@ namespace RerunXR.Spikes.Editor
             await p.Session.SetPlayingAsync(false,CancellationToken.None);
             await p.Session.SeekAsync(p.Session.ActiveTimeline.name,first,CancellationToken.None,false);
             await p.Session.SetPlayingAsync(true,CancellationToken.None);
+            // Stall the real presentation thread past the next source boundary before
+            // its Update can admit lookahead. Recovery must come from the presenter loop.
+            Thread.Sleep(250);
+            p.Session.PumpLocalClock();
+            Require(p.Session.LocalBuffering,"test did not induce a missed lookahead deadline");
         }
         static async Task ConfigureHost(WorkspacePresenter p)
         {
@@ -133,6 +138,10 @@ namespace RerunXR.Spikes.Editor
                 Require(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation failed");
                 if(stage==0){Require(p.ConnectionWizard!=null,"source chooser missing");p.ConnectionWizard.Reopen();Require(p.ConnectionWizard.TryControlRect("local-library",out var localButton),"Open recording action missing");Require(p.ConnectionWizard.TryControlRect("manual",out var hostButton)&&!localButton.Overlaps(hostButton),"source actions overlap");p.ConnectionWizard.ShowLocalLibrary();Require(p.ConnectionWizard.Page=="local-library","offline library page missing");request=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=1;return;}
                 if(stage>=5){AdvanceSwitch(p);return;}
+                // Editor callbacks can run between presentation ticks. Sample the local
+                // clock's admission deadline before checking its published time facts.
+                if(stage==4)p.Session.PumpLocalClock();
+                if(stage==4)Require(EditorApplication.timeSinceStartup-playStarted<120,"local playback did not recover from missed lookahead: "+p.Session.LocalReplayDiagnostics);
                 if(!Settled(p)||++stable<8)return;
                 Verify(p);
                 if(stage==1)
@@ -151,7 +160,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==4)
                 {
                     if(p.Session.Timeline.Current.t!=last||p.Session.Timeline.Current.mode!="paused") {
-                        Require(EditorApplication.timeSinceStartup-playStarted<15,"local playback did not pause at interval end: "+p.Session.LocalReplayDiagnostics);return;
+                        Require(EditorApplication.timeSinceStartup-playStarted<120,"local playback did not pause at interval end: "+p.Session.LocalReplayDiagnostics);return;
                     }
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"local-playback-end.png"));
                     if(Switches){Directory.CreateDirectory(Control);File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=5;stable=0;return;}

@@ -166,6 +166,25 @@ pub fn normalize_scene(scene: &Value, temporal: bool) -> Result<(Value, Vec<Scen
         parts.extend(attachments);
         for part in &mut parts {
             let kind = part["kind"].as_str().context("Missing kind")?.to_owned();
+            if kind == "table" {
+                ensure!(
+                    part.pointer("/params/table/cursor").and_then(Value::as_i64) == Some(cursor),
+                    "Table descriptor cursor is not viewer query context"
+                );
+                anchors.push(SceneAnchor {
+                    view_id,
+                    entity_idx,
+                    kind: kind.clone(),
+                    pointer: "/params/table/cursor".into(),
+                    anchor: QueryAnchor {
+                        clock: AnchorClock::Cursor,
+                        floor: None,
+                    },
+                });
+                *part
+                    .pointer_mut("/params/table/cursor")
+                    .context("Missing table query cursor")? = json!(0);
+            }
             let source_hz = part["rate"]["source_hz"].as_f64().unwrap_or(0.);
             let class = match kind.as_str() {
                 "points" => Some("points"),
@@ -309,6 +328,9 @@ pub fn materialize_scene(scene: &Value, anchors: &[SceneAnchor], cursor: i64) ->
 }
 
 fn valid_pointer(pointer: &str) -> bool {
+    if pointer == "/params/table/cursor" {
+        return true;
+    }
     let tokens: Vec<_> = pointer.split('/').collect();
     match tokens.as_slice() {
         ["", "params", "sample_t" | "sample_time"]
@@ -329,6 +351,26 @@ fn valid_pointer(pointer: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn table_cursor_tracks_exact_viewer_time_without_changing_source_rows() -> Result<()> {
+        let scene = json!({"t":1800000000000000001_i64,"class_rates":{},"entities":[{"view_id":9,"entity_idx":3,"kind":"table","params":{"table":{"cursor":1800000000000000001_i64,"timeline":"frame","epoch":"table_original"}}}]});
+        let (normalized, anchors) = normalize_scene(&scene, true)?;
+        assert_eq!(anchors.len(), 1);
+        let restored = materialize_scene(&normalized, &anchors, 1800000000000000002)?;
+        assert_eq!(
+            restored["entities"][0]["params"]["table"]["cursor"],
+            1800000000000000002_i64
+        );
+        assert_eq!(
+            restored["entities"][0]["params"]["table"]["timeline"],
+            "frame"
+        );
+        assert_eq!(
+            materialize_scene(&normalized, &anchors, 1800000000000000001)?,
+            scene
+        );
+        Ok(())
+    }
     #[test]
     fn arbitrary_cursors_restore_anchors_and_preserve_rgbd_association() -> Result<()> {
         let scene = json!({"t":333333333,"class_rates":{"points":3,"images":10,"depth":5},"entities":[

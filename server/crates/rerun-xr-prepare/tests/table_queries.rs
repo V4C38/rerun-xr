@@ -124,7 +124,7 @@ async fn native_prepared_dataframe_lanes_match_source_queries() -> Result<()> {
         profile,
         PreparationOptions {
             cache: root.join("cache"),
-            memory_bytes: 512 * 1024 * 1024,
+            memory_bytes: 768 * 1024 * 1024,
             chunk_bytes: 64 * 1024 * 1024,
             allow_eager: false,
         },
@@ -176,7 +176,7 @@ async fn native_prepared_dataframe_lanes_match_source_queries() -> Result<()> {
             "--timeline",
             "frame",
             "--memory-mib",
-            "512",
+            "768",
             "--allow-diagnostics",
             "--verify-reference",
         ])

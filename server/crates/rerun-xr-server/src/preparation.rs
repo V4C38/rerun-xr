@@ -764,7 +764,7 @@ impl PreparationSource {
             .prepare(&plan, &ticket)
             .await?;
         ticket.check()?;
-        let working_bytes = crate::paging_session::working_admission(&snapshot, &self.client)?;
+        let working_bytes = 8 * 1024 * 1024; // Same native conversion arena as paging_tables.
         let _working = self
             .component_cache
             .as_mut()

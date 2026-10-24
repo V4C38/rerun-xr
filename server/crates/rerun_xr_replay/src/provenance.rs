@@ -187,7 +187,7 @@ pub fn normalize_scene(scene: &Value, temporal: bool) -> Result<(Value, Vec<Scen
             }
             let source_hz = part["rate"]["source_hz"].as_f64().unwrap_or(0.);
             let class = match kind.as_str() {
-                "points" => Some("points"),
+                "points" | "labels" => Some("points"),
                 "image" => Some("images"),
                 // Typed depth exposes the actual selected row, used for RGB registration.
                 // It must remain literal; legacy depth requires its own classification.
@@ -200,6 +200,20 @@ pub fn normalize_scene(scene: &Value, temporal: bool) -> Result<(Value, Vec<Scen
                     "/params/sample_time".into(),
                     class,
                     source_hz,
+                    &mut anchors,
+                )?;
+            }
+            if kind == "labels" {
+                // Annotation content and placement can be sampled from different components.
+                // Each query anchor therefore retains its own source rate policy.
+                let content_source_hz = part["params"]["content_source_hz"]
+                    .as_f64()
+                    .context("Missing label content source rate")?;
+                context.encode_field(
+                    part,
+                    "/params/content_sample_time".into(),
+                    "points",
+                    content_source_hz,
                     &mut anchors,
                 )?;
             }
@@ -341,7 +355,11 @@ fn valid_pointer(pointer: &str) -> bool {
     }
     let tokens: Vec<_> = pointer.split('/').collect();
     match tokens.as_slice() {
-        ["", "params", "sample_t" | "sample_time"]
+        [
+            "",
+            "params",
+            "sample_t" | "sample_time" | "content_sample_time",
+        ]
         | ["", "params", "pose_delivery", "sample_time"] => true,
         [
             "",
@@ -406,6 +424,26 @@ mod tests {
         );
         assert!(materialize_scene(&normalized, &anchors, 0).is_err());
         assert_eq!(normalized["entities"][0]["params"]["sample_time"], 0);
+        Ok(())
+    }
+    #[test]
+    fn nested_labels_reconstruct_independent_content_and_placement_clocks() -> Result<()> {
+        let cursor = 8_312_877_000_000_i64;
+        let scene = json!({"t":cursor,"class_rates":{"points":10},"entities":[
+            {"view_id":1,"entity_idx":2,"kind":"mesh","params":{},"attachments":[
+                {"kind":"labels","rate":{"source_hz":30},"params":{
+                    "sample_time":8_312_800_000_000_i64,
+                    "content_sample_time":cursor,"content_source_hz":0,
+                    "source_row_time":17}}
+            ]}
+        ]});
+        let (normalized, anchors) = normalize_scene(&scene, true)?;
+        assert_eq!(materialize_scene(&normalized, &anchors, cursor)?, scene);
+        let later = materialize_scene(&normalized, &anchors, cursor + 1)?;
+        let params = &later["entities"][0]["attachments"][0]["params"];
+        assert_eq!(params["content_sample_time"], cursor + 1);
+        assert_eq!(params["sample_time"], 8_312_800_000_000_i64);
+        assert_eq!(params["source_row_time"], 17);
         Ok(())
     }
     #[test]

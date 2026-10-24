@@ -58,7 +58,7 @@ namespace RerunXR.Client.Packages
         static JProperty Destination(JObject part, string pointer)
         {
             var parameters = part["params"] as JObject ?? throw new InvalidDataException("Missing anchor parameters");
-            if (pointer == "/params/sample_time" || pointer == "/params/sample_t")
+            if (pointer == "/params/sample_time" || pointer == "/params/sample_t" || pointer == "/params/content_sample_time")
                 return parameters.Property(pointer.Substring(8)) ?? throw new InvalidDataException("Missing anchor field");
             if (pointer == "/params/table/cursor")
             {

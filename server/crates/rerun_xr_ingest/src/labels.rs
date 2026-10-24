@@ -23,6 +23,7 @@ pub struct Label {
 pub struct LabelEntity {
     pub source_kind: String,
     pub content_sample_time: i64,
+    pub content_source_hz: f64,
     pub path: String,
     pub sample_time: i64,
     pub source_hz: f64,
@@ -281,6 +282,7 @@ impl StoreHub {
                         result.entities.push(LabelEntity {
                             source_kind: "TransformAxes3D".into(),
                             content_sample_time: sample.time,
+                            content_source_hz: sample.source_hz,
                             path: path.to_string(),
                             sample_time: sample.time,
                             source_hz: sample.source_hz,
@@ -788,6 +790,7 @@ impl StoreHub {
                 let mut entity = LabelEntity {
                     source_kind: prefix.unwrap_or("ros_label").into(),
                     content_sample_time: content_time,
+                    content_source_hz: content.as_ref().map_or(0., |sample| sample.source_hz),
                     path: path.to_string(),
                     sample_time: sample.time,
                     source_hz: sample.source_hz,

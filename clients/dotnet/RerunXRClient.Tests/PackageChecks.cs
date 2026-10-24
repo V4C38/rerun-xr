@@ -132,6 +132,11 @@ static class PackageChecks
         Check((long)restored["entities"]![0]!["params"]!["sample_time"]! == 666666666 && (long)restored["entities"]![0]!["params"]!["color_sample_time"]! == 123, "Query provenance changed RGB-D source association");
         Check((long)scene["entities"]![0]!["params"]!["sample_time"]! == 0, "Materialization mutated canonical scene");
         Reject(() => PackageProvenance.Materialize(scene, metadata, 0));
+        var labelScene = JObject.Parse("{\"entities\":[{\"view_id\":1,\"entity_idx\":2,\"kind\":\"mesh\",\"params\":{},\"attachments\":[{\"kind\":\"labels\",\"params\":{\"content_sample_time\":0,\"source_row_time\":17}}]}]}");
+        var labelMetadata = JObject.Parse("{\"query_anchors\":[{\"view_id\":1,\"entity_idx\":2,\"kind\":\"labels\",\"pointer\":\"/params/content_sample_time\",\"anchor\":{\"clock\":{\"mode\":\"cursor\"}}}]}");
+        var labelLater = PackageProvenance.Materialize(labelScene, labelMetadata, 8312877000001);
+        Check((long)labelLater["entities"]![0]!["attachments"]![0]!["params"]!["content_sample_time"]! == 8312877000001, "Nested label content query clock was frozen");
+        Check((long)labelLater["entities"]![0]!["attachments"]![0]!["params"]!["source_row_time"]! == 17, "Literal label source row changed");
         var anchor = (JObject)metadata["query_anchors"]![0]!["anchor"]!;
         anchor["floor"] = null;
         Reject(() => PackageProvenance.Materialize(scene, metadata, long.MinValue));

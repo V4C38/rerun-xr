@@ -35,7 +35,7 @@ struct Args {
 }
 #[derive(Subcommand)]
 enum Command {
-    Export(Export),
+    Export(Box<Export>),
     Inspect {
         #[arg(long)]
         package: PathBuf,
@@ -468,7 +468,14 @@ async fn export(args: Export) -> Result<()> {
                 json!({"query_anchors":anchors,"auxiliary":frame.auxiliary}),
             )?;
             count += 1;
+            if count.is_multiple_of(256) {
+                eprintln!(
+                    "Prepared {name}: {count} candidates; cursor={target}; elapsed={:.1}s",
+                    started.elapsed().as_secs_f64()
+                );
+            }
         }
+        eprintln!("Prepared {name}: {count} candidates; staging package indexes");
         timeline.finish()?;
         probe_output.flush()?;
         drop(probe_output);
@@ -617,6 +624,7 @@ async fn export(args: Export) -> Result<()> {
     verify(&package, true)?;
     let mut reference_targets = 0_u64;
     if args.verify_reference {
+        eprintln!("Checking original-source candidate boundaries and random interiors");
         let mut random = args.verification_seed;
         for (number, path) in reference_paths.iter().enumerate() {
             let dir = timeline::read_directory(
@@ -637,6 +645,12 @@ async fn export(args: Export) -> Result<()> {
                 {
                     verify_target(&mut source, &package, &dir, target).await?;
                     reference_targets += 1;
+                    if reference_targets.is_multiple_of(256) {
+                        eprintln!(
+                            "Verified {reference_targets} original-source targets; elapsed={:.1}s",
+                            started.elapsed().as_secs_f64()
+                        );
+                    }
                 }
             }
             for _ in 0..args.random_probes {
@@ -665,7 +679,7 @@ async fn export(args: Export) -> Result<()> {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Args::parse().command {
-        Command::Export(args) => export(args).await,
+        Command::Export(args) => export(*args).await,
         Command::Inspect { package } => {
             let reader = open_package(&package)?;
             println!(

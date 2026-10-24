@@ -136,7 +136,7 @@ pub fn annotations(
         let idx = client.entities[&entity.path];
         // A separate part retains annotation rate and diagnostics beside geometry.
         entities.push(json!({"entity_idx":idx,"view_id":0,"kind":"labels","blob_ids":[],"labels":entity.labels,
-            "params":{"source_kind":entity.source_kind,"content_sample_time":entity.content_sample_time,"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,
+            "params":{"source_kind":entity.source_kind,"content_sample_time":entity.content_sample_time,"content_source_hz":entity.content_source_hz,"entity_path":entity.path,"reason":entity.reason,"sample_time":entity.sample_time,
                 "reduced_candidates":labels.reduced_candidates,"truncated_text":labels.truncated_text,"reduced_diagnostics":labels.reduced_diagnostics},
             "rate":{"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz}}));
     }

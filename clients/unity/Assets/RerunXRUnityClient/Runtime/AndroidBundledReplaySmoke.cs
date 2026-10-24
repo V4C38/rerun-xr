@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,6 +19,8 @@ namespace RerunXR.Presentation
         WorkspacePresenter presenter;CancellationTokenSource lifetime;Task operation;
         readonly JArray results=new JArray();BundledRecordingInfo current;
         int index,stage,stable;double started,sourceStarted,nextReport;bool finished,wasCached;
+        readonly HashSet<ulong> playingCameras=new HashSet<ulong>();
+        double playStarted,playSampleAt,bufferingSeconds,restartStarted;long playFirst,playEnd,uploadBaseline,playUploads;bool sawPlaying;
         long firstCursor,seekCursor;JObject firstProof;double captureDeadline;string capturePath;int captureFrame;JObject captureFront;
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Initialize()
@@ -35,7 +38,7 @@ namespace RerunXR.Presentation
         bool Settled()=>presenter.Ready&&!presenter.Loading&&presenter.motion.ContentReady&&presenter.motion.Opacity>.99f&&presenter.Session?.IsLocal==true&&presenter.Session.PresentedRevision==presenter.Session.SceneRevision&&presenter.Session.LocalPresentationCoversCursor;
         void Write(string result,Exception error=null)
         {
-            var report=new JObject{["schema"]=1,["result"]=result,["same_process"]=true,["process_session"]=started.ToString("R",System.Globalization.CultureInfo.InvariantCulture),["frame"]=Time.frameCount,["elapsed_seconds"]=Time.realtimeSinceStartupAsDouble-started,["stage"]=stage,["source_index"]=index,["source"]=current?.Id,["streaming_assets"]=Bounded(Application.streamingAssetsPath),["ready"]=presenter?.Ready??false,["loading"]=presenter?.Loading??false,["local"]=presenter?.Session?.IsLocal??false,["status"]=Bounded(presenter?.Status),["presentation_error"]=Bounded(presenter?.PresentationError),["menu_page"]=presenter?.ConnectionWizard?.Page,["sources"]=results.DeepClone(),["error"]=error==null?JValue.CreateNull():new JValue(Bounded(error.ToString(),4096)),["hardware_verified"]=false};
+            var report=new JObject{["schema"]=1,["result"]=result,["same_process"]=true,["process_session"]=started.ToString("R",System.Globalization.CultureInfo.InvariantCulture),["frame"]=Time.frameCount,["elapsed_seconds"]=Time.realtimeSinceStartupAsDouble-started,["stage"]=stage,["source_index"]=index,["source"]=current?.Id,["streaming_assets"]=Bounded(Application.streamingAssetsPath),["ready"]=presenter?.Ready??false,["loading"]=presenter?.Loading??false,["local"]=presenter?.Session?.IsLocal??false,["status"]=Bounded(presenter?.Status),["presentation_error"]=Bounded(presenter?.PresentationError),["menu_page"]=presenter?.ConnectionWizard?.Page,["sources"]=results.DeepClone(),["playing_camera_identities"]=playingCameras.Count,["playing_intent"]=presenter?.Session?.LocalPlayingIntent??false,["presented_cursor"]=presenter?.Session?.Timeline.Current.t.ToString(),["error"]=error==null?JValue.CreateNull():new JValue(Bounded(error.ToString(),4096)),["hardware_verified"]=false};
             string path=Path.Combine(Application.persistentDataPath,"bundled-replay-smoke.json");
             File.WriteAllText(path,report.ToString(Formatting.None));
         }
@@ -88,6 +91,41 @@ namespace RerunXR.Presentation
                     Need(!wasCached,"Cold bundled smoke requires cleared app data before launch: "+current.Id);
                     presenter.ConnectionWizard.ShowLocalLibrary();operation=presenter.OpenBundledRecordingAsync(current,lifetime.Token);stage=1;stable=0;return;
                 }
+                // Playing can legitimately report Loading during bounded lookahead uploads.
+                // Observe play/end/restart before the paused Settled gate.
+                if(stage==4)
+                {
+                    Need(Math.Abs(presenter.Session.Timeline.Current.speed-1)<.0001,"Go2 requested1x playback speed not applied");
+                    playStarted=playSampleAt=Time.realtimeSinceStartupAsDouble;playFirst=presenter.Session.Timeline.Current.t;playEnd=presenter.Session.ActiveTimeline.Bounds.End;
+                    bufferingSeconds=0;uploadBaseline=presenter.images.CompletedUploadCount;playUploads=0;playingCameras.Clear();sawPlaying=false;
+                    presenter.TogglePlayback();stage=5;return;
+                }
+                if(stage==5)
+                {
+                    double now=Time.realtimeSinceStartupAsDouble;Need(now-playStarted<120,"Go2 finite playback deadline");
+                    if(presenter.Session.LocalBuffering)bufferingSeconds+=Math.Max(0,now-playSampleAt);playSampleAt=now;
+                    if(presenter.Session.LocalPlayingIntent)
+                    {
+                        playUploads+=Math.Max(0,presenter.images.CompletedUploadCount-uploadBaseline);
+                        sawPlaying=true;var camera=presenter.Session.Scene.Representations.FirstOrDefault(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]=="/world/color_image");
+                        if(camera!=null&&presenter.images.TryPresented(camera.Key,out var id,out var resource,out var snapshot)&&resource.Texture.IsCreated()&&presenter.images.PlaneVisible(snapshot))playingCameras.Add(id);
+                    }
+                    uploadBaseline=presenter.images.CompletedUploadCount;
+                    if(presenter.Session.Timeline.Current.t<playEnd||presenter.Session.Timeline.Current.mode!="paused")return;
+                    Need(!presenter.Session.LocalPlayingIntent,"Go2 finite end retained playing intent");
+                    if(!presenter.Session.LocalPresentationCoversCursor)return;
+                    long uploads=playUploads;
+                    Need(sawPlaying&&playingCameras.Count>=3&&uploads>=3,"Go2 play did not present3 original camera identities and complete3 uploads");
+                    firstProof["playback"]=new JObject{["requested_speed"]=1,["actual_speed"]=presenter.Session.Timeline.Current.speed,["source_elapsed_seconds"]=(playEnd-playFirst)/1e9,["wall_elapsed_seconds"]=now-playStarted,["buffering_wall_seconds"]=bufferingSeconds,["presented_camera_identities"]=playingCameras.Count,["completed_image_uploads"]=uploads,["paused_at_finite_end"]=true,["finite_end_playing_intent"]=false,["real_time_performance_claim"]=false};
+                    restartStarted=now;presenter.TogglePlayback();stage=6;return;
+                }
+                if(stage==6)
+                {
+                    Need(Time.realtimeSinceStartupAsDouble-restartStarted<30&&Time.realtimeSinceStartupAsDouble-playStarted<120,"Go2 restart playback deadline");
+                    if(!presenter.Session.LocalPlayingIntent||presenter.Session.Timeline.Current.t>=playEnd)return;
+                    firstProof["playback"]["play_at_end_restarted"]=true;firstProof["playback"]["restart_cursor"]=presenter.Session.Timeline.Current.t.ToString();
+                    operation=PauseAndResetGo2();stage=7;stable=0;return;
+                }
                 if(stage==3)
                 {
                     Need(Time.realtimeSinceStartupAsDouble<captureDeadline,"Actual Android screenshot timed out: "+current.Id);
@@ -108,9 +146,16 @@ namespace RerunXR.Presentation
                     }
                     QueueCapture();return;
                 }
-                if(stage==2){var after=Proof();Need(presenter.Session.Timeline.Current.t==seekCursor,"Same-app seek did not present requested original time");firstProof["seek_presented_cursor"]=seekCursor.ToString();firstProof["seek_cursor_changed"]=firstCursor!=seekCursor;firstProof["after_seek"]=after;QueueCapture();}
+                if(stage==7){Need(!presenter.Session.LocalPlayingIntent&&presenter.Session.Timeline.Current.t==presenter.Session.ActiveTimeline.Bounds.Start,"Go2 pause/reset retained future playback lookahead");firstProof["playback"]["paused_and_reset_before_capture"]=true;QueueCapture();return;}
+                if(stage==2){var after=Proof();Need(presenter.Session.Timeline.Current.t==seekCursor,"Same-app seek did not present requested original time");firstProof["seek_presented_cursor"]=seekCursor.ToString();firstProof["seek_cursor_changed"]=firstCursor!=seekCursor;firstProof["after_seek"]=after;if(current.Id=="go2-moving"){operation=presenter.Session.SetSpeedAsync(1,lifetime.Token);stage=4;}else QueueCapture();}
             }
             catch(Exception error){finished=true;lifetime.Cancel();try{Write("failed",error);}finally{Debug.LogError("RERUN_XR_BUNDLED_SMOKE_FAILED "+Bounded(error.Message));enabled=false;}}
+        }
+        async Task PauseAndResetGo2()
+        {
+            await presenter.Session.SetPlayingAsync(false,lifetime.Token);
+            var timeline=presenter.Session.ActiveTimeline;
+            await presenter.Session.SeekAsync(timeline.name,timeline.Bounds.Start,lifetime.Token,false);
         }
         void QueueCapture()
         {

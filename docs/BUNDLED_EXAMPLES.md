@@ -69,8 +69,8 @@ reconstruction, avoiding repeated application of earlier deltas.
 
 All four original-source gates passed, including all 54,030 exact URDF
 boundary/interior targets. The accepted manifests match the GPU-tested files
-and the four archives in the actual APK. The final APK measures 181,553,200
-bytes (173.14 MiB), below the 250 MiB cap. Cold extraction, rendered examples,
+and the four archives in the actual APK. The final APK measures 181,573,680
+bytes (173.16 MiB), below the 250 MiB cap. Cold extraction, rendered examples,
 source switching and Go2 end/restart were exercised in the Android emulator.
 
 These remain explicitly incomplete development previews, not hardware or

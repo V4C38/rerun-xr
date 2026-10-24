@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: prepared offline tables, application navigation and replay responsiveness.** Expanded native distribution qualification and the contiguous 24-hour software soak remain separate qualification work. Standalone source importing and source-bound goal feedback pass their complete software feature gates. Preserve accepted replay, renderer, control and lifecycle regressions while qualifying final artifacts on main.
+**Current delivery: movable XR panels, bundled offline examples, application navigation and replay.** Expanded native distribution qualification and the contiguous 24-hour software soak remain separate qualification work. Standalone source importing and source-bound goal feedback pass their complete software feature gates. Preserve accepted replay, renderer, control and lifecycle regressions while qualifying final artifacts on main. Local playback throughput remains unfinished; the emulator measurement below is not real-time acceptance.
 Go2 G1–G6 software acceptance remains
 recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
@@ -18,7 +18,7 @@ gates are tracked separately.
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
 | M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | 24-hour software soak, sustained Unity/device stress and hardware acceptance |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | Real-time local playback throughput, 24-hour software soak, sustained Unity/device stress and hardware acceptance |
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
 | M6 — Write-back/sync | Picking, inspector/rates, DimOS controls, source-bound goal feedback and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
@@ -30,6 +30,63 @@ established here.
 The sections below are historical implementation/verification notes. Older uses of
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
+
+## Movable panels and bundled examples (October 24)
+
+Every common panel now has a bottom drag bar and lower-corner uniform scaling,
+following the [Apple window-control reference](https://support.apple.com/en-us/118515).
+Free XYZ placement and scale persist. Optional panels minimize in place or close
+and reopen through Panels. Facing settles smoothly. The timeline sits ahead of
+and below the data, with separated controls; the larger entity browser defaults
+left with 60-pixel rows and eye targets. Workspace data supports grab and scale.
+
+The nonmodal Home menu uses official Rerun branding, a shallow hero, one Back
+stack, thumbnails and default-on example content. Menu access uses either palm
+in XR and a viewport-edge control in the emulator. Android adaptive, round and
+legacy launcher icons use the official artwork. The default menu is placed ahead
+of the MRI so volume rendering does not cover its controls.
+
+All four requested examples are bundled offline: full ARKitScenes geometry and
+RGB-D, original 512×512×212 MRI plus exact tensor slices, the full 299.97-second
+URDF animation, and a moving 30-second original Go2 interval. Source comparisons,
+exact extraction, production GPU rendering, reverse seeks, source switching and
+end/restart checks pass. URDF retains all 13 visuals and passed 54,030 original
+source probes. See [bundle sizes, acceptance and limits](BUNDLED_EXAMPLES.md).
+
+The integrated native suite passes 711 tests (24 explicitly ignored), strict
+Clippy and formatting. The managed suite and 36 Python tests pass. Focused Unity
+checks cover panel geometry/input, persistence, navigation, original MRI pixels
+and actual Go2/ARKit/URDF GPU presentation. The Android cold-open run presents all
+four examples in one process and returns Home; its four PNGs contain the actual
+rendered frames. Evidence is retained under
+`Builds/standalone/ui-usability-20261024`.
+
+Native verification now reuses bounded forward reconstruction without removing
+targets. Decoded model caches use byte-aware LRU and charged ownership across
+paged snapshots. Repeated original URDF seeks reuse 13 models instead of 53
+conversions. The pinned official SHA backend preserves all digests and measured
+6.46× faster hashing on the retained mesh payload on this Mac.
+
+Paged replay Pause now acknowledges the last committed front without requesting
+another conversion arena. It fences old playing work, retains pending manual seek
+and settings intent, and publishes a truthful paused clock when memory admission
+rejects playback. The native regression holds the remaining source budget,
+checks late-frame rejection, and verifies resume after releasing pressure.
+The final Android APK also passes local Go2 → pinned Rust server → Play/Pause
+→ local Go2 → Home in one process. Its host playback proof observes 16 completed
+camera identities and 20 image uploads across 3.05 source seconds, then verifies
+a settled paused scene and the original local manifest after returning.
+
+The final signed APK is `Builds/standalone/ui-usability-20261024/`
+`android-final-v4/audio/rerun-xr-replay.apk` (181,573,680 bytes; SHA-256
+`e52b7a8ae70c9b5c534849921d9050b20873a2d5b141fc69bb9e6ae003202778`).
+Archive/source identities, Android package guards, signature and alignment pass.
+APK compaction preserves every application payload and the existing signer.
+
+Playback performance remains open: in the final emulator example run, 15 Go2
+source seconds took 64.59 wall seconds, including 31.73 seconds buffering.
+The displayed 1× rate is not a real-time throughput claim. Packages retain
+`complete:false`; HMD testing and video recording were excluded.
 
 ## Offline replay tables and application navigation (October 24)
 

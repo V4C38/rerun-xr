@@ -20,7 +20,7 @@ separate native symbols package as diagnostic evidence. It is not replay content
 Incremental Android packaging can retain holes from replaced ZIP entries.
 `scripts/compact-development-apk.py --apk <apk> --build-tools <SDK/build-tools/version>`
 streams a compact archive, aligns it and signs it with the existing Android debug
-key. It rejects non-development or multiple signers and verifies every application
+key. It accepts only a single Android Debug signer and verifies every application
 payload, the original certificate, the new signature and alignment before replacing
 the input. Signing metadata is the only permitted logical entry change. Its adjacent
 `.compaction.json` binds both artifact hashes. Run the package and size guards on the

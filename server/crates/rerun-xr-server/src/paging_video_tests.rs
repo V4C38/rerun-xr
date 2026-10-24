@@ -632,18 +632,17 @@ async fn paged_playback_failure_and_mode_only_pause_acknowledge_the_retained_fro
     assert_eq!(ack["mode"], "paused");
     assert_eq!(ack["t"], last_scene);
     if let Ok(Some(Ok(frame))) = tokio::time::timeout(Duration::from_millis(200), peer.next()).await
+        && frame.is_text()
     {
-        if frame.is_text() {
-            let value: Value = serde_json::from_str(frame.to_text()?)?;
-            if value["type"] == "time" {
-                assert_eq!(value["mode"], "paused");
-                assert_eq!(value["t"], last_scene);
-            }
-            ensure!(
-                value["type"] != "error",
-                "Pure Pause attempted fresh admission: {value}"
-            );
+        let value: Value = serde_json::from_str(frame.to_text()?)?;
+        if value["type"] == "time" {
+            assert_eq!(value["mode"], "paused");
+            assert_eq!(value["t"], last_scene);
         }
+        ensure!(
+            value["type"] != "error",
+            "Pure Pause attempted fresh admission: {value}"
+        );
     }
     // A resource-starved Resume may reject, but must publish truthful paused
     // clock facts again rather than leave an optimistic/frozen playing mode.

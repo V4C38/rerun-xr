@@ -24,7 +24,7 @@ namespace RerunXR.Presentation.Connectivity
         public bool TryControlRect(string name,out Rect rect){var control=controls.FirstOrDefault(item=>item.Name==name);rect=control==null?default:control.Rect;return control!=null;}
         public void ShowSettings(){Reopen();Show("settings");}
         readonly List<Control> controls=new List<Control>();readonly List<GameObject> pageObjects=new List<GameObject>();
-        RerunTheme theme;RectTransform content;Text message,entry;CameraQrScanner scanner;RawImage preview;LanDiscovery discovery;
+        RerunTheme theme;RectTransform content;GameObject chromeRoot;Vector2 panelSize;Text message,entry;CameraQrScanner scanner;RawImage preview;LanDiscovery discovery;
         Func<ConnectionCredentials,CancellationToken,Task> connect;CancellationTokenSource operation;int generation,attempts;bool busy;string page="home",host="",pin="",input="host";float nextDiscovery;int discoveredPage;string discoverySignature="";
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject multicastLock;
@@ -39,7 +39,7 @@ namespace RerunXR.Presentation.Connectivity
             theme=style;ReloadRecent();connect=connectVerified??throw new ArgumentNullException(nameof(connectVerified));
             var canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;gameObject.AddComponent<CanvasScaler>();
             var rect=GetComponent<RectTransform>();if(rect==null)rect=gameObject.AddComponent<RectTransform>();rect.sizeDelta=new Vector2(640,570);transform.localScale=Vector3.one*.001f;
-            var chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Connect to RerunXR",new Vector2(640,570));content=rect;
+            content=rect;
             message=RerunPanelChrome.Label(content,"",new Rect(-300,182,600,65),theme,theme.Size(theme.smallSize));message.supportRichText=false;message.alignment=TextAnchor.UpperLeft;
             scanner=gameObject.AddComponent<CameraQrScanner>();scanner.Found+=FoundCode;scanner.StateChanged+=()=>{if(page=="scan")SetMessage(scanner.Message);};
             discovery=new LanDiscovery();AcquireMulticast();discovery.Start();Show("home");
@@ -55,25 +55,50 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         }
         void SetMessage(string text){if(message!=null)message.text=text.Length>512?text.Substring(0,512):text;}
-        void ClearPage(){foreach(var item in pageObjects){if(Application.isPlaying)Destroy(item);else DestroyImmediate(item);}pageObjects.Clear();controls.Clear();entry=null;preview=null;Captured=false;}
+        void ClearPage(){foreach(var item in pageObjects){if(item==null)continue;item.SetActive(false);if(Application.isPlaying)Destroy(item);else DestroyImmediate(item);}pageObjects.Clear();controls.Clear();entry=null;preview=null;Captured=false;}
         Text Label(string value,Rect rect,bool mono=false){var label=RerunPanelChrome.Label(content,value,rect,theme,theme.Size(theme.smallSize),mono);label.supportRichText=false;pageObjects.Add(label.gameObject);return label;}
         void Button(string name,string title,Rect rect,Action action)
         {
             var surface=RerunPanelChrome.Surface(content,name,rect,theme.dataWell,4);pageObjects.Add(surface.gameObject);var label=Label(title,new Rect(rect.x+5,rect.y+2,rect.width-10,rect.height-4));label.alignment=TextAnchor.MiddleCenter;
             controls.Add(new Control{Name=name,Rect=rect,Background=surface,Action=action});
         }
+        void SetPageLayout(string target)
+        {
+            var size=target=="home"?new Vector2(640,300):new Vector2(640,570);
+            if(chromeRoot==null||panelSize!=size)
+            {
+                if(chromeRoot!=null){chromeRoot.SetActive(false);if(Application.isPlaying)Destroy(chromeRoot);else DestroyImmediate(chromeRoot);}
+                chromeRoot=new GameObject("Navigation surface",typeof(RectTransform));chromeRoot.transform.SetParent(content,false);chromeRoot.transform.SetAsFirstSibling();
+                chromeRoot.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,target=="home"?"Rerun XR":"Open a recording",size);
+                panelSize=size;content.sizeDelta=size;
+            }
+            var chrome=chromeRoot.GetComponent<RerunPanelChrome>();chrome.Title.text=target=="home"?"Rerun XR":target=="connect"?"Connect to Rerun":"Open a recording";
+            message.rectTransform.anchoredPosition=target=="home"?new Vector2(0,85):target=="compare"?new Vector2(0,55):new Vector2(0,214.5f);
+            message.rectTransform.sizeDelta=target=="home"?new Vector2(600,36):target=="compare"?new Vector2(600,350):new Vector2(600,65);
+        }
+        void NavigateHome(){if(page=="recordings"&&recordingBrowser?.Invoke()?.Pending==true)cancelRecording?.Invoke();CancelOperation();}
+        void AddMainMenuControl(Action action=null){Button("main-menu","Main menu",new Rect(168,249,132,24),action??NavigateHome);}
+        public void ShowConnectionOptions(){Reopen();Show("connect");}
         void Show(string target)
         {
-            ClearPage();page=target;message.rectTransform.anchoredPosition=target=="compare"?new Vector2(0,55):new Vector2(0,214.5f);message.rectTransform.sizeDelta=target=="compare"?new Vector2(600,350):new Vector2(600,65);
+            ClearPage();page=target;SetPageLayout(target);
             if(target!="scan"&&scanner.State!=CameraScanState.Stopped)scanner.Cancel();
             if(target=="home")
             {
-                SetMessage("Open the host status page to view its PIN or QR code. Pairing requires matching codes on both devices.");
+                SetMessage("Choose how to open a recording.");
+                Button("connect-rerun","Connect to Rerun",new Rect(-300,14,600,48),()=>Show("connect"));
+                Button("local-library","Local replays",new Rect(-300,-48,600,48),()=>Show("local-library"));
+                Button("preferences","Settings",new Rect(-300,-112,180,30),()=>Show("settings"));
+                if(recordingBrowser?.Invoke()?.HasCatalog==true)Button("recordings","Host recordings",new Rect(-108,-112,204,30),ShowRecordings);
+                if(CanReturnToRecording)Button("return-recording","Back to replay",new Rect(108,-112,192,30),ReturnToRecording);
+            }
+            else if(target=="connect")
+            {
+                SetMessage("Use the host IP/PIN or scan its QR code.");
                 Button("manual","Enter host IP + PIN",new Rect(-300,124,290,42),()=>{input="host";Show("manual");});Button("scan","Scan QR code",new Rect(10,124,290,42),()=>{Show("scan");scanner.Begin();});
                 Button("paste","Paste connect code",new Rect(-300,72,290,42),PasteCode);Button("relay","Find host by PIN",new Rect(10,72,290,42),()=>{input="pin";Show("relay");});
-                Button("local-library","Open recording",new Rect(-300,20,600,38),()=>Show("local-library"));
-                DrawHosts();var hasRecordings=recordingBrowser?.Invoke()?.HasCatalog==true;Button("preferences","Workspace settings",new Rect(-300,-208,hasRecordings?290:600,30),()=>Show("settings"));if(hasRecordings)Button("recordings","Recordings",new Rect(10,-208,290,30),ShowRecordings);
-                if(CanReturnToRecording)Button("return-recording","Return to recording",new Rect(-300,-248,600,38),ReturnToRecording);
+                DrawHosts();Button("back","Back",new Rect(-300,-208,CanReturnToRecording?290:600,30),()=>Show("home"));
+                if(CanReturnToRecording)Button("return-recording","Back to replay",new Rect(10,-208,290,30),ReturnToRecording);
             }
             else if(target=="local-library")DrawLocalLibrary();
             else if(target=="recording-catalogue")DrawCatalogue();
@@ -103,25 +128,26 @@ namespace RerunXR.Presentation.Connectivity
                 if(target=="manual")Button("host-field","Host: "+host,new Rect(-300,130,600,36),()=>{input="host";Show("manual");});
                 Button("pin-field","PIN: "+pin,new Rect(-300,84,600,36),()=>{input="pin";Show(target);});
                 entry=Label(input=="host"?host:pin,new Rect(-300,38,600,36),true);Keyboard();
-                Button("pair","Pair",new Rect(10,-248,290,38),()=>StartPair(target=="relay"));Button("back","Back",new Rect(-300,-248,290,38),()=>Show("home"));
+                Button("pair","Pair",new Rect(10,-248,290,38),()=>StartPair(target=="relay"));Button("back","Back",new Rect(-300,-248,290,38),()=>Show("connect"));
             }
             else if(target=="scan")
             {
                 SetMessage("Allow camera access, then hold the QR code from the trusted host status page inside the view.");
                 var obj=new GameObject("Camera preview",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));obj.transform.SetParent(content,false);preview=obj.GetComponent<RawImage>();var r=obj.GetComponent<RectTransform>();r.anchorMin=r.anchorMax=new Vector2(.5f,.5f);r.pivot=new Vector2(.5f,.5f);r.anchoredPosition=new Vector2(0,-10);r.sizeDelta=new Vector2(480,320);preview.color=Color.white;pageObjects.Add(obj);
-                Button("back","Back to host IP/PIN",new Rect(-300,-248,600,38),()=>Show("home"));
+                Button("back","Back to connection",new Rect(-300,-248,600,38),()=>Show("connect"));
             }
             else if(target=="compare")
             {
                 Button("cancel","Cancel pairing",new Rect(-300,-248,600,38),CancelOperation);
             }
+            if(target!="home")AddMainMenuControl();
         }
         void DrawHosts()
         {
             Label("LAN and recent hosts · pairing required",new Rect(-300,-17,600,26));var lan=Discovered;var hosts=lan.Select(item=>(Name:item.Name,Origin:item.Origin)).Concat(recent.Where(uri=>!lan.Any(item=>item.Origin==uri)).Select(uri=>(Name:"Recent host",Origin:uri))).ToArray();var start=Math.Min(discoveredPage*4,Math.Max(0,hosts.Length-1));
             for(var i=0;i<4&&start+i<hosts.Length;i++){var candidate=hosts[start+i];Button("host-"+i,candidate.Name+" · "+candidate.Origin.Host,new Rect(-300,-55-i*38,600,32),()=>{host=candidate.Origin.Authority;pin="";input="pin";Show("manual");});}
             if(hosts.Length==0)Label(discovery.UnavailableReason??"Looking for hosts… You can also enter an IP or scan a QR code.",new Rect(-300,-78,600,74));
-            if(hosts.Length>4){Button("previous-hosts","Previous hosts",new Rect(-300,-248,290,38),()=>{discoveredPage=Math.Max(0,discoveredPage-1);Show("home");});Button("next-hosts","Next hosts",new Rect(10,-248,290,38),()=>{discoveredPage=(discoveredPage+1)%((hosts.Length+3)/4);Show("home");});}
+            if(hosts.Length>4){Button("previous-hosts","Previous hosts",new Rect(-300,-248,290,38),()=>{discoveredPage=Math.Max(0,discoveredPage-1);Show("connect");});Button("next-hosts","Next hosts",new Rect(10,-248,290,38),()=>{discoveredPage=(discoveredPage+1)%((hosts.Length+3)/4);Show("connect");});}
         }
         void Keyboard()
         {
@@ -173,13 +199,13 @@ namespace RerunXR.Presentation.Connectivity
         {
             RefreshRecordingPage();
             if(page=="scan"&&preview!=null&&scanner.Preview!=null)preview.texture=scanner.Preview;
-            if(page=="home"&&Time.unscaledTime>=nextDiscovery){nextDiscovery=Time.unscaledTime+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("home");}}
+            if(page=="connect"&&Time.unscaledTime>=nextDiscovery){nextDiscovery=Time.unscaledTime+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("connect");}}
         }
         public bool TryDistance(Ray ray,out float distance)
         {
-            distance=float.PositiveInfinity;if(!Interactive)return false;var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);if(Mathf.Abs(direction.z)<1e-6f)return false;var t=-local.z/direction.z;if(t<0)return false;var point=local+direction*t;if(Mathf.Abs(point.x)>320||Mathf.Abs(point.y)>285)return false;distance=Vector3.Distance(ray.origin,transform.TransformPoint(point));return true;
+            distance=float.PositiveInfinity;if(!Interactive)return false;var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);if(Mathf.Abs(direction.z)<1e-6f)return false;var t=-local.z/direction.z;if(t<0)return false;var point=local+direction*t;if(!content.rect.Contains(new Vector2(point.x,point.y)))return false;distance=Vector3.Distance(ray.origin,transform.TransformPoint(point));return true;
         }
-        public bool NearSurface(Vector3 point)=>Interactive&&Mathf.Abs(transform.InverseTransformPoint(point).z)<60&&Mathf.Abs(transform.InverseTransformPoint(point).x)<320&&Mathf.Abs(transform.InverseTransformPoint(point).y)<285;
+        public bool NearSurface(Vector3 point){var local=transform.InverseTransformPoint(point);return Interactive&&Mathf.Abs(local.z)<60&&content.rect.Contains(new Vector2(local.x,local.y));}
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
             if(!TryDistance(ray,out _)){if(!held)Captured=false;return false;}var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Rect.Contains(new Vector2(hit.x,hit.y)));

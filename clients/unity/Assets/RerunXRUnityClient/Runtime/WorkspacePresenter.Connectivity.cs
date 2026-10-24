@@ -10,9 +10,11 @@ namespace RerunXR.Presentation
     {
         ConnectionCredentials pairedConnection;TaskCompletionSource<bool> connectionCompletion;
         public ConnectWizard ConnectionWizard{get;private set;}
+        public AppNavigationPanel NavigationMenu {get;private set;}
         void InitializeConnectivity()
         {
             Application.deepLinkActivated+=HandleConnectionLink;
+            EnsureNavigationMenu();
             var code=Environment.GetEnvironmentVariable("RERUN_XR_CONNECT_CODE");if(string.IsNullOrEmpty(code)&&Application.absoluteURL.StartsWith("rerun-xr://",StringComparison.Ordinal))code=Application.absoluteURL;
 #if UNITY_ANDROID && !UNITY_EDITOR
             using(var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer"))using(var activity=player.GetStatic<AndroidJavaObject>("currentActivity"))using(var intent=activity.Call<AndroidJavaObject>("getIntent")){var data=intent.Call<string>("getDataString");if(!string.IsNullOrEmpty(data)&&data.StartsWith("rerun-xr://",StringComparison.Ordinal))code=data;}
@@ -29,7 +31,14 @@ namespace RerunXR.Presentation
             if(value==null||!value.StartsWith("rerun-xr://",StringComparison.Ordinal))return;ShowConnectionWizard();
             try{ConnectionWizard.ConnectCode(ConnectionCredentials.Parse(value));}catch(ArgumentException){ConnectionWizard.ReportFailure("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.");}
         }
-        void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;}
+        void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;if(NavigationMenu!=null)Destroy(NavigationMenu.gameObject);}
+        void EnsureNavigationMenu()
+        {
+            if(NavigationMenu!=null)return;
+            var root=new GameObject("Application menu",typeof(RectTransform));NavigationMenu=root.AddComponent<AppNavigationPanel>();
+            NavigationMenu.Initialize(theme,view,()=>ConnectionWizard?.Interactive==true,ShowMainMenu);
+        }
+        public void ShowMainMenu()=>ShowConnectionWizard();
         void EnsureConnectionWizard()
         {
             if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,ConnectVerifiedAsync);ConnectionWizard.ConfigurePresentation(()=>Ready);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConfigureRecoveryWizard();ConnectionWizard.Place(view.transform);

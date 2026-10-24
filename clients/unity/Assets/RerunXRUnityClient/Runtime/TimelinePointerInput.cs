@@ -17,10 +17,13 @@ namespace RerunXR.Presentation
         readonly TapGesture tap=new TapGesture();
         bool previousHeld;
         int previousSource;
+        PanelGrabAnchor pointerGrab;
+        public bool PanelDragActive=>pointerGrab!=null&&pointerGrab.Grabbed;
+        void EndPointerGrab(){if(pointerGrab!=null)pointerGrab.EndGrab();pointerGrab=null;}
         void Update()
         {
             var panel = presenter.Timeline;
-            if ((panel == null || !panel.Interactive)&&!(presenter.ConnectionWizard?.Interactive??false)) { ReleaseAll(); previousHeld = false; return; }
+            if ((panel == null || !panel.Interactive)&&!(presenter.ConnectionWizard?.Interactive??false)&&!(presenter.NavigationMenu?.Interactive??false)) { ReleaseAll(); previousHeld = false; return; }
             if(panel!=null&&panel.Interactive&&TwoRayGesture()){previousHeld=false;return;}
             var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 &&
@@ -41,6 +44,7 @@ namespace RerunXR.Presentation
             {
                 var tip = ToWorld(index.position);
                 var nearRay = default(Ray); var nearest = float.PositiveInfinity;
+                if(presenter.NavigationMenu?.NearSurface(tip)??false){var menu=presenter.NavigationMenu;nearRay=new Ray(tip-menu.transform.forward*.1f,menu.transform.forward);nearest=0;}
                 if(presenter.ConnectionWizard?.NearSurface(tip)??false){var wizard=presenter.ConnectionWizard;nearRay=new Ray(tip-wizard.transform.forward*.1f,wizard.transform.forward);nearest=0;}
                 if (panel!=null&&panel.NearSurface(tip)&&nearest>0) { nearRay = new Ray(tip-panel.transform.forward*.1f,panel.transform.forward); nearest=Mathf.Abs(Vector3.Dot(tip-panel.transform.position,panel.transform.forward)); }
                 foreach (var plot in presenter.PlotPanels)
@@ -86,10 +90,10 @@ namespace RerunXR.Presentation
         public bool WaitingForInputRelease => requireInputRelease;
         public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
         public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;}
-        void ReleaseAll() { foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        void ReleaseAll() { EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent.TransformPoint(value);
-        static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
+        internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
         {
             // The emulator's desktop cursor and a headset controller both drive the
             // OpenXR aim pose. The grip pose describes the held device, not its ray.
@@ -107,7 +111,7 @@ namespace RerunXR.Presentation
         public int LastSource { get; private set; }
         public void SubmitRay(Ray ray, bool held, int source = 4)
         {
-            if (presenter?.Timeline != null||(presenter?.ConnectionWizard?.Interactive??false)) Submit(presenter.Timeline,ray,held,source);
+            if (presenter?.Timeline != null||(presenter?.ConnectionWizard?.Interactive??false)||(presenter?.NavigationMenu?.Interactive??false)) Submit(presenter.Timeline,ray,held,source);
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
@@ -115,14 +119,36 @@ namespace RerunXR.Presentation
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
-            if(presenter.ConnectionWizard?.Interactive??false){presenter.ClearPointHover();presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
-            var captured = (presenter.Teleop?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || panel.Captured || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
+            if(presenter.ConnectionWizard?.Interactive??false){EndPointerGrab();presenter.ClearPointHover();presenter.ConnectionWizard.Pointer(ray,pressed,held);previousHeld=held;return;}
+            if(pointerGrab!=null)
+            {
+                LastTargetKind=22;presenter.ClearPointHover();
+                if(held&&pointerGrab.Interactive)pointerGrab.UpdateGrab(ray);else EndPointerGrab();
+                previousHeld=held;return;
+            }
+            var navigation=presenter.NavigationMenu;
+            if(navigation?.Interactive==true&&(navigation.Captured||navigation.RaycastDistance(ray,out _)))
+            {
+                if(pressed)ReleaseAll();
+                presenter.ClearPointHover();LastTargetKind=AppNavigationPanel.PointerKind;
+                navigation.Pointer(ray,pressed,held);previousHeld=held;return;
+            }
+            navigation?.Release();
+            var captured = (presenter.Teleop?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || (panel?.Captured??false) || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
             foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
             foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))captured|=p.Captured;
             foreach(var map in presenter.GeoPanels)captured|=map.Captured;
             foreach(var tensor in presenter.TensorPanels)captured|=tensor.Captured;foreach(var graph in presenter.GraphPanels)captured|=graph.Captured;foreach(var table in presenter.TablePanels)captured|=table.Captured;
-            if (held && !captured && (source == 2 || source == 3) && !(presenter.images?.CameraActionHit(ray)??false)&&!(presenter.videos?.CameraActionHit(ray)??false)&&!(presenter.depthPanels?.CameraActionHit(ray)??false)&&!(presenter.RecordedCanvases?.CameraActionHit(ray)??false)&&!(presenter.points.SpatialViews?.LookCloseHit(ray)??false) && PanelMotion.TryTitleHit(ray,out var title,out var titleDistance))
-            { ReleaseAll(); previousHeld=held; return; }
+            if (held && !captured && (source == 1 || source == 2 || source == 3 || source == 4) && !(presenter.images?.CameraActionHit(ray)??false)&&!(presenter.videos?.CameraActionHit(ray)??false)&&!(presenter.depthPanels?.CameraActionHit(ray)??false)&&!(presenter.RecordedCanvases?.CameraActionHit(ray)??false)&&!(presenter.points.SpatialViews?.LookCloseHit(ray)??false) && PanelMotion.TryTitleHit(ray,out var title,out var titleDistance))
+            {
+                if(source==2||source==3){ReleaseAll();previousHeld=held;return;}
+                if(pressed)
+                {
+                    presenter.Manipulator?.Release();ReleaseAll();pointerGrab=title;
+                    pointerGrab.BeginGrab(ray.GetPoint(titleDistance));LastTargetKind=22;
+                    previousHeld=held;return;
+                }
+            }
             foreach(var audio in presenter.AudioPanels)captured|=audio.Captured;
             AudioPanelRenderer targetAudio=null;
             GeoMapPanelRenderer targetMap=null;var kind=0; SeriesPanelRenderer targetPlot=null;RecordedTextPanelRenderer targetText=null;TensorPanelRenderer targetTensor=null;GraphPanelRenderer targetGraph=null;TablePanelRenderer targetTable=null; CategoricalPanelRenderer targetCategory=null; var nearest=float.PositiveInfinity;
@@ -131,7 +157,7 @@ namespace RerunXR.Presentation
             {
                 if(presenter.Teleop?.Captured??false)kind=12;
                 if(presenter.SelectionPanel?.Captured??false)kind=11;
-                if (panel.Captured) kind=1;
+                if (panel?.Captured??false) kind=1;
                 foreach (var plot in presenter.PlotPanels) if (plot.Captured) {kind=2;targetPlot=plot;break;}
                 if (presenter.WorkspacePanels?.Captured ?? false) kind=3;
                 if (presenter.images?.Captured ?? false) kind=4;
@@ -149,7 +175,7 @@ namespace RerunXR.Presentation
             if(kind!=0)foreach(var audio in presenter.AudioPanels)if(audio.Captured){kind=15;targetAudio=audio;break;}
             if (kind==0)
             {
-                if (panel.Interactive && new Plane(panel.transform.forward,panel.transform.position).Raycast(ray,out var distance) && distance>=0 && distance<=5 && new Rect(-330,-80,660,160).Contains((Vector2)panel.transform.InverseTransformPoint(ray.GetPoint(distance)))) {kind=1;nearest=distance;}
+                if (panel!=null && panel.Interactive && new Plane(panel.transform.forward,panel.transform.position).Raycast(ray,out var distance) && distance>=0 && distance<=5 && new Rect(-330,-80,660,160).Contains((Vector2)panel.transform.InverseTransformPoint(ray.GetPoint(distance)))) {kind=1;nearest=distance;}
                 foreach (var plot in presenter.PlotPanels)
                     if (plot.RaycastDistance(ray,out var hit) && hit<nearest) {kind=2;targetPlot=plot;nearest=hit;}
                 foreach(var text in presenter.TextPanels)if(text.RaycastDistance(ray,out var textHit)&&textHit<nearest){kind=7;targetText=text;nearest=textHit;}
@@ -176,7 +202,7 @@ namespace RerunXR.Presentation
             if(kind!=19)presenter.LinkPanel?.Release();
             foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))if((kind!=16&&kind!=17)||p!=targetCategory)p.Release();
             if(kind!=11)presenter.SelectionPanel?.Release();
-            if (kind!=1) panel.Release();
+            if (kind!=1) panel?.Release();
             foreach(var plot in presenter.PlotPanels) if(kind!=2 || plot!=targetPlot) plot.Release();
             foreach(var text in presenter.TextPanels)if(kind!=7||text!=targetText)text.Release();
             foreach(var audio in presenter.AudioPanels)if(kind!=15||audio!=targetAudio)audio.Release();

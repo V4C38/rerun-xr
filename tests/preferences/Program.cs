@@ -9,6 +9,12 @@ Need(settings.ApplicationCount==0&&store.Flushes==0,"Empty settings wrote defaul
 settings.SaveMapScale("application-A",.25f);settings.SavePlaybackSpeed("application-A",2);settings.SavePanelOffset("application-A","camera/front",new SavedPanelOffset(.4f,-.2f));
 settings.SaveMapScale("application-B",.75f);settings.SavePanelOffset("application-B","camera/front",new SavedPanelOffset(-.4f,.3f));
 settings=new WorkspacePreferences(store);Need(settings.TryMapScale("application-A",out var scale)&&scale==.25f,"Scale failed reopen");Need(settings.TryMapScale("application-B",out scale)&&scale==.75f,"App isolation failed");Need(settings.TryPanelOffset("application-A","camera/front",out var offset)&&offset.X==.4f&&offset.Y==-.2f,"Panel failed reopen");Need(settings.TryPlaybackSpeed("application-A",out var speed)&&speed==2,"Playback preference failed");
+settings.SavePanelOffset("free","window",new SavedPanelOffset(.7f,-.3f,1.2f,1.6f));
+settings=new WorkspacePreferences(store);Need(settings.TryPanelOffset("free","window",out var free)&&free.FreePlacement&&free.Z==1.2f&&free.Scale==1.6f,"Free3D panel placement/scale did not reopen");
+Need(settings.TryPanelOffset("application-A","camera/front",out var legacy)&&!legacy.FreePlacement&&legacy.Z==0&&legacy.Scale==1,"Old panel offset migration changed");
+Reject(()=>new SavedPanelOffset(0,0,float.NaN,1));Reject(()=>new SavedPanelOffset(0,0,0,float.PositiveInfinity));
+var bounded=new SavedPanelOffset(99,-99,99,99);Need(bounded.X==4&&bounded.Y== -4&&bounded.Z==4&&bounded.Scale==3,"Free placement safety bounds failed");
+settings.ResetApplication("free");
 Need(!string.Join("",store.Data.Values).Contains("application-A")&&!string.Join("",store.Data.Values).Contains("camera/front"),"Raw source/application identity persisted");
 foreach(var bad in new[]{float.NaN,float.PositiveInfinity,float.NegativeInfinity,0,-1,1001})Reject(()=>settings.SaveMapScale("A",bad));
 foreach(var bad in new[]{float.NaN,float.PositiveInfinity,0,-1,17})Reject(()=>settings.SavePlaybackSpeed("A",bad));

@@ -17,11 +17,17 @@ namespace RerunXR.Client
     }
     public readonly struct SavedPanelOffset
     {
-        public readonly float X,Y;
+        public readonly float X,Y,Z,Scale;
+        public readonly bool FreePlacement;
         public SavedPanelOffset(float x,float y)
         {
             if(!Finite(x)||!Finite(y))throw new ArgumentOutOfRangeException(nameof(x));
-            X=Math.Max(-1.1f,Math.Min(1.1f,x));Y=Math.Max(-.5f,Math.Min(.5f,y));
+            X=Math.Max(-1.1f,Math.Min(1.1f,x));Y=Math.Max(-.5f,Math.Min(.5f,y));Z=0;Scale=1;FreePlacement=false;
+        }
+        public SavedPanelOffset(float x,float y,float z,float scale)
+        {
+            if(!Finite(x)||!Finite(y)||!Finite(z)||!Finite(scale)||scale<=0)throw new ArgumentOutOfRangeException(nameof(x));
+            X=Math.Max(-4,Math.Min(4,x));Y=Math.Max(-4,Math.Min(4,y));Z=Math.Max(-4,Math.Min(4,z));Scale=Math.Max(.75f,Math.Min(3,scale));FreePlacement=true;
         }
         static bool Finite(float v)=>!float.IsNaN(v)&&!float.IsInfinity(v);
     }
@@ -98,7 +104,10 @@ namespace RerunXR.Client
                     if(obj["map_scale"]?.Type!=JTokenType.Null){app.Scale=Number(obj["map_scale"]);if(!ScaleValid(app.Scale.Value))throw new JsonException("Invalid saved scale");}
                     if(obj["playback_speed"]?.Type!=JTokenType.Null){app.Speed=Number(obj["playback_speed"]);if(!SpeedValid(app.Speed.Value))throw new JsonException("Invalid saved speed");}
                     var panels=obj["panels"]as JArray??throw new JsonException("Missing panels");if(panels.Count>MaxPanelsPerApplication)throw new JsonException("Panel count exceeds bound");var seen=new HashSet<string>();
-                    foreach(var item in panels){var panel=Object(item);Fields(panel,"id","x","y");var id=Text(panel["id"]);float x=Number(panel["x"]),y=Number(panel["y"]);if(!HashValid(id)||!seen.Add(id)||Math.Abs(x)>1.1f||Math.Abs(y)>.5f)throw new JsonException("Invalid panel offset");app.Panels.Add((id,new SavedPanelOffset(x,y)));}
+                    foreach(var item in panels){var panel=Object(item);Fields(panel,"id","x","y","z","scale");var id=Text(panel["id"]);float x=Number(panel["x"]),y=Number(panel["y"]);bool free=panel["z"]!=null||panel["scale"]!=null;
+                        if(!HashValid(id)||!seen.Add(id))throw new JsonException("Invalid panel identity");
+                        if(free){float z=Number(panel["z"]),ps=Number(panel["scale"]);if(Math.Abs(x)>4||Math.Abs(y)>4||Math.Abs(z)>4||ps<.75f||ps>3)throw new JsonException("Invalid panel placement");app.Panels.Add((id,new SavedPanelOffset(x,y,z,ps)));}
+                        else{if(Math.Abs(x)>1.1f||Math.Abs(y)>.5f)throw new JsonException("Invalid panel offset");app.Panels.Add((id,new SavedPanelOffset(x,y)));}}
                     result.Add(app);
                 }
                 var origins=new List<string>();foreach(var node in hostNodes){var source=Text(node);var canonical=NormalizeHost(source);if(source!=canonical||origins.Contains(canonical))throw new JsonException("Invalid recent host");origins.Add(canonical);}
@@ -113,10 +122,16 @@ namespace RerunXR.Client
             var id=Identity(application);int index=apps.FindIndex(a=>a.Id==id);if(index>=0){var found=apps[index];apps.RemoveAt(index);apps.Insert(0,found);return found;}
             if(!create)return null;var next=new App{Id=id};apps.Insert(0,next);if(apps.Count>MaxApplications)apps.RemoveAt(apps.Count-1);return next;
         }
+        static JObject PanelJson(string id,SavedPanelOffset offset)
+        {
+            var value=new JObject{{"id",id},{"x",offset.X},{"y",offset.Y}};
+            if(offset.FreePlacement){value["z"]=offset.Z;value["scale"]=offset.Scale;}
+            return value;
+        }
         void Save(bool destructive=false)
         {
             if(revision==ulong.MaxValue){revision=0;destructive=true;}revision++;
-            var payload=new JObject{{"schema",1},{"revision",revision},{"applications",new JArray(apps.Select(a=>new JObject{{"id",a.Id},{"map_scale",a.Scale.HasValue?(JToken)a.Scale.Value:JValue.CreateNull()},{"playback_speed",a.Speed.HasValue?(JToken)a.Speed.Value:JValue.CreateNull()},{"panels",new JArray(a.Panels.Select(p=>new JObject{{"id",p.Id},{"x",p.Offset.X},{"y",p.Offset.Y}}))}}))},{"recent_hosts",new JArray(hosts)},{"legacy_disabled",legacyDisabled},{"legacy_blocked",new JArray(legacyBlocked.OrderBy(id=>id,StringComparer.Ordinal))}}.ToString(Formatting.None);
+            var payload=new JObject{{"schema",1},{"revision",revision},{"applications",new JArray(apps.Select(a=>new JObject{{"id",a.Id},{"map_scale",a.Scale.HasValue?(JToken)a.Scale.Value:JValue.CreateNull()},{"playback_speed",a.Speed.HasValue?(JToken)a.Speed.Value:JValue.CreateNull()},{"panels",new JArray(a.Panels.Select(p=>PanelJson(p.Id,p.Offset)))}}))},{"recent_hosts",new JArray(hosts)},{"legacy_disabled",legacyDisabled},{"legacy_blocked",new JArray(legacyBlocked.OrderBy(id=>id,StringComparer.Ordinal))}}.ToString(Formatting.None);
             var encoded=new JObject{{"payload",payload},{"sha256",Hash(payload)}}.ToString(Formatting.None);if(Encoding.UTF8.GetByteCount(encoded)>MaxBytes)throw new InvalidOperationException("Preference journal exceeds bound");
             try{store.Write(nextA?SlotA:SlotB,encoded);if(destructive)store.Write(nextA?SlotB:SlotA,encoded);store.Flush();nextA=!nextA;}
             catch(Exception error)when(error is System.IO.IOException||error is UnauthorizedAccessException||error is InvalidOperationException){Diagnostic="Settings apply now but could not be saved on this device.";}
@@ -133,7 +148,7 @@ namespace RerunXR.Client
         public void SavePanelOffset(string application,string panel,SavedPanelOffset value)
         {
             // Default(SavedPanelOffset) is the valid zero displacement; constructor validates all others.
-            if(!Finite(value.X)||!Finite(value.Y))throw new ArgumentException("Invalid panel offset");
+            if(!Finite(value.X)||!Finite(value.Y)||!Finite(value.Z)||value.FreePlacement&&(!Finite(value.Scale)||value.Scale<.75f||value.Scale>3))throw new ArgumentException("Invalid panel offset");
             var app=Find(application,true)!;var id=Identity(panel);app.Panels.RemoveAll(p=>p.Id==id);app.Panels.Insert(0,(id,value));if(app.Panels.Count>MaxPanelsPerApplication)app.Panels.RemoveAt(app.Panels.Count-1);Save();
         }
         public void ResetApplication(string application){var id=Identity(application);apps.RemoveAll(a=>a.Id==id);if(!legacyDisabled){legacyBlocked.Add(id);if(legacyBlocked.Count>256){legacyDisabled=true;legacyBlocked.Clear();}}Save(true);}

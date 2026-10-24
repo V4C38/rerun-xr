@@ -114,7 +114,76 @@ namespace RerunXR.Spikes.Editor
                     Need(preferences.TryPanelOffset("panel-grab-regression","table:source",out var pointerSaved)&&Vector2.Distance(anchor.ArcOffset,new Vector2(pointerSaved.X,pointerSaved.Y))<1e-6f,"pointer release failed to persist panel position");
                 }
                 anchor.SendMessage("OnDisable",SendMessageOptions.RequireReceiver);
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,production_aim_geometry=true,grip_pose_fallback=true,title_grab_moves_panel=true,hidden_title_remains_grabbable=true,release_persists_position=true,restored_position=true,table_capture_blocks_workspace=true,modal_blocks_background_grab=true,pointer_title_drag_sources=new[]{4,1},physical_input_verified=false,hardware_verified=false},Formatting.Indented));
+                // Build the actual replay controls: their scaled canvas uses the
+                // parent timeline driver, not the data-panel driver arrangement.
+                presenter.theme=theme;presenter.motion=motion;presenter.view=camera;
+                typeof(WorkspacePresenter).GetMethod("BuildPanel",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(presenter,null);
+                var replay=presenter.Timeline;
+                var replayAnchor=replay.GetComponent<PanelGrabAnchor>();
+                Need(replayAnchor!=null,"production timeline has no independent grab anchor");
+                replayAnchor.SendMessage("OnEnable",SendMessageOptions.RequireReceiver);
+                var replayDriver=replay.transform.parent.GetComponent<MotionSystem>();replayDriver.enabled=false;replayDriver.SetReducedMotion(true);replayDriver.ContentReady=true;
+                var mapBounds=new Bounds(new Vector3(0,1.3f,1.4f),new Vector3(1,.6f,.8f));
+                var placement=(Vector3)typeof(WorkspacePresenter).GetMethod("TimelineTarget",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{mapBounds,new Vector3(0,1.65f,0),theme.timelineBelowBase})!;
+                var setSlot=typeof(PanelGrabAnchor).GetMethod("SetSlot",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                var wideBounds=new Bounds(mapBounds.center,new Vector3(2,.6f,.2f));
+                var widePlacement=(Vector3)typeof(WorkspacePresenter).GetMethod("TimelineTarget",BindingFlags.Static|BindingFlags.NonPublic)!.Invoke(null,new object[]{wideBounds,new Vector3(0,1.65f,0),theme.timelineBelowBase})!;
+                Need(widePlacement.z<wideBounds.center.z-1.2f,"timeline target overlaps a wide shallow map base disk");
+                Need(placement.z<mapBounds.min.z-.1f&&placement.y<=mapBounds.min.y-.15f,"timeline target is not in front of and below the map");
+                var replayRotation=Quaternion.LookRotation(placement-camera.transform.position,Vector3.up);
+                setSlot.Invoke(replayAnchor,new object[]{placement,replayRotation});for(int i=1;i<=60;i++)replayDriver.EvaluateAt(10+i*.05);
+                var replayChrome=replay.GetComponent<RerunPanelChrome>();
+                var replayPoint=replay.transform.TransformPoint(replayChrome.GrabRect.center);
+                var replayRay=new Ray(camera.transform.position,(replayPoint-camera.transform.position).normalized);
+                Need(replayAnchor.TitleHit(replayRay,out _),"actual timeline header is not grabbable");
+                var replayStart=replay.transform.position;
+                pointer.SubmitRay(replayRay,false,4);pointer.SubmitRay(replayRay,true,4);
+                Need(pointer.PanelDragActive&&replayAnchor.Grabbed,"timeline pointer header press did not begin independent drag");
+                var replayMoved=new Ray(replayRay.origin+Vector3.right*.16f,replayRay.direction);
+                pointer.SubmitRay(replayMoved,true,4);replayDriver.EvaluateAt(14);
+                Need(Vector3.Distance(replayStart,replay.transform.position)>.1f,"timeline drag did not move its scaled canvas");
+                pointer.SubmitRay(replayMoved,false,4);
+                var replayOffset=replayAnchor.ArcOffset;
+                setSlot.Invoke(replayAnchor,new object[]{placement,replayRotation});replayDriver.EvaluateAt(14.1);
+                Need(Vector3.Distance(replayStart,replay.transform.position)>.1f,"layout refresh reset timeline user displacement");
+                replayAnchor.SetArcOffset(Vector2.zero);replayAnchor.ReloadSavedOffset();
+                Need(Vector2.Distance(replayAnchor.ArcOffset,replayOffset)<1e-6f,"timeline released position was not restored");
+                Need(motion.transform.position==Vector3.zero,"independent timeline drag moved the map");
+                typeof(WorkspacePresenter).GetProperty("Ready")!.GetSetMethod(true)!.Invoke(presenter,new object[]{true});
+                typeof(WorkspacePresenter).GetProperty("Manipulator")!.GetSetMethod(true)!.Invoke(presenter,new object[]{manipulator});
+                // No recorded entity-browser layout is loaded in this fixture.
+                presenter.WorkspacePanels.Release();presenter.WorkspacePanels.gameObject.SetActive(false);
+                var mapGrabBounds=new Bounds(new Vector3(1,1,1.3f),Vector3.one*.4f);
+                manipulator.SetGrabBounds(mapGrabBounds);manipulator.SetScaleLimits(.1f,4);
+                var mapRay=new Ray(mapGrabBounds.center-Vector3.forward,Vector3.forward);
+                foreach(int source in new[]{4,1})
+                {
+                    var mapStart=motion.targetPosition;
+                    pointer.SubmitRay(mapRay,false,source);pointer.SubmitRay(mapRay,true,source);
+                    Need(manipulator.PointerWorkspaceCaptured&&pointer.LastTargetKind==23,"map press did not capture production pointer workspace drag: source="+source+" kind="+pointer.LastTargetKind+" captured="+captured.GetValue(manipulator)+" ready="+presenter.Ready+" content="+motion.ContentReady+" requested="+motion.requested+" rayhit="+manipulator.WorkspaceRaycast(mapRay,out _));
+                    pointer.SubmitRay(mapRay,false,source);
+                    Need(!manipulator.PointerWorkspaceCaptured&&motion.targetPosition==mapStart,"map click moved workspace or retained capture");
+                    pointer.SubmitRay(mapRay,true,source);
+                    var mapMoved=new Ray(mapRay.origin+Vector3.right*.18f,mapRay.direction);
+                    pointer.SubmitRay(mapMoved,true,source);motion.EvaluateAt(20+source);
+                    Need(Vector3.Distance(mapStart,motion.targetPosition)>.1f&&Vector3.Distance(mapStart,motion.transform.position)>.1f,"map pointer drag did not move actual workspace");
+                    float capturedScale=motion.targetScale;
+                    manipulator.ScalePointerWorkspace(.1f);Need(motion.targetScale>capturedScale,"captured workspace drag failed to scale");
+                    var rebased=motion.targetPosition;
+                    pointer.SubmitRay(mapMoved,true,source);
+                    Need(Vector3.Distance(rebased,motion.targetPosition)<1e-5f,"same-ray drag jumped after captured scaling");
+                    pointer.SubmitRay(mapMoved,false,source);
+                    Need(!manipulator.PointerWorkspaceCaptured&&!motion.manipulating,"map drag release retained manipulation");
+                }
+                float oldScale=motion.targetScale;var oldPosition=motion.targetPosition;
+                Need(manipulator.WorkspaceRaycast(mapRay,out var pivotDistance),"map scaling ray missed test bounds");
+                var pivot=mapRay.GetPoint(pivotDistance);
+                Need(manipulator.ScaleWorkspaceAtRay(mapRay,.2f)&&motion.targetScale>oldScale,"map pointer scale failed to change workspace scale");
+                var expected=pivot+(oldPosition-pivot)*(motion.targetScale/oldScale);
+                Need(Vector3.Distance(expected,motion.targetPosition)<1e-5f,"workspace scale failed to preserve hovered pivot");
+                table.Pointer(bodyRay,true,true);
+                Need(!manipulator.BeginPointerWorkspaceGrab(mapRay,4)&&!manipulator.ScaleWorkspaceAtRay(mapRay,.2f),"captured table allowed background map manipulation");table.Release();
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,map_pointer_drag_sources=new[]{4,1},map_click_preserves_position=true,map_captured_scale_rebases_without_jump=true,map_scale_preserves_pivot=true,map_capture_isolation=true,timeline_front_below_map=true,timeline_pointer_drag_moves_scaled_canvas=true,timeline_refresh_preserves_displacement=true,timeline_release_restores=true,production_aim_geometry=true,grip_pose_fallback=true,title_grab_moves_panel=true,hidden_title_remains_grabbable=true,release_persists_position=true,restored_position=true,table_capture_blocks_workspace=true,modal_blocks_background_grab=true,pointer_title_drag_sources=new[]{4,1},physical_input_verified=false,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_PANEL_GRAB_PASS aim_title_move_persist_capture");
             }
             catch(Exception error)

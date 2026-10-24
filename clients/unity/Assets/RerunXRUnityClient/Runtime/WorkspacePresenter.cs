@@ -81,6 +81,7 @@ namespace RerunXR.Presentation
         CanvasGroup panel;
         Canvas panelCanvas;
         MotionSystem panelMotion;
+        PanelGrabAnchor timelineGrab;
         float sceneHalfHeight, fittedExtent;
         Bounds sourceBounds, workspaceBounds;
         bool haveSourceBounds, haveWorkspaceBounds, selectedSourceVisible;
@@ -797,13 +798,28 @@ namespace RerunXR.Presentation
             }
             return true;
         }
+        internal static Vector3 TimelineTarget(Bounds world,Vector3 viewer,float belowBase)
+        {
+            // Put the whole control surface ahead of the nearest map edge, rather
+            // than underneath the map centre where geometry can cover its rail.
+            var toward=Vector3.ProjectOnPlane(viewer-world.center,Vector3.up).normalized;
+            if(toward.sqrMagnitude<.1f)toward=Vector3.back;
+            var projectedExtent=Mathf.Abs(toward.x)*world.extents.x+Mathf.Abs(toward.z)*world.extents.z;
+            var extent=Mathf.Max(projectedExtent,Mathf.Max(world.size.x,world.size.z)*.55f);
+            var position=world.center+toward*(extent+.12f);
+            position.y=world.min.y-Mathf.Max(.15f,belowBase);
+            return position;
+        }
         void SetTimelineTarget(Vector3 baseCenter)
         {
             if(panelMotion==null||!Ready||!fitted)return;
-            var position=baseCenter-Vector3.up*theme.timelineBelowBase;
+            var world=TryWorkspaceWorldBounds(out var bounds)?bounds:new Bounds(baseCenter,Vector3.zero);
+            var position=TimelineTarget(world,view.transform.position,theme.timelineBelowBase);
             var direction=position-view.transform.position;
             var orientation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.Euler(0,motion.targetYaw,0);
-            panelMotion.SetFullPose(position,orientation,1);panelMotion.manipulating=motion.manipulating;
+            panelMotion.SetFullPose(position,orientation,1);
+            timelineGrab?.SetSlot(position,orientation);
+            panelMotion.manipulating=motion.manipulating||(timelineGrab?.Grabbed??false);
         }
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
         void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
@@ -857,6 +873,11 @@ namespace RerunXR.Presentation
             panelCanvas = canvas;
             panel = root.GetComponent<CanvasGroup>();
             Timeline = root.AddComponent<TimelinePanel>(); Timeline.Initialize(this, panel);
+            // The chrome/hit region belongs to the canvas, while its existing
+            // parent driver retains timeline reveal and opacity choreography.
+            timelineGrab=root.AddComponent<PanelGrabAnchor>();timelineGrab.Configure(motion,panelMotion);
+            timelineGrab.SetSlot(panelMotion.targetPosition,Quaternion.Euler(0,panelMotion.targetYaw,0));
+            timelineGrab.SetPersistenceIdentity("workspace","replay-timeline");
             var workspaceRoot = new GameObject("Workspace browser"); workspaceRoot.transform.SetParent(anchor.transform, false);
             WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);
             WorkspacePanels.SplatDensityStepRequested+=ChangeSplatDensity;WorkspacePanels.SplatDegreeStepRequested+=ChangeSplatDegree;

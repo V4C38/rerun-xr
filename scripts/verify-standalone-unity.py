@@ -18,6 +18,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--responsiveness",action="store_true",help="Verify timeline pointer seeks and deferred playback intent")
+    modes.add_argument("--tables", action="store_true", help="Verify production dataframe controls in offline or Rust-host mode")
     modes.add_argument("--bars",action="store_true",help="Verify offline bar viewport controls and source refresh")
     modes.add_argument("--text",action="store_true",help="Verify offline log paging/filter controls and document clears")
     modes.add_argument("--plots", action="store_true", help="Verify production interactive plot publication using the SDK plot corpus")
@@ -91,7 +92,7 @@ def main():
             host_log = None
 
     try:
-        editor_process = subprocess.Popen([str(editor), "-projectPath", str(project), "-batchmode", "-buildTarget", "Android", "-burst-disable-compilation", "-giCustomCacheLocation", os.environ["RERUN_XR_GI_CACHE"], "-executeMethod", "RerunXR.Spikes.Editor.LocalBarVerification.Run" if args.bars else "RerunXR.Spikes.Editor.ReplayResponsivenessVerification.Run" if args.responsiveness else "RerunXR.Spikes.Editor.LocalPlotVerification.Run" if args.plots else "RerunXR.Spikes.Editor.LocalTextVerification.Run" if args.text else "RerunXR.Spikes.Editor.StandaloneReplayVerification.Run", "-logFile", str(output / "unity.log")], env=environment)
+        editor_process = subprocess.Popen([str(editor), "-projectPath", str(project), "-batchmode", "-buildTarget", "Android", "-burst-disable-compilation", "-giCustomCacheLocation", os.environ["RERUN_XR_GI_CACHE"], "-executeMethod", "RerunXR.Spikes.Editor.LocalTableVerification.Run" if args.tables else "RerunXR.Spikes.Editor.LocalBarVerification.Run" if args.bars else "RerunXR.Spikes.Editor.ReplayResponsivenessVerification.Run" if args.responsiveness else "RerunXR.Spikes.Editor.LocalPlotVerification.Run" if args.plots else "RerunXR.Spikes.Editor.LocalTextVerification.Run" if args.text else "RerunXR.Spikes.Editor.StandaloneReplayVerification.Run", "-logFile", str(output / "unity.log")], env=environment)
         while editor_process.poll() is None:
             if time.monotonic() - started > 900:
                 raise TimeoutError("Unity local/source-switch verification deadline")
@@ -128,9 +129,9 @@ def main():
                 editor_process.wait()
         restoration = helpers.restore(project, backup, inventory)
         (output / "source-restoration.json").write_text(json.dumps(restoration, indent=2) + "\n")
-    proof = output / ("editor-evidence/local-bars/verification.json" if args.bars else "editor-evidence/responsiveness/verification.json" if args.responsiveness else "editor-evidence/local-plots/verification.json" if args.plots else "editor-evidence/local-text/verification.json" if args.text else "editor-evidence/standalone-unity/verification.json")
-    passed = editor_process.returncode == 0 and proof.is_file() and (json.loads(proof.read_text()).get("passed") is True if args.plots or args.text or args.bars else json.loads(proof.read_text()).get("result") == "passed") and not restoration["concurrent_source_changes_preserved"]
-    (output / "verification.json").write_text(json.dumps({**source_identity, "passed": passed, "hardware_verified": False, "owned_host_processes_started": host_starts, "offline_phases_without_owned_host": not (args.host_source and (args.bars or args.responsiveness)), "package_sha256": hashlib.sha256(manifest).hexdigest(), "seconds": round(time.monotonic() - started, 3)}, indent=2) + "\n")
+    proof = output / ("editor-evidence/local-tables/verification.json" if args.tables else "editor-evidence/local-bars/verification.json" if args.bars else "editor-evidence/responsiveness/verification.json" if args.responsiveness else "editor-evidence/local-plots/verification.json" if args.plots else "editor-evidence/local-text/verification.json" if args.text else "editor-evidence/standalone-unity/verification.json")
+    passed = editor_process.returncode == 0 and proof.is_file() and (json.loads(proof.read_text()).get("passed") is True if args.plots or args.text or args.bars or args.tables else json.loads(proof.read_text()).get("result") == "passed") and not restoration["concurrent_source_changes_preserved"]
+    (output / "verification.json").write_text(json.dumps({**source_identity, "passed": passed, "hardware_verified": False, "owned_host_processes_started": host_starts, "offline_phases_without_owned_host": not (args.host_source and (args.bars or args.responsiveness or args.tables)), "package_sha256": hashlib.sha256(manifest).hexdigest(), "seconds": round(time.monotonic() - started, 3)}, indent=2) + "\n")
     if not passed:
         raise SystemExit("Local Unity package verification failed; inspect " + str(output))
     print("PASS: production Unity replay verification:", output)

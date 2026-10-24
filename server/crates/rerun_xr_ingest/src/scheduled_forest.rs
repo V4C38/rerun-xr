@@ -5,6 +5,7 @@
 //! Modification: each cached direct edge queries its own source clock; graph traversal,
 //! pinhole projection, implicit parents and affine composition retain the pinned algorithm.
 //! Memory instrumentation/tracing removed; standard hash maps replace nohash maps.
+//! The default canonical target follows pinned SpatialInformation CoordinateFrame root consensus; traversal is unchanged.
 #![allow(dead_code)]
 use std::collections::{HashMap as IntMap, HashSet as IntSet};
 
@@ -168,6 +169,7 @@ pub(crate) struct TransformForest {
     root_from_frame: IntMap<TransformFrameIdHash, TreeTransform>,
     direct_sources: IntMap<TransformFrameIdHash, re_log_types::EntityPath>,
     direct_parents: IntMap<TransformFrameIdHash, TransformFrameIdHash>,
+    canonical_target: Option<TransformFrameIdHash>,
     //
     // TODO(RR-2667): Store errors that occur during the graph walk
 }
@@ -230,7 +232,25 @@ impl TransformForest {
             );
         }
 
+        forest.canonical_target = Some(crate::robotics::default_target_frame(
+            entity_db, query, &forest,
+        ));
         forest
+    }
+
+    /// Pinned SpatialInformation fallback for the canonical recording-wide world.
+    pub fn default_target_frame(&self) -> TransformFrameIdHash {
+        self.canonical_target.unwrap_or_else(|| {
+            TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root())
+        })
+    }
+
+    /// CoordinateFrame alone registers a name, but cannot prove a recorded TF tree.
+    pub fn has_recorded_transform_tree(&self, root: TransformFrameIdHash) -> bool {
+        self.direct_sources.keys().any(|frame| {
+            self.root_from_frame(*frame)
+                .is_some_and(|info| info.root == root)
+        })
     }
 
     /// Were there any chunks missing from the chunk store,

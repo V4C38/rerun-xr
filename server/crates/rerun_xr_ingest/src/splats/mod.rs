@@ -16,7 +16,6 @@ use glam::DAffine3;
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::{Archetype as _, archetypes as a, components as c};
-use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::splats::Splat;
 use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Debug)]
@@ -88,7 +87,7 @@ fn frame(
     let source = crate::robotics::source_frame(&recording.db, &query, path);
     let (_, world) = forest
         .transform_from_to(
-            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+            forest.default_target_frame(),
             std::iter::once(source),
             &|_| 1.,
         )

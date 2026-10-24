@@ -14,7 +14,6 @@ use glam::{DAffine3, DQuat, DVec3};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::{Archetype as _, archetypes as a, components as c, encodings::TensorBuffer};
-use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::volumes::{FORMAT_F16, FORMAT_R16, VolumeTile, maximum_voxels};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -549,7 +548,7 @@ fn calibration(
     let frame = crate::robotics::source_frame(&recording.db, &query, path);
     let (_, world) = forest
         .transform_from_to(
-            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+            forest.default_target_frame(),
             std::iter::once(frame),
             &|_| 1.,
         )
@@ -656,7 +655,7 @@ impl StoreHub {
         let frame = crate::robotics::source_frame(&recording.db, &query, &path);
         let (_, world) = forest
             .transform_from_to(
-                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                forest.default_target_frame(),
                 std::iter::once(frame),
                 &|_| 1.,
             )

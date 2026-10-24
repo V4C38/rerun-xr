@@ -5,7 +5,6 @@ use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
 use re_sdk_types::{archetypes, components};
-use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::Point;
 use serde::Serialize;
 
@@ -363,7 +362,7 @@ impl StoreHub {
             let forest = TransformForest::new(&recording.db, &recording.transforms, &cursor_query);
             let matrix = forest
                 .transform_from_to(
-                    TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                    forest.default_target_frame(),
                     std::iter::once(crate::robotics::source_frame(
                         &recording.db,
                         &cursor_query,

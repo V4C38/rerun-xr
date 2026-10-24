@@ -555,7 +555,7 @@ impl StoreHub {
                         let current = LatestAtQuery::new(name, time);
                         let (_, resolved) = forest
                             .transform_from_to(
-                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                forest.default_target_frame(),
                                 std::iter::once(source_frame(&recording.db, &current, path)),
                                 &|_| 1.,
                             )
@@ -687,7 +687,7 @@ impl StoreHub {
                     let solid = (|| -> Result<_> {
                         let (_, resolved) = forest
                             .transform_from_to(
-                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                forest.default_target_frame(),
                                 std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
@@ -774,7 +774,7 @@ impl StoreHub {
                     let extracted = (|| {
                         let (_, resolved) = forest
                             .transform_from_to(
-                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                forest.default_target_frame(),
                                 std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
@@ -826,7 +826,7 @@ impl StoreHub {
                     let extracted = (|| -> Result<rerun_xr_protocol::meshes::MeshTile> {
                         let (_, resolved) = forest
                             .transform_from_to(
-                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                forest.default_target_frame(),
                                 std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
@@ -891,7 +891,7 @@ impl StoreHub {
                     let extracted = (|| -> Result<Vec<Instances>> {
                         let (_, resolved) = forest
                             .transform_from_to(
-                                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                                forest.default_target_frame(),
                                 std::iter::once(source_frame(&recording.db, &frame_query, path)),
                                 &|_| 1.,
                             )
@@ -938,7 +938,7 @@ impl StoreHub {
                 let extract = (|| -> Result<Option<LineTile>> {
                     let (_, resolved) = forest
                         .transform_from_to(
-                            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                            forest.default_target_frame(),
                             std::iter::once(source_frame(&recording.db, &frame_query, path)),
                             &|_| 1.,
                         )
@@ -1273,7 +1273,7 @@ impl StoreHub {
                 let path = EntityPath::from(entity.path.as_str());
                 let (_, resolved) = forest
                     .transform_from_to(
-                        TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                        forest.default_target_frame(),
                         std::iter::once(source_frame(
                             &recording.db,
                             &LatestAtQuery::new(name, time),
@@ -1361,12 +1361,63 @@ pub(crate) fn source_frame(
     query: &LatestAtQuery,
     path: &EntityPath,
 ) -> TransformFrameIdHash {
+    explicit_source_frame(db, query, path)
+        .unwrap_or_else(|| TransformFrameIdHash::from_entity_path(path))
+}
+fn explicit_source_frame(
+    db: &re_entity_db::EntityDb,
+    query: &LatestAtQuery,
+    path: &EntityPath,
+) -> Option<TransformFrameIdHash> {
     let query = crate::transform_clock::query_for(query, path);
     let component = a::CoordinateFrame::descriptor_frame().component;
     db.latest_at(&query, path, [component])
         .component_batch::<c::TransformFrameId>(component)
-        .and_then(|v| v.first().map(TransformFrameIdHash::new))
-        .unwrap_or_else(|| TransformFrameIdHash::from_entity_path(path))
+        .and_then(|values| {
+            values
+                .first()
+                .filter(|frame| !frame.as_str().is_empty())
+                .map(TransformFrameIdHash::new)
+        })
+}
+/// Pinned re_view_spatial/shared_fallbacks.rs SpatialInformation target-frame fallback:
+/// an explicit origin CoordinateFrame wins; otherwise all explicit CoordinateFrames
+/// must resolve to one root (promoting pinhole roots into their 3D parent tree).
+/// Canonical resources share a recording-wide world across view/class extraction.
+/// Considering the full recording is deliberately conservative for filtered views:
+/// disconnected roots retain the implicit origin and therefore truthful NoPath errors.
+/// No root is selected merely because it exists in the transform registry.
+pub(crate) fn default_target_frame(
+    db: &re_entity_db::EntityDb,
+    query: &LatestAtQuery,
+    forest: &TransformForest,
+) -> TransformFrameIdHash {
+    let implicit = TransformFrameIdHash::from_entity_path(&EntityPath::root());
+    if let Some(explicit) = explicit_source_frame(db, query, &EntityPath::root()) {
+        return explicit;
+    }
+    let mut found = None;
+    for path in db.sorted_entity_paths() {
+        let Some(frame) = explicit_source_frame(db, query, path) else {
+            continue;
+        };
+        let Some(info) = forest.root_from_frame(frame) else {
+            continue;
+        };
+        let root = forest
+            .pinhole_tree_root_info(info.root)
+            .map_or(info.root, |p| p.parent_tree_root);
+        // Preserve missing-frame diagnostics: a registry-only name is not evidence
+        // of a recorded named TF tree, and must not displace valid implicit data.
+        if !forest.has_recorded_transform_tree(root) {
+            continue;
+        }
+        if found.is_some_and(|old| old != root) {
+            return implicit;
+        }
+        found = Some(root);
+    }
+    found.unwrap_or(implicit)
 }
 
 fn extract_arrows(

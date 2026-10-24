@@ -4,7 +4,6 @@ use crate::StoreHub;
 use crate::scheduled_forest::TransformForest;
 use re_chunk_store::LatestAtQuery;
 use re_sdk_types::{archetypes::Asset3D, components as c};
-use re_tf::TransformFrameIdHash;
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -222,7 +221,7 @@ impl StoreHub {
                 let model = recording.asset_cache.get_or_load(key, bytes, media, base)?;
                 let (_, world) = forest
                     .transform_from_to(
-                        TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root()),
+                        forest.default_target_frame(),
                         std::iter::once(crate::robotics::source_frame(
                             &recording.db,
                             &current,
@@ -404,6 +403,143 @@ fn multiply_srgb(a: u8, b: u8) -> u8 {
 mod tests {
     use super::*;
     use re_sdk_types::archetypes as a;
+    #[test]
+    fn named_root_assets_follow_joint_animation_without_a_fabricated_bridge() -> Result<()> {
+        let (rec, storage) = re_sdk::RecordingStreamBuilder::new("named_root_assets").memory()?;
+        rec.log_static("visual", &a::CoordinateFrame::new("joint"))?;
+        rec.log_static(
+            "visual",
+            &a::Asset3D::from_file_contents(super::super::tests::glb(), Some("model/gltf-binary")),
+        )?;
+        for (time, x) in [(0, 1.), (10, 6.)] {
+            rec.set_time_sequence("frame", time);
+            rec.log(
+                "transforms/joint",
+                &a::Transform3D::from_translation([x, 0., 0.])
+                    .with_parent_frame("base")
+                    .with_child_frame("joint"),
+            )?;
+        }
+        rec.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .recordings()
+            .find(|(id, _)| id.is_recording())
+            .unwrap()
+            .0
+            .to_string();
+        let mut initial = None;
+        for (time, x) in [(0, 1.), (10, 6.), (0, 1.)] {
+            let assets = hub.assets_at_with_frame(&store, "frame", time, None, 2, 1, true)?;
+            assert_eq!(assets.len(), 1);
+            assert_eq!(assets[0].reason, None);
+            let world = assets[0].root_from_asset.unwrap();
+            assert_eq!(world[9], x);
+            let encoded = assets[0].meshes[0].encode_minor1(0)?;
+            if let Some(bytes) = &initial {
+                assert_eq!(&encoded, bytes);
+            } else {
+                initial = Some(encoded);
+            }
+        }
+        // A second disconnected named tree must never be bridged by choosing an
+        // arbitrary registry root, even if the mesh visibility filter excludes it.
+        rec.set_time_sequence("frame", 20);
+        rec.log("other", &a::CoordinateFrame::new("other_child"))?;
+        rec.log(
+            "transforms/other",
+            &a::Transform3D::from_translation([0., 0., 0.])
+                .with_parent_frame("other_root")
+                .with_child_frame("other_child"),
+        )?;
+        rec.flush_blocking()?;
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let assets = hub.assets_at_with_frame(&store, "frame", 20, None, 2, 1, true)?;
+        assert!(assets[0].reason.is_some());
+        assert!(assets[0].meshes.is_empty());
+        assert!(
+            hub.assets_at_with_frame(&store, "frame", 0, None, 2, 1, true)?[0]
+                .reason
+                .is_none()
+        );
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires original viewer 0.40 URDF recording via RERUN_XR_URDF_RRD"]
+    fn original_urdf_visuals_resolve_and_animate_at_selected_seeks() -> Result<()> {
+        let path = std::env::var("RERUN_XR_URDF_RRD")?;
+        let mut hub = crate::open_rrd(std::path::Path::new(&path))?;
+        let (store, visible) = {
+            let (id, recording) = hub.recordings().find(|(id, _)| id.is_recording()).unwrap();
+            (
+                id.to_string(),
+                recording
+                    .db
+                    .sorted_entity_paths()
+                    .filter(|p| p.to_string().starts_with("/so_arm100/visual_geometries/"))
+                    .map(|p| p.to_string())
+                    .collect::<BTreeSet<_>>(),
+            )
+        };
+        let mut baseline: Option<Vec<(String, [f64; 12], Vec<Vec<u8>>)>> = None;
+        let mut changed = false;
+        for time in [0, 1_000_000_000, 5_000_000_000, 10_000_000_000, 0] {
+            let assets = hub.assets_at_with_frame(
+                &store,
+                "example_time",
+                time,
+                Some(&visible),
+                2,
+                2_000_000,
+                true,
+            )?;
+            assert_eq!(assets.len(), 13, "cursor {time}");
+            let state = assets
+                .iter()
+                .map(|asset| {
+                    assert_eq!(asset.reason, None, "cursor {time}: {}", asset.path);
+                    assert!(!asset.meshes.is_empty() && !asset.draws.is_empty());
+                    (
+                        asset.path.clone(),
+                        asset.root_from_asset.unwrap(),
+                        asset
+                            .meshes
+                            .iter()
+                            .map(|m| {
+                                let mut geometry = m.clone();
+                                geometry.albedo_factor = [255; 4];
+                                geometry.encode_minor1(0)
+                            })
+                            .collect::<Result<Vec<_>>>(),
+                    )
+                })
+                .map(|(path, pose, meshes)| Ok((path, pose, meshes?)))
+                .collect::<Result<Vec<_>>>()?;
+            if let Some(first) = &baseline {
+                for (a, b) in state.iter().zip(first.iter()) {
+                    assert_eq!(a.0, b.0);
+                    assert!(a.2 == b.2, "geometry changed for {} at {time}", a.0);
+                }
+                if time == 0 {
+                    assert!(state == *first, "reverse seek changed state");
+                } else {
+                    changed |= state != *first;
+                }
+            } else {
+                baseline = Some(state);
+            }
+            eprintln!(
+                "URDF cursor {time}: 13 drawable visual entities, original geometry retained"
+            );
+        }
+        assert!(changed, "joint poses must animate");
+        Ok(())
+    }
     #[test]
     fn assets_follow_cursor_transforms_clears_reverse_and_visibility() -> Result<()> {
         let (rec, storage) =

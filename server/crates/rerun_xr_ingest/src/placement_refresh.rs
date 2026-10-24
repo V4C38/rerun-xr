@@ -4,7 +4,6 @@ use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_log_types::EntityPath;
-use re_tf::TransformFrameIdHash;
 use std::collections::BTreeSet;
 #[derive(Clone, Debug)]
 pub struct SpatialPlacement {
@@ -42,7 +41,7 @@ impl StoreHub {
             .ensure_timeline_is_initialized(rec.db.storage_engine().store(), name);
         let query = LatestAtQuery::new(name, cursor);
         let forest = TransformForest::new(&rec.db, &rec.transforms, &query);
-        let root = TransformFrameIdHash::from_entity_path(&EntityPath::root());
+        let root = forest.default_target_frame();
         let clocks = crate::transform_clock::active_sources()
             .into_iter()
             .map(|clock| (clock.path.clone(), clock))

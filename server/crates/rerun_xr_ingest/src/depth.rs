@@ -96,7 +96,7 @@ pub(crate) fn camera(forest: &TransformForest, frame: TransformFrameIdHash) -> R
     );
     let (_, resolved) = forest
         .transform_from_to(
-            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+            forest.default_target_frame(),
             std::iter::once(info.parent_tree_root),
             &|_| 1.,
         )

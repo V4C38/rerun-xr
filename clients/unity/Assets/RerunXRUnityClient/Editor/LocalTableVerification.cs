@@ -13,6 +13,8 @@ using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
 
 namespace RerunXR.Spikes.Editor
 {
@@ -69,6 +71,26 @@ namespace RerunXR.Spikes.Editor
             input.SubmitRay(ray,false,2);Need(!panel.Captured,"table pointer remained captured after release");
         }
         static void Button(TablePanelRenderer panel,int index,bool captureProof=false)=>Pointer(panel,new Vector2(-344+98*index+40,-210),captureProof);
+        static void Wheel(TablePanelRenderer panel,float delta)
+        {
+            var previous=Mouse.current;var mouse=InputSystem.AddDevice<Mouse>("Table wheel verification");
+            try
+            {
+                mouse.MakeCurrent();
+                InputState.Change(mouse.scroll,new Vector2(0,delta));
+                var ray=new Ray(panel.transform.TransformPoint(new Vector3(0,0,-100)),panel.transform.forward);
+                panel.Pointer(ray,false,false);
+                ulong before=panel.PendingRequest;
+                typeof(TablePanelRenderer).GetMethod("Update",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(panel,null);
+                Need(panel.PendingRequest>before,"Input System wheel did not dispatch a table page");
+            }
+            finally
+            {
+                InputState.Change(mouse.scroll,Vector2.zero);panel.Release();InputSystem.RemoveDevice(mouse);
+                if(previous!=null&&previous.added)previous.MakeCurrent();
+            }
+        }
+
         static TMP_InputField Input(TablePanelRenderer panel,string name)=>panel.GetComponentsInChildren<TMP_InputField>(true).Single(f=>f.name=="Table "+name);
         static void Range(TablePanelRenderer panel,long? start,long? end)
         {
@@ -143,7 +165,9 @@ namespace RerunXR.Spikes.Editor
                     Need(panel.Page.Rows.Length>0&&panel.Page.Rows[0].Time>firstTime,"next pointer did not advance the source keyset");
                     Need(!panel.Apply(retained),"stale table page replaced the latest request");Button(panel,0);Await(panel);stage=3;return;
                 }
-                if(stage==3){Need(panel.Page.Rows.FirstOrDefault()?.Time==firstTime,"reverse keyset failed to restore first page");Button(panel,3);Await(panel);stage=4;return;}
+                if(stage==3){Need(panel.Page.Rows.FirstOrDefault()?.Time==firstTime,"reverse keyset failed to restore first page");Wheel(panel,-120);Await(panel);stage=30;return;}
+                if(stage==30){Unchanged(p);Need(panel.Page.Rows.FirstOrDefault()?.Time>firstTime,"Input System wheel did not advance the source keyset");Wheel(panel,120);Await(panel);stage=31;return;}
+                if(stage==31){Unchanged(p);Need(panel.Page.Rows.FirstOrDefault()?.Time==firstTime,"Input System wheel did not restore the source keyset");Button(panel,3);Await(panel);stage=4;return;}
                 if(stage==4){Need(panel.Page.ColumnOffset>0,"horizontal pointer did not change the column window");Button(panel,2);Await(panel);stage=5;return;}
                 if(stage==5){Need(panel.Page.ColumnOffset==0,"reverse horizontal pointer did not restore the first column window");Button(panel,4);Await(panel);stage=6;return;}
                 if(stage==6)
@@ -197,7 +221,7 @@ namespace RerunXR.Spikes.Editor
                         var transport=typeof(RerunXRSession).GetField("hostTransport",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(p.Session);
                         Need(p.Session.Hello==null&&transport.GetType().GetField("socket",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(transport)==null,"offline table queries constructed a WebSocket");
                     }
-                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,mode=Host?"host":"local",source="SDK/native-reference dataframe corpus",package_identity=p.LocalPackageIdentity,production_pointer_route14=true,retained_front=true,keyset_reverse=true,horizontal_windows=true,fill_toggle=true,production_range_input=true,source_not_null=true,stale_page_rejected=true,failed_controls_rollback=true,hidden_reopen=true,actual_gpu_cell_reads=pixelReads,recycled_cells=60,query_cursor_unchanged=true,paused_cursor_auto_scroll=true,offline_no_socket=!Host,hardware_verified=false},Formatting.Indented));
+                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,mode=Host?"host":"local",source="SDK/native-reference dataframe corpus",package_identity=p.LocalPackageIdentity,production_pointer_route14=true,input_system_wheel=true,retained_front=true,keyset_reverse=true,horizontal_windows=true,fill_toggle=true,production_range_input=true,source_not_null=true,stale_page_rejected=true,failed_controls_rollback=true,hidden_reopen=true,actual_gpu_cell_reads=pixelReads,recycled_cells=60,query_cursor_unchanged=true,paused_cursor_auto_scroll=true,offline_no_socket=!Host,hardware_verified=false},Formatting.Indented));
                     SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_LOCAL_TABLE_PASS");EditorApplication.Exit(0);
                 }
             }

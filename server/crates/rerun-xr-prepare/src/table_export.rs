@@ -463,6 +463,29 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
     ensure!(root["schema"] == 1, "Unsupported table catalogue schema");
     let views = root["views"].as_array().context("Missing table views")?;
     ensure!(views.len() <= 8, "Too many prepared table views");
+    let recording_file = reader
+        .manifest
+        .files
+        .iter()
+        .find(|file| file.path == "metadata/recording.json")
+        .context("Missing table source inventory")?;
+    let recording: Value = rerun_xr_package::json::parse(&reader.read(
+        recording_file.id,
+        0,
+        recording_file.length as usize,
+    )?)?;
+    let mut source_paths = std::collections::BTreeMap::new();
+    for source in recording["entities"]
+        .as_array()
+        .context("Missing source inventory")?
+    {
+        let id: u32 = serde_json::from_value(source["entity_idx"].clone())?;
+        let path = source["path"].as_str().context("Missing source path")?;
+        ensure!(
+            source_paths.insert(id, path).is_none(),
+            "Duplicate source identity"
+        );
+    }
     let mut view_ids = std::collections::BTreeSet::new();
     let mut referenced = std::collections::BTreeSet::new();
     for view in views {
@@ -483,6 +506,10 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                     .len()
                     == source_ids.len(),
             "Invalid table source membership"
+        );
+        ensure!(
+            source_ids.iter().all(|id| source_paths.contains_key(id)),
+            "Prepared table member is outside source inventory"
         );
         let settings: Settings = serde_json::from_value(view["settings"].clone())?;
         settings.validate()?;
@@ -552,6 +579,10 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                             && column.component.is_some()
                             && column.timeline.is_none(),
                         "Table column source outside membership"
+                    );
+                    ensure!(
+                        source_paths.get(&source).copied() == column.entity_path.as_deref(),
+                        "Prepared table column path disagrees with source identity"
                     );
                 } else {
                     ensure!(
@@ -673,6 +704,11 @@ pub fn verify(reader: &rerun_xr_package::PackageReader) -> Result<()> {
                             && !selector.entity_path.is_empty()
                             && !selector.component.is_empty(),
                         "Invalid table selector"
+                    );
+                    ensure!(
+                        source_ids.iter().any(|id| source_paths.get(id).copied()
+                            == Some(selector.entity_path.as_str())),
+                        "Prepared table filter is outside membership"
                     );
                 }
                 for (field, suffix) in [

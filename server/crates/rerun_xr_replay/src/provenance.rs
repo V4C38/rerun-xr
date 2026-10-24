@@ -287,6 +287,14 @@ pub fn materialize_scene(scene: &Value, anchors: &[SceneAnchor], cursor: i64) ->
     scene["t"] = json!(cursor);
     let mut destinations = std::collections::BTreeSet::new();
     for policy in anchors {
+        if policy.pointer == "/params/table/cursor" {
+            ensure!(
+                policy.kind == "table"
+                    && matches!(policy.anchor.clock, AnchorClock::Cursor)
+                    && policy.anchor.floor.is_none(),
+                "Invalid table cursor anchor policy"
+            );
+        }
         ensure!(
             destinations.insert((
                 policy.view_id,
@@ -369,6 +377,12 @@ mod tests {
             materialize_scene(&normalized, &anchors, 1800000000000000001)?,
             scene
         );
+        let mut invalid = anchors.clone();
+        invalid[0].anchor.clock = AnchorClock::Temporal { hz: 10 };
+        assert!(materialize_scene(&normalized, &invalid, 1800000000000000001).is_err());
+        invalid[0].anchor.clock = AnchorClock::Cursor;
+        invalid[0].anchor.floor = Some(0);
+        assert!(materialize_scene(&normalized, &invalid, 1800000000000000001).is_err());
         Ok(())
     }
     #[test]

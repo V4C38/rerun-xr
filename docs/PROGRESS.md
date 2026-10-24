@@ -88,6 +88,27 @@ source seconds took 64.59 wall seconds, including 31.73 seconds buffering.
 The displayed 1× rate is not a real-time throughput claim. Packages retain
 `complete:false`; HMD testing and video recording were excluded.
 
+## Emulator menu recovery follow-up (October 25)
+
+The viewport menu button no longer relies on Android hardware-name detection.
+It stays inside the view, follows the latest head pose before rendering and draws
+above scene geometry. Palm access remains available in addition. Its hit region
+gets input priority over recording panels, matching the visible overlay.
+Hide 3D leaves the timeline available with a Show 3D action, so hiding a recording
+cannot remove its recovery controls. Lower-corner resize glyphs now face their
+corners, and camera actions use a scalable code-drawn camera icon.
+
+Navigation and panel editor checks pass. The final Android emulator check opens
+original Go2, hides 3D, confirms the timeline and menu remain interactive, opens
+the menu through production pointer routing and restores 3D through Show 3D.
+The compositor capture confirms the entire Menu button lies inside the cropped
+emulator view. APK signature/alignment, package guards and all four bundled
+archive identities pass. Final APK: 181,585,968 bytes (173.17 MiB), SHA-256
+`390227c3b2ce4fca0d7ac30b3cc8b4928fba8eff227522ad71595a454d71e485`.
+Evidence and APK are under `Builds/standalone/menu-recovery-20261025/inset-v2`;
+`emulator/home-android-frame.png` captures the final button placement.
+Physical headset behavior remains unverified.
+
 ## Offline replay tables and application navigation (October 24)
 
 Prepared offline table queries now reuse the table renderer with native sparse,

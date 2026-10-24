@@ -57,8 +57,8 @@ namespace RerunXR.Presentation
         void PlaceHud()
         {
             if(head==null||hud==null)return;
-            // A viewport anchor keeps the affordance out of the recording workspace.
-            const float depth=.4f;var position=head.ViewportToWorldPoint(new Vector3(.16f,.82f,depth));
+            // Inset into the visible central eye region: the emulator crops the outer XR viewport.
+            const float depth=.4f;var position=head.ViewportToWorldPoint(new Vector3(.28f,.72f,depth));
             hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud;hud.Canvas.enabled=hud.Visible;
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}

@@ -68,7 +68,7 @@ namespace RerunXR.Spikes.Editor
                 navigation.Initialize(theme,camera,()=>expanded,()=>{opens++;expanded=true;},()=>{closes++;expanded=false;});
                 Need(navigation.ScreenHud&&navigation.Interactive,"Editor has no screen-edge menu fallback");var menuRay=new Ray(navigation.transform.position-navigation.transform.forward*.3f,navigation.transform.forward);
                 camera.transform.position+=Vector3.right*.5f;camera.transform.rotation=Quaternion.Euler(0,25,0);navigation.SendMessage("PlaceHud");
-                var viewport=camera.WorldToViewportPoint(navigation.transform.position);Need(Mathf.Abs(viewport.x-.16f)<.001f&&Mathf.Abs(viewport.y-.82f)<.001f,"menu failed to follow camera viewport");
+                var viewport=camera.WorldToViewportPoint(navigation.transform.position);Need(Mathf.Abs(viewport.x-.28f)<.001f&&Mathf.Abs(viewport.y-.72f)<.001f,"menu failed to follow camera viewport");
                 foreach(var graphic in menuRoot.GetComponentsInChildren<Graphic>().Where(g=>g.transform.IsChildOf(menuRoot.transform.GetChild(0))))Need(graphic.material.renderQueue==5000,"recovery button is occluded by scene queue");
                 menuRay=new Ray(navigation.transform.position-navigation.transform.forward*.3f,navigation.transform.forward);
                 Need(navigation.Pointer(menuRay,true,true)&&opens==1,"screen-edge menu did not open");navigation.Pointer(menuRay,false,false);Need(navigation.Pointer(menuRay,true,true)&&closes==1,"screen-edge menu did not dismiss");UnityEngine.Object.DestroyImmediate(menuRoot);

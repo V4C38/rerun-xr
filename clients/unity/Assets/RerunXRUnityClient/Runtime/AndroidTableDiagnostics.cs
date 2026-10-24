@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
                     var controls=new JObject();
                     for(int i=0;i<7;i++)
                     {
-                        var point=presenter.view.WorldToScreenPoint(panel.transform.TransformPoint(new Vector3(-344+i*98+47,-210,0)));
+                        var point=presenter.view.WorldToScreenPoint(panel.transform.TransformPoint((Vector3)TablePanelRenderer.FooterButtonRect(i).center));
                         controls[new[]{"previous","next","columns_before","columns_after","latest_at","auto_scroll","not_null"}[i]]=new JArray(point.x,point.y,point.z);
                     }
                     var cells=new JArray();

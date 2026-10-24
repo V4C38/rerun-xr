@@ -13,6 +13,7 @@ namespace RerunXR.Presentation
     {
         public static readonly Vector2 PanelSize=new Vector2(1040,960);
         public static readonly Rect PanelRect=new Rect(-520,-480,1040,960);
+        public static readonly Rect GammaDecreaseRect=new Rect(178,78,156,60),GammaIncreaseRect=new Rect(342,78,156,60);
         public static Rect SliderTrackRect(int row)=>new Rect(246,10-row*68,184,60);
         public IReadOnlyList<Rect> ControlBounds=>buttons;
         public SceneEntity Entity{get;private set;}public TensorParameters Parameters{get;private set;}
@@ -36,7 +37,7 @@ namespace RerunXR.Presentation
             Button(new Rect(178,282,156,60),"Flip X",c=>Flip(c,"width"));Button(new Rect(342,282,156,60),"Flip Y",c=>Flip(c,"height"));
             Button(new Rect(178,214,320,60),"Palette",c=>{int i=Array.IndexOf(TensorParameters.Palettes,(string)c["colormap"]);c["colormap"]=TensorParameters.Palettes[(i+1)%TensorParameters.Palettes.Length];});
             Button(new Rect(178,146,320,60),"Filter",c=>{var options=new[]{"Nearest","Linear","Bicubic"};c["filter"]=options[(Array.IndexOf(options,(string)c["filter"])+1)%3];});
-            Button(new Rect(178,78,156,60),"γ −",c=>c["gamma"]=Mathf.Max(.01f,c["gamma"].Value<float>()/1.25f));Button(new Rect(342,78,156,60),"γ +",c=>c["gamma"]=Mathf.Min(100,c["gamma"].Value<float>()*1.25f));
+            Button(GammaDecreaseRect,"γ −",c=>c["gamma"]=Mathf.Max(.01f,c["gamma"].Value<float>()/1.25f));Button(GammaIncreaseRect,"γ +",c=>c["gamma"]=Mathf.Min(100,c["gamma"].Value<float>()*1.25f));
             for(int row=0;row<4;row++){int captured=row;Button(new Rect(178,10-row*68,60,60),"−",c=>StepIndex(c,captured,-1));Button(new Rect(438,10-row*68,60,60),"+",c=>StepIndex(c,captured,1));Text("Dimension slider",SliderTrackRect(row));}
             Button(new Rect(178,-262,156,60),"Dims ◀",c=>{firstSlider=Math.Max(0,firstSlider-4);});Button(new Rect(342,-262,156,60),"Dims ▶",c=>{firstSlider=Math.Min(Math.Max(0,Sliders().Length-4),firstSlider+4);});
             string[] ranges={"Min −","Min +","Max −","Max +","Auto range"};

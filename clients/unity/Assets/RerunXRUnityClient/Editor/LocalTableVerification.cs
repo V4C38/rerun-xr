@@ -70,7 +70,7 @@ namespace RerunXR.Spikes.Editor
             if(captureProof){input.SubmitRay(new Ray(ray.origin+panel.transform.right*3,ray.direction),true,2);Need(panel.Captured,"held table pointer escaped its capture");}
             input.SubmitRay(ray,false,2);Need(!panel.Captured,"table pointer remained captured after release");
         }
-        static void Button(TablePanelRenderer panel,int index,bool captureProof=false)=>Pointer(panel,new Vector2(-344+98*index+40,-210),captureProof);
+        static void Button(TablePanelRenderer panel,int index,bool captureProof=false)=>Pointer(panel,TablePanelRenderer.FooterButtonRect(index).center,captureProof);
         static void Wheel(TablePanelRenderer panel,float delta)
         {
             var previous=Mouse.current;var mouse=InputSystem.AddDevice<Mouse>("Table wheel verification");
@@ -235,20 +235,20 @@ namespace RerunXR.Spikes.Editor
         {
             var root=new GameObject("Offline table pixel proof camera");var camera=root.AddComponent<Camera>();
             camera.transform.SetPositionAndRotation(panel.transform.position-panel.transform.forward*.7f,panel.transform.rotation);
-            camera.orthographic=true;camera.orthographicSize=250*panel.transform.lossyScale.y*1.02f;camera.aspect=720f/500;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;
+            camera.orthographic=true;camera.orthographicSize=310*panel.transform.lossyScale.y*1.02f;camera.aspect=720f/620;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;
             var layers=panel.GetComponentsInChildren<Transform>(true).ToDictionary(t=>t,t=>t.gameObject.layer);foreach(var t in layers.Keys)t.gameObject.layer=29;camera.cullingMask=1<<29;
-            var target=new RenderTexture(720,500,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;Texture2D image=null;
+            var target=new RenderTexture(720,620,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;Texture2D image=null;
             try
             {
                 Canvas.ForceUpdateCanvases();foreach(var text in panel.GetComponentsInChildren<TMP_Text>())text.ForceMeshUpdate();camera.Render();
-                var previous=RenderTexture.active;RenderTexture.active=target;image=new Texture2D(720,500,TextureFormat.RGBA32,false,true);image.ReadPixels(new Rect(0,0,720,500),0,0);image.Apply();RenderTexture.active=previous;
+                var previous=RenderTexture.active;RenderTexture.active=target;image=new Texture2D(720,620,TextureFormat.RGBA32,false,true);image.ReadPixels(new Rect(0,0,720,620),0,0);image.Apply();RenderTexture.active=previous;
                 File.WriteAllBytes(path,image.EncodeToPNG());int reads=0;
                 for(int row=0;row<panel.Page.Rows.Length;row++)for(int col=0;col<panel.Page.Columns.Length;col++)
                 {
                     if(panel.Page.Columns[col].EntityPath==null||panel.Page.Rows[row].Cells[col].Null||panel.Page.Rows[row].Cells[col].Text.Length==0)continue;
                     var text=panel.CellGraphic(row,col);Need(text.textInfo.characterCount>0&&text.textInfo.meshInfo.Any(m=>m.vertexCount>0),"source cell has no TMP glyph geometry");
                     var corners=new Vector3[4];text.rectTransform.GetWorldCorners(corners);var a=camera.WorldToScreenPoint(corners[0]);var b=camera.WorldToScreenPoint(corners[2]);int pixels=0;
-                    for(int y=Mathf.Max(0,(int)Mathf.Min(a.y,b.y)+1);y<Mathf.Min(500,(int)Mathf.Max(a.y,b.y)-1);y++)for(int x=Mathf.Max(0,(int)Mathf.Min(a.x,b.x)+1);x<Mathf.Min(720,(int)Mathf.Max(a.x,b.x)-1);x++){var color=image.GetPixel(x,y);if(color.r>.45f&&color.g>.45f&&color.b>.45f)pixels++;}
+                    for(int y=Mathf.Max(0,(int)Mathf.Min(a.y,b.y)+1);y<Mathf.Min(620,(int)Mathf.Max(a.y,b.y)-1);y++)for(int x=Mathf.Max(0,(int)Mathf.Min(a.x,b.x)+1);x<Mathf.Min(720,(int)Mathf.Max(a.x,b.x)-1);x++){var color=image.GetPixel(x,y);if(color.r>.45f&&color.g>.45f&&color.b>.45f)pixels++;}
                     Need(pixels>=2,"source cell ("+row+","+col+") has no visible GPU glyph pixels; alpha="+panel.GetComponent<CanvasGroup>().alpha.ToString(CultureInfo.InvariantCulture));reads++;
                 }
                 Need(reads>0,"no source glyphs reached the GPU");return reads;

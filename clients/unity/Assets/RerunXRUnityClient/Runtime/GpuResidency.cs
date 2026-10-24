@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
         public SplatResidency Splats{get;private set;}
         public SplatResidency ConfigureSplats(long budget){if(Splats==null)Splats=new SplatResidency();Splats.BudgetBytes=budget;return Splats;}
         public VolumeResidency Volumes {get;private set;}
-        public VolumeResidency ConfigureVolumes(ComputeShader upload,long budget){if(Volumes==null)Volumes=new VolumeResidency(upload);Volumes.BudgetBytes=budget;return Volumes;}
+        public VolumeResidency ConfigureVolumes(ComputeShader upload,long budget,bool allowLargeF16=false){if(Volumes==null)Volumes=new VolumeResidency(upload);Volumes.AllowLargeF16=allowLargeF16;Volumes.BudgetBytes=budget;return Volumes;}
         public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
         public readonly struct PointPickMetadata {public readonly int Count;public readonly float WorldRadius,ScreenRadius;public PointPickMetadata(PointTile tile){Count=tile.Count;float world=0,screen=0;for(int i=0;i<tile.Count;i++){var radius=tile.RadiusAt(i);if(radius<0)screen=Mathf.Max(screen,-radius);else world=Mathf.Max(world,radius);}WorldRadius=world;ScreenRadius=screen;}}

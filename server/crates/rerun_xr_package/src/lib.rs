@@ -24,6 +24,15 @@ pub const MAX_JSON: usize = 4 * 1024 * 1024;
 pub const MAX_METADATA: usize = 16 * 1024 * 1024;
 pub const PACK_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_FRAME: usize = rerun_xr_protocol::MAX_PAYLOAD + rerun_xr_protocol::HEADER_SIZE;
+pub const MAX_LARGE_VOLUME_FRAME: usize =
+    rerun_xr_protocol::volumes::MAX_F16_PAYLOAD + rerun_xr_protocol::HEADER_SIZE;
+pub fn frame_limit(fourcc: [u8; 4], minor: u16) -> usize {
+    if fourcc == *b"VOLM" && minor == 1 {
+        MAX_LARGE_VOLUME_FRAME
+    } else {
+        MAX_FRAME
+    }
+}
 pub const MAX_CHAIN: usize = 256;
 
 pub fn sha256(bytes: &[u8]) -> String {
@@ -140,6 +149,16 @@ impl Manifest {
             !self.complete || self.omissions.is_empty(),
             "Complete package declares omissions"
         );
+        ensure!(
+            !self
+                .required_features
+                .iter()
+                .any(|v| v == "large_volume_f16")
+                || (self.payload_minor == 1
+                    && self.required_features.iter().any(|v| v == "volume_f16")
+                    && self.required_features.iter().any(|v| v == "volumes")),
+            "Large F16 package requires minor1 raw volume features"
+        );
         let mut paths = BTreeSet::new();
         let mut ids = BTreeSet::new();
         for file in &self.files {
@@ -150,7 +169,7 @@ impl Manifest {
             );
             ensure!(valid_hash(&file.sha256), "Invalid file checksum");
             ensure!(
-                file.length <= MAX_FRAME as u64,
+                file.length <= self.file_limit(&file.path) as u64,
                 "Package file exceeds hard bound"
             );
         }
@@ -159,6 +178,23 @@ impl Manifest {
             "Missing preparation report"
         );
         Ok(())
+    }
+}
+
+impl Manifest {
+    pub fn large_f16_volumes(&self) -> bool {
+        self.payload_minor == 1
+            && self
+                .required_features
+                .iter()
+                .any(|v| v == "large_volume_f16")
+    }
+    fn file_limit(&self, path: &str) -> usize {
+        if self.large_f16_volumes() && path.starts_with("blobs/data-") && path.ends_with(".pack") {
+            MAX_LARGE_VOLUME_FRAME
+        } else {
+            MAX_FRAME
+        }
     }
 }
 
@@ -245,7 +281,7 @@ impl PackageReader {
     pub fn read(&self, id: u32, offset: u64, length: usize) -> Result<Vec<u8>> {
         let file = self.file(id)?;
         ensure!(
-            length <= MAX_FRAME
+            length <= self.manifest.file_limit(&file.path)
                 && offset
                     .checked_add(length as u64)
                     .is_some_and(|end| end <= file.length),
@@ -323,7 +359,17 @@ impl PackageWriter {
             path != "manifest.json" && !self.files.iter().any(|f| f.path == path),
             "Duplicate/reserved output path"
         );
-        ensure!(bytes.len() <= MAX_FRAME, "Output file exceeds hard bound");
+        ensure!(
+            bytes.len() <= MAX_FRAME
+                || (path.starts_with("blobs/data-")
+                    && path.ends_with(".pack")
+                    && bytes.len() <= MAX_LARGE_VOLUME_FRAME
+                    && rerun_xr_protocol::Header::decode(bytes)
+                        .is_ok_and(|h| h.fourcc == *b"VOLM"
+                            && h.minor == 1
+                            && rerun_xr_protocol::volumes::large_f16_payload(&bytes[24..], 1))),
+            "Output file exceeds hard bound"
+        );
         let id = u32::try_from(self.files.len())?;
         let target = self.root.join(path);
         fs::create_dir_all(target.parent().context("Missing output parent")?)?;

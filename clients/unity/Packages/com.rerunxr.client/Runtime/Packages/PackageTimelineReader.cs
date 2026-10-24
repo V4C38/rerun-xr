@@ -168,7 +168,7 @@ namespace RerunXR.Client.Packages
             var records = await ReadRecords(checkpoints[index], PackageIndexKind.Checkpoints, cancellation).ConfigureAwait(false);
             var checkpoint = records.Last(r => r.Time <= target);
             bool incremental=forwardState!=null&&forwardCheckpoint==checkpoint.Time&&forwardState.Time<=target;
-            var state=incremental?forwardState!.Copy():new PackageState(await store.ReadAsync(checkpoint.FileId,checkpoint.Offset,checkpoint.Length,cancellation).ConfigureAwait(false));
+            var state=incremental?forwardState!.Copy():new PackageState(await store.ReadAsync(checkpoint.FileId,checkpoint.Offset,checkpoint.Length,cancellation).ConfigureAwait(false),store.Manifest.AllowLargeF16Volumes);
             if(state.TimelineId!=TimelineId||!incremental&&(state.Time!=checkpoint.Time||state.NextOrdinal!=checkpoint.Ordinal))throw new InvalidDataException("Checkpoint index mismatch");
             long anchor=state.Time;
             int transactions=incremental?forwardTransactions:0,bytes=incremental?forwardBytes:0;

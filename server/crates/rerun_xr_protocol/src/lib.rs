@@ -55,7 +55,13 @@ impl Header {
             "Unsupported transport flags"
         );
         ensure!(
-            header.payload_len as usize <= MAX_PAYLOAD,
+            header.payload_len as usize
+                <= admitted_payload_limit(
+                    header.fourcc,
+                    header.minor,
+                    header.flags,
+                    &frame[HEADER_SIZE..]
+                ),
             "Binary payload exceeds limit"
         );
         ensure!(
@@ -70,7 +76,8 @@ impl Header {
             "Unsupported binary version or flags"
         );
         ensure!(
-            payload.len() <= MAX_PAYLOAD && payload.len() == self.payload_len as usize,
+            payload.len() <= admitted_payload_limit(self.fourcc, self.minor, self.flags, payload)
+                && payload.len() == self.payload_len as usize,
             "Invalid payload length"
         );
         let mut bytes = Vec::with_capacity(HEADER_SIZE + payload.len());
@@ -82,6 +89,14 @@ impl Header {
         bytes.extend(self.payload_len.to_le_bytes());
         bytes.extend(payload);
         Ok(bytes)
+    }
+}
+
+fn admitted_payload_limit(fourcc: [u8; 4], minor: u16, flags: u16, payload: &[u8]) -> usize {
+    if fourcc == *b"VOLM" && flags == 0 && volumes::large_f16_payload(payload, minor) {
+        volumes::MAX_F16_PAYLOAD
+    } else {
+        MAX_PAYLOAD
     }
 }
 

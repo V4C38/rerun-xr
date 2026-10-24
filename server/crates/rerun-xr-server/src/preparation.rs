@@ -155,6 +155,7 @@ impl PreparationSource {
         client.splat.enabled = has("splats");
         client.volume.enabled = has("volumes");
         client.volume.raw_f16 = has("volume_f16");
+        client.volume.large_f16 = has("large_volume_f16") && client.volume.raw_f16;
         client.graph.enabled = has("graph_panels");
         client.geo.enabled = has("geo_maps");
         client.categories.states_enabled = has("state_timelines");

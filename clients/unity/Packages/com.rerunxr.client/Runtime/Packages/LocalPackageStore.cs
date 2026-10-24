@@ -39,7 +39,7 @@ namespace RerunXR.Client.Packages
         public async Task<byte[]> ReadAsync(uint fileId, ulong offset, int length, CancellationToken cancellation)
         {
             if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(LocalPackageStore));
-            if (!Manifest.Files.TryGetValue(fileId, out var file) || length < 0 || length > PackageManifest.MaximumFrameBytes ||
+            if (!Manifest.Files.TryGetValue(fileId, out var file) || length < 0 || length > (Manifest.AllowLargeF16Volumes&&file.Path.StartsWith("blobs/data-",StringComparison.Ordinal)&&file.Path.EndsWith(".pack",StringComparison.Ordinal)?PackageManifest.MaximumLargeVolumeFrameBytes:PackageManifest.MaximumFrameBytes) ||
                 offset > (ulong)file.Length || (ulong)length > (ulong)file.Length - offset) throw new InvalidDataException("Read outside package file");
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
             await workers.WaitAsync(linked.Token).ConfigureAwait(false);

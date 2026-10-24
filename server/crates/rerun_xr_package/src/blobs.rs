@@ -184,7 +184,8 @@ pub fn lookup(reader: &PackageReader, directory: &BlobDirectory, id: u64) -> Res
         .map(|i| records[i].clone())
         .context("Blob not found")?;
     ensure!(
-        record.length as usize <= crate::MAX_FRAME
+        record.length as usize <= crate::frame_limit(record.fourcc, record.minor)
+            && (record.length as usize <= crate::MAX_FRAME || reader.manifest.large_f16_volumes())
             && record
                 .offset
                 .checked_add(u64::from(record.length))

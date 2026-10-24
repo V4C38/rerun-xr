@@ -74,7 +74,7 @@ namespace RerunXR.Client.Packages
             Id = BinaryPrimitives.ReadUInt64LittleEndian(b);
             FileId = BinaryPrimitives.ReadUInt32LittleEndian(b.Slice(8));
             uint length = BinaryPrimitives.ReadUInt32LittleEndian(b.Slice(12));
-            if (length < 24 || length > PackageManifest.MaximumFrameBytes) throw new InvalidDataException("Invalid framed blob length");
+            if (length < 24 || length > (b[24]==86&&b[25]==79&&b[26]==76&&b[27]==77&&BinaryPrimitives.ReadUInt16LittleEndian(b.Slice(28))==1?PackageManifest.MaximumLargeVolumeFrameBytes:PackageManifest.MaximumFrameBytes)) throw new InvalidDataException("Invalid framed blob length");
             Length = (int)length;
             Offset = BinaryPrimitives.ReadUInt64LittleEndian(b.Slice(16));
             FourCC = System.Text.Encoding.ASCII.GetString(b.Slice(24, 4).ToArray());

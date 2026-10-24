@@ -9,6 +9,7 @@ namespace RerunXR.Client
     public sealed class VolumeTile
     {
         public const int R16=1,F16=2,MaximumVoxels=16777216,PrefixSize=36;
+        public const int MaximumF16Voxels=64*1024*1024;
         public const int ValuesOffset=BinaryHeader.Size+PrefixSize;
         public BinaryHeader Header{get;}
         public byte[] Frame{get;private set;}
@@ -23,7 +24,7 @@ namespace RerunXR.Client
             if(Header.FourCC!="VOLM"||Header.PayloadLength<PrefixSize)throw new InvalidDataException("ExpectedVOLM");
             using var reader=new BinaryReader(new MemoryStream(frame,false));reader.BaseStream.Position=BinaryHeader.Size;
             Width=reader.ReadUInt16();Height=reader.ReadUInt16();Depth=reader.ReadUInt16();Format=reader.ReadByte();Colormap=reader.ReadByte();
-            var count=(long)Width*Height*Depth;if(Width==0||Height==0||Depth==0||count>MaximumVoxels)throw new InvalidDataException("InvalidVOLM dimensions");Voxels=(int)count;
+            var count=(long)Width*Height*Depth;if(Width==0||Height==0||Depth==0||count>(Format==F16&&Header.Minor==1?MaximumF16Voxels:MaximumVoxels))throw new InvalidDataException("InvalidVOLM dimensions");Voxels=(int)count;
             if(Format!=R16&&(Format!=F16||Header.Minor!=1))throw new InvalidDataException("RawF16VOLM requires minor1");
             VoxelSize=new[]{reader.ReadSingle(),reader.ReadSingle(),reader.ReadSingle()};ValueRange=new[]{reader.ReadSingle(),reader.ReadSingle()};Gamma=reader.ReadSingle();OpticalDensity=reader.ReadSingle();
             foreach(var value in VoxelSize)if(!Finite(value)||value<=0)throw new InvalidDataException("InvalidVOLM voxel size");

@@ -101,6 +101,7 @@ namespace RerunXR.Client.Packages
 
         internal async Task<byte[]> ReadBlobAsync(PackageBlobRecord target, CancellationToken cancellation)
         {
+            if(target.Length>PackageManifest.MaximumFrameBytes&&!store.Manifest.AllowLargeF16Volumes)throw new InvalidDataException("Large F16 volume requires explicit package feature");
             ulong id = target.Id;
             var bytes = await store.ReadAsync(target.FileId, target.Offset, target.Length, cancellation).ConfigureAwait(false);
             await Task.Run(() =>

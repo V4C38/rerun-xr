@@ -135,4 +135,25 @@ mod tests {
         c.voxel_size[0] = 2.;
         assert!(allocate(&[candidate(1, false), c], 64, 256, 512, 2).is_err());
     }
+    #[test]
+    fn full_temporal_mri_preserves_two_epoch_reservation_in_opt_in_budget() {
+        let input = Candidate {
+            source_identity: 1,
+            source_dimensions: [512, 512, 212],
+            voxel_size: [1.; 3],
+            static_data: false,
+        };
+        let full = allocate(
+            &[input.clone()],
+            64 * 1024 * 1024,
+            2048,
+            252 * 1024 * 1024,
+            2,
+        )
+        .unwrap();
+        assert_eq!(full[&1].dimensions, [512, 512, 212]);
+        assert_eq!(full[&1].reserved_bytes, 222_298_112);
+        let ordinary = allocate(&[input], 16 * 1024 * 1024, 2048, 124 * 1024 * 1024, 2).unwrap();
+        assert!(ordinary[&1].voxels <= 16 * 1024 * 1024);
+    }
 }

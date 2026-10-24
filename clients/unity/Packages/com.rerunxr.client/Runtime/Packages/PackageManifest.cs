@@ -17,14 +17,14 @@ namespace RerunXR.Client.Packages
         public string Path { get; }
         public long Length { get; }
         public string Sha256 { get; }
-        internal PackageFileEntry(JToken value)
+        internal PackageFileEntry(JToken value,bool allowLargeF16Volumes=false)
         {
             Id = PackageManifest.UInt(value["id"]);
             Path = PackageManifest.Text(value["path"], 1024);
             PackageManifest.ValidatePath(Path);
             Length = PackageManifest.Integer(value["length"]);
             Sha256 = PackageManifest.Hash(value["sha256"]);
-            if (Length < 0 || Length > PackageManifest.MaximumFrameBytes || Path == "manifest.json") throw new InvalidDataException("Invalid/reserved package file");
+            if (Length < 0 || Length > (allowLargeF16Volumes&&Path.StartsWith("blobs/data-",StringComparison.Ordinal)&&Path.EndsWith(".pack",StringComparison.Ordinal)?PackageManifest.MaximumLargeVolumeFrameBytes:PackageManifest.MaximumFrameBytes) || Path == "manifest.json") throw new InvalidDataException("Invalid/reserved package file");
         }
     }
 
@@ -38,6 +38,9 @@ namespace RerunXR.Client.Packages
         }) ?? throw new InvalidDataException("Invalid typed package metadata");
         public const int MaximumJsonBytes = 4 * 1024 * 1024;
         public const int MaximumFrameBytes = 64 * 1024 * 1024 + 24;
+        public const int MaximumLargeVolumeFrameBytes = BinaryHeader.MaxLargeF16Payload + BinaryHeader.Size;
+        public bool AllowLargeF16Volumes=>PayloadMinor==1&&RequiredFeatures.Contains("large_volume_f16");
+        public int MaximumAdmittedFrameBytes=>AllowLargeF16Volumes?MaximumLargeVolumeFrameBytes:MaximumFrameBytes;
         public string Identity { get; }
         public string StoreId { get; }
         public string ApplicationId { get; }
@@ -77,11 +80,12 @@ namespace RerunXR.Client.Packages
             if (metadata["complete"]?.Type != JTokenType.Boolean) throw new InvalidDataException("Missing preparation status");
             Complete = (bool)metadata["complete"]!;
             if (Complete && Array(metadata["omissions"]).Count != 0) throw new InvalidDataException("Complete package declares omissions");
+            if(RequiredFeatures.Contains("large_volume_f16")&&(!AllowLargeF16Volumes||!RequiredFeatures.Contains("volume_f16")||!RequiredFeatures.Contains("volumes")))throw new InvalidDataException("Large F16 package requires minor1 raw volume features");
             var files = new Dictionary<uint, PackageFileEntry>();
             var paths = new HashSet<string>(StringComparer.Ordinal);
             foreach (var value in Array(metadata["files"]))
             {
-                var file = new PackageFileEntry(value);
+                var file = new PackageFileEntry(value,AllowLargeF16Volumes);
                 if (!paths.Add(file.Path) || files.ContainsKey(file.Id)) throw new InvalidDataException("Duplicate package file");
                 files.Add(file.Id, file);
             }

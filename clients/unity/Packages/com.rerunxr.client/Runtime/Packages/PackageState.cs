@@ -12,6 +12,7 @@ namespace RerunXR.Client.Packages
     public sealed class PackageState
     {
         JObject checkpoint;
+        readonly bool allowLargeF16Volumes;
         public string TimelineId => PackageManifest.Text(checkpoint["timeline_id"], 4096);
         public long Time => PackageManifest.Integer(checkpoint["t"]);
         public ulong NextOrdinal => PackageManifest.ULong(checkpoint["next_ordinal"]);
@@ -25,16 +26,17 @@ namespace RerunXR.Client.Packages
             return PackageManifest.Typed<SceneSnapshot>(scene);
         }
 
-        internal PackageState Copy()=>new PackageState((JObject)checkpoint.DeepClone());
-        PackageState(JObject validated){checkpoint=validated;}
+        internal PackageState Copy()=>new PackageState((JObject)checkpoint.DeepClone(),allowLargeF16Volumes);
+        PackageState(JObject validated,bool allowLargeF16Volumes){checkpoint=validated;this.allowLargeF16Volumes=allowLargeF16Volumes;}
         internal int EncodedBytes=>System.Text.Encoding.UTF8.GetByteCount(checkpoint.ToString(Formatting.None));
-        public PackageState(byte[] bytes)
+        public PackageState(byte[] bytes,bool allowLargeF16Volumes=false)
         {
+            this.allowLargeF16Volumes=allowLargeF16Volumes;
             checkpoint = PackageManifest.ParseObject(bytes);
             Validate(checkpoint);
         }
 
-        static void Validate(JObject state)
+        void Validate(JObject state)
         {
             string timeline = PackageManifest.Text(state["timeline_id"], 4096);
             long time = PackageManifest.Integer(state["t"]);
@@ -45,7 +47,7 @@ namespace RerunXR.Client.Packages
             _ = ReadEntities(scene["entities"]);
             if (System.Text.Encoding.UTF8.GetByteCount(scene.ToString(Formatting.None)) > 16 * 1024 * 1024) throw new InvalidDataException("Candidate metadata exceeds16MiB");
             var typed = PackageManifest.Typed<SceneSnapshot>(scene);
-            new SceneState().Apply(typed);
+            new SceneState(allowLargeF16Volumes).Apply(typed);
         }
 
         static PresentationKey Key(JToken entity) => new PresentationKey(PackageManifest.UInt(entity["view_id"]), PackageManifest.UInt(entity["entity_idx"]));

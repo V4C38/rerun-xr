@@ -38,7 +38,8 @@ namespace RerunXR.Presentation
         ulong clock;
         bool disposed;
         long budgetBytes=128L*1024*1024;
-        public long BudgetBytes {get=>budgetBytes;set{if(value<MaximumChunkBytes+4||value>128L*1024*1024)throw new ArgumentOutOfRangeException(nameof(value));long protectedBytes=0;foreach(var pair in resources)if(retained.Contains(pair.Key))protectedBytes+=pair.Value.Bytes;if(protectedBytes+StagingBytes>value)throw new InvalidOperationException("Required volume epochs exceed new GPU budget");budgetBytes=value;Trim(0);}}
+        public bool AllowLargeF16 {get;set;}
+        public long BudgetBytes {get=>budgetBytes;set{if(value<MaximumChunkBytes+4||value>(AllowLargeF16?256L:128L)*1024*1024)throw new ArgumentOutOfRangeException(nameof(value));long protectedBytes=0;foreach(var pair in resources)if(retained.Contains(pair.Key))protectedBytes+=pair.Value.Bytes;if(protectedBytes+StagingBytes>value)throw new InvalidOperationException("Required volume epochs exceed new GPU budget");budgetBytes=value;Trim(0);}}
         public long ResidentBytes { get; private set; }
         public long StagingBytes=>disposed?0:MaximumChunkBytes;
         public int ResourceCount=>resources.Count;
@@ -91,6 +92,7 @@ namespace RerunXR.Presentation
         {
             reason=null;if(disposed)throw new ObjectDisposedException(nameof(VolumeResidency));
             if(resources.ContainsKey(tile.Header.BlobId))return true;
+            if(tile.Voxels>VolumeTile.MaximumVoxels&&(!AllowLargeF16||tile.Format!=VolumeTile.F16)){reason="Large F16 volume requires an explicit local package profile";return false;}
             if(!retained.Contains(tile.Header.BlobId)){reason="Volume epoch is no longer required";return false;}
             if(tile.Width>SystemInfo.maxTexture3DSize||tile.Height>SystemInfo.maxTexture3DSize||tile.Depth>SystemInfo.maxTexture3DSize)
             { reason="Volume exceeds device 3D texture axis limit";return false; }

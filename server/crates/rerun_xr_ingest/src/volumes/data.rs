@@ -2,7 +2,9 @@
 //! Physical extent is invariant and finer source axes are reduced first.
 use anyhow::{Result, ensure};
 use half::f16;
-use rerun_xr_protocol::volumes::{FORMAT_F16, FORMAT_R16, MAX_VOLUME_VOXELS, VolumeTile};
+use rerun_xr_protocol::volumes::{
+    FORMAT_F16, FORMAT_R16, MAX_F16_VOLUME_VOXELS, VolumeTile, maximum_voxels,
+};
 #[derive(Clone, Copy)]
 pub enum Samples<'a> {
     Bits(&'a [u16]),
@@ -45,7 +47,7 @@ pub fn dimensions(
 ) -> Result<[usize; 3]> {
     ensure!(
         !source.contains(&0)
-            && (1..=MAX_VOLUME_VOXELS).contains(&cap)
+            && (1..=MAX_F16_VOLUME_VOXELS).contains(&cap)
             && (1..=65535).contains(&max_edge),
         "Invalid volume dimensions/budget"
     );
@@ -148,7 +150,7 @@ pub fn convert(
     );
     ensure!(
         !target.contains(&0)
-            && count(target).is_some_and(|n| n <= MAX_VOLUME_VOXELS)
+            && count(target).is_some_and(|n| n <= maximum_voxels(format, 1))
             && target
                 .iter()
                 .zip(input.dimensions)

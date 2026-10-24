@@ -28,7 +28,13 @@ presence lane even when all selected cells are null.
 Each filter is `{selector,candidates,sparse_rows,latest_at_rows}`. `selector` is
 null (no filter) or native `{entity_path,component}`. All real component selectors
 within table membership are exported, including horizontally hidden and
-authored-unselected columns. `candidates` contains the native scanned event clocks
+authored-unselected columns. Selectors are the union across all exported
+contexts plus the authored not-null selector, even if its component is absent.
+They remain valid on timelines where that component has no source rows; native
+candidate/presence lanes preserve empty-page and applicable-clear behavior.
+Other unprepared selectors fail explicitly and retain the committed page and
+controls; the application does not invent query data for an arbitrary selector.
+`candidates` contains the native scanned event clocks
 for this selector, including applicable clear clocks. `sparse_rows` and
 `latest_at_rows` contain clocks at which the native filtered query actually
 returns a row. Filtering changes row inclusion, not the cell values at an

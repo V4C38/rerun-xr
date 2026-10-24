@@ -236,6 +236,47 @@ pub async fn export(
                 "Authored table timeline must be included in export: {authored}"
             );
         }
+        // A real filter selected on one timeline remains valid after switching
+        // to another timeline where that component has no rows. Authored
+        // selectors may also legitimately name a component no longer present.
+        let mut union = std::collections::BTreeMap::new();
+        for (timeline, range) in selections {
+            let mut settings = view.settings.clone();
+            settings.timeline = Some(timeline.clone());
+            settings.range = Some(*range);
+            settings.not_null = None;
+            settings.select = None;
+            for column in source.table_schema(timeline, view, &settings)? {
+                if let (Some(path), Some(component)) = (column.entity_path, column.component) {
+                    union.insert(
+                        (path.clone(), component.clone()),
+                        ComponentSelection {
+                            entity_path: path,
+                            component,
+                        },
+                    );
+                }
+            }
+        }
+        if let Some(authored) = &view.settings.not_null {
+            ensure!(
+                view.paths
+                    .iter()
+                    .any(|(_, path)| path == &authored.entity_path),
+                "Authored table filter is outside recorded membership"
+            );
+            union.insert(
+                (authored.entity_path.clone(), authored.component.clone()),
+                authored.clone(),
+            );
+        }
+        let selectors = std::iter::once(None)
+            .chain(union.into_values().map(Some))
+            .collect::<Vec<_>>();
+        ensure!(
+            selectors.len() <= tables::MAX_SCHEMA_COLUMNS + 1,
+            "Too many table filter selectors across exported timelines"
+        );
         for (timeline, range) in selections {
             // Every exported timeline is available to the runtime timeline selector.
             let mut settings = view.settings.clone();
@@ -243,22 +284,6 @@ pub async fn export(
             settings.range = Some(*range);
             settings.not_null = None;
             let columns = source.table_schema(timeline, view, &settings)?;
-            let mut all_settings = settings.clone();
-            all_settings.select = None;
-            let all_columns = source.table_schema(timeline, view, &all_settings)?;
-            let mut selectors = vec![None];
-            for column in &all_columns {
-                if let (Some(path), Some(component)) = (&column.entity_path, &column.component) {
-                    selectors.push(Some(ComponentSelection {
-                        entity_path: path.clone(),
-                        component: component.clone(),
-                    }));
-                }
-            }
-            ensure!(
-                selectors.len() <= tables::MAX_SCHEMA_COLUMNS + 1,
-                "Too many table filter selectors"
-            );
             let context = contexts.len();
             let mut sparse = Vec::new();
             let mut filled = Vec::new();
@@ -294,7 +319,7 @@ pub async fn export(
                 histories.push(mode_histories);
             }
             let mut filters = Vec::new();
-            for (filter, selector) in selectors.into_iter().enumerate() {
+            for (filter, selector) in selectors.iter().cloned().enumerate() {
                 settings.not_null = selector.clone();
                 settings.latest_at = false;
                 let (candidates, count) = lane(

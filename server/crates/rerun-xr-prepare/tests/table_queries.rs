@@ -62,6 +62,9 @@ async fn native_prepared_dataframe_lanes_match_source_queries() -> Result<()> {
             )?;
         }
     }
+    rec.disable_timeline("recording");
+    rec.set_time_sequence("frame", 13);
+    rec.log("sensor/only_frame", &a::Scalars::new([1234.25]))?;
     rec.flush_blocking()?;
     let mut messages = memory.take();
     let (bp, bpm) = re_sdk::RecordingStreamBuilder::new("prepared_tables")
@@ -80,12 +83,21 @@ async fn native_prepared_dataframe_lanes_match_source_queries() -> Result<()> {
             format!("{view}/ViewContents"),
             &b::ViewContents::new(["+ /sensor/**", "+ /metadata"]),
         )?;
-        bp.log_static(
-            format!("{view}/DataframeQuery"),
-            &b::DataframeQuery::new()
-                .with_apply_latest_at(latest)
-                .with_auto_scroll(false),
-        )?;
+        let query = b::DataframeQuery::new()
+            .with_apply_latest_at(latest)
+            .with_auto_scroll(false);
+        let query = if n == 2 {
+            query.with_filter_is_not_null(re_sdk_types::blueprint::encodings::FilterIsNotNull {
+                active: true.into(),
+                column: re_sdk_types::blueprint::encodings::ComponentColumnSelector {
+                    entity_path: "/sensor/channel0".into(),
+                    component: "Scalars:missing".into(),
+                },
+            })
+        } else {
+            query
+        };
+        bp.log_static(format!("{view}/DataframeQuery"), &query)?;
         views.push(view);
     }
     bp.log_static(
@@ -199,6 +211,30 @@ async fn native_prepared_dataframe_lanes_match_source_queries() -> Result<()> {
             let (owner, descriptor) = descriptors
                 .get(&(timeline.to_owned(), view.view_id))
                 .context("Missing table descriptor")?;
+            for selector in [
+                Some(tables::ComponentSelection {
+                    entity_path: "/sensor/only_frame".into(),
+                    component: "Scalars:scalars".into(),
+                }),
+                view.settings.not_null.clone(),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let settings = Settings {
+                    timeline: Some(timeline.into()),
+                    range: Some([start, end]),
+                    not_null: Some(selector),
+                    ..view.settings.clone()
+                };
+                let window = tables::Request {
+                    rows: 12,
+                    columns: 5,
+                    ..Default::default()
+                };
+                let expected = hub.table_page(&store, timeline, &view.paths, &settings, &window)?;
+                cases.push(json!({"viewer_timeline":timeline,"viewer_cursor":start.to_string(),"view_id":view.view_id,"owner":owner,"descriptor":descriptor,"window":window,"controls":settings,"expected":expected}));
+            }
             for latest in [false, true] {
                 for filtered in [false, true] {
                     for direction in [tables::Direction::After, tables::Direction::Before] {

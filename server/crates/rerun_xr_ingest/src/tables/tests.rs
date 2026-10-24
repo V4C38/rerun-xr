@@ -140,6 +140,41 @@ fn sdk_dataframe_keyset_sparse_fill_exact_clock_and_reverse() -> Result<()> {
     Ok(())
 }
 #[test]
+fn unknown_not_null_component_retains_schema_and_returns_empty_native_pages() -> Result<()> {
+    let (hub, store, paths) = fixture()?;
+    let window = Request {
+        columns: 8,
+        ..Default::default()
+    };
+    let baseline = hub.table_page(&store, "frame", &paths, &Settings::default(), &window)?;
+    assert!(baseline.column_count > 0);
+    for latest_at in [false, true] {
+        let page = hub.table_page(
+            &store,
+            "frame",
+            &paths,
+            &Settings {
+                not_null: Some(ComponentSelection {
+                    entity_path: "sensor/b".into(),
+                    component: "Scalars:missing".into(),
+                }),
+                latest_at,
+                ..Default::default()
+            },
+            &window,
+        )?;
+        assert_eq!(page.column_count, baseline.column_count);
+        assert_eq!(
+            serde_json::to_value(&page.columns)?,
+            serde_json::to_value(&baseline.columns)?
+        );
+        assert!(page.rows.is_empty());
+        assert_eq!(page.scanned_candidates, 0);
+        assert!(!page.has_before && !page.has_after);
+    }
+    Ok(())
+}
+#[test]
 fn selection_range_not_null_order_and_invalid_requests() -> Result<()> {
     let (hub, store, paths) = fixture()?;
     let initial = hub.table_page(

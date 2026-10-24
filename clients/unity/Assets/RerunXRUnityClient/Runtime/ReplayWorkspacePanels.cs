@@ -8,11 +8,14 @@ using UnityEngine.UI;
 
 namespace RerunXR.Presentation
 {
-    /// <summary>Source-derived layout, interactive tab containers and eighteen recycled source rows.</summary>
+    /// <summary>Source-derived layout, interactive tab containers and five large recycled source rows.</summary>
     public sealed partial class ReplayWorkspacePanels : MonoBehaviour
     {
-        const int RowCount=18,PageRows=12;
-        const float Width=700,Height=600,RowTop=196;
+        const int RowCount=5,PageRows=5;
+        const float Width=800,Height=900,RowTop=238;
+        public const float SourceRowHeight=60;
+        public static readonly Vector2 BrowserSize=new Vector2(Width,Height);
+        public static readonly Rect BrowserRect=new Rect(-Width/2,-Height/2,Width,Height);
         sealed class Row {public string Path,Source,Reason;public uint Id;public bool Unsupported;public PresentationKey Key;}
         sealed class Button {public RoundedPanelGraphic Fill;public Image Icon;public Text Label;public uint Id;public Rect Rect;}
         sealed class Tabs {public uint Id;public Rect Area;public GameObject Root;public Canvas Canvas;public CanvasGroup Group;public readonly List<Button> Buttons=new List<Button>();public string[] Names;}
@@ -36,7 +39,7 @@ namespace RerunXR.Presentation
         RectTransform tree;
         Transform sceneAnchor;
         uint treeView;bool hasTreeView;int viewOffset;string budgetNotice="";
-        const int ViewPageSize=8;Text previousViews,nextViews;
+        const int ViewPageSize=4;Text previousViews,nextViews;
         public int ViewControlPoolCount=>viewButtons.Count;public int ViewPageOffset=>viewOffset;
         RerunPanelChrome chrome;
         Text filterText,detail,selectionDetails,capLabel;
@@ -45,9 +48,13 @@ namespace RerunXR.Presentation
         Text splatDensityLabel,splatDegreeLabel;readonly List<GameObject> splatControlNodes=new List<GameObject>();
         RoundedPanelGraphic splatDensityMinus,splatDensityPlus,splatDegreeMinus,splatDegreePlus;
         public event Action<int> SplatDensityStepRequested,SplatDegreeStepRequested;
-        public static readonly Rect SplatDensityMinusRect=new Rect(-70,-212,34,24),SplatDensityPlusRect=new Rect(-30,-212,34,24),SplatDegreeMinusRect=new Rect(242,-212,42,24),SplatDegreePlusRect=new Rect(292,-212,42,24);
+        public static readonly Rect SplatDensityMinusRect=new Rect(-210,-302,60,60),SplatDensityPlusRect=new Rect(-142,-302,60,60),SplatDegreeMinusRect=new Rect(148,-302,60,60),SplatDegreePlusRect=new Rect(216,-302,60,60);
+        public static readonly Rect CapMinusRect=new Rect(248,-234,60,60),CapPlusRect=new Rect(316,-234,60,60);
+        public static readonly Rect PreviousPageRect=new Rect(-384,-410,376,60),NextPageRect=new Rect(8,-410,376,60);
+        public static Rect PreviousViewsRect=>new Rect(ViewsRect.x,ViewsRect.y,60,60);
+        public static Rect NextViewsRect=>new Rect(ViewsRect.xMax-60,ViewsRect.y,60,60);
         public bool SplatControlsVisible=>splatControls;
-        public void SetSplatControls(int count,int degree,bool visible){if(selectionDetails==null)return;splatControls=visible;foreach(var node in splatControlNodes)node.SetActive(visible);splatDensityLabel.text=$"CLASS density: {count/1000f:0.#}k";splatDegreeLabel.text=$"CLASS SH: {degree}";var rect=visible?new Rect(-326,-182,652,68):new Rect(-326,-212,652,100);selectionDetails.rectTransform.anchoredPosition=rect.center;selectionDetails.rectTransform.sizeDelta=rect.size;}
+        public void SetSplatControls(int count,int degree,bool visible){if(selectionDetails==null)return;splatControls=visible;foreach(var node in splatControlNodes)node.SetActive(visible);splatDensityLabel.text=$"CLASS density: {count/1000f:0.#}k";splatDegreeLabel.text=$"CLASS SH: {degree}";var rect=new Rect(-368,-166,736,88);selectionDetails.rectTransform.anchoredPosition=rect.center;selectionDetails.rectTransform.sizeDelta=rect.size;}
 
         public event Action<int> RateStepRequested;
         public string SelectionDetailsText=>selectionDetails==null?"":selectionDetails.text;
@@ -76,48 +83,55 @@ namespace RerunXR.Presentation
         public event Action<PresentationKey?> HoverChanged;
         public void SetAnchor(Transform anchor){sceneAnchor=anchor;}
         public void SetSelected(PresentationKey? key){selected=key;Refresh();}
-        public static Rect FilterRect=>new Rect(-340,236,680,24);
-        public static Rect ViewsRect=>new Rect(-340,208,680,24);
-        public Rect SourceRowRect(int row)=>new Rect(-340,RowTop-(row+1)*theme.listItemHeight,680,theme.listItemHeight);
+        public static Rect FilterRect=>new Rect(-384,314,768,60);
+        public static Rect ViewsRect=>new Rect(-384,246,768,60);
+        public Rect SourceRowRect(int row)=>new Rect(-384,RowTop-(row+1)*SourceRowHeight,768,SourceRowHeight);
+        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,60,rect.height);}
+        public Rect SourceFocusRect(int row){var rect=SourceRowRect(row);return new Rect(232,rect.y,152,rect.height);}
         public void Initialize(RerunTheme colors)
         {
             theme=colors;
             var root=new GameObject("Recorded entity browser",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);
             tree=root.GetComponent<RectTransform>();tree.sizeDelta=new Vector2(Width,Height);root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;
             chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Recorded entities",new Vector2(Width,Height));
-            RerunPanelChrome.Icon(tree,PanelIcon.Filter,new Rect(-332,241,14,14),theme.text);
-            filterText=RerunPanelChrome.Label(tree,"",new Rect(-308,236,640,24),theme,theme.bodySize);
-            previousViews=RerunPanelChrome.Label(tree,"‹",new Rect(ViewsRect.x,ViewsRect.y,28,24),theme,theme.bodySize);
-            nextViews=RerunPanelChrome.Label(tree,"›",new Rect(ViewsRect.xMax-28,ViewsRect.y,28,24),theme,theme.bodySize);
+            RerunPanelChrome.Surface(tree,"Entity filter",FilterRect,theme.title,theme.radiusChip);
+            RerunPanelChrome.Icon(tree,PanelIcon.Filter,new Rect(-368,330,28,28),theme.text);
+            filterText=RerunPanelChrome.Label(tree,"",new Rect(-324,314,692,60),theme,18);
+            RerunPanelChrome.Surface(tree,"Previous view page",PreviousViewsRect,theme.title,theme.radiusChip);
+            RerunPanelChrome.Surface(tree,"Next view page",NextViewsRect,theme.title,theme.radiusChip);
+            previousViews=RerunPanelChrome.Label(tree,"‹",PreviousViewsRect,theme,28);previousViews.alignment=TextAnchor.MiddleCenter;
+            nextViews=RerunPanelChrome.Label(tree,"›",NextViewsRect,theme,28);nextViews.alignment=TextAnchor.MiddleCenter;
             for(int i=0;i<RowCount;i++){
                 var rect=SourceRowRect(i);rowFills.Add(RerunPanelChrome.Surface(tree,"Entity interaction row",rect,Color.clear,theme.radiusChip));
-                visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(-332,rect.y+5,14,14),theme.text));
-                labels.Add(RerunPanelChrome.Label(tree,"",new Rect(-306,rect.y,548,rect.height),theme,theme.bodySize));
-                focusLabels.Add(RerunPanelChrome.Label(tree,"Focus",new Rect(252,rect.y,50,rect.height),theme,theme.smallSize));
-                focusIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Reset,new Rect(306,rect.y+5,14,14),theme.textSubdued));
+                visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(rect.x+16,rect.center.y-14,28,28),theme.text));
+                labels.Add(RerunPanelChrome.Label(tree,"",new Rect(-316,rect.y,540,rect.height),theme,18));
+                focusLabels.Add(RerunPanelChrome.Label(tree,"Focus",new Rect(240,rect.y,96,rect.height),theme,16));
+                focusIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Reset,new Rect(344,rect.center.y-14,28,28),theme.textSubdued));
             }
-            RerunPanelChrome.Surface(tree,"Selection details card",new Rect(-340,-244,680,140),theme.title,theme.radiusWell);
-            selectionDetails=RerunPanelChrome.Label(tree,"Select a source for delivered / source values",new Rect(-326,-212,652,100),theme,theme.bodySize);
-            capLabel=RerunPanelChrome.Label(tree,"CLASS cap",new Rect(-326,-240,500,24),theme,theme.smallSize,true);
-            capMinus=RerunPanelChrome.Surface(tree,"Decrease class cap",new Rect(242,-240,42,24),theme.panel,theme.radiusChip);
-            capPlus=RerunPanelChrome.Surface(tree,"Increase class cap",new Rect(292,-240,42,24),theme.panel,theme.radiusChip);
-            RerunPanelChrome.Icon(tree,PanelIcon.ZoomOut,new Rect(256,-235,14,14),theme.text);
-            RerunPanelChrome.Icon(tree,PanelIcon.ZoomIn,new Rect(306,-235,14,14),theme.text);
-            splatDensityLabel=RerunPanelChrome.Label(tree,"CLASS density",new Rect(-326,-212,240,24),theme,theme.smallSize);splatDegreeLabel=RerunPanelChrome.Label(tree,"CLASS SH",new Rect(40,-212,170,24),theme,theme.smallSize);
+            RerunPanelChrome.Surface(tree,"Selection details card",new Rect(-384,-166,768,88),theme.title,theme.radiusWell);
+            selectionDetails=RerunPanelChrome.Label(tree,"Select a source for delivered / source values",new Rect(-368,-166,736,88),theme,18);
+            capLabel=RerunPanelChrome.Label(tree,"CLASS cap",new Rect(-368,-234,600,60),theme,16,true);
+            capMinus=RerunPanelChrome.Surface(tree,"Decrease class cap",CapMinusRect,theme.panel,theme.radiusChip);
+            capPlus=RerunPanelChrome.Surface(tree,"Increase class cap",CapPlusRect,theme.panel,theme.radiusChip);
+            RerunPanelChrome.Icon(tree,PanelIcon.ZoomOut,new Rect(CapMinusRect.center.x-14,CapMinusRect.center.y-14,28,28),theme.text);
+            RerunPanelChrome.Icon(tree,PanelIcon.ZoomIn,new Rect(CapPlusRect.center.x-14,CapPlusRect.center.y-14,28,28),theme.text);
+            splatDensityLabel=RerunPanelChrome.Label(tree,"CLASS density",new Rect(-384,-302,166,60),theme,16);splatDegreeLabel=RerunPanelChrome.Label(tree,"CLASS SH",new Rect(-50,-302,190,60),theme,16);
             splatControlNodes.Add(splatDensityLabel.gameObject);splatControlNodes.Add(splatDegreeLabel.gameObject);
-            RoundedPanelGraphic SplatControl(string name,Rect rect,string text){var fill=RerunPanelChrome.Surface(tree,name,rect,theme.panel,theme.radiusChip);splatControlNodes.Add(fill.gameObject);var label=RerunPanelChrome.Label(tree,text,rect,theme,theme.smallSize);label.alignment=TextAnchor.MiddleCenter;splatControlNodes.Add(label.gameObject);return fill;}
+            RoundedPanelGraphic SplatControl(string name,Rect rect,string text){var fill=RerunPanelChrome.Surface(tree,name,rect,theme.panel,theme.radiusChip);splatControlNodes.Add(fill.gameObject);var label=RerunPanelChrome.Label(tree,text,rect,theme,24);label.alignment=TextAnchor.MiddleCenter;splatControlNodes.Add(label.gameObject);return fill;}
             splatDensityMinus=SplatControl("Decrease splat density",SplatDensityMinusRect,"−");splatDensityPlus=SplatControl("Increase splat density",SplatDensityPlusRect,"+");splatDegreeMinus=SplatControl("Decrease SH degree",SplatDegreeMinusRect,"−");splatDegreePlus=SplatControl("Increase SH degree",SplatDegreePlusRect,"+");SetSplatControls(1000000,0,false);
-            detail=RerunPanelChrome.Label(tree,"",new Rect(-332,-260,664,20),theme,theme.smallSize);detail.color=theme.textSubdued;
-            RerunPanelChrome.Icon(tree,PanelIcon.Chevron,new Rect(-328,-282,14,14),theme.text);
-            RerunPanelChrome.Label(tree,"Previous",new Rect(-304,-288,160,24),theme,theme.smallSize);
-            RerunPanelChrome.Icon(tree,PanelIcon.Chevron,new Rect(314,-282,14,14),theme.text).rectTransform.localRotation=Quaternion.Euler(0,0,180);
-            RerunPanelChrome.Label(tree,"Next",new Rect(250,-288,60,24),theme,theme.smallSize);
+            detail=RerunPanelChrome.Label(tree,"",new Rect(-368,-342,736,32),theme,14);detail.color=theme.textSubdued;
+            RerunPanelChrome.Surface(tree,"Previous entity page",PreviousPageRect,theme.title,theme.radiusChip);
+            RerunPanelChrome.Surface(tree,"Next entity page",NextPageRect,theme.title,theme.radiusChip);
+            RerunPanelChrome.Icon(tree,PanelIcon.Chevron,new Rect(-368,-394,28,28),theme.text);
+            RerunPanelChrome.Label(tree,"Previous",new Rect(-324,-410,300,60),theme,18);
+            RerunPanelChrome.Icon(tree,PanelIcon.Chevron,new Rect(340,-394,28,28),theme.text).rectTransform.localRotation=Quaternion.Euler(0,0,180);
+            var next=RerunPanelChrome.Label(tree,"Next",new Rect(24,-410,300,60),theme,18);next.alignment=TextAnchor.MiddleRight;
         }
         Button MakeButton(Transform parent,Rect rect,uint id,string name,PanelIcon icon)
         {
             return new Button {Id=id,Rect=rect,Fill=RerunPanelChrome.Surface(parent,"View tab",rect,theme.title,theme.radiusChip),
-                Icon=RerunPanelChrome.Icon(parent,icon,new Rect(rect.x+6,rect.center.y-7,14,14),theme.text),
-                Label=RerunPanelChrome.Label(parent,name,new Rect(rect.x+25,rect.y,Mathf.Max(0,rect.width-30),rect.height),theme,theme.eyebrowSize)};
+                Icon=RerunPanelChrome.Icon(parent,icon,new Rect(rect.x+12,rect.center.y-14,28,28),theme.text),
+                Label=RerunPanelChrome.Label(parent,name,new Rect(rect.x+48,rect.y,Mathf.Max(0,rect.width-56),rect.height),theme,16)};
         }
         static string ShortName(string name){var end=name.LastIndexOf('/');return end>=0?name.Substring(end+1):name;}
         public void Apply(JObject layout,JObject catalog,IEnumerable<SceneEntity> values)
@@ -148,10 +162,10 @@ namespace RerunXR.Presentation
             while(viewButtons.Count<ViewPageSize)viewButtons.Add(MakeButton(tree,new Rect(),0,"",PanelIcon.Visible));
             for(int i=0;i<viewButtons.Count;i++){
                 var button=viewButtons[i];bool used=i<count;button.Fill.gameObject.SetActive(used);button.Icon.gameObject.SetActive(used);button.Label.gameObject.SetActive(used);if(!used)continue;
-                button.Id=knownViews[viewOffset+i];float width=(ViewsRect.width-56)/Math.Max(1,count);button.Rect=new Rect(ViewsRect.x+28+i*width,ViewsRect.y,width-2,ViewsRect.height);
+                button.Id=knownViews[viewOffset+i];float width=(ViewsRect.width-136)/Math.Max(1,count);button.Rect=new Rect(ViewsRect.x+68+i*width,ViewsRect.y,width-8,ViewsRect.height);
                 button.Fill.rectTransform.anchoredPosition=button.Rect.center;button.Fill.rectTransform.sizeDelta=button.Rect.size;
-                button.Icon.rectTransform.anchoredPosition=new Vector2(button.Rect.x+13,button.Rect.center.y);
-                button.Label.rectTransform.anchoredPosition=new Vector2(button.Rect.x+25+(button.Rect.width-30)/2,button.Rect.center.y);button.Label.rectTransform.sizeDelta=new Vector2(Math.Max(0,button.Rect.width-30),button.Rect.height);button.Label.text=ShortName(viewNames[button.Id]);
+                button.Icon.rectTransform.anchoredPosition=new Vector2(button.Rect.x+26,button.Rect.center.y);
+                button.Label.rectTransform.anchoredPosition=new Vector2(button.Rect.x+48+(button.Rect.width-56)/2,button.Rect.center.y);button.Label.rectTransform.sizeDelta=new Vector2(Math.Max(0,button.Rect.width-56),button.Rect.height);button.Label.text=ShortName(viewNames[button.Id]);
             }
             if(previousViews!=null)previousViews.color=viewOffset>0?theme.text:theme.textSubdued;if(nextViews!=null)nextViews.color=viewOffset+count<knownViews.Count?theme.text:theme.textSubdued;
         }
@@ -177,14 +191,15 @@ namespace RerunXR.Presentation
         void LateUpdate()
         {
             if(tree==null||sceneAnchor==null)return;var workspace=sceneAnchor.GetComponent<MotionSystem>();if(workspace==null)return;
-            if(hasTreeView&&TryGetViewRect(treeView,out var rect)){
-                PanelMotion.SetPersistenceKey(tree,"entities");
-                PanelMotion.ResolveSlot(workspace,new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0),out var position,out var rotation);
-                var animated=PanelMotion.Apply(tree,workspace,position,rotation,Mathf.Max(0,Mathf.Min(rect.width*1.6f/Width,rect.height*.9f/Height)*.94f),!hiddenViews.Contains(treeView)&&rect.width>0&&rect.height>0,knownViews.IndexOf(treeView));
-                tree.GetComponent<Canvas>().enabled=animated.Visibility!=WorkspaceVisibility.Hidden;tree.GetComponent<CanvasGroup>().alpha=animated.Opacity;
-            } else if(parsedLayout?.Recorded==true&&!hasTreeView){
-                PanelMotion.SetPersistenceKey(tree,"entities");PanelMotion.ResolveSlot(workspace,new Vector3(-1.05f,.25f,0),out var position,out var rotation);var animated=PanelMotion.Apply(tree,workspace,position,rotation,.00055f*theme.xrScale,workspace.requested,0);tree.GetComponent<Canvas>().enabled=animated.Visibility!=WorkspaceVisibility.Hidden;tree.GetComponent<CanvasGroup>().alpha=animated.Opacity;
-            } else {tree.GetComponent<Canvas>().enabled=false;var hidden=tree.GetComponent<MotionSystem>();if(hidden!=null)hidden.requested=false;}
+            Rect rect=default;bool hasTreeRect=hasTreeView&&TryGetViewRect(treeView,out rect);
+            bool browserVisible=hasTreeRect?!hiddenViews.Contains(treeView)&&rect.width>0&&rect.height>0:parsedLayout?.Recorded==true&&!hasTreeView;
+            PanelMotion.SetPersistenceKey(tree,"entities");
+            // The browser is application UI: use a readable left-side default even
+            // when the recording authored a small right-side entity-tree slot.
+            // PanelMotion still resolves the user's persistent displacement.
+            PanelMotion.ResolveSlot(workspace,new Vector3(-.85f,.3f,0),out var browserPosition,out var browserRotation);
+            var browserMotion=PanelMotion.Apply(tree,workspace,browserPosition,browserRotation,.000625f*theme.xrScale,browserVisible,hasTreeView?knownViews.IndexOf(treeView):0);
+            tree.GetComponent<Canvas>().enabled=browserMotion.Visibility!=WorkspaceVisibility.Hidden;tree.GetComponent<CanvasGroup>().alpha=browserMotion.Opacity;
             foreach(var tab in tabs.Values){var area=tab.Area;PanelMotion.ResolveSlot(workspace,new Vector3((area.center.x-.5f)*1.6f,.35f+(.5f-area.y)*.9f-.018f,0),out var position,out var rotation);var animated=PanelMotion.Apply(tab.Root.transform,workspace,position,rotation,Mathf.Max(0,area.width*1.6f/Width*.94f),area.width>0&&area.height>0,0);tab.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;tab.Group.alpha=animated.Opacity;}
         }
         public bool TryGetViewRect(uint id,out Rect rect)=>rectangles.TryGetValue(id,out rect);
@@ -226,21 +241,21 @@ namespace RerunXR.Presentation
             if(!RaycastDistance(ray,out var nearest)){if(prior>=0)HoverChanged?.Invoke(null);Refresh();if(!held)Captured=false;return;}
             foreach(var tab in tabs.Values)if(tab.Names.Length>0&&Hit(tab.Root.transform,new Rect(-Width/2,-theme.titleBarHeight/2,Width,theme.titleBarHeight),tab.Canvas.enabled&&tab.Group.alpha>.8f,ray,out var distance)&&Mathf.Abs(distance-nearest)<.0001f){var local=(Vector2)tab.Root.transform.InverseTransformPoint(ray.GetPoint(distance));var index=Mathf.Clamp(Mathf.FloorToInt((local.x+Width/2)/Width*tab.Names.Length),0,tab.Names.Length-1);for(int i=0;i<tab.Buttons.Count;i++)tab.Buttons[i].Fill.color=i==ActiveTab(tab.Id)?theme.selection:i==index?theme.hover:theme.title;if(held&&pressed){Captured=true;SetActiveTab(tab.Id,index);}else if(!held)Captured=false;return;}
             if(!TreeHit(ray,out var treeDistance))return;treeHovered=true;var p=(Vector2)tree.InverseTransformPoint(ray.GetPoint(treeDistance));
-            if(ViewsRect.Contains(p)&&p.x>=ViewsRect.x+28&&p.x<ViewsRect.xMax-28){int count=Math.Min(ViewPageSize,knownViews.Count-viewOffset);hoverView=viewOffset+Mathf.FloorToInt((p.x-ViewsRect.x-28)/(ViewsRect.width-56)*count);}
-            if(p.y<RowTop&&p.y>=RowTop-PageRows*theme.listItemHeight)hoverRow=Mathf.FloorToInt((RowTop-p.y)/theme.listItemHeight);
-            if(rateEnabled){capMinus.color=new Rect(242,-240,42,24).Contains(p)?theme.hover:theme.panel;capPlus.color=new Rect(292,-240,42,24).Contains(p)?theme.hover:theme.panel;}
+            for(int i=0;i<viewButtons.Count;i++)if(viewButtons[i].Fill.gameObject.activeSelf&&viewButtons[i].Rect.Contains(p)){hoverView=viewOffset+i;break;}
+            if(p.y<RowTop&&p.y>=RowTop-PageRows*SourceRowHeight)hoverRow=Mathf.FloorToInt((RowTop-p.y)/SourceRowHeight);
+            if(rateEnabled){capMinus.color=CapMinusRect.Contains(p)?theme.hover:theme.panel;capPlus.color=CapPlusRect.Contains(p)?theme.hover:theme.panel;}
             if(splatControls){splatDensityMinus.color=SplatDensityMinusRect.Contains(p)?theme.hover:theme.panel;splatDensityPlus.color=SplatDensityPlusRect.Contains(p)?theme.hover:theme.panel;splatDegreeMinus.color=SplatDegreeMinusRect.Contains(p)?theme.hover:theme.panel;splatDegreePlus.color=SplatDegreePlusRect.Contains(p)?theme.hover:theme.panel;}
             if(hoverRow!=prior)HoverChanged?.Invoke(hoverRow>=0&&offset+hoverRow<filtered.Count?filtered[offset+hoverRow].Key:(PresentationKey?)null);Refresh();
             if(!held){Captured=false;return;}if(!pressed)return;Captured=true;
             if(splatControls){if(SplatDensityMinusRect.Contains(p)){SplatDensityStepRequested?.Invoke(-1);return;}if(SplatDensityPlusRect.Contains(p)){SplatDensityStepRequested?.Invoke(1);return;}if(SplatDegreeMinusRect.Contains(p)){SplatDegreeStepRequested?.Invoke(-1);return;}if(SplatDegreePlusRect.Contains(p)){SplatDegreeStepRequested?.Invoke(1);return;}}
-            if(rateEnabled&&new Rect(242,-240,42,24).Contains(p)){RateStepRequested?.Invoke(-1);return;}
-            if(rateEnabled&&new Rect(292,-240,42,24).Contains(p)){RateStepRequested?.Invoke(1);return;}
+            if(rateEnabled&&CapMinusRect.Contains(p)){RateStepRequested?.Invoke(-1);return;}
+            if(rateEnabled&&CapPlusRect.Contains(p)){RateStepRequested?.Invoke(1);return;}
             if(FilterRect.Contains(p)){SetFilter(filters[(Array.IndexOf(filters,filter)+1)%filters.Length]);return;}
-            if(ViewsRect.Contains(p)&&p.x<ViewsRect.x+28){SetViewPage(viewOffset-ViewPageSize);return;}if(ViewsRect.Contains(p)&&p.x>=ViewsRect.xMax-28){SetViewPage(viewOffset+ViewPageSize);return;}
+            if(PreviousViewsRect.Contains(p)){SetViewPage(viewOffset-ViewPageSize);return;}if(NextViewsRect.Contains(p)){SetViewPage(viewOffset+ViewPageSize);return;}
             if(hoverView>=0&&hoverView<knownViews.Count){var id=knownViews[hoverView];SetViewVisible(id,!rectangles.ContainsKey(id));return;}
-            if(p.y<-264){offset=Mathf.Clamp(offset+(p.x<0?-PageRows:PageRows),0,Math.Max(0,filtered.Count-PageRows));Refresh();return;}
+            if(PreviousPageRect.Contains(p)||NextPageRect.Contains(p)){offset=Mathf.Clamp(offset+(PreviousPageRect.Contains(p)?-PageRows:PageRows),0,Math.Max(0,filtered.Count-PageRows));Refresh();return;}
             if(hoverRow<0||offset+hoverRow>=filtered.Count)return;var row=filtered[offset+hoverRow];
-            if(p.x<-310)SetSourceVisible(row.Id,!SourceVisible(row.Id));else if(p.x>248){if(CameraAvailable?.Invoke(row.Key)==true)CameraRequested?.Invoke(row.Key);else FocusRequested?.Invoke(row.Key);}else SelectionRequested?.Invoke(row.Key);
+            if(SourceVisibilityRect(hoverRow).Contains(p))SetSourceVisible(row.Id,!SourceVisible(row.Id));else if(SourceFocusRect(hoverRow).Contains(p)){if(CameraAvailable?.Invoke(row.Key)==true)CameraRequested?.Invoke(row.Key);else FocusRequested?.Invoke(row.Key);}else SelectionRequested?.Invoke(row.Key);
         }
         public void Release(){Captured=false;hoverRow=hoverView=-1;treeHovered=false;Refresh();HoverChanged?.Invoke(null);}
         void OnDisable(){Release();}

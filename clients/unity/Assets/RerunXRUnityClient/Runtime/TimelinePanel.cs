@@ -11,18 +11,42 @@ namespace RerunXR.Presentation
     public sealed class TimelinePanel : MonoBehaviour
     {
         public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity }
-        public static readonly Rect PreviousRect = new Rect(-310, -71, 40, 32);
-        public static readonly Rect NextRect = new Rect(-264, -71, 40, 32);
-        public static readonly Rect RailRect = new Rect(-210, -66, 474, 22);
-        public static readonly Rect TimelineRect = new Rect(-310, 16, 210, 28);
-        public static readonly Rect PlayRect = new Rect(-310, -28, 82, 30);
-        public static readonly Rect SpeedRect = new Rect(-220, -28, 76, 30);
-        public static readonly Rect FollowRect = new Rect(-132,-28,82,30);
-        public static readonly Rect ReducedRect = new Rect(-88, 16, 144, 28);
-        public static readonly Rect NetworkRect=new Rect(-20,44,152,26);
-        public static readonly Rect ConnectRect=new Rect(142,44,84,26);
-        public static readonly Rect ViewsRect = new Rect(234, 44, 32, 26);
-        public static readonly Rect HideRect = new Rect(274, 44, 38, 26);
+        public static readonly Vector2 PanelSize = new Vector2(900, 420);
+        public static readonly Rect PanelRect = new Rect(-450, -210, 900, 420);
+        public static readonly Rect PreviousRect = new Rect(-430, -60, 60, 60);
+        public static readonly Rect NextRect = new Rect(-362, -60, 60, 60);
+        public static readonly Rect RailRect = new Rect(-294, -60, 728, 60);
+        public static readonly Rect TimelineRect = new Rect(-430, 76, 220, 60);
+        public static readonly Rect PlayRect = new Rect(-430, 8, 112, 60);
+        public static readonly Rect SpeedRect = new Rect(-310, 8, 100, 60);
+        public static readonly Rect FollowRect = new Rect(-202, 8, 112, 60);
+        public static readonly Rect ReducedRect = new Rect(-202, 76, 200, 60);
+        public static readonly Rect NetworkRect = new Rect(6, 76, 180, 60);
+        public static readonly Rect ConnectRect = new Rect(194, 76, 104, 60);
+        public static readonly Rect ViewsRect = new Rect(306, 76, 60, 60);
+        public static readonly Rect HideRect = new Rect(374, 76, 60, 60);
+        public static readonly Rect StatusRect = new Rect(-430, -150, 632, 68);
+        public static readonly Rect TimeRect = new Rect(210, -150, 224, 68);
+        static readonly Control[] NavigationActions = { Control.ZoomIn, Control.ZoomOut, Control.PanLeft, Control.PanRight, Control.FitActivity, Control.FullRange };
+        public static Rect NavigationRect(Control action)
+        {
+            int index=System.Array.IndexOf(NavigationActions,action);
+            if(index<0)throw new System.ArgumentOutOfRangeException(nameof(action));
+            return new Rect(-82+index*68,8,60,60);
+        }
+        public static IEnumerable<KeyValuePair<Control,Rect>> ControlBounds
+        {
+            get
+            {
+                yield return new KeyValuePair<Control,Rect>(Control.Previous,PreviousRect);yield return new KeyValuePair<Control,Rect>(Control.Next,NextRect);
+                yield return new KeyValuePair<Control,Rect>(Control.Rail,RailRect);yield return new KeyValuePair<Control,Rect>(Control.Timeline,TimelineRect);
+                yield return new KeyValuePair<Control,Rect>(Control.Play,PlayRect);yield return new KeyValuePair<Control,Rect>(Control.Speed,SpeedRect);
+                yield return new KeyValuePair<Control,Rect>(Control.Follow,FollowRect);yield return new KeyValuePair<Control,Rect>(Control.Reduced,ReducedRect);
+                yield return new KeyValuePair<Control,Rect>(Control.Network,NetworkRect);yield return new KeyValuePair<Control,Rect>(Control.Connect,ConnectRect);
+                yield return new KeyValuePair<Control,Rect>(Control.Views,ViewsRect);yield return new KeyValuePair<Control,Rect>(Control.Hide,HideRect);
+                foreach(var action in NavigationActions)yield return new KeyValuePair<Control,Rect>(action,NavigationRect(action));
+            }
+        }
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
         public bool Interactive => owner != null && (owner.Ready||owner.NetworkRecovery) && owner.motion.requested && opacity.alpha > .8f;
@@ -50,33 +74,32 @@ namespace RerunXR.Presentation
         {
             owner = presenter; theme = presenter.theme; opacity = group;
             font = theme.BodyFont;
-            GetComponent<RectTransform>().sizeDelta = new Vector2(660, 160);
-            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",new Vector2(660,160));
-            previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 18, TextAnchor.MiddleCenter);
-            next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 18, TextAnchor.MiddleCenter);
-            selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 13);
-            networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
-            connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
-            viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,ViewsRect,theme.text);
-            hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "x", HideRect, 16, TextAnchor.MiddleCenter);
-            reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,theme.Size(theme.smallSize),TextAnchor.MiddleCenter);
-            var actions=new[]{Control.ZoomIn,Control.ZoomOut,Control.PanLeft,Control.PanRight,Control.FitActivity,Control.FullRange};
+            GetComponent<RectTransform>().sizeDelta = PanelSize;
+            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);
+            previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 24, TextAnchor.MiddleCenter);
+            next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 24, TextAnchor.MiddleCenter);
+            selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 18);
+            networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,18,TextAnchor.MiddleCenter);
+            connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,18,TextAnchor.MiddleCenter);
+            viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,new Rect(ViewsRect.center.x-14,ViewsRect.center.y-14,28,28),theme.text);
+            hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "Hide 3D", HideRect, 18, TextAnchor.MiddleCenter);
+            reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,18,TextAnchor.MiddleCenter);
             var captions=new[]{"+","−","‹","›","Fit","All"};
-            for(int i=0;i<actions.Length;i++){var rect=new Rect(-310+i*47,44,44,26);navigationRects.Add(actions[i],rect);Surface("Timeline "+actions[i],rect,theme.title);Label("Timeline "+actions[i]+" text",captions[i],rect,12,TextAnchor.MiddleCenter);}
-            time = Label("Time", "", new Rect(80, 16, 230, 28), theme.Size(theme.bodySize), TextAnchor.MiddleRight);
+            for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
+            time = Label("Time", "", TimeRect, 18, TextAnchor.MiddleRight);
             timeline.font=theme.MonoFont;time.font=theme.MonoFont;
-            play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+8,PlayRect.y+7,16,16),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+24,PlayRect.y,PlayRect.width-26,PlayRect.height), theme.Size(theme.bodySize), TextAnchor.MiddleCenter);
-            speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 13, TextAnchor.MiddleCenter);
-            follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text","Live",FollowRect,theme.Size(theme.bodySize),TextAnchor.MiddleCenter);
-            status = Label("Status", "", new Rect(-42, -28, 352, 30), 11);
-            Surface("Rail", new Rect(RailRect.x, -58, RailRect.width, 6), theme.stroke);
-            fill = Surface("Delivered position", new Rect(RailRect.x, -58, 0, 6), theme.selection);
+            play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+12,PlayRect.center.y-12,24,24),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+42,PlayRect.y,PlayRect.width-46,PlayRect.height), 18, TextAnchor.MiddleCenter);
+            speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 18, TextAnchor.MiddleCenter);
+            follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text","Live",FollowRect,18,TextAnchor.MiddleCenter);
+            status = Label("Status", "", StatusRect, 18);
+            Surface("Rail", new Rect(RailRect.x, RailRect.center.y-3, RailRect.width, 6), theme.stroke);
+            fill = Surface("Delivered position", new Rect(RailRect.x, RailRect.center.y-3, 0, 6), theme.selection);
             var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
             var densityRect=densityObject.GetComponent<RectTransform>();densityRect.anchorMin=Vector2.zero;densityRect.anchorMax=Vector2.one;densityRect.offsetMin=Vector2.zero;densityRect.offsetMax=Vector2.zero;
             densityGraph=densityObject.GetComponent<TimelineDensityGraphic>();
-            thumb = Surface("Authoritative cursor", new Rect(RailRect.x - .5f, -67, 1, 26), theme.cursor);
-            requestedThumb=Surface("Requested cursor",new Rect(0,-69,3,30),theme.warning);requestedThumb.gameObject.SetActive(false);
-            presentedThumb=Surface("Presented cursor",new Rect(0,-64,3,20),theme.selection);presentedThumb.gameObject.SetActive(false);
+            thumb = Surface("Authoritative cursor", new Rect(RailRect.x - 1, RailRect.center.y-20, 2, 40), theme.cursor);
+            requestedThumb=Surface("Requested cursor",new Rect(0,RailRect.center.y-22,3,44),theme.warning);requestedThumb.gameObject.SetActive(false);
+            presentedThumb=Surface("Presented cursor",new Rect(0,RailRect.center.y-18,3,36),theme.selection);presentedThumb.gameObject.SetActive(false);
             cursor = Surface("Pointer", new Rect(-3, -3, 6, 6), theme.selection); cursor.gameObject.SetActive(false);
         }
         public void Refresh()
@@ -102,14 +125,14 @@ namespace RerunXR.Presentation
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             var fraction = definition == null ? 0 : (float)owner.NavigationBounds.Fraction(owner.Session.Timeline.Current.t);
-            SetRect(fill.rectTransform, new Rect(RailRect.x, -58, RailRect.width * fraction, 6));
-            SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - .5f, -67, 1, 26));
+            SetRect(fill.rectTransform, new Rect(RailRect.x, RailRect.center.y-3, RailRect.width * fraction, 6));
+            SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - 1, RailRect.center.y-20, 2, 40));
             var requested=owner.RequestedCursor;
             requestedThumb.gameObject.SetActive(requested.HasValue&&owner.RequestedTimeline==definition?.name);
-            if(requested.HasValue)SetRect(requestedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(requested.Value)-1.5f,-69,3,30));
+            if(requested.HasValue)SetRect(requestedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(requested.Value)-1.5f,RailRect.center.y-22,3,44));
             var presented=owner.TimelinePresentedCursor;
             presentedThumb.gameObject.SetActive(presented.HasValue&&owner.TimelinePresentedName==definition?.name);
-            if(presented.HasValue)SetRect(presentedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(presented.Value)-1.5f,-64,3,20));
+            if(presented.HasValue)SetRect(presentedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(presented.Value)-1.5f,RailRect.center.y-18,3,36));
             if(requested.HasValue)status.text="Seeking… "+status.text;
             RefreshDensity(definition);
             RefreshActivity(definition);
@@ -127,7 +150,7 @@ namespace RerunXR.Presentation
             if(!available){chrome.Metadata.text="";return;}
             var data=owner.Session.Densities[definition.name];
             var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:owner.NavigationBounds;
-            densityGraph.Configure(data,selected,new Rect(RailRect.x,-66,RailRect.width,22),theme,owner.NavigationBounds);
+            densityGraph.Configure(data,selected,new Rect(RailRect.x,RailRect.center.y-18,RailRect.width,36),theme,owner.NavigationBounds);
             chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+" source rows"+(owner.HasAudioNavigation?" · derived audio extent":"");
         }
         void RefreshActivity(TimelineDefinition definition)
@@ -150,7 +173,7 @@ namespace RerunXR.Presentation
                         var left=Mathf.Min(RailRect.x+start*RailRect.width,RailRect.xMax-width);
                         if(activityBands.Count<=used)activityBands.Add(Surface("Recorded camera activity",new Rect(0,0,2,3),theme.warning));
                         var band=activityBands[used++];band.gameObject.SetActive(true);
-                        SetRect(band.rectTransform,new Rect(left,-70,width,3));
+                        SetRect(band.rectTransform,new Rect(left,RailRect.y+4,width,3));
                     }
                     if(used==128)break;
                 }
@@ -162,7 +185,7 @@ namespace RerunXR.Presentation
         Control Hit(Vector2 p)
         {
             if(owner!=null&&!owner.Ready)return owner.NetworkRecovery?(NetworkRect.Contains(p)?Control.Network:ConnectRect.Contains(p)?Control.Connect:Control.None):Control.None;
-            if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||TimelineRect.Contains(p)||new Rect(RailRect.x-6,-73,RailRect.width+12,36).Contains(p)))return Control.None;
+            if(owner?.Session?.ActiveTimeline?.IsNavigation==true&&(PlayRect.Contains(p)||SpeedRect.Contains(p)||PreviousRect.Contains(p)||NextRect.Contains(p)||TimelineRect.Contains(p)||RailRect.Contains(p)))return Control.None;
             if(owner?.Session?.ActiveTimeline?.IsNavigation!=true)foreach(var entry in navigationRects)if(entry.Value.Contains(p))return entry.Key;
             if(ConnectRect.Contains(p))return Control.Connect;
             if (ViewsRect.Contains(p)) return Control.Views;
@@ -173,21 +196,26 @@ namespace RerunXR.Presentation
             if (PreviousRect.Contains(p)) return Control.Previous;
             if(NetworkRect.Contains(p))return Control.Network;
             if (NextRect.Contains(p)) return Control.Next;
-            if (new Rect(RailRect.x - 6, -73, RailRect.width + 12, 36).Contains(p)) return Control.Rail;
+            if (RailRect.Contains(p)) return Control.Rail;
             if (TimelineRect.Contains(p)) return Control.Timeline;
             if (HideRect.Contains(p)) return Control.Hide;
             return Control.None;
         }
+        public bool RaycastDistance(Ray ray,out float distance)
+        {
+            distance=0;
+            return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
+        }
         public bool NearSurface(Vector3 worldPoint) => Interactive &&
             Mathf.Abs(Vector3.Dot(worldPoint - transform.position, transform.forward)) <= .012f &&
-            new Rect(-330, -80, 660, 160).Contains((Vector2)transform.InverseTransformPoint(worldPoint));
+            PanelRect.Contains((Vector2)transform.InverseTransformPoint(worldPoint));
         public void Pointer(Ray ray, bool pressed, bool held)
         {
             if (!Interactive) { Release(); return; }
             var plane = new Plane(transform.forward, transform.position);
             var intersects = plane.Raycast(ray, out var distance) && distance >= 0 && distance <= 5;
             var local = intersects ? (Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)) : Vector2.zero;
-            var inside = intersects && new Rect(-330, -80, 660, 160).Contains(local);
+            var inside = intersects && PanelRect.Contains(local);
             hover = inside ? Hit(local) : Control.None;
             cursor.gameObject.SetActive(inside);
             if (inside) cursor.rectTransform.anchoredPosition = local;

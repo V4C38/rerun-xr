@@ -35,7 +35,7 @@ namespace RerunXR.Presentation
         void Update(){Poll(true);}
         [BeforeRenderOrder(-100)]
         void BeforeRender(){Poll(false);}
-        bool Captured=>presenter!=null && ((presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured));
+        bool Captured=>presenter!=null && ((presenter.GetComponent<TimelinePointerInput>()?.PanelDragActive??false) || (presenter.ConnectionWizard?.Interactive??false) || (presenter.NavigationMenu?.Captured??false) || (presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || (presenter.Teleop?.Captured??false) || (presenter.LinkPanel?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured) || presenter.TextPanels.Any(p=>p.Captured) || presenter.AudioPanels.Any(p=>p.Captured) || presenter.TablePanels.Any(p=>p.Captured) || presenter.TensorPanels.Any(p=>p.Captured) || presenter.GraphPanels.Any(p=>p.Captured) || presenter.GeoPanels.Any(p=>p.Captured) || presenter.StatePanels.Any(p=>p.Captured) || presenter.BarPanels.Any(p=>p.Captured));
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
@@ -48,7 +48,9 @@ namespace RerunXR.Presentation
             // Explicit initialization keeps controller-less/editor paths definite.
             l=trackedL?DevicePosition(left):Vector3.zero;r=trackedR?DevicePosition(right):Vector3.zero;
             left.TryGetFeatureValue(CommonUsages.deviceRotation,out var ql);right.TryGetFeatureValue(CommonUsages.deviceRotation,out var qr);
-            var rayL=new Ray(ToWorld(l),Direction(ql*Vector3.forward));var rayR=new Ray(ToWorld(r),Direction(qr*Vector3.forward));
+            // Panel grabs must use the same OpenXR aim pose as the visible pointer.
+            // Grip positions remain separate for workspace translation and scaling.
+            var rayL=ControllerRay(left,l,ql);var rayR=ControllerRay(right,r,qr);
             if(actions && right.TryGetFeatureValue(CommonUsages.primary2DAxis,out var stick) && Mathf.Abs(stick.x)>.7f)presenter.Scrub(stick.x>0?1:-1);
             SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(h=>h.running);
             var fromHandL=false;var fromHandR=false;
@@ -74,7 +76,9 @@ namespace RerunXR.Presentation
             var rawL=ToWorld(l);var rawR=ToWorld(r);
             if(trackedL)l=leftFilter.Filter(ToWorld(l),now,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);else leftFilter.Reset();
             if(trackedR)r=rightFilter.Filter(ToWorld(r),now,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);else rightFilter.Reset();
-            if(trackedL)rayL.origin+=l-rawL;if(trackedR)rayR.origin+=r-rawR;
+            // Filter hand pinch origins, but do not displace controller aim rays by
+            // the grip filter: that would separate title hits from the visible ray.
+            if(trackedL&&fromHandL)rayL.origin+=l-rawL;if(trackedR&&fromHandR)rayR.origin+=r-rawR;
             if(grabbedPanel!=null)
             {
                 if(Captured || !motion.requested || !(panelLeft?trackedL&&gripL:trackedR&&gripR)){grabbedPanel.EndGrab();grabbedPanel=null;motion.manipulating=false;}
@@ -103,6 +107,11 @@ namespace RerunXR.Presentation
                 motion.targetPosition=center+Quaternion.Euler(0,yaw,0)*(rootStart-anchor)*(motion.targetScale/Mathf.Max(.000001f,scaleStart));
             }
             one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);
+        }
+        internal Ray ControllerRay(InputDevice device,Vector3 gripPosition,Quaternion gripRotation)
+        {
+            TimelinePointerInput.ReadAimPose(device,ref gripPosition,ref gripRotation);
+            return new Ray(ToWorld(gripPosition),Direction(gripRotation*Vector3.forward));
         }
         public static float SoftLimit(float value,float min,float max,float resistance)
         {

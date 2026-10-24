@@ -82,7 +82,7 @@ namespace RerunXR.Presentation
             var canvas=GetComponent<Canvas>();if(canvas!=null && !canvas.enabled)return false;
             var chrome=GetComponent<RerunPanelChrome>();if(chrome==null)return false;
             if(!new Plane(transform.forward,transform.position).Raycast(ray,out distance) || distance<0 || distance>workspace.theme.grabRayDistance)return false;
-            return chrome.TitleRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
+            return chrome.GrabRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
         }
         public void BeginGrab(Vector3 point){Grabbed=true;grabPoint=point;startOffset=ArcOffset;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;}
         public void UpdateGrab(Ray ray)

@@ -45,6 +45,8 @@ namespace RerunXR.Presentation
         public Text Metadata {get;private set;}
         public Rect ContentRect {get;private set;}
         public Rect TitleRect {get;private set;}
+        // Grabbing remains available when a recorded blueprint hides visual chrome.
+        public Rect GrabRect=>fullTitleRect;
         public int ChromeNodeCount=>7;
         public bool Hovered {get;private set;}
         public bool Selected {get;private set;}

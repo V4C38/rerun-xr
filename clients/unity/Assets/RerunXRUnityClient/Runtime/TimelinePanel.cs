@@ -49,7 +49,7 @@ namespace RerunXR.Presentation
         }
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
-        public bool Interactive => GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && owner.motion.requested && opacity.alpha > .8f;
+        public bool Interactive => GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
         WorkspacePresenter owner;
         RerunTheme theme;
         CanvasGroup opacity;
@@ -64,7 +64,7 @@ namespace RerunXR.Presentation
         string highlightTimeline;
         TimelineRange? densityHighlight;
         public TimelineDensityGraphic DensityGraph => densityGraph;
-        Text playText, speedText, reducedText, followText;
+        Text playText, speedText, reducedText, followText, hideText;
         Graphic follow;
         Control active, hover;
         Font font;
@@ -82,7 +82,7 @@ namespace RerunXR.Presentation
             networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,18,TextAnchor.MiddleCenter);
             connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,18,TextAnchor.MiddleCenter);
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,new Rect(ViewsRect.center.x-14,ViewsRect.center.y-14,28,28),theme.text);
-            hide = Surface("Hide", HideRect, theme.title); Label("Hide text", "Hide 3D", HideRect, 18, TextAnchor.MiddleCenter);
+            hide = Surface("Hide", HideRect, theme.title); hideText=Label("Hide text", "Hide 3D", HideRect, 18, TextAnchor.MiddleCenter);
             reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,18,TextAnchor.MiddleCenter);
             var captions=new[]{"+","−","‹","›","Fit","All"};
             for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
@@ -116,6 +116,7 @@ namespace RerunXR.Presentation
             status.color=owner.LoadReduced?theme.warning:theme.text;
             var playbackRequested=owner.TimelinePlayingIntent;
             playText.text = definition?.IsNavigation==true?"Static":playbackRequested ? "Pause" : "Play";
+            hideText.text=owner.motion.requested?"Hide 3D":"Show 3D";
             playIcon.sprite=theme.Icon(playbackRequested?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);

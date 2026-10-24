@@ -179,6 +179,14 @@ namespace RerunXR.Presentation
                 if(held&&pointerGrab.Interactive){pointerGrab.UpdateGrab(ray);if(source==4&&Mouse.current!=null)pointerGrab.AdjustDepth(Mouse.current.scroll.ReadValue().y*.001f);}else EndPointerGrab();
                 previousHeld=held;return;
             }
+            var navigation=presenter.NavigationMenu;
+            if(navigation?.Interactive==true&&(navigation.Captured||navigation.RaycastDistance(ray,out _)))
+            {
+                if(pressed)ReleaseAll();
+                presenter.ClearPointHover();LastTargetKind=AppNavigationPanel.PointerKind;
+                navigation.Pointer(ray,pressed,held);previousHeld=held;return;
+            }
+            navigation?.Release();
             float nearestUi=NearestUiDistance(ray);
             if(PanelWindowController.TryHit(ray,out var window,out var windowHit)&&windowHit<=nearestUi+.0001f)
             {
@@ -189,14 +197,6 @@ namespace RerunXR.Presentation
             var wizard=presenter.ConnectionWizard;
             if(wizard?.Interactive==true&&wizard.RaycastDistance(ray,out var wizardHit)&&wizardHit<=nearestUi+.0001f)
             {if(pressed){presenter.Manipulator?.Release();ReleaseAll();}presenter.ClearPointHover();LastTargetKind=20;wizard.Pointer(ray,pressed,held);previousHeld=held;return;}
-            var navigation=presenter.NavigationMenu;
-            if(navigation?.Interactive==true&&(navigation.Captured||navigation.RaycastDistance(ray,out var navHit)&&navHit<=nearestUi+.0001f))
-            {
-                if(pressed)ReleaseAll();
-                presenter.ClearPointHover();LastTargetKind=AppNavigationPanel.PointerKind;
-                navigation.Pointer(ray,pressed,held);previousHeld=held;return;
-            }
-            navigation?.Release();
             var captured = (presenter.Teleop?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || (presenter.RecordedCanvases?.Captured ?? false) || (presenter.videos?.Captured ?? false) || (presenter.depthPanels?.Captured ?? false) || (panel?.Captured??false) || (presenter.WorkspacePanels?.Captured ?? false) || (presenter.images?.Captured ?? false);
             foreach (var plot in presenter.PlotPanels) captured |= plot.Captured;foreach(var text in presenter.TextPanels)captured|=text.Captured;
             foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))captured|=p.Captured;

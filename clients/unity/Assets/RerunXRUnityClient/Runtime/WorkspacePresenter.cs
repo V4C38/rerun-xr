@@ -458,10 +458,10 @@ namespace RerunXR.Presentation
             if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive((Ready||NetworkRecovery)&&(motion.Visibility != WorkspaceVisibility.Hidden||NetworkRecovery));
             if (panel != null)
             {
-                if(NetworkRecovery)panelMotion.requested=motion.requested;
+                if(NetworkRecovery)panelMotion.requested=true;
                 else if (Ready && fitted)
                 {
-                    panelMotion.requested = motion.requested && motion.ContentReady;
+                    panelMotion.requested = motion.ContentReady;
                     panelMotion.ConfigureChoreography(MotionRole.Timeline, 0, PanelMotion.ActivePanelCount(motion));
                 }
                 else panelMotion.requested=false;

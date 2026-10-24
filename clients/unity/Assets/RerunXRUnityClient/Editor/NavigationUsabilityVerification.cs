@@ -67,6 +67,10 @@ namespace RerunXR.Spikes.Editor
                 var menuRoot=new GameObject("Screen-edge menu fixture",typeof(RectTransform));var navigation=menuRoot.AddComponent<AppNavigationPanel>();int opens=0,closes=0;bool expanded=false;
                 navigation.Initialize(theme,camera,()=>expanded,()=>{opens++;expanded=true;},()=>{closes++;expanded=false;});
                 Need(navigation.ScreenHud&&navigation.Interactive,"Editor has no screen-edge menu fallback");var menuRay=new Ray(navigation.transform.position-navigation.transform.forward*.3f,navigation.transform.forward);
+                camera.transform.position+=Vector3.right*.5f;camera.transform.rotation=Quaternion.Euler(0,25,0);navigation.SendMessage("PlaceHud");
+                var viewport=camera.WorldToViewportPoint(navigation.transform.position);Need(Mathf.Abs(viewport.x-.16f)<.001f&&Mathf.Abs(viewport.y-.82f)<.001f,"menu failed to follow camera viewport");
+                foreach(var graphic in menuRoot.GetComponentsInChildren<Graphic>().Where(g=>g.transform.IsChildOf(menuRoot.transform.GetChild(0))))Need(graphic.material.renderQueue==5000,"recovery button is occluded by scene queue");
+                menuRay=new Ray(navigation.transform.position-navigation.transform.forward*.3f,navigation.transform.forward);
                 Need(navigation.Pointer(menuRay,true,true)&&opens==1,"screen-edge menu did not open");navigation.Pointer(menuRay,false,false);Need(navigation.Pointer(menuRay,true,true)&&closes==1,"screen-edge menu did not dismiss");UnityEngine.Object.DestroyImmediate(menuRoot);
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",checked_controls=checkedControls,single_back_stack=true,minimum_target=60,nonoverlap=true,official_branding=true,default_examples=true,example_card_ui_fixtures=4,examples_toggle=true,outside_menu_does_not_capture=true,screen_edge_open_close=true,actual_recording_content_verified=false,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_NAVIGATION_USABILITY_PASS");EditorApplication.Exit(0);

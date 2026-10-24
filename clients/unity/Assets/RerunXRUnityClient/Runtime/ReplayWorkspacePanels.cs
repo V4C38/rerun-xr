@@ -54,6 +54,7 @@ namespace RerunXR.Presentation
         public static Rect PreviousViewsRect=>new Rect(ViewsRect.x,ViewsRect.y,60,60);
         public static Rect NextViewsRect=>new Rect(ViewsRect.xMax-60,ViewsRect.y,60,60);
         public bool SplatControlsVisible=>splatControls;
+        readonly List<CameraActionGraphic> cameraFocusIcons=new List<CameraActionGraphic>();
         public void SetSplatControls(int count,int degree,bool visible){if(selectionDetails==null)return;splatControls=visible;foreach(var node in splatControlNodes)node.SetActive(visible);splatDensityLabel.text=$"CLASS density: {count/1000f:0.#}k";splatDegreeLabel.text=$"CLASS SH: {degree}";var rect=new Rect(-368,-166,736,88);selectionDetails.rectTransform.anchoredPosition=rect.center;selectionDetails.rectTransform.sizeDelta=rect.size;}
 
         public event Action<int> RateStepRequested;
@@ -106,6 +107,7 @@ namespace RerunXR.Presentation
                 visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(rect.x+16,rect.center.y-14,28,28),theme.text));
                 labels.Add(RerunPanelChrome.Label(tree,"",new Rect(-316,rect.y,540,rect.height),theme,18));
                 focusLabels.Add(RerunPanelChrome.Label(tree,"Focus",new Rect(240,rect.y,96,rect.height),theme,16));
+                var cameraObject=new GameObject("Camera action",typeof(RectTransform),typeof(CanvasRenderer),typeof(CameraActionGraphic));cameraObject.transform.SetParent(tree,false);var cameraGlyph=cameraObject.GetComponent<CameraActionGraphic>();cameraGlyph.color=theme.text;cameraGlyph.raycastTarget=false;cameraGlyph.rectTransform.anchoredPosition=new Vector2(288,rect.center.y);cameraGlyph.rectTransform.sizeDelta=new Vector2(30,30);cameraGlyph.gameObject.SetActive(false);cameraFocusIcons.Add(cameraGlyph);
                 focusIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Reset,new Rect(344,rect.center.y-14,28,28),theme.textSubdued));
             }
             RerunPanelChrome.Surface(tree,"Selection details card",new Rect(-384,-166,768,88),theme.title,theme.radiusWell);
@@ -214,8 +216,8 @@ namespace RerunXR.Presentation
             if(chrome==null)return;chrome.Metadata.text=$"{filtered.Count}/{source.Count}";filterText.text="Filter: "+(filter.Length==0?"All":filter)+"   · click to change";
             chrome.SetState(treeHovered,selected.HasValue&&source.Any(row=>row.Id==selected.Value.EntityIndex));
             for(int i=0;i<labels.Count;i++){
-                var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);focusLabels[i].gameObject.SetActive(used);focusIcons[i].gameObject.SetActive(used);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);if(!used)continue;var row=filtered[at];
-                focusLabels[i].text=CameraAvailable?.Invoke(row.Key)==true?"Camera":"Focus";
+                var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);focusLabels[i].gameObject.SetActive(used);focusIcons[i].gameObject.SetActive(used);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);cameraFocusIcons[i].gameObject.SetActive(false);if(!used)continue;var row=filtered[at];
+                bool cameraAvailable=CameraAvailable?.Invoke(row.Key)==true;focusLabels[i].text=cameraAvailable?"":"Focus";cameraFocusIcons[i].gameObject.SetActive(cameraAvailable);
                 labels[i].text=row.Path+"  · "+row.Source;labels[i].color=row.Unsupported||!string.IsNullOrEmpty(row.Reason)?theme.warning:theme.text;
                 visibilityIcons[i].sprite=theme.Icon(SourceVisible(row.Id)?PanelIcon.Visible:PanelIcon.Hidden);visibilityIcons[i].color=SourceVisible(row.Id)?theme.text:theme.textSubdued;
                 rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:Color.clear;

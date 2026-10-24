@@ -16,7 +16,7 @@ namespace RerunXR.Presentation
         RerunPanelChrome chrome;RerunTheme theme;PanelGrabAnchor anchor;
         Transform target;Canvas targetCanvas,windowCanvas;GameObject widgets;
         RoundedPanelGraphic drag,left,right,minimize,close,collapsed,primary;
-        Text collapsedTitle,minimizeLabel,primaryLabel;
+        Text collapsedTitle,minimizeLabel,primaryLabel;CameraActionGraphic cameraIcon;
         Action customClose,primaryAction;Func<bool> primaryEnabled;
         bool sourceVisible=true,standalone,hovered;
         Handle capture;
@@ -52,7 +52,7 @@ namespace RerunXR.Presentation
             anchor.ConfigureStandalone(theme,head);anchor.SetPersistenceIdentity("application",identity);sourceVisible=true;Open();
         }
         public void SetPrimaryAction(string label,Action action,Func<bool> enabled)
-        {primaryLabel.text=label;primaryAction=action;primaryEnabled=enabled;}
+        {bool camera=label=="Camera";primaryLabel.text=camera?"":label;cameraIcon.gameObject.SetActive(camera);primaryAction=action;primaryEnabled=enabled;}
         public void SetSourceVisible(bool visible){sourceVisible=visible;}
         void Build()
         {
@@ -64,12 +64,14 @@ namespace RerunXR.Presentation
             close=RerunPanelChrome.Surface(widgets.transform,"Close panel",new Rect(),theme.title,theme.radiusChip);
             primary=RerunPanelChrome.Surface(widgets.transform,"Panel action",new Rect(),theme.title,theme.radiusChip);
             primaryLabel=RerunPanelChrome.Label(primary.transform,"",new Rect(-30,-30,60,60),theme,16);primaryLabel.alignment=TextAnchor.MiddleCenter;
+            var iconObject=new GameObject("Camera icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(CameraActionGraphic));iconObject.transform.SetParent(primary.transform,false);
+            cameraIcon=iconObject.GetComponent<CameraActionGraphic>();cameraIcon.color=theme.text;cameraIcon.raycastTarget=false;cameraIcon.rectTransform.sizeDelta=new Vector2(30,30);cameraIcon.gameObject.SetActive(false);
             collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);
             collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
             var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
-            var l=RerunPanelChrome.Label(left.transform,"⌜",new Rect(-25,-25,50,50),theme,26);l.alignment=TextAnchor.MiddleCenter;
-            var r=RerunPanelChrome.Label(right.transform,"⌝",new Rect(-25,-25,50,50),theme,26);r.alignment=TextAnchor.MiddleCenter;
+            var l=RerunPanelChrome.Label(left.transform,"⌞",new Rect(-25,-25,50,50),theme,26);l.alignment=TextAnchor.MiddleCenter;
+            var r=RerunPanelChrome.Label(right.transform,"⌟",new Rect(-25,-25,50,50),theme,26);r.alignment=TextAnchor.MiddleCenter;
         }
         void Layout()
         {

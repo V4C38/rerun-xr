@@ -8,7 +8,7 @@ using UnityEngine.XR.Hands;
 
 namespace RerunXR.Presentation
 {
-    /// <summary>Screen-edge menu in the emulator; either-palm affordance on a headset.</summary>
+    /// <summary>Persistent screen-edge recovery menu, with additional either-palm access on a headset.</summary>
     public sealed class AppNavigationPanel : MonoBehaviour
     {
         public const int PointerKind=21;
@@ -31,17 +31,21 @@ namespace RerunXR.Presentation
         {
             theme=style;head=camera;expanded=menuVisible;openMenu=open;closeMenu=close;dominantRight=rightHanded;
             ScreenHud=UseScreenHud();hud=MakeSurface("Screen menu");left=MakeSurface("Left palm menu");right=MakeSurface("Right palm menu");surfaces=new[]{hud,left,right};
+            // The recovery button draws over scene geometry, including full-screen volumes.
+            hud.Canvas.overrideSorting=true;hud.Canvas.sortingOrder=32760;
+            foreach(var graphic in hud.Root.GetComponentsInChildren<Graphic>())
+            {
+                var material=new Material(graphic.material){renderQueue=5000};
+                material.SetInt("unity_GUIZTestMode",(int)UnityEngine.Rendering.CompareFunction.Always);
+                graphic.material=material;hudMaterials.Add(material);
+            }
             PlaceHud();
         }
-        static bool UseScreenHud()
-        {
-            if(Application.isEditor)return true;
-#if UNITY_ANDROID && !UNITY_EDITOR
-            try{using var build=new AndroidJavaClass("android.os.Build");var hardware=build.GetStatic<string>("HARDWARE")??"";return hardware.IndexOf("ranchu",StringComparison.OrdinalIgnoreCase)>=0||hardware.IndexOf("goldfish",StringComparison.OrdinalIgnoreCase)>=0;}catch(Exception){return false;}
-#else
-            return true;
-#endif
-        }
+        // Keep a recovery affordance even when Android emulator hardware strings vary.
+        static bool UseScreenHud()=>true;
+        readonly List<Material> hudMaterials=new List<Material>();
+        void OnEnable(){Application.onBeforeRender+=PlaceHud;}
+        void OnDestroy(){foreach(var material in hudMaterials){if(Application.isPlaying)Destroy(material);else DestroyImmediate(material);}}
         Surface MakeSurface(string name)
         {
             var obj=new GameObject(name,typeof(RectTransform),typeof(Canvas));obj.transform.SetParent(transform,false);obj.transform.localScale=Vector3.one*.001f;
@@ -54,7 +58,7 @@ namespace RerunXR.Presentation
         {
             if(head==null||hud==null)return;
             // A viewport anchor keeps the affordance out of the recording workspace.
-            const float depth=.65f;var position=head.ViewportToWorldPoint(new Vector3(.10f,.90f,depth));
+            const float depth=.4f;var position=head.ViewportToWorldPoint(new Vector3(.16f,.82f,depth));
             hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud;hud.Canvas.enabled=hud.Visible;
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
@@ -70,7 +74,7 @@ namespace RerunXR.Presentation
         }
         void UpdatePalm(Surface surface,XRHand hand)
         {
-            bool tracked=!ScreenHud&&hand.isTracked&&hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm);
+            bool tracked=hand.isTracked&&hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm);
             if(!tracked){surface.Gate.Reset();surface.Filter.Reset();surface.Visible=false;surface.Canvas.enabled=false;return;}
             hand.GetJoint(XRHandJointID.Palm).TryGetPose(out palm);
             var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
@@ -109,6 +113,6 @@ namespace RerunXR.Presentation
             if(pressed&&hit){Captured=held;Activate();}if(!held)Captured=false;return hit;
         }
         public void Release(){Captured=false;foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=theme.panel;}
-        void OnDisable(){Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();}}
+        void OnDisable(){Application.onBeforeRender-=PlaceHud;Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();}}
     }
 }

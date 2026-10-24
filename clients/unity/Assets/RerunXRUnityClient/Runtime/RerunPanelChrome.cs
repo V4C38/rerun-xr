@@ -35,6 +35,27 @@ namespace RerunXR.Presentation
             for(int i=0;i<36;i++)mesh.AddTriangle(0,i+1,(i+1)%36+1);
         }
     }
+    /// <summary>Camera action glyph drawn as UI geometry at any panel scale.</summary>
+    public sealed class CameraActionGraphic : MaskableGraphic
+    {
+        protected override void OnPopulateMesh(VertexHelper mesh)
+        {
+            mesh.Clear();var rect=rectTransform.rect;var scale=Mathf.Min(rect.width,rect.height)/30f;
+            void Quad(float x,float y,float width,float height)
+            {
+                int start=mesh.currentVertCount;
+                foreach(var point in new[]{new Vector2(x,y),new Vector2(x+width,y),new Vector2(x+width,y+height),new Vector2(x,y+height)})mesh.AddVert(rect.center+point*scale,color,Vector2.zero);
+                mesh.AddTriangle(start,start+1,start+2);mesh.AddTriangle(start,start+2,start+3);
+            }
+            Quad(-13,-10,26,2);Quad(-13,7,26,2);Quad(-13,-8,2,15);Quad(11,-8,2,15);Quad(-6,9,12,3);
+            for(int i=0;i<32;i++)
+            {
+                float a=i*Mathf.PI/16,b=(i+1)*Mathf.PI/16;int start=mesh.currentVertCount;
+                foreach(var point in new[]{new Vector2(Mathf.Cos(a),Mathf.Sin(a))*6,new Vector2(Mathf.Cos(b),Mathf.Sin(b))*6,new Vector2(Mathf.Cos(b),Mathf.Sin(b))*4,new Vector2(Mathf.Cos(a),Mathf.Sin(a))*4})mesh.AddVert(rect.center+point*scale,color,Vector2.zero);
+                mesh.AddTriangle(start,start+1,start+2);mesh.AddTriangle(start,start+2,start+3);
+            }
+        }
+    }
     /// <summary>Shared title row, icon, hairline, rounded surface and black content well.</summary>
     public sealed class RerunPanelChrome : MonoBehaviour
     {

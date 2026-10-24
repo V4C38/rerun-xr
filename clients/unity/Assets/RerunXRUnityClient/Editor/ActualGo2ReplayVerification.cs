@@ -21,7 +21,7 @@ namespace RerunXR.Spikes.Editor
         const string Active="rerunxr.actual.go2.replay",Deadline="rerunxr.actual.go2.deadline";
         static int stage,stable;static Task work;static long first,last,initialUploads;static double playStarted,diagnosticAt;
         static ulong[] initialIds;static string identity;static readonly HashSet<ulong> shownCamera=new HashSet<ulong>();
-        static long plotCursor,plotScene,plotEnd;static bool queriedPlots;
+        static long plotCursor,plotScene,plotEnd;static bool queriedPlots,immediateLookahead;
         static long peakStaging,peakPixels,peakFramed,playCompletedUploads;static double playElapsed,playSampleAt,bufferingSeconds,suspendedSeconds,actualSpeed;static bool menuFlow;
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone-unity");
         static string Control=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_CONTROL_DIR");
@@ -66,6 +66,10 @@ namespace RerunXR.Spikes.Editor
             await p.Session.SeekAsync("log_time",first,CancellationToken.None,false);
             p.ConnectionWizard?.gameObject.SetActive(false);
         }
+        static async Task RewindAfterSchedulingRegression(WorkspacePresenter p)
+        {
+            await p.Session.SetPlayingAsync(false,CancellationToken.None);await p.Session.SeekAsync(p.Session.ActiveTimeline.name,first,CancellationToken.None,false);
+        }
         static async Task StartPlayback(WorkspacePresenter p)
         {
             await p.Session.SetSpeedAsync(1,CancellationToken.None);Need(p.Session.Timeline.Current.speed==1,"1x playback speed was not applied");actualSpeed=p.Session.Timeline.Current.speed;
@@ -73,7 +77,7 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source="unchanged authentic Go2 recording",package_identity=identity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,camera_production_texture_and_plane=true,textured_costmap=true,points_and_coordinate_axes=true,source_scalar_channels=4,forward_reverse_identity=true,completed_image_uploads_during_local_playback=playCompletedUploads,presented_camera_identities=shownCamera.Count,source_playback_seconds=(last-first)/1e9,wall_playback_seconds=playElapsed,requested_speed=1.0,actual_speed=actualSpeed,buffering_wall_seconds=bufferingSeconds,suspended_wall_seconds=suspendedSeconds,peak_framed_bytes=peakFramed,peak_staging_bytes=peakStaging,peak_resident_pixels=peakPixels,covered_presented_cursor=true,basic_application_navigation=menuFlow,normalized_plot_query_rendered=queriedPlots,normalized_populated_source_paths=queriedPlots?new[]{"/plots/odom/x","/plots/odom/y"}:Array.Empty<string>(),normalized_source_empty_paths=queriedPlots?new[]{"/plots/cmd_vel/angular_z","/plots/cmd_vel/linear_x"}:Array.Empty<string>(),source_switches=Switches?new[]{"local","host","local"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source="unchanged authentic Go2 recording",package_identity=identity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,camera_production_texture_and_plane=true,textured_costmap=true,points_and_coordinate_axes=true,source_scalar_channels=4,forward_reverse_identity=true,completed_image_uploads_during_local_playback=playCompletedUploads,presented_camera_identities=shownCamera.Count,source_playback_seconds=(last-first)/1e9,wall_playback_seconds=playElapsed,requested_speed=1.0,actual_speed=actualSpeed,buffering_wall_seconds=bufferingSeconds,suspended_wall_seconds=suspendedSeconds,peak_framed_bytes=peakFramed,peak_staging_bytes=peakStaging,peak_resident_pixels=peakPixels,covered_presented_cursor=true,same_update_single_lookahead=immediateLookahead,basic_application_navigation=menuFlow,normalized_plot_query_rendered=queriedPlots,normalized_populated_source_paths=queriedPlots?new[]{"/plots/odom/x","/plots/odom/y"}:Array.Empty<string>(),normalized_source_empty_paths=queriedPlots?new[]{"/plots/cmd_vel/angular_z","/plots/cmd_vel/linear_x"}:Array.Empty<string>(),source_switches=Switches?new[]{"local","host","local"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_ACTUAL_GO2_REPLAY_PASS");EditorApplication.Exit(0);
         }
         static void Update()
@@ -99,6 +103,23 @@ namespace RerunXR.Spikes.Editor
                     peakStaging=Math.Max(peakStaging,p.images.StagingBytes);peakPixels=Math.Max(peakPixels,p.images.ResidentPixels);peakFramed=Math.Max(peakFramed,Math.Max(p.Session.Blobs.Bytes,(long?)p.Session.LocalReplayDiagnostics["retained_framed_bytes"]??0));
                     var camera=p.Session.Scene.Representations.FirstOrDefault(e=>e.kind=="image"&&e.view_id==0&&(string)e.Parameters["entity_path"]=="/world/color_image");
                     if(camera!=null){ulong id=p.images.PresentedBlobId(camera.Key);if(id!=0)shownCamera.Add(id);}
+                }
+                if(stage==12)
+                {
+                    Need(EditorApplication.timeSinceStartup-playStarted<120,"immediate lookahead regression was not exercised");
+                    var due=p.Session.PendingLocalFrame;
+                    if(due!=null&&p.Session.LocalCandidateDue&&due.NextCursor.HasValue)
+                    {
+                        long presented=p.Session.PresentedRevision,revision=p.Session.SceneRevision,query=p.Session.QueryGeneration;
+                        typeof(WorkspacePresenter).GetMethod("UpdateLocalReplay",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(p,null);
+                        if(p.Session.PresentedRevision!=presented)
+                        {
+                            Need(p.Session.PresentedRevision==revision&&p.Session.Scene.Cursor==due.Cursor,"owner published a stale or future candidate");
+                            Need(p.Session.QueryGeneration==query+1,"coherent commit did not immediately schedule exactly one lookahead");
+                            Need(p.Session.PendingLocalFrame==null||p.Session.PendingLocalFrame.Cursor==due.NextCursor,"lookahead skipped the next source boundary");immediateLookahead=true;
+                        }
+                    }
+                    if(immediateLookahead){work=RewindAfterSchedulingRegression(p);stage=3;stable=0;}return;
                 }
                 if(stage==5){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");p.Connect();stage=6;return;}
                 if(stage==6){if(!p.Ready||p.Session?.IsLocal!=false||p.Session.Layout==null)return;work=ConfigureHost(p);stage=7;stable=0;return;}
@@ -138,11 +159,11 @@ namespace RerunXR.Spikes.Editor
                 }
                 if(stage==11){if(p.PlotPanels.Any(panel=>panel.Window.Start!=first||panel.Window.End!=last))return;work=p.Session.SeekAsync(p.Session.ActiveTimeline.name,last,CancellationToken.None,false);stage=2;stable=0;return;}
                 if(stage==2){CheckRendering(p,true);work=p.Session.SeekAsync(p.Session.ActiveTimeline.name,first,CancellationToken.None,false);stage=3;stable=0;return;}
-                if(stage==3){CheckRendering(p,true);Need(initialIds.SequenceEqual(Ids(p)),"reverse seek changed source identities");ReplayTrace.Enable(true);initialUploads=p.images.CompletedUploadCount;work=StartPlayback(p);stage=4;stable=0;return;}
+                if(stage==3){CheckRendering(p,true);Need(initialIds.SequenceEqual(Ids(p)),"reverse seek changed source identities");if(!immediateLookahead){work=StartPlayback(p);stage=12;stable=0;return;}ReplayTrace.Enable(true);initialUploads=p.images.CompletedUploadCount;work=StartPlayback(p);stage=4;stable=0;return;}
                 if(stage==4)
                 {
                     if(p.Session.Timeline.Current.t!=last||p.Session.Timeline.Current.mode!="paused")return;
-                    CheckRendering(p,true);Need(shownCamera.Count>=3&&p.images.CompletedUploadCount-initialUploads>=3,"camera presentation made insufficient real frame progress");Need(p.TimelinePresentedCursor==last,"presented marker did not reach exact local end");
+                    CheckRendering(p,true);Need(immediateLookahead,"same-update lookahead regression was not exercised");Need(shownCamera.Count>=3&&p.images.CompletedUploadCount-initialUploads>=3,"camera presentation made insufficient real frame progress");Need(p.TimelinePresentedCursor==last,"presented marker did not reach exact local end");
                     playCompletedUploads=p.images.CompletedUploadCount-initialUploads;playElapsed=EditorApplication.timeSinceStartup-playStarted;
                     File.WriteAllText(Path.Combine(Output,"local-playback-trace.json"),JsonConvert.SerializeObject(new{frequency=ReplayTrace.Frequency,capacity=ReplayTrace.Capacity,dropped=ReplayTrace.Dropped,events=ReplayTrace.Snapshot().Select(e=>new{sequence=e.Sequence,ticks=e.Ticks,stage=e.Stage.ToString(),source=e.Source,query=e.Query,request=e.Request,cursor=e.Cursor,resource=e.Resource,value=e.Value})},Formatting.None));ReplayTrace.Enable(false);
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-local-end.png"));

@@ -130,6 +130,10 @@ namespace RerunXR.Presentation
                         ConfigureApplicationSettings(); ResetLoadGovernor();
                         ConnectionWizard?.gameObject.SetActive(false);
                     }
+                    // Reuse the now-free single lookahead slot in this owner update;
+                    // waiting for the next Update adds a frame at every state boundary.
+                    if(lifetime!=null&&session.LocalPlayingIntent)
+                        localPreparationTask=session.AdvanceLocalAsync(lifetime.Token);
                 }
                 // Buffering freezes the clock; it must not block the lookahead that can
                 // clear that condition. Candidate staging still enforces renderer admission.

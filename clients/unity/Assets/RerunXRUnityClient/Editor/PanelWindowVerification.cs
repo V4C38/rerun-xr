@@ -62,6 +62,9 @@ namespace RerunXR.Spikes.Editor
                     var fixedAfter=table.transform.TransformPoint(new Vector3(-sign*chrome.PanelSize.x*.5f,chrome.PanelSize.y*.5f,0));
                     Need(anchor.UniformScale>scale&&Vector3.Distance(pivot,fixedAfter)<.002f,"corner scaling lost opposite pivot");window.Pointer(resizeMoved,false,false);
                 }
+                float savedScale=anchor.UniformScale;var savedPosition=table.transform.position;
+                anchor.SetArcOffset(Vector2.zero);anchor.ReloadSavedOffset();driver.EvaluateAt(9.1);
+                Need(Mathf.Abs(savedScale-anchor.UniformScale)<1e-6f&&Vector3.Distance(savedPosition,table.transform.position)<.002f,"corner scale did not persist with 3D placement");
                 int cameraActions=0;window.SetPrimaryAction("Camera",()=>cameraActions++,()=>true);Refresh(window);
                 Need(window.PrimaryRect.width>=60&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
                 window.Pointer(At(table.transform,window.PrimaryRect.center),true,true);Need(cameraActions==1,"large camera action did not invoke callback");

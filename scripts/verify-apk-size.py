@@ -13,7 +13,7 @@ def inspect(apk: Path, maximum_mib: int = 250) -> dict:
     with zipfile.ZipFile(apk) as archive:
         bundles = [dict(path=item.filename, bytes=item.file_size, apk_bytes=item.compress_size)
                    for item in archive.infolist()
-                   if ('/BundledRecordings/' in item.filename or '/RerunXRExamples/' in item.filename) and item.filename.endswith('.zip')]
+                   if ('/BundledRecordings/' in item.filename or '/RerunXRExamples/' in item.filename) and item.filename.endswith(('.zip', '.rxba.zst'))]
     return dict(result='passed' if size <= maximum_mib * 1024 * 1024 else 'failed',
                 apk=str(apk), apk_bytes=size, apk_mib=round(size / (1024 * 1024), 3),
                 maximum_bytes=maximum_mib * 1024 * 1024, maximum_mib=maximum_mib,

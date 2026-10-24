@@ -486,7 +486,8 @@ mod tests {
                     .collect::<BTreeSet<_>>(),
             )
         };
-        let mut baseline: Option<Vec<(String, [f64; 12], Vec<Vec<u8>>)>> = None;
+        type OriginalGeometry = Vec<(String, [f64; 12], Vec<Vec<u8>>)>;
+        let mut baseline: Option<OriginalGeometry> = None;
         let mut changed = false;
         for time in [0, 1_000_000_000, 5_000_000_000, 10_000_000_000, 0] {
             let assets = hub.assets_at_with_frame(

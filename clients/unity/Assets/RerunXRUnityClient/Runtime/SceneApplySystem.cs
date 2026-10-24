@@ -19,7 +19,7 @@ namespace RerunXR.Presentation
         Dictionary<string,List<ulong>> preparedTypes;
         public void Reset(RerunXRSession session){prepared=null;preparedCache=null;preparedTypes=null;session.ReleasePresentationResources("local-stage");}
         static readonly HashSet<string> supported = new HashSet<string> {
-            "points", "lines", "skeleton", "mesh", "instances", "image", "image_overlay_panel",
+            "points", "lines", "skeleton", "mesh", "instances", "labels", "image", "image_overlay_panel",
             "depth", "depth_panel", "volume", "tensor_panel", "series", "text_document", "text_log", "bars", "table", "unsupported"
         };
         public SceneApplySystem(WorkspacePresenter owner)

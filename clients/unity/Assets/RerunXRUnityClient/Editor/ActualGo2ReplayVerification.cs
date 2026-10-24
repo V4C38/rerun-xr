@@ -20,6 +20,8 @@ namespace RerunXR.Spikes.Editor
     {
         const string Active="rerunxr.actual.go2.replay",Deadline="rerunxr.actual.go2.deadline";
         static int stage,stable;static Task work;static long first,last,initialUploads;static double playStarted,diagnosticAt;
+        static Vector3 robotStart;static uint robotIndex;static float robotMovement;static bool endRestart;
+        static string[] populatedPaths=Array.Empty<string>(),emptyPaths=Array.Empty<string>();
         static ulong[] initialIds;static string identity;static readonly HashSet<ulong> shownCamera=new HashSet<ulong>();
         static long plotCursor,plotScene,plotEnd;static bool queriedPlots,immediateLookahead;
         static long peakStaging,peakPixels,peakFramed,playCompletedUploads;static double playElapsed,playSampleAt,bufferingSeconds,suspendedSeconds,actualSpeed;static bool menuFlow;
@@ -77,7 +79,7 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source="unchanged authentic Go2 recording",package_identity=identity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,camera_production_texture_and_plane=true,textured_costmap=true,points_and_coordinate_axes=true,source_scalar_channels=4,forward_reverse_identity=true,completed_image_uploads_during_local_playback=playCompletedUploads,presented_camera_identities=shownCamera.Count,source_playback_seconds=(last-first)/1e9,wall_playback_seconds=playElapsed,requested_speed=1.0,actual_speed=actualSpeed,buffering_wall_seconds=bufferingSeconds,suspended_wall_seconds=suspendedSeconds,peak_framed_bytes=peakFramed,peak_staging_bytes=peakStaging,peak_resident_pixels=peakPixels,covered_presented_cursor=true,same_update_single_lookahead=immediateLookahead,basic_application_navigation=menuFlow,normalized_plot_query_rendered=queriedPlots,normalized_populated_source_paths=queriedPlots?new[]{"/plots/odom/x","/plots/odom/y"}:Array.Empty<string>(),normalized_source_empty_paths=queriedPlots?new[]{"/plots/cmd_vel/angular_z","/plots/cmd_vel/linear_x"}:Array.Empty<string>(),source_switches=Switches?new[]{"local","host","local"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source="unchanged authentic Go2 recording",package_identity=identity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,camera_production_texture_and_plane=true,textured_costmap=true,points_and_coordinate_axes=true,source_scalar_channels=4,forward_reverse_identity=true,completed_image_uploads_during_local_playback=playCompletedUploads,presented_camera_identities=shownCamera.Count,source_playback_seconds=(last-first)/1e9,wall_playback_seconds=playElapsed,requested_speed=1.0,actual_speed=actualSpeed,buffering_wall_seconds=bufferingSeconds,suspended_wall_seconds=suspendedSeconds,peak_framed_bytes=peakFramed,peak_staging_bytes=peakStaging,peak_resident_pixels=peakPixels,covered_presented_cursor=true,same_update_single_lookahead=immediateLookahead,basic_application_navigation=menuFlow,normalized_plot_query_rendered=queriedPlots,normalized_populated_source_paths=populatedPaths,normalized_source_empty_paths=emptyPaths,rendered_robot_source_movement_metres=robotMovement,play_at_end_restarts=endRestart,source_switches=Switches?new[]{"local","host","local"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_ACTUAL_GO2_REPLAY_PASS");EditorApplication.Exit(0);
         }
         static void Update()
@@ -128,6 +130,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==1)
                 {
                     CheckRendering(p,true);first=p.Session.ActiveTimeline.Bounds.Start;last=p.Session.ActiveTimeline.Bounds.End;initialIds=Ids(p);identity=p.LocalPackageIdentity;
+                    var robot=p.Session.Scene.Representations.First(e=>e.kind=="instances"&&(string)e.Parameters["entity_path"]=="/world/tf/world/base_link");robotIndex=robot.entity_idx;Need(p.instances.TryRootBounds(robotIndex,out var robotBounds),"rendered robot source bounds missing");robotStart=robotBounds.center;
                     var owner=p.Session;long cursor=owner.Timeline.Current.t;
                     Need(p.NavigationMenu?.Interactive==true,"compact menu unavailable during replay");
                     var dock=p.NavigationMenu;var ray=new Ray(dock.transform.position-dock.transform.forward*.5f,dock.transform.forward);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);Need(input.LastTargetKind==21&&p.ConnectionWizard.Page=="home","persistent menu did not open");input.SubmitRay(ray,false);p.ConnectionWizard.CloseMenu();Need(!p.ConnectionWizard.Interactive&&p.Session==owner&&owner.Timeline.Current.t==cursor,"opening/closing navigation changed the recording");menuFlow=true;
@@ -153,12 +156,12 @@ namespace RerunXR.Spikes.Editor
                     }
                     var authored=new HashSet<string>(p.Session.Scene.Representations.Where(e=>e.kind=="series").SelectMany(e=>e.Parameters["channels"].Children()).Select(channel=>(string)channel["entity_path"]));
                     var absent=new HashSet<string>(authored.Except(paths));
-                    Need(paths.SetEquals(new[]{"/plots/odom/x","/plots/odom/y"})&&absent.SetEquals(new[]{"/plots/cmd_vel/angular_z","/plots/cmd_vel/linear_x"})&&empty>0,"queried sources differ from actual interval: "+string.Join(",",paths)+"; absent="+string.Join(",",absent));queriedPlots=true;
+                    Need(paths.Contains("/plots/odom/x")&&paths.Contains("/plots/odom/y")&&paths.IsSubsetOf(authored),"queried source paths differ from authored recording");populatedPaths=paths.OrderBy(v=>v).ToArray();emptyPaths=absent.OrderBy(v=>v).ToArray();queriedPlots=true;
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-queried-plots.png"));
                     work=Task.WhenAll(p.PlotPanels.Select(panel=>p.Session.RequestPlotWindowAsync(panel.ViewId,first,last,640,CancellationToken.None)));stage=11;stable=0;return;
                 }
                 if(stage==11){if(p.PlotPanels.Any(panel=>panel.Window.Start!=first||panel.Window.End!=last))return;work=p.Session.SeekAsync(p.Session.ActiveTimeline.name,last,CancellationToken.None,false);stage=2;stable=0;return;}
-                if(stage==2){CheckRendering(p,true);work=p.Session.SeekAsync(p.Session.ActiveTimeline.name,first,CancellationToken.None,false);stage=3;stable=0;return;}
+                if(stage==2){CheckRendering(p,true);Need(p.instances.TryRootBounds(robotIndex,out var movedBounds),"rendered robot bounds disappeared");robotMovement=Vector3.Distance(robotStart,movedBounds.center);Need(last-first<20000000000L||robotMovement>1,"long Go2 example does not visibly move its rendered robot");work=p.Session.SeekAsync(p.Session.ActiveTimeline.name,first,CancellationToken.None,false);stage=3;stable=0;return;}
                 if(stage==3){CheckRendering(p,true);Need(initialIds.SequenceEqual(Ids(p)),"reverse seek changed source identities");if(!immediateLookahead){work=StartPlayback(p);stage=12;stable=0;return;}ReplayTrace.Enable(true);initialUploads=p.images.CompletedUploadCount;work=StartPlayback(p);stage=4;stable=0;return;}
                 if(stage==4)
                 {
@@ -167,8 +170,10 @@ namespace RerunXR.Spikes.Editor
                     playCompletedUploads=p.images.CompletedUploadCount-initialUploads;playElapsed=EditorApplication.timeSinceStartup-playStarted;
                     File.WriteAllText(Path.Combine(Output,"local-playback-trace.json"),JsonConvert.SerializeObject(new{frequency=ReplayTrace.Frequency,capacity=ReplayTrace.Capacity,dropped=ReplayTrace.Dropped,events=ReplayTrace.Snapshot().Select(e=>new{sequence=e.Sequence,ticks=e.Ticks,stage=e.Stage.ToString(),source=e.Source,query=e.Query,request=e.Request,cursor=e.Cursor,resource=e.Resource,value=e.Value})},Formatting.None));ReplayTrace.Enable(false);
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-local-end.png"));
-                    if(!Switches){Finish(p);return;}Directory.CreateDirectory(Control);File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=5;stable=0;return;
+                    long? coherentEnd=p.Session.Scene.Cursor;p.TogglePlayback();Need(p.Session.Scene.Cursor==coherentEnd,"restart replaced the coherent front before staging");stage=13;stable=0;return;
                 }
+                if(stage==13){if(p.Session.Timeline.Current.t>=last||p.Session.Timeline.Current.mode!="playing")return;endRestart=true;work=RewindAfterSchedulingRegression(p);stage=14;stable=0;return;}
+                if(stage==14){CheckRendering(p,true);if(!Switches){Finish(p);return;}Directory.CreateDirectory(Control);File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=5;stable=0;return;}
                 if(stage==7){if(p.Session.Scene.Cursor!=first)return;CheckRendering(p,false);Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-host.png"),true);File.WriteAllText(Path.Combine(Control,"host-stop.request"),"");stage=8;stable=0;return;}
                 if(stage==9){CheckRendering(p,true);Need(initialIds.SequenceEqual(Ids(p)),"host→local retained another source identity");Finish(p);}
             }

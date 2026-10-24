@@ -144,7 +144,7 @@ mod tests {
             static_data: false,
         };
         let full = allocate(
-            &[input.clone()],
+            std::slice::from_ref(&input),
             64 * 1024 * 1024,
             2048,
             252 * 1024 * 1024,

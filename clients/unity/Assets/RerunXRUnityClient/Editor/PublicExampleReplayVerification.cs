@@ -61,16 +61,20 @@ namespace RerunXR.Spikes.Editor
             Need(draws.All(d=>d.Buffer!=null&&d.Buffer.IsValid()&&d.Count>0&&p.points.Residency.Mesh(d.BlobId)!=null),"original mesh not resident on GPU");meshDraws=Math.Max(meshDraws,p.meshes.LastRenderedDraws);
             if(Urdf){Need(draws.Select(d=>(string)d.Entity.Parameters["entity_path"]).Distinct().Count()==13,"expected all 13 original URDF visual entities");}
             else {
+                Need(draws.Sum(d=>(long)d.Mesh.Indices)/3==1119791,"ARKit source mesh triangle count was reduced");
                 var images=p.Session.Scene.Representations.Where(e=>e.kind=="image").ToArray();
                 rgbPlanes=Math.Max(rgbPlanes,images.Count(e=>e.blob_ids.Any(id=>p.images.Get(id)?.Texture?.IsCreated()==true)&&p.images.PlaneVisible(e)));
                 depthPixels=Math.Max(depthPixels,p.depths.DrawnPixels);
                 Need(p.Session.Scene.Representations.Any(e=>e.kind=="depth")&&p.depths.Visible.Count>0&&p.depths.DrawnPixels>0,"original depth did not reach production cloud draw");
                 Need(rgbPlanes>0,"original RGB has no completed texture and visible plane");
                 Need(p.Session.Scene.Representations.Any(e=>e.kind=="instances"||e.kind=="lines"),"original boxes/annotations missing");
+                p.labels.RenderPass();
+                int sourceLabels=p.Session.Scene.Representations.SelectMany(e=>e.labels).Count(l=>l.text.Length>0&&l.rgba[3]>0);
+                Need(sourceLabels>0&&p.labels.CandidateCount==sourceLabels&&p.labels.VisibleCount>0,"original annotation labels did not reach the bounded label presenter");
             }
             var geometry=GeometryState(draws);var poses=PoseState(draws);
             if(label=="first"){initialGeometry=geometry;initialPoses=poses;}
-            else if(Urdf){Need(geometry.Count==initialGeometry.Count&&geometry.All(pair=>initialGeometry.TryGetValue(pair.Key,out var value)&&pair.Value==value),"URDF original geometry changed across seek");if(label=="middle")moved=poses.Any(pair=>!initialPoses.TryGetValue(pair.Key,out var pose)||pair.Value!=pose);if(label=="reverse")Need(poses.Count==initialPoses.Count&&poses.All(pair=>initialPoses.TryGetValue(pair.Key,out var pose)&&pair.Value==pose),"reverse seek changed original joint pose");}
+            else {Need(geometry.Count==initialGeometry.Count&&geometry.All(pair=>initialGeometry.TryGetValue(pair.Key,out var value)&&pair.Value==value),"Original geometry changed across seek");if(Urdf&&label=="middle")moved=poses.Any(pair=>!initialPoses.TryGetValue(pair.Key,out var pose)||pair.Value!=pose);if(Urdf&&label=="reverse")Need(poses.Count==initialPoses.Count&&poses.All(pair=>initialPoses.TryGetValue(pair.Key,out var pose)&&pair.Value==pose),"reverse seek changed original joint pose");}
             Go2ReplayVerification.Capture(p,Path.Combine(Output,source+"-"+label+".png"),true);
             samples.Add(new{label,cursor=p.Session.Timeline.Current.t,mesh_draws=p.meshes.LastRenderedDraws,mesh_resident_bytes=p.points.Residency.MeshResidentBytes,visual_entities=draws.Select(d=>(string)d.Entity.Parameters["entity_path"]).Distinct().ToArray(),geometry,poses=poses.ToDictionary(pair=>pair.Key,pair=>Enumerable.Range(0,16).Select(i=>pair.Value[i]).ToArray()),depth_pixels=p.depths.DrawnPixels,rgb_planes=rgbPlanes});
         }
@@ -78,7 +82,7 @@ namespace RerunXR.Spikes.Editor
         static void Finish(WorkspacePresenter p)
         {
             Need(!Urdf||moved,"original URDF arm did not animate");Need(restarted,"Play at end did not restart");
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source,package_identity=identity,first,middle,last,offline=true,actual_gpu_mesh_draws=meshDraws,original_geometry_retained=Urdf,joint_poses_changed=moved,default_recorded_tabs=defaultTabs,depth_pixels=depthPixels,rgb_planes=rgbPlanes,end_play_restarted=restarted,samples,hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source,package_identity=identity,first,middle,last,offline=true,actual_gpu_mesh_draws=meshDraws,original_geometry_retained=true,joint_poses_changed=moved,default_recorded_tabs=defaultTabs,depth_pixels=depthPixels,rgb_planes=rgbPlanes,end_play_restarted=restarted,samples,hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_PUBLIC_EXAMPLE_REPLAY_PASS");EditorApplication.Exit(0);
         }
         static void Update()

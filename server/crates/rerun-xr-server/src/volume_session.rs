@@ -357,8 +357,10 @@ mod tests {
                 .updated(None, Some(&request), 1.)
                 .is_err()
         );
-        let mut settings = Settings::default();
-        settings.raw_f16 = true;
+        let mut settings = Settings {
+            raw_f16: true,
+            ..Settings::default()
+        };
         assert!(settings.updated(None, Some(&request), 1.).is_err());
         settings.large_f16 = true;
         let admitted = settings.updated(None, Some(&request), 1.).unwrap();

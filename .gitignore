@@ -50,3 +50,10 @@ clients/unity/Assets/Resources/PXR_PicoDebuggerSO.asset*
 
 # Generated target-specific host license bundle; packaged by build-host-distribution.py.
 /server/py/legal/
+
+# Generated offline examples are local APK inputs; never publish private replay data.
+*.rxba.zst
+/clients/unity/Assets/StreamingAssets/RerunXRExamples/
+/clients/unity/Assets/StreamingAssets/RerunXRExamples.meta
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json.meta

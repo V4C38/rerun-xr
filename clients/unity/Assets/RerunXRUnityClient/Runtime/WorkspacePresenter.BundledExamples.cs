@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
+using RerunXR.Client.Packages;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
@@ -47,7 +47,7 @@ namespace RerunXR.Presentation
                     string id=(string)entry["id"];
                     if(string.IsNullOrEmpty(id)||id.Length>64||id.Any(c=>!(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='-'))||!ids.Add(id))throw new InvalidDataException("Invalid bundled example identity");
                     string archive=(string)entry["archive_file"],sha=(string)entry["archive_sha256"],manifest=(string)entry["manifest_sha256"];
-                    if(archive!=id+".zip"||!ExampleHash(sha)||!ExampleHash(manifest))throw new InvalidDataException("Invalid bundled example archive");
+                    if(archive!=id+".rxba.zst"||!ExampleHash(sha)||!ExampleHash(manifest))throw new InvalidDataException("Invalid bundled example archive");
                     long packed=(long?)entry["archive_bytes"]??0,unpacked=(long?)entry["unpacked_bytes"]??0;
                     if(packed<=0||packed>250L*1024*1024||unpacked<=0||unpacked>1024L*1024*1024)throw new InvalidDataException("Bundled example exceeds extraction allowance");
                     result.Add(new BundledRecordingInfo{Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
@@ -81,7 +81,7 @@ namespace RerunXR.Presentation
         {
             string parent=Path.GetDirectoryName(destination);Directory.CreateDirectory(parent);
             string staging=Path.Combine(parent,".extract-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(staging);
-            string archive=Path.Combine(staging,"example.zip"),content=Path.Combine(staging,"package");
+            string archive=Path.Combine(staging,"example.rxba.zst"),content=Path.Combine(staging,"package");
             try
             {
                 Status="Preparing "+entry.Title+" for offline replay…";
@@ -97,23 +97,8 @@ namespace RerunXR.Presentation
                 }
                 await Task.Run(()=>
                 {
-                    cancellation.ThrowIfCancellationRequested();
-                    if(new FileInfo(archive).Length!=entry.ArchiveBytes||ExampleFileHash(archive)!=entry.ArchiveSha256)throw new InvalidDataException("Bundled example archive integrity check failed");
-                    Directory.CreateDirectory(content);long total=0;var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                    using(var zip=ZipFile.OpenRead(archive))
-                    {
-                        if(zip.Entries.Count>4096)throw new InvalidDataException("Too many bundled example files");
-                        foreach(var file in zip.Entries)
-                        {
-                            cancellation.ThrowIfCancellationRequested();string name=file.FullName;
-                            if(name.EndsWith("/",StringComparison.Ordinal))continue;
-                            if(string.IsNullOrEmpty(name)||name.StartsWith("/",StringComparison.Ordinal)||name.Contains("\\")||name.Split('/').Any(s=>s==".."||s=="."||s.Length==0)||!paths.Add(name)||(file.ExternalAttributes>>16&0xf000)==0xa000)throw new InvalidDataException("Unsafe bundled example path");
-                            total=checked(total+file.Length);if(total>entry.UnpackedBytes)throw new InvalidDataException("Bundled example exceeds unpacked allowance");
-                            string path=Path.Combine(content,name);Directory.CreateDirectory(Path.GetDirectoryName(path));
-                            using(var input=file.Open())using(var output=File.Create(path))input.CopyTo(output,65536);
-                        }
-                    }
-                    if(total!=entry.UnpackedBytes||ExampleFileHash(Path.Combine(content,"manifest.json"))!=entry.ManifestIdentity)throw new InvalidDataException("Bundled example manifest does not match index");
+                    BundledReplayArchive.Extract(archive,content,entry.ArchiveBytes,entry.ArchiveSha256,
+                        entry.UnpackedBytes,entry.ManifestIdentity,cancellation);
                     cancellation.ThrowIfCancellationRequested();Directory.Move(content,destination);
                 },cancellation);
             }

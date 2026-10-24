@@ -4,6 +4,9 @@ using RerunXR.Client;
 
 if(args.Length==2&&args[0]=="local-tensors-prepared"){await LocalTensorChecks.RunPrepared(args[1]);return;}
 if(args.Length==1&&args[0]=="local-tensors-only"){await LocalTensorChecks.Run();return;}
+if(args.Length==3&&args[0]=="bundled-extract"){BundledArchiveChecks.RunPrepared(args[1],args[2]);return;}
+BundledArchiveChecks.Run();
+if(args.Length==1&&args[0]=="bundles-only")return;
 ReplayResponsivenessChecks.Run();
 if(args.Length==1&&args[0]=="responsiveness-only")return;
 await PackageChecks.Run();

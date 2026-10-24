@@ -10,8 +10,8 @@ namespace RerunXR.Presentation
         internal static readonly List<PanelGrabAnchor> Active=new List<PanelGrabAnchor>();
         MotionSystem workspace,motion;
         Camera head;
-        Vector3 sourcePosition,workspaceSlot,placement,grabPoint,grabOrigin,grabStart,resizePivot,resizeVector;
-        Quaternion sourceRotation,heldRotation;
+        Vector3 standaloneOrigin,sourcePosition,workspaceSlot,placement,grabPoint,grabOrigin,grabStart,resizePivot,resizeVector;
+        Quaternion sourceRotation,heldRotation,standaloneFacing=Quaternion.identity;
         Vector2 legacyOffset;
         Plane grabPlane;
         bool haveSlot,free,depthOrigin,resizing,standalone;
@@ -30,8 +30,8 @@ namespace RerunXR.Presentation
         public float UniformScale=>uniformScale;
         public bool Grabbed {get;private set;}
         public bool Interactive=>motion!=null&&(motion.Interactive||(GetComponent<PanelWindowController>()?.Minimized??false))&&!(GetComponent<PanelWindowController>()?.Closed??false);
-        Quaternion Facing=>workspace!=null?Quaternion.Euler(0,workspace.transform.eulerAngles.y,0):Quaternion.identity;
-        Vector3 Origin=>workspace!=null?workspace.transform.position:Vector3.zero;
+        Quaternion Facing=>workspace!=null?Quaternion.Euler(0,workspace.transform.eulerAngles.y,0):standaloneFacing;
+        Vector3 Origin=>workspace!=null?workspace.transform.position:standaloneOrigin;
         void OnEnable(){if(!Active.Contains(this))Active.Add(this);Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;EndGrab();Active.Remove(this);}
         internal void Configure(MotionSystem owner,MotionSystem driver)
@@ -41,11 +41,17 @@ namespace RerunXR.Presentation
         }
         public void ConfigureStandalone(RerunTheme theme,Camera camera)
         {
-            standalone=true;head=camera;workspace=null;motion=GetComponent<MotionSystem>();
+            bool fresh=!standalone;standalone=true;head=camera;workspace=null;motion=GetComponent<MotionSystem>();
             if(motion==null)motion=gameObject.AddComponent<MotionSystem>();
-            motion.theme=theme;motion.SetReducedMotion(false);baseScale=transform.localScale.x;
+            motion.theme=theme;motion.SetReducedMotion(false);if(fresh){baseScale=transform.localScale.x;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
             motion.SetFullPose(transform.position,transform.rotation,baseScale);motion.SetInitialScale(baseScale);motion.Place(transform.position,transform.eulerAngles.y);motion.requested=true;
-            sourcePosition=transform.position;sourceRotation=transform.rotation;haveSlot=true;
+            sourcePosition=transform.position;sourceRotation=transform.rotation;haveSlot=true;Apply();
+        }
+        public void RecenterStandalone(Camera camera)
+        {
+            if(!standalone)return;head=camera;
+            standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;
+            sourcePosition=transform.position;sourceRotation=transform.rotation;Apply();
         }
         public void SetPersistenceKey(string key)=>ConfigureIdentity(PanelMotion.PersistenceScope,key,key);
         public void SetPersistenceIdentity(string application,string panel)=>ConfigureIdentity(application,panel,application+":"+panel);

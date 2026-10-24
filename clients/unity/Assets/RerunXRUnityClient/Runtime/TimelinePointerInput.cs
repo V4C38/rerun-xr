@@ -58,7 +58,7 @@ namespace RerunXR.Presentation
                 foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))if(p.TryNearSurface(tip,out var categoryRay,out var categoryDistance)&&categoryDistance<nearest){nearest=categoryDistance;nearRay=categoryRay;}
                 foreach(var graph in presenter.GraphPanels)if(graph.TryNearSurface(tip,out var graphRay,out var graphDistance)&&graphDistance<nearest){nearest=graphDistance;nearRay=graphRay;}
                 foreach(var tensor in presenter.TensorPanels)if(tensor.TryNearSurface(tip,out var tensorRay,out var tensorDistance)&&tensorDistance<nearest){nearest=tensorDistance;nearRay=tensorRay;}
-                if(presenter.points?.SpatialViews!=null&&presenter.points?.SpatialViews.LookNearSurface(tip,out var lookRay,out var lookDistance)&&lookDistance<nearest){nearest=lookDistance;nearRay=lookRay;}
+                if(presenter.points?.SpatialViews!=null&&presenter.points.SpatialViews.LookNearSurface(tip,out var lookRay,out var lookDistance)&&lookDistance<nearest){nearest=lookDistance;nearRay=lookRay;}
                 if (presenter.images != null && presenter.images.TryNearSurface(tip,out var imageRay,out var imageDistance) && imageDistance<nearest) {nearest=imageDistance;nearRay=imageRay;}
                 if (presenter.depthPanels != null && presenter.depthPanels.TryNearSurface(tip,out var depthRay,out var depthDistance) && depthDistance<nearest) {nearest=depthDistance;nearRay=depthRay;}
                 if (presenter.videos != null && presenter.videos.TryNearSurface(tip,out var videoRay,out var videoDistance) && videoDistance<nearest) {nearest=videoDistance;nearRay=videoRay;}
@@ -256,8 +256,8 @@ namespace RerunXR.Presentation
                 if(presenter.Teleop!=null&&presenter.Teleop.RaycastDistance(ray,out var teleopHit)&&teleopHit<nearest){kind=12;nearest=teleopHit;}
                 if(presenter.LinkPanel!=null&&presenter.LinkPanel.RaycastDistance(ray,out var linkHit)&&linkHit<nearest){kind=19;nearest=linkHit;}
                 if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.RaycastDistance(ray,out var selectionHit)&&selectionHit<nearest){kind=11;nearest=selectionHit;}
-                if(presenter.points?.SpatialViews!=null&&presenter.points?.SpatialViews.LookRaycastDistance(ray,out var lookHit)&&lookHit<nearest){kind=20;nearest=lookHit;}
-                if(presenter.points?.SpatialViews!=null&&presenter.points?.SpatialViews.RaycastDistance(ray,out var spatialHit)&&spatialHit<nearest){kind=13;nearest=spatialHit;}
+                if(presenter.points?.SpatialViews!=null&&presenter.points.SpatialViews.LookRaycastDistance(ray,out var lookHit)&&lookHit<nearest){kind=20;nearest=lookHit;}
+                if(presenter.points?.SpatialViews!=null&&presenter.points.SpatialViews.RaycastDistance(ray,out var spatialHit)&&spatialHit<nearest){kind=13;nearest=spatialHit;}
             }
             if((kind==0||kind==13)&&!held)presenter.UpdatePointHover(ray);else presenter.ClearPointHover();
             LastTargetKind=kind;
@@ -278,7 +278,7 @@ namespace RerunXR.Presentation
             if(kind!=5)presenter.depthPanels?.Release();
             if(kind!=6)presenter.videos?.Release();
             if(kind!=8)presenter.RecordedCanvases?.Release();
-            if(kind==20)presenter.points?.SpatialViews.LookPointer(ray,pressed);
+            if(kind==20)presenter.points.SpatialViews.LookPointer(ray,pressed);
             else if(kind==12)presenter.Teleop.Pointer(ray,pressed,held);
             else if(kind==19)presenter.LinkPanel.Pointer(ray,pressed,held);
             else if(kind==16||kind==17)targetCategory.Pointer(ray,pressed,held);

@@ -42,7 +42,7 @@ namespace RerunXR.Presentation
         }
         void OnEnable(){if(!windows.Contains(this))windows.Add(this);if(widgets!=null)widgets.SetActive(true);Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;Release();if(widgets!=null)widgets.SetActive(false);}
-        void OnDestroy(){windows.Remove(this);if(widgets!=null)Destroy(widgets);Changed?.Invoke();}
+        void OnDestroy(){windows.Remove(this);if(widgets!=null){if(Application.isPlaying)Destroy(widgets);else DestroyImmediate(widgets);}Changed?.Invoke();}
         public void Bind(PanelGrabAnchor value){if(value!=null)anchor=value;}
         public void BindStandalone(Transform owner,Camera head,string identity,Action onClose)
         {

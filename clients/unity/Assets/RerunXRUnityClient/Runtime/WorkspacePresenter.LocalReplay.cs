@@ -98,6 +98,7 @@ namespace RerunXR.Presentation
             if (session?.IsLocal != true || stoppingRecovery || localPresentationFailed || localSceneApply == null) return;
             if(session.LocalSuspended)return;
             session.PumpLocalClock();
+            ObserveLocalClockPresentation();
             if (localPreparationTask != null)
             {
                 if (!localPreparationTask.IsCompleted) return;

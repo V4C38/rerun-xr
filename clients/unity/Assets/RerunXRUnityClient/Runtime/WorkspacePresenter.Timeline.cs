@@ -20,10 +20,21 @@ namespace RerunXR.Presentation
         public bool TimelinePlayingIntent=>seekRequests.PlayingIntent??(seekResumeIntent||(Session?.IsLocal==true?Session.LocalPlayingIntent:Session?.Timeline.Current.mode=="playing"));
         public long? TimelinePresentedCursor {get;private set;}
         public string TimelinePresentedName {get;private set;}
+        // An immutable local front can cover a continuous source interval. Its
+        // clock can advance without a new scene or another GPU presentation.
+        // This updates only the displayed clock, never the seek-acceptance lane.
+        void ObserveLocalClockPresentation()
+        {
+            var session=Session;
+            if(session?.IsLocal!=true||session.LocalBuffering||!session.LocalPresentationCoversCursor||TimelineSeekPending)return;
+            TimelinePresentedCursor=session.Timeline.Current.t;
+            TimelinePresentedName=session.Timeline.Current.timeline;
+        }
         void ObserveTimelinePresentation()
         {
             if(Session!=null)seekRequests.ObservePresented(Session.Scene.Timeline,Session.PresentationSceneRevision);
             TimelinePresentedCursor=Session?.Scene.Cursor;TimelinePresentedName=Session?.Scene.Timeline;
+            ObserveLocalClockPresentation();
             ReplayTrace.Record(ReplayStage.Presented,Session?.SourceGeneration??0,Session?.QueryGeneration??0,cursor:TimelinePresentedCursor??0,value:Session?.PresentedRevision??0);
         }
         public bool TimelineSeekPending => seekRequests.Requested.HasValue;

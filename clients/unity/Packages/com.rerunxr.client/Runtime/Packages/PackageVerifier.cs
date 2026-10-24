@@ -26,6 +26,11 @@ namespace RerunXR.Client.Packages
                 var text=await LocalTextQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
                 await text.VerifyCatalogueAsync(cancellation).ConfigureAwait(false);
             }
+            if(store.Manifest.RequiredFeatures.Contains("table_rows_v1"))
+            {
+                var tables=await LocalTableQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
+                await tables.VerifyCatalogueAsync(cancellation).ConfigureAwait(false);
+            }
             if(store.Manifest.RequiredFeatures.Contains("bar_rows_v1"))_=await LocalBarQueryProvider.OpenAsync(store,cancellation).ConfigureAwait(false);
             var assetFile = store.Manifest.Files.Values.SingleOrDefault(f => f.Path == "blobs/directory.json");
             var assets = assetFile == null ? null : await PackageAssetReader.OpenAsync(store, assetFile.Id, cancellation).ConfigureAwait(false);
@@ -40,6 +45,7 @@ namespace RerunXR.Client.Packages
                 await timeline.VerifyAsync(async (state, token) =>
                 {
                     var scene = new SceneState(); scene.Apply(state.SceneAt(state.Time));
+                    if(scene.Representations.Any(e=>e.kind=="table")&&!store.Manifest.RequiredFeatures.Contains("table_rows_v1"))throw new InvalidDataException("Prepared table scene is missing its query provider");
                     foreach (ulong id in scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct())
                     {
                         if (assets == null) throw new InvalidDataException("Missing package resource directory");

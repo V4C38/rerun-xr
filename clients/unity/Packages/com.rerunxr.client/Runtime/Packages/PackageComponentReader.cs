@@ -97,6 +97,15 @@ namespace RerunXR.Client.Packages
     /// Query providers interpret component semantics; this reader never coalesces equal timestamps.</summary>
     public sealed class PackageComponentReader
     {
+        /// <summary>Query-scoped validated page cache. Two MiB retained leaves two MiB for decoding one page.</summary>
+        internal sealed class IndexCache
+        {
+            readonly Dictionary<(uint,ComponentRowKey,ComponentRowKey,int),object> entries=new Dictionary<(uint,ComponentRowKey,ComponentRowKey,int),object>();long bytes;
+            internal object? Get(uint file,ComponentRowKey first,ComponentRowKey last,int count)=>entries.TryGetValue((file,first,last,count),out var value)?value:null;
+            internal void Put(uint file,ComponentRowKey first,ComponentRowKey last,int count,object value,long size){if(size>2L*1024*1024)return;if(bytes+size>2L*1024*1024){entries.Clear();bytes=0;}entries[(file,first,last,count)]=value;bytes+=size;}
+        }
+        IndexCache? queryIndexCache;
+        internal void UseIndexCache(IndexCache cache)=>queryIndexCache=cache;
         sealed class Page { public uint File;public ComponentRowKey First,Last;public int Count; }
         readonly struct Record
         {
@@ -142,6 +151,7 @@ namespace RerunXR.Client.Packages
         }
         async Task<Record[]> ReadIndex(Page page,CancellationToken cancellation)
         {
+            if(queryIndexCache?.Get(page.File,page.First,page.Last,page.Count) is Record[] cached)return cached;
             var file=store.Manifest.Files[page.File];
             if(file.Length>PackageIndex.HeaderBytes+PackageIndex.MaximumPageBytes)throw new InvalidDataException("Component index exceeds page bound");
             byte[] bytes=await store.ReadAsync(page.File,0,(int)file.Length,cancellation).ConfigureAwait(false);
@@ -154,6 +164,7 @@ namespace RerunXR.Client.Packages
                 records[i]=record;
             }
             if(records[0].Key.CompareTo(page.First)!=0||records[records.Length-1].Key.CompareTo(page.Last)!=0)throw new InvalidDataException("Component page bounds mismatch");
+            queryIndexCache?.Put(page.File,page.First,page.Last,page.Count,records,checked(records.Length*40L+64));
             return records;
         }
         public async Task VerifyAsync(CancellationToken cancellation,Action<NormalizedComponentRow>? inspect=null)
@@ -176,6 +187,42 @@ namespace RerunXR.Client.Packages
             lo=0;hi=rows.Length;while(lo<hi){int mid=lo+(hi-lo)/2;if(rows[mid].Key.CompareTo(key)<=0)lo=mid+1;else hi=mid;}
             if(lo==0)return null;var record=rows[lo-1];charge?.Invoke(checked(record.Length+128));
             var bytes=await store.ReadAsync(record.File,record.Offset,record.Length,cancellation).ConfigureAwait(false);cancellation.ThrowIfCancellationRequested();return new NormalizedComponentRow(record.Key,bytes,Encoding);
+        }
+        /// <summary>Greatest RowId at exactly this clock, without static-precedence substitution.</summary>
+        public Task<NormalizedComponentRow?> ExactAsync(long time,CancellationToken cancellation)
+            => NeighborCore(time,true,true,true,cancellation,null);
+        /// <summary>One nearest row clock; equal-time rows resolve to the greatest original RowId.</summary>
+        public Task<NormalizedComponentRow?> NeighborAsync(long anchor,bool before,bool inclusive,CancellationToken cancellation)
+            => NeighborCore(anchor,before,inclusive,false,cancellation,null);
+        internal Task<NormalizedComponentRow?> ExactChargedAsync(long time,CancellationToken cancellation,Action<int> charge)
+            => NeighborCore(time,true,true,true,cancellation,charge);
+        internal Task<NormalizedComponentRow?> NeighborChargedAsync(long anchor,bool before,bool inclusive,CancellationToken cancellation,Action<int> charge)
+            => NeighborCore(anchor,before,inclusive,false,cancellation,charge);
+        async Task<NormalizedComponentRow?> NeighborCore(long anchor,bool before,bool inclusive,bool exact,CancellationToken cancellation,Action<int>? charge)
+        {
+            cancellation.ThrowIfCancellationRequested();if(pages.Length==0)return null;
+            int lo=0,hi=pages.Length;
+            // The inclusive upper key admits every RowId at the anchor. Strict boundaries
+            // use clock comparisons, avoiding overflow at either signed-i64 endpoint.
+            while(lo<hi){int mid=lo+(hi-lo)/2;bool skip=before?(inclusive?pages[mid].First.Time<=anchor:pages[mid].First.Time<anchor):(inclusive?pages[mid].Last.Time<anchor:pages[mid].Last.Time<=anchor);if(skip)lo=mid+1;else hi=mid;}
+            int pageIndex=before?lo-1:lo;
+            if(pageIndex<0||pageIndex>=pages.Length)return null;
+            Record? selected=null;
+            for(int i=pageIndex;i>=0&&i<pages.Length;i+=before?-1:1){
+                var records=await ReadIndex(pages[i],cancellation).ConfigureAwait(false);
+                if(before){for(int n=records.Length-1;n>=0;n--)if(inclusive?records[n].Key.Time<=anchor:records[n].Key.Time<anchor){selected=records[n];break;}}
+                else{
+                    for(int n=0;n<records.Length;n++)if(inclusive?records[n].Key.Time>=anchor:records[n].Key.Time>anchor){
+                        // Keep scanning equal-clock rows, including a tie crossing a page edge.
+                        selected=records[n];for(int j=n+1;j<records.Length&&records[j].Key.Time==selected.Value.Key.Time;j++)selected=records[j];break;
+                    }
+                    if(selected.HasValue){int next=i+1;while(next<pages.Length&&pages[next].First.Time==selected.Value.Key.Time){var ties=await ReadIndex(pages[next++],cancellation).ConfigureAwait(false);foreach(var record in ties){if(record.Key.Time!=selected.Value.Key.Time)break;selected=record;}}}
+                }
+                if(selected.HasValue)break;
+            }
+            if(!selected.HasValue||exact&&selected.Value.Key.Time!=anchor)return null;
+            var value=selected.Value;charge?.Invoke(checked(value.Length+128));
+            var bytes=await store.ReadAsync(value.File,value.Offset,value.Length,cancellation).ConfigureAwait(false);cancellation.ThrowIfCancellationRequested();return new NormalizedComponentRow(value.Key,bytes,Encoding);
         }
         public Task<IReadOnlyList<NormalizedComponentRow>> RangeAsync(long start,long end,bool bootstrap,CancellationToken cancellation,long maximumBytes=64L*1024*1024)
             => RangeCore(start,end,bootstrap,cancellation,maximumBytes,null,null);

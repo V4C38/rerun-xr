@@ -90,12 +90,19 @@ namespace RerunXR.Presentation
                     {
                         playUploads+=Math.Max(0,presenter.images.CompletedUploadCount-uploadPrevious);
                         var camera=session.Scene.Representations.FirstOrDefault(e=>e.kind=="image"&&e.view_id==0&&(string)e.Parameters["entity_path"]=="/world/color_image");
-                        if(camera!=null&&presenter.images.TryPresented(camera.Key,out var id,out var resource,out var shown)&&resource.Texture.IsCreated()&&presenter.images.PlaneVisible(shown))cameras.Add(id);
-                        if(presenter.Ready&&session.PresentedRevision==session.SceneRevision&&session.Scene.Cursor.HasValue)playCursor=Math.Max(playCursor,session.Scene.Cursor.Value);
+                        if(camera!=null&&presenter.images.TryPresented(camera.Key,out var id,out var resource,out var shown)&&resource.Texture.IsCreated()&&presenter.images.PlaneVisible(shown))
+                        {
+                            cameras.Add(id);
+                            // Streaming geometry can advance again before a whole-scene
+                            // presentation barrier settles. Measure the source timestamp
+                            // bound to the completed camera texture, not a newer scene.
+                            Need(shown.Parameters["sample_time"]?.Type==JTokenType.Integer,"Presented camera source timestamp missing");
+                            playCursor=Math.Max(playCursor,shown.Parameters.Value<long>("sample_time"));
+                        }
                     }
                     uploadPrevious=presenter.images.CompletedUploadCount;
                     if(playCursor<clipStart+3000000000L||cameras.Count<2||playUploads<2)return;
-                    phases.Add(new JObject{["label"]="host_play",["source_elapsed_seconds"]=(playCursor-clipStart)/1e9,["wall_elapsed_seconds"]=now-playStarted,["requested_speed"]=1,["actual_speed"]=session.Timeline.Current.speed,["presented_camera_identities"]=cameras.Count,["completed_image_uploads"]=playUploads,["real_time_performance_claim"]=false});
+                    phases.Add(new JObject{["label"]="host_play",["source_elapsed_seconds"]=(playCursor-clipStart)/1e9,["cursor_proof"]="completed_camera_snapshot.sample_time",["wall_elapsed_seconds"]=now-playStarted,["requested_speed"]=1,["actual_speed"]=session.Timeline.Current.speed,["presented_camera_identities"]=cameras.Count,["completed_image_uploads"]=playUploads,["real_time_performance_claim"]=false});
                     operation=session.SetPlayingAsync(false,lifetime.Token);Next(6);return;
                 }
                 if(!Settled()||++stable<4)return;

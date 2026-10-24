@@ -10,6 +10,8 @@ rust-version = "1.96"
 publish = false
 
 [workspace.dependencies]
+# Official runtime CPU dispatch, including SHA-2 instructions on aarch64.
+sha2 = { version = "=0.10.9", features = ["asm"] }
 re_lenses_core = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
 re_query = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }
 re_dataframe = { git = "https://github.com/rerun-io/rerun", rev = "da3164fcb09437b5b32375460a8626cd3f960ddd", default-features = false }

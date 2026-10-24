@@ -9,6 +9,30 @@ use serde_json::Value;
 use std::{collections::BTreeSet, fs};
 
 #[test]
+fn sha256_dispatch_retains_standard_digest_vectors() {
+    for (input, expected) in [
+        (
+            b"".as_slice(),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            b"abc".as_slice(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        (
+            b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".as_slice(),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+        ),
+    ] {
+        assert_eq!(sha256(input), expected);
+    }
+    assert_eq!(
+        sha256(&vec![b'a'; 1_000_000]),
+        "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"
+    );
+}
+
+#[test]
 fn original_rate_metadata_survives_json_without_a_one_ulp_change() -> Result<()> {
     let rate = 0.9873003555268579_f64; // Original Go2 transform source-rate diagnostic.
     let original = serde_json::json!({"rate":rate,"cursor":i64::MAX});

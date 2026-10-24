@@ -9,6 +9,6 @@ publish.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "=0.10.9"
+sha2.workspace = true
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }
 tempfile.workspace = true

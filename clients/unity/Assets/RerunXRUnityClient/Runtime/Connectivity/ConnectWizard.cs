@@ -33,7 +33,7 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         public const int PointerKind=20;
         public int RecentHostCount=>recent.Count;
-        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Interactive=>isActiveAndEnabled;
+        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Interactive=>isActiveAndEnabled&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
         public Exception LastFailure { get; private set; }
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
@@ -49,6 +49,7 @@ namespace RerunXR.Presentation.Connectivity
         public void Place(Transform camera)
         {
             var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*.95f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
         }
         void AcquireMulticast()
         {
@@ -216,7 +217,7 @@ namespace RerunXR.Presentation.Connectivity
             var rows=input=="pin"?new[]{"1234567890"}:new[]{"1234567890","qwertyuiop","asdfghjkl:","zxcvbnm.-["};
             for(int row=0;row<rows.Length;row++)for(int column=0;column<rows[row].Length;column++)
             {
-                var value=rows[row][column];Button("key-"+value,value.ToString(),new Rect(-330+column*66,20-row*72,60,64),()=>Edit(value));
+                var value=rows[row][column];Button("key-"+value,value.ToString(),new Rect(-336+column*68,20-row*72,60,64),()=>Edit(value));
             }
             if(input=="host")Button("key-]","]",new Rect(270,108,60,64),()=>Edit(']'));
             Button("erase","Erase",new Rect(-330,-280,212,64),()=>{if(input=="host"&&host.Length>0)host=host.Substring(0,host.Length-1);if(input=="pin"&&pin.Length>0)pin=pin.Substring(0,pin.Length-1);RefreshEntry();});

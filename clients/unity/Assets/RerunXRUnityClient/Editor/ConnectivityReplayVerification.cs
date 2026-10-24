@@ -46,10 +46,11 @@ namespace RerunXR.Spikes.Editor
         {
             var wizard=p.ConnectionWizard;var input=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();Need(input!=null,"production pointer missing");var ray=new Ray(wizard.transform.TransformPoint(new Vector3(x,y,-100)),wizard.transform.forward);input.SubmitRay(ray,true,20);input.SubmitRay(ray,false,20);
         }
+        static void Click(WorkspacePresenter p,string name){Need(p.ConnectionWizard.TryControlRect(name,out var rect),"missing wizard control "+name);Click(p,rect.center.x,rect.center.y);}
         static void Type(WorkspacePresenter p,string text,bool numeric)
         {
             var rows=numeric?new[]{"1234567890"}:new[]{"1234567890","qwertyuiop","asdfghjkl:","zxcvbnm.-["};
-            foreach(var character in text){var row=Array.FindIndex(rows,value=>value.IndexOf(character)>=0);Need(row>=0,"verification address cannot be entered on the visible keyboard");var column=rows[row].IndexOf(character);Click(p,-272.5f+60*column,7-44*row);}
+            foreach(var character in text){var row=Array.FindIndex(rows,value=>value.IndexOf(character)>=0);Need(row>=0,"verification address cannot be entered on the visible keyboard");Click(p,"key-"+character);}
         }
         static void Update()
         {
@@ -59,7 +60,7 @@ namespace RerunXR.Spikes.Editor
                 origin??=new Uri(Environment.GetEnvironmentVariable("RERUN_XR_CONNECTIVITY_ORIGIN"));status??=new Uri(Environment.GetEnvironmentVariable("RERUN_XR_CONNECTIVITY_STATUS"));
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p==null||p.ConnectionWizard==null)return;Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"workspace error");
                 if(stage==0){Need(!p.Ready&&p.ConnectionWizard.Interactive,"unpaired workspace bypassed wizard");statusTask=ReadStatus(true);stage=1;return;}
-                if(stage==1){if(!statusTask.IsCompleted)return;var initial=statusTask.GetAwaiter().GetResult();pin=(string)initial["pin"];Click(p,-155,145);Need(p.ConnectionWizard.Page=="manual","manual route missed production ray");Type(p,origin.Authority,false);Click(p,0,102);Type(p,pin,true);Click(p,155,-229);stage=2;return;}
+                if(stage==1){if(!statusTask.IsCompleted)return;var initial=statusTask.GetAwaiter().GetResult();pin=(string)initial["pin"];Click(p,"connect-rerun");Click(p,"manual");Need(p.ConnectionWizard.Page=="manual","manual route missed production ray");Type(p,origin.Authority,false);Click(p,"pin-field");Type(p,pin,true);Click(p,"pair");stage=2;return;}
                 if(stage==2){var match=Regex.Match(p.ConnectionWizard.Message,"\\n([0-9]{6})\\n");if(!match.Success){Need(p.ConnectionWizard.Page=="compare",p.ConnectionWizard.Message);return;}Need(!p.Ready,"hello ready before host approval");statusTask=ReadStatus();stage=3;return;}
                 if(stage==3){if(!statusTask.IsCompleted)return;var pending=(JArray)statusTask.GetAwaiter().GetResult()["pending"];if(pending.Count==0){statusTask=ReadStatus();return;}var row=pending[0];Need(p.ConnectionWizard.Message.Contains("\n"+(string)row["comparison"]+"\n"),"host/headset committed codes differ");approval=Approve((string)row["id"],(string)row["comparison"]);stage=4;return;}
                 if(stage==4){if(!approval.IsCompleted)return;approval.GetAwaiter().GetResult();if(!p.Ready||p.Loading||p.Session.Scene.Representations.Count()==0||++stable<8)return;Need(!p.ConnectionWizard.Interactive&&p.ConnectionWizard.RecentHostCount==1,"successful pairing did not retire modal UI/retain credential-free host");Need(p.Session.Hello["host_identity"]is JObject,"production session omitted pinned identity");statusTask=ReadStatus();Capture(Path.Combine(Output,"paired-workspace.png"));stage=5;return;}

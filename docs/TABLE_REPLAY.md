@@ -16,6 +16,55 @@ A recording with no native clocks exposes one separately labelled `@static_navig
 
 ## Evidence and reproduction
 
+### Prepared offline tables
+
+`table_rows_v1` packages retain the same table descriptors, controls, typed pages
+and production renderer as server replay. The preparer runs the pinned native
+dataframe engine to write indexed sparse cells, latest-at deltas and separate
+candidate/row-presence lanes. It stores bounded native previews, not full Arrow
+arrays or captured pages. See [the package contract](OFFLINE_TABLE_CONTRACT.md).
+
+Local requests never open a WebSocket. A shared worker admits one conversion,
+with one active and one replaceable pending request per view. Source/navigation
+changes, suspension, hidden views and shutdown cancel obsolete work. Only a
+current validated result commits controls; a failed request retains its previous
+page. Commit precedes result callbacks so a synchronously queued successor sees
+the newly accepted controls. Cancelled renderer requests retry after suspension
+or presentation work completes. Installation deep-verifies table catalogue,
+scene, stream and provenance bindings before publishing the immutable recording.
+
+`scripts/verify-standalone-unity.py --tables --package PACKAGE --output OUTPUT`
+tests local production controls and text rendering. Adding `--host-source RRD`
+tests the same controls against an owned Rust host. Both accepted runs below use
+the same Unity source digest and include actual pointer routing, 82 GPU cell
+reads, keyset/horizontal paging, fill/not-null/range controls, failed-control
+rollback, stale-page rejection, visibility restoration and paused auto-scroll:
+
+- `Builds/standalone/local-table-unity-v3`
+- `Builds/standalone/host-table-unity-v3`
+
+Portable native-reference comparisons pass 96 SDK windows, including narrow
+ranges, recursive clears and global latest-at bootstrap; two static windows;
+and 16 authentic Go2 windows. The Go2 source is the existing source-preserving
+table corpus described below, restricted to exact interval
+`1792330119445764000..1792330121445764000`. Its independent oracle verifies 142
+original f64 bit patterns, source timestamps and RowIds. Static source clocks
+remain null, including long Unicode previews. Session tests cover 100-request
+supersession, reentrant controls, cancellation, suspension, hide/reopen, stale
+navigation and drained shutdown. Synthetic complete-manifest installation tests
+exercise library plumbing without relabelling the actual development packages.
+
+Package sizes are 506,786 bytes for the 46,941-byte SDK source, 20,988 bytes for
+the 19,456-byte static source and 188,623 bytes for the selected Go2 interval.
+The Go2 input corpus is 562,280 bytes over its full range; that is not an
+interval-matched expansion comparison. Preparation uses an explicit 768 MiB
+source budget for these receipts; local query payload admission remains 64 MiB
+plus bounded index and metadata allowances. These are software checks, not
+physical device performance qualification. Fresh APK/emulator acceptance is
+recorded separately when complete. Strict full-feature export remains blocked
+by other unfinished providers; these retained development packages remain
+`complete:false`.
+
 `export-table-corpus` copies the four actual Go2 scalar channels from the user's recording into an ordinary RRD with an explicitly SDK-authored two-table blueprint. It preserves the selected original chunks, ChunkIds, RowIds, source clocks and values; it generates no sensor rows. The companion oracle reads original scalar arrays independently of the dataframe query engine. Original source SHA256 is `af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864`. Redistribution permission was not supplied.
 
 Run `cargo run -p rerun_xr_ingest --features tables --example export-table-corpus -- ORIGINAL.rrd OUTPUT.rrd REFERENCE.json`, then `scripts/verify-table-replay.py` with the prepared paths and server binary. The wire verifier proves original f64 bits, RowIds and exact source clocks across sparse/latest-at pages, independent views, range/not-null controls, horizontal windows, reverse/repeat, rejected controls and hidden views.

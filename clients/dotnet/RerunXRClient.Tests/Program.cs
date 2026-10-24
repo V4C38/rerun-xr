@@ -6,8 +6,11 @@ ReplayResponsivenessChecks.Run();
 if(args.Length==1&&args[0]=="responsiveness-only")return;
 await PackageChecks.Run();
 await TensorVectorChecks.Run();
+await LocalTableChecks.Run();
 if (args.Length == 1 && args[0] == "package-only") return;
 if(args.Length==2&&args[0]=="text-case"){TextCaseChecks.Run(args[1]);return;}
+if(args.Length==2&&args[0]=="local-tables"){await LocalTableChecks.RunPrepared(args[1]);return;}
+if(args.Length==2&&args[0]=="local-table-session"){await LocalTableSessionChecks.Run(args[1]);return;}
 if(args.Length==2&&args[0]=="local-bars"){await LocalBarChecks.Run(args[1]);return;}
 if(args.Length==2&&args[0]=="local-text"){await LocalTextChecks.Run(args[1]);return;}
 if(args.Length==2&&args[0]=="local-static-text"){await LocalTextChecks.RunStatic(args[1]);return;}

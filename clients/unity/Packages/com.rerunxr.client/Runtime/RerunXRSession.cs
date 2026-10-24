@@ -147,11 +147,12 @@ namespace RerunXR.Client
         public event Action<uint,ulong,string>? TableFailed;
         public async Task RequestTableAsync(uint view,ulong request,string epoch,JObject window,JObject? controls,CancellationToken cancellation)
         {
-            if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidOperationException("Table panels were not negotiated");
+            if(!SupportsDataFeature("table_panels"))throw new InvalidOperationException("Table panels were not negotiated");
             if(!SubscribedViews.Contains(view)||request==0||string.IsNullOrEmpty(epoch)||epoch.Length>64)throw new ArgumentException("Invalid table request");
             if(tableRequests.TryGetValue(view,out var previous)&&request<=previous.Request)throw new ArgumentException("Table request IDs must increase");
             if(tableRequests.Count>=64&&!tableRequests.ContainsKey(view)){var obsolete=tableRequests.Keys.Where(id=>!SubscribedViews.Contains(id)).ToArray();foreach(var id in obsolete)tableRequests.Remove(id);if(tableRequests.Count>=64)throw new InvalidOperationException("Table request identity admission exceeded");}
             tableRequests[view]=(request,epoch);
+            if(IsLocal){await RequestLocalTableAsync(view,request,epoch,window,controls,cancellation);return;}
             await SendAsync(new{type="table_request",view_id=view,request_id=request,epoch,window,controls},cancellation);
         }
         readonly Dictionary<uint,ulong> logRequests=new Dictionary<uint,ulong>();
@@ -511,11 +512,7 @@ namespace RerunXR.Client
                     CategoricalViewAcknowledged?.Invoke(PanelJson.UInt(message["view_id"]),PanelJson.Text(message["epoch"],128));break;
                 case "table_page":
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidDataException("Tables were not negotiated");
-                    var tablePage=TablePage.Read(message);
-                    if(tableRequests.TryGetValue(tablePage.ViewId,out var tableExpected)&&tableExpected.Request==tablePage.RequestId&&tableExpected.Epoch==tablePage.Epoch&&SubscribedViews.Contains(tablePage.ViewId)) {
-                        var tableEntity=Scene.Representations.SingleOrDefault(e=>e.view_id==tablePage.ViewId&&e.kind=="table");
-                        if(tableEntity!=null){var tableDescriptor=TablePanel.Read(tableEntity.view_id,tableEntity.entity_idx,tableEntity.Parameters["table"]as JObject);if(tableDescriptor.NavigationOnly&&(tablePage.Rows.Any(row=>row.Time.HasValue)||tablePage.Columns.Any(column=>column.Timeline!=null)||tablePage.Rows.SelectMany(row=>row.Cells).Any(cell=>cell.SourceTime.HasValue)))throw new InvalidDataException("Static table fabricated temporal rows");if(tablePage.Columns.Any(column=>column.EntityIndex.HasValue&&!tableDescriptor.Sources.Contains(column.EntityIndex.Value)))throw new InvalidDataException("Table page source is outside recorded membership");if(tableDescriptor.Epoch==tablePage.Epoch)TableReceived?.Invoke(tablePage);}
-                    }
+                    PublishTablePage(TablePage.Read(message));
                     break;
                 case "table_error":
                     if((Hello?["extensions"]as JArray)?.Values<string>().Contains("table_panels")!=true)throw new InvalidDataException("Tables were not negotiated");

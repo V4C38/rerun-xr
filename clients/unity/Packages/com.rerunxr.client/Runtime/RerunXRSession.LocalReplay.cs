@@ -49,7 +49,7 @@ namespace RerunXR.Client
                 PumpLocalClock();
                 if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock?.BufferAt(presentedLocalFrame.Cursor);
                 localClock?.Suspend();localSuspended=true;
-                CancelLocalPlotRequests();CancelLocalTextRequests();CancelLocalBarRequests();
+                CancelLocalPlotRequests();CancelLocalTextRequests();CancelLocalBarRequests();CancelLocalTableRequests();
             }
             else
             {
@@ -131,7 +131,7 @@ namespace RerunXR.Client
             var backend = localBackend ?? throw new InvalidOperationException("No local source opened");
             var definition = Timelines.SingleOrDefault(d => d.name == name) ?? throw new ArgumentException("Unknown timeline", nameof(name));
             if (cursor < definition.Bounds.Start || cursor > definition.Bounds.End) throw new ArgumentOutOfRangeException(nameof(cursor));
-            if(!playback){CancelLocalTextRequests(true);CancelLocalBarRequests(true);}
+            if(!playback){CancelLocalTextRequests(true);CancelLocalBarRequests(true);CancelLocalTableRequests(true);}
             long source = SourceGeneration, query = checked(++QueryGeneration);
             LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
@@ -163,6 +163,7 @@ namespace RerunXR.Client
             var old = presentedLocalFrame;
             Scene = frame.Scene; Blobs = frame.Blobs; Blueprint = frame.Blueprint; Layout = layout; BlueprintRevision++;
             SubscribedViews = candidateViews ?? localViews.OrderBy(v => v).ToArray();
+            CancelHiddenLocalTableRequests();
             presentedLocalFrame = frame; PendingLocalFrame = null;
             var definition = Timelines.Single(d => d.name == frame.Timeline);
             if (localClock == null || Timeline.Current.timeline != frame.Timeline) localClock = new LocalReplayClock(definition, localTimeSource ?? new MonotonicReplayTimeSource());
@@ -270,7 +271,7 @@ namespace RerunXR.Client
         }
         void DisposeLocalReplay()
         {
-            DisposeLocalPlotQueries();DisposeLocalTextQueries();DisposeLocalBarQueries();
+            DisposeLocalPlotQueries();DisposeLocalTextQueries();DisposeLocalBarQueries();DisposeLocalTableQueries();
             LocalCandidateChanging?.Invoke();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;

@@ -1,0 +1,118 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client;
+using RerunXR.Presentation;
+using TMPro;
+using UnityEditor;
+using UnityEngine;
+
+namespace RerunXR.Spikes.Editor
+{
+    /// <summary>Actual UI geometry, source eye/focus selection, paging and readable browser placement.</summary>
+    public static class UsabilityLayoutVerification
+    {
+        sealed class MemoryStore : IWorkspacePreferenceStore
+        {
+            readonly Dictionary<string,string> values=new Dictionary<string,string>();
+            public string? Read(string key)=>values.TryGetValue(key,out var value)?value:null;
+            public void Write(string key,string value)=>values[key]=value;
+            public void Flush(){}
+        }
+        static void Need(bool value,string message){if(!value)throw new InvalidOperationException("UI usability: "+message);}
+        static int CheckLayout(string name,Rect bounds,IEnumerable<Rect> values)
+        {
+            var controls=values.ToArray();
+            for(int i=0;i<controls.Length;i++)
+            {
+                var rect=controls[i];
+                Need(rect.width>=60&&rect.height>=60,name+" undersized control "+i+": "+rect);
+                Need(rect.xMin>=bounds.xMin&&rect.xMax<=bounds.xMax&&rect.yMin>=bounds.yMin&&rect.yMax<=bounds.yMax,name+" clipped control "+i);
+                for(int j=0;j<i;j++)Need(!rect.Overlaps(controls[j]),name+" overlapping controls "+i+"/"+j);
+            }
+            return controls.Length;
+        }
+        static void Click(ReplayWorkspacePanels browser,Transform panel,Rect rect)
+        {
+            var point=panel.TransformPoint(rect.center);
+            var ray=new Ray(point-panel.forward*.3f,panel.forward);
+            browser.Pointer(ray,true,true);Need(browser.Captured,"entity browser did not capture its visible control");
+            browser.Pointer(ray,false,false);Need(!browser.Captured,"entity browser retained released control");
+        }
+        public static void Run()
+        {
+            string output=Environment.GetEnvironmentVariable("RERUN_XR_UI_USABILITY_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS")??throw new InvalidOperationException("External builds required"),"standalone/ui-usability-v1");
+            Directory.CreateDirectory(output);
+            using var isolated=UnityWorkspacePreferences.OverrideForVerification(new WorkspacePreferences(new MemoryStore()));
+            var theme=ScriptableObject.CreateInstance<RerunTheme>();
+            var root=new GameObject("UI usability verification workspace");
+            var cameraObject=new GameObject("UI usability verification camera");
+            var timelineObject=new GameObject("UI usability verification timeline",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
+            var tensorObject=new GameObject("UI usability verification tensor",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
+            try
+            {
+                var camera=cameraObject.AddComponent<Camera>();camera.enabled=false;cameraObject.tag="MainCamera";cameraObject.transform.position=new Vector3(0,1.65f,0);
+                var motion=root.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.SetReducedMotion(true);motion.requested=motion.ContentReady=true;motion.Place(new Vector3(0,1.2f,1),0);
+                var presenter=root.AddComponent<WorkspacePresenter>();presenter.enabled=false;presenter.theme=theme;presenter.motion=motion;presenter.view=camera;
+                typeof(WorkspacePresenter).GetProperty("Ready")!.GetSetMethod(true)!.Invoke(presenter,new object[]{true});
+                var timeline=timelineObject.AddComponent<TimelinePanel>();timeline.enabled=false;timeline.Initialize(presenter,timelineObject.GetComponent<CanvasGroup>());
+                int controls=CheckLayout("timeline",TimelinePanel.PanelRect,TimelinePanel.ControlBounds.Select(pair=>pair.Value));
+                var hit=typeof(TimelinePanel).GetMethod("Hit",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                foreach(var pair in TimelinePanel.ControlBounds)
+                {
+                    if(pair.Key==TimelinePanel.Control.Follow)continue; // No negotiated live source in this fixture.
+                    Need((TimelinePanel.Control)hit.Invoke(timeline,new object[]{pair.Value.center})! == pair.Key,"timeline draw/hit disagreement: "+pair.Key);
+                }
+                Need(!TimelinePanel.StatusRect.Overlaps(TimelinePanel.RailRect)&&!TimelinePanel.TimeRect.Overlaps(TimelinePanel.RailRect),"timeline status or clock obscures scrubbing");
+                controls+=CheckLayout("table",TablePanelRenderer.PanelRect,new[]{TablePanelRenderer.TimelineInputRect,TablePanelRenderer.StartInputRect,TablePanelRenderer.EndInputRect,TablePanelRenderer.RangeButtonRect}.Concat(Enumerable.Range(0,7).Select(TablePanelRenderer.FooterButtonRect)));
+                controls+=CheckLayout("plot",SeriesPanelRenderer.PanelRect,new[]{SeriesPanelRenderer.PreviousLegendRect,SeriesPanelRenderer.NextLegendRect}.Concat(Enumerable.Range(0,4).Select(SeriesPanelRenderer.NavigationRect)));
+                controls+=CheckLayout("text",RecordedTextPanelRenderer.PanelRect,new[]{RecordedTextPanelRenderer.SearchRect}.Concat(Enumerable.Range(0,4).Select(RecordedTextPanelRenderer.FooterButtonRect)));
+                controls+=CheckLayout("graph",GraphPanelRenderer.PanelRect,Enumerable.Range(0,3).Select(GraphPanelRenderer.ToolbarRect));
+                controls+=CheckLayout("geo",GeoMapPanelRenderer.PanelRect,Enumerable.Range(0,3).Select(GeoMapPanelRenderer.ToolbarRect));
+                controls+=CheckLayout("audio",AudioPanelRenderer.PanelRect,Enumerable.Range(0,6).Select(AudioPanelRenderer.ToolbarRect));
+                controls+=CheckLayout("categorical",CategoricalPanelRenderer.PanelRect,Enumerable.Range(0,7).Select(CategoricalPanelRenderer.ToolbarRect));
+                var font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");Need(font!=null,"packaged TMP font unavailable");
+                var tensor=tensorObject.AddComponent<TensorPanelRenderer>();tensor.enabled=false;tensor.Initialize(theme,font!,null!);
+                controls+=CheckLayout("tensor",TensorPanelRenderer.PanelRect,tensor.ControlBounds.Concat(Enumerable.Range(0,4).Select(TensorPanelRenderer.SliderTrackRect)));
+
+                var browser=root.AddComponent<ReplayWorkspacePanels>();browser.enabled=false;browser.Initialize(theme);browser.SetAnchor(motion.transform);
+                var catalogue=new JObject{["store_id"]="ui-usability",["entities"]=new JArray(Enumerable.Range(1,10).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/"+i.ToString("D2"),["source"]="source"}))};
+                var blueprint=JObject.Parse("{\"source\":\"recording\",\"root_container\":99,\"views\":[{\"view_id\":0,\"class\":\"Spatial3D\",\"name\":\"Scene\"},{\"view_id\":1,\"class\":\"EntityTree\",\"name\":\"Entities\"}],\"containers\":[{\"container_id\":99,\"kind\":\"Horizontal\",\"children\":[{\"view_id\":0,\"share\":9},{\"view_id\":1,\"share\":1}]}]}");
+                browser.Apply(blueprint,catalogue,Array.Empty<SceneEntity>());
+                var update=typeof(ReplayWorkspacePanels).GetMethod("LateUpdate",BindingFlags.Instance|BindingFlags.NonPublic)!;update.Invoke(browser,null);
+                var panel=browser.Chrome.transform;var driver=panel.GetComponent<MotionSystem>();driver.enabled=false;driver.SetReducedMotion(true);
+                for(int i=1;i<=80;i++)driver.EvaluateAt(i*.05);update.Invoke(browser,null);
+                Need(browser.BrowserVisible,"entity browser is hidden");
+                Need(driver.targetPosition.x<motion.transform.position.x-.5f,"recorded right-side tree was not moved to left presentation default");
+                Need(panel.GetComponent<RectTransform>().sizeDelta==ReplayWorkspacePanels.BrowserSize&&driver.targetScale>=.0009f,"entity browser is shrunk into the original narrow blueprint slot");
+                var browserRects=new[]{ReplayWorkspacePanels.FilterRect,ReplayWorkspacePanels.PreviousViewsRect,ReplayWorkspacePanels.NextViewsRect,ReplayWorkspacePanels.PreviousPageRect,ReplayWorkspacePanels.NextPageRect,ReplayWorkspacePanels.CapMinusRect,ReplayWorkspacePanels.CapPlusRect,ReplayWorkspacePanels.SplatDensityMinusRect,ReplayWorkspacePanels.SplatDensityPlusRect,ReplayWorkspacePanels.SplatDegreeMinusRect,ReplayWorkspacePanels.SplatDegreePlusRect};
+                controls+=CheckLayout("browser controls",ReplayWorkspacePanels.BrowserRect,browserRects.Concat(Enumerable.Range(0,5).Select(browser.SourceRowRect)));
+                for(int row=0;row<5;row++)Need(browser.SourceVisibilityRect(row).size==new Vector2(60,60),"entity visibility target is undersized");
+                Click(browser,panel,browser.SourceVisibilityRect(0));Need(!browser.SourceVisible(1),"large eye target did not hide the original first source");
+                Click(browser,panel,browser.SourceVisibilityRect(0));Need(browser.SourceVisible(1),"large eye target did not restore its source");
+                PresentationKey? selected=null,focused=null;browser.SelectionRequested+=key=>selected=key;browser.FocusRequested+=key=>focused=key;
+                Click(browser,panel,browser.SourceRowRect(0));Need(selected?.EntityIndex==1,"row selected another source");
+                Click(browser,panel,browser.SourceFocusRect(0));Need(focused?.EntityIndex==1,"large focus target selected another source");
+                Click(browser,panel,ReplayWorkspacePanels.NextPageRect);Click(browser,panel,browser.SourceVisibilityRect(0));
+                Need(browser.SourceVisible(1)&&!browser.SourceVisible(6),"paging did not keep eye controls bound to their displayed source");
+                Click(browser,panel,ReplayWorkspacePanels.PreviousPageRect);
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,nonoverlapping_large_controls=controls,timeline_draw_hit_agreement=true,entity_default_left=true,entity_readable_size_overrides_narrow_recorded_slot=true,entity_eye_targets_toggle_original_source=true,entity_selection_focus_identity=true,entity_paging_preserves_source_binding=true,hardware_verified=false},Formatting.Indented));
+                Debug.Log("RERUN_XR_UI_USABILITY_PASS "+controls+" usable controls, timeline routing, original entity eye/focus/paging");
+                EditorApplication.Exit(0);
+            }
+            catch(Exception error)
+            {
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=false,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(tensorObject);UnityEngine.Object.DestroyImmediate(timelineObject);UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(theme);
+            }
+        }
+    }
+}

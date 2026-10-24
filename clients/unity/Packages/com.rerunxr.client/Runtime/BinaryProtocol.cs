@@ -9,6 +9,7 @@ namespace RerunXR.Client
     {
         public const int Size = 24;
         public const int MaxPayload = 64 * 1024 * 1024;
+        public const int MaxLargeF16Payload = 128 * 1024 * 1024 + 36;
         public string FourCC { get; private set; } = "";
         public ushort Minor { get; private set; }
         public ushort Flags { get; private set; }
@@ -31,8 +32,14 @@ namespace RerunXR.Client
             var flags=reader.ReadUInt16();
             if((flags & ~1)!=0)throw new InvalidDataException("Unsupported transport flags");
             var id = reader.ReadUInt64(); var entity = reader.ReadUInt32(); var length = reader.ReadUInt32();
-            if (length > MaxPayload || (long)length + Size != frame.Length) throw new InvalidDataException("Binary payload length mismatch");
+            if ((long)length + Size != frame.Length || length > (fourcc=="VOLM"&&minor==1&&flags==0&&LargeF16Payload(frame)?MaxLargeF16Payload:MaxPayload)) throw new InvalidDataException("Binary payload length mismatch");
             return new BinaryHeader { FourCC = fourcc, Minor = minor, Flags=flags, BlobId = id, EntityIndex = entity, PayloadLength = (int)length };
+        }
+        static bool LargeF16Payload(byte[] frame)
+        {
+            if(frame.Length<Size+36||frame[Size+6]!=2)return false;
+            int width=frame[Size]|frame[Size+1]<<8,height=frame[Size+2]|frame[Size+3]<<8,depth=frame[Size+4]|frame[Size+5]<<8;
+            long count=(long)width*height*depth;return width>0&&height>0&&depth>0&&count<=VolumeTile.MaximumF16Voxels&&frame.LongLength==((Size+36+count*2+3)&~3L);
         }
     }
 

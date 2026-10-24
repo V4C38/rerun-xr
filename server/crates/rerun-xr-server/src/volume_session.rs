@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Settings {
     pub enabled: bool,
     pub raw_f16: bool,
+    /// Enabled only by the package preparation profile, never by live hello.
+    pub large_f16: bool,
     pub cap: u32,
     pub max_voxels: usize,
     pub gpu_bytes: usize,
@@ -17,6 +19,7 @@ impl Default for Settings {
         Self {
             enabled: false,
             raw_f16: false,
+            large_f16: false,
             cap: 2,
             max_voxels: 16_777_216,
             gpu_bytes: 128 * 1024 * 1024,
@@ -40,13 +43,23 @@ impl Settings {
                 "volumes must be min_rates..2"
             );
         }
+        let large = n.large_f16 && n.raw_f16;
         for (key, target, min, max) in [
-            ("max_volume_voxels", &mut n.max_voxels, 1, 16_777_216),
+            (
+                "max_volume_voxels",
+                &mut n.max_voxels,
+                1,
+                if large { 64 * 1024 * 1024 } else { 16_777_216 },
+            ),
             (
                 "max_volume_gpu_bytes",
                 &mut n.gpu_bytes,
                 8 * 1024 * 1024,
-                128 * 1024 * 1024,
+                if large {
+                    256 * 1024 * 1024
+                } else {
+                    128 * 1024 * 1024
+                },
             ),
             ("max_volume_edge", &mut n.max_edge, 1, 16_384),
             ("volume_storage_bytes_per_voxel", &mut n.storage, 2, 4),
@@ -336,6 +349,36 @@ pub fn extract(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn large_f16_limits_are_preparation_only_and_opt_in() {
+        let request = json!({"max_volume_voxels":64*1024*1024,"max_volume_gpu_bytes":256*1024*1024,"volume_storage_bytes_per_voxel":2});
+        assert!(
+            Settings::default()
+                .updated(None, Some(&request), 1.)
+                .is_err()
+        );
+        let mut settings = Settings::default();
+        settings.raw_f16 = true;
+        assert!(settings.updated(None, Some(&request), 1.).is_err());
+        settings.large_f16 = true;
+        let admitted = settings.updated(None, Some(&request), 1.).unwrap();
+        assert_eq!(admitted.max_voxels, 64 * 1024 * 1024);
+        assert_eq!(admitted.gpu_bytes, 256 * 1024 * 1024);
+        assert!(
+            settings
+                .updated(None, Some(&json!({"max_volume_voxels":64*1024*1024+1})), 1.)
+                .is_err()
+        );
+        assert!(
+            settings
+                .updated(
+                    None,
+                    Some(&json!({"max_volume_gpu_bytes":256*1024*1024+1})),
+                    1.
+                )
+                .is_err()
+        );
+    }
     #[test]
     fn transactional_settings() {
         let s = Settings::default();

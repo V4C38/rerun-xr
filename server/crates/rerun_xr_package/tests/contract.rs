@@ -132,3 +132,29 @@ fn paths_and_symlinks_cannot_escape_package() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn large_volume_files_require_explicit_feature_and_pack_path() -> Result<()> {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/package-v1.json"))?;
+    let mut manifest: Manifest = serde_json::from_str(fixture["manifest_json"].as_str().unwrap())?;
+    manifest.files[0].path = "blobs/data-0000.pack".into();
+    manifest.files[0].length = (rerun_xr_package::MAX_FRAME + 1) as u64;
+    let old_supported = BTreeSet::from(["scene_v1".to_owned()]);
+    assert!(manifest.validate(&old_supported).is_err());
+    manifest.payload_minor = 1;
+    manifest.required_features.extend([
+        "volumes".into(),
+        "volume_f16".into(),
+        "large_volume_f16".into(),
+    ]);
+    let supported = manifest.required_features.iter().cloned().collect();
+    manifest.validate(&supported)?;
+    assert!(manifest.validate(&old_supported).is_err());
+    manifest.files[0].path = "metadata/not-volume.bin".into();
+    assert!(manifest.validate(&supported).is_err());
+    manifest.files[0].path = "blobs/data-0000.pack".into();
+    manifest.files[0].length = rerun_xr_package::MAX_LARGE_VOLUME_FRAME as u64 + 1;
+    assert!(manifest.validate(&supported).is_err());
+    Ok(())
+}

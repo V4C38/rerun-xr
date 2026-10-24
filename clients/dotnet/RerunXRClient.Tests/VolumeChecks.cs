@@ -14,6 +14,28 @@ static class VolumeChecks
         var entity=new SceneEntity{entity_idx=1,kind="volume",blob_ids=new[]{typed.Header.BlobId},Parameters=parameters};var scene=new SceneState();scene.Apply(new SceneSnapshot{entities=new[]{entity}},cache);var accepted=scene.Representations;
         var invalid=(JObject)parameters.DeepClone();((JArray)invalid["world_from_volume"]!)[0]=0;entity.Parameters=invalid;Reject(()=>scene.Apply(new SceneSnapshot{entities=new[]{entity}},cache));Require(ReferenceEquals(accepted,scene.Representations),"Invalid volume transform mutated scene");
         invalid=(JObject)parameters.DeepClone();invalid["source_dimensions"]=new JArray(1,1,1);invalid["source_voxels"]=1;entity.Parameters=invalid;Reject(()=>scene.Apply(new SceneSnapshot{entities=new[]{entity}},cache));Require(ReferenceEquals(accepted,scene.Representations),"Upsampled volume mutated scene");
+        LargeF16Boundaries();
         Console.WriteLine("PASS: VOLM independent minors/u64/truncations and atomic affine/source validation");
     }
+    static byte[] Frame(int width,int height,int depth,int format,bool withValues=true)
+    {
+        int payload=withValues?checked(36+width*height*depth*2):36;var frame=new byte[24+payload];System.Text.Encoding.ASCII.GetBytes("VOLM").CopyTo(frame,0);BitConverter.GetBytes((ushort)1).CopyTo(frame,4);BitConverter.GetBytes(ulong.MaxValue).CopyTo(frame,8);BitConverter.GetBytes(payload).CopyTo(frame,20);
+        BitConverter.GetBytes((ushort)width).CopyTo(frame,24);BitConverter.GetBytes((ushort)height).CopyTo(frame,26);BitConverter.GetBytes((ushort)depth).CopyTo(frame,28);frame[30]=(byte)format;frame[31]=1;
+        foreach(int offset in new[]{32,36,40,48,52})BitConverter.GetBytes(1f).CopyTo(frame,offset);BitConverter.GetBytes(.5f).CopyTo(frame,56);return frame;
+    }
+    static void LargeF16Boundaries()
+    {
+        var frame=Frame(512,512,212,VolumeTile.F16);BitConverter.GetBytes((ushort)0x8000).CopyTo(frame,60);BitConverter.GetBytes((ushort)0x7e55).CopyTo(frame,frame.Length-2);
+        var volume=new VolumeTile(frame);Require(volume.Voxels==55_574_528&&volume.Width==512&&volume.Height==512&&volume.Depth==212,"Full MRI shape was rejected or reduced");Require(volume.Bits(0)==0x8000&&volume.Bits(volume.Voxels-1)==0x7e55,"Original F16 bits changed");
+        frame[0]=(byte)'M';Reject(()=>BinaryHeader.Read(frame));frame[0]=(byte)'V';frame[4]=0;Reject(()=>BinaryHeader.Read(frame));frame[4]=1;frame[6]=1;Reject(()=>BinaryHeader.ReadWire(frame));frame[6]=0;frame[30]=1;Reject(()=>BinaryHeader.Read(frame));frame[30]=2;
+        Reject(()=>new VolumeTile(Frame(257,256,256,VolumeTile.R16)));Reject(()=>new VolumeTile(Frame(512,512,257,VolumeTile.F16,false)));
+        var scene=new SceneSnapshot{volume_gpu_bytes=256*1024*1024};Reject(()=>new SceneState().Apply(scene));new SceneState(true).Apply(scene);scene.volume_gpu_bytes++;Reject(()=>new SceneState(true).Apply(scene));
+        var fixture=JObject.Parse(File.ReadAllText("tests/fixtures/package-v1.json"));var metadata=JObject.Parse((string)fixture["manifest_json"]!);var file=(JObject)((JArray)metadata["files"]!)[0]!;
+        file["path"]="blobs/data-0000.pack";file["length"]=RerunXR.Client.Packages.PackageManifest.MaximumFrameBytes+1;metadata["payload_minor"]=1;
+        var ordinary=new HashSet<string>{"scene_v1"};byte[] Bytes()=>System.Text.Encoding.UTF8.GetBytes(metadata.ToString(Newtonsoft.Json.Formatting.None));Reject(()=>new RerunXR.Client.Packages.PackageManifest(Bytes(),ordinary));
+        metadata["required_features"]=new JArray("scene_v1","volumes","volume_f16","large_volume_f16");var supported=new HashSet<string>{"scene_v1","volumes","volume_f16","large_volume_f16"};Require(new RerunXR.Client.Packages.PackageManifest(Bytes(),supported).AllowLargeF16Volumes,"Explicit large F16 manifest not admitted");Reject(()=>new RerunXR.Client.Packages.PackageManifest(Bytes(),ordinary));
+        file["path"]="metadata/not-volume.bin";Reject(()=>new RerunXR.Client.Packages.PackageManifest(Bytes(),supported));file["path"]="blobs/data-0000.pack";file["length"]=RerunXR.Client.Packages.PackageManifest.MaximumLargeVolumeFrameBytes+1;Reject(()=>new RerunXR.Client.Packages.PackageManifest(Bytes(),supported));
+        Console.WriteLine("PASS: full MRI F16 dimensions/bits, type-specific frame limits and explicit package/GPU admission");
+    }
+
 }

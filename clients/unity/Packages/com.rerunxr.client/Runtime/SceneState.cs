@@ -58,6 +58,8 @@ namespace RerunXR.Client
     }
     public sealed class SceneState
     {
+        readonly bool allowLargeF16Volumes;
+        public SceneState(bool allowLargeF16Volumes=false){this.allowLargeF16Volumes=allowLargeF16Volumes;}
         public IReadOnlyDictionary<PresentationKey, SceneEntity> Entities => entities;
         public string? Timeline { get; private set; }
         public long? Cursor { get; private set; }
@@ -77,7 +79,7 @@ namespace RerunXR.Client
             if ((snapshot.timeline == null) != !snapshot.t.HasValue || snapshot.timeline != null && string.IsNullOrWhiteSpace(snapshot.timeline)) throw new InvalidDataException("Invalid scene cursor identity");
             if(snapshot.entities==null || snapshot.pinholes==null)throw new InvalidDataException("Invalid scene collections");
             if(snapshot.max_labels<1 || snapshot.max_labels>200)throw new InvalidDataException("Invalid visible label budget");
-            if(snapshot.volume_gpu_bytes<8*1024*1024||snapshot.volume_gpu_bytes>128*1024*1024)throw new InvalidDataException("Invalid volume GPU budget");
+            if(snapshot.volume_gpu_bytes<8*1024*1024||snapshot.volume_gpu_bytes>(allowLargeF16Volumes?256:128)*1024*1024)throw new InvalidDataException("Invalid volume GPU budget");
             if(snapshot.splat_gpu_bytes<8*1024*1024||snapshot.splat_gpu_bytes>256*1024*1024||snapshot.max_splats<1||snapshot.max_splats>1000000||snapshot.max_splat_sh_degree<0||snapshot.max_splat_sh_degree>3)throw new InvalidDataException("Invalid splat budget acknowledgement");
             long renderedSplats=0;
             var audioCount=0;long audioBytes=0;

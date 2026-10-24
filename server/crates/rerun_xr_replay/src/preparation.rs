@@ -115,6 +115,7 @@ impl ReplayProfile {
                         | "splats"
                         | "volumes"
                         | "volume_f16"
+                        | "large_volume_f16"
                         | "graph_panels"
                         | "geo_maps"
                         | "state_timelines"
@@ -130,6 +131,11 @@ impl ReplayProfile {
                 "Unknown or transport-only profile extension: {feature}"
             );
         }
+        ensure!(
+            !self.supports("large_volume_f16")
+                || (self.supports("volumes") && self.supports("volume_f16")),
+            "Large F16 preparation requires volumes and volume_f16"
+        );
         for required in [
             "entity_attachments",
             "multi_view",

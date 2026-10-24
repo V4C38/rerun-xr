@@ -180,7 +180,7 @@ impl BlobSpool {
             let mut input = BufReader::new(File::open(self.run_path(pass, 0))?);
             while let Some(record) = Record::read(&mut input)? {
                 ensure!(
-                    record.length as usize <= crate::MAX_FRAME
+                    record.length as usize <= crate::MAX_LARGE_VOLUME_FRAME
                         && record
                             .offset
                             .checked_add(u64::from(record.length))

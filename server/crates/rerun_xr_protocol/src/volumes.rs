@@ -2,6 +2,30 @@
 //! The36-byte prefix and every legacy texel remain byte-for-byte stable.
 use anyhow::{Result, ensure};
 pub const MAX_VOLUME_VOXELS: usize = 16_777_216;
+/// Package-only opt-in ceiling for original raw F16 volumes. Ordinary profiles stay16M.
+pub const MAX_F16_VOLUME_VOXELS: usize = 64 * 1024 * 1024;
+pub const MAX_F16_PAYLOAD: usize = VALUES_OFFSET + MAX_F16_VOLUME_VOXELS * 2;
+pub fn maximum_voxels(format: u8, minor: u16) -> usize {
+    if format == FORMAT_F16 && minor == 1 {
+        MAX_F16_VOLUME_VOXELS
+    } else {
+        MAX_VOLUME_VOXELS
+    }
+}
+/// Validate the large canonical exception before header/frame allocation. Other types
+/// and compressed wire envelopes retain the existing64MiB ceiling.
+pub fn large_f16_payload(bytes: &[u8], minor: u16) -> bool {
+    if minor != 1 || bytes.len() < VALUES_OFFSET || bytes[6] != FORMAT_F16 {
+        return false;
+    }
+    let count = (0..3).try_fold(1usize, |n, axis| {
+        let edge = u16::from_le_bytes([bytes[axis * 2], bytes[axis * 2 + 1]]) as usize;
+        if edge == 0 { None } else { n.checked_mul(edge) }
+    });
+    count.is_some_and(|n| {
+        n <= MAX_F16_VOLUME_VOXELS && bytes.len() == (VALUES_OFFSET + n * 2).next_multiple_of(4)
+    })
+}
 pub const VALUES_OFFSET: usize = 36;
 pub const FORMAT_R16: u8 = 1;
 pub const FORMAT_F16: u8 = 2;
@@ -32,7 +56,7 @@ impl VolumeTile {
         );
         ensure!(
             !self.dimensions.contains(&0)
-                && self.count() <= MAX_VOLUME_VOXELS
+                && self.count() <= maximum_voxels(self.format, minor)
                 && self.values.len() == self.count(),
             "Invalid VOLM dimensions/texel count"
         );
@@ -92,7 +116,7 @@ impl VolumeTile {
             .try_fold(1usize, |n, v| n.checked_mul(usize::from(*v)))
             .ok_or_else(|| anyhow::anyhow!("VOLM dimensions overflow"))?;
         ensure!(
-            count > 0 && count <= MAX_VOLUME_VOXELS,
+            count > 0 && count <= maximum_voxels(bytes[6], minor),
             "VOLM voxel count exceeds limit"
         );
         let end = VALUES_OFFSET + count * 2;
@@ -209,5 +233,59 @@ mod tests {
             };
             assert!(legacy.encode().is_err());
         }
+    }
+    #[test]
+    fn full_mri_raw_f16_keeps_bits_and_large_header_is_type_specific() {
+        let tile = VolumeTile {
+            dimensions: [512, 512, 212],
+            format: FORMAT_F16,
+            colormap: 1,
+            voxel_size: [1.; 3],
+            value_range: [0., 1.],
+            gamma: 1.,
+            optical_density: 0.5,
+            values: vec![0x3c00; 512 * 512 * 212],
+        };
+        let payload = tile.encode_minor(1).unwrap();
+        assert_eq!(payload.len(), VALUES_OFFSET + 111_149_056);
+        let decoded = VolumeTile::decode_minor(&payload, 1).unwrap();
+        assert_eq!(decoded.dimensions, [512, 512, 212]);
+        assert_eq!(decoded.values.first(), Some(&0x3c00));
+        assert_eq!(decoded.values.last(), Some(&0x3c00));
+        drop(decoded);
+        drop(tile);
+        let header = crate::Header {
+            fourcc: *b"VOLM",
+            minor: 1,
+            flags: 0,
+            blob_id: 1,
+            entity_idx: 0,
+            payload_len: payload.len() as u32,
+        };
+        let mut frame = header.encode(&payload).unwrap();
+        assert_eq!(crate::Header::decode(&frame).unwrap(), header);
+        frame[..4].copy_from_slice(b"MESH");
+        assert!(crate::Header::decode(&frame).is_err());
+        frame[..4].copy_from_slice(b"VOLM");
+        frame[4] = 0;
+        assert!(crate::Header::decode(&frame).is_err());
+        frame[4] = 1;
+        frame[6] = 1;
+        assert!(crate::Header::decode_wire(&frame).is_err());
+        frame[6] = 0;
+        frame[crate::HEADER_SIZE + 6] = FORMAT_R16;
+        assert!(crate::Header::decode(&frame).is_err());
+        assert!(VolumeTile::decode_minor(&frame[crate::HEADER_SIZE..], 1).is_err());
+    }
+    #[test]
+    fn legacy_and_raw_dimension_ceilings_remain_distinct() {
+        assert_eq!(maximum_voxels(FORMAT_R16, 1), MAX_VOLUME_VOXELS);
+        assert_eq!(maximum_voxels(FORMAT_F16, 0), MAX_VOLUME_VOXELS);
+        assert_eq!(maximum_voxels(FORMAT_F16, 1), MAX_F16_VOLUME_VOXELS);
+        let mut prefix = vec![0; VALUES_OFFSET];
+        prefix[..6].copy_from_slice(&[1, 2, 1, 2, 1, 2]);
+        prefix[6] = FORMAT_F16;
+        assert!(!large_f16_payload(&prefix, 1));
+        assert!(VolumeTile::decode_minor(&prefix, 1).is_err());
     }
 }

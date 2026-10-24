@@ -45,7 +45,7 @@ namespace RerunXR.Client.Packages
                 if (timeline.TimelineId != name) throw new InvalidDataException("Timeline identity differs from manifest");
                 await timeline.VerifyAsync(async (state, token) =>
                 {
-                    var scene = new SceneState(); scene.Apply(state.SceneAt(state.Time));
+                    var scene = new SceneState(store.Manifest.AllowLargeF16Volumes); scene.Apply(state.SceneAt(state.Time));
                     foreach(var table in scene.Representations.Where(e=>e.kind=="table")){
                         if(tables==null)throw new InvalidDataException("Prepared table scene is missing its query provider");
                         tables.VerifyDescriptor(table.view_id,table.entity_idx,table.Parameters["table"] as Newtonsoft.Json.Linq.JObject??throw new InvalidDataException("Missing prepared table descriptor"));

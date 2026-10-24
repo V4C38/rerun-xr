@@ -136,7 +136,11 @@ impl BlobRecord {
         ensure!(bytes[30..32] == [0, 0], "Nonzero blob reserved field");
         let length = u32::from_le_bytes(bytes[12..16].try_into()?);
         ensure!(
-            (24..=crate::MAX_FRAME as u32).contains(&length),
+            (24..=crate::frame_limit(
+                bytes[24..28].try_into()?,
+                u16::from_le_bytes(bytes[28..30].try_into()?)
+            ) as u32)
+                .contains(&length),
             "Invalid blob frame length"
         );
         ensure!(

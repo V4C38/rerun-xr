@@ -15,7 +15,7 @@ use re_chunk_store::LatestAtQuery;
 use re_log_types::{EntityPath, TimeInt, TimelineName};
 use re_sdk_types::{Archetype as _, archetypes as a, components as c, encodings::TensorBuffer};
 use re_tf::TransformFrameIdHash;
-use rerun_xr_protocol::volumes::{FORMAT_F16, FORMAT_R16, MAX_VOLUME_VOXELS, VolumeTile};
+use rerun_xr_protocol::volumes::{FORMAT_F16, FORMAT_R16, VolumeTile, maximum_voxels};
 use std::{
     collections::{BTreeMap, BTreeSet},
     hash::{Hash, Hasher},
@@ -303,7 +303,7 @@ impl StoreHub {
         options.validate()?;
         ensure!(
             (1..=2).contains(&cap)
-                && (1..=MAX_VOLUME_VOXELS).contains(&max_voxels)
+                && (1..=maximum_voxels(format, 1)).contains(&max_voxels)
                 && (1..=65535).contains(&max_edge),
             "Invalid volume rate/density budget"
         );

@@ -73,6 +73,7 @@ namespace RerunXR.Client.Packages
         {
             var seed=TablePanel.Read(id,owner,descriptor);
             if(!views.TryGetValue(id,out var view)||seed.Epoch!=view.Epoch||!seed.Sources.OrderBy(v=>v).SequenceEqual(view.Sources.OrderBy(v=>v))||!view.Sources.Contains(owner)||!view.Contexts.TryGetValue(seed.Timeline,out var context)||seed.NavigationOnly!=context.Static)throw new InvalidDataException("Prepared table descriptor differs from catalogue");
+            if(!JToken.DeepEquals(seed.Query,Summary(view.Settings)))throw new InvalidDataException("Prepared table descriptor query differs from authored settings");
         }
         public async Task VerifyCatalogueAsync(CancellationToken ct)
         {

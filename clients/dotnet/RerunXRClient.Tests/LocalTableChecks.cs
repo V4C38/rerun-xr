@@ -90,6 +90,10 @@ static class LocalTableChecks
         var anchors=new JObject{["query_anchors"]=new JArray(new JObject{["view_id"]=7,["entity_idx"]=42,["kind"]="table",["pointer"]="/params/table/cursor",["anchor"]=new JObject{["clock"]=new JObject{["mode"]="cursor"},["floor"]=null}})};
         foreach(long cursor in new[]{long.MinValue,1700000000000000001L,long.MaxValue})Check((long)PackageProvenance.Materialize(canonical,anchors,cursor)["entities"]![0]!["params"]!["table"]!["cursor"]! ==cursor,"Prepared table cursor anchor lost exact requested time");
         Check((long)canonical["entities"]![0]!["params"]!["table"]!["cursor"]! ==0,"Table anchor mutated immutable prepared source");
+        var wrongPolicy=(JObject)anchors.DeepClone();wrongPolicy["query_anchors"]![0]!["anchor"]!["clock"]=new JObject{["mode"]="sequence",["stride"]=2};
+        try{PackageProvenance.Materialize(canonical,wrongPolicy,5);throw new Exception("Table cursor accepted a quantized source-clock policy");}catch(InvalidDataException){}
+        wrongPolicy=(JObject)anchors.DeepClone();wrongPolicy["query_anchors"]![0]!["anchor"]!["floor"]=1;
+        try{PackageProvenance.Materialize(canonical,wrongPolicy,5);throw new Exception("Table cursor accepted a fabricated lifetime floor");}catch(InvalidDataException){}
         canonical["entities"]![0]!["kind"]="points";anchors["query_anchors"]![0]!["kind"]="points";
         try{PackageProvenance.Materialize(canonical,anchors,1);throw new Exception("Table cursor anchor targeted another representation");}catch(InvalidDataException){}
         await ProviderGolden();
@@ -99,6 +103,8 @@ static class LocalTableChecks
     static async Task ProviderGolden()
     {
         using var store=new TableGoldenStore();var provider=await LocalTableQueryProvider.OpenAsync(store,default);await provider.VerifyCatalogueAsync(default);
+        var tampered=store.Descriptor;tampered["query"]!["latest_at"]=true;
+        try{provider.VerifyDescriptor(7,42,tampered);throw new Exception("Checksum-valid table descriptor changed authored settings");}catch(InvalidDataException){}
         var page=await provider.QueryAsync("frame",10,7,42,store.Descriptor,Window(),null,default);
         Check(page["rows"]!.Select(r=>(long)r["time"]!).SequenceEqual(new[]{10L,30L})&&(int)page["scanned_candidates"]! ==3&&(long)page["next"]! ==30,"Sparse eligibility or keyset scan holes changed");
         var nullable=(JObject)store.Settings.DeepClone();nullable["timeline"]=new JValue((string?)null);
@@ -125,7 +131,41 @@ static class LocalTableChecks
         using var store=new LocalPackageStore(package,manifest);await store.VerifyAsync(default);await PackageVerifier.VerifyAsync(store,default);var provider=await LocalTableQueryProvider.OpenAsync(store,default);
         var reference=StrictJson.ControlObject(await File.ReadAllTextAsync(Path.Combine(root,"table-reference.json")));int count=0;
         foreach(var item in (JArray)reference["cases"]!){var actual=await provider.QueryAsync((string)item["viewer_timeline"]!,long.Parse((string)item["viewer_cursor"]!,System.Globalization.CultureInfo.InvariantCulture),(uint)item["view_id"]!,(uint)item["owner"]!,(JObject)item["descriptor"]!,(JObject)item["window"]!,item["controls"] as JObject,default);Check(JToken.DeepEquals(actual,item["expected"]),"Native prepared table case differs: "+item+"\nactual: "+actual);count++;}
-        Check(count>0,"Native table reference had no cases");Console.WriteLine("PASS: "+count+" exact native/offline table windows including provenance and keysets");
+        Check(count>0,"Native table reference had no cases");
+        using(var session=new RerunXRSession()){
+            await session.OpenLocalAsync(store,default,allowDiagnostics:true);session.MarkPresented(session.SceneRevision);var entity=session.Scene.Representations.First(e=>e.kind=="table");string epoch=(string)entity.Parameters["table"]!["epoch"]!;
+            var catalogue=PackageManifest.ParseObject(await File.ReadAllBytesAsync(Path.Combine(package,"queries/tables.json")));var authored=(JObject)catalogue["views"]!.Single(v=>(uint)v["view_id"]! ==entity.view_id)["settings"]!;
+            var controls=(JObject)authored.DeepClone();controls["latest_at"]=false;TablePage? observed=null;Task? reentered=null;
+            session.TableReceived+=page=>{observed=page;if(page.RequestId==2)reentered=session.RequestTableAsync(entity.view_id,3,epoch,Window(),null,default);};
+            await session.RequestTableAsync(entity.view_id,1,epoch,Window(),controls,default);controls=(JObject)controls.DeepClone();controls["latest_at"]=true;
+            await session.RequestTableAsync(entity.view_id,2,epoch,Window(),controls,default);Check(reentered!=null,"Accepted table page did not dispatch its queued callback");await reentered!;
+            Check(observed?.RequestId==3&&(bool)observed.Query["latest_at"]!,"Reentrant null-controls request missed the just-committed settings");
+        }
+        await SyntheticInstallation(package,manifest,bytes);
+        Console.WriteLine("PASS: "+count+" exact native/offline table windows including provenance/keysets and reentrant committed controls");
+    }
+
+    static async Task SyntheticInstallation(string source,PackageManifest original,byte[] originalBytes)
+    {
+        // This complete manifest is explicitly synthetic installation plumbing evidence.
+        // The actual native development package and its incomplete report stay unchanged.
+        string parent=Environment.GetEnvironmentVariable("RERUN_XR_BUILDS")??throw new Exception("External builds root required");
+        string root=Path.Combine(parent,"standalone","synthetic-table-install-"+Guid.NewGuid().ToString("N"));
+        var metadata=original.Metadata;metadata["complete"]=true;metadata["omissions"]=new JArray();((JObject)metadata["provenance"]!)["synthetic_installation_test"]=true;
+        byte[] bytes=Encoding.UTF8.GetBytes(metadata.ToString(Formatting.None));var supported=original.RequiredFeatures.ToHashSet();var manifest=new PackageManifest(bytes,supported);var library=new RecordingLibrary(root,supported);
+        try{
+            var installed=await library.InstallAsync(bytes,manifest.Identity,async(file,target,ct)=>await File.WriteAllBytesAsync(target,await File.ReadAllBytesAsync(Path.Combine(source,file.Path),ct),ct),default);
+            Check(library.List().Single().Compatible&&installed.Manifest.RequiredFeatures.Contains("table_rows_v1"),"Validated prepared tables were not admitted to the synthetic library");
+            await library.DeleteAsync(manifest.Identity,default);
+            var entry=original.Files.Values.Single(f=>f.Path=="queries/tables.json");var corrupted=PackageManifest.ParseObject(await File.ReadAllBytesAsync(Path.Combine(source,entry.Path)));
+            corrupted["views"]![0]!["settings"]!["latest_at"]=!(bool)corrupted["views"]![0]!["settings"]!["latest_at"]!;
+            byte[] badCatalogue=Encoding.UTF8.GetBytes(corrupted.ToString(Formatting.None));var fileMetadata=((JArray)metadata["files"]!).Single(f=>(uint)f["id"]! ==entry.Id);fileMetadata["length"]=badCatalogue.Length;fileMetadata["sha256"]=PackageManifest.ComputeHash(badCatalogue);
+            bytes=Encoding.UTF8.GetBytes(metadata.ToString(Formatting.None));var badManifest=new PackageManifest(bytes,supported);
+            try{await library.InstallAsync(bytes,badManifest.Identity,async(file,target,ct)=>await File.WriteAllBytesAsync(target,file.Id==entry.Id?badCatalogue:await File.ReadAllBytesAsync(Path.Combine(source,file.Path),ct),ct),default);throw new Exception("Checksum-valid mismatched table settings installed");}catch(InvalidDataException){}
+            Check(library.List().Count==0,"Rejected table package became available offline");
+            Check((await File.ReadAllBytesAsync(Path.Combine(source,"manifest.json"))).SequenceEqual(originalBytes),"Synthetic installation changed actual package completeness");
+        }
+        finally{if(Directory.Exists(root))Directory.Delete(root,true);}
     }
 
 }

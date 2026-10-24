@@ -40,6 +40,9 @@ namespace RerunXR.Client.Packages
                 if (PackageManifest.Integer(destination.Value) != 0) throw new InvalidDataException("Invalid query anchor placeholder");
                 var anchor = policy["anchor"] as JObject ?? throw new InvalidDataException("Missing anchor policy");
                 var clock = anchor["clock"] as JObject ?? throw new InvalidDataException("Missing anchor clock");
+                if (pointer == "/params/table/cursor" &&
+                    ((string?)clock["mode"] != "cursor" || anchor["floor"] != null && anchor["floor"]!.Type != JTokenType.Null))
+                    throw new InvalidDataException("Table cursor anchor must follow the exact query cursor");
                 long value = Sample(clock, cursor);
                 if (anchor["floor"] != null && anchor["floor"]!.Type != JTokenType.Null)
                 {

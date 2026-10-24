@@ -67,7 +67,11 @@ path now uses `Mouse.current`; both `local-table-unity-input-v1` and
 `host-table-unity-input-v1` pass the added next/reverse wheel regression and the
 prior 82 GPU reads. Their shared source digest is
 `a67456a4e81ada6d3009b6bcdff86987f640be315323029269eb86b2e597652d`.
-Fresh APK/emulator acceptance is recorded separately when complete. Strict full-feature export remains blocked
+The corrected signed Android APK passes the package guards and the offline
+emulator eight-control table check at
+`Builds/standalone/offline-tables-20261024/input-fix/emulator-local-final`.
+Later combined navigation/Go2 artifacts are recorded in [progress](PROGRESS.md).
+Strict full-feature export remains blocked
 by other unfinished providers; these retained development packages remain
 `complete:false`.
 

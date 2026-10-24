@@ -4,7 +4,7 @@ Local development is authorized. No verified PICO headset or DimOS robot session
 
 ## Overall plan status
 
-**Current delivery: expanded native distribution qualification and the contiguous 24-hour software soak.** Standalone source importing and source-bound goal feedback pass their complete software feature gates. Preserve accepted replay, renderer, control and lifecycle regressions while qualifying final artifacts on main.
+**Current delivery: prepared offline tables, application navigation and replay responsiveness.** Expanded native distribution qualification and the contiguous 24-hour software soak remain separate qualification work. Standalone source importing and source-bound goal feedback pass their complete software feature gates. Preserve accepted replay, renderer, control and lifecycle regressions while qualifying final artifacts on main.
 Go2 G1–G6 software acceptance remains
 recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
@@ -63,6 +63,22 @@ samples in this slice; the two command channels correctly query empty. Opening a
 plot window does not move the geometry clock. The navigation Android package also
 renders this authentic package offline in the PICO emulator, with its camera,
 plots, map and geometry visible. Headset performance remains unverified.
+
+Startup now hides the legacy replay controls and empty browser before the first
+frame; only the source chooser appears. The combined startup/timeline/map
+interaction proof passes at `Builds/standalone/startup-single-chooser-v1`.
+The final development-signed Android APK is
+`Builds/standalone/replay-navigation-final-20261024/startup-fix/audio/rerun-xr-replay.apk`
+(SHA-256 `5386256e59a4d23070aeb32202283c4ffc7e2128ad6b18197234a8f45907d054`).
+All retained package/plugin guards and navigation/manipulation metadata checks
+pass. Its Unity source digest matches the focused interaction proof:
+`95a40ba77c7acc0f339bcb426737cd506a9d17ca5d0a31e2a4786c7244744db6`.
+The final APK is installed in the emulator; its startup screenshot confirms the
+chooser is the only app panel. The emulator retains the URP unsupported-VRS
+startup diagnostic; presentation continues and the log is preserved.
+The preceding combined APK also passes emulator pinned-TLS original-Go2 host
+rendering without a process restart; its receipts remain under
+`Builds/standalone/replay-navigation-final-20261024`.
 
 The covered local playback marker now follows the clock without accepting a
 pending seek early. Starting the existing single lookahead immediately after a

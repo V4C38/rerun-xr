@@ -1,0 +1,116 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client;
+using UnityEngine;
+
+namespace RerunXR.Presentation
+{
+    /// <summary>Explicit development intent only: cold bundled installation and source switching through production APIs.</summary>
+    public sealed class AndroidBundledReplaySmoke : MonoBehaviour
+    {
+#if UNITY_ANDROID && DEVELOPMENT_BUILD
+        static readonly string[] Order={"go2-moving","urdf","arkit-scenes","dicom-mri"};
+        WorkspacePresenter presenter;CancellationTokenSource lifetime;Task operation;
+        readonly JArray results=new JArray();BundledRecordingInfo current;
+        int index,stage,stable;double started,sourceStarted,nextReport;bool finished,wasCached;
+        long firstCursor,seekCursor;JObject firstProof;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Initialize()
+        {
+            using var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            using var activity=player.GetStatic<AndroidJavaObject>("currentActivity");
+            using var intent=activity.Call<AndroidJavaObject>("getIntent");
+            if(!intent.Call<bool>("getBooleanExtra","rerun_xr_verify_bundled",false))return;
+            var owner=FindFirstObjectByType<WorkspacePresenter>();
+            if(owner!=null&&owner.GetComponent<AndroidBundledReplaySmoke>()==null)owner.gameObject.AddComponent<AndroidBundledReplaySmoke>();
+        }
+        void Start(){presenter=GetComponent<WorkspacePresenter>();started=Time.realtimeSinceStartupAsDouble;lifetime=new CancellationTokenSource(TimeSpan.FromMinutes(15));Write("running");}
+        static void Need(bool value,string message){if(!value)throw new InvalidOperationException(message);}
+        static string Bounded(string value,int maximum=1024)=>value==null?"":value.Substring(0,Math.Min(maximum,value.Length));
+        bool Settled()=>presenter.Ready&&!presenter.Loading&&presenter.motion.ContentReady&&presenter.motion.Opacity>.99f&&presenter.Session?.IsLocal==true&&presenter.Session.PresentedRevision==presenter.Session.SceneRevision&&presenter.Session.LocalPresentationCoversCursor;
+        void Write(string result,Exception error=null)
+        {
+            var report=new JObject{["schema"]=1,["result"]=result,["same_process"]=true,["process_session"]=started.ToString("R",System.Globalization.CultureInfo.InvariantCulture),["frame"]=Time.frameCount,["elapsed_seconds"]=Time.realtimeSinceStartupAsDouble-started,["stage"]=stage,["source_index"]=index,["source"]=current?.Id,["streaming_assets"]=Bounded(Application.streamingAssetsPath),["ready"]=presenter?.Ready??false,["loading"]=presenter?.Loading??false,["local"]=presenter?.Session?.IsLocal??false,["status"]=Bounded(presenter?.Status),["presentation_error"]=Bounded(presenter?.PresentationError),["menu_page"]=presenter?.ConnectionWizard?.Page,["sources"]=results.DeepClone(),["error"]=error==null?JValue.CreateNull():new JValue(Bounded(error.ToString(),4096)),["hardware_verified"]=false};
+            string path=Path.Combine(Application.persistentDataPath,"bundled-replay-smoke.json");
+            File.WriteAllText(path,report.ToString(Formatting.None));
+        }
+        JObject Proof()
+        {
+            var p=presenter;var session=p.Session;
+            Need(session.IsLocal&&session.Hello==null&&session.LocalPresentationCoversCursor,"Bundled source is not coherent socket-free local replay");
+            Need(p.LocalPackageIdentity==current.ManifestIdentity,"Bundled source differs from index manifest");
+            var entities=session.Scene.Representations.ToArray();
+            p.depths.RenderPass();p.points.RenderPass();p.lines.RenderPass();p.meshes.RenderPass();p.volumes?.RenderPass();
+            var draws=session.Layout.Views.Keys.SelectMany(id=>p.meshes.PickDraws(id)).ToArray();
+            int residentMeshes=draws.Count(d=>d.Buffer!=null&&d.Buffer.IsValid()&&d.Count>0&&p.points.Residency.Mesh(d.BlobId)!=null);
+            int rgb=entities.Where(e=>e.kind=="image").Count(e=>e.blob_ids.Any(id=>p.images.Get(id)?.Texture?.IsCreated()==true)&&p.images.PlaneVisible(e));
+            var proof=new JObject{["id"]=current.Id,["manifest_sha256"]=p.LocalPackageIdentity,["cache_existed_before"]=wasCached,["cold_extraction"]=!wasCached,["cursor"]=session.Timeline.Current.t.ToString(),["mesh_draws"]=p.meshes.LastRenderedDraws,["resident_mesh_placements"]=residentMeshes,["rgb_planes"]=rgb,["depth_pixels"]=p.depths.DrawnPixels,["volume_draws"]=p.volumes?.DrawnVolumes??0,["tensor_panels"]=p.TensorPanels.Count(),["socket_free"]=true};
+            if(current.Id=="urdf")
+            {
+                int original=draws.Where(d=>((string)d.Entity.Parameters["entity_path"]??"").StartsWith("/so_arm100/visual_geometries/",StringComparison.Ordinal)).Select(d=>(string)d.Entity.Parameters["entity_path"]).Distinct().Count();
+                Need(original==13&&residentMeshes>=13&&p.meshes.LastRenderedDraws>0,"All13 original URDF visuals did not reach actual GPU draws");proof["original_urdf_visuals"]=original;
+            }
+            if(current.Id=="arkit-scenes")Need(residentMeshes>0&&p.meshes.LastRenderedDraws>0&&rgb>0&&p.depths.Visible.Count>0&&p.depths.DrawnPixels>0,"ARKit original mesh,RGB or depth GPU draw missing");
+            if(current.Id=="go2-moving")Need(rgb>0&&residentMeshes>0,"Go2 original camera or textured map GPU resources missing");
+            if(current.Id=="dicom-mri")
+            {
+                var volume=p.volumes.Visible.Single();var resource=p.volumes.Residency.Get(volume.Blob);
+                Need(resource!=null&&resource.Complete&&resource.Texture.IsCreated()&&resource.Texture.width==512&&resource.Texture.height==512&&resource.Texture.volumeDepth==212&&p.volumes.DrawnVolumes>0,"Full original MRI volume GPU draw missing");
+                var tensor=p.TensorPanels.Single();Need(tensor.Interactive&&tensor.Resource?.Complete==true&&tensor.Pixels.enabled,"MRI original scalar slice GPU panel missing");
+                proof["original_volume_dimensions"]=new JArray(512,512,212);proof["volume_gpu_bytes"]=p.volumes.Residency.ResidentBytes;proof["tensor_gpu_bytes"]=p.TensorResources.ResidentBytes;
+            }
+            return proof;
+        }
+        void LateUpdate()
+        {
+            if(finished)return;
+            try
+            {
+                lifetime.Token.ThrowIfCancellationRequested();
+                Need(Time.realtimeSinceStartupAsDouble-started<900,"Bundled smoke overall deadline");
+                if(index<Order.Length&&stage>0)Need(Time.realtimeSinceStartupAsDouble-sourceStarted<300,"Bundled source deadline: "+current.Id);
+                if(Time.realtimeSinceStartupAsDouble>=nextReport){nextReport=Time.realtimeSinceStartupAsDouble+2;Write("running");}
+                if(operation!=null){if(!operation.IsCompleted)return;operation.GetAwaiter().GetResult();operation=null;}
+                if(presenter.ConnectionWizard==null||presenter.points?.Residency==null)return;
+                Need(string.IsNullOrEmpty(presenter.PresentationError),"Presentation error: "+presenter.PresentationError);
+                if(stage==0)
+                {
+                    Need(Application.streamingAssetsPath.StartsWith("jar:",StringComparison.Ordinal),"Android APK nested StreamingAssets path not in use");
+                    Need(presenter.BundledRecordings.Count==4&&Order.All(id=>presenter.BundledRecordings.Any(e=>e.Id==id)),"Expected four authentic bundled examples");
+                    current=presenter.BundledRecordings.Single(e=>e.Id==Order[index]);sourceStarted=Time.realtimeSinceStartupAsDouble;
+                    wasCached=Directory.Exists(Path.Combine(Application.persistentDataPath,"BundledRecordings",current.Id,current.ManifestIdentity));
+                    Need(!wasCached,"Cold bundled smoke requires cleared app data before launch: "+current.Id);
+                    presenter.ConnectionWizard.ShowLocalLibrary();operation=presenter.OpenBundledRecordingAsync(current,lifetime.Token);stage=1;stable=0;return;
+                }
+                if(!Settled()||++stable<4)return;
+                if(stage==1)
+                {
+                    presenter.ConnectionWizard.CloseMenu();firstProof=Proof();firstCursor=presenter.Session.Timeline.Current.t;
+                    if(current.Id=="go2-moving"||current.Id=="urdf")
+                    {
+                        var timeline=current.Id=="urdf"?presenter.Session.Timelines.FirstOrDefault(t=>t.name=="example_time")??presenter.Session.ActiveTimeline:presenter.Session.ActiveTimeline;
+                        seekCursor=timeline.Bounds.Start+(timeline.Bounds.End-timeline.Bounds.Start)/2;
+                        Need(timeline.Bounds.End>timeline.Bounds.Start,"Animated original source interval missing");
+                        operation=presenter.Session.SeekAsync(timeline.name,seekCursor,lifetime.Token,false);stage=2;stable=0;return;
+                    }
+                    CompleteSource();return;
+                }
+                if(stage==2){var after=Proof();Need(presenter.Session.Timeline.Current.t==seekCursor,"Same-app seek did not present requested original time");firstProof["seek_presented_cursor"]=seekCursor.ToString();firstProof["seek_cursor_changed"]=firstCursor!=seekCursor;firstProof["after_seek"]=after;CompleteSource();}
+            }
+            catch(Exception error){finished=true;lifetime.Cancel();try{Write("failed",error);}finally{Debug.LogError("RERUN_XR_BUNDLED_SMOKE_FAILED "+Bounded(error.Message));enabled=false;}}
+        }
+        void CompleteSource()
+        {
+            firstProof["elapsed_seconds"]=Time.realtimeSinceStartupAsDouble-sourceStarted;results.Add(firstProof);index++;stage=0;stable=0;
+            if(index<Order.Length){presenter.ShowMainMenu();Write("running");return;}
+            presenter.ShowMainMenu();Need(presenter.ConnectionWizard.Page=="home"&&presenter.ConnectionWizard.Interactive,"Final main menu unavailable");finished=true;Write("passed");Debug.Log("RERUN_XR_BUNDLED_SMOKE_PASS four_sources_same_process_home");enabled=false;
+        }
+        void OnDestroy(){lifetime?.Cancel();lifetime?.Dispose();}
+#endif
+    }
+}

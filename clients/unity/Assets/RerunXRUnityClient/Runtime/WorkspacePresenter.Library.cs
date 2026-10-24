@@ -26,6 +26,7 @@ namespace RerunXR.Presentation
                 installedFeatures.ExceptWith(new[]{"tensor_slices","graph_panels","geo_maps","state_timelines","component_mappings","splats","volumes","volume_f16"});
                 recordingLibrary ??= new RecordingLibrary(Path.Combine(Application.persistentDataPath, "Recordings"), installedFeatures);
                 ConnectionWizard.ConfigureLocalLibrary(recordingLibrary.List, OpenInstalledRecordingAsync, recordingLibrary.DeleteAsync);
+                ConnectionWizard.ConfigureBundledExamples(()=>BundledRecordings,OpenBundledRecordingAsync);
 #if DEVELOPMENT_BUILD || UNITY_EDITOR
                 // Explicitly opt in by preloading this app-private directory. Never install or
                 // relabel an incomplete export as a qualified offline recording.
@@ -51,6 +52,7 @@ namespace RerunXR.Presentation
                 if (LocalPackageIdentity != installed.Manifest.Identity) throw new OperationCanceledException(cancellation);
                 localLibraryLease?.Dispose(); localLibraryLease = lease; lease = null;
                 localInstalledIdentity=installed.Manifest.Identity;
+                StartRecordingThumbnailCapture(localInstalledIdentity);
                 var resume=recordingLibrary.ReadResume(localInstalledIdentity);
                 var definition=resume==null?null:Session.Timelines.SingleOrDefault(t=>t.name==resume.Timeline);
                 if(definition!=null&&resume.Cursor>=definition.Bounds.Start&&resume.Cursor<=definition.Bounds.End&&(!definition.IsNavigation||resume.Speed==1))

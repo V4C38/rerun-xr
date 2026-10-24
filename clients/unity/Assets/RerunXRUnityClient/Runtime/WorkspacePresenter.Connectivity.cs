@@ -36,7 +36,7 @@ namespace RerunXR.Presentation
         {
             if(NavigationMenu!=null)return;
             var root=new GameObject("Application menu",typeof(RectTransform));NavigationMenu=root.AddComponent<AppNavigationPanel>();
-            NavigationMenu.Initialize(theme,view,()=>ConnectionWizard?.Interactive==true,ShowMainMenu);
+            NavigationMenu.Initialize(theme,view,()=>ConnectionWizard?.Interactive==true,ShowMainMenu,()=>ConnectionWizard?.CloseMenu(),()=>DominantRight);
         }
         public void ShowMainMenu()=>ShowConnectionWizard();
         void EnsureConnectionWizard()

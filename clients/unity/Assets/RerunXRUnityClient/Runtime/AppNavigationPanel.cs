@@ -1,50 +1,114 @@
 using System;
+using System.Collections.Generic;
+using RerunXR.Client;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.XR;
+using UnityEngine.XR.Hands;
 
 namespace RerunXR.Presentation
 {
-    /// <summary>Always reachable application navigation, independent of replay readiness or visibility.</summary>
+    /// <summary>Screen-edge menu in the emulator; either-palm affordance on a headset.</summary>
     public sealed class AppNavigationPanel : MonoBehaviour
     {
         public const int PointerKind=21;
-        public static readonly Rect ButtonRect=new Rect(-80,-24,160,48);
-        Camera head;Func<bool> expanded;Action openMenu;Canvas canvas;RerunTheme theme;RoundedPanelGraphic button;
+        public static readonly Rect ButtonRect=new Rect(-45,-30,90,60);
+        sealed class Surface
+        {
+            internal Transform Root;internal Canvas Canvas;internal RoundedPanelGraphic Fill;
+            internal bool Visible;internal readonly PalmGestureGate Gate=new PalmGestureGate();
+            internal readonly OneEuroVector3 Filter=new OneEuroVector3();
+        }
+        readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
+        Camera head;Func<bool> expanded,dominantRight;Action openMenu,closeMenu;RerunTheme theme;
+        Surface hud,left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary;
+        public bool ScreenHud {get;private set;}
+        public bool LeftPalmVisible=>left?.Visible==true;
+        public bool RightPalmVisible=>right?.Visible==true;
         public bool Captured {get;private set;}
-        public bool Interactive=>isActiveAndEnabled&&head!=null&&!(expanded?.Invoke()??false);
-        public void Initialize(RerunTheme style,Camera camera,Func<bool> menuVisible,Action open)
+        public bool Interactive=>isActiveAndEnabled&&head!=null&&(hud?.Visible==true||LeftPalmVisible||RightPalmVisible);
+        public void Initialize(RerunTheme style,Camera camera,Func<bool> menuVisible,Action open,Action close=null,Func<bool> rightHanded=null)
         {
-            theme=style;head=camera;expanded=menuVisible;openMenu=open;
-            canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
-            var rect=GetComponent<RectTransform>();if(rect==null)rect=gameObject.AddComponent<RectTransform>();rect.sizeDelta=ButtonRect.size;
-            transform.localScale=Vector3.one*.001f;
-            button=RerunPanelChrome.Surface(transform,"Main menu button",ButtonRect,theme.panel,theme.radiusPanel);
-            var label=RerunPanelChrome.Label(transform,"Menu",new Rect(-70,-20,140,40),theme,theme.bodySize);label.alignment=TextAnchor.MiddleCenter;
-            Place();
+            theme=style;head=camera;expanded=menuVisible;openMenu=open;closeMenu=close;dominantRight=rightHanded;
+            ScreenHud=UseScreenHud();hud=MakeSurface("Screen menu");left=MakeSurface("Left palm menu");right=MakeSurface("Right palm menu");surfaces=new[]{hud,left,right};
+            PlaceHud();
         }
-        void Place()
+        static bool UseScreenHud()
         {
-            if(head==null)return;
-            transform.SetPositionAndRotation(head.transform.position+head.transform.forward*.85f-head.transform.right*.28f-head.transform.up*.18f,head.transform.rotation);
+            if(Application.isEditor)return true;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try{using var build=new AndroidJavaClass("android.os.Build");var hardware=build.GetStatic<string>("HARDWARE")??"";return hardware.IndexOf("ranchu",StringComparison.OrdinalIgnoreCase)>=0||hardware.IndexOf("goldfish",StringComparison.OrdinalIgnoreCase)>=0;}catch(Exception){return false;}
+#else
+            return true;
+#endif
         }
-        void LateUpdate(){Place();if(canvas!=null)canvas.enabled=Interactive;if(!Interactive)Captured=false;}
+        Surface MakeSurface(string name)
+        {
+            var obj=new GameObject(name,typeof(RectTransform),typeof(Canvas));obj.transform.SetParent(transform,false);obj.transform.localScale=Vector3.one*.001f;
+            obj.GetComponent<RectTransform>().sizeDelta=ButtonRect.size;var canvas=obj.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
+            var fill=RerunPanelChrome.Surface(obj.transform,"Menu button",ButtonRect,theme.panel,theme.radiusPanel);
+            var label=RerunPanelChrome.Label(obj.transform,"Menu",new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;
+            canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill};
+        }
+        void PlaceHud()
+        {
+            if(head==null||hud==null)return;
+            // A viewport anchor keeps the affordance out of the recording workspace.
+            const float depth=.65f;var position=head.ViewportToWorldPoint(new Vector3(.10f,.90f,depth));
+            hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud;hud.Canvas.enabled=hud.Visible;
+            // Keep the public component pose aligned with the HUD for external input helpers.
+            if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
+        }
+        void Update()
+        {
+            if(head==null||theme==null)return;PlaceHud();
+            SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(item=>item.running);
+            UpdatePalm(left,subsystem!=null?subsystem.leftHand:default);UpdatePalm(right,subsystem!=null?subsystem.rightHand:default);
+            var node=(dominantRight?.Invoke()??true)?XRNode.LeftHand:XRNode.RightHand;
+            var controller=InputDevices.GetDeviceAtXRNode(node);controller.TryGetFeatureValue(CommonUsages.primaryButton,out var primary);
+            if(primary&&!previousPrimary)Activate();previousPrimary=primary;
+        }
+        void UpdatePalm(Surface surface,XRHand hand)
+        {
+            bool tracked=!ScreenHud&&hand.isTracked&&hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm);
+            if(!tracked){surface.Gate.Reset();surface.Filter.Reset();surface.Visible=false;surface.Canvas.enabled=false;return;}
+            hand.GetJoint(XRHandJointID.Palm).TryGetPose(out palm);
+            var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
+            var position=(origin!=null?origin.TransformPoint(palm.position):palm.position)+normal*.035f;
+            bool facing=Vector3.Dot(normal.normalized,(head.transform.position-position).normalized)>theme.wristFacingThreshold;
+            surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
+            var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;
+            position=surface.Filter.Filter(position,Time.realtimeSinceStartupAsDouble,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);
+            surface.Root.SetPositionAndRotation(position,Quaternion.LookRotation(-normal,up));surface.Canvas.enabled=surface.Visible;
+        }
+        void Activate(){if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
+        bool Hit(Surface surface,Ray ray,out float distance)
+        {
+            distance=0;return surface!=null&&surface.Visible&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&ButtonRect.Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
+        }
         public bool RaycastDistance(Ray ray,out float distance)
         {
-            distance=0;
-            return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&ButtonRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
+            distance=float.PositiveInfinity;if(!Interactive)return false;
+            foreach(var surface in surfaces)if(Hit(surface,ray,out var hit)&&hit<distance)distance=hit;
+            return !float.IsPositiveInfinity(distance);
         }
-        public bool NearSurface(Vector3 point)=>Interactive&&Mathf.Abs(Vector3.Dot(point-transform.position,transform.forward))<=.012f&&ButtonRect.Contains((Vector2)transform.InverseTransformPoint(point));
+        public bool NearSurface(Vector3 point)=>TryNearSurface(point,out _,out _);
         public bool TryNearSurface(Vector3 point,out Ray ray,out float distance)
         {
-            distance=Mathf.Abs(Vector3.Dot(point-transform.position,transform.forward));ray=new Ray(point-transform.forward*.1f,transform.forward);return NearSurface(point);
+            ray=default;distance=float.PositiveInfinity;if(!Interactive)return false;
+            foreach(var surface in surfaces)
+            {
+                if(surface==null||!surface.Visible)continue;float d=Mathf.Abs(Vector3.Dot(point-surface.Root.position,surface.Root.forward));
+                if(d<=.012f&&d<distance&&ButtonRect.Contains((Vector2)surface.Root.InverseTransformPoint(point))){distance=d;ray=new Ray(point-surface.Root.forward*.1f,surface.Root.forward);}
+            }
+            return !float.IsPositiveInfinity(distance);
         }
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
-            bool hit=RaycastDistance(ray,out _);if(button!=null)button.color=hit?theme.hover:theme.panel;
-            if(pressed&&hit){Captured=held;openMenu?.Invoke();if(!Interactive)Captured=false;}
-            if(!held)Captured=false;return hit;
+            bool hit=RaycastDistance(ray,out _);foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=Hit(surface,ray,out _)?theme.hover:theme.panel;
+            if(pressed&&hit){Captured=held;Activate();}if(!held)Captured=false;return hit;
         }
-        public void Release(){Captured=false;if(button!=null)button.color=theme.panel;}
-        void OnDisable(){Release();}
+        public void Release(){Captured=false;foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=theme.panel;}
+        void OnDisable(){Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();}}
     }
 }

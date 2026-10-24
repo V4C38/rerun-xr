@@ -177,12 +177,17 @@ namespace RerunXR.Spikes.Editor
             Configure();
             var root = Environment.GetEnvironmentVariable("RERUN_XR_BUILD_OUTPUT") ?? Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");
             if (string.IsNullOrEmpty(root)) throw new InvalidOperationException("Run through scripts/dev build unity");
+            var oldCompiler = PlayerSettings.GetIl2CppCompilerConfiguration(NamedBuildTarget.Android);
             var oldKey = PlayerSettings.Android.keystoreName; var oldAlias = PlayerSettings.Android.keyaliasName;
             var oldKeyPass = PlayerSettings.Android.keystorePass; var oldAliasPass = PlayerSettings.Android.keyaliasPass;
             try
             {
                 PlayerSettings.Android.keystoreName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".android/debug.keystore");
                 PlayerSettings.Android.keystorePass = "android"; PlayerSettings.Android.keyaliasName = "androiddebugkey"; PlayerSettings.Android.keyaliasPass = "android";
+                // Optimize generated native code while retaining Development player semantics
+                // (including Debug.isDebugBuild and local preview-package admission).
+                PlayerSettings.SetIl2CppCompilerConfiguration(NamedBuildTarget.Android, Il2CppCompilerConfiguration.Release);
+                Debug.Log("RERUN_XR_ANDROID_BUILD development=true il2cpp_compiler=Release");
                 PlatformProbeBuild.Validate();
                 EditorSceneManager.OpenScene(ScenePath);
                 Directory.CreateDirectory(Path.Combine(root, milestone));
@@ -200,6 +205,7 @@ namespace RerunXR.Spikes.Editor
             }
             finally
             {
+                PlayerSettings.SetIl2CppCompilerConfiguration(NamedBuildTarget.Android, oldCompiler);
                 PlayerSettings.Android.keystoreName = oldKey; PlayerSettings.Android.keyaliasName = oldAlias;
                 PlayerSettings.Android.keystorePass = oldKeyPass; PlayerSettings.Android.keyaliasPass = oldAliasPass; AssetDatabase.SaveAssets();
             }

@@ -70,6 +70,9 @@ struct Export {
     end: Option<i64>,
     #[arg(long, default_value_t = 2048)]
     memory_mib: u64,
+    /// Maximum decoded source chunk, charged to the same shared source memory budget.
+    #[arg(long, default_value_t = 64)]
+    chunk_mib: u64,
     #[arg(long)]
     allow_eager: bool,
     /// Current exporter lacks normalized interactive/media providers; output is marked incomplete.
@@ -326,6 +329,14 @@ async fn export(args: Export) -> Result<()> {
         "Memory must be512..16384MiB"
     );
     ensure!(
+        (1..=512).contains(&args.chunk_mib),
+        "Chunk allowance must be1..512MiB"
+    );
+    ensure!(
+        args.chunk_mib <= args.memory_mib,
+        "Chunk allowance exceeds shared source memory"
+    );
+    ensure!(
         (args.start.is_none() && args.end.is_none()) || args.timeline.len() == 1,
         "Interval bounds require exactly one timeline"
     );
@@ -346,7 +357,7 @@ async fn export(args: Export) -> Result<()> {
         PreparationOptions {
             cache: args.cache.clone(),
             memory_bytes: args.memory_mib * 1024 * 1024,
-            chunk_bytes: 64 * 1024 * 1024,
+            chunk_bytes: args.chunk_mib * 1024 * 1024,
             allow_eager: args.allow_eager,
         },
     )
@@ -500,7 +511,7 @@ async fn export(args: Export) -> Result<()> {
             PreparationOptions {
                 cache: args.cache.clone(),
                 memory_bytes: args.memory_mib * 1024 * 1024,
-                chunk_bytes: 64 * 1024 * 1024,
+                chunk_bytes: args.chunk_mib * 1024 * 1024,
                 allow_eager: false,
             },
         )
@@ -535,7 +546,7 @@ async fn export(args: Export) -> Result<()> {
             PreparationOptions {
                 cache: args.cache.clone(),
                 memory_bytes: args.memory_mib * 1024 * 1024,
-                chunk_bytes: 64 * 1024 * 1024,
+                chunk_bytes: args.chunk_mib * 1024 * 1024,
                 allow_eager: false,
             },
         )

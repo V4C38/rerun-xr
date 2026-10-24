@@ -87,10 +87,11 @@ def checked_files(package: Path):
         files.append((relative, path))
     return manifest, sorted(files)
 
-def metadata(path: Path, directory=False):
+def metadata(path: Path, directory=False, scope=None):
     meta = path.with_name(path.name + '.meta')
-    if not meta.exists():
-        guid = uuid.uuid5(uuid.NAMESPACE_URL, 'rerun-xr-bundled-example:' + path.name).hex
+    if not meta.exists() or scope is not None:
+        identity = path.name if scope is None else scope + ":" + path.name
+        guid = uuid.uuid5(uuid.NAMESPACE_URL, 'rerun-xr-bundled-example:' + identity).hex
         meta.write_text('fileFormatVersion: 2\nguid: ' + guid + ('\nfolderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n' if directory else '\n'))
 
 def attach_mri_tensor(args):
@@ -230,7 +231,7 @@ def bundle(args):
     metadata(index)
     mirror = archives / 'index.json'
     mirror.write_bytes(index.read_bytes())
-    metadata(mirror)
+    metadata(mirror, scope="StreamingAssets/RerunXRExamples")
     # Only known generated predecessors are obsolete after all replacement archives/index exist.
     for entry in EXAMPLES:
         obsolete = archives / (entry['id'] + '.zip')

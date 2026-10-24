@@ -45,3 +45,36 @@ a second 111 MB copy of its voxel data.
 Prepared archives (`.rxba.zst`), generated Unity archive metadata and catalogue indexes are ignored local build inputs. They are regenerated from pinned original sources and included only in the installed APK; the private Go2 recording is not published to Git. The catalogue is mirrored in StreamingAssets so the final APK verifier can compare the exact index and all four archive hashes to the prepared source manifests.
 
 The lossless RXBA0001 container stores a bounded file count, each UTF-8 relative path, original length, SHA-256 and original bytes inside a checksummed dictionary-free zstd stream. Extraction admits a maximum 8 MiB decoder window, 1 GiB original content, 4096 files and 1024 path bytes, verifies every file against the pinned manifest inventory, and publishes the private package directory atomically. No duplicate raw RRD is bundled.
+
+## Prepared payload sizes
+
+The lossless prepared archives measured for this change are 20,837,019 bytes
+(ARKitScenes), 35,522,907 bytes (MRI), 8,802,788 bytes (full 299.97-second
+URDF), and 24,514,258 bytes (30-second Go2). Total bundled replay payload is
+89,676,972 bytes (85.52 MiB), with no duplicate original RRDs. The final APK
+size guard checks the actual built APK against 250 MiB, compares the exact
+four nested archive hashes to the mirrored catalogue, and binds the catalogue
+to the accepted prepared manifests. Generated catalogue mirrors use distinct
+Unity asset GUIDs.
+
+The source-reference gate compares each scheduled candidate at `t-1`, `t`,
+and `t+1` within the original interval, plus 32 seeded random interior probes.
+It retains the complete authored URDF animation. Geometry delivery timestamps
+and nested draw-pose query timestamps use their independent declared sampling
+policies; original component row times and RGB-D associations remain literal.
+The bounded incremental verifier checks the same targets as random-access
+reconstruction, avoiding repeated application of earlier deltas.
+
+## Development acceptance and limits
+
+All four original-source gates passed, including all 54,030 exact URDF
+boundary/interior targets. The accepted manifests match the GPU-tested files
+and the four archives in the actual APK. The final APK measures 181,553,200
+bytes (173.14 MiB), below the 250 MiB cap. Cold extraction, rendered examples,
+source switching and Go2 end/restart were exercised in the Android emulator.
+
+These remain explicitly incomplete development previews, not hardware or
+real-time qualified recordings. In the measured Android emulator Go2 run,
+15 source seconds took 64.59 wall seconds, including 31.73 seconds buffered.
+Playback throughput still needs improvement. HMD testing and video recording
+were excluded from this acceptance.

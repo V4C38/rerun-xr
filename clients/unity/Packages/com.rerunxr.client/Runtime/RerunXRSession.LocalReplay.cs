@@ -209,8 +209,16 @@ namespace RerunXR.Client
         }
         public async Task SetPlayingAsync(bool playing, CancellationToken cancellation)
         {
-            if (!IsLocal) { await SendAsync(new { type = "time_request", mode = playing ? "playing" : "paused" }, cancellation); return; }
             cancellation.ThrowIfCancellationRequested();
+            var definition = ActiveTimeline;
+            if (playing && definition != null && !definition.IsNavigation && Timeline.Current.mode != "follow_live" && Timeline.Current.t >= definition.Bounds.End)
+            {
+                // One typed seek owns restart admission, cancellation and coherent presentation.
+                // Never start the exhausted clock before the first frame has been staged.
+                await SeekAsync(definition.name, definition.Bounds.Start, cancellation, true);
+                return;
+            }
+            if (!IsLocal) { await SendAsync(new { type = "time_request", mode = playing ? "playing" : "paused" }, cancellation); return; }
             if (localClock == null) throw new InvalidOperationException("Local source is not open");
             if (playing && Timelines.Single(d => d.name == (PendingLocalFrame?.Timeline ?? Timeline.Current.timeline)).IsNavigation) throw new InvalidOperationException("Static navigation cannot play");
             localPlayingIntent = playing;

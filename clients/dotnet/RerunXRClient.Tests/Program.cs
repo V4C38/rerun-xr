@@ -2,6 +2,8 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+if(args.Length==2&&args[0]=="local-tensors-prepared"){await LocalTensorChecks.RunPrepared(args[1]);return;}
+if(args.Length==1&&args[0]=="local-tensors-only"){await LocalTensorChecks.Run();return;}
 ReplayResponsivenessChecks.Run();
 if(args.Length==1&&args[0]=="responsiveness-only")return;
 await PackageChecks.Run();
@@ -40,7 +42,7 @@ CategoricalChecks.Run();
 await ConnectivityChecks.Run(Array.Empty<string>());
 GeoChecks.Run(); PagingChecks.Run(); GraphChecks.Run(); TableChecks.Run(); await NavigationChecks.Run();
 RasterCanvasSnapshotChecks.Run();
-TensorChecks.Run();
+TensorChecks.Run();await LocalTensorChecks.Run();
 VolumeChecks.Run();
 PickChecks.Run();
 PlacementChecks.Run();

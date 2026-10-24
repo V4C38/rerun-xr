@@ -15,15 +15,19 @@ namespace RerunXR.Client.Replay
     public sealed class PreparedLocalFrame : IDisposable
     {
         Action? release;
+        Func<ulong,CancellationToken,Task<byte[]>>? acquireResource;
+        Action<byte[]>? attachDerivedResource;
         public long Generation { get; }
         public string Timeline { get; }
         public long Cursor { get; }
         public long? NextCursor {get;internal set;}
         SceneSnapshot? snapshot;
+        SceneEntity[]? originalEntities;
         SceneState? scene;
         BlobCache? blobs;
         JObject? blueprint;
         JToken? provenance;
+        internal IReadOnlyList<SceneEntity> OriginalEntities=>originalEntities??throw new ObjectDisposedException(nameof(PreparedLocalFrame));
         public SceneSnapshot Snapshot => snapshot ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
         public SceneState Scene => scene ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
         public BlobCache Blobs => blobs ?? throw new ObjectDisposedException(nameof(PreparedLocalFrame));
@@ -32,16 +36,20 @@ namespace RerunXR.Client.Replay
         public long FramedBytes => Blobs.Bytes;
         public bool Disposed => release == null;
         internal PreparedLocalFrame(long generation, string timeline, long cursor, SceneSnapshot snapshot,
-            SceneState scene, BlobCache blobs, JObject blueprint, JToken provenance, Action release)
+            SceneState scene, BlobCache blobs, JObject blueprint, JToken provenance,SceneEntity[] originalEntities, Action release,Func<ulong,CancellationToken,Task<byte[]>> acquireResource,Action<byte[]> attachDerivedResource)
         {
             Generation = generation; Timeline = timeline; Cursor = cursor; this.snapshot = snapshot;
-            this.scene = scene; this.blobs = blobs; this.blueprint = blueprint; this.provenance = provenance; this.release = release;
+            this.scene = scene; this.blobs = blobs; this.blueprint = blueprint; this.provenance = provenance;this.originalEntities=originalEntities; this.release = release;this.acquireResource=acquireResource;this.attachDerivedResource=attachDerivedResource;
         }
+        internal Task<byte[]> AcquireResourceAsync(ulong id,CancellationToken cancellation)
+            => (acquireResource??throw new ObjectDisposedException(nameof(PreparedLocalFrame)))(id,cancellation);
+        internal void AttachDerivedResource(byte[] bytes)
+            => (attachDerivedResource??throw new ObjectDisposedException(nameof(PreparedLocalFrame)))(bytes);
         public void Dispose()
         {
             var action = Interlocked.Exchange(ref release, null);
             if (action == null) return;
-            snapshot = null; scene = null; blobs = null; blueprint = null; provenance = null;
+            snapshot = null;originalEntities=null; scene = null; blobs = null; blueprint = null; provenance = null;acquireResource=null;attachDerivedResource=null;
             action();
         }
     }
@@ -121,6 +129,7 @@ namespace RerunXR.Client.Replay
                 var state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
                 long? nextCursor=await timeline.NextTransitionAsync(cursor,token).ConfigureAwait(false);
                 var snapshot = state.SceneAt(cursor);
+                var originalEntities=snapshot.entities;
                 if (views != null) snapshot.entities = snapshot.entities.Where(e => views.Contains(e.view_id)).ToArray();
                 var scene = new SceneState(); scene.Apply(snapshot);
                 var ids = scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct().OrderBy(id => id).ToArray();
@@ -179,11 +188,11 @@ namespace RerunXR.Client.Replay
                 lock (stateGate)
                 {
                     if (disposed || request != generation) throw new OperationCanceledException(token);
-                    var frame = new PreparedLocalFrame(request, timelineId, cursor, snapshot, scene, cache, state.Blueprint, state.Provenance, () =>
+                    var frame = new PreparedLocalFrame(request, timelineId, cursor, snapshot, scene, cache, state.Blueprint, state.Provenance,originalEntities, () =>
                     {
                         Release(held);
                         lock (stateGate) outstandingFrames--;
-                    });
+                    },(id,ct)=>AcquireResourceAsync(request,cache,held,id,ct),content=>AttachDerivedResource(request,cache,held,content));
                     frame.NextCursor=nextCursor;
                     outstandingFrames++;
                     transferred = true;
@@ -196,6 +205,43 @@ namespace RerunXR.Client.Replay
                 if (entered) worker.Release();
                 lock (stateGate) { if (ReferenceEquals(pending, lifetime)) pending = null; }
                 lifetime.Dispose();
+            }
+        }
+        async Task<byte[]> AcquireResourceAsync(long request,BlobCache cache,List<ulong> held,ulong id,CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            lock(stateGate)
+            {
+                if(disposed||request!=generation)throw new OperationCanceledException(cancellation);
+                if(cache.Get(id) is byte[] existing)return existing;
+                if(resources.TryGetValue(id,out var shared)){AttachResource(request,cache,held,id,shared.Bytes);return shared.Bytes;}
+            }
+            var record=await assets.LookupAsync(id,cancellation).ConfigureAwait(false);
+            lock(stateGate)if(record.Length>byteLimit-bytes)throw new InvalidDataException("Tensor input and retained presentation exceed the prepared resource budget");
+            var content=await assets.ReadBlobAsync(record,cancellation).ConfigureAwait(false);
+            cancellation.ThrowIfCancellationRequested();AttachResource(request,cache,held,id,content);return content;
+        }
+        void AttachDerivedResource(long request,BlobCache cache,List<ulong> held,byte[] content)
+        {
+            // The only generated resource is a bounded scalar image. Original
+            // volume data always comes through the manifest-pinned asset reader.
+            var scalar=new ScalarImageTile(content);
+            if(content.Length>ScalarImageTile.ValuesOffset+921600*4)throw new InvalidDataException("Derived tensor image exceeds admission");
+            AttachResource(request,cache,held,scalar.Header.BlobId,content);
+        }
+        void AttachResource(long request,BlobCache cache,List<ulong> held,ulong id,byte[] content)
+        {
+            lock(stateGate)
+            {
+                if(disposed||request!=generation)throw new OperationCanceledException("Obsolete tensor candidate");
+                if(cache.Get(id) is byte[] cached){if(!ReferenceEquals(cached,content)&&!cached.AsSpan().SequenceEqual(content))throw new InvalidDataException("Tensor resource identity collision");return;}
+                bool shared=resources.TryGetValue(id,out var resource);
+                if(shared&&!ReferenceEquals(resource!.Bytes,content)&&!resource.Bytes.AsSpan().SequenceEqual(content))throw new InvalidDataException("Derived tensor resource identity collision");
+                if(!shared&&(content.LongLength>byteLimit-bytes||resources.Count>=65536))throw new InvalidDataException("Tensor candidate and retained presentation exceed the prepared resource budget");
+                cache.SetRequired(held.Concat(new[]{id}));cache.Add(id,shared?resource!.Bytes:content);
+                if(shared)resource!.References++;
+                else{resources.Add(id,new Resource{Bytes=content,References=1});bytes+=content.LongLength;peakBytes=Math.Max(peakBytes,bytes);}
+                held.Add(id);
             }
         }
         void Release(List<ulong> ids)

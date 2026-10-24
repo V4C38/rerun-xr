@@ -49,7 +49,7 @@ namespace RerunXR.Client
                 PumpLocalClock();
                 if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock?.BufferAt(presentedLocalFrame.Cursor);
                 localClock?.Suspend();localSuspended=true;
-                CancelLocalPlotRequests();CancelLocalTextRequests();CancelLocalBarRequests();CancelLocalTableRequests();
+                CancelLocalPlotRequests();CancelLocalTextRequests();CancelLocalBarRequests();CancelLocalTableRequests();localTensorControlCancellation?.Cancel();
             }
             else
             {
@@ -142,12 +142,17 @@ namespace RerunXR.Client
             using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation, connectionLifetime.Token);
             try
             {
-                var frame = await backend.PrepareAsync(name, cursor, request.Token, views);
-                if (source != SourceGeneration || query != QueryGeneration || !backend.IsCurrent(frame)) { frame.Dispose(); throw new OperationCanceledException(request.Token); }
-                PendingLocalFrame = frame; candidateViews = views;
-                ReplayTrace.Record(ReplayStage.LocalPrepareEnd,SourceGeneration,query,cursor:cursor);
-                SceneRevision++; AssetRevision++;
-                if (notify) LocalCandidateReady?.Invoke(SceneRevision);
+                PreparedLocalFrame? frame = await backend.PrepareAsync(name, cursor, request.Token, views);
+                try
+                {
+                    await ApplyLocalTensorFramesAsync(frame,views,request.Token);
+                    if (source != SourceGeneration || query != QueryGeneration || !backend.IsCurrent(frame)) throw new OperationCanceledException(request.Token);
+                    PendingLocalFrame = frame;candidateViews = views;frame=null;
+                    ReplayTrace.Record(ReplayStage.LocalPrepareEnd,SourceGeneration,query,cursor:cursor);
+                    SceneRevision++; AssetRevision++;
+                    if (notify) LocalCandidateReady?.Invoke(SceneRevision);
+                }
+                finally{frame?.Dispose();}
             }
             finally { if (query == QueryGeneration) localPreparing = false; }
         }
@@ -279,7 +284,7 @@ namespace RerunXR.Client
         }
         void DisposeLocalReplay()
         {
-            DisposeLocalPlotQueries();DisposeLocalTextQueries();DisposeLocalBarQueries();DisposeLocalTableQueries();
+            DisposeLocalPlotQueries();DisposeLocalTextQueries();DisposeLocalBarQueries();DisposeLocalTableQueries();DisposeLocalTensorQueries();
             LocalCandidateChanging?.Invoke();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;

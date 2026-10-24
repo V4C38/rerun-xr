@@ -6,13 +6,18 @@ use re_chunk_store::LatestAtQuery;
 use re_sdk_types::{archetypes::Asset3D, components as c};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     sync::Arc,
 };
+const MODEL_CACHE_ENTRIES: usize = 16;
+const MODEL_CACHE_BYTES: usize = 64 * 1024 * 1024;
 #[derive(Default)]
 pub struct AssetCache {
     entries: BTreeMap<String, Arc<CpuAsset>>,
     bytes: usize,
+    recent: VecDeque<String>,
+    #[cfg(test)]
+    loads: usize,
 }
 #[derive(Clone, Debug)]
 pub struct AssetDraw {
@@ -63,11 +68,18 @@ impl AssetCache {
             .entries
             .get(&key)
             .filter(|m| m.resources.iter().all(ResourceStamp::current))
+            .cloned()
         {
-            return Ok(model.clone());
+            self.touch(&key);
+            return Ok(model);
         }
         if let Some(old) = self.entries.remove(&key) {
             self.bytes = self.bytes.saturating_sub(resident(&old));
+            self.recent.retain(|entry| entry != &key);
+        }
+        #[cfg(test)]
+        {
+            self.loads += 1;
         }
         let model = Arc::new(load(bytes, media, base, &AssetLimits::default())?);
         let size = resident(&model);
@@ -75,19 +87,35 @@ impl AssetCache {
             size <= 256 * 1024 * 1024,
             "CPU asset model exceeds256MiB cache"
         );
-        while self.entries.len() >= 4 || self.bytes + size > 256 * 1024 * 1024 {
+        self.retain(key, model.clone(), MODEL_CACHE_BYTES)?;
+        Ok(model)
+    }
+    fn touch(&mut self, key: &str) {
+        self.recent.retain(|entry| entry != key);
+        self.recent.push_back(key.to_owned());
+    }
+    fn retain(&mut self, key: String, model: Arc<CpuAsset>, byte_limit: usize) -> Result<()> {
+        let size = resident(&model);
+        // Large previously supported models remain full fidelity and are returned
+        // uncached. The existing 256MiB single-model admission bound is unchanged.
+        if size > byte_limit {
+            return Ok(());
+        }
+        while self.entries.len() >= MODEL_CACHE_ENTRIES || self.bytes + size > byte_limit {
             let oldest = self
-                .entries
-                .keys()
-                .next()
-                .cloned()
+                .recent
+                .pop_front()
                 .context("CPU asset cache admission failed")?;
-            let old = self.entries.remove(&oldest).unwrap();
+            let old = self
+                .entries
+                .remove(&oldest)
+                .context("CPU asset cache recency disagreement")?;
             self.bytes = self.bytes.saturating_sub(resident(&old));
         }
         self.bytes += size;
-        self.entries.insert(key, model.clone());
-        Ok(model)
+        self.touch(&key);
+        self.entries.insert(key, model);
+        Ok(())
     }
 }
 type PreparedAsset = (
@@ -404,6 +432,56 @@ mod tests {
     use super::*;
     use re_sdk_types::archetypes as a;
     #[test]
+    fn cpu_model_cache_retains_a_complete_arm_and_enforces_lru_byte_limits() -> Result<()> {
+        let mut cache = AssetCache::default();
+        let mut models = Vec::new();
+        for i in 0..13 {
+            let bytes = format!("v {i} 0 0\nv {i} 1 0\nv {i} 0 1\nf 1 2 3\n").into_bytes();
+            let key = format!("model-{i}");
+            let model = cache.get_or_load(key.clone(), &bytes, Some("model/obj"), None)?;
+            models.push((key, bytes, model));
+        }
+        assert_eq!(cache.loads, 13);
+        for (key, bytes, model) in &models {
+            assert!(Arc::ptr_eq(
+                model,
+                &cache.get_or_load(key.clone(), bytes, Some("model/obj"), None)?
+            ));
+        }
+        assert_eq!(
+            cache.loads, 13,
+            "unchanged full arm must reuse original CPU models"
+        );
+        assert_eq!(cache.entries.len(), 13);
+        cache.get_or_load(models[0].0.clone(), &models[0].1, Some("model/obj"), None)?;
+        for i in 13..17 {
+            cache.get_or_load(format!("model-{i}"), &models[0].1, Some("model/obj"), None)?;
+        }
+        assert_eq!(cache.entries.len(), MODEL_CACHE_ENTRIES);
+        assert!(cache.entries.contains_key("model-0"));
+        assert!(
+            !cache.entries.contains_key("model-1"),
+            "evict least recently used, not lexicographic SHA"
+        );
+        assert!(cache.bytes <= MODEL_CACHE_BYTES);
+        let model = models[0].2.clone();
+        let size = resident(&model);
+        let mut bounded = AssetCache::default();
+        bounded.retain("first".into(), model.clone(), size)?;
+        bounded.retain("second".into(), model.clone(), size)?;
+        assert_eq!(bounded.entries.len(), 1);
+        assert_eq!(bounded.bytes, size);
+        assert!(bounded.entries.contains_key("second"));
+        let mut uncached = AssetCache::default();
+        uncached.retain("large".into(), model.clone(), size - 1)?;
+        assert!(uncached.entries.is_empty() && uncached.bytes == 0);
+        assert!(
+            !model.meshes[0].positions.is_empty(),
+            "uncached models retain original geometry"
+        );
+        Ok(())
+    }
+    #[test]
     fn named_root_assets_follow_joint_animation_without_a_fabricated_bridge() -> Result<()> {
         let (rec, storage) = re_sdk::RecordingStreamBuilder::new("named_root_assets").memory()?;
         rec.log_static("visual", &a::CoordinateFrame::new("joint"))?;
@@ -536,6 +614,18 @@ mod tests {
             }
             eprintln!(
                 "URDF cursor {time}: 13 drawable visual entities, original geometry retained"
+            );
+            let cache = &hub
+                .recordings()
+                .find(|(id, _)| id.is_recording())
+                .unwrap()
+                .1
+                .asset_cache;
+            eprintln!(
+                "URDF CPU model cache: {} entries, {} bytes, {} total loads",
+                cache.entries.len(),
+                cache.bytes,
+                cache.loads
             );
         }
         assert!(changed, "joint poses must animate");
@@ -673,7 +763,7 @@ mod tests {
             cache.get_or_load("one".into(), obj, Some("model/obj"), Some(directory.path()))?;
         assert_eq!(next.meshes[0].albedo_factor, [0, 255, 0, 255]);
         assert!(!Arc::ptr_eq(&first, &next));
-        for i in 0..8 {
+        for i in 0..MODEL_CACHE_ENTRIES + 2 {
             cache.get_or_load(
                 i.to_string(),
                 &super::super::tests::glb(),
@@ -681,8 +771,9 @@ mod tests {
                 None,
             )?;
         }
-        assert_eq!(cache.entries.len(), 4);
-        assert!(cache.bytes < 256 * 1024 * 1024);
+        assert_eq!(cache.entries.len(), MODEL_CACHE_ENTRIES);
+        assert!(!cache.entries.contains_key("one"));
+        assert!(cache.bytes <= MODEL_CACHE_BYTES);
         Ok(())
     }
 }

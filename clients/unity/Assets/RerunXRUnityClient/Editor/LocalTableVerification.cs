@@ -26,8 +26,7 @@ namespace RerunXR.Spikes.Editor
         static double diagnosticAt;
         static Task request;
         static uint view;
-        static uint[] restoreViews;
-        static ulong waiting,requestBeforeHide;
+        static ulong waiting,requestBeforeHide,autoRequestBeforeSeek;
         static long cursor,scene,presented;
         static long? firstTime;
         static long rangeStart,rangeEnd;
@@ -54,7 +53,7 @@ namespace RerunXR.Spikes.Editor
             if(p.ConnectionWizard!=null)p.ConnectionWizard.gameObject.SetActive(false);
         }
         static void Await(TablePanelRenderer panel){waiting=panel.PendingRequest;stable=0;}
-        static bool Ready(TablePanelRenderer panel)=>panel!=null&&!panel.Pending&&panel.Page!=null&&panel.Page.RequestId>=waiting&&panel.Interactive;
+        static bool Ready(TablePanelRenderer panel)=>panel!=null&&!panel.Pending&&panel.Page!=null&&panel.Page.RequestId>=waiting&&panel.Interactive&&panel.GetComponent<CanvasGroup>().alpha>.99f;
         static void Unchanged(WorkspacePresenter p)
         {
             Need(p.Session.Timeline.Current.t==cursor,"table controls moved the playback cursor");
@@ -114,7 +113,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==1)
                 {
                     foreach(var existing in p.TablePanels)Need(string.IsNullOrEmpty(existing.LastError),existing.LastError??"");
-                    var candidate=p.TablePanels.FirstOrDefault(t=>t.Page!=null&&t.Page.ColumnCount>5&&t.Page.HasAfter&&t.Page.Rows.Length>1&&!t.Pending&&t.Interactive);
+                    var candidate=p.TablePanels.FirstOrDefault(t=>t.Page!=null&&t.Page.ColumnCount>5&&t.Page.HasAfter&&t.Page.Rows.Length>1&&!t.Pending&&t.Interactive&&t.GetComponent<CanvasGroup>().alpha>.99f);
                     if(candidate==null||++stable<6)return;
                     view=candidate.ViewId;cursor=p.Session.Timeline.Current.t;scene=p.Session.SceneRevision;presented=p.Session.PresentedRevision;
                     firstTime=candidate.Page.Rows.First().Time;timeline=candidate.QueryTimeline;initialFill=(bool)candidate.Page.Query["latest_at"];
@@ -124,7 +123,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==12)
                 {
                     if(p.TablePanels.Any(t=>t.ViewId==view))return;
-                    request=p.Session.SetViewsAsync(restoreViews,CancellationToken.None);stage=13;stable=0;return;
+                    p.WorkspacePanels.SetViewVisible(view,true);stage=13;stable=0;return;
                 }
                 var panel=p.TablePanels.SingleOrDefault(t=>t.ViewId==view);
                 if(stage==11)
@@ -132,8 +131,9 @@ namespace RerunXR.Spikes.Editor
                     if(panel==null||panel.Pending||string.IsNullOrEmpty(panel.LastError))return;
                     Need(ReferenceEquals(panel.Page,retained),"failed query replaced the valid page");
                     Need(panel.QueryTimeline==timeline,"failed timeline query did not roll back controls");
-                    Unchanged(p);restoreViews=p.Session.SubscribedViews.ToArray();requestBeforeHide=panel.PendingRequest;
-                    request=p.Session.SetViewsAsync(restoreViews.Where(id=>id!=view),CancellationToken.None);stage=12;stable=0;return;
+                    Unchanged(p);requestBeforeHide=panel.PendingRequest;
+                    Need(p.WorkspacePanels!=null,"production source visibility controls missing");
+                    p.WorkspacePanels.SetViewVisible(view,false);stage=12;stable=0;return;
                 }
                 if(!Ready(panel)||++stable<4)return;
                 if(stage>=2&&stage<=10)Unchanged(p);
@@ -176,12 +176,28 @@ namespace RerunXR.Spikes.Editor
                 {
                     Need(panel.PendingRequest>requestBeforeHide,"reopened table reused an obsolete request ID");
                     Need(panel.Page.Rows.Length>0,"hidden/reopened table did not restore its rows");
+                    Need(panel.QueryTimeline==p.Session.Timeline.Current.timeline,"auto-scroll fixture must use the viewer timeline");
+                    if((bool)panel.Page.Query["auto_scroll"]!=true)Button(panel,5);
+                    Await(panel);stage=14;return;
+                }
+                if(stage==14)
+                {
+                    Need((bool)panel.Page.Query["auto_scroll"],"auto-scroll pointer did not enable following");
+                    autoRequestBeforeSeek=panel.PendingRequest;
+                    request=p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.End,CancellationToken.None,false);
+                    stage=15;stable=0;return;
+                }
+                if(stage==15)
+                {
+                    if(panel.Page.RequestId<=autoRequestBeforeSeek||panel.Page.HasAfter||panel.Page.Rows.Length==0)return;
+                    Need(panel.Page.Rows.Last().Time<=p.Session.Timeline.Current.t,"auto-scroll crossed the exact viewer cursor");
+                    VerifyGraphics(panel);
                     if(!Host)
                     {
                         var transport=typeof(RerunXRSession).GetField("hostTransport",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(p.Session);
                         Need(p.Session.Hello==null&&transport.GetType().GetField("socket",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(transport)==null,"offline table queries constructed a WebSocket");
                     }
-                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,mode=Host?"host":"local",source="SDK/native-reference dataframe corpus",package_identity=p.LocalPackageIdentity,production_pointer_route14=true,retained_front=true,keyset_reverse=true,horizontal_windows=true,fill_toggle=true,production_range_input=true,source_not_null=true,stale_page_rejected=true,failed_controls_rollback=true,hidden_reopen=true,actual_gpu_cell_reads=pixelReads,recycled_cells=60,query_cursor_unchanged=true,offline_no_socket=!Host,hardware_verified=false},Formatting.Indented));
+                    File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,mode=Host?"host":"local",source="SDK/native-reference dataframe corpus",package_identity=p.LocalPackageIdentity,production_pointer_route14=true,retained_front=true,keyset_reverse=true,horizontal_windows=true,fill_toggle=true,production_range_input=true,source_not_null=true,stale_page_rejected=true,failed_controls_rollback=true,hidden_reopen=true,actual_gpu_cell_reads=pixelReads,recycled_cells=60,query_cursor_unchanged=true,paused_cursor_auto_scroll=true,offline_no_socket=!Host,hardware_verified=false},Formatting.Indented));
                     SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_LOCAL_TABLE_PASS");EditorApplication.Exit(0);
                 }
             }
@@ -209,7 +225,7 @@ namespace RerunXR.Spikes.Editor
                     var text=panel.CellGraphic(row,col);Need(text.textInfo.characterCount>0&&text.textInfo.meshInfo.Any(m=>m.vertexCount>0),"source cell has no TMP glyph geometry");
                     var corners=new Vector3[4];text.rectTransform.GetWorldCorners(corners);var a=camera.WorldToScreenPoint(corners[0]);var b=camera.WorldToScreenPoint(corners[2]);int pixels=0;
                     for(int y=Mathf.Max(0,(int)Mathf.Min(a.y,b.y)+1);y<Mathf.Min(500,(int)Mathf.Max(a.y,b.y)-1);y++)for(int x=Mathf.Max(0,(int)Mathf.Min(a.x,b.x)+1);x<Mathf.Min(720,(int)Mathf.Max(a.x,b.x)-1);x++){var color=image.GetPixel(x,y);if(color.r>.45f&&color.g>.45f&&color.b>.45f)pixels++;}
-                    Need(pixels>=2,"source cell has no visible GPU glyph pixels");reads++;
+                    Need(pixels>=2,"source cell ("+row+","+col+") has no visible GPU glyph pixels; alpha="+panel.GetComponent<CanvasGroup>().alpha.ToString(CultureInfo.InvariantCulture));reads++;
                 }
                 Need(reads>0,"no source glyphs reached the GPU");return reads;
             }

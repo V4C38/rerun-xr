@@ -113,7 +113,7 @@ namespace RerunXR.Spikes.Editor
                 if(!p.Ready||p.Loading)return;
                 if(stage==1)
                 {
-                    foreach(var candidate in p.TablePanels)Need(string.IsNullOrEmpty(candidate.LastError),candidate.LastError??"");
+                    foreach(var existing in p.TablePanels)Need(string.IsNullOrEmpty(existing.LastError),existing.LastError??"");
                     var candidate=p.TablePanels.FirstOrDefault(t=>t.Page!=null&&t.Page.ColumnCount>5&&t.Page.HasAfter&&t.Page.Rows.Length>1&&!t.Pending&&t.Interactive);
                     if(candidate==null||++stable<6)return;
                     view=candidate.ViewId;cursor=p.Session.Timeline.Current.t;scene=p.Session.SceneRevision;presented=p.Session.PresentedRevision;

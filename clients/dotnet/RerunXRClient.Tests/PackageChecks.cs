@@ -192,7 +192,7 @@ static class PackageChecks
 
     public static async Task RunPrepared(string root)
     {
-        var supported = new HashSet<string>(new[] { "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
+        var supported = new HashSet<string>(new[] { "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
         var manifest = new PackageManifest(File.ReadAllBytes(Path.Combine(root, "manifest.json")), supported);
         using var store = new LocalPackageStore(root, manifest);
         await store.VerifyAsync(default);

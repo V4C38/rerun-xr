@@ -209,6 +209,7 @@ fn verify(reader: &PackageReader, deep: bool) -> Result<()> {
                 "Source-step page bounds mismatch"
             );
         }
+        let mut cursor = timeline::TimelineCursor::new(reader, &dir)?;
         for (pages, kind) in [
             (&dir.checkpoints, Kind::Checkpoints),
             (&dir.transitions, Kind::Transitions),
@@ -222,7 +223,7 @@ fn verify(reader: &PackageReader, deep: bool) -> Result<()> {
                 let bytes = reader.read(file.id, 0, file.length as usize)?;
                 for raw in index::decode(&bytes, kind)?.chunks_exact(32) {
                     let record = StateRecord::read(raw)?;
-                    let state = timeline::reconstruct(reader, &dir, record.time)?;
+                    let state = cursor.at(record.time)?;
                     let anchors: Vec<SceneAnchor> = serde_json::from_value(
                         state
                             .provenance
@@ -290,11 +291,11 @@ fn difference(reference: &Value, actual: &Value, path: &str) -> Option<String> {
 
 async fn verify_target(
     source: &mut PreparationSource,
-    reader: &PackageReader,
+    cursor: &mut timeline::TimelineCursor<'_>,
     dir: &timeline::TimelineDirectory,
     target: i64,
 ) -> Result<()> {
-    let state = timeline::reconstruct(reader, dir, target)?;
+    let state = cursor.at(target)?;
     let anchors: Vec<SceneAnchor> =
         serde_json::from_value(state.provenance["query_anchors"].clone())?;
     let scene = provenance::materialize_scene(&state.scene, &anchors, target)?;
@@ -632,6 +633,7 @@ async fn export(args: Export) -> Result<()> {
                 file_by_path(&package, &format!("timelines/{number:04}/directory.json"))?,
             )?;
             let bounds = dir.validate()?;
+            let mut cursor = timeline::TimelineCursor::new(&package, &dir)?;
             for boundary in Times::open(path)? {
                 let boundary = boundary?;
                 for target in [
@@ -643,7 +645,7 @@ async fn export(args: Export) -> Result<()> {
                 .flatten()
                 .filter(|t| *t >= bounds[0] && *t <= bounds[1])
                 {
-                    verify_target(&mut source, &package, &dir, target).await?;
+                    verify_target(&mut source, &mut cursor, &dir, target).await?;
                     reference_targets += 1;
                     if reference_targets.is_multiple_of(256) {
                         eprintln!(
@@ -661,7 +663,7 @@ async fn export(args: Export) -> Result<()> {
                 let span = (i128::from(bounds[1]) - i128::from(bounds[0])) as u128 + 1;
                 let offset = (u128::from(random) * span) >> 64;
                 let target = i64::try_from(i128::from(bounds[0]) + i128::try_from(offset)?)?;
-                verify_target(&mut source, &package, &dir, target).await?;
+                verify_target(&mut source, &mut cursor, &dir, target).await?;
                 reference_targets += 1;
             }
         }

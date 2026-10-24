@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Page {
     pub file_id: u32,
     pub first: String,
@@ -388,6 +388,145 @@ fn page_records(reader: &PackageReader, page: &Page, kind: Kind) -> Result<Vec<S
         );
     }
     Ok(records)
+}
+
+/// Bounded forward reconstruction for exhaustive verification and ordered source probes.
+/// Random/reverse targets restart from their original checkpoint. The independent
+/// `reconstruct` path remains unchanged as an equivalence oracle.
+pub struct TimelineCursor<'a> {
+    reader: &'a PackageReader,
+    directory: &'a TimelineDirectory,
+    range: [i64; 2],
+    checkpoint_page: Option<(Page, Vec<StateRecord>)>,
+    transition_page: Option<(Page, Vec<StateRecord>)>,
+    state: Option<Checkpoint>,
+    checkpoint: Option<i64>,
+    chain_count: usize,
+    chain_bytes: usize,
+    applied: u64,
+}
+impl<'a> TimelineCursor<'a> {
+    pub fn new(reader: &'a PackageReader, directory: &'a TimelineDirectory) -> Result<Self> {
+        Ok(Self {
+            reader,
+            directory,
+            range: directory.validate()?,
+            checkpoint_page: None,
+            transition_page: None,
+            state: None,
+            checkpoint: None,
+            chain_count: 0,
+            chain_bytes: 0,
+            applied: 0,
+        })
+    }
+    /// Number of actual delta applications, independent of duplicate/interior probes.
+    pub fn applied_transitions(&self) -> u64 {
+        self.applied
+    }
+    fn records(&mut self, page: &Page, kind: Kind) -> Result<&[StateRecord]> {
+        let cache = if kind == Kind::Checkpoints {
+            &mut self.checkpoint_page
+        } else {
+            &mut self.transition_page
+        };
+        if cache.as_ref().is_none_or(|(cached, _)| cached != page) {
+            *cache = Some((page.clone(), page_records(self.reader, page, kind)?));
+        }
+        Ok(&cache.as_ref().expect("loaded bounded page").1)
+    }
+    pub fn at(&mut self, target: i64) -> Result<&Checkpoint> {
+        ensure!(
+            target >= self.range[0] && target <= self.range[1],
+            "Target outside timeline"
+        );
+        let page = self
+            .directory
+            .checkpoints
+            .iter()
+            .rev()
+            .find(|p| p.first.parse::<i64>().is_ok_and(|t| t <= target))
+            .context("Missing checkpoint page")?
+            .clone();
+        let checkpoint = self
+            .records(&page, Kind::Checkpoints)?
+            .iter()
+            .rev()
+            .find(|r| r.time <= target)
+            .context("Missing checkpoint")?
+            .clone();
+        if self.checkpoint != Some(checkpoint.time)
+            || self.state.as_ref().is_none_or(|state| state.t > target)
+        {
+            let state: Checkpoint = self.reader.read_json(
+                checkpoint.file_id,
+                checkpoint.offset,
+                checkpoint.length as usize,
+            )?;
+            state.validate()?;
+            ensure!(
+                state.timeline_id == self.directory.timeline_id
+                    && state.t == checkpoint.time
+                    && state.next_ordinal == checkpoint.ordinal,
+                "Checkpoint index mismatch"
+            );
+            self.state = Some(state);
+            self.checkpoint = Some(checkpoint.time);
+            self.chain_count = 0;
+            self.chain_bytes = 0;
+        }
+        let anchor = self.state.as_ref().context("Missing cursor state")?.t;
+        for page in self.directory.transitions.iter().filter(|p| {
+            p.last.parse::<i64>().is_ok_and(|t| t >= checkpoint.time)
+                && p.first.parse::<i64>().is_ok_and(|t| t <= target)
+        }) {
+            let page = page.clone();
+            let records = self.records(&page, Kind::Transitions)?;
+            ensure!(
+                records
+                    .binary_search_by_key(&checkpoint.time, |r| r.time)
+                    .is_err(),
+                "Checkpoint and transition overlap"
+            );
+            let first = records.partition_point(|r| r.time <= anchor);
+            let end = records.partition_point(|r| r.time <= target);
+            ensure!(
+                end - first <= MAX_CHAIN,
+                "Checkpoint reconstruction bound exceeded"
+            );
+            // At most MAX_CHAIN detached fixed-size records; one index page per kind.
+            let selected = records[first..end].to_vec();
+            for record in selected {
+                let count = self
+                    .chain_count
+                    .checked_add(1)
+                    .context("Transition count overflow")?;
+                let bytes = self
+                    .chain_bytes
+                    .checked_add(record.length as usize)
+                    .context("Transition bytes overflow")?;
+                ensure!(
+                    count <= MAX_CHAIN && bytes <= MAX_JSON,
+                    "Checkpoint reconstruction bound exceeded"
+                );
+                let delta: Delta =
+                    self.reader
+                        .read_json(record.file_id, record.offset, record.length as usize)?;
+                ensure!(
+                    delta.t == record.time && delta.ordinal == record.ordinal,
+                    "Delta index mismatch"
+                );
+                self.state
+                    .as_mut()
+                    .context("Missing cursor state")?
+                    .apply(&delta)?;
+                self.chain_count = count;
+                self.chain_bytes = bytes;
+                self.applied += 1;
+            }
+        }
+        Ok(self.state.as_ref().expect("validated cursor state"))
+    }
 }
 
 pub fn reconstruct(

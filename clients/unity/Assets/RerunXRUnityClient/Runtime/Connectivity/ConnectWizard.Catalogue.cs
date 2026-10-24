@@ -24,31 +24,31 @@ namespace RerunXR.Presentation.Connectivity
         void DrawCatalogue()
         {
             SetMessage(catalogueStatus);
-            if(busy){Button("catalogue-cancel","Cancel",new Rect(-300,-248,600,38),()=>{CancelOperation();catalogueStatus="Canceled. Verified download files are kept for retry.";Show("recording-catalogue");});return;}
+            if(busy){Button("catalogue-cancel","Cancel",new Rect(-330,-300,660,64),()=>{CancelOperation();catalogueStatus="Canceled. Verified download files are kept for retry.";Show("recording-catalogue");});return;}
             var entries=catalogue?.Entries??Array.Empty<RecordingCatalogueEntry>();
             var installed=new HashSet<string>((installedRecordings?.Invoke()??Array.Empty<InstalledRecording>()).Select(r=>r.Manifest.Identity));
             int pages=Math.Max(1,(entries.Count+2)/3);cataloguePage=Math.Min(cataloguePage,pages-1);
             for(int row=0;row<3&&cataloguePage*3+row<entries.Count;row++){
                 int index=cataloguePage*3+row;var entry=entries[index];var issue=entry.CompatibilityIssue(catalogueFeatures);
                 bool offline=installed.Contains(entry.Identity);
-                Button("catalogue-details-"+index,Short(entry.Title,40)+"\n"+Short(entry.Description,66)+"\n"+Short(entry.License,30)+" · "+(entry.DownloadBytes/(1024m*1024m)).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" MiB",new Rect(-300,100-row*83,430,78),()=>{catalogueDetails=entry;Show("recording-details");});
-                if(issue!=null)Label(Short(issue,50),new Rect(140,100-row*83,160,78));
-                else Button("catalogue-install-"+index,offline?"Installed":"Download",new Rect(140,100-row*83,160,78),()=>{if(offline)Show("local-library");else InstallCatalogue(entry);});
+                Button("catalogue-details-"+index,Short(entry.Title,40)+"\n"+Short(entry.Description,66)+"\n"+Short(entry.License,30)+" · "+(entry.DownloadBytes/(1024m*1024m)).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" MiB",new Rect(-330,132-row*124,460,112),()=>{catalogueDetails=entry;Show("recording-details");});
+                if(issue!=null)Label(Short(issue,50),new Rect(142,132-row*124,188,112));
+                else Button("catalogue-install-"+index,offline?"Installed":"Download",new Rect(142,132-row*124,188,112),()=>{if(offline)Show("local-library");else InstallCatalogue(entry);});
             }
-            Button("catalogue-previous","Previous",new Rect(-300,-175,180,34),()=>{cataloguePage=(cataloguePage+pages-1)%pages;Show("recording-catalogue");});
-            Label((cataloguePage+1)+" / "+pages,new Rect(-110,-175,200,34));
-            Button("catalogue-next","Next",new Rect(120,-175,180,34),()=>{cataloguePage=(cataloguePage+1)%pages;Show("recording-catalogue");});
-            Button("catalogue-refresh","Refresh examples",new Rect(-300,-210,600,30),RefreshCatalogue);
-            Button("catalogue-back","Installed recordings",new Rect(-300,-248,600,38),()=>Show("local-library"));
+            Button("catalogue-previous","Previous",new Rect(-330,-300,220,64),()=>{cataloguePage=(cataloguePage+pages-1)%pages;Show("recording-catalogue");});
+            Label((cataloguePage+1)+" / "+pages,new Rect(-94,-300,188,64));
+            Button("catalogue-next","Next",new Rect(110,-300,220,64),()=>{cataloguePage=(cataloguePage+1)%pages;Show("recording-catalogue");});
+            Button("catalogue-refresh","Refresh examples",new Rect(-330,-212,660,64),RefreshCatalogue);
+            Button("catalogue-back","Installed recordings",new Rect(-330,-300,660,64),()=>Show("local-library"));
         }
         void DrawCatalogueDetails()
         {
             var entry=catalogueDetails;if(entry==null){Show("recording-catalogue");return;}
             SetMessage(entry.Title);
-            Label(Short(entry.Description,520),new Rect(-300,-35,600,200));
-            Label("License: "+entry.License+"\nSource: "+Short(entry.Source.AbsoluteUri,140),new Rect(-300,-150,600,100));
-            Button("catalogue-copy-source","Copy source URL",new Rect(-300,-210,600,38),()=>{GUIUtility.systemCopyBuffer=entry.Source.AbsoluteUri;SetMessage("Source URL copied.");});
-            Button("catalogue-details-back","Back to examples",new Rect(-300,-248,600,38),()=>Show("recording-catalogue"));
+            Label(Short(entry.Description,520),new Rect(-330,0,660,240));
+            Label("License: "+entry.License+"\nSource: "+Short(entry.Source.AbsoluteUri,140),new Rect(-330,-156,660,136));
+            Button("catalogue-copy-source","Copy source URL",new Rect(-330,-300,660,64),()=>{GUIUtility.systemCopyBuffer=entry.Source.AbsoluteUri;SetMessage("Source URL copied.");});
+            Button("catalogue-details-back","Back to examples",new Rect(-330,-300,660,64),()=>Show("recording-catalogue"));
         }
         async void RefreshCatalogue()
         {

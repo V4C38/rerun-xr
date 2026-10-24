@@ -20,13 +20,13 @@ namespace RerunXR.Presentation.Connectivity
         public void RefreshResourceCacheControls() { if (page == "resource-cache" && isActiveAndEnabled) Show("resource-cache"); }
         void DrawResourceCache()
         {
-            SetMessage("Optional local copies of immutable meshes, material images, poses and volumes. This contains recording data. Credentials, video and camera frames are not cached.");
-            Label(cacheStatus?.Invoke() ?? "Cache is unavailable on this device.", new Rect(-300,50,600,110));
-            Button("cache-enabled", "Resource cache: " + ((cacheEnabled?.Invoke() ?? false) ? "On" : "Off"), new Rect(-300,-12,600,42), () => { setCacheEnabled?.Invoke(!(cacheEnabled?.Invoke() ?? false)); Show("resource-cache"); });
+            SetMessage("Optional disk copies of immutable recording resources.");
+            Label(cacheStatus?.Invoke() ?? "Cache is unavailable on this device.", new Rect(-330,124,660,112));
+            Button("cache-enabled", "Resource cache: " + ((cacheEnabled?.Invoke() ?? false) ? "On" : "Off"), new Rect(-330,16,660,64), () => { setCacheEnabled?.Invoke(!(cacheEnabled?.Invoke() ?? false)); Show("resource-cache"); });
             var quota = cacheQuota?.Invoke() ?? 512;
-            Button("cache-quota", "Disk quota: " + quota + " MiB · change", new Rect(-300,-68,600,42), () => { var current = cacheQuota?.Invoke() ?? 512; setCacheQuota?.Invoke(current == 256 ? 512 : current == 512 ? 1024 : 256); Show("resource-cache"); });
-            Button("cache-clear", clearingCache ? "Clearing…" : "Clear stored recording resources", new Rect(-300,-124,600,42), ClearResourceCache);
-            Label("Turning off stops future reads/writes. Clear removes disk copies; the current scene stays visible. Failed disk operations fall back to the host.", new Rect(-300,-198,600,58));
+            Button("cache-quota", "Disk quota: " + quota + " MiB · change", new Rect(-330,-60,660,64), () => { var current = cacheQuota?.Invoke() ?? 512; setCacheQuota?.Invoke(current == 256 ? 512 : current == 512 ? 1024 : 256); Show("resource-cache"); });
+            Button("cache-clear", clearingCache ? "Clearing…" : "Clear stored recording resources", new Rect(-330,-136,660,64), ClearResourceCache);
+            Label("Turning off stops future reads/writes. Clear removes disk copies; the current scene stays visible. Failed disk operations fall back to the host.", new Rect(-330,-264,660,104));
             Button("back", "Back", new Rect(-300,-248,600,38), () => Show("settings"));
         }
         async void ClearResourceCache()

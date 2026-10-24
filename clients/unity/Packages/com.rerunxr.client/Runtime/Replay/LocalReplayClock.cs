@@ -28,6 +28,7 @@ namespace RerunXR.Client.Replay
         public TimelineRange Bounds { get; }
         public double Speed => speedHalves / 2.0;
         public bool Playing { get { _ = Cursor; return playing; } }
+        internal void Sample(out long cursor,out bool isPlaying){cursor=Cursor;isPlaying=playing;}
 
         public LocalReplayClock(TimelineDefinition timeline, IReplayTimeSource time)
         {

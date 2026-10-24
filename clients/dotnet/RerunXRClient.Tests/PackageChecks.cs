@@ -345,6 +345,19 @@ static class PackageChecks
                 Check(session.Scene.Cursor==active.Bounds.Start&&session.LocalPlayingIntent&&session.Timeline.Current.mode=="playing"&&session.Timeline.Current.speed==2,"End Play did not restart at exact start with retained speed");
                 await session.SetPlayingAsync(false,default);
             }
+            if(!active.IsNavigation&&active.Bounds.End>active.Bounds.Start){
+                await session.SeekAsync(active.name,active.Bounds.End-1,default,false);
+                bool finalInterval=!session.PendingLocalFrame!.NextCursor.HasValue;
+                session.MarkPresented(session.SceneRevision);
+                if(finalInterval){
+                    await session.SetPlayingAsync(true,default);
+                    Check(session.LocalPlayingIntent,"Final source interval failed to start");
+                    clock.Ticks+=60000000000;
+                    session.PumpLocalClock();
+                    Check(session.Timeline.Current.t==active.Bounds.End&&session.Timeline.Current.mode=="paused"&&!session.LocalPlayingIntent,"Clock published finite end before reconciling exhausted play intent");
+                    Console.WriteLine("PASS: finite end clock snapshot clears exhausted play intent before owner advance/toggle");
+                }
+            }
             Console.WriteLine($"Local lookahead speed cases exercised: {lookaheadRuns}; clock continuity and underrun checks passed");
         }
         Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");

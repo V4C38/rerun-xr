@@ -137,7 +137,7 @@ namespace RerunXR.Client
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             localPlaybackCandidate=playback;localCandidateCursor=cursor;localUnderrun=playback&&localUnderrun;localCandidateStaged=false;
             if(!playback)localClock?.BufferAt(presentedLocalFrame?.Cursor??definition.Bounds.Start);
-            ApplyLocalTime(); localPreparing = true;
+            localPreparing = true; ApplyLocalTime();
             ReplayTrace.Record(ReplayStage.LocalPrepareStart,SourceGeneration,query,cursor:cursor);
             using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation, connectionLifetime.Token);
             try
@@ -187,14 +187,20 @@ namespace RerunXR.Client
             if (localClock == null || presentedLocalFrame == null) return;
             // Sample once: another clock read after testing the admission deadline can
             // cross a boundary during a frame stall and publish an uncovered cursor.
-            long cursor=localClock.Cursor;
+            localClock.Sample(out long cursor,out bool clockPlaying);
             long? deadline=localPlaybackCandidate&&localCandidateStaged?PendingLocalFrame?.NextCursor:presentedLocalFrame.NextCursor;
             if(localPlayingIntent&&!localUnderrun&&deadline.HasValue&&cursor>=deadline.Value)
             {
                 localUnderrun=true;localClock.BufferAt(presentedLocalFrame.Cursor);
-                cursor=presentedLocalFrame.Cursor;
+                cursor=presentedLocalFrame.Cursor;clockPlaying=false;
             }
-            Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = cursor, mode = localClock.Playing ? "playing" : "paused", speed = localSpeed, ts_server = Now });
+            // The owner may observe this paused snapshot before AdvanceLocalAsync.
+            // Publish exhausted intent with it so the next Play means restart, not
+            // Pause. Buffering, staging and suspension still preserve their intent.
+            if(localPlayingIntent&&!localSuspended&&!localPreparing&&PendingLocalFrame==null&&!localUnderrun&&
+                !clockPlaying&&cursor>=localClock.Bounds.End)
+                localPlayingIntent=false;
+            Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = cursor, mode = clockPlaying ? "playing" : "paused", speed = localSpeed, ts_server = Now });
         }
         public void MarkPresented(long revision)
         {

@@ -38,7 +38,7 @@ fn resolve_frame(forest: &TransformForest, frame: TransformFrameIdHash) -> Resul
     {
         let (_, root) = forest
             .transform_from_to(
-                TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+                forest.default_target_frame(),
                 std::iter::once(info.parent_tree_root),
                 &|_| 1.,
             )
@@ -48,7 +48,7 @@ fn resolve_frame(forest: &TransformForest, frame: TransformFrameIdHash) -> Resul
     }
     let (_, resolved) = forest
         .transform_from_to(
-            TransformFrameIdHash::from_entity_path(&EntityPath::root()),
+            forest.default_target_frame(),
             std::iter::once(frame),
             &|_| 1.,
         )
@@ -143,8 +143,7 @@ pub(crate) fn presentation(
     });
     frames.dedup();
     if children.len() >= 2
-        && let Some(root) =
-            forest.root_from_frame(TransformFrameIdHash::from_entity_path(&EntityPath::root()))
+        && let Some(root) = forest.root_from_frame(forest.default_target_frame())
     {
         frames.push(root.root);
     }

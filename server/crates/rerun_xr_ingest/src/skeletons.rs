@@ -5,7 +5,6 @@ use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::LatestAtQuery;
 use re_sdk_types::{archetypes as a, components as c};
-use re_tf::TransformFrameIdHash;
 use rerun_xr_protocol::lines::LineTile;
 use std::collections::{BTreeMap, BTreeSet};
 pub struct SkeletonEntity {
@@ -230,7 +229,7 @@ impl StoreHub {
                 }
                 let (_, resolved) = forest
                     .transform_from_to(
-                        TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root()),
+                        forest.default_target_frame(),
                         std::iter::once(crate::robotics::source_frame(
                             &recording.db,
                             if options.is_some() { &current } else { &query },

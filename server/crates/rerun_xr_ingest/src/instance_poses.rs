@@ -4,7 +4,6 @@ use crate::scheduled_forest::TransformForest;
 use anyhow::{Context, Result, ensure};
 use re_chunk_store::{LatestAtQuery, MissingChunkReporter};
 use re_sdk_types::archetypes as a;
-use re_tf::TransformFrameIdHash;
 use serde::Serialize;
 use std::collections::BTreeSet;
 #[derive(Clone, Debug, Serialize)]
@@ -172,7 +171,7 @@ impl StoreHub {
                 );
                 let (_, resolved) = forest
                     .transform_from_to(
-                        TransformFrameIdHash::from_entity_path(&re_log_types::EntityPath::root()),
+                        forest.default_target_frame(),
                         std::iter::once(crate::robotics::source_frame(
                             &recording.db,
                             &current,

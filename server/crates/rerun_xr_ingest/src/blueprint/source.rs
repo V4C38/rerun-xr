@@ -65,7 +65,7 @@ impl StoreHub {
             forest
                 .transform_from_to(
                     target,
-                    std::iter::once(TransformFrameIdHash::from_entity_path(&EntityPath::root())),
+                    std::iter::once(forest.default_target_frame()),
                     &|_| 1.,
                 )
                 .next()

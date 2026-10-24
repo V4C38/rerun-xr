@@ -120,7 +120,7 @@ namespace RerunXR.Presentation
             captureFront=new JObject{["cursor"]=presenter.Session.Timeline.Current.t.ToString(),["scene_revision"]=presenter.Session.PresentationSceneRevision,["presented_revision"]=presenter.Session.PresentedRevision,["mesh_draws"]=presenter.meshes.LastRenderedDraws,["volume_draws"]=presenter.volumes?.DrawnVolumes??0,["depth_pixels"]=presenter.depths.DrawnPixels,["entity_labels"]=new JArray(presenter.Session.Scene.Representations.Take(12).Select(e=>Bounded((string)e.Parameters["entity_path"]??e.kind,128)))};
             captureFrame=Time.frameCount;captureDeadline=Time.realtimeSinceStartupAsDouble+10;stage=3;
             // Unity captures the completed normal player frame at end-of-frame, including XR scene draws.
-            ScreenCapture.CaptureScreenshot(capturePath);
+            ScreenCapture.CaptureScreenshot(Path.GetFileName(capturePath));
         }
         static bool CompletePng(string path)
         {

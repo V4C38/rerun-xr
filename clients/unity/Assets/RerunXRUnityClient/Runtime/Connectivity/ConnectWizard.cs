@@ -40,15 +40,16 @@ namespace RerunXR.Presentation.Connectivity
         {
             theme=style;ReloadRecent();connect=connectVerified??throw new ArgumentNullException(nameof(connectVerified));
             var canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;gameObject.AddComponent<CanvasScaler>();
-            var rect=GetComponent<RectTransform>();if(rect==null)rect=gameObject.AddComponent<RectTransform>();rect.sizeDelta=new Vector2(640,570);transform.localScale=Vector3.one*.001f;
+            var rect=GetComponent<RectTransform>();if(rect==null)rect=gameObject.AddComponent<RectTransform>();rect.sizeDelta=new Vector2(640,570);transform.localScale=Vector3.one*DefaultScale;
             content=rect;
             message=RerunPanelChrome.Label(content,"",new Rect(-300,182,600,65),theme,Mathf.Max(16,theme.bodySize));message.supportRichText=false;message.alignment=TextAnchor.UpperLeft;
             scanner=gameObject.AddComponent<CameraQrScanner>();scanner.Found+=FoundCode;scanner.StateChanged+=()=>{if(page=="scan")SetMessage(scanner.Message);};
             discovery=new LanDiscovery();AcquireMulticast();discovery.Start();Show("home");
         }
+        public const float DefaultDistance=.55f, DefaultScale=.0006f;
         public void Place(Transform camera)
         {
-            var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*.95f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*DefaultDistance;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
             GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
         }
         void AcquireMulticast()

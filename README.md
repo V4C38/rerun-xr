@@ -49,7 +49,7 @@ Recorded Dataframe views provide recycled tables, exact source provenance, filte
 and independent query windows; see [table replay](docs/TABLE_REPLAY.md). Source,
 Unity rendering and signed Android package checks pass; headset gates remain open.
 
-The floating timeline accepts pointer input: drag its rail, step between actual recorded updates, play/pause, select 0.5×/1×/2× speed, or switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
+The floating timeline accepts pointer input: drag its rail, step between actual recorded updates, play/pause, select 0.5×/1×/2×/3×/5×/10× speed, or switch timelines. Hiding suspends scene delivery after the fade while preserving the scene and GPU cache for reopening.
 
 Tap visible points, calibrated depth clouds, lines/keypoint skeletons, meshes or voxel bricks to inspect their source. The bounded inspector shows original component previews and labels delivered primitive indices separately. Per-entity rate controls respect class caps and static precedence. Picking preserves playback and the hit's original view/time. Robot control and desktop synchronization pass software verification; physical navigation and synchronized-headset execution remain open.
 

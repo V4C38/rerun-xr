@@ -652,11 +652,11 @@ namespace RerunXR.Presentation
             SetSelection(key);
             if(points.SpatialViews?.FocusEntity(key)==true)return;
             if (!TryGetSourceBounds(key.EntityIndex, out var bounds)) return;
-            workspaceBounds = bounds; haveWorkspaceBounds = true;
+            // Other sources remain visible, so focus changes the center while retaining
+            // the user's scale and the complete scene's pedestal and manipulation bounds.
+            if(haveSourceBounds){workspaceBounds=sourceBounds;haveWorkspaceBounds=true;}
             points.recordingCenter=bounds.center;
-            var extent=Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
-            if(extent>.001f)motion.SetInitialScale(Mathf.Min(1,.6f/extent));
-            sceneHalfHeight=Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y)*.5f;
+            if(haveWorkspaceBounds)sceneHalfHeight=Mathf.Abs(points.wireToUnity.MultiplyVector(workspaceBounds.size).y)*.5f;
             Show();
         }
         bool TryGetSourceBounds(uint entityIndex, out Bounds result)

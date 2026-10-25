@@ -12,6 +12,8 @@ namespace RerunXR.Presentation
         public Vector3 targetPosition;
         public float targetYaw, targetScale = 1;
         public bool requested, manipulating, reducedMotion;
+        // Panels follow positional manipulation directly while their facing turn settles independently.
+        public bool smoothRotationWhileManipulating;
         public bool ContentReady=true;
         public MotionRole role;
         public Quaternion targetRotation=Quaternion.identity;
@@ -23,6 +25,7 @@ namespace RerunXR.Presentation
             ? (fade.AtRest && fade.Value >= .999 ? WorkspaceVisibility.Shown : WorkspaceVisibility.Opening)
             : (fade.AtRest && fade.Value <= .001 ? WorkspaceVisibility.Hidden : WorkspaceVisibility.Closing);
         public bool PoseAtRest => x.AtRest && y.AtRest && z.AtRest && yaw.AtRest && scale.AtRest && (!fullRotation || rotation.AtRest);
+        public bool RotationAtRest => !fullRotation || rotation.AtRest;
         public bool Interactive => requested && Opacity > .05f;
         readonly Spring x = new Spring(), y = new Spring(), z = new Spring(), yaw = new Spring(), scale = new Spring(1), fade = new Spring();
         double last, transition;
@@ -104,7 +107,7 @@ namespace RerunXR.Presentation
                 x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;
             }
             else {x.Step(dt,response);y.Step(dt,response);z.Step(dt,response);yaw.Step(dt,response);scale.Step(dt,response);}
-            if(fullRotation){if(reducedMotion || manipulating)rotation.Reset(targetRotation);else rotation.Step(targetRotation,dt,role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFacingSettle:response);}
+            if(fullRotation){if(reducedMotion || manipulating&&!smoothRotationWhileManipulating)rotation.Reset(targetRotation);else rotation.Step(targetRotation,dt,role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFacingSettle:response);}
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
             transform.SetPositionAndRotation(new Vector3((float)x.Value,(float)y.Value,(float)z.Value),fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0));
             transform.localScale=Vector3.one*(float)scale.Value;

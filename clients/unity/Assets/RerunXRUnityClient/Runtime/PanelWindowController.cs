@@ -141,7 +141,7 @@ namespace RerunXR.Presentation
         public void Release(){capture=Handle.None;anchor?.EndGrab();hovered=false;}
         public void ToggleMinimized(){Release();Minimized=!Minimized;if(!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
         public void Close(){Release();Closed=true;Refresh();customClose?.Invoke();Changed?.Invoke();}
-        public void Open(){Closed=false;Minimized=false;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
+        public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
         public static bool AllowsContent(Transform value)
         {
             foreach(var window in windows)if(window!=null&&window.target==value)return window.ContentInteractive;

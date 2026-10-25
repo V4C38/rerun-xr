@@ -477,6 +477,7 @@ namespace RerunXR.Presentation
             var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
             if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
             motion.Place(view.transform.position + forward * .9f - Vector3.up * (.45f - sceneHalfHeight * motion.targetScale), Quaternion.LookRotation(forward).eulerAngles.y);
+            PanelMotion.ResetFacing(motion);
             motion.requested = true;
         }
         public void Toggle() { if (!motion.requested) Show(); else motion.requested = false; }

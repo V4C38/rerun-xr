@@ -57,6 +57,10 @@ namespace RerunXR.Presentation
             for(var i=0;i<visibleAnchors.Count;i++)visibleAnchors[i].Driver.ConfigureChoreography(MotionRole.Panel,i);
         }
         public static int ActivePanelCount(MotionSystem workspace){Rank(workspace);return visibleAnchors.Count;}
+        public static void ResetFacing(MotionSystem workspace)
+        {
+            foreach(var anchor in PanelGrabAnchor.Active)if(anchor!=null&&anchor.Workspace==workspace)anchor.ResetFacing();
+        }
         public static void ResolveSlot(MotionSystem workspace,Vector3 offset,out Vector3 position,out Quaternion rotation)
         {
             var facing=Quaternion.Euler(0,workspace.targetYaw,0);
@@ -88,7 +92,7 @@ namespace RerunXR.Presentation
             if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
             motion.requested=visible && workspace.ContentReady && workspace.requested;
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
-            anchor.Configure(workspace,motion);anchor.SetSlot(target,rotation,scale);anchor.TargetVisible=motion.requested;
+            anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible)anchor.ResetFacing();anchor.SetSlot(target,rotation,scale);anchor.TargetVisible=motion.requested;
             panel.GetComponent<PanelWindowController>()?.SetSourceVisible(motion.requested);anchor.ExplicitOrder=order;
             Rank(workspace);
             return motion;

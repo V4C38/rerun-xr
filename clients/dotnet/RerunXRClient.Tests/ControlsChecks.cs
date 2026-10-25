@@ -9,7 +9,7 @@ static JObject Frame(ulong revision,string? mode="follow_live",double speed=.5)=
 static void Check(bool value){if(!value)throw new Exception("Linked playback invariant failed");}
 static void Reject(JObject value){try{LinkedClock.Parse(value);}catch(InvalidDataException){return;}throw new Exception("Malformed clock accepted");}
 var state=new LinkedPlayback();state.SetSource("Recording:original:uuid","log_time");Check(state.Join(Frame(9007199254740993UL)));Check(state.Current!.Value.Time==9007199254740993L);Check(state.Join(Frame(9007199254740993UL)));Check(!state.Join(Frame(9007199254740993UL,"paused")));
-foreach(var mode in new[]{"playing","paused","follow_live"})foreach(var speed in new[]{.5,1.0,2.0}){var frame=Frame(state.Current!.Value.Revision+1,mode,speed);Check(state.Import(frame));Check(state.Current!.Value.Speed==speed);Check(!state.Import(frame));}
+foreach(var mode in new[]{"playing","paused","follow_live"})foreach(var speed in new[]{.5,1.0,2.0,3.0,5.0,10.0}){var frame=Frame(state.Current!.Value.Revision+1,mode,speed);Check(state.Import(frame));Check(state.Current!.Value.Speed==speed);Check(!state.Import(frame));}
 var previous=state.Current!.Value.Revision;
 Check(state.Import(Frame(previous+1,null)));Check(state.Current!.Value.Mode==null);
 var wrong=Frame(previous+2);wrong["store_id"]="other";Check(!state.Import(wrong));Check(state.Current!.Value.Revision==previous+1);
@@ -18,7 +18,7 @@ state.SetSource("other","log_time");Check(state.Current==null);Check(!state.Join
 foreach(var key in new[]{"time","revision"}){var bad=Frame(1);bad[key]=1.5;Reject(bad);bad=Frame(1);bad[key]="1";Reject(bad);}
 var invalid=Frame(1);invalid["time"]=long.MinValue;Reject(invalid);Reject(Frame(1,"bogus"));Reject(Frame(1,"playing",1.25));
 var maximum=Frame(ulong.MaxValue);maximum["time"]=long.MaxValue;Check(LinkedClock.Parse(maximum).Revision==ulong.MaxValue);
-Console.WriteLine("PASS exact i64/u64 clocks, nine mode/speed changes, desktop cursor-only, stale/no-echo, source/leave revocation and malformed controls");
+Console.WriteLine("PASS exact i64/u64 clocks, all eighteen mode/speed changes, desktop cursor-only, stale/no-echo, source/leave revocation and malformed controls");
 
 // A receive can precede the sender's queued completion on the owner context.
 var heldSend=new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

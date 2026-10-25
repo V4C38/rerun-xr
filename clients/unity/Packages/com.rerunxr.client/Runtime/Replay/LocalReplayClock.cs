@@ -48,15 +48,16 @@ namespace RerunXR.Client.Replay
             {
                 if (!playing) return anchorCursor;
                 decimal elapsed = Math.Max(0m, (decimal)time.Ticks - anchorTicks);
-                decimal advance = decimal.Floor(elapsed * (temporal ? 1000000000m : 30m) * speedHalves / ((decimal)time.Frequency * 2));
-                if (advance >= (decimal)Bounds.End - anchorCursor)
+                // Scale after the end check so even full-range ticks at 10x cannot overflow decimal.
+                decimal advance = elapsed * (temporal ? 1000000000m : 30m) / time.Frequency;
+                if (advance >= ((decimal)Bounds.End - anchorCursor) * 2 / speedHalves)
                 {
                     anchorCursor = Bounds.End;
                     anchorTicks = time.Ticks;
                     playing = false;
                     return anchorCursor;
                 }
-                return checked((long)(anchorCursor + advance));
+                return checked((long)(anchorCursor + decimal.Floor(advance * speedHalves / 2)));
             }
         }
 
@@ -77,7 +78,7 @@ namespace RerunXR.Client.Replay
 
         public void SetSpeed(double speed)
         {
-            if (speed != .5 && speed != 1 && speed != 2) throw new ArgumentOutOfRangeException(nameof(speed));
+            if (!PlaybackRates.IsSupported(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
             if (!navigable && speed != 1) throw new InvalidOperationException("Static navigation has fixed speed1");
             Reanchor();
             speedHalves = (int)(speed * 2);

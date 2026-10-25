@@ -35,6 +35,12 @@ static class RecordingLibraryChecks
         Check(resume!=null&&resume.Cursor==long.MinValue&&resume.Timeline==resumeTimeline&&resume.Speed==.5,"Resume preferences lost exact i64 state on restart");
         library.SaveResume(manifest.Identity,new RecordingResumeState(resumeTimeline,long.MaxValue,2));
         Check(library.ReadResume(manifest.Identity)!.Cursor==long.MaxValue&&library.ReadResume(manifest.Identity)!.Speed==2,"Atomic replacement lost exact cursor/speed");
+        foreach (double speed in new[] { .5, 1, 2, 3, 5, 10 })
+        {
+            library.SaveResume(manifest.Identity,new RecordingResumeState(resumeTimeline,long.MaxValue,speed));
+            Check(new RecordingLibrary(root,supported).ReadResume(manifest.Identity)?.Speed==speed,"Resume lost selectable playback speed");
+        }
+        try{new RecordingResumeState(resumeTimeline,0,4);throw new Exception("Unsupported resume speed accepted");}catch(ArgumentOutOfRangeException){}
         Check(library.ReadResume(new string('0',64))==null,"Another package inherited resume preferences");
         try{library.SaveResume(manifest.Identity,new RecordingResumeState("not-exported",0,1));throw new Exception("Unknown resume timeline saved");}catch(ArgumentException){}
         Check(library.ReadResume(manifest.Identity)!.Cursor==long.MaxValue,"Rejected resume changed previous preferences");

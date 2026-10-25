@@ -238,7 +238,7 @@ namespace RerunXR.Client
         }
         public async Task SetSpeedAsync(double speed, CancellationToken cancellation)
         {
-            if (speed != .5 && speed != 1 && speed != 2) throw new ArgumentOutOfRangeException(nameof(speed));
+            if (!PlaybackRates.IsSupported(speed)) throw new ArgumentOutOfRangeException(nameof(speed));
             if (!IsLocal) { await SendAsync(new { type = "time_request", speed }, cancellation); return; }
             cancellation.ThrowIfCancellationRequested();
             if (localClock == null) throw new InvalidOperationException("Local source is not open");

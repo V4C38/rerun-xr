@@ -33,6 +33,18 @@ var catalogUpdate=(JObject)update.DeepClone();catalogUpdate["entities"]=new JArr
 Check((uint)LiveRecordingDelta.Read(catalogCurrent,catalogUpdate).Recording["entities"]![1]!["entity_idx"]! ==7,"Live insertion changed old source identity");
 catalogUpdate["entities"]![1]!["entity_idx"]=9;Reject(()=>LiveRecordingDelta.Read(catalogCurrent,catalogUpdate));
 var prefs=new Prefs();var a=new PresentationPreferences(prefs,"app/a");var b=new PresentationPreferences(prefs,"app/b");a.SaveMapScale(.03f);a.SavePlaybackSpeed(2);Check(a.MapScale(1)==.03f&&b.MapScale(1)==1,"Application map scales collided");Check(b.PlaybackSpeed()==1&&a.PlaybackSpeed()==2,"Application replay speeds collided");Check(prefs.Keys.TrueForAll(key=>!key.Contains("app/a")&&!key.Contains("app/b")&&!key.Contains("token")),"Preference keys leaked source/session identity");
+foreach(float speed in new float[]{.5f,1,2,3,5,10})
+{
+    a.SavePlaybackSpeed(speed);Check(new PresentationPreferences(prefs,"app/a").PlaybackSpeed()==speed,"Saved speed did not round trip");
+    timeline.Apply(new TimeSnapshot{t=epoch,mode="playing",speed=speed,ts_server=200});
+    Check(timeline.Cursor(101,true)==epoch+(long)(speed*1_000_000_000d),"Host time extrapolation lost selectable speed");
+    Check(new ReplayResumePoint("original","recording",epoch,"playing",speed).Speed==speed,"Transport resume lost speed");
+}
+foreach(float speed in new float[]{0,.75f,4,16,float.NaN,float.PositiveInfinity})
+{
+    try{a.SavePlaybackSpeed(speed);throw new Exception("Unsupported speed preference accepted");}catch(ArgumentOutOfRangeException){}
+    Reject(()=>timeline.Apply(new TimeSnapshot{speed=speed}));
+}
 var session=new RerunXRSession();Check(session.Timeline.Current.mode=="paused"&&session.LiveSources.Sources.Count==0,"New session silently followed/restored source facts");session.Dispose();
 LiveTransportChecks.Run();
 Console.WriteLine("PASS: authoritative live cursor, source lifecycle/resync, negotiation, atomic precise metadata and per-application preferences");

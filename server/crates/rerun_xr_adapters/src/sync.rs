@@ -549,6 +549,9 @@ mod tests {
                 PlaybackSpeed::Half,
                 PlaybackSpeed::Normal,
                 PlaybackSpeed::Double,
+                PlaybackSpeed::Triple,
+                PlaybackSpeed::Quintuple,
+                PlaybackSpeed::Tenfold,
             ] {
                 let playback = Playback { mode, speed };
                 let update = first
@@ -573,7 +576,7 @@ mod tests {
             joined.playback,
             Some(Playback {
                 mode: PlaybackMode::Paused,
-                speed: PlaybackSpeed::Double
+                speed: PlaybackSpeed::Tenfold
             })
         );
         Ok(())

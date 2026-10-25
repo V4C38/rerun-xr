@@ -16,7 +16,7 @@ namespace RerunXR.Client.Packages
         public RecordingResumeState(string timeline,long cursor,double speed)
         {
             if(string.IsNullOrEmpty(timeline)||Encoding.UTF8.GetByteCount(timeline)>4096)throw new ArgumentException("Invalid resume timeline",nameof(timeline));
-            if(speed!=.5&&speed!=1&&speed!=2)throw new ArgumentOutOfRangeException(nameof(speed));
+            if(!PlaybackRates.IsSupported(speed))throw new ArgumentOutOfRangeException(nameof(speed));
             Timeline=timeline;Cursor=cursor;Speed=speed;
         }
     }

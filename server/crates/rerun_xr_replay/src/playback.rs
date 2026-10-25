@@ -9,7 +9,7 @@ pub struct PlaybackClock {
     bounds: [i64; 2],
     temporal: bool,
     playing: bool,
-    /// Half-units: 1/2, 2/2, or 4/2. Exact rate arithmetic avoids drift.
+    /// Half-units for all supported rates. Exact rate arithmetic avoids drift.
     speed_halves: u8,
 }
 impl PlaybackClock {
@@ -49,7 +49,7 @@ impl PlaybackClock {
     ) -> Result<Self> {
         let mut clock = Self::new(bounds, cursor, temporal, anchor)?;
         ensure!(
-            [0.5, 1., 2.].contains(&speed),
+            [0.5, 1., 2., 3., 5., 10.].contains(&speed),
             "Invalid shared playback speed"
         );
         clock.speed_halves = (speed * 2.) as u8;
@@ -87,8 +87,8 @@ impl PlaybackClock {
     }
     pub fn set_speed(&mut self, speed: f64, now: Instant) -> Result<()> {
         ensure!(
-            [0.5, 1., 2.].contains(&speed),
-            "Playback speed must be 0.5, 1 or 2"
+            [0.5, 1., 2., 3., 5., 10.].contains(&speed),
+            "Playback speed must be 0.5, 1, 2, 3, 5 or 10"
         );
         self.anchor_time = self.cursor(now);
         self.anchor = now;
@@ -157,6 +157,61 @@ mod tests {
         assert!(!clock.playing());
         assert!(clock.update_bounds([1, 0], now).is_err());
         assert_eq!(clock.cursor(now), i64::MAX - 90);
+        Ok(())
+    }
+    #[test]
+    fn every_rate_reanchors_exactly_and_rejects_invalid_without_mutation() -> Result<()> {
+        let now = Instant::now();
+        let epoch = 1_800_000_000_000_000_001;
+        for speed in [0.5, 1., 2., 3., 5., 10.] {
+            for temporal in [false, true] {
+                let units = if temporal { 1_000_000_000 } else { 30 };
+                let mut clock = PlaybackClock::from_shared(
+                    [epoch, epoch + 100_000_000_000],
+                    epoch,
+                    temporal,
+                    now,
+                    true,
+                    speed,
+                )?;
+                let next = now + Duration::from_secs(1);
+                let expected = epoch + (speed * units as f64) as i64;
+                assert_eq!(clock.cursor(next), expected);
+                assert_eq!(clock.speed(), speed);
+                for invalid in [
+                    f64::NAN,
+                    f64::INFINITY,
+                    f64::NEG_INFINITY,
+                    -1.,
+                    0.,
+                    0.75,
+                    4.,
+                    16.,
+                ] {
+                    assert!(clock.set_speed(invalid, next).is_err());
+                    assert_eq!(clock.cursor(next), expected);
+                    assert_eq!(clock.speed(), speed);
+                    assert!(
+                        PlaybackClock::from_shared([0, 100], 0, temporal, now, true, invalid)
+                            .is_err()
+                    );
+                }
+                clock.set_speed(10., next)?;
+                assert_eq!(clock.cursor(next), expected);
+                assert_eq!(
+                    clock.cursor(next + Duration::from_secs(1)),
+                    expected + units * 10
+                );
+                clock.set_playing(false, next + Duration::from_secs(1));
+                assert_eq!(
+                    clock.cursor(next + Duration::from_secs(2)),
+                    expected + units * 10
+                );
+                clock.seek(epoch, next + Duration::from_secs(2));
+                assert_eq!(clock.cursor(next + Duration::from_secs(3)), epoch);
+                assert_eq!(clock.speed(), 10.);
+            }
+        }
         Ok(())
     }
     #[test]

@@ -172,6 +172,32 @@ static class PackageChecks
 
     static void ClockChecks()
     {
+        double[] rates = { .5, 1, 2, 3, 5, 10 };
+        for (int index = 0; index < rates.Length; index++)
+        {
+            double speed = rates[index];
+            Check(PlaybackRates.Next(speed) == rates[(index + 1) % rates.Length], "Speed selector order");
+            foreach (bool temporal in new[] { false, true })
+            {
+                const long epoch = 1_800_000_000_000_000_001;
+                var source = new FakeTime();
+                var exact = new LocalReplayClock(new TimelineDefinition { name = "source", time_type = temporal ? "temporal" : "sequence", range = new[] { epoch, epoch + 100_000_000_000 } }, source);
+                exact.SetSpeed(speed); exact.SetPlaying(true); source.Ticks += source.Frequency;
+                long expected = epoch + (long)(speed * (temporal ? 1_000_000_000 : 30));
+                Check(exact.Cursor == expected && exact.Speed == speed, "Selectable speed changed exact source-time progression");
+                exact.SetSpeed(10); Check(exact.Cursor == expected, "Playing speed change jumped source time");
+                source.Ticks += source.Frequency;
+                Check(exact.Cursor == expected + (temporal ? 10_000_000_000 : 300), "Playing speed change did not reanchor");
+                exact.SetPlaying(false); long paused = exact.Cursor; source.Ticks += source.Frequency;
+                Check(exact.Cursor == paused, "Pause advanced high-rate playback");
+                exact.Seek(epoch); Check(exact.Cursor == epoch && exact.Speed == 10, "Reverse seek changed retained speed");
+            }
+        }
+        foreach (double invalid in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, -1, 0, .75, 1.25, 4, 16 })
+        {
+            Check(!PlaybackRates.IsSupported(invalid), "Unsupported speed advertised");
+            Reject(() => PlaybackRates.Next(invalid));
+        }
         var time = new FakeTime();
         var clock = new LocalReplayClock(new TimelineDefinition { name = "log_time", time_type = "temporal", range = new[] { long.MinValue, long.MaxValue } }, time);
         clock.SetPlaying(true); time.Ticks = 3;
@@ -197,7 +223,7 @@ static class PackageChecks
         Check(navigation.Cursor == 0 && navigation.Speed == 1 && !navigation.Playing, "Static clock mutated");
         var extremeTime = new FakeTime { Ticks = long.MinValue, Frequency = 1 };
         var extreme = new LocalReplayClock(new TimelineDefinition { name = "log_time", time_type = "temporal", range = new[] { long.MinValue, long.MaxValue } }, extremeTime);
-        extreme.SetSpeed(2); extreme.SetPlaying(true); extremeTime.Ticks = long.MaxValue;
+        extreme.SetSpeed(10); extreme.SetPlaying(true); extremeTime.Ticks = long.MaxValue;
         Check(extreme.Cursor == long.MaxValue && !extreme.Playing, "Full-range monotonic delta overflowed");
     }
 
@@ -285,7 +311,7 @@ static class PackageChecks
                 Console.WriteLine("PASS: local suspension freezes background elapsed time, admissions and committed candidates while preserving speed/play intent");
             }
             int lookaheadRuns=0;
-            foreach(double speed in new[]{.5,1.0,2.0}){
+            foreach(double speed in new[]{.5,1.0,2.0,3.0,5.0,10.0}){
                 await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
                 await session.SetSpeedAsync(speed,default);await session.SetPlayingAsync(true,default);
                 await session.AdvanceLocalAsync(default);

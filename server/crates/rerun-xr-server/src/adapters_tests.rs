@@ -78,7 +78,7 @@ async fn production_two_client_clock_intents_transactional_no_echo_and_source_co
     // Exact same cursor, only explicit modes/speeds change. All authoritative
     // resulting clocks must propagate despite unchanged source time.
     let mut revision = 1;
-    for (index, speed) in [0.5, 1., 2.].into_iter().enumerate() {
+    for (index, speed) in [0.5, 1., 2., 3., 5., 10.].into_iter().enumerate() {
         command(
             &mut a,
             json!({"type":"time_request","mode":"paused","speed":speed}),
@@ -214,7 +214,7 @@ async fn production_live_peers_share_all_nine_clock_modes_without_echo() -> Resu
         revision = ack["update"]["revision"].as_u64().unwrap();
     }
     for mode in ["paused", "playing", "follow_live"] {
-        for speed in [0.5, 1., 2.] {
+        for speed in [0.5, 1., 2., 3., 5., 10.] {
             let mut frame = json!({"type":"time_request","mode":mode,"speed":speed});
             if mode != "follow_live" {
                 frame["timeline"] = json!("frame");

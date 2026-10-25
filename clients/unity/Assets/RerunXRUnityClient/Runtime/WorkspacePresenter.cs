@@ -549,7 +549,7 @@ namespace RerunXR.Presentation
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
             var current = Session.Timeline.Current;
             AudioRenderer?.MuteImmediately();
-            var next = current.speed < .75 ? 1.0 : current.speed < 1.5 ? 2.0 : .5;
+            var next = PlaybackRates.Next(current.speed);
             presentationPreferences?.SavePlaybackSpeed((float)next);
             ExecuteReplayControl((session,cancellation)=>session.SetSpeedAsync(next,cancellation));
         }

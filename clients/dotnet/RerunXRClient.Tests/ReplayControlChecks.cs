@@ -27,6 +27,11 @@ static class ReplayControlChecks
             await Send("{\"type\":\"recordings\",\"recordings\":[{\"store_id\":\"Recording:A\",\"name\":\"A\",\"source\":\"snapshot\",\"state\":\"ready\"},{\"store_id\":\"Recording:B\",\"name\":\"B\",\"source\":\"snapshot\",\"state\":\"loading\"}]}");
             await Send("{\"type\":\"recording\",\"store_id\":\"Recording:A\",\"timelines\":[{\"name\":\"replay\",\"range\":[9007199254740993,9007199254741093],\"time_type\":\"sequence\",\"playback_rate\":30}]}");
             await Send("{\"type\":\"time\",\"timeline\":\"replay\",\"t\":9007199254741093,\"mode\":\"paused\",\"speed\":2,\"ts_server\":0}");
+            foreach(double speed in new[]{.5,1.0,2.0,3.0,5.0,10.0})
+            {
+                var rate=await Read(socket,timeout.Token);
+                Check((string?)rate["type"]=="time_request"&&(double?)rate["speed"]==speed&&rate["mode"]==null,"Playback speed numeric wire changed");
+            }
             var rates=await Read(socket,timeout.Token);Check((string?)rates["type"]=="budget_request"&&(int?)rates["rates"]?["points"]==7&&(int?)rates["rates"]?["graphs"]==5,"Typed class rates changed on wire");
             var count=await Read(socket,timeout.Token);Check((int?)count["budgets"]?["max_splats"]==1234&&count["budgets"]?["max_splat_sh_degree"]==null,"Splat count altered degree");
             var degree=await Read(socket,timeout.Token);Check((int?)degree["budgets"]?["max_splat_sh_degree"]==2&&degree["budgets"]?["max_splats"]==null,"Splat degree altered density");
@@ -40,6 +45,8 @@ static class ReplayControlChecks
         await Reject<ArgumentOutOfRangeException>(()=>session.SetSplatQualityAsync(null,null,default));await Reject<ArgumentOutOfRangeException>(()=>session.SetSplatQualityAsync(0,null,default));await Reject<ArgumentOutOfRangeException>(()=>session.SetSplatQualityAsync(null,4,default));
         await Reject<ArgumentException>(()=>session.SelectRecordingAsync("Recording:B",default));await Reject<ArgumentException>(()=>session.SelectRecordingAsync("unknown",default));
         using var canceled=new CancellationTokenSource();canceled.Cancel();await Reject<OperationCanceledException>(()=>session.SelectRecordingAsync("Recording:A",canceled.Token));
+        foreach(double speed in new[]{double.NaN,double.PositiveInfinity,0,.75,4,16})await Reject<ArgumentOutOfRangeException>(()=>session.SetSpeedAsync(speed,default));
+        foreach(double speed in new[]{.5,1.0,2.0,3.0,5.0,10.0})await session.SetSpeedAsync(speed,timeout.Token);
         var mutable=new Dictionary<string,int>{{"points",7},{"graphs",5}};var sent=session.SetClassRatesAsync(mutable,timeout.Token);mutable["points"]=1;await sent;
         await session.SetSplatQualityAsync(1234,null,timeout.Token);await session.SetSplatQualityAsync(null,2,timeout.Token);await session.SelectRecordingAsync("Recording:A",timeout.Token);await session.SetPlayingAsync(true,timeout.Token);await server;
         Console.WriteLine("PASS: typed replay quality/recording controls validate before send, own mutable inputs and preserve exact real WebSocket requests");

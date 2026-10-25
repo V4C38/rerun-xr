@@ -18,7 +18,7 @@ namespace RerunXR.Client
         public ReplayResumePoint(string storeId,string timeline,long cursor,string mode,double speed)
         {
             if (string.IsNullOrWhiteSpace(storeId)||storeId.Length>2048||storeId.Any(char.IsControl)||string.IsNullOrWhiteSpace(timeline)||timeline.Length>4096||timeline.Any(char.IsControl)||
-                (mode!="paused"&&mode!="playing"&&mode!="follow_live")||double.IsNaN(speed)||double.IsInfinity(speed)||speed<=0)
+                (mode!="paused"&&mode!="playing"&&mode!="follow_live")||!PlaybackRates.IsSupported(speed))
                 throw new ArgumentException("Invalid original source resume point");
             StoreId=storeId;Timeline=timeline;Cursor=cursor;Mode=mode;Speed=speed;
         }

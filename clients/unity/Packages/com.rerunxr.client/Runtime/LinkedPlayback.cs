@@ -31,7 +31,7 @@ namespace RerunXR.Client
                 if(!(playback is JObject state)||state["mode"]?.Type!=JTokenType.String)throw new InvalidDataException("Invalid link playback");
                 switch((string?)state["mode"]) { case "paused":mode=LinkedPlaybackMode.Paused;break;case "playing":mode=LinkedPlaybackMode.Playing;break;case "follow_live":mode=LinkedPlaybackMode.FollowLive;break;default:throw new InvalidDataException("Invalid linked playback mode"); }
                 var rate=state["speed"];if(rate?.Type!=JTokenType.Integer&&rate?.Type!=JTokenType.Float)throw new InvalidDataException("Invalid linked speed");
-                speed=(double)rate!;if(speed!=.5&&speed!=1&&speed!=2)throw new InvalidDataException("Unsupported linked speed");
+                speed=(double)rate!;if(!PlaybackRates.IsSupported(speed))throw new InvalidDataException("Unsupported linked speed");
             }
             return new LinkedClock(group,store,timeline,revision,time,mode,speed);
         }

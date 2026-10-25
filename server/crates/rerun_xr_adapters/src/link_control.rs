@@ -1,6 +1,6 @@
 //! Per-socket link controls use authoritative session cursors, never client-supplied source coordinates.
 use crate::{
-    links::{Authority, ClockIntent, Cursor, Playback, PlaybackMode, PlaybackSpeed, Update},
+    links::{Authority, ClockIntent, Cursor, Playback, PlaybackMode, Update},
     sync::{Broker, Member},
 };
 use anyhow::{Result, ensure};
@@ -147,7 +147,7 @@ impl Controller {
 pub fn encode(update: &Update) -> Value {
     let playback = update.playback.map(|p| json!({
         "mode": match p.mode { PlaybackMode::Paused => "paused", PlaybackMode::Playing => "playing", PlaybackMode::FollowLive => "follow_live" },
-        "speed": match p.speed { PlaybackSpeed::Half => 0.5, PlaybackSpeed::Normal => 1.0, PlaybackSpeed::Double => 2.0 },
+        "speed": p.speed.rate(),
     }));
     json!({"group":update.group,"revision":update.revision,"store_id":update.cursor.store_id,"timeline":update.cursor.timeline,"time":update.cursor.time,"playback":playback})
 }
@@ -155,6 +155,7 @@ pub fn encode(update: &Update) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::links::PlaybackSpeed;
     fn cursor(time: i64) -> Cursor {
         Cursor {
             store_id: "Recording:original:uuid".into(),
@@ -164,6 +165,29 @@ mod tests {
     }
     fn join(id: u64) -> Value {
         json!({"type":"link_request","action":"join","request_id":id,"group":"shared","authority":"clients","desktop":false})
+    }
+    #[test]
+    fn all_numeric_rates_round_trip_through_link_types_and_encoding() -> Result<()> {
+        for rate in [0.5, 1., 2., 3., 5., 10.] {
+            let broker = Broker::default();
+            let mut owner = Controller::new(&broker)?;
+            let speed = PlaybackSpeed::from_rate(rate)?;
+            assert_eq!(speed.rate(), rate);
+            let ack = owner.request_clock(
+                join(1),
+                cursor(9007199254740993),
+                Playback {
+                    mode: PlaybackMode::Playing,
+                    speed,
+                },
+                false,
+            )?;
+            assert_eq!(ack["update"]["playback"]["speed"], rate);
+        }
+        for rate in [f64::NAN, f64::INFINITY, -1., 0., 0.75, 4., 16.] {
+            assert!(PlaybackSpeed::from_rate(rate).is_err());
+        }
+        Ok(())
     }
     #[test]
     fn encoded_clock_is_exact_and_source_change_revokes_mode_updates() {

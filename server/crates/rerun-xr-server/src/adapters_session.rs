@@ -78,11 +78,7 @@ impl Owner {
                         let sampled = state.mode == PlaybackMode::FollowLive
                             || (state.mode == PlaybackMode::Playing
                                 && state.speed != PlaybackSpeed::Normal);
-                        let speed = match state.speed {
-                            PlaybackSpeed::Half => 0.5,
-                            PlaybackSpeed::Normal => 1.,
-                            PlaybackSpeed::Double => 2.,
-                        };
+                        let speed = state.speed.rate();
                         let time = if state.mode == PlaybackMode::FollowLive {
                             info.range[1]
                         } else {
@@ -262,11 +258,7 @@ fn intent(session: &ClientSession) -> Result<ClockIntent> {
         .as_ref()
         .context("No authoritative source clock")?;
     let (time, anchor) = clock.anchor();
-    let speed = match clock.speed() {
-        0.5 => PlaybackSpeed::Half,
-        2. => PlaybackSpeed::Double,
-        _ => PlaybackSpeed::Normal,
-    };
+    let speed = PlaybackSpeed::from_rate(clock.speed())?;
     Ok(ClockIntent {
         cursor: Cursor {
             store_id,
@@ -302,11 +294,7 @@ pub fn import(session: &mut ClientSession, update: &Update, hub: &StoreHub) -> R
             p.mode != PlaybackMode::FollowLive || session.live_negotiated,
             "Follow-live requires a negotiated live source"
         );
-        let speed = match p.speed {
-            PlaybackSpeed::Half => 0.5,
-            PlaybackSpeed::Normal => 1.,
-            PlaybackSpeed::Double => 2.,
-        };
+        let speed = p.speed.rate();
         session.follow_live = p.mode == PlaybackMode::FollowLive;
         playback::PlaybackClock::from_shared(
             info.range,

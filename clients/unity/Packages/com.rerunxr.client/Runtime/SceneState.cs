@@ -229,7 +229,7 @@ namespace RerunXR.Client
         public TimeSnapshot Current { get; private set; } = new TimeSnapshot();
         public double ServerOffset { get; private set; }
         public void Synchronize(double echoedClient, double server, double receivedClient) => ServerOffset = server - (echoedClient + receivedClient) * 0.5;
-        public void Apply(TimeSnapshot snapshot) { if (snapshot==null || (snapshot.mode!="paused" && snapshot.mode!="playing" && snapshot.mode!="follow_live") || double.IsNaN(snapshot.speed) || double.IsInfinity(snapshot.speed) || snapshot.speed<=0 || double.IsNaN(snapshot.ts_server) || double.IsInfinity(snapshot.ts_server)) throw new InvalidDataException("Invalid authoritative time"); Current = snapshot; }
+        public void Apply(TimeSnapshot snapshot) { if (snapshot==null || (snapshot.mode!="paused" && snapshot.mode!="playing" && snapshot.mode!="follow_live") || !PlaybackRates.IsSupported(snapshot.speed) || double.IsNaN(snapshot.ts_server) || double.IsInfinity(snapshot.ts_server)) throw new InvalidDataException("Invalid authoritative time"); Current = snapshot; }
         public long Cursor(double nowClient, bool temporal, double playbackRate = 30)
         {
             if (Current.mode != "playing") return Current.t;

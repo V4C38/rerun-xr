@@ -15,6 +15,32 @@ pub enum PlaybackSpeed {
     Half,
     Normal,
     Double,
+    Triple,
+    Quintuple,
+    Tenfold,
+}
+impl PlaybackSpeed {
+    pub fn rate(self) -> f64 {
+        match self {
+            Self::Half => 0.5,
+            Self::Normal => 1.,
+            Self::Double => 2.,
+            Self::Triple => 3.,
+            Self::Quintuple => 5.,
+            Self::Tenfold => 10.,
+        }
+    }
+    pub fn from_rate(rate: f64) -> Result<Self> {
+        match rate {
+            0.5 => Ok(Self::Half),
+            1. => Ok(Self::Normal),
+            2. => Ok(Self::Double),
+            3. => Ok(Self::Triple),
+            5. => Ok(Self::Quintuple),
+            10. => Ok(Self::Tenfold),
+            _ => anyhow::bail!("Unsupported playback speed"),
+        }
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Playback {

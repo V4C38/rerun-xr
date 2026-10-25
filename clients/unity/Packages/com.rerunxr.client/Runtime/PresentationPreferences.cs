@@ -46,21 +46,21 @@ namespace RerunXR.Client
         }
         public float PlaybackSpeed(float fallback=1)
         {
-            if(!Positive(fallback)||fallback>16)throw new ArgumentOutOfRangeException(nameof(fallback));float value;
+            if(!PlaybackRates.IsSupported(fallback))throw new ArgumentOutOfRangeException(nameof(fallback));float value;
             if(preferences!=null)
             {
                 if(!preferences.TryPlaybackSpeed(application,out value))
                 {
                     value=preferences.CanMigrateLegacy(application)?store.GetFloat(prefix+"playbackSpeed",float.NaN):float.NaN;
-                    if(Positive(value)&&value<=16)preferences.SavePlaybackSpeed(application,value);
+                    if(PlaybackRates.IsSupported(value))preferences.SavePlaybackSpeed(application,value);
                 }
             }
             else value=store.GetFloat(prefix+"playbackSpeed",float.NaN);
-            return Positive(value)&&value<=16?value:fallback;
+            return PlaybackRates.IsSupported(value)?value:fallback;
         }
         public void SavePlaybackSpeed(float value)
         {
-            if(!Positive(value)||value>16)throw new ArgumentOutOfRangeException(nameof(value));
+            if(!PlaybackRates.IsSupported(value))throw new ArgumentOutOfRangeException(nameof(value));
             if(preferences!=null)preferences.SavePlaybackSpeed(application,value);else store.SetFloat(prefix+"playbackSpeed",value);
         }
     }

@@ -69,7 +69,7 @@ namespace RerunXR.Client
         }
         static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
         static bool ScaleValid(float value)=>Finite(value)&&value>0&&value<=1000;
-        static bool SpeedValid(float value)=>Finite(value)&&value>0&&value<=16;
+        static bool SpeedValid(float value)=>PlaybackRates.IsSupported(value);
         static bool HashValid(string value)=>value.Length==64&&value.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
         static void Fields(JObject value,params string[] names)
         {

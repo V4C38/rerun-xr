@@ -50,4 +50,11 @@ class LifecycleOracleTests(unittest.TestCase):
         self.assertEqual(oracle.lifecycle_boundaries(),[])
         self.assertEqual(len(module.lifecycle_missing(oracle,None,'abc')),3)
 
+    def test_coincident_actions_cannot_mask_broken_expiry_or_deleteall(self):
+        for action in [0,2,3]:
+            oracle=self.oracle([(0,0,'/m','',1,10),(10,action,'/m','',1,0)])
+            self.assertEqual(oracle.lifecycle_boundaries(),[])
+        oracle=self.oracle([(0,0,'/m','',1,0),(10,2,'/m','',1,0),(10,3,'/m','',0,0)])
+        self.assertEqual(oracle.lifecycle_boundaries(),[])
+
 if __name__=='__main__':unittest.main()

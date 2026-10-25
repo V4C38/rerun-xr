@@ -119,7 +119,8 @@ receipt (`classification: "real-world-recording"`, `sha256`, `source_url`,
 a server. Missing inputs write `missing_authentic_evidence` and exit 2. A qualified
 recording is then checked over the public wire at expiry/DELETEALL minus one
 nanosecond, the exact boundary and plus one nanosecond, with reverse/repeat seeks.
-Replacement generations cannot qualify an old expiry. Namespace DELETEALL also
+Replacement generations cannot qualify an old expiry. Coincident replaces/deletes
+or a simultaneous expiry cannot mask a broken lifecycle operation. Namespace DELETEALL also
 requires a receipt confirming the source version's namespace scope. Supplemental
 oracle unit tests exercise these rules; their generated in-memory events provide
 no authentic recording evidence.

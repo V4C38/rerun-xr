@@ -192,13 +192,17 @@ class MarkerOracle:
         return {key:event for key,event in active.items() if event['lifetime'] <= 0 or cursor < event['log_time']+event['lifetime']}
 
     def lifecycle_boundaries(self):
-        """Original event boundaries; old generations cannot qualify an expiry."""
+        """Original boundaries with an effect distinguishable from other actions."""
+        def affects(action, state):
+            return (action['action'] in (0,2) and action['path']==state['path']) or (action['action']==3 and action['topic']==state['topic'] and (not action['namespace'] or action['namespace']==state['namespace']))
         result = []
         for event in self.events:
             if event['action'] == 0 and event['lifetime'] > 0:
                 if sum(item['kind']=='expiry' for item in result) >= 8: continue
                 time = event['log_time'] + event['lifetime']
                 if not -(1 << 63) < time < (1 << 63)-1: continue
+                # A coincident replacement/DELETE/DELETEALL would hide a broken TTL.
+                if any(other['log_time']==time and affects(other,event) for other in self.events): continue
                 before, after = self.active(time-1), self.active(time)
                 if before.get(event['path'], {}).get('ordinal') == event['ordinal'] and after.get(event['path'], {}).get('ordinal') != event['ordinal']:
                     if sum(item['kind']=='expiry' for item in result) < 8:
@@ -207,7 +211,7 @@ class MarkerOracle:
                 if sum(item['kind']=='deleteall' for item in result) >= 8: continue
                 time=event['log_time']
                 if not -(1 << 63) < time < (1 << 63)-1: continue
-                affected=[path for path,old in self.active(time-1).items() if old['topic']==event['topic'] and (not event['namespace'] or old['namespace']==event['namespace'])]
+                affected=[path for path,old in self.active(time-1).items() if affects(event,old) and (old['lifetime']<=0 or old['log_time']+old['lifetime']>time) and not any(other['log_time']==time and other['ordinal']!=event['ordinal'] and affects(other,old) for other in self.events)]
                 if affected and sum(item['kind']=='deleteall' for item in result) < 8:
                     result.append(dict(kind='deleteall',time=time,cursors=[time-1,time,time+1],source_event=event['ordinal'],affected=sorted(affected)))
         return result
@@ -467,7 +471,11 @@ async def verify_markers(peer,args):
     missing=[]
     if not any(e['lifetime']>0 for e in oracle.events):missing.append('authentic finite-lifetime Marker events')
     if not oracle.actions[3]:missing.append('authentic Marker DELETEALL events')
-    return dict(source=str(args.marker_mcap),sha256=sha(args.marker_mcap),license='CC-BY-4.0',
+    source_sha=sha(args.marker_mcap)
+    receipt=json.loads(args.lifecycle_source_receipt.read_text()) if args.lifecycle_source_receipt else {}
+    license=receipt.get('license') if receipt.get('sha256')==source_sha else None
+    if not license:license='CC-BY-4.0' if source_sha=='9855f15293e6d4f12c792ee275d2ebfe07d63c628946cc002006480a0c3d871a' else 'unverified; consult original publisher'
+    return dict(source=str(args.marker_mcap),sha256=source_sha,license=license,
                 messages=oracle.messages,events=len(oracle.events),actions=dict(oracle.actions),marker_types=dict(oracle.kinds),
                 unconverted_and_invalid_source_cards=len(warning_cards),
                 roots=sorted(oracle.roots),verified_transports=sorted(verified_kinds),

@@ -6,7 +6,7 @@ pub fn assets(
     assets: Vec<rerun_xr_ingest::assets::AssetEntity>,
     quotas: &mut impl Iterator<Item = usize>,
     poses: &pose_session::Plan,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     decimated: &mut Vec<u32>,
 ) -> Result<Vec<Value>> {
     let mut output = Vec::new();
@@ -84,7 +84,7 @@ pub fn annotations(
     hub: &mut StoreHub,
     options: &rerun_xr_ingest::pose_options::GeometryOptions,
     entities: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     decimated: &mut Vec<u32>,
 ) -> Result<()> {
     let store = client.store.as_deref().context("No recording")?;
@@ -144,7 +144,7 @@ pub fn annotations(
 }
 
 fn insert(
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     fourcc: [u8; 4],
     minor: u16,
     idx: u32,
@@ -161,7 +161,8 @@ fn insert(
                 entity_idx: idx,
                 payload_len: payload.len().try_into()?,
             }
-            .encode(&payload)?,
+            .encode(&payload)?
+            .into(),
         );
     }
     Ok(id)

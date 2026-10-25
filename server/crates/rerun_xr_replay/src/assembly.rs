@@ -6,12 +6,12 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 /// One immutable scalar resource may back independent cloud and panel instances.
-pub fn scalar_record(
+pub fn scalar_record<B: From<Vec<u8>>>(
     path: &str,
     entity_idx: u32,
     panel: &rerun_xr_ingest::depth::DepthPanel,
     panel_visible: bool,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut HashMap<u64, B>,
 ) -> Result<Value> {
     let payload = panel.tile.encode()?;
     let id = blob_id(*b"DPTH", &payload);
@@ -25,7 +25,8 @@ pub fn scalar_record(
             entity_idx,
             payload_len: payload.len() as u32,
         }
-        .encode(&payload)?,
+        .encode(&payload)?
+        .into(),
     );
     Ok(
         json!({"entity_idx":entity_idx,"view_id":0,"kind":"depth_panel","blob_ids":[id],"pos":[0,0,0],"quat":[0,0,0,1],"scale":[1,1,1],

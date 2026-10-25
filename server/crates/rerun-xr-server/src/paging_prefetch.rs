@@ -12,17 +12,14 @@ use rerun_xr_ingest::paging::{
     snapshot::PageCache,
 };
 use serde_json::{Value, json};
-use std::{
-    collections::{HashMap, HashSet},
-    sync::Arc,
-};
+use std::{collections::HashSet, sync::Arc};
 pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 pub struct Prefetched {
     pub ticket: PageTicket,
     pub store: String,
     pub timeline: String,
     pub anchor: i64,
-    pub blobs: HashMap<u64, Vec<u8>>,
+    pub blobs: crate::shared_blob::BlobMap,
     pub _lease: Arc<PageCharge>,
 }
 impl Prefetched {
@@ -157,7 +154,7 @@ pub async fn prepare(
     }
     let mut lease = source.budget.reserve(MAX_BYTES + 8192)?;
     let primary_ids = ids(primary);
-    let mut blobs = HashMap::new();
+    let mut blobs = crate::shared_blob::BlobMap::new();
     let mut bytes = 0u64;
     // A pending current query always wins. Large/native conversion families
     // defer to the authoritative pipeline instead of speculative work stealing

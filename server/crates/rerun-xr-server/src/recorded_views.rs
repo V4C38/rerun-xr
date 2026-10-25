@@ -243,7 +243,7 @@ pub fn prepare_parts(
     hub: &mut StoreHub,
     entities: &mut Vec<Value>,
     pinholes: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     point_budget: usize,
     poses: &pose_session::Plan,
 ) -> Result<()> {
@@ -301,8 +301,8 @@ pub fn prepare_parts(
 fn remap_series_frames(
     part: &mut Value,
     view: u32,
-    blobs: &mut HashMap<u64, Vec<u8>>,
-    retained: &HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
+    retained: &crate::shared_blob::BlobMap,
 ) -> Result<()> {
     let mut next = Vec::new();
     for id in part["blob_ids"]

@@ -1,9 +1,10 @@
 use super::{adaptation::Report, policy::Limit, pose::Poses, transport::Admission};
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
-use std::{collections::BTreeMap, fmt};
+use std::{collections::BTreeMap, fmt, sync::Arc};
 #[derive(Clone)]
 pub struct State<A = ()> {
+    pub working: Option<Arc<super::WorkingArena>>,
     pub request_id: Option<u64>,
     pub account: Option<A>,
     pub native_costs: BTreeMap<u32, u64>,
@@ -104,6 +105,7 @@ impl<A: Clone> State<A> {
 impl<A> Default for State<A> {
     fn default() -> Self {
         Self {
+            working: None,
             request_id: None,
             account: None,
             native_costs: BTreeMap::new(),

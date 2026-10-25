@@ -42,7 +42,7 @@ pub(crate) struct ClientSession {
     pub(crate) volume_encoded: std::collections::BTreeMap<u64, (u64, Arc<Vec<u8>>)>,
     pub(crate) min_rate: f64,
     pub(crate) entities: HashMap<String, u32>,
-    pub(crate) blobs: Arc<HashMap<u64, Vec<u8>>>,
+    pub(crate) blobs: Arc<crate::shared_blob::BlobMap>,
     pub(crate) paging_lease: Option<Arc<rerun_xr_ingest::paging::budget::PageCharge>>,
     pub(crate) replay_prefetch: bool,
     pub(crate) blob_recency: Vec<u64>,
@@ -145,7 +145,7 @@ impl Default for ClientSession {
             volume_encoded: Default::default(),
             min_rate: 1.0,
             entities: HashMap::new(),
-            blobs: Arc::new(HashMap::new()),
+            blobs: Arc::new(crate::shared_blob::BlobMap::new()),
             paging_lease: None,
             replay_prefetch: false,
             blob_recency: Vec::new(),
@@ -507,7 +507,7 @@ impl ClientSession {
         self.store = Some(store.clone());
         self.visible = true;
         self.blob_recency.clear();
-        self.blobs = Arc::new(HashMap::new());
+        self.blobs = Arc::new(crate::shared_blob::BlobMap::new());
         self.paging_lease = None;
         self.selection_offers.clear();
         self.entities.clear();
@@ -613,7 +613,7 @@ impl ClientSession {
             return Ok(density_frames);
         }
         let spatial_visible = self.layout.is_none() || self.subscribed.contains(&0);
-        let mut blobs = HashMap::new();
+        let mut blobs = crate::shared_blob::BlobMap::new();
         let all_paths = hub
             .catalog()
             .into_iter()
@@ -1361,7 +1361,8 @@ impl ClientSession {
                         entity_idx,
                         payload_len: payload.len().try_into()?,
                     }
-                    .encode(&payload)?,
+                    .encode(&payload)?
+                    .into(),
                 );
                 resources.push(id);
                 layers.push(json!({"blob_id":id,"source_kind":layer.source_kind,"sample_time":layer.sample_time,"source_resolution":layer.source_resolution,"opacity":layer.opacity,"draw_order":layer.draw_order,"filter":layer.filter,"image_from_pixel":layer.image_from_pixel,"source_hz":layer.source_hz,"delivered_hz":layer.delivered_hz,"density_method":layer.density_method,"source_range":layer.source_range,"source_format":layer.source_format}));
@@ -1475,7 +1476,7 @@ impl ClientSession {
                     );
                 }
                 let kind = if let Some(tile) = entity.lines {
-                    count = tile.strips.iter().map(Vec::len).sum::<usize>();
+                    count = tile.strips.iter().map(|bytes| bytes.len()).sum::<usize>();
                     source = count;
                     if !tile.legacy_compatible() && !self.line_radii {
                         count = 0;
@@ -2264,7 +2265,7 @@ impl ClientSession {
         decimated.sort_unstable();
         decimated.dedup();
         // Retain previous frames while requests for the preceding scene are in flight.
-        let current_bytes: usize = blobs.values().map(Vec::len).sum();
+        let current_bytes: usize = blobs.values().map(|bytes| bytes.len()).sum();
         ensure!(
             current_bytes <= 256 * 1024 * 1024,
             "Visible scene exceeds server blob budget"

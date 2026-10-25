@@ -144,10 +144,10 @@ impl SceneParts {
         );
         Ok(next)
     }
-    pub fn retained_footprint(
+    pub fn retained_footprint<B: AsRef<[u8]>>(
         &self,
         due: &BTreeSet<DeliveryKey>,
-        blobs: &HashMap<u64, Vec<u8>>,
+        blobs: &HashMap<u64, B>,
     ) -> Result<Footprint> {
         let mut result = Footprint::default();
         let mut ids = BTreeSet::new();
@@ -268,7 +268,8 @@ impl SceneParts {
         for id in ids {
             let bytes = blobs
                 .get(&id)
-                .context("Retained scene resource unavailable")?;
+                .context("Retained scene resource unavailable")?
+                .as_ref();
             if bytes.starts_with(b"SPLT") {
                 result.splat_bytes = result
                     .splat_bytes
@@ -315,10 +316,10 @@ impl SceneParts {
     }
     /// Preserve immutable resources referenced by the retained, slower presentations. Incoming
     /// resources with the same content ID must have identical bytes; collisions are fatal.
-    pub fn retain_resources(
+    pub fn retain_resources<B: AsRef<[u8]> + Clone>(
         &self,
-        blobs: &mut HashMap<u64, Vec<u8>>,
-        previous: &HashMap<u64, Vec<u8>>,
+        blobs: &mut HashMap<u64, B>,
+        previous: &HashMap<u64, B>,
     ) -> Result<()> {
         let mut ids = BTreeSet::new();
         for part in self.groups.values().flat_map(|parts| parts.iter()) {
@@ -326,14 +327,17 @@ impl SceneParts {
         }
         for id in ids {
             match (blobs.get(&id), previous.get(&id)) {
-                (Some(a), Some(b)) => ensure!(
-                    a == b
-                        || (a.len() >= 24
-                            && b.len() >= 24
-                            && a[..16] == b[..16]
-                            && a[20..] == b[20..]),
-                    "Immutable resource changed bytes for the same blob ID"
-                ),
+                (Some(a), Some(b)) => {
+                    ensure!(
+                        a.as_ref() == b.as_ref()
+                            || (a.as_ref().len() >= 24
+                                && b.as_ref().len() >= 24
+                                && a.as_ref()[..16] == b.as_ref()[..16]
+                                && a.as_ref()[20..] == b.as_ref()[20..]),
+                        "Immutable resource changed bytes for the same blob ID"
+                    );
+                    blobs.insert(id, b.clone());
+                }
                 (None, Some(bytes)) => {
                     blobs.insert(id, bytes.clone());
                 }
@@ -344,6 +348,13 @@ impl SceneParts {
             }
         }
         Ok(())
+    }
+    pub fn required_resources(&self) -> Result<BTreeSet<u64>> {
+        let mut ids = BTreeSet::new();
+        for part in self.groups.values().flat_map(|parts| parts.iter()) {
+            resource_ids(part, &mut ids)?;
+        }
+        Ok(ids)
     }
 }
 #[derive(Default)]
@@ -444,7 +455,7 @@ mod tests {
         let original = SceneParts::default().prepare(vec![part(1, "mesh", 20)], None)?;
         assert!(
             original
-                .retain_resources(&mut HashMap::new(), &HashMap::new())
+                .retain_resources(&mut HashMap::<u64, Vec<u8>>::new(), &HashMap::new())
                 .is_err()
         );
         assert!(

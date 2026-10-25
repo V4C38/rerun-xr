@@ -79,6 +79,35 @@ pub struct PageCharge {
     bytes: u64,
 }
 impl PageCharge {
+    /// Transfer ownership inside an admitted arena without changing process usage.
+    /// Both resulting leases remain charged until their respective owners retire.
+    pub fn split(&mut self, bytes: u64) -> Result<Arc<Self>> {
+        ensure!(
+            bytes <= self.bytes,
+            "Cannot split beyond admitted reservation"
+        );
+        self.bytes -= bytes;
+        Ok(Arc::new(Self {
+            budget: self.budget.clone(),
+            bytes,
+        }))
+    }
+    /// Return a uniquely owned child after its temporary allocations retire.
+    pub fn merge(&mut self, mut child: Arc<Self>) -> Result<()> {
+        ensure!(
+            Arc::ptr_eq(&self.budget, &child.budget),
+            "Cannot merge different process budgets"
+        );
+        let child = Arc::get_mut(&mut child)
+            .ok_or_else(|| anyhow::anyhow!("Cannot merge a borrowed reservation"))?;
+        let total = self
+            .bytes
+            .checked_add(child.bytes)
+            .ok_or_else(|| anyhow::anyhow!("Reservation merge overflow"))?;
+        child.bytes = 0;
+        self.bytes = total;
+        Ok(())
+    }
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
@@ -139,6 +168,54 @@ impl PageTicket {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn split_transfers_charge_and_failed_split_is_atomic() -> Result<()> {
+        let budget = PageBudget::new(100)?;
+        let mut parent = budget.reserve(100)?;
+        let child = Arc::get_mut(&mut parent).unwrap().split(60)?;
+        assert_eq!(budget.used(), 100);
+        assert_eq!(parent.bytes(), 40);
+        assert!(Arc::get_mut(&mut parent).unwrap().split(41).is_err());
+        assert_eq!(parent.bytes(), 40);
+        drop(parent);
+        assert_eq!(budget.used(), 60);
+        assert!(budget.reserve(41).is_err());
+        drop(child);
+        assert_eq!(budget.used(), 0);
+        Ok(())
+    }
+    #[test]
+    fn merge_rejects_borrowed_or_foreign_leases_without_changing_the_parent() -> Result<()> {
+        let budget = PageBudget::new(100)?;
+        let mut parent = budget.reserve(100)?;
+        let child = Arc::get_mut(&mut parent).unwrap().split(60)?;
+        assert!(
+            Arc::get_mut(&mut parent)
+                .unwrap()
+                .merge(child.clone())
+                .is_err()
+        );
+        assert_eq!(parent.bytes(), 40);
+        assert_eq!(budget.used(), 100);
+        let other_budget = PageBudget::new(30)?;
+        let other = other_budget.reserve(30)?;
+        assert!(
+            Arc::get_mut(&mut parent)
+                .unwrap()
+                .merge(other.clone())
+                .is_err()
+        );
+        assert_eq!(parent.bytes(), 40);
+        assert_eq!(other_budget.used(), 30);
+        Arc::get_mut(&mut parent).unwrap().merge(child)?;
+        assert_eq!(parent.bytes(), 100);
+        assert_eq!(budget.used(), 100);
+        drop(parent);
+        drop(other);
+        assert_eq!(budget.used(), 0);
+        assert_eq!(other_budget.used(), 0);
+        Ok(())
+    }
     #[test]
     fn leases_preserve_charge_and_failed_admission_is_atomic() -> Result<()> {
         let budget = PageBudget::new(100)?;

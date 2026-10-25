@@ -31,7 +31,7 @@ pub fn prepare(
     hub: &mut StoreHub,
     visible: bool,
     paths: &[String],
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
 ) -> Result<Plan> {
     let mut plan = Plan {
         options: GeometryOptions {
@@ -171,7 +171,8 @@ pub fn prepare(
                 entity_idx: client.entities[&entity.path],
                 payload_len: payload.len().try_into()?,
             }
-            .encode(&payload)?,
+            .encode(&payload)?
+            .into(),
         );
         plan.facts.insert(entity.path.clone(), json!({"source_count":entity.source_count,"delivered_count":values.len(),"source_hz":entity.source_hz,"delivered_hz":entity.delivered_hz,"sample_time":entity.sample_time,"reason":entity.reason,"selection":"first source instances"}));
         plan.resources

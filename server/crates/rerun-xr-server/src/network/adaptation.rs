@@ -8,7 +8,7 @@ use super::{
 use anyhow::{Context, Result, ensure};
 use rerun_xr_protocol::Header;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 #[derive(Clone, Debug)]
 pub struct Report {
     pub forecast_bps: u64,
@@ -83,7 +83,7 @@ fn wire_bytes(bytes: usize) -> usize {
 // current resource's cold-transfer cost. This is never a controllable rate cap.
 fn delivery_streams(
     parts: &[Value],
-    blobs: &HashMap<u64, Vec<u8>>,
+    blobs: &crate::shared_blob::BlobMap,
 ) -> Result<(u64, std::collections::BTreeSet<u64>)> {
     let mut streams = BTreeMap::<String, u64>::new();
     let mut grouped = std::collections::BTreeSet::new();
@@ -167,7 +167,7 @@ fn delivery_streams(
 /// bytes from its shared source arena before calling, and holds it through apply.
 pub fn plan(
     parts: &[Value],
-    blobs: &HashMap<u64, Vec<u8>>,
+    blobs: &crate::shared_blob::BlobMap,
     limit: Limit,
     poses: &Poses,
     metadata_hz: u32,
@@ -352,7 +352,11 @@ pub fn plan(
             .iter()
             .sum::<usize>();
         let new_points = ids(part)
-            .filter_map(|id| replacements.get(&id).or_else(|| blobs.get(&id)))
+            .filter_map(|id| {
+                replacements
+                    .get(&id)
+                    .or_else(|| blobs.get(&id).map(|v| &**v))
+            })
             .filter(|b| b.starts_with(b"PNTS"))
             .map(|b| point_bytes::count(b))
             .collect::<Result<Vec<_>>>()?
@@ -478,8 +482,8 @@ mod tests {
             (id, f),
         )
     }
-    fn pcm_parts() -> (Vec<Value>, HashMap<u64, Vec<u8>>) {
-        let mut blobs = HashMap::new();
+    fn pcm_parts() -> (Vec<Value>, crate::shared_blob::BlobMap) {
+        let mut blobs = crate::shared_blob::BlobMap::new();
         let mut ids = Vec::new();
         for t in [
             1_700_000_000_000_000_001,
@@ -590,7 +594,7 @@ mod tests {
         let (p, points) = points(100, 30., 1, 0.);
         let (i, image) = image();
         let parts = vec![p, i];
-        let blobs = HashMap::from([points, image]);
+        let blobs = crate::shared_blob::BlobMap::from([points, image]);
         let before = serde_json::to_vec(&parts).unwrap();
         let original = blobs.clone();
         let out = plan(
@@ -616,7 +620,7 @@ mod tests {
         let (a, static_frame) = points(10000, 0., 1, 1000.);
         let (b, dynamic) = points(10000, 30., 2, 0.);
         let parts = vec![a, b];
-        let blobs = HashMap::from([static_frame, dynamic]);
+        let blobs = crate::shared_blob::BlobMap::from([static_frame, dynamic]);
         let out = plan(
             &parts,
             &blobs,

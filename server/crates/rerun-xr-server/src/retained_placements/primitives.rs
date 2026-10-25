@@ -14,7 +14,7 @@ pub fn mark(parameters: &mut Value, poses: &pose_session::Plan, path: &str) {
     }
 }
 fn insert(
-    frames: &mut HashMap<u64, Vec<u8>>,
+    frames: &mut crate::shared_blob::BlobMap,
     fourcc: [u8; 4],
     minor: u16,
     entity: u32,
@@ -45,7 +45,7 @@ fn encode(
     template: &Value,
     value: rerun_xr_ingest::robotics::AuxiliaryEntity,
     poses: &pose_session::Plan,
-    frames: &mut HashMap<u64, Vec<u8>>,
+    frames: &mut crate::shared_blob::BlobMap,
 ) -> Result<Value> {
     let mut part = template.clone();
     super::super::placement_session::restore(&mut part);
@@ -171,7 +171,7 @@ pub fn prepare(
     cursor: i64,
     parts: &[Value],
     poses: &pose_session::Plan,
-    frames: &mut HashMap<u64, Vec<u8>>,
+    frames: &mut crate::shared_blob::BlobMap,
 ) -> Result<Vec<Value>> {
     prepare_inner(hub, store, timeline, cursor, parts, poses, frames, None)
 }
@@ -183,7 +183,7 @@ pub fn prepare_with_limit(
     cursor: i64,
     parts: &[Value],
     poses: &pose_session::Plan,
-    frames: &mut HashMap<u64, Vec<u8>>,
+    frames: &mut crate::shared_blob::BlobMap,
     maximum: usize,
 ) -> Result<Vec<Value>> {
     ensure!(
@@ -209,7 +209,7 @@ fn prepare_inner(
     cursor: i64,
     parts: &[Value],
     poses: &pose_session::Plan,
-    frames: &mut HashMap<u64, Vec<u8>>,
+    frames: &mut crate::shared_blob::BlobMap,
     maximum: Option<usize>,
 ) -> Result<Vec<Value>> {
     let mut output = Vec::new();

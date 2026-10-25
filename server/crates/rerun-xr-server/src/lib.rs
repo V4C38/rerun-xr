@@ -53,6 +53,7 @@ mod replay_engine;
 #[allow(dead_code)]
 mod retained_placements;
 mod scene_parts;
+mod shared_blob;
 mod source_cli;
 mod spatial_session;
 mod splat_session;
@@ -1387,7 +1388,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     .encoded
                     .get(&id)
                     .map(|encoded| encoded.bytes.as_ref())
-                    .or_else(|| client.blobs.get(&id))
+                    .or_else(|| client.blobs.get(&id).map(|v| &**v))
                 {
                     if socket.network_enabled() {
                         if !socket.try_blob(bytes)? {

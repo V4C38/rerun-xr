@@ -445,7 +445,7 @@ mod recovery_tests {
         let parts = scene_parts::SceneParts::default().prepare(vec![hidden.clone()], None)?;
         assert_eq!(
             parts
-                .retained_footprint(&BTreeSet::new(), &HashMap::new())?
+                .retained_footprint(&BTreeSet::new(), &crate::shared_blob::BlobMap::new())?
                 .points,
             2
         );
@@ -492,7 +492,7 @@ mod recovery_tests {
             std::slice::from_ref(&original),
             None,
             &poses,
-            &HashMap::new(),
+            &crate::shared_blob::BlobMap::new(),
         )?;
         assert_eq!(failed.invalid.len(), 1);
         let (captured, reason) = &failed.invalid[0];
@@ -505,7 +505,7 @@ mod recovery_tests {
             &[hidden],
             None,
             &poses,
-            &HashMap::new(),
+            &crate::shared_blob::BlobMap::new(),
         )?;
         assert!(recovered.invalid.is_empty());
         assert_eq!(recovered.parts[0]["kind"], "points");

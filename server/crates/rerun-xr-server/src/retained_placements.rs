@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct Refresh {
     /// Original immutable blob IDs, source sample times and original lifetimes are preserved.
     pub parts: Vec<Value>,
-    pub blobs: HashMap<u64, Vec<u8>>,
+    pub blobs: crate::shared_blob::BlobMap,
     pub pinholes: Vec<Value>,
     /// These parts must be hidden/diagnosed for this epoch; never display a stale valid pose.
     /// Keep their canonical immutable raw data separately to allow recovery at a later valid TF.
@@ -51,13 +51,13 @@ pub fn refresh(
     parts: &[Value],
     views: Option<&ViewPlan>,
     poses: &pose_session::Plan,
-    blobs: &HashMap<u64, Vec<u8>>,
+    blobs: &crate::shared_blob::BlobMap,
 ) -> Result<Refresh> {
     ensure!(
         parts.len() <= 65536,
         "Retained placement part count exceeds bound"
     );
-    let mut prepared_blobs = HashMap::new();
+    let mut prepared_blobs = crate::shared_blob::BlobMap::new();
     let prepared_parts = primitives::prepare(
         hub,
         store,
@@ -621,7 +621,7 @@ mod tests {
                 &raw,
                 None,
                 &poses,
-                &HashMap::new(),
+                &crate::shared_blob::BlobMap::new(),
             )?;
             assert!(result.invalid.is_empty());
             let part = &result.parts[0];

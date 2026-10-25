@@ -211,7 +211,7 @@ pub fn extract(
     client: &mut ClientSession,
     hub: &StoreHub,
     entities: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     decimated: &mut Vec<u32>,
 ) -> Result<()> {
     if !client.tensor_slices {
@@ -397,7 +397,7 @@ pub fn extract(
         } = cached;
         blobs
             .entry(id)
-            .or_insert_with(|| cached.frame.as_ref().clone());
+            .or_insert_with(|| cached.frame.as_ref().clone().into());
         client.tensor_epochs.insert(
             (recorded_views::delivery_view(c.view), c.entity),
             Epoch {
@@ -706,7 +706,7 @@ mod tests {
         client.subscribed.clear();
         client.time = 0;
         let mut entities = Vec::new();
-        let mut blobs = HashMap::new();
+        let mut blobs = crate::shared_blob::BlobMap::new();
         extract(&mut client, &hub, &mut entities, &mut blobs, &mut vec![])?;
         assert!(blobs.is_empty() && entities.is_empty());
         Ok(())

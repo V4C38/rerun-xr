@@ -97,7 +97,7 @@ pub fn extract(
         &rerun_xr_ingest::pose_options::GeometryOptions,
     ),
     entities: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     decimated: &mut Vec<u32>,
 ) -> Result<()> {
     if !client.splat.enabled || !spatial {

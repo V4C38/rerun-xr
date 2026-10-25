@@ -185,7 +185,7 @@ pub fn extract(
     client: &mut ClientSession,
     hub: &StoreHub,
     parts: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
 ) -> Result<()> {
     if !client.audio.enabled {
         if !client.visible {
@@ -383,7 +383,7 @@ pub fn extract(
             };
             blobs
                 .entry(encoded.id)
-                .or_insert_with(|| encoded.frame.as_ref().clone());
+                .or_insert_with(|| encoded.frame.as_ref().clone().into());
             ids.push(encoded.id);
             chunks.push(json!({"index":index,"blob_id":encoded.id,"frames":encoded.frames}));
         }
@@ -454,7 +454,7 @@ pub fn extract(
         ids.push(wave.id);
         blobs
             .entry(wave.id)
-            .or_insert_with(|| wave.frame.as_ref().clone());
+            .or_insert_with(|| wave.frame.as_ref().clone().into());
         parts.push(json!({"view_id":view.view_id,"entity_idx":entity,"kind":"audio","blob_ids":ids,"params":{"entity_path":view.path,"rate_class":"audio","sample_time":origin,"delivery_streams":[delivery_stream],"audio":{"version":1,"epoch":epoch,"source_identity":source.identity,"source_row_id":source.source_row_id,"source_start":origin,"source_end":end,"source_frames":m.source_frames,"source_rate":m.source_rate,"source_channels":m.source_channels,"nonfinite_samples":m.nonfinite_samples,"skipped_packets":m.skipped_packets,"output_frames":m.output_frames,"codec":m.codec,"media_type":source.media_type.unwrap_or_default(),"volume":volume(&view.settings)?,"window":wave.window,"waveform_blob_id":wave.id,"waveform_count":wave.count,"waveform_time_basis":"original_source_sample_frames","chunks":chunks,"extent_source":"derived decoded clip; source timeline inventory unchanged"}},"rate":{"source_hz":0,"delivered_hz":0}}));
     }
     client.audio.sources.retain(|key, _| active.contains(key));

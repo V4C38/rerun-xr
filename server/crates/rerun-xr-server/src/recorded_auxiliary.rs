@@ -12,7 +12,7 @@ pub fn apply(
     hub: &mut StoreHub,
     plan: &ViewPlan,
     parts: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     poses: &pose_session::Plan,
 ) -> Result<()> {
     let store = client
@@ -33,7 +33,7 @@ pub fn apply(
     }
     let sources = hub.indexed_auxiliary_archetypes(store, &prospects)?;
     let mut candidate = parts.clone();
-    let mut resources = HashMap::new();
+    let mut resources = crate::shared_blob::BlobMap::new();
     let mut rows = 0usize;
     let mut bytes = 0usize;
     for (view_id, view) in plan.spatial() {
@@ -150,7 +150,7 @@ pub fn apply(
     Ok(())
 }
 fn insert(
-    resources: &mut HashMap<u64, Vec<u8>>,
+    resources: &mut crate::shared_blob::BlobMap,
     fourcc: [u8; 4],
     minor: u16,
     entity: u32,
@@ -188,7 +188,7 @@ fn encode(
     client: &ClientSession,
     part: &mut Value,
     frame: AuxiliaryEntity,
-    resources: &mut HashMap<u64, Vec<u8>>,
+    resources: &mut crate::shared_blob::BlobMap,
     poses: &pose_session::Plan,
 ) -> Result<()> {
     let entity = part["entity_idx"]

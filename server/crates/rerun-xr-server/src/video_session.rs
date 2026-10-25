@@ -268,7 +268,7 @@ pub async fn send_frames(socket: &mut WebSocket, frames: Vec<VideoFrame>) -> Res
 pub fn scene_videos(
     client: &mut ClientSession,
     hub: &mut StoreHub,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
 ) -> Result<Vec<Value>> {
     let source_store = client.store.clone().context("No active recording")?;
     let store = source_store.as_str();

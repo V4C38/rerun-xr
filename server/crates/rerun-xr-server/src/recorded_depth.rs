@@ -8,7 +8,7 @@ pub fn apply(
     hub: &mut StoreHub,
     plan: &ViewPlan,
     parts: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
 ) -> Result<()> {
     if !client.typed_depth {
         return Ok(());
@@ -36,7 +36,7 @@ pub fn apply(
         .any(|info| info.name == client.timeline && info.time_type == "temporal");
     let tolerance = if temporal { 34_000_000 } else { 0 };
     let mut candidate = parts.clone();
-    let mut resources = HashMap::new();
+    let mut resources = crate::shared_blob::BlobMap::new();
     let mut total_samples = 0usize;
     for (view_id, view) in plan.spatial() {
         for path in view.members.intersection(&paths) {
@@ -329,7 +329,7 @@ mod tests {
         }
         let mut candidate_parts = parts(&client.scene(&mut hub)?);
         let original_parts = candidate_parts.clone();
-        let mut candidate_resources = HashMap::new();
+        let mut candidate_resources = crate::shared_blob::BlobMap::new();
         let mut rejected = client.clone();
         rejected.budget = 1;
         let subscriptions = client.subscribed.iter().copied().collect();

@@ -13,7 +13,7 @@ pub mod pose;
 pub mod segments;
 pub mod state;
 pub mod transport;
-pub use arena::Account;
+pub use arena::{Account, WorkingArena};
 pub type State = state::State<Account>;
 fn rates(client: &ClientSession) -> BTreeMap<String, u32> {
     BTreeMap::from([
@@ -157,7 +157,7 @@ pub fn prepare(
     client: &mut ClientSession,
     hub: &mut StoreHub,
     parts: &mut scene_parts::SceneParts,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     decimated: &mut Vec<u32>,
     extra_metadata_bytes: usize,
 ) -> Result<()> {
@@ -184,7 +184,18 @@ pub fn prepare(
             n.checked_add(b.len())
                 .context("Network conversion reservation overflow")
         })?;
-    let _scratch = reserve_scratch(client, hub, eligible)?;
+    let _scratch = if let Some(arena) = &client.network.working {
+        let retained =
+            crate::paging_session::retained_application_bytes_with_blobs(client, hub, blobs)?;
+        client
+            .network
+            .account
+            .as_ref()
+            .context("Network account not initialized")?
+            .reserve_conversion(arena, eligible, retained)?
+    } else {
+        reserve_scratch(client, hub, eligible)?
+    };
     let raw = parts.values();
     let metadata_hz = if client.follow_live
         || client
@@ -260,6 +271,15 @@ pub fn reserve_scratch(
     hub: &mut StoreHub,
     bytes: usize,
 ) -> Result<transport::Lease> {
+    if let Some(arena) = &client.network.working {
+        let retained = crate::paging_session::retained_application_bytes(client, hub)?;
+        return client
+            .network
+            .account
+            .as_ref()
+            .context("Network account not initialized")?
+            .reserve_conversion(arena, bytes, retained);
+    }
     client
         .network
         .account
@@ -300,10 +320,19 @@ pub fn delivery_headroom(client: &ClientSession) -> Result<u64> {
     if !client.network.negotiated {
         return Ok(0);
     }
-    let largest = client.blobs.values().map(Vec::len).max().unwrap_or(0);
+    let largest = client
+        .scene_parts
+        .required_resources()?
+        .iter()
+        .filter_map(|id| client.blobs.get(id))
+        .map(|bytes| bytes.len())
+        .max()
+        .unwrap_or(0);
     Ok(u64::try_from(largest)?
         .checked_mul(2)
-        .and_then(|n| n.checked_add(256))
+        .and_then(|n| {
+            n.checked_add(rerun_xr_protocol::compression::CONTEXT_BOUND as u64 + 65536 + 256)
+        })
         .context("Network delivery headroom overflow")?
         .max(16 * 1024 * 1024))
 }

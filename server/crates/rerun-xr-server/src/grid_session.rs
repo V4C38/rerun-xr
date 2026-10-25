@@ -213,7 +213,7 @@ pub fn finish(
     plan: Plan,
     options: &rerun_xr_ingest::pose_options::GeometryOptions,
     quotas: &BTreeMap<GridGeometryKey, usize>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     decimated: &mut Vec<u32>,
 ) -> Result<Vec<Value>> {
     let store = client.store.as_deref().context("No active recording")?;
@@ -336,7 +336,7 @@ pub fn finish(
 }
 
 fn insert(
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     fourcc: [u8; 4],
     minor: u16,
     entity_idx: u32,
@@ -352,7 +352,8 @@ fn insert(
             entity_idx,
             payload_len: payload.len().try_into()?,
         }
-        .encode(&payload)?,
+        .encode(&payload)?
+        .into(),
     );
     Ok(id)
 }

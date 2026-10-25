@@ -300,7 +300,7 @@ impl Worker {
                     if std::env::var_os("RERUN_XR_REPLAY_TRACE").is_some() {
                         eprintln!("ReplayStage reconstruction cursor={} elapsed_us={}", job.candidate.time, reconstruction_started.elapsed().as_micros());
                     }
-                    let mut memory = cache
+                    let memory = cache
                         .reserve_working(working_admission(&snapshot, &job.candidate)?, &ticket)?;
                     let job = job.clone();
                     let source = worker_source.clone();
@@ -322,10 +322,14 @@ impl Worker {
                             inherit_delivery(&mut candidate, previous);
                         }
                         let conversion_started = std::time::Instant::now();
+                        let working=crate::network::WorkingArena::new(memory);
+                        candidate.network.working=Some(working.clone());
                         let mut frames = job.leading.clone();
                         frames.extend(
                             snapshot.run(|hub| scene_admitted(&mut candidate, hub, &source))?,
                         );
+                        candidate.network.working=None;
+                        let mut memory=working.finish()?;
                         if std::env::var_os("RERUN_XR_REPLAY_TRACE").is_some() {
                             eprintln!("ReplayStage conversion cursor={} elapsed_us={}", candidate.time, conversion_started.elapsed().as_micros());
                         }
@@ -338,9 +342,9 @@ impl Worker {
                             retained <= memory.bytes(),
                             "Converted scene exceeds its admitted working set"
                         );
-                        Arc::get_mut(&mut memory)
-                            .context("Unpublished application lease is shared")?
-                            .shrink_to(retained)?;
+                        let arena=Arc::get_mut(&mut memory).context("Unpublished application lease is shared")?;
+                        arena.shrink_to(retained)?;
+                        candidate.blobs.admit(arena)?;
                         candidate.paging_lease = Some(memory.clone());
                         Ok(Prepared {
                             revision: job.revision,
@@ -353,6 +357,19 @@ impl Worker {
                     })
                     .await?
                   }.await;
+                    if let Err(error) = &result
+                        && (error.is::<rerun_xr_ingest::paging::budget::PageAdmissionError>()
+                            || error.to_string().contains("Network working memory limit"))
+                        && let Some(account) = &planned_job.candidate.network.account
+                        && account.outbound_pending()
+                    {
+                        // A writer owns releasable bytes. Wait on its actual lease return;
+                        // a cloned watch receiver observes cancellation without consuming
+                        // the authoritative latest request from the outer worker loop.
+                        let mut obsolete = commands.clone();
+                        tokio::select! {_=account.wait_for_release()=>{},_=obsolete.changed()=>{}}
+                        continue;
+                    }
                     if let Err(error) = &result
                         && crate::network::paged_retry_allowed(&planned_job.candidate, error)
                     {
@@ -385,8 +402,13 @@ impl Worker {
                 };
                 let result = result.and_then(|prepared| {
                     let headroom = crate::network::delivery_headroom(&prepared.candidate)?;
-                    if headroom > 0 {
-                        drop(cache.reserve_working(headroom, &ticket)?);
+                    if headroom > 0
+                        && let Some(account) = &prepared.candidate.network.account
+                    {
+                        let missing = account.workspace_missing(headroom);
+                        if missing > 0 {
+                            account.grow_workspace(cache.reserve_working(missing, &ticket)?);
+                        }
                     }
                     Ok(prepared)
                 });
@@ -742,7 +764,7 @@ impl Worker {
         // Queued targets carry controls, not an older 256MiB wire cache. The
         // actual worker inherits delivery history from the latest committed
         // model immediately before extraction, retaining its matching lease.
-        candidate.blobs = Arc::new(std::collections::HashMap::new());
+        candidate.blobs = Arc::new(crate::shared_blob::BlobMap::new());
         candidate.blob_recency.clear();
         candidate.scene_parts = Arc::new(Default::default());
         candidate.scene_pinholes = Arc::new(Vec::new());
@@ -1442,11 +1464,14 @@ pub(crate) fn working_admission(snapshot: &QuerySnapshot, client: &ClientSession
     Ok(bytes)
 }
 pub(super) fn retained_application_bytes(client: &ClientSession, hub: &StoreHub) -> Result<u64> {
-    let blobs = client
-        .blobs
-        .values()
-        .try_fold(0u64, |sum, bytes| sum.checked_add(bytes.len() as u64))
-        .context("Paged wire cache size overflow")?;
+    retained_application_bytes_with_blobs(client, hub, &client.blobs)
+}
+pub(super) fn retained_application_bytes_with_blobs(
+    client: &ClientSession,
+    hub: &StoreHub,
+    blobs: &crate::shared_blob::BlobMap,
+) -> Result<u64> {
+    let blobs = blobs.uncharged_bytes()?;
     let grid = client
         .grid_cache
         .lock()
@@ -2013,7 +2038,14 @@ mod tests {
             .context("Prefetch worker stopped")?;
         assert!(prefetched.matches(&current));
         assert!(!prefetched.blobs.is_empty() && prefetched.blobs.len() <= 16);
-        assert!(prefetched.blobs.values().map(Vec::len).sum::<usize>() <= 8 * 1024 * 1024);
+        assert!(
+            prefetched
+                .blobs
+                .values()
+                .map(|bytes| bytes.len())
+                .sum::<usize>()
+                <= 8 * 1024 * 1024
+        );
         let expected = prefetched.blobs.clone();
         let mut next = current;
         next.time = (range[0] + 10).min(range[1]);

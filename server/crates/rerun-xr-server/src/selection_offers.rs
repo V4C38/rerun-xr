@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -69,7 +69,7 @@ impl Offers {
     pub fn capture(
         &mut self,
         parts: &[Value],
-        blobs: &HashMap<u64, Vec<u8>>,
+        blobs: &crate::shared_blob::BlobMap,
         timeline: &str,
         cursor: i64,
     ) -> Result<Option<u64>> {
@@ -78,7 +78,7 @@ impl Offers {
     fn capture_at(
         &mut self,
         parts: &[Value],
-        blobs: &HashMap<u64, Vec<u8>>,
+        blobs: &crate::shared_blob::BlobMap,
         timeline: &str,
         cursor: i64,
         at: Instant,
@@ -246,11 +246,11 @@ fn primitive_count(frame: &[u8]) -> Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn blobs() -> HashMap<u64, Vec<u8>> {
+    fn blobs() -> crate::shared_blob::BlobMap {
         let mut frame = vec![0; 64];
         frame[..4].copy_from_slice(b"PNTS");
         frame[60..64].copy_from_slice(&1u32.to_le_bytes());
-        HashMap::from([(9, frame)])
+        crate::shared_blob::BlobMap::from([(9, frame)])
     }
     fn parts() -> Vec<Value> {
         vec![

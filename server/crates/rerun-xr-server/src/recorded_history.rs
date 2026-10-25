@@ -64,7 +64,7 @@ pub fn points(
     plan: &ViewPlan,
     parts: &mut Vec<Value>,
     point_budget: usize,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     poses: &pose_session::Plan,
 ) -> Result<()> {
     let store = client
@@ -195,7 +195,7 @@ pub fn points(
         admission.push((index, path.to_owned(), copies, range));
     }
     let quotas = quotas(&demand, &minimum, point_budget)?;
-    let mut resources = HashMap::new();
+    let mut resources = crate::shared_blob::BlobMap::new();
     let mut encoded_bytes = 0usize;
     let mut represented = BTreeSet::new();
     for ((index, path, copies, range), quota) in admission.into_iter().zip(quotas) {
@@ -397,7 +397,7 @@ mod tests {
             suppressed: vec![],
         };
         let mut parts = vec![];
-        let mut resources = HashMap::new();
+        let mut resources = crate::shared_blob::BlobMap::new();
         points(
             &mut client,
             &mut hub,

@@ -169,12 +169,20 @@ pub struct ReplaySelection {
 }
 
 /// A detached result of actual reference extraction, before socket serialization or historical retention.
+pub trait PreparedBlobs: Send + Sync {
+    fn get(&self, id: u64) -> Option<&[u8]>;
+}
+impl PreparedBlobs for HashMap<u64, Vec<u8>> {
+    fn get(&self, id: u64) -> Option<&[u8]> {
+        self.get(&id).map(Vec::as_slice)
+    }
+}
 pub struct PreparedFrame {
     pub selection: ReplaySelection,
     pub blueprint: Value,
     pub scene: Value,
     pub auxiliary: Vec<Value>,
-    blobs: Arc<HashMap<u64, Vec<u8>>>,
+    blobs: Arc<dyn PreparedBlobs>,
     required: BTreeSet<u64>,
     _source_lease: Option<Arc<dyn Send + Sync>>,
 }
@@ -183,13 +191,13 @@ impl PreparedFrame {
         selection: ReplaySelection,
         blueprint: Value,
         scene: Value,
-        blobs: Arc<HashMap<u64, Vec<u8>>>,
+        blobs: Arc<dyn PreparedBlobs>,
         required: BTreeSet<u64>,
         auxiliary: Vec<Value>,
         source_lease: Option<Arc<dyn Send + Sync>>,
     ) -> Result<Self> {
         ensure!(
-            required.iter().all(|id| blobs.contains_key(id)),
+            required.iter().all(|id| blobs.get(*id).is_some()),
             "Reference extraction omitted a required resource"
         );
         Ok(Self {
@@ -204,9 +212,12 @@ impl PreparedFrame {
     }
     /// Sorted, borrowed framed bytes. Holding the frame retains the source's charged memory lease.
     pub fn blobs(&self) -> impl Iterator<Item = (u64, &[u8])> {
-        self.required
-            .iter()
-            .map(|id| (*id, self.blobs[id].as_slice()))
+        self.required.iter().map(|id| {
+            (
+                *id,
+                self.blobs.get(*id).expect("Validated prepared resource"),
+            )
+        })
     }
     pub fn framed_bytes(&self) -> u64 {
         self.blobs().map(|(_, bytes)| bytes.len() as u64).sum()

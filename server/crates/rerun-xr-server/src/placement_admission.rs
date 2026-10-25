@@ -71,7 +71,7 @@ fn static_data(part: &Value) -> bool {
     part["rate"]["source_hz"].as_f64() == Some(0.)
 }
 fn insert(
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     kind: [u8; 4],
     minor: u16,
     entity: u32,
@@ -96,7 +96,7 @@ pub fn reduce(
     client: &ClientSession,
     hub: &mut StoreHub,
     parts: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     poses: &pose_session::Plan,
 ) -> Result<()> {
     reduce_instances(client, hub, parts, blobs, poses)?;
@@ -255,7 +255,7 @@ struct MeshGroup {
 fn reduce_meshes(
     client: &ClientSession,
     parts: &mut [Value],
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
 ) -> Result<()> {
     let mut groups = BTreeMap::<u64, MeshGroup>::new();
     let mut fixed = 0usize;
@@ -739,7 +739,7 @@ fn reduce_instances(
     client: &ClientSession,
     hub: &mut StoreHub,
     parts: &mut Vec<Value>,
-    blobs: &mut HashMap<u64, Vec<u8>>,
+    blobs: &mut crate::shared_blob::BlobMap,
     poses: &pose_session::Plan,
 ) -> Result<()> {
     let mut groups = BTreeMap::<(u32, u32, String), (usize, bool, bool)>::new();

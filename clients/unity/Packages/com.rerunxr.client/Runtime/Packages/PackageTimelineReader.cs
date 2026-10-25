@@ -185,7 +185,7 @@ namespace RerunXR.Client.Packages
                     byte[] delta = await store.ReadAsync(record.FileId, record.Offset, record.Length, cancellation).ConfigureAwait(false);
                     var metadata = PackageManifest.ParseObject(delta);
                     if (PackageManifest.Integer(metadata["t"]) != record.Time || PackageManifest.ULong(metadata["ordinal"]) != record.Ordinal) throw new InvalidDataException("Delta index mismatch");
-                    state.Apply(delta);
+                    state.Apply(metadata);
                 }
             }
             cancellation.ThrowIfCancellationRequested();

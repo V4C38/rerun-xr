@@ -19,11 +19,17 @@ namespace RerunXR.Client.Packages
         public ulong NextOrdinal => PackageManifest.ULong(checkpoint["next_ordinal"]);
         public JObject Blueprint => (JObject)(checkpoint["blueprint"] as JObject ?? throw new InvalidDataException("Invalid blueprint")).DeepClone();
         public JToken Provenance => checkpoint["provenance"]!.DeepClone();
-        public SceneSnapshot Snapshot => PackageManifest.Typed<SceneSnapshot>(checkpoint["scene"]!);
+        public SceneSnapshot Snapshot => PackageManifest.Typed<SceneSnapshot>(CanonicalScene());
+        JObject CanonicalScene()
+        {
+            var scene=(JObject)checkpoint["scene"]!.DeepClone();
+            scene["entities"]=new JArray(validatedEntities.Values.Select(value=>value.Json.DeepClone()));
+            return scene;
+        }
         public SceneSnapshot SceneAt(long cursor)
         {
             if (cursor < Time) throw new ArgumentOutOfRangeException(nameof(cursor));
-            var scene = PackageProvenance.Materialize((JObject)checkpoint["scene"]!, Provenance, cursor);
+            var scene = PackageProvenance.MaterializeOwned(CanonicalScene(), Provenance, cursor);
             return PackageManifest.Typed<SceneSnapshot>(scene);
         }
 
@@ -33,7 +39,7 @@ namespace RerunXR.Client.Packages
             copy.validatedEntities=validatedEntities;return copy;
         }
         PackageState(JObject validated,bool allowLargeF16Volumes){checkpoint=validated;this.allowLargeF16Volumes=allowLargeF16Volumes;}
-        internal int EncodedBytes=>System.Text.Encoding.UTF8.GetByteCount(checkpoint.ToString(Formatting.None));
+        internal int EncodedBytes=>checked(System.Text.Encoding.UTF8.GetByteCount(checkpoint.ToString(Formatting.None))+validatedEntities.Values.Sum(value=>value.Bytes)+Math.Max(0,validatedEntities.Count-1));
         public PackageState(byte[] bytes,bool allowLargeF16Volumes=false)
         {
             this.allowLargeF16Volumes=allowLargeF16Volumes;
@@ -41,7 +47,7 @@ namespace RerunXR.Client.Packages
             Validate(checkpoint);
         }
 
-        void Validate(JObject state)
+        void Validate(JObject state, Dictionary<PresentationKey,JObject>? replacementEntities=null)
         {
             string timeline = PackageManifest.Text(state["timeline_id"], 4096);
             long time = PackageManifest.Integer(state["t"]);
@@ -49,7 +55,7 @@ namespace RerunXR.Client.Packages
             if (!(state["scene"] is JObject scene) || !(state["blueprint"] is JObject) || state["provenance"] == null ||
                 scene["timeline"]?.Type != JTokenType.String || (string?)scene["timeline"] != timeline || PackageManifest.Integer(scene["t"]) != time)
                 throw new InvalidDataException("Checkpoint cursor/metadata mismatch");
-            var entities=ReadEntities(scene["entities"]);
+            var entities=replacementEntities??ReadEntities(scene["entities"]);
             // Only changed entity JSON needs typed decoding and encoded-size measurement.
             // Every transaction still runs complete contextual/aggregate scene validation.
             var metadata=new JObject(scene.Properties().Where(p=>p.Name!="entities").Select(p=>new JProperty(p.Name,p.Value)));
@@ -58,7 +64,7 @@ namespace RerunXR.Client.Packages
             var next=new Dictionary<PresentationKey,(JObject Json,SceneEntity Entity,int Bytes)>();
             foreach(var pair in entities)
             {
-                var value=validatedEntities.TryGetValue(pair.Key,out var old)&&JToken.DeepEquals(old.Json,pair.Value)
+                var value=validatedEntities.TryGetValue(pair.Key,out var old)&&(ReferenceEquals(old.Json,pair.Value)||JToken.DeepEquals(old.Json,pair.Value))
                     ? old : ((JObject)pair.Value.DeepClone(),PackageManifest.Typed<SceneEntity>(pair.Value),System.Text.Encoding.UTF8.GetByteCount(pair.Value.ToString(Formatting.None)));
                 next.Add(pair.Key,value);encoded=checked(encoded+value.Item3);
             }
@@ -66,6 +72,7 @@ namespace RerunXR.Client.Packages
             if(encoded>16*1024*1024)throw new InvalidDataException("Candidate metadata exceeds16MiB");
             var typed=PackageManifest.Typed<SceneSnapshot>(metadata);typed.entities=next.Values.Select(v=>v.Entity).ToArray();
             new SceneState(allowLargeF16Volumes).Apply(typed);
+            scene["entities"]=new JArray();
             validatedEntities=next;
         }
 
@@ -87,16 +94,16 @@ namespace RerunXR.Client.Packages
             return result;
         }
 
-        public void Apply(byte[] bytes)
+        public void Apply(byte[] bytes) => Apply(PackageManifest.ParseObject(bytes));
+        internal void Apply(JObject delta)
         {
-            var delta = PackageManifest.ParseObject(bytes);
             long time = PackageManifest.Integer(delta["t"]);
             ulong ordinal = PackageManifest.ULong(delta["ordinal"]);
             if (PackageManifest.Text(delta["timeline_id"], 4096) != TimelineId || time <= Time || ordinal != NextOrdinal || ordinal == ulong.MaxValue)
                 throw new InvalidDataException("Delta source/time/ordinal mismatch");
             var next = (JObject)checkpoint.DeepClone();
             var scene = (JObject)next["scene"]!;
-            var entities = ReadEntities(scene["entities"]);
+            var entities = validatedEntities.ToDictionary(pair=>pair.Key,pair=>pair.Value.Json);
             var removed = new HashSet<PresentationKey>();
             foreach (var keyToken in PackageManifest.Array(delta["remove_keys"]))
             {
@@ -109,7 +116,7 @@ namespace RerunXR.Client.Packages
                 if (removed.Contains(entity.Key)) throw new InvalidDataException("Contradictory entity removal/replacement");
                 entities[entity.Key] = entity.Value;
             }
-            scene["entities"] = new JArray(entities.OrderBy(e => e.Key.ViewId).ThenBy(e => e.Key.EntityIndex).Select(e => e.Value));
+            entities=entities.OrderBy(e=>e.Key.ViewId).ThenBy(e=>e.Key.EntityIndex).ToDictionary(pair=>pair.Key,pair=>pair.Value);
             scene["t"] = time;
             next["t"] = time;
             next["next_ordinal"] = ordinal + 1;
@@ -117,7 +124,7 @@ namespace RerunXR.Client.Packages
                 if (delta.TryGetValue(field, out var value)) scene[field] = PackageManifest.Array(value).DeepClone();
             if (delta.TryGetValue("blueprint", out var blueprint)) next["blueprint"] = (blueprint as JObject ?? throw new InvalidDataException("Invalid blueprint replacement")).DeepClone();
             next["provenance"] = delta["provenance_updates"]?.DeepClone() ?? throw new InvalidDataException("Missing provenance update");
-            Validate(next);
+            Validate(next,entities);
             checkpoint = next;
         }
     }

@@ -373,9 +373,12 @@ static class PackageChecks
                     var newest=session.FutureLocalFrame;
                     clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;session.PumpLocalClock();
                     session.MarkLocalCandidateStaged(session.SceneRevision);
-                    Check(session.CoalesceOverdueLocalPresentation()&&session.PendingLocalFrame==newest&&session.Scene.Cursor==active.Bounds.Start,"Overdue complete candidate was not coalesced while retaining coherent front");
+                    var pending=session.PendingLocalFrame;
+                    bool camerasUnchanged=pending.Scene.Representations.Where(e=>e.kind=="image"||e.kind=="image_overlay_panel").SelectMany(e=>e.blob_ids).SequenceEqual(newest.Scene.Representations.Where(e=>e.kind=="image"||e.kind=="image_overlay_panel").SelectMany(e=>e.blob_ids));
+                    Check(session.CoalesceOverdueLocalPresentation()==camerasUnchanged&&session.PendingLocalFrame==(camerasUnchanged?newest:pending)&&session.Scene.Cursor==active.Bounds.Start,"Coalescing discarded useful camera presentation or changed coherent front");
+                    long selectedCursor=session.PendingLocalFrame!.Cursor;
                     session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
-                    Check(session.Scene.Cursor==newest.Cursor,"Coalescing lost selected complete state");
+                    Check(session.Scene.Cursor==selectedCursor,"Coalescing lost selected complete state");
                 }
                 await session.SetPlayingAsync(false,default);
                 await session.SeekAsync(active.name,active.Bounds.End,default,false);session.MarkPresented(session.SceneRevision);

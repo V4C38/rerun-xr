@@ -281,6 +281,11 @@ namespace RerunXR.Client
             var current=PendingLocalFrame;
             if(!localPlayingIntent||!localPlaybackCandidate||!localCandidateStaged||current==null||futureLocalFrame==null||
                 !current.NextCursor.HasValue||localClock!.Cursor<current.NextCursor.Value||futureLocalFrame.Cursor>localClock.Cursor)return false;
+            // A camera already decoded for the current complete candidate is useful work.
+            // Present it before moving on; coalesce pose-only candidates with identical cameras.
+            var cameras=current.Scene.Representations.Where(e=>e.kind=="image"||e.kind=="image_overlay_panel").SelectMany(e=>e.blob_ids).ToArray();
+            var nextCameras=futureLocalFrame.Scene.Representations.Where(e=>e.kind=="image"||e.kind=="image_overlay_panel").SelectMany(e=>e.blob_ids).ToArray();
+            if(!cameras.SequenceEqual(nextCameras))return false;
             var replacement=futureLocalFrame;futureLocalFrame=null;
             LocalCandidateChanging?.Invoke();PendingLocalFrame=null;current.Dispose();
             localCoalesced++;ReplayTrace.Record(ReplayStage.Coalesced,SourceGeneration,QueryGeneration,cursor:replacement.Cursor);

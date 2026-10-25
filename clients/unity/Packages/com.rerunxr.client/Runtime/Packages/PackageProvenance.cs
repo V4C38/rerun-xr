@@ -11,8 +11,9 @@ namespace RerunXR.Client.Packages
     public static class PackageProvenance
     {
         public static JObject Materialize(JObject canonical, JToken provenance, long cursor)
+            => MaterializeOwned((JObject)canonical.DeepClone(),provenance,cursor);
+        internal static JObject MaterializeOwned(JObject scene,JToken provenance,long cursor)
         {
-            var scene = (JObject)canonical.DeepClone();
             scene["t"] = cursor;
             if (!(provenance is JObject metadata) || metadata["query_anchors"] == null) return scene;
             var anchors = PackageManifest.Array(metadata["query_anchors"]);

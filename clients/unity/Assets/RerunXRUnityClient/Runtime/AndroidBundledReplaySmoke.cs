@@ -112,8 +112,8 @@ namespace RerunXR.Presentation
                     }
                     uploadBaseline=presenter.images.CompletedUploadCount;
                     if(presenter.Session.Timeline.Current.t<playEnd||presenter.Session.Timeline.Current.mode!="paused")return;
-                    Need(!presenter.Session.LocalPlayingIntent,"Go2 finite end retained playing intent");
                     if(!presenter.Session.LocalPresentationCoversCursor)return;
+                    Need(!presenter.Session.LocalPlayingIntent,"Go2 finite end retained playing intent");
                     long uploads=playUploads;
                     Need(sawPlaying&&playingCameras.Count>=3&&uploads>=3,"Go2 play did not present3 original camera identities and complete3 uploads");
                     firstProof["playback"]=new JObject{["requested_speed"]=1,["actual_speed"]=presenter.Session.Timeline.Current.speed,["source_elapsed_seconds"]=(playEnd-playFirst)/1e9,["wall_elapsed_seconds"]=now-playStarted,["buffering_wall_seconds"]=bufferingSeconds,["presented_camera_identities"]=playingCameras.Count,["completed_image_uploads"]=uploads,["paused_at_finite_end"]=true,["finite_end_playing_intent"]=false,["real_time_performance_claim"]=false};

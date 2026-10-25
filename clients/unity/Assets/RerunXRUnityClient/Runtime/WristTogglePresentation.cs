@@ -28,18 +28,20 @@ namespace RerunXR.Presentation
             theme=colors;if(anchor!=null)return;
             var canvasRoot=new GameObject("Wrist viewport toggle",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));canvasRoot.transform.SetParent(transform,false);
             canvas=canvasRoot.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;group=canvasRoot.GetComponent<CanvasGroup>();
+            canvas.enabled=false;group.alpha=0;canvasRoot.transform.localScale=Vector3.one*(theme.wristDiameter/26);
             canvasRoot.GetComponent<RectTransform>().sizeDelta=new Vector2(26,26);
             RerunPanelChrome.Surface(canvasRoot.transform,"Wrist edge",new Rect(-13,-13,26,26),theme.stroke,13);
             fill=RerunPanelChrome.Surface(canvasRoot.transform,"Wrist viewport",new Rect(-12.5f,-12.5f,25,25),theme.title,12.5f);
             face=fill.transform;
             icon=RerunPanelChrome.Icon(face,PanelIcon.Spatial,new Rect(-7,-7,14,14),theme.text);
             anchor=canvasRoot.AddComponent<MotionSystem>();anchor.theme=theme;anchor.ConfigureChoreography(MotionRole.Wrist);
+            anchor.SetFullPose(canvasRoot.transform.position,canvasRoot.transform.rotation,theme.wristDiameter/26);anchor.SetInitialScale(theme.wristDiameter/26);
             pressMotion=face.gameObject.AddComponent<MotionSystem>();pressMotion.theme=theme;pressMotion.ConfigureChoreography(MotionRole.Wrist);pressMotion.requested=true;
         }
-        public void ResetTracking(){Gate.Reset();filter.Reset();wasPressed=false;if(anchor!=null)anchor.requested=false;}
+        public void ResetTracking(){Gate.Reset();filter.Reset();wasPressed=false;Hovered=Contact=false;if(anchor!=null)anchor.requested=false;if(canvas!=null)canvas.enabled=false;if(group!=null)group.alpha=0;}
         public bool UpdateTracking(XRHandSubsystem subsystem,InputDevice leftController,InputDevice rightController,Camera head,bool dominantRight,bool shown,bool reduced,bool allowPress=true)
         {
-            if(theme==null || anchor==null || head==null)return false;
+            if(theme==null || anchor==null || head==null){ResetTracking();return false;}
             RightWrist=!dominantRight;
             var hand=subsystem!=null?(RightWrist?subsystem.rightHand:subsystem.leftHand):default;
             var other=subsystem!=null?(RightWrist?subsystem.leftHand:subsystem.rightHand):default;
@@ -65,7 +67,7 @@ namespace RerunXR.Presentation
             else
             {
                 var controller=RightWrist?rightController:leftController;
-                if(!controller.TryGetFeatureValue(CommonUsages.isTracked,out var isTracked) || !isTracked || !controller.TryGetFeatureValue(CommonUsages.devicePosition,out var p) || !controller.TryGetFeatureValue(CommonUsages.deviceRotation,out var q)) {ResetTracking();canvas.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;group.alpha=anchor.Opacity;return false;}
+                if(!controller.TryGetFeatureValue(CommonUsages.isTracked,out var isTracked) || !isTracked || !controller.TryGetFeatureValue(CommonUsages.devicePosition,out var p) || !controller.TryGetFeatureValue(CommonUsages.deviceRotation,out var q)) {ResetTracking();return false;}
                 position=World(p+q*new Vector3(0,.03f,-.015f));
                 var forward=(position-head.transform.position).normalized;orientation=Quaternion.LookRotation(forward,Vector3.up);facing=true;tracked=true;
             }

@@ -137,7 +137,6 @@ namespace RerunXR.Presentation
             if (selection == null) selection = gameObject.AddComponent<SelectionBoundsRenderer>();
             selection.Initialize(this);
             Manipulator = GetComponent<WorkspaceManipulator>(); Manipulator.mapBase = MapBase;
-            var wrist = gameObject.AddComponent<WristTogglePresentation>(); wrist.Configure(theme); Manipulator.wrist = wrist;
             SetDominantHand(PlayerPrefs.GetInt("rerunxr.dominantRight", 1) != 0, false);
             Manipulator.Released += SaveMapPresentationScale;
             SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion", 0) != 0, false);

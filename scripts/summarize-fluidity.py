@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compare completed camera presentations with the prepared source cadence, never app FPS."""
 import argparse
+from bisect import bisect_right
 import json
 from pathlib import Path
 import statistics
@@ -53,22 +54,40 @@ def summarize(proof, bounds, epochs):
         end = int(phase.get('end_cursor', bounds[1]))
         before = [epoch for epoch in epochs if epoch['t'] <= start]
         expected = ([before[-1]] if before else []) + [epoch for epoch in epochs if start < epoch['t'] <= end]
-        ids = {epoch['blob'] for epoch in expected}
-        presented = {frame['blob'] for frame in phase['frames']}
+        keys={(epoch['t'],epoch['blob']) for epoch in expected}
+        by_blob={}
+        for epoch in epochs:by_blob.setdefault(epoch['blob'],[]).append(epoch['t'])
+        frames=[];seen=set();unresolved=0
+        for frame in phase['frames']:
+            # Resolve the original prepared camera epoch by resource identity.
+            # Query anchors are rate-grid diagnostics, not camera source times.
+            choices=by_blob.get(frame['blob'],[])
+            cursor=int(frame.get('presented_scene_cursor') or frame['clock_cursor'])
+            index=bisect_right(choices,cursor)-1
+            if index<0:unresolved+=1;continue
+            key=(choices[index],frame['blob'])
+            if key in seen:continue
+            seen.add(key);frames.append({**frame,'source_cursor':str(key[0])})
+        presented=seen
         gaps = [(b['source_t']-a['source_t'])/1e6 for a,b in zip(expected, expected[1:])]
-        frames = phase['frames']
         wall_gaps = [(b['wall_seconds']-a['wall_seconds'])*1000 for a,b in zip(frames,frames[1:])]
         source_gaps = [(int(b['source_cursor'])-int(a['source_cursor']))/1e6 for a,b in zip(frames,frames[1:])]
         shown_rate = ((int(frames[-1]['source_cursor'])-int(frames[0]['source_cursor']))/1e9/(frames[-1]['wall_seconds']-frames[0]['wall_seconds'])) if len(frames)>1 else None
-        ratio = len(ids & presented)/len(ids) if ids else None
+        ratio = len(keys & presented)/len(keys) if keys else None
         buffering = phase['buffering_seconds']/phase['wall_seconds']
         phases.append({**{key:value for key,value in phase.items() if key!='frames'},
-            'expected_camera_updates':len(ids), 'presented_expected_fraction':ratio,
+            'expected_camera_updates':len(keys), 'resolved_camera_epochs':len(seen), 'unresolved_presentations':unresolved, 'presented_expected_fraction':ratio,
             'expected_source_gap_median_ms':statistics.median(gaps) if gaps else None,
             'presented_wall_gap_p95_ms':p95(wall_gaps), 'presented_source_gap_p95_ms':p95(source_gaps),
             'presented_source_rate':shown_rate,'rate_within_10_percent':shown_rate is not None and abs(shown_rate/phase['requested_speed']-1)<=.1,
-            'buffering_fraction':buffering,'warm_1x_target_passed': phase['requested_speed']==1 and phase['source_seconds']==30 and phase['wall_seconds']<=33 and buffering<.05 and ratio is not None and ratio>=.9})
-    return dict(result=proof['result'],phases=phases,hardware_verified=False,source_cadence='unchanged prepared profile; original RRD and original camera resolution preserved',limitation='Completed renderer presentations, without physical display timing.')
+            'buffering_fraction':buffering,'warm_1x_target_passed': not phase.get('warmup',False) and phase['requested_speed']==1 and phase['source_seconds']==30 and phase['wall_seconds']<=33 and buffering<.05 and ratio is not None and ratio>=.9})
+    measured=[phase for phase in phases if not phase.get('warmup',False)]
+    warm_1x=[phase for phase in measured if phase['requested_speed']==1]
+    rates={phase['requested_speed'] for phase in measured if phase['rate_within_10_percent']}
+    correctness=proof.get('correctness_result',proof['result'])=='passed'
+    accepted=correctness and len(warm_1x)>=3 and all(phase['warm_1x_target_passed'] for phase in warm_1x) and rates>={.5,1,2,3,5,10} and all(phase['rate_within_10_percent'] and phase['unresolved_presentations']==0 for phase in measured) and proof.get('pause_latency_ms',float('inf'))<=250
+    return dict(result='passed' if accepted else 'targets_unmet' if correctness else 'failed',correctness_result='passed' if correctness else proof.get('correctness_result',proof['result']),performance_target_passed=accepted,phases=phases,pause_latency_ms=proof.get('pause_latency_ms'),hardware_verified=False,source_cadence='Unchanged prepared-profile camera epochs resolved from immutable resource identity; original query anchors are not source timestamps',limitation='Completed renderer presentations, without physical display timing.')
+
 
 
 def main():

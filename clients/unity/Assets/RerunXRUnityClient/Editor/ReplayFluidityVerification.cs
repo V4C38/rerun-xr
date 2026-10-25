@@ -25,6 +25,7 @@ namespace RerunXR.Spikes.Editor
             {
                 probe=p.gameObject.AddComponent<ReplayFluidityProbe>();
                 probe.PackagePath=Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE");
+                probe.HostCode=Environment.GetEnvironmentVariable("RERUN_XR_VERIFY_HOST_CODE");
                 probe.Output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_FLUIDITY_OUTPUT"),"verification.json");
             }
             if(!probe.Finished)return;

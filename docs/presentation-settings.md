@@ -7,8 +7,17 @@ Map scale, title-row panel moves and the selected playback speed belong to the r
 Drag a panel title with the desktop left mouse button or a controller trigger,
 or use the existing controller grip/hand pinch grab. Hidden recorded titles
 retain their grab region. Controller grabbing uses the pointer aim pose. Moves
-are bounded horizontal/vertical offsets on the workspace arc, saved per
-recording; they do not provide arbitrary depth or rotation.
+retain free XYZ placement relative to the workspace, saved per recording;
+lower-corner controls save uniform scale. Legacy arc placements still migrate.
+
+Panels initially face the user and retain that orientation as the head moves.
+Dragging the 3D base smoothly retargets associated panels, including a final
+settle after release. With the base stationary, a turn starts only when the
+retained facing direction differs from the direction toward the user by more
+than 120°. That target is latched until the smooth turn completes. Individual
+panel dragging and resizing preserve the displayed orientation. Recenter and
+reopen establish a fresh facing direction. Reduced motion remains respected;
+the viewport Menu button and palm controls keep their independent behavior.
 
 The timeline sits in front of both the map base and the 3D bounds, below the
 base. Its title is independently grabbable; the saved timeline displacement

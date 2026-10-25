@@ -31,6 +31,119 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
+## Replay preparation, speeds and retained panel facing (October 25)
+
+Local playback now keeps one coherent visible front and at most two future
+states, including active preparation. It reuses unchanged reconstructed entities,
+resource bytes, validated immutable payloads, geometry metadata and renderer
+providers within the existing budgets. Full contextual validation still checks
+dependencies, clears, transforms and original row identities. Rust partial
+conversion shares unchanged scene groups. No recording, prepared profile, image
+resolution, geometry or scientific value was rewritten.
+
+Preparation advances toward the monotonic playback clock and coalesces overdue
+states. Completed distinct camera candidates remain useful presentations.
+Explicit seeks, paused inspection and forward/reverse steps remain exact; Pause
+cancels optional work and keeps a coherent front. Diagnostics distinguish clock
+time from presented source time and separate reconstruction, validation, reads,
+decode, GPU staging and presentation. The speed selector, numeric protocol,
+local/server clocks, linked playback, preferences and resume state all accept
+0.5×, 1×, 2×, 3×, 5× and 10×; invalid rates fail explicitly.
+
+Panels retain their facing while the base is stationary. Base dragging retargets
+them smoothly through a final settle. A stationary panel starts a latched turn
+only beyond 120°; individual dragging/resizing retains its displayed rotation.
+Reopen/recenter resets facing, with reduced motion and existing Menu/palm controls
+preserved. Production Editor assertions cover these transitions and saved
+placement/scaling in `Builds/panel-facing-20261025/verification.json`.
+
+The user-reported giant white/black plane behind the camera was an obsolete
+wrist-toggle world canvas left enabled at startup with metre-scale icon geometry.
+Startup no longer creates it, and legacy lifecycle paths hide and correctly scale
+it. Before/after production Editor captures reproduce its removal even with no
+recording open (`Builds/menu-icon-plane-20261025`). The user confirmed the plane
+was gone in the installed Android build. Separately, Focus now recenters the
+selected entity while retaining recording scale and full-scene bounds; it no
+longer magnifies the surrounding map around a small optical frame. All 26 tested
+source payload identities/hashes remain unchanged (`Builds/go2-focus-20261025`).
+
+**Fluid playback acceptance remains open.** The unchanged prepared Go2 profile
+contains 296 distinct camera updates over 30 seconds (median gap 100 ms), including
+151 in the matching last-15-second comparison. These are prepared-profile source
+updates, not application FPS or the raw RRD camera's reported frequency. The
+quiet original APK took 43.137 wall seconds for that last 15 seconds and presented
+151 identities. An intermediate build took 15.165 seconds with 122/151; the final
+production-code build's all-rate probe took 30.391 seconds with only 10/151.
+The source interval, profile, memory budgets and emulator configuration match;
+background host load was not controlled. That large run-to-run variation does
+not establish a comparable fluidity gain.
+
+| Final production-code emulator probe | Source seconds | Wall seconds through final presentation | Camera identities | Rendered source rate |
+| --- | ---: | ---: | ---: | ---: |
+| 1×, complete interval | 30 | 31.423 | 23/296 | 0.940× |
+| 0.5× | 30 | 60.107 | 266/296 | 0.499× |
+| 2× | 30 | 15.301 | 76/296 | 1.968× |
+| 3× | 30 | 10.388 | 32/296 | 2.845× |
+| 5× | 30 | 6.951 | 12/296 | 4.321× |
+| 10× | 30 | 6.417 | 5/296 | 6.349× |
+
+The clock itself reached the end within 10% of all requested rates; rendered
+progression failed that condition at 5× and 10×. Front lag occupied 97.8–99.9% of
+these runs, and the 90% camera-coverage/5% buffering targets were not met. Queue
+and resource bounds passed (two future states maximum). Editor 1× delivered
+289/296 camera updates in 30.018 wall seconds, but still reported 75.46% front lag.
+The `passed` probe result checks bounded resources, coherent end/reset and control
+invariants, not the fluidity target; `summary.json` reports acceptance separately.
+Evidence: `Builds/replay-fluidity-20261025/{baseline-quiet,editor-final,android-final-v3,android-final-v5}`.
+
+An independent TLS/WebSocket client observed completed Rust-host scene rates
+0.497×, 0.997×, 1.989×, 2.975×, 4.949× and 9.746×, all within 10% of the request.
+These measurements verify host delivery rather than GPU presentation. That
+rate probe also omits the production client's network-budget delivery path;
+it does not qualify the production local/host transition gate. That Android
+test passes local open, pinned TLS connection and exact host seek, then fails:
+the server pauses after roughly 5–6 source seconds because its next admission
+exceeds the unchanged 768 MiB process budget (705,205,065 resident bytes plus
+101,190,487 requested bytes). The previous coherent scene remains visible.
+The host-to-local phase is not reached. A fresh server reproduces the failure;
+opt-in replay tracing now includes this admission diagnostic. A separate paged
+client without the network-budget delivery extension completes 12 seconds at
+1.003×. These differences need further host admission/delivery optimization.
+Evidence: `Builds/replay-fluidity-20261025/host/{host-replay-smoke.json,emulator-host.log,paged-rates.json}`.
+
+The full native workspace passes 714 tests (24 explicitly ignored), strict Clippy and
+formatting; the managed suite and 36 Python tests pass. Managed package checks
+cover exact/reverse seeks, all six rates, suspend while lagging, immediate pause,
+memory pressure, intermediate clears/dependency changes and end/restart.
+All evidence is indexed under `Builds/replay-fluidity-20261025`; headset testing
+and video recording were excluded. This delivery does not close the real-time
+local replay qualification gate.
+
+The final APK is
+`Builds/replay-fluidity-20261025/android-final-v6/audio/rerun-xr-replay.apk`
+(181,655,600 bytes, SHA-256
+`6b84e76b0c806e1e8d52ce238da73779a80343acfbd5b9c0c088f45677f09be2`).
+Package baseline/audio guards, all four bundled archive identities, signature and
+alignment pass. Compaction preserved all 467 application payloads. The installed
+production emulator passes all four cold-open sources in one process, including
+actual original GPU draws, exact seeks, Go2 finite-end/restart/reset and return
+Home. Its final Go2 cold-open segment took 24.352 seconds for the last 15 source
+seconds with only 6/151 camera identities. This smoke checks correctness and a
+minimum of three camera transitions; it does not establish throughput acceptance.
+The all-rate table above uses the same production playback code; the final APK's
+only subsequent code change makes the smoke wait for the final coherent front
+before asserting that playing intent has cleared.
+
+Task servers are stopped, the final APK is installed and the app is back at Home
+without verification intents. The original emulator recording cache is restored.
+Cleanup removed test staging/generated fixtures, task Burst debug folders and
+the managed client/test `bin`/`obj` outputs after checking processes/open files.
+Measured external-drive free space increased by 3,829,760 bytes (3.7 MiB), leaving
+67.1 GiB available. APK artifacts, rollback builds, evidence, original sources
+and the shared Cargo/Unity caches remain intact. The complete folder list,
+filesystem measurements and qualification results are retained in
+`Builds/replay-fluidity-20261025/{cleanup.json,delivery.json}`.
+
 ## Movable panels and bundled examples (October 24)
 
 Every common panel now has a bottom drag bar and lower-corner uniform scaling,

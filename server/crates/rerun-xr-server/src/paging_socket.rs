@@ -816,6 +816,9 @@ impl Connection {
                 .as_ref()
                 .is_some_and(|clock| clock.playing());
         let message = format!("{error:#}");
+        if std::env::var_os("RERUN_XR_REPLAY_TRACE").is_some() {
+            eprintln!("ReplayStage failure playing={playing} message={message}");
+        }
         self.worker
             .as_mut()
             .context("Paged worker is missing")?

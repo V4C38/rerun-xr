@@ -1,5 +1,13 @@
 # Dual-mode immersive replay: implementation specification
 
+October 25 implementation update: bounded front-plus-two preparation and monotonic
+playback coalescing supersede the historical boundary-freezing implementation
+notes below. Exact seeks/steps and original package data are preserved. The
+selector, host/local clocks, linked playback and saved state support 0.5×, 1×,
+2×, 3×, 5× and 10×. See [development progress](PROGRESS.md) for measured acceptance
+and remaining lag targets; historical passing checks do not imply real-time
+Android or headset qualification.
+
 **Status:** implementation in progress, starting from `5397c4a` on 23 October 2026.
 
 ## Current execution contract (24 October 2026)

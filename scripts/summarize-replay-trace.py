@@ -49,7 +49,7 @@ def summarize(paths, observations=None):
     for event in ordered:
         key = (event['source'], event['request'])
         stage = event['stage']
-        if stage in ('Reconstruction', 'Validation', 'ResourceRead', 'GpuStage'):
+        if stage in ('Reconstruction', 'Validation', 'ResourceRead', 'GpuStage', 'Materialization', 'MetadataValidation'):
             stage_ms[stage].append(event['value'] * 1000 / frequency)
         if stage == 'WireFrame':
             wire_starts[key] = event['ticks']

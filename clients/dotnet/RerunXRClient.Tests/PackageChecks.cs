@@ -14,9 +14,10 @@ static class PackageChecks
         readonly uint directory;
         readonly byte[]? replacement;
         public int Reads;
+        public SynchronizationContext? ForbiddenContext;
         public PackageManifest Manifest=>inner.Manifest;
         public CountingStore(IPackageStore inner,uint directory=uint.MaxValue,byte[]? replacement=null){this.inner=inner;this.directory=directory;this.replacement=replacement;}
-        public Task<byte[]> ReadAsync(uint file,ulong offset,int length,CancellationToken ct){ct.ThrowIfCancellationRequested();Reads++;return file==directory&&replacement!=null?Task.FromResult(replacement):inner.ReadAsync(file,offset,length,ct);}
+        public Task<byte[]> ReadAsync(uint file,ulong offset,int length,CancellationToken ct){ct.ThrowIfCancellationRequested();if(ForbiddenContext!=null&&ReferenceEquals(SynchronizationContext.Current,ForbiddenContext))throw new Exception("Preparation read on the presentation context");Reads++;return file==directory&&replacement!=null?Task.FromResult(replacement):inner.ReadAsync(file,offset,length,ct);}
         public void Dispose(){}
     }
     sealed class FakeTime : IReplayTimeSource { public long Ticks { get; set; } public long Frequency { get; set; } = 1000000000; }
@@ -52,6 +53,19 @@ static class PackageChecks
 
         var state = new PackageState(Utf8(fixture["checkpoint_json"]!));
         Check(state.Time == long.MinValue && state.Snapshot.entities[0].attachments.Length == 1, "Initial checkpoint");
+        var originalCheckpoint=JObject.Parse((string)fixture["checkpoint_json"]!);
+        var referenceScene=PackageProvenance.Materialize((JObject)originalCheckpoint["scene"]!,originalCheckpoint["provenance"]!,long.MinValue+5);
+        var referenceTyped=JsonConvert.DeserializeObject<SceneSnapshot>(referenceScene.ToString())!;
+        var materialized=state.SceneAt(long.MinValue+5);
+        Check(JToken.DeepEquals(JToken.FromObject(referenceTyped),JToken.FromObject(materialized)),"Typed materialization differs from independent JSON/provenance reference");
+        var detachedBefore=JToken.FromObject(state.Snapshot);
+        materialized.entities[0].Parameters["caller_mutation"]=true;
+        materialized.entities[0].pos[0]=123;
+        materialized.entities[0].rate.delivered_hz=0;
+        materialized.entities[0].attachments[0].Parameters["caller_mutation"]=true;
+        materialized.pinholes.Add(new JObject{["caller_mutation"]=true});
+        var publicCopy=state.Snapshot;publicCopy.entities[0].scale[0]=17;publicCopy.entities[0].density.unit="changed";
+        Check(JToken.DeepEquals(detachedBefore,JToken.FromObject(state.Snapshot)),"Caller mutation escaped detached typed snapshot into validated templates");
         state.Apply(Utf8(fixture["delta_json"]!));
         Check(state.Time == long.MinValue + 1 && state.NextOrdinal == 1 && state.Snapshot.entities[0].attachments.Length == 0, "Whole replacement retained old attachments");
         var delta = JObject.Parse((string)fixture["delta_json"]!);
@@ -240,6 +254,16 @@ static class PackageChecks
             int number = manifest.Timelines.ToList().IndexOf(name);
             uint file = manifest.Files.Values.Single(f => f.Path == $"timelines/{number:D4}/directory.json").Id;
             var timeline = await PackageTimelineReader.OpenAsync(store, file, default);
+            using(var counted=new CountingStore(store))
+            using(var workerBackend=await LocalReplayBackend.OpenAsync(counted,256L*1024*1024,default))
+            {
+                var prior=SynchronizationContext.Current;var owner=new SynchronizationContext();
+                counted.ForbiddenContext=owner;Task<PreparedLocalFrame> preparation;
+                try{SynchronizationContext.SetSynchronizationContext(owner);preparation=workerBackend.PrepareAsync(name,timeline.Bounds.Start,default);}
+                finally{SynchronizationContext.SetSynchronizationContext(prior);}
+                using var frame=await preparation;
+                Check(frame.Cursor==timeline.Bounds.Start,"Background preparation changed exact target");
+            }
             JObject? firstScene = null;
             foreach (long target in new[] { timeline.Bounds.Start, timeline.Bounds.End, timeline.Bounds.Start })
             {
@@ -309,6 +333,23 @@ static class PackageChecks
                 Check(session.Timeline.Current.t==active.Bounds.Start&&session.LocalPlayingIntent,"Commit during suspension started the clock or discarded intent");
                 session.SetLocalSuspended(false);await session.SetPlayingAsync(false,default);
                 Console.WriteLine("PASS: local suspension freezes background elapsed time, admissions and committed candidates while preserving speed/play intent");
+            }
+            if(!active.IsNavigation)
+            {
+                uint file=manifest.Files.Values.Single(f=>f.Path=="timelines/"+manifest.Timelines.ToList().IndexOf(active.name).ToString("D4")+"/directory.json").Id;
+                var reader=await PackageTimelineReader.OpenAsync(store,file,default);
+                long? boundary=await reader.NextTransitionAsync(active.Bounds.Start,default);
+                if(boundary.HasValue&&boundary.Value<active.Bounds.End)
+                {
+                    await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                    await session.SetSpeedAsync(1,default);await session.SetPlayingAsync(true,default);
+                    clock.Ticks+=checked((long)((decimal)boundary.Value-active.Bounds.Start))+1;session.PumpLocalClock();
+                    Check(session.LocalBuffering&&session.PendingLocalFrame==null,"Pause underrun regression did not exercise an unprepared boundary");
+                    await session.SetPlayingAsync(false,default);long paused=session.Timeline.Current.t;
+                    clock.Ticks+=1000000000;session.PumpLocalClock();
+                    Check(session.Timeline.Current.mode=="paused"&&session.Timeline.Current.t==paused&&!session.LocalPlayingIntent,"Pause during an unprepared underrun left the monotonic clock running");
+                    Console.WriteLine("PASS: Pause stops the clock immediately at an unprepared overdue boundary");
+                }
             }
             int lookaheadRuns=0;
             foreach(double speed in new[]{.5,1.0,2.0,3.0,5.0,10.0}){

@@ -115,6 +115,14 @@ namespace RerunXR.Client.Replay
                 previous = pending; pending = lifetime; request = continuation ? generation : checked(++generation);
             }
             Cancel(previous);
+            // Cached reads can complete synchronously. Keep reconstruction, typed
+            // materialization and validation off the presentation context as well.
+            return await Task.Run(() => PrepareCoreAsync(timelineId, cursor, views, lifetime, request)).ConfigureAwait(false);
+        }
+
+        async Task<PreparedLocalFrame> PrepareCoreAsync(string timelineId, long cursor, IReadOnlyCollection<uint>? views,
+            CancellationTokenSource lifetime, long request)
+        {
             var token = lifetime.Token;
             var held = new List<ulong>();
             bool entered = false, transferred = false;
@@ -135,10 +143,12 @@ namespace RerunXR.Client.Replay
                 using (new ReplayTrace.Scope(ReplayStage.Reconstruction, request, request))
                     state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
                 long? nextCursor=await timeline.NextTransitionAsync(cursor,token).ConfigureAwait(false);
-                var snapshot = state.SceneAt(cursor);
+                SceneSnapshot snapshot;
+                using(new ReplayTrace.Scope(ReplayStage.Materialization,request,request))snapshot=state.SceneAt(cursor);
                 var originalEntities=snapshot.entities;
                 if (views != null) snapshot.entities = snapshot.entities.Where(e => views.Contains(e.view_id)).ToArray();
-                var scene = new SceneState(store.Manifest.AllowLargeF16Volumes); scene.Apply(snapshot);
+                var scene = new SceneState(store.Manifest.AllowLargeF16Volumes);
+                using(new ReplayTrace.Scope(ReplayStage.MetadataValidation,request,request))scene.Apply(snapshot);
                 var ids = scene.Representations.SelectMany(e => e.blob_ids.Concat(e.resource_blob_ids)).Distinct().OrderBy(id => id).ToArray();
                 if (ids.Length > 65536) throw new InvalidDataException("Candidate resource count exceeds admission");
                 var cache = new BlobCache(byteLimit); cache.SetRequired(ids);

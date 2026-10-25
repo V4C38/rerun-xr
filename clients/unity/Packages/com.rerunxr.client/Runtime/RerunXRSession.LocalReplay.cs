@@ -248,7 +248,8 @@ namespace RerunXR.Client
                 if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock.Seek(presentedLocalFrame.Cursor);
             }
             localPlayingIntent = playing;
-            if ((!LocalBuffering || playing) && !localSuspended) localClock.SetPlaying(playing);
+            // Pause must stop the clock even during an underrun with no pending candidate.
+            localClock.SetPlaying(playing && !localSuspended);
             ApplyLocalTime();
         }
         public async Task SetSpeedAsync(double speed, CancellationToken cancellation)

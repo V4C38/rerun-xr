@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 
 namespace RerunXR.Client.Packages
@@ -39,6 +40,34 @@ namespace RerunXR.Client.Packages
                     throw new InvalidDataException("Duplicate/missing query anchor destination");
                 var destination = Destination(part, pointer);
                 if (PackageManifest.Integer(destination.Value) != 0) throw new InvalidDataException("Invalid query anchor placeholder");
+                ApplyAnchor(destination,policy,pointer,(string?)part["kind"],cursor);
+            }
+            return scene;
+        }
+
+        internal static void MaterializeTyped(SceneSnapshot scene,JToken provenance,long cursor)
+        {
+            scene.t=cursor;
+            if (!(provenance is JObject metadata) || metadata["query_anchors"] == null) return;
+            var anchors=PackageManifest.Array(metadata["query_anchors"]);
+            if(anchors.Count>65536)throw new InvalidDataException("Query anchor count exceeds admission");
+            var parts=new Dictionary<(uint,uint,string),ScenePart>();
+            foreach(var entity in scene.entities)
+                foreach(var part in new ScenePart[]{entity}.Concat(entity.attachments))
+                    if(!parts.TryAdd((entity.view_id,entity.entity_idx,part.kind),part))throw new InvalidDataException("Duplicate/invalid anchor representation");
+            var destinations=new HashSet<(uint,uint,string,string)>();
+            foreach(var policy in anchors)
+            {
+                uint view=PackageManifest.UInt(policy["view_id"]),index=PackageManifest.UInt(policy["entity_idx"]);
+                string kind=PackageManifest.Text(policy["kind"],256),pointer=PackageManifest.Text(policy["pointer"],256);
+                if(!destinations.Add((view,index,kind,pointer))||!parts.TryGetValue((view,index,kind),out var part))throw new InvalidDataException("Duplicate/missing query anchor destination");
+                ApplyAnchor(Destination(part.Parameters,kind,pointer),policy,pointer,kind,cursor);
+            }
+        }
+
+        static void ApplyAnchor(JProperty destination,JToken policy,string pointer,string? kind,long cursor)
+        {
+            if (PackageManifest.Integer(destination.Value) != 0) throw new InvalidDataException("Invalid query anchor placeholder");
                 var anchor = policy["anchor"] as JObject ?? throw new InvalidDataException("Missing anchor policy");
                 var clock = anchor["clock"] as JObject ?? throw new InvalidDataException("Missing anchor clock");
                 if (pointer == "/params/table/cursor" &&
@@ -52,18 +81,20 @@ namespace RerunXR.Client.Packages
                     value = Math.Max(value, floor);
                 }
                 destination.Value = value;
-            }
-            return scene;
         }
 
         static JProperty Destination(JObject part, string pointer)
         {
             var parameters = part["params"] as JObject ?? throw new InvalidDataException("Missing anchor parameters");
+            return Destination(parameters,(string?)part["kind"],pointer);
+        }
+        static JProperty Destination(JObject parameters,string? kind,string pointer)
+        {
             if (pointer == "/params/sample_time" || pointer == "/params/sample_t" || pointer == "/params/content_sample_time")
                 return parameters.Property(pointer.Substring(8)) ?? throw new InvalidDataException("Missing anchor field");
             if (pointer == "/params/table/cursor")
             {
-                if ((string?)part["kind"] != "table") throw new InvalidDataException("Table cursor anchor targets another representation");
+                if (kind != "table") throw new InvalidDataException("Table cursor anchor targets another representation");
                 return (parameters["table"] as JObject)?.Property("cursor") ?? throw new InvalidDataException("Missing table cursor anchor");
             }
             if (pointer == "/params/pose_delivery/sample_time")

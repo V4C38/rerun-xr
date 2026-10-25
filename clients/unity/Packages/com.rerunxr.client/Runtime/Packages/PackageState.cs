@@ -12,6 +12,7 @@ namespace RerunXR.Client.Packages
     public sealed class PackageState
     {
         JObject checkpoint;
+        SceneSnapshot template = new SceneSnapshot();
         Dictionary<PresentationKey,(JObject Json,SceneEntity Entity,int Bytes)> validatedEntities=new Dictionary<PresentationKey,(JObject,SceneEntity,int)>();
         readonly bool allowLargeF16Volumes;
         public string TimelineId => PackageManifest.Text(checkpoint["timeline_id"], 4096);
@@ -19,24 +20,25 @@ namespace RerunXR.Client.Packages
         public ulong NextOrdinal => PackageManifest.ULong(checkpoint["next_ordinal"]);
         public JObject Blueprint => (JObject)(checkpoint["blueprint"] as JObject ?? throw new InvalidDataException("Invalid blueprint")).DeepClone();
         public JToken Provenance => checkpoint["provenance"]!.DeepClone();
-        public SceneSnapshot Snapshot => PackageManifest.Typed<SceneSnapshot>(CanonicalScene());
-        JObject CanonicalScene()
+        public SceneSnapshot Snapshot => DetachedSnapshot();
+        SceneSnapshot DetachedSnapshot()
         {
-            var scene=(JObject)checkpoint["scene"]!.DeepClone();
-            scene["entities"]=new JArray(validatedEntities.Values.Select(value=>value.Json.DeepClone()));
-            return scene;
+            var result=template.DetachedMetadata();
+            result.entities=validatedEntities.Values.Select(value=>value.Entity.DetachedEntity()).ToArray();
+            return result;
         }
         public SceneSnapshot SceneAt(long cursor)
         {
             if (cursor < Time) throw new ArgumentOutOfRangeException(nameof(cursor));
-            var scene = PackageProvenance.MaterializeOwned(CanonicalScene(), Provenance, cursor);
-            return PackageManifest.Typed<SceneSnapshot>(scene);
+            var scene = DetachedSnapshot();
+            PackageProvenance.MaterializeTyped(scene,checkpoint["provenance"]!,cursor);
+            return scene;
         }
 
         internal PackageState Copy()
         {
             var copy=new PackageState((JObject)checkpoint.DeepClone(),allowLargeF16Volumes);
-            copy.validatedEntities=validatedEntities;return copy;
+            copy.validatedEntities=validatedEntities;copy.template=template;return copy;
         }
         PackageState(JObject validated,bool allowLargeF16Volumes){checkpoint=validated;this.allowLargeF16Volumes=allowLargeF16Volumes;}
         internal int EncodedBytes=>checked(System.Text.Encoding.UTF8.GetByteCount(checkpoint.ToString(Formatting.None))+validatedEntities.Values.Sum(value=>value.Bytes)+Math.Max(0,validatedEntities.Count-1));
@@ -72,6 +74,7 @@ namespace RerunXR.Client.Packages
             if(encoded>16*1024*1024)throw new InvalidDataException("Candidate metadata exceeds16MiB");
             var typed=PackageManifest.Typed<SceneSnapshot>(metadata);typed.entities=next.Values.Select(v=>v.Entity).ToArray();
             new SceneState(allowLargeF16Volumes).Apply(typed);
+            template=typed;
             scene["entities"]=new JArray();
             validatedEntities=next;
         }

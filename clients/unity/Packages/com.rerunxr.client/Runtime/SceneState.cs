@@ -31,6 +31,16 @@ namespace RerunXR.Client
         public Rate rate = new Rate(); public Density density = new Density();
         [JsonProperty("params")] public JObject Parameters = new JObject();
         public bool Reduced => rate.delivered_hz < rate.source_hz || density.delivered < density.source;
+        internal void CopyDetachedTo(ScenePart result)
+        {
+            result.kind=kind;result.blob_ids=(ulong[])blob_ids.Clone();result.resource_blob_ids=(ulong[])resource_blob_ids.Clone();
+            result.pos=(float[])pos.Clone();result.quat=(float[])quat.Clone();result.scale=(float[])scale.Clone();
+            result.rate=new Rate{delivered_hz=rate.delivered_hz,source_hz=rate.source_hz};
+            result.density=new Density{delivered=density.delivered,source=density.source,unit=density.unit};
+            result.Parameters=(JObject)Parameters.DeepClone();
+            result.labels=labels.Select(value=>new WorldLabel{anchor=(float[])value.anchor.Clone(),rgba=(byte[])value.rgba.Clone(),text=value.text,height_world=value.height_world,source_instance=value.source_instance,pose_index=value.pose_index}).ToArray();
+        }
+        internal ScenePart DetachedPart(){var result=new ScenePart();CopyDetachedTo(result);return result;}
     }
     public sealed class SceneEntity : ScenePart
     {
@@ -38,6 +48,13 @@ namespace RerunXR.Client
         public uint entity_idx; public uint view_id;
         [JsonIgnore] public ulong? SelectionOffer; [JsonIgnore] public long? SelectionTime;
         public ScenePart[] attachments = Array.Empty<ScenePart>();
+        internal SceneEntity DetachedEntity()
+        {
+            // Selection fields are derived by SceneState.Apply, not serialized source fields.
+            var result=new SceneEntity{entity_idx=entity_idx,view_id=view_id,
+                attachments=attachments.Select(part=>part.DetachedPart()).ToArray()};
+            CopyDetachedTo(result);return result;
+        }
         internal SceneEntity WithPart(ScenePart part) => new SceneEntity {
             entity_idx = entity_idx, view_id = view_id, kind = part.kind, SelectionOffer=SelectionOffer, SelectionTime=SelectionTime,
             blob_ids = part.blob_ids, resource_blob_ids = part.resource_blob_ids, pos = part.pos, quat = part.quat, scale = part.scale,
@@ -55,6 +72,10 @@ namespace RerunXR.Client
         public int max_labels = 200;
         public int splat_gpu_bytes=256*1024*1024;public int max_splats=1000000,max_splat_sh_degree;
         public int volume_gpu_bytes=128*1024*1024;
+        internal SceneSnapshot DetachedMetadata()=>new SceneSnapshot{timeline=timeline,t=t,type=type,
+            selection_offer=selection_offer?.DeepClone(),prefetch=(ulong[])prefetch.Clone(),decimated=(uint[])decimated.Clone(),
+            pinholes=(JArray)pinholes.DeepClone(),class_rates=(JObject)class_rates.DeepClone(),min_rate=min_rate,max_labels=max_labels,
+            splat_gpu_bytes=splat_gpu_bytes,max_splats=max_splats,max_splat_sh_degree=max_splat_sh_degree,volume_gpu_bytes=volume_gpu_bytes};
     }
     public sealed class SceneState
     {

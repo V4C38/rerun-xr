@@ -1031,6 +1031,7 @@ impl Connection {
         reset: bool,
         socket: &mut WebSocket,
     ) -> Result<()> {
+        let delivery_started = std::time::Instant::now();
         // Admission must finish before publishing the scene that promises these
         // decoder queues. A rejected growth keeps the previous scene intact.
         if candidate.store == self.client.store && candidate.timeline == self.client.timeline {
@@ -1078,6 +1079,13 @@ impl Connection {
         })?;
         video_session::send_frames(socket, frames).await?;
         self.synchronize_transcodes(reset).await?;
+        if std::env::var_os("RERUN_XR_REPLAY_TRACE").is_some() {
+            eprintln!(
+                "ReplayStage delivery cursor={} elapsed_us={}",
+                self.client.time,
+                delivery_started.elapsed().as_micros()
+            );
+        }
         Ok(())
     }
 }

@@ -3,7 +3,10 @@
 use anyhow::{Context, Result, ensure};
 use rerun_xr_ingest::live::caps::DeliveryKey;
 use serde_json::Value;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap},
+    sync::Arc,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 #[repr(u16)]
@@ -87,7 +90,7 @@ impl ExtractionScope {
 
 #[derive(Clone, Default)]
 pub struct SceneParts {
-    groups: BTreeMap<DeliveryKey, Vec<Value>>,
+    groups: BTreeMap<DeliveryKey, Arc<Vec<Value>>>,
 }
 impl SceneParts {
     pub fn key(part: &Value) -> Result<DeliveryKey> {
@@ -121,13 +124,19 @@ impl SceneParts {
         } else {
             Self::default()
         };
+        let mut replacements: BTreeMap<DeliveryKey, Vec<Value>> = BTreeMap::new();
         for part in incoming {
             let key = Self::key(&part)?;
             ensure!(
                 due.is_none_or(|due| due.contains(&key)),
                 "Extractor returned a presentation outside its prepared scope"
             );
-            next.groups.entry(key).or_default().push(part);
+            replacements.entry(key).or_default().push(part);
+        }
+        for (key, parts) in replacements {
+            let shared = self.groups.get(&key).filter(|old| old.as_ref() == &parts);
+            next.groups
+                .insert(key, shared.cloned().unwrap_or_else(|| Arc::new(parts)));
         }
         ensure!(
             next.groups.len() <= 65536,
@@ -145,7 +154,7 @@ impl SceneParts {
         let mut primitive_owners = BTreeMap::new();
         let mut volume_storage = BTreeMap::new();
         for (key, parts) in self.groups.iter().filter(|(key, _)| !due.contains(key)) {
-            for part in parts {
+            for part in parts.iter() {
                 resource_ids(part, &mut ids)?;
                 if part["params"]["retained_kind"]
                     .as_str()
@@ -295,10 +304,14 @@ impl SceneParts {
         Ok(result)
     }
     pub fn iter_values(&self) -> impl Iterator<Item = &Value> {
-        self.groups.values().flatten()
+        self.groups.values().flat_map(|parts| parts.iter())
     }
     pub fn values(&self) -> Vec<Value> {
-        self.groups.values().flatten().cloned().collect()
+        self.groups
+            .values()
+            .flat_map(|parts| parts.iter())
+            .cloned()
+            .collect()
     }
     /// Preserve immutable resources referenced by the retained, slower presentations. Incoming
     /// resources with the same content ID must have identical bytes; collisions are fatal.
@@ -308,7 +321,7 @@ impl SceneParts {
         previous: &HashMap<u64, Vec<u8>>,
     ) -> Result<()> {
         let mut ids = BTreeSet::new();
-        for part in self.groups.values().flatten() {
+        for part in self.groups.values().flat_map(|parts| parts.iter()) {
             resource_ids(part, &mut ids)?;
         }
         for id in ids {
@@ -406,6 +419,24 @@ mod tests {
                 .prepare(vec![part(3, "points", 30)], Some(&due))
                 .is_err()
         );
+        Ok(())
+    }
+    #[test]
+    fn unchanged_groups_share_metadata_but_dependencies_and_source_rows_replace_it() -> Result<()> {
+        let source = part(1, "mesh", 20);
+        let original = SceneParts::default().prepare(vec![source.clone()], None)?;
+        let key = SceneParts::key(&source)?;
+        let same = original.prepare(vec![source.clone()], None)?;
+        assert!(Arc::ptr_eq(&original.groups[&key], &same.groups[&key]));
+        let mut changed = source;
+        changed["resource_blob_ids"] = serde_json::json!([21]);
+        changed["params"]["row_id"] = serde_json::json!(u64::MAX);
+        let replacement = same.prepare(vec![changed.clone()], None)?;
+        assert!(!Arc::ptr_eq(&same.groups[&key], &replacement.groups[&key]));
+        assert_eq!(replacement.values(), vec![changed]);
+        let clear = replacement.prepare(vec![], Some(&BTreeSet::from([key])))?;
+        assert!(clear.values().is_empty());
+        assert_eq!(original.values().len(), 1);
         Ok(())
     }
     #[test]

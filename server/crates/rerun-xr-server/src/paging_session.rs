@@ -282,6 +282,7 @@ impl Worker {
                     let mut plan = if job.replan {worker_owner.with_metadata(|hub|plan(&job.candidate,hub,&worker_source))?}else{job.plan.clone()};
                     worker_owner.with_metadata(|hub| crate::paging_placements::augment(
                         &delivery, hub, &worker_source, &mut plan, &ticket))?;
+                    let reconstruction_started = std::time::Instant::now();
                     let mut snapshot = cache.prepare(&plan, &ticket).await?;
                     // The metadata preflight cannot read Clear payloads. Resolve
                     // them in the admitted snapshot, then load the exact corrected
@@ -295,6 +296,9 @@ impl Worker {
                     }
                     if std::env::var_os("RERUN_XR_PAGING_TRACE").is_some() {
                         eprintln!("Paged admission: used={} source_pages={} cached_pages={} working={} previous_application={}", worker_source.budget.used(), snapshot.resident_chunk_bytes(), cache.resident_bytes(), working_admission(&snapshot, &job.candidate)?, latest.lock().map_err(|_| anyhow::anyhow!("Committed replay state poisoned"))?.as_ref().and_then(|client| client.paging_lease.as_ref()).map_or(0, |lease| lease.bytes()));
+                    }
+                    if std::env::var_os("RERUN_XR_REPLAY_TRACE").is_some() {
+                        eprintln!("ReplayStage reconstruction cursor={} elapsed_us={}", job.candidate.time, reconstruction_started.elapsed().as_micros());
                     }
                     let mut memory = cache
                         .reserve_working(working_admission(&snapshot, &job.candidate)?, &ticket)?;
@@ -317,10 +321,14 @@ impl Worker {
                         {
                             inherit_delivery(&mut candidate, previous);
                         }
+                        let conversion_started = std::time::Instant::now();
                         let mut frames = job.leading.clone();
                         frames.extend(
                             snapshot.run(|hub| scene_admitted(&mut candidate, hub, &source))?,
                         );
+                        if std::env::var_os("RERUN_XR_REPLAY_TRACE").is_some() {
+                            eprintln!("ReplayStage conversion cursor={} elapsed_us={}", candidate.time, conversion_started.elapsed().as_micros());
+                        }
                         candidate.extraction_scope = None;
                         candidate.network.paged_sampling=false;
                         candidate.graph.advance_only = false;

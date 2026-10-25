@@ -31,6 +31,86 @@ The sections below are historical implementation/verification notes. Older uses 
 “checkpoint” describe partial work and do not define future checkpoint boundaries.
 The Go2-first execution contract in the brief takes precedence over their sequencing.
 
+## Replay memory, preparation and authentic ROS follow-up (October 25)
+
+This follow-up supersedes the earlier server-admission failure and APK delivery
+status below. Evidence is indexed under `Builds/replay-ros-final-20261025`.
+
+The native host shares immutable payload allocations across retained scenes and
+outbound writers, with the reservation following the last owner. Conversion
+scratch borrows the already admitted conversion arena. Connections retain bounded
+delivery workspace instead of probing and charging it again for every writer.
+Temporary outbound pressure waits on actual lease retirement or a newer request.
+Impossible admission remains explicit, and source data/quality budgets are unchanged.
+The production `network_budget` path, including NSEG text/resource transfers and
+zstd negotiation, passes an independent delivery run beyond the 30-second Go2
+source point at the original 768 MiB limit. Peak **charged** memory is 779,290,449
+bytes (743.19 MiB), below 805,306,368 bytes. It receives 357 complete binary frames;
+this is admission/resource-delivery evidence, not GPU presentation qualification.
+Optional speculation can still defer under pressure.
+
+Local reconstruction now materializes detached typed scenes from validated
+immutable templates instead of serializing/deserializing complete scenes again.
+Arrays, parameters, attachments and query anchors remain detached, exact and
+contextually validated. The bounded background worker also owns cached preparation;
+synchronously completed reads cannot leave reconstruction on the presentation
+thread. Pause now stops the monotonic clock during an overdue boundary even when
+no replacement candidate has been published. A regression exercises that exact
+case, alongside forward/reverse seeks, six rates, suspension, end/restart and
+resource pressure. Shared cached payload validation and original row identities
+remain intact.
+
+**Playback timing remains unqualified at the user's request.** The emulator
+renders roughly 26 submitted frames/sec in the foreground but can fall to about
+2 in the background. Interrupted/unmatched captures cannot establish a fluidity
+gain. The 30-second/90%-camera/<5%-buffering targets therefore remain open.
+The development probe now observes after renderer LateUpdate, resolves actual
+camera epochs by immutable resource identity, and keeps correctness separate from
+performance acceptance. Query-grid anchors are not treated as original camera
+sample timestamps. A larger image-upload-batch experiment passed exact GPU pixel
+and memory checks but is deferred; the final code retains the established 1 MiB
+chunk limit, 4 MiB scratch pool and 16 MiB combined image staging budget.
+
+The full native workspace passes 721 tests (24 explicitly ignored), strict Clippy
+and formatting. The managed suite, prepared Go2 checks and 46 Python checks pass.
+Authentic ROS scan/marker public-wire regressions pass 7 scan and 15 marker seek
+cases. Read-only inventory of 65,827 original markers found no positive lifetime
+or DELETEALL. The strict evidence gate requires checksum-bound real-world publisher
+provenance and independently testable expiry/DELETEALL boundaries; coincident
+actions cannot hide a broken operation. Missing authentic input remains an M2
+blocker. No simulated recording substitutes for that evidence. See
+[the corpus follow-up](recordings/README.md#ros-lifecycle-evidence-follow-up-october-25).
+
+The final installed APK passes all four cold-open sources in one process: moving
+Go2, animated URDF, ARKit RGB-D/mesh, and MRI volume/tensor. Exact seeks,
+Go2 end/restart and return Home pass. The installed APK hash matches the artifact;
+the original emulator recording cache and pre-existing backups are restored.
+The final local → host → local check reaches local rendering and the pinned exact
+host seek, then fails during background streaming with `Network peer stalled`;
+host-to-local is not reached. The long Android host run also loses that connection
+at roughly 2 FPS. Those failed receipts remain preserved, and the production
+Android streaming/transition gate stays open despite the passed independent native
+admission test. Normal Home is verified afterward, with no presentation error.
+
+The signed final APK is
+`Builds/replay-ros-final-20261025/android-final-v3/audio/rerun-xr-replay.apk`
+(181,667,888 bytes, SHA-256
+`75966ffd7903059127d3962ddb295755e5f73a1be13720cd7de56f518f0be165`).
+Package/audio guards, all four bundled archive identities, signature and alignment
+pass. Compaction preserves all 467 application payloads. The previous validated
+APK `Builds/replay-fluidity-20261025/android-final-v6/audio/rerun-xr-replay.apk`
+remains available for rollback. HMD testing, video recording and the 24-hour soak
+are outside this follow-up.
+
+Task-owned server/emulator processes are stopped after Home verification; the APK
+remains installed in the existing AVD. Cleanup removes this task's five Burst debug
+folders, installer-test staging, managed client/test `bin`/`obj`, and generated
+Python caches after checking processes/open files. Measured filesystem free space
+increases by 4,108,288 bytes (3.92 MiB), leaving 64.48 GiB free. APKs, rollback,
+source/evidence snapshots, shared Cargo/Unity caches, datasets, SDKs, signing
+material and AVD data remain preserved. Exact folders and measurements are in
+`Builds/replay-ros-final-20261025/cleanup.json`.
+
 ## Replay preparation, speeds and retained panel facing (October 25)
 
 Local playback now keeps one coherent visible front and at most two future

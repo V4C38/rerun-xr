@@ -94,3 +94,37 @@ placement, exact decoder inventory and separately labelled derived codec excerpt
 Its assets and reports remain on the external SSD. The original Commons Ogg was
 not downloaded; acceptance uses the unchanged pinned AAC bytes. Physical audio
 output is a separate headset gate.
+
+### ROS lifecycle evidence follow-up (October 25)
+
+`Builds/replay-ros-final-20261025/ros-qualification.json` indexes the original-source
+inventory, publisher receipt, download attempts and strict acceptance gate. The
+read-only independent inventory covers EgoViz (1,800 markers), the original
+Franka FR3 S20 recording from Zenodo 22737557 (46,119 markers), rosbag2 issue 1811
+(17,908 markers; real-world provenance unverified), and the real localization
+capture (no markers). None contains positive marker lifetime or DELETEALL.
+The RViz issue 772 bag links return 404; the issue 987 publisher host does not
+resolve. These unavailable inputs and the absence of lifecycle events do not
+qualify the M2 gate. Generated/simulated recordings are not substitutes.
+
+`scripts/inventory-ros-markers.py` inventories ROS1 bags, ROS2 SQLite directories
+and MCAP without using the production ingest code. Mixed MCAP protobuf video
+schemas are ignored when inspecting ROS CDR marker channels. Inventory receipts
+always leave authentic lifecycle acceptance false.
+
+`scripts/verify-ros-replay.py --mode markers --require-lifecycle
+--lifecycle-source-receipt RECEIPT.json` requires a checksum-bound publisher
+receipt (`classification: "real-world-recording"`, `sha256`, `source_url`,
+`provenance_url`) and testable original lifetime/DELETEALL events before starting
+a server. Missing inputs write `missing_authentic_evidence` and exit 2. A qualified
+recording is then checked over the public wire at expiry/DELETEALL minus one
+nanosecond, the exact boundary and plus one nanosecond, with reverse/repeat seeks.
+Replacement generations cannot qualify an old expiry. Namespace DELETEALL also
+requires a receipt confirming the source version's namespace scope. Supplemental
+oracle unit tests exercise these rules; their generated in-memory events provide
+no authentic recording evidence.
+
+The modified native host independently passes the existing authentic LaserScan
+and EgoViz marker transport regressions (7 scan and 15 marker seek cases), with
+original geometry, source provenance and hidden-view suppression preserved.
+Authentic finite-lifetime and DELETEALL acceptance remains open.

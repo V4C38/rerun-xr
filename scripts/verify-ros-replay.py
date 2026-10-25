@@ -186,9 +186,31 @@ class MarkerOracle:
                 if old['lifetime'] > 0 and old['log_time']+old['lifetime'] <= event['log_time']: del active[key]
             if event['action'] == 0: active[event['path']] = event
             elif event['action'] == 2: active.pop(event['path'], None)
-            else:
+            elif event['action'] == 3:
                 active = {key:old for key,old in active.items() if old['topic'] != event['topic'] or (event['namespace'] and old['namespace'] != event['namespace'])}
+            else: raise AssertionError(('Unsupported original marker action',event['action']))
         return {key:event for key,event in active.items() if event['lifetime'] <= 0 or cursor < event['log_time']+event['lifetime']}
+
+    def lifecycle_boundaries(self):
+        """Original event boundaries; old generations cannot qualify an expiry."""
+        result = []
+        for event in self.events:
+            if event['action'] == 0 and event['lifetime'] > 0:
+                if sum(item['kind']=='expiry' for item in result) >= 8: continue
+                time = event['log_time'] + event['lifetime']
+                if not -(1 << 63) < time < (1 << 63)-1: continue
+                before, after = self.active(time-1), self.active(time)
+                if before.get(event['path'], {}).get('ordinal') == event['ordinal'] and after.get(event['path'], {}).get('ordinal') != event['ordinal']:
+                    if sum(item['kind']=='expiry' for item in result) < 8:
+                        result.append(dict(kind='expiry',time=time,cursors=[time-1,time,time+1],source_event=event['ordinal'],affected=[event['path']]))
+            elif event['action'] == 3:
+                if sum(item['kind']=='deleteall' for item in result) >= 8: continue
+                time=event['log_time']
+                if not -(1 << 63) < time < (1 << 63)-1: continue
+                affected=[path for path,old in self.active(time-1).items() if old['topic']==event['topic'] and (not event['namespace'] or old['namespace']==event['namespace'])]
+                if affected and sum(item['kind']=='deleteall' for item in result) < 8:
+                    result.append(dict(kind='deleteall',time=time,cursors=[time-1,time,time+1],source_event=event['ordinal'],affected=sorted(affected)))
+        return result
 
     def source_at(self, path, timestamp):
         events = self.by_path[path]
@@ -389,10 +411,13 @@ def compare_marker(peer, entity, event, cursor, oracle):
 
 async def verify_markers(peer,args):
     oracle=MarkerOracle(args.marker_mcap)
-    assert oracle.messages>0 and oracle.actions[0]>0 and oracle.actions[2]>0
+    assert oracle.messages>0 and oracle.actions[0]>0
     deletes=[e for e in oracle.events if e['action']==2]
     first,last=oracle.events[0]['log_time'],oracle.events[-1]['log_time']
-    cursors=sorted({first,last,*[first+(last-first)*i//5 for i in range(1,5)],deletes[0]['log_time']-1,deletes[0]['log_time'],deletes[len(deletes)//2]['log_time']})
+    cursors=sorted({first,last,*[first+(last-first)*i//5 for i in range(1,5)]})
+    if deletes:cursors+=sorted({deletes[0]['log_time']-1,deletes[0]['log_time'],deletes[len(deletes)//2]['log_time']})
+    lifecycle=oracle.lifecycle_boundaries()
+    cursors+=sorted({time for boundary in lifecycle for time in boundary['cursors']})
     # Include genuine first usable tracking for every recorded marker key, rather
     # than pretending NaN ADD samples represent visible geometry.
     first_valid={}
@@ -403,7 +428,7 @@ async def verify_markers(peer,args):
         try: oracle.matrix(event,event['log_time'])
         except AssertionError: continue
         first_valid[event['path']]=event['log_time']
-    assert set(first_valid)==set(oracle.by_path), 'An authentic marker key has no usable tracking evidence'
+    assert set(first_valid)=={e['path'] for e in oracle.events if e['action']==0}, 'An authentic marker key has no usable tracking evidence'
     cursors=sorted(set(cursors)|set(first_valid.values()))
     cursors += [cursors[-1],cursors[len(cursors)//2],cursors[0],cursors[-1]]
     seen,cases,verified_kinds={},[],set()
@@ -437,8 +462,8 @@ async def verify_markers(peer,args):
             assert any(norm_path(e['params'].get('entity_path',''))==path for e in diagnostic_entries), ('Unavailable source marker needs explicit diagnostic',path)
         cases.append(dict(cursor=cursor,active_markers=len(expected),invalid_source_diagnostics=invalid,verified=checked))
     warning_cards=[e for e in parts(scene) if e['kind']=='unsupported' and norm_path(e['params'].get('entity_path','')).startswith('/ros_channels/')]
-    assert any('invalid TF' in (e['params'].get('reason') or '') for e in warning_cards), 'Source invalid-TF warning card missing'
-    assert any('/action' in (e['params'].get('reason') or '') and 'ActionPhase' in (e['params'].get('reason') or '') for e in warning_cards), 'Unconverted topic/schema card missing'
+    if any(not np.isfinite(edge['matrix']).all() for edges in oracle.dynamic.values() for edge in edges):assert any('invalid TF' in (e['params'].get('reason') or '') for e in warning_cards), 'Source invalid-TF warning card missing'
+    if any('ActionPhase' in schema for _,schema in oracle.channels):assert any('/action' in (e['params'].get('reason') or '') and 'ActionPhase' in (e['params'].get('reason') or '') for e in warning_cards), 'Unconverted topic/schema card missing'
     missing=[]
     if not any(e['lifetime']>0 for e in oracle.events):missing.append('authentic finite-lifetime Marker events')
     if not oracle.actions[3]:missing.append('authentic Marker DELETEALL events')
@@ -447,7 +472,7 @@ async def verify_markers(peer,args):
                 unconverted_and_invalid_source_cards=len(warning_cards),
                 roots=sorted(oracle.roots),verified_transports=sorted(verified_kinds),
                 transports_absent_from_authentic_marker_corpus=sorted({'PNTS','LINE','INST','labels'}-verified_kinds),
-                cases=cases,missing_authentic_evidence=missing)
+                cases=cases,lifecycle_boundaries=lifecycle,missing_authentic_evidence=missing)
 
 
 async def exercise(args,mode,token):
@@ -472,7 +497,28 @@ async def exercise(args,mode,token):
         return result
 
 
+def lifecycle_missing(oracle, receipt, source_sha256):
+    boundaries=oracle.lifecycle_boundaries();missing=[]
+    if not any(item['kind']=='expiry' for item in boundaries):missing.append('authentic positive lifetime with testable expiry')
+    if not any(item['kind']=='deleteall' for item in boundaries):missing.append('authentic DELETEALL affecting active markers')
+    if not receipt or receipt.get('classification')!='real-world-recording' or receipt.get('sha256')!=source_sha256 or not receipt.get('source_url') or not receipt.get('provenance_url'):
+        missing.append('checksum-bound original-publisher real-world provenance receipt')
+    if any(e['action']==3 and e['namespace'] for e in oracle.events) and (not receipt or receipt.get('deleteall_scope')!='namespace'):
+        missing.append('verified source-version namespace DELETEALL semantics')
+    return missing
+
+
 async def run(args):
+    if args.require_lifecycle:
+        assert args.mode in ('markers','all'), 'Lifecycle qualification requires marker replay'
+        oracle=MarkerOracle(args.marker_mcap)
+        receipt=json.loads(args.lifecycle_source_receipt.read_text()) if args.lifecycle_source_receipt else None
+        missing=lifecycle_missing(oracle,receipt,sha(args.marker_mcap))
+        if missing:
+            args.output.parent.mkdir(parents=True,exist_ok=True)
+            args.output.write_text(json.dumps(dict(result='missing_authentic_evidence',authentic_lifecycle_accepted=False,source=str(args.marker_mcap),source_sha256=sha(args.marker_mcap),missing_authentic_evidence=missing,lifecycle_boundaries=oracle.lifecycle_boundaries(),hardware_verified=False),indent=2)+'\n')
+            print('ROS lifecycle gate remains open: '+ '; '.join(missing))
+            raise SystemExit(2)
     reports={}
     modes=['scan','markers'] if args.mode=='all' else [args.mode]
     for mode in modes:
@@ -502,6 +548,7 @@ async def run(args):
             if log:log.close()
     result=dict(result='passed',scope='authentic original-source ROS public wire; Unity/hardware acceptance separate',reports=reports,
                 hardware_verified=False,missing_authentic_evidence=reports.get('markers',{}).get('missing_authentic_evidence',[]))
+    result['authentic_lifecycle_accepted']=bool(args.require_lifecycle and not result['missing_authentic_evidence'])
     args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(result,indent=2)+'\n')
     print('PASS authentic ROS '+', '.join(modes)+' source geometry/lifecycle, forward/reverse/repeat and hidden delivery')
 
@@ -519,4 +566,6 @@ if __name__=='__main__':
     parser.add_argument('--oracle',type=Path,default=builds/'m2/ros-source-oracle')
     parser.add_argument('--output',type=Path,default=builds/'ros/transport-verification.json')
     parser.add_argument('--require-provenance',action='store_true')
+    parser.add_argument('--require-lifecycle',action='store_true',help='Require real-world provenance and independently checked lifetime/DELETEALL boundaries')
+    parser.add_argument('--lifecycle-source-receipt',type=Path)
     asyncio.run(run(parser.parse_args()))

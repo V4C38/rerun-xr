@@ -128,6 +128,21 @@ namespace RerunXR.Presentation
         readonly Dictionary<ulong,ImageTile> pendingInputs=new Dictionary<ulong,ImageTile>();
         readonly Dictionary<uint,ulong> pendingBySource=new Dictionary<uint,ulong>(), completedBySource=new Dictionary<uint,ulong>();
         readonly Dictionary<(PresentationKey,ulong),SceneEntity> snapshots=new Dictionary<(PresentationKey,ulong),SceneEntity>();
+        readonly HashSet<ulong> decodeAhead = new HashSet<ulong>();
+        /// <summary>Decode the bounded second local candidate without changing visible resources.</summary>
+        public void PrepareAheadImages(IEnumerable<ulong> ids, BlobCache cache)
+        {
+            decodeAhead.Clear();
+            if(cache==null)return;
+            foreach(var id in ids)
+            {
+                if(Get(id)!=null||Failure(id)!=null)continue;
+                var bytes=cache.Get(id);
+                if(bytes==null||BinaryHeader.Read(bytes).FourCC!="IMG "||bytes[BinaryHeader.Size+4]==ScalarImageTile.Format)continue;
+                decodeAhead.Add(id);
+                if(decoder.Get(id)==null)decoder.Enqueue(id,new ImageTile(bytes));
+            }
+        }
         readonly ImageSourceDemands imageDemands=new ImageSourceDemands();
         long imageDemandRevision=-1;bool imageDemandPlaying;
         bool playing;
@@ -224,7 +239,7 @@ namespace RerunXR.Presentation
             foreach (var id in resources.Keys.ToArray()) RemoveResource(id);
             decodeQueue?.Reset(); failures.Clear();
             foreach(var texture in stagingPool.Values)RetireScratch(texture);stagingPool.Clear();staging=null;
-            panels.Clear(); imageDemands.Clear(); imageDemandRevision=-1; borrowers.Clear();priorities.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
+            panels.Clear(); decodeAhead.Clear(); imageDemands.Clear(); imageDemandRevision=-1; borrowers.Clear();priorities.Clear(); viewRects.Clear();CompletedUploadCount=0;pendingBySource.Clear();pendingInputs.Clear();completedBySource.Clear();snapshots.Clear(); Revision = -1;
         }
         public System.Threading.Tasks.Task WaitForSourceIdleAsync() => decodeQueue?.WaitForIdleAsync() ?? System.Threading.Tasks.Task.CompletedTask;
         public void SetScene(IEnumerable<SceneEntity> entities, long revision)
@@ -316,7 +331,7 @@ namespace RerunXR.Presentation
             foreach(var borrowed in borrowers.Values)protectedIds.UnionWith(borrowed);
             if(Playing)protectedIds.UnionWith(completedBySource.Values);
             foreach(var panel in panels.Values)if(panel.PresentedComposition!=null)protectedIds.UnionWith(panel.PresentedComposition.RequiredIds);
-            decoder.SetRequired(work);
+            decoder.SetRequired(new HashSet<ulong>(work.Concat(decodeAhead)));
             foreach(var id in pendingInputs.Keys.Where(id=>!work.Contains(id)).ToArray())pendingInputs.Remove(id);
             foreach (var id in resources.Keys.Where(id => !protectedIds.Contains(id) && !resources[id].Complete).ToArray()) RemoveResource(id);
             foreach(var key in snapshots.Keys.Where(key=>!protectedIds.Contains(key.Item2)).ToArray())snapshots.Remove(key);
@@ -412,7 +427,7 @@ namespace RerunXR.Presentation
                 if(panel.PendingEntity==null&&!Ready(panel.Composition)&&!Failed(panel.Composition)){panel.PendingEntity=panel.Entity;panel.PendingComposition=panel.Composition;}
                 SetPriorityReferences(panel,(panel.PendingComposition??panel.Composition).RequiredIds);
                 var id=panel.PresentedEntity?.blob_ids.FirstOrDefault()??0;var r=panel.PresentedEntity==null||panel.PresentedComposition.OverlayOnly?null:Get(id);
-                if(panel.PresentedId!=(r==null?0:id))ReplayTrace.Record(ReplayStage.Presented,resource:r==null?0:id,value:panel.Entity.view_id);
+                if(panel.PresentedId!=(r==null?0:id))ReplayTrace.Record(ReplayStage.Presented,cursor:(long?)panel.Entity.Parameters["sample_time"]??0,resource:r==null?0:id,value:panel.Entity.view_id);
                 panel.PresentedId=r==null?0:id;
                 panel.Canvas.enabled = false;
                 if (r == null&&panel.PresentedComposition?.OverlayOnly!=true)

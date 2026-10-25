@@ -9,7 +9,9 @@ namespace RerunXR.Client
     /// <summary>Common typed resource and scene-dependency validation for host, disk cache and packages.</summary>
     public static class BlobValidator
     {
-        public static void Validate(BinaryHeader header, byte[] bytes, int minor, Func<string, bool> supports, SceneState Scene, BlobCache Blobs)
+        public static void Validate(BinaryHeader header, byte[] bytes, int minor, Func<string, bool> supports, SceneState scene, BlobCache blobs)
+            => Validate(header,bytes,minor,supports,scene,blobs,false);
+        internal static void Validate(BinaryHeader header, byte[] bytes, int minor, Func<string, bool> supports, SceneState Scene, BlobCache Blobs, bool immutablePayloadValidated)
         {
                 if (header.Minor > minor) throw new InvalidDataException("Unnegotiated binary minor");
                 foreach(var owner in Scene.Representations.Where(e=>e.blob_ids.Contains(header.BlobId)))
@@ -38,9 +40,9 @@ namespace RerunXR.Client
                         var pcm=new PcmTile(bytes);
                         foreach(var representation in Scene.Representations.Where(v=>v.kind=="audio"&&v.blob_ids.Contains(header.BlobId))){var source=new RecordedAudio(representation.view_id,representation.entity_idx,representation.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio metadata"));var part=source.Chunks.Single(c=>c.BlobId==header.BlobId);if(pcm.FrameCount!=part.Frames)throw new InvalidDataException("PCM frame count differs from source");_=new PcmChunk(part.Index,source.StartNs,pcm);}
                         break;
-                    case "PNTS": _ = new PointTile(bytes); break;
+                    case "PNTS": if (!immutablePayloadValidated) _ = PointTile.ReadImmutable(bytes); break;
                     case "LINE": var lineTile = new LineTile(bytes); if(lineTile.VariableRadii&&!supports("line_radii"))throw new InvalidDataException("Varying LINE radii were not negotiated"); break;
-                    case "MESH": _ = new MeshTile(bytes); break;
+                    case "MESH": if (!immutablePayloadValidated) _ = MeshTile.ReadImmutable(bytes); break;
                     case "SPLT":
                         if(!supports("splats"))throw new InvalidDataException("SPLT was not negotiated");
                         var splatTile=new SplatTile(bytes);
@@ -66,7 +68,7 @@ namespace RerunXR.Client
                         break;
                     case "POSE":
                         if(!supports("instance_poses"))throw new InvalidDataException("Instance poses were not negotiated");
-                        _ = new PoseTile(bytes); break;
+                        if (!immutablePayloadValidated) _ = new PoseTile(bytes); break;
                     case "SERS":
                         foreach(var audioPart in Scene.Representations.Where(v=>v.kind=="audio")){var a=new RecordedAudio(audioPart.view_id,audioPart.entity_idx,audioPart.Parameters["audio"]as JObject??throw new InvalidDataException("Missing audio source"));if(a.WaveformBlobId==header.BlobId&&bytes.Length>24+20+640*16)throw new InvalidDataException("Audio waveform exceeds640buckets");}
                         var seriesTile=new SeriesTile(bytes);
@@ -83,7 +85,7 @@ namespace RerunXR.Client
                             if(!supports("tensor_slices"))throw new InvalidDataException("Scalar tensors were not negotiated");
                             var scalar=new ScalarImageTile(bytes);
                             foreach(var entity in Scene.Representations.Where(e=>e.kind=="tensor_panel"&&e.blob_ids.Contains(header.BlobId)))new TensorParameters(entity.Parameters).Validate(scalar);
-                        } else _ = new ImageTile(bytes);
+                        } else if (!immutablePayloadValidated) _ = new ImageTile(bytes);
                         break;
                     default: throw new InvalidDataException("Unsupported blob type " + header.FourCC);
                 }

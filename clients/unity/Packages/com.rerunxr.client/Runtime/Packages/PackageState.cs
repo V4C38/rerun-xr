@@ -12,6 +12,7 @@ namespace RerunXR.Client.Packages
     public sealed class PackageState
     {
         JObject checkpoint;
+        Dictionary<PresentationKey,(JObject Json,SceneEntity Entity,int Bytes)> validatedEntities=new Dictionary<PresentationKey,(JObject,SceneEntity,int)>();
         readonly bool allowLargeF16Volumes;
         public string TimelineId => PackageManifest.Text(checkpoint["timeline_id"], 4096);
         public long Time => PackageManifest.Integer(checkpoint["t"]);
@@ -26,7 +27,11 @@ namespace RerunXR.Client.Packages
             return PackageManifest.Typed<SceneSnapshot>(scene);
         }
 
-        internal PackageState Copy()=>new PackageState((JObject)checkpoint.DeepClone(),allowLargeF16Volumes);
+        internal PackageState Copy()
+        {
+            var copy=new PackageState((JObject)checkpoint.DeepClone(),allowLargeF16Volumes);
+            copy.validatedEntities=validatedEntities;return copy;
+        }
         PackageState(JObject validated,bool allowLargeF16Volumes){checkpoint=validated;this.allowLargeF16Volumes=allowLargeF16Volumes;}
         internal int EncodedBytes=>System.Text.Encoding.UTF8.GetByteCount(checkpoint.ToString(Formatting.None));
         public PackageState(byte[] bytes,bool allowLargeF16Volumes=false)
@@ -44,10 +49,24 @@ namespace RerunXR.Client.Packages
             if (!(state["scene"] is JObject scene) || !(state["blueprint"] is JObject) || state["provenance"] == null ||
                 scene["timeline"]?.Type != JTokenType.String || (string?)scene["timeline"] != timeline || PackageManifest.Integer(scene["t"]) != time)
                 throw new InvalidDataException("Checkpoint cursor/metadata mismatch");
-            _ = ReadEntities(scene["entities"]);
-            if (System.Text.Encoding.UTF8.GetByteCount(scene.ToString(Formatting.None)) > 16 * 1024 * 1024) throw new InvalidDataException("Candidate metadata exceeds16MiB");
-            var typed = PackageManifest.Typed<SceneSnapshot>(scene);
+            var entities=ReadEntities(scene["entities"]);
+            // Only changed entity JSON needs typed decoding and encoded-size measurement.
+            // Every transaction still runs complete contextual/aggregate scene validation.
+            var metadata=new JObject(scene.Properties().Where(p=>p.Name!="entities").Select(p=>new JProperty(p.Name,p.Value)));
+            metadata["entities"]=new JArray();
+            int encoded=System.Text.Encoding.UTF8.GetByteCount(metadata.ToString(Formatting.None));
+            var next=new Dictionary<PresentationKey,(JObject Json,SceneEntity Entity,int Bytes)>();
+            foreach(var pair in entities)
+            {
+                var value=validatedEntities.TryGetValue(pair.Key,out var old)&&JToken.DeepEquals(old.Json,pair.Value)
+                    ? old : ((JObject)pair.Value.DeepClone(),PackageManifest.Typed<SceneEntity>(pair.Value),System.Text.Encoding.UTF8.GetByteCount(pair.Value.ToString(Formatting.None)));
+                next.Add(pair.Key,value);encoded=checked(encoded+value.Item3);
+            }
+            encoded=checked(encoded+Math.Max(0,next.Count-1));
+            if(encoded>16*1024*1024)throw new InvalidDataException("Candidate metadata exceeds16MiB");
+            var typed=PackageManifest.Typed<SceneSnapshot>(metadata);typed.entities=next.Values.Select(v=>v.Entity).ToArray();
             new SceneState(allowLargeF16Volumes).Apply(typed);
+            validatedEntities=next;
         }
 
         static PresentationKey Key(JToken entity) => new PresentationKey(PackageManifest.UInt(entity["view_id"]), PackageManifest.UInt(entity["entity_idx"]));

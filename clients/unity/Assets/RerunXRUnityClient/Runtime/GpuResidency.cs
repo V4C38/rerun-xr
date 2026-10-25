@@ -118,7 +118,7 @@ namespace RerunXR.Presentation
                 if(!pointPolicy.TrySlot(id,out var slot))
                 {
                     var bytes=cache.Get(id);if(bytes==null)continue;
-                    var tile=new PointTile(bytes);
+                    var tile=PointTile.ReadImmutable(bytes);
                     if(tile.Header.PayloadLength>SlotBytes)throw new InvalidOperationException("PNTS tile exceeds fixed GPU slot capacity");
                     if(uploadBytes<tile.Header.PayloadLength)continue;
                     if(!pointPolicy.TryReserve(id,protectedPointSlots,out var reservation))continue;
@@ -187,7 +187,7 @@ namespace RerunXR.Presentation
                 if (!meshes.ContainsKey(id))
                 {
                     var bytes = cache.Get(id); if (bytes == null) continue;
-                    var tile = new MeshTile(bytes); var size = tile.Header.PayloadLength;
+                    var tile = MeshTile.ReadImmutable(bytes); var size = tile.Header.PayloadLength;
                     if (size > limit) throw new InvalidOperationException("MESH blob exceeds GPU geometry budget");
                     while (meshBytes + size > limit)
                     {

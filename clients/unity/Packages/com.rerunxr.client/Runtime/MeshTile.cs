@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.CompilerServices;
 using System.IO;
 
 namespace RerunXR.Client
@@ -7,6 +8,9 @@ namespace RerunXR.Client
     /// <summary>Unlit MESH subset: float3 positions, RGBA8 vertices, uint32 triangle indices.</summary>
     public sealed class MeshTile
     {
+        static readonly ConditionalWeakTable<byte[], MeshTile> validated = new ConditionalWeakTable<byte[], MeshTile>();
+        /// <summary>Reuse parsed metadata for an owned immutable frame; the weak cache adds no byte-array lease.</summary>
+        public static MeshTile ReadImmutable(byte[] frame) => validated.GetValue(frame, bytes => new MeshTile(bytes));
         public BinaryHeader Header { get; }
         public byte[] Frame { get; }
         public int Vertices { get; }

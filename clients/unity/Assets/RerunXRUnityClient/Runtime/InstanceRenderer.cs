@@ -206,7 +206,7 @@ namespace RerunXR.Presentation
         {
             using(var stream=new System.IO.MemoryStream())using(var writer=new System.IO.BinaryWriter(stream)){
                 writer.Write(System.Text.Encoding.ASCII.GetBytes("MESH"));writer.Write((ushort)0);writer.Write((ushort)0);writer.Write((ulong)primitive+1);writer.Write(0u);writer.Write(8+vertices.Count*16+indices.Count*4);
-                writer.Write(vertices.Count);writer.Write(indices.Count);foreach(var p in vertices){writer.Write(p.x);writer.Write(p.y);writer.Write(p.z);}foreach(var p in vertices)writer.Write(0xffffffffu);foreach(var index in indices)writer.Write(index);return new MeshTile(stream.ToArray());
+                writer.Write(vertices.Count);writer.Write(indices.Count);foreach(var p in vertices){writer.Write(p.x);writer.Write(p.y);writer.Write(p.z);}foreach(var p in vertices)writer.Write(0xffffffffu);foreach(var index in indices)writer.Write(index);return MeshTile.ReadImmutable(stream.ToArray());
             }
         }
         static Bounds TransformBounds(Matrix4x4 matrix,Vector3 min,Vector3 max)

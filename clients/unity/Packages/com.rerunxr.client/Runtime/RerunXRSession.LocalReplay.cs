@@ -15,7 +15,11 @@ namespace RerunXR.Client
     {
         IPackageStore? localStore;
         LocalReplayBackend? localBackend;
-        PreparedLocalFrame? presentedLocalFrame;
+        PreparedLocalFrame? presentedLocalFrame, futureLocalFrame;
+        CancellationTokenSource? localAheadCancellation;
+        bool localAheadPreparing;
+        long localCoalesced, localAdmissionRetryTicks;
+        PreparedLocalFrame? localAdmissionAnchor;
         LocalReplayClock? localClock;
         readonly Dictionary<string, uint> localDirectories = new Dictionary<string, uint>();
         readonly HashSet<uint> localViews = new HashSet<uint>();
@@ -47,21 +51,20 @@ namespace RerunXR.Client
             if(suspended)
             {
                 PumpLocalClock();
-                if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock?.BufferAt(presentedLocalFrame.Cursor);
                 localClock?.Suspend();localSuspended=true;
                 CancelLocalPlotRequests();CancelLocalTextRequests();CancelLocalBarRequests();CancelLocalTableRequests();localTensorControlCancellation?.Cancel();
             }
             else
             {
                 localSuspended=false;
-                if(localClock!=null&&!LocalBuffering)localClock.SetPlaying(localPlayingIntent);
+                if(localClock!=null&&!localPreparing&&(PendingLocalFrame==null||localPlaybackCandidate))localClock.SetPlaying(localPlayingIntent);
             }
             ApplyLocalTime();if(!suspended)RefreshLocalBarRequests();
         }
         public bool LocalPlayingIntent => localPlayingIntent;
         public bool IsLocal => localStore != null;
         public bool LocalBuffering => localUnderrun || (!localPlaybackCandidate && (localPreparing || PendingLocalFrame != null));
-        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["play_intent"] = localPlayingIntent, ["suspended"] = localSuspended, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["cached_state_bytes"]=localBackend?.CachedStateBytes,["cached_index_bytes"]=localBackend?.CachedIndexBytes, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
+        public JObject LocalReplayDiagnostics => new JObject { ["query_generation"] = QueryGeneration, ["future_states"] = (PendingLocalFrame != null ? 1 : 0) + (futureLocalFrame != null || localAheadPreparing ? 1 : 0), ["coalesced_presentations"] = localCoalesced, ["resource_admission_deferred"] = localAdmissionAnchor!=null, ["play_intent"] = localPlayingIntent, ["suspended"] = localSuspended, ["clock_cursor"] = localClock?.Cursor, ["buffering"] = LocalBuffering, ["candidate_cursor"] = PendingLocalFrame?.Cursor, ["presented_cursor"] = presentedLocalFrame?.Cursor, ["cached_state_bytes"]=localBackend?.CachedStateBytes,["cached_index_bytes"]=localBackend?.CachedIndexBytes, ["retained_framed_bytes"] = localBackend?.RetainedFramedBytes };
         public long SourceGeneration { get; private set; }
         public long QueryGeneration { get; private set; }
         public long PresentedRevision { get; private set; }
@@ -69,6 +72,7 @@ namespace RerunXR.Client
         public long BlobBudgetBytes => blobBudget;
         /// <summary>Borrowed candidate; presentation must stage all resources before CommitLocalPresentation.</summary>
         public PreparedLocalFrame? PendingLocalFrame { get; private set; }
+        public PreparedLocalFrame? FutureLocalFrame => futureLocalFrame;
         public bool SupportsDynamicBudgets => !IsLocal;
         public bool SupportsDataFeature(string feature) => IsLocal ? localExtensions.Contains(feature) : (Hello?["extensions"] as JArray)?.Values<string>().Contains(feature) == true;
         public JObject? FixedReplayProfile => localStore?.Manifest.Metadata["profile"] as JObject;
@@ -132,6 +136,7 @@ namespace RerunXR.Client
             var definition = Timelines.SingleOrDefault(d => d.name == name) ?? throw new ArgumentException("Unknown timeline", nameof(name));
             if (cursor < definition.Bounds.Start || cursor > definition.Bounds.End) throw new ArgumentOutOfRangeException(nameof(cursor));
             if(!playback){CancelLocalTextRequests(true);CancelLocalBarRequests(true);CancelLocalTableRequests(true);}
+            CancelLocalAhead();
             long source = SourceGeneration, query = checked(++QueryGeneration);
             LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
@@ -164,23 +169,25 @@ namespace RerunXR.Client
             var frame = PendingLocalFrame ?? throw new InvalidOperationException("No prepared local candidate");
             if(!LocalCandidateDue)throw new InvalidOperationException("Local candidate is not due");
             if (revision != SceneRevision || localBackend?.IsCurrent(frame) != true) throw new InvalidOperationException("Obsolete local presentation");
-            var layout = BlueprintLayout.Read(frame.Blueprint);
+            bool blueprintChanged=Layout==null||!JToken.DeepEquals(Blueprint,frame.Blueprint);
+            var layout = blueprintChanged?BlueprintLayout.Read(frame.Blueprint):Layout;
             var old = presentedLocalFrame;
-            Scene = frame.Scene; Blobs = frame.Blobs; Blueprint = frame.Blueprint; Layout = layout; BlueprintRevision++;
+            Scene = frame.Scene; Blobs = frame.Blobs; Blueprint = frame.Blueprint; Layout = layout; if(blueprintChanged)BlueprintRevision++;
             SubscribedViews = candidateViews ?? localViews.OrderBy(v => v).ToArray();
             CancelHiddenLocalTableRequests();
             presentedLocalFrame = frame; PendingLocalFrame = null;
             var definition = Timelines.Single(d => d.name == frame.Timeline);
             if (localClock == null || Timeline.Current.timeline != frame.Timeline) localClock = new LocalReplayClock(definition, localTimeSource ?? new MonotonicReplayTimeSource());
-            if(!localPlaybackCandidate||localUnderrun){localClock.Seek(frame.Cursor);localClock.SetSpeed(localSpeed);localClock.SetPlaying(localPlayingIntent&&!localSuspended);}
+            if(!localPlaybackCandidate){localClock.Seek(frame.Cursor);localClock.SetSpeed(localSpeed);localClock.SetPlaying(localPlayingIntent&&!localSuspended);}
             localPlaybackCandidate=localUnderrun=false;
-            if(!localSuspended)localPlayingIntent = localClock.Playing;
+            if(!localSuspended && LocalPresentationCoversEnd(frame))localPlayingIntent = localClock.Playing;
             ApplyLocalTime(); PresentedRevision = revision;
             SceneAccepted?.Invoke(Scene.Timeline,Scene.Cursor,revision);
             RecordingBrowser.ObserveScene(frame.Timeline,frame.Cursor);
             RefreshLocalBarRequests();
             old?.Dispose();
         }
+        bool LocalPresentationCoversEnd(PreparedLocalFrame frame) => !frame.NextCursor.HasValue || localClock!.Cursor < frame.NextCursor.Value;
         IReplayTimeSource? localTimeSource;
         void ApplyLocalTime()
         {
@@ -188,17 +195,13 @@ namespace RerunXR.Client
             // Sample once: another clock read after testing the admission deadline can
             // cross a boundary during a frame stall and publish an uncovered cursor.
             localClock.Sample(out long cursor,out bool clockPlaying);
-            long? deadline=localPlaybackCandidate&&localCandidateStaged?PendingLocalFrame?.NextCursor:presentedLocalFrame.NextCursor;
-            if(localPlayingIntent&&!localUnderrun&&deadline.HasValue&&cursor>=deadline.Value)
-            {
-                localUnderrun=true;localClock.BufferAt(presentedLocalFrame.Cursor);
-                cursor=presentedLocalFrame.Cursor;clockPlaying=false;
-            }
-            // The owner may observe this paused snapshot before AdvanceLocalAsync.
-            // Publish exhausted intent with it so the next Play means restart, not
-            // Pause. Buffering, staging and suspension still preserve their intent.
-            if(localPlayingIntent&&!localSuspended&&!localPreparing&&PendingLocalFrame==null&&!localUnderrun&&
-                !clockPlaying&&cursor>=localClock.Bounds.End)
+            // A delayed renderer never reanchors playback time. Keep the coherent front and
+            // expose its cursor separately; the next complete state catches up to this clock.
+            localUnderrun = localPlayingIntent && presentedLocalFrame.NextCursor.HasValue && cursor >= presentedLocalFrame.NextCursor.Value &&
+                !(localPlaybackCandidate && localCandidateStaged && PendingLocalFrame != null &&
+                  cursor >= PendingLocalFrame.Cursor && (!PendingLocalFrame.NextCursor.HasValue || cursor < PendingLocalFrame.NextCursor.Value));
+            if(localPlayingIntent&&!localSuspended&&!localPreparing&&PendingLocalFrame==null&&
+                !clockPlaying&&cursor>=localClock.Bounds.End&&LocalPresentationCoversEnd(presentedLocalFrame))
                 localPlayingIntent=false;
             Timeline.Apply(new TimeSnapshot { timeline = presentedLocalFrame.Timeline, t = cursor, mode = clockPlaying ? "playing" : "paused", speed = localSpeed, ts_server = Now });
         }
@@ -232,8 +235,20 @@ namespace RerunXR.Client
             if (!IsLocal) { await SendAsync(new { type = "time_request", mode = playing ? "playing" : "paused" }, cancellation); return; }
             if (localClock == null) throw new InvalidOperationException("Local source is not open");
             if (playing && Timelines.Single(d => d.name == (PendingLocalFrame?.Timeline ?? Timeline.Current.timeline)).IsNavigation) throw new InvalidOperationException("Static navigation cannot play");
+            if (!playing && localPlayingIntent)
+            {
+                // Pause is immediate at the coherent front. Explicit seeks still own an exact target.
+                CancelLocalAhead();
+                if(localPlaybackCandidate)
+                {
+                    QueryGeneration++;LocalCandidateChanging?.Invoke();
+                    PendingLocalFrame?.Dispose();PendingLocalFrame=null;
+                    localPlaybackCandidate=localPreparing=localUnderrun=false;
+                }
+                if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock.Seek(presentedLocalFrame.Cursor);
+            }
             localPlayingIntent = playing;
-            if (!LocalBuffering && !localSuspended) localClock.SetPlaying(playing);
+            if ((!LocalBuffering || playing) && !localSuspended) localClock.SetPlaying(playing);
             ApplyLocalTime();
         }
         public async Task SetSpeedAsync(double speed, CancellationToken cancellation)
@@ -256,15 +271,80 @@ namespace RerunXR.Client
             if (next.HasValue) await SeekAsync(name, next.Value, cancellation, false);
             else await SetPlayingAsync(false, cancellation);
         }
-        /// <summary>One admitted lookahead at the next actual state boundary; sparse intervals only move the clock.</summary>
+        void CancelLocalAhead()
+        {
+            localAheadCancellation?.Cancel();
+            futureLocalFrame?.Dispose();futureLocalFrame=null;localAdmissionAnchor=null;localAdmissionRetryTicks=0;
+        }
+        public bool CoalesceOverdueLocalPresentation()
+        {
+            var current=PendingLocalFrame;
+            if(!localPlayingIntent||!localPlaybackCandidate||!localCandidateStaged||current==null||futureLocalFrame==null||
+                !current.NextCursor.HasValue||localClock!.Cursor<current.NextCursor.Value||futureLocalFrame.Cursor>localClock.Cursor)return false;
+            var replacement=futureLocalFrame;futureLocalFrame=null;
+            LocalCandidateChanging?.Invoke();PendingLocalFrame=null;current.Dispose();
+            localCoalesced++;ReplayTrace.Record(ReplayStage.Coalesced,SourceGeneration,QueryGeneration,cursor:replacement.Cursor);
+            PublishLocalPlayback(replacement);return true;
+        }
+        void PublishLocalPlayback(PreparedLocalFrame frame)
+        {
+            LocalCandidateChanging?.Invoke();
+            PendingLocalFrame=frame;candidateViews=SubscribedViews.ToArray();
+            localPlaybackCandidate=true;localCandidateCursor=frame.Cursor;localCandidateStaged=false;
+            SceneRevision++;AssetRevision++;LocalCandidateReady?.Invoke(SceneRevision);
+        }
+        /// <summary>Front plus at most two future states, including the active preparation.
+        /// Finish useful work, then reconstruct the latest overdue complete state; never queue ticks.</summary>
         public async Task AdvanceLocalAsync(CancellationToken cancellation)
         {
             if(!IsLocal||localClock==null||presentedLocalFrame==null)return;
             PumpLocalClock();
-            if(localSuspended||localPreparing||PendingLocalFrame!=null||!localPlayingIntent)return;
-            if(presentedLocalFrame.NextCursor.HasValue)
-                await PrepareLocalAsync(presentedLocalFrame.Timeline,presentedLocalFrame.NextCursor.Value,SubscribedViews.ToArray(),cancellation,playback:true);
-            else if(!localClock.Playing)localPlayingIntent=false;
+            if(localSuspended||localPreparing||localAheadPreparing||!localPlayingIntent)return;
+            if(PendingLocalFrame==null&&futureLocalFrame!=null)
+            {
+                var ready=futureLocalFrame;futureLocalFrame=null;PublishLocalPlayback(ready);
+            }
+            var anchor=PendingLocalFrame??presentedLocalFrame;
+            if(futureLocalFrame!=null||!anchor.NextCursor.HasValue)return;
+            if(ReferenceEquals(localAdmissionAnchor,anchor)&&System.Diagnostics.Stopwatch.GetTimestamp()<localAdmissionRetryTicks)return;
+            long cursor=Math.Max(anchor.NextCursor.Value,localClock.Cursor);
+            long source=SourceGeneration,query=QueryGeneration;
+            var backend=localBackend!;
+            var request=CancellationTokenSource.CreateLinkedTokenSource(cancellation,connectionLifetime.Token);
+            localAheadCancellation=request;localAheadPreparing=true;
+            try
+            {
+                PreparedLocalFrame? frame=await backend.PrepareAsync(anchor.Timeline,cursor,request.Token,SubscribedViews.ToArray(),continuation:true);
+                try
+                {
+                    await ApplyLocalTensorFramesAsync(frame,SubscribedViews.ToArray(),request.Token);
+                    request.Token.ThrowIfCancellationRequested();
+                    if(source!=SourceGeneration||query!=QueryGeneration||!backend.IsCurrent(frame))throw new OperationCanceledException(request.Token);
+                    if(cursor>anchor.NextCursor.Value)
+                    {
+                        localCoalesced++;ReplayTrace.Record(ReplayStage.Coalesced,source,query,cursor:cursor);
+                    }
+                    localAdmissionAnchor=null;
+                    if(PendingLocalFrame==null)PublishLocalPlayback(frame);
+                    else futureLocalFrame=frame;
+                    frame=null;
+                }
+                finally{frame?.Dispose();}
+            }
+            catch(OperationCanceledException) when(request.IsCancellationRequested||query!=QueryGeneration) { }
+            catch(InvalidDataException error) when(LocalReplayBackend.IsAdmissionFailure(error))
+            {
+                // Speculation is optional. The same byte budget covers front and futures;
+                // release the failed lease and retry after the front or admission changes.
+                localAdmissionAnchor=anchor;
+                localAdmissionRetryTicks=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency/10;
+            }
+            finally
+            {
+                localAheadPreparing=false;
+                if(ReferenceEquals(localAheadCancellation,request))localAheadCancellation=null;
+                request.Dispose();
+            }
         }
         public Task SelectTimelineAsync(string name, CancellationToken cancellation)
         {
@@ -292,6 +372,7 @@ namespace RerunXR.Client
         {
             DisposeLocalPlotQueries();DisposeLocalTextQueries();DisposeLocalBarQueries();DisposeLocalTableQueries();DisposeLocalTensorQueries();
             LocalCandidateChanging?.Invoke();
+            CancelLocalAhead();
             localBackend?.Dispose(); PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             presentedLocalFrame?.Dispose(); presentedLocalFrame = null;
         }

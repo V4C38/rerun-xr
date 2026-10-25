@@ -44,10 +44,13 @@ def summarize(paths, observations=None):
     seek_starts = {}
     dispatch_ms, decode_ms = [], []
     decode_starts = {}
+    stage_ms = collections.defaultdict(list)
     presentations = collections.defaultdict(list)
     for event in ordered:
         key = (event['source'], event['request'])
         stage = event['stage']
+        if stage in ('Reconstruction', 'Validation', 'ResourceRead', 'GpuStage'):
+            stage_ms[stage].append(event['value'] * 1000 / frequency)
         if stage == 'WireFrame':
             wire_starts[key] = event['ticks']
         elif stage == 'ReceiveStart' and key in wire_starts:
@@ -74,7 +77,7 @@ def summarize(paths, observations=None):
                             'gap_p95_ms': percentile(gaps, .95), 'max_gap_ms': max(gaps, default=None)}
     return {'trace_span_seconds': span, 'events': len(ordered), 'reported_ring_overwrites': dropped,
             'sequence_gaps': sum(b['seq'] - a['seq'] - 1 for a, b in zip(ordered, ordered[1:])),
-            'counts': dict(counts), 'input_to_dispatch_p95_ms': percentile(dispatch_ms, .95),
+            'counts': dict(counts), 'stage_elapsed_p95_ms': {stage: percentile(values, .95) for stage, values in stage_ms.items()}, 'input_to_dispatch_p95_ms': percentile(dispatch_ms, .95),
             'decode_p95_ms': percentile(decode_ms, .95),
             'wire_to_owner_p95_ms': percentile(owner_wait_ms, .95),
             'receive_service_elapsed_p95_ms': percentile(service_ms, .95),

@@ -4,7 +4,7 @@ using System.Diagnostics;
 
 namespace RerunXR.Client
 {
-    public enum ReplayStage { Input, PointerHit, WireFrame, InflateStart, InflateEnd, ReceiveStart, ReceiveEnd, ResourceRequest, ImageDemand, ImageReceived, Dispatch, CommandComplete, Cancelled, Failed, Scene, Blob, DecodeQueued, DecodeStart, DecodeEnd, DecodeDiscarded, Upload, UploadDeferred, Presented, FrameSubmitted, LocalPrepareStart, LocalPrepareEnd }
+    public enum ReplayStage { Input, PointerHit, WireFrame, InflateStart, InflateEnd, ReceiveStart, ReceiveEnd, ResourceRequest, ImageDemand, ImageReceived, Dispatch, CommandComplete, Cancelled, Failed, Scene, Blob, DecodeQueued, DecodeStart, DecodeEnd, DecodeDiscarded, Upload, UploadDeferred, Presented, FrameSubmitted, LocalPrepareStart, LocalPrepareEnd, Reconstruction, Validation, ResourceRead, GpuStage, Coalesced }
     /// <summary>Bounded, opt-in stage observations. Numeric identities only; never payloads or credentials.</summary>
     public static class ReplayTrace
     {

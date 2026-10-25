@@ -59,7 +59,7 @@ namespace RerunXR.Client.Replay
     /// staging/native/GPU accounting belongs to the presentation coordinator.</summary>
     public sealed class LocalReplayBackend : IDisposable
     {
-        sealed class Resource { public byte[] Bytes = Array.Empty<byte>(); public int References; }
+        sealed class Resource { public byte[] Bytes = Array.Empty<byte>(); public int References; public bool Validated; }
         readonly IPackageStore store;
         readonly PackageAssetReader assets;
         readonly long byteLimit;
@@ -92,12 +92,17 @@ namespace RerunXR.Client.Replay
             var assets = await PackageAssetReader.OpenAsync(store, directory.Id, cancellation).ConfigureAwait(false);
             return new LocalReplayBackend(store, assets, framedByteLimit);
         }
+        internal static bool IsAdmissionFailure(Exception error) => error is InvalidDataException && error.Data.Contains("LocalResourceBudget");
+        static InvalidDataException AdmissionFailure(string message)
+        {
+            var error=new InvalidDataException(message);error.Data["LocalResourceBudget"]=true;return error;
+        }
         public bool IsCurrent(PreparedLocalFrame frame)
         {
             lock (stateGate) return !disposed && !frame.Disposed && frame.Generation == generation;
         }
 
-        public async Task<PreparedLocalFrame> PrepareAsync(string timelineId, long cursor, CancellationToken cancellation, IReadOnlyCollection<uint>? views = null)
+        public async Task<PreparedLocalFrame> PrepareAsync(string timelineId, long cursor, CancellationToken cancellation, IReadOnlyCollection<uint>? views = null, bool continuation = false)
         {
             CancellationTokenSource lifetime;
             CancellationTokenSource? previous;
@@ -107,7 +112,7 @@ namespace RerunXR.Client.Replay
                 if (disposed) throw new ObjectDisposedException(nameof(LocalReplayBackend));
                 if (!store.Manifest.Timelines.Contains(timelineId)) throw new ArgumentException("Timeline was not exported", nameof(timelineId));
                 lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
-                previous = pending; pending = lifetime; request = checked(++generation);
+                previous = pending; pending = lifetime; request = continuation ? generation : checked(++generation);
             }
             Cancel(previous);
             var token = lifetime.Token;
@@ -116,7 +121,7 @@ namespace RerunXR.Client.Replay
             try
             {
                 await worker.WaitAsync(token).ConfigureAwait(false); entered = true;
-                lock (stateGate) if (outstandingFrames >= 2) throw new InvalidDataException("Release the obsolete candidate before preparing another frame");
+                lock (stateGate) if (outstandingFrames >= 3) throw new InvalidDataException("Release the obsolete candidate before preparing another frame");
                 if (currentTimeline != timelineId)
                 {
                     int index = store.Manifest.Timelines.ToList().IndexOf(timelineId);
@@ -126,7 +131,9 @@ namespace RerunXR.Client.Replay
                     if (candidate.TimelineId != timelineId) throw new InvalidDataException("Timeline directory identity mismatch");
                     timeline = candidate; currentTimeline = timelineId;
                 }
-                var state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
+                Packages.PackageState state;
+                using (new ReplayTrace.Scope(ReplayStage.Reconstruction, request, request))
+                    state = await timeline!.ReconstructAsync(cursor, token).ConfigureAwait(false);
                 long? nextCursor=await timeline.NextTransitionAsync(cursor,token).ConfigureAwait(false);
                 var snapshot = state.SceneAt(cursor);
                 var originalEntities=snapshot.entities;
@@ -149,12 +156,13 @@ namespace RerunXR.Client.Replay
                         var record = await assets.LookupAsync(id, token).ConfigureAwait(false);
                         lock (stateGate)
                         {
-                            if (record.Length > byteLimit - bytes) throw new InvalidDataException("Candidate and retained presentation exceed the prepared resource budget");
+                            if (record.Length > byteLimit - bytes) throw AdmissionFailure("Candidate and retained presentation exceed the prepared resource budget");
                             bytes += record.Length; peakBytes = Math.Max(peakBytes, bytes);
                         }
                         try
                         {
-                            content = await assets.ReadBlobAsync(record, token).ConfigureAwait(false);
+                            using (new ReplayTrace.Scope(ReplayStage.ResourceRead, request, request, unchecked((long)id)))
+                                content = await assets.ReadBlobAsync(record, token).ConfigureAwait(false);
                             lock (stateGate) {
                                 if (resources.Count >= 65536) throw new InvalidDataException("Retained resource count exceeds admission");
                                 resources.Add(id, new Resource { Bytes = content, References = 1 }); held.Add(id);
@@ -166,13 +174,17 @@ namespace RerunXR.Client.Replay
                 }
                 await Task.Run(() =>
                 {
+                    using var validation = new ReplayTrace.Scope(ReplayStage.Validation, request, request);
                     foreach (ulong id in ids)
                     {
                         token.ThrowIfCancellationRequested(); var content = cache.Get(id)!;
-                        BlobValidator.Validate(BinaryHeader.Read(content), content, store.Manifest.PayloadMinor, extensions.Contains, scene, cache);
+                        bool validated;
+                        lock (stateGate) validated = resources[id].Validated;
+                        BlobValidator.Validate(BinaryHeader.Read(content), content, store.Manifest.PayloadMinor, extensions.Contains, scene, cache, validated);
+                        lock (stateGate) resources[id].Validated = true;
                         if (BinaryHeader.Read(content).FourCC == "MESH")
                         {
-                            ulong texture = new MeshTile(content).TextureBlobId;
+                            ulong texture = MeshTile.ReadImmutable(content).TextureBlobId;
                             if (texture != 0)
                             {
                                 var image = cache.Get(texture) ?? throw new InvalidDataException("Missing embedded mesh texture dependency");
@@ -217,7 +229,7 @@ namespace RerunXR.Client.Replay
                 if(resources.TryGetValue(id,out var shared)){AttachResource(request,cache,held,id,shared.Bytes);return shared.Bytes;}
             }
             var record=await assets.LookupAsync(id,cancellation).ConfigureAwait(false);
-            lock(stateGate)if(record.Length>byteLimit-bytes)throw new InvalidDataException("Tensor input and retained presentation exceed the prepared resource budget");
+            lock(stateGate)if(record.Length>byteLimit-bytes)throw AdmissionFailure("Tensor input and retained presentation exceed the prepared resource budget");
             var content=await assets.ReadBlobAsync(record,cancellation).ConfigureAwait(false);
             cancellation.ThrowIfCancellationRequested();AttachResource(request,cache,held,id,content);return content;
         }
@@ -237,7 +249,7 @@ namespace RerunXR.Client.Replay
                 if(cache.Get(id) is byte[] cached){if(!ReferenceEquals(cached,content)&&!cached.AsSpan().SequenceEqual(content))throw new InvalidDataException("Tensor resource identity collision");return;}
                 bool shared=resources.TryGetValue(id,out var resource);
                 if(shared&&!ReferenceEquals(resource!.Bytes,content)&&!resource.Bytes.AsSpan().SequenceEqual(content))throw new InvalidDataException("Derived tensor resource identity collision");
-                if(!shared&&(content.LongLength>byteLimit-bytes||resources.Count>=65536))throw new InvalidDataException("Tensor candidate and retained presentation exceed the prepared resource budget");
+                if(!shared&&(content.LongLength>byteLimit-bytes||resources.Count>=65536))throw AdmissionFailure("Tensor candidate and retained presentation exceed the prepared resource budget");
                 cache.SetRequired(held.Concat(new[]{id}));cache.Add(id,shared?resource!.Bytes:content);
                 if(shared)resource!.References++;
                 else{resources.Add(id,new Resource{Bytes=content,References=1});bytes+=content.LongLength;peakBytes=Math.Max(peakBytes,bytes);}

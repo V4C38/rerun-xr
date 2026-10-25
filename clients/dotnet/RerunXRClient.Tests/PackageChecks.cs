@@ -334,41 +334,50 @@ static class PackageChecks
             }
             await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
             await session.SetSpeedAsync(1,default);await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);
-            if(session.PendingLocalFrame!=null){
-                long due=session.PendingLocalFrame.Cursor;
-                clock.Ticks+=checked((long)((decimal)due-active.Bounds.Start))+1;
-                session.PumpLocalClock();Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"Missing staged deadline did not freeze coherent front");
-                session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
-                Check(!session.LocalBuffering&&session.Timeline.Current.t==due,"Underrun did not resume at the ready candidate");
-                Check(session.LocalPresentationCoversCursor,"Resumed epoch does not cover its exact original boundary");
-            }
-            await session.SetPlayingAsync(false,default);
-            await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
-            // The real package's next transition was observed above; stall before admitting any lookahead.
-            if(lookaheadRuns>0){
-                await session.SetSpeedAsync(1,default);await session.SetPlayingAsync(true,default);
+            if(session.PendingLocalFrame!=null)
+            {
+                var due=session.PendingLocalFrame;
+                long queryBefore=session.QueryGeneration;
+                await session.AdvanceLocalAsync(default);
+                Check(session.PendingLocalFrame==due&&session.LocalReplayDiagnostics.Value<int>("future_states")<=2,"Preparation replaced active candidate or exceeded front plus two");
+                Check(session.QueryGeneration==queryBefore,"Playback lookahead invalidated a useful candidate generation");
                 clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;
                 session.PumpLocalClock();
-                Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"Unadmitted lookahead let clock outlive its presented epoch");
-                await session.AdvanceLocalAsync(default);
-                Check(session.PendingLocalFrame!=null&&session.LocalBuffering&&session.LocalCandidateDue,"Admitting delayed lookahead lost underrun/resume state");
-                long delayed=session.PendingLocalFrame!.Cursor;
+                Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.End&&session.Scene.Cursor==active.Bounds.Start,"Renderer stall froze playback time or changed coherent front");
+                long suspendedAt=session.Timeline.Current.t;
+                session.SetLocalSuspended(true);clock.Ticks+=60000000000;session.SetLocalSuspended(false);
+                Check(session.Timeline.Current.t==suspendedAt&&session.LocalPlayingIntent,"Suspending an overdue frame rewound time or lost resume intent");
                 session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
-                Check(!session.LocalBuffering&&session.Timeline.Current.t==delayed&&session.LocalPlayingIntent,"Delayed lookahead did not recover at its coherent boundary");
-                await session.SetPlayingAsync(false,default);
-                await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
-                await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);
-                var staged=session.PendingLocalFrame!;session.MarkLocalCandidateStaged(session.SceneRevision);
-                if(staged.NextCursor.HasValue){
-                    clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;session.PumpLocalClock();
-                    Check(session.LocalBuffering&&session.Timeline.Current.t==active.Bounds.Start,"One staged candidate covered multiple missing epochs");
-                    session.MarkPresented(session.SceneRevision);
-                    Check(session.Timeline.Current.t==staged.Cursor&&session.LocalPlayingIntent,"Multi-boundary stall skipped its ready candidate");
+                Check(session.Scene.Cursor==due.Cursor&&session.Timeline.Current.t==active.Bounds.End,"Late commit reanchored the monotonic clock");
+                // Drain the one prepared state and catch up directly. Reconstruction still applies
+                // all intervening transactions; the paused exact reverse target remains unchanged.
+                for(int attempts=0;attempts<4&&!session.LocalPresentationCoversCursor;attempts++)
+                {
+                    await session.AdvanceLocalAsync(default);
+                    if(session.PendingLocalFrame!=null){session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);}
                 }
+                Check(session.Scene.Cursor==active.Bounds.End&&session.LocalPresentationCoversCursor&&!session.LocalPlayingIntent,"Overdue replay did not converge coherently to finite end");
+                Check(session.LocalReplayDiagnostics.Value<long>("coalesced_presentations")>0||due.Cursor==active.Bounds.End,"Overdue presentations were not counted");
+                await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                Check(JToken.DeepEquals(initial,JObject.FromObject(session.Scene.Entities.Values.First())),"Coalescing changed original source state or exact reverse seek");
+                await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);await session.AdvanceLocalAsync(default);
                 await session.SetPlayingAsync(false,default);
+                Check(session.PendingLocalFrame==null&&session.LocalReplayDiagnostics.Value<int>("future_states")==0&&!session.LocalPlayingIntent,"Pause retained obsolete playback candidates");
             }
             if(!active.IsNavigation)
             {
+                await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);await session.AdvanceLocalAsync(default);
+                if(session.PendingLocalFrame!=null&&session.FutureLocalFrame!=null)
+                {
+                    var newest=session.FutureLocalFrame;
+                    clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;session.PumpLocalClock();
+                    session.MarkLocalCandidateStaged(session.SceneRevision);
+                    Check(session.CoalesceOverdueLocalPresentation()&&session.PendingLocalFrame==newest&&session.Scene.Cursor==active.Bounds.Start,"Overdue complete candidate was not coalesced while retaining coherent front");
+                    session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
+                    Check(session.Scene.Cursor==newest.Cursor,"Coalescing lost selected complete state");
+                }
+                await session.SetPlayingAsync(false,default);
                 await session.SeekAsync(active.name,active.Bounds.End,default,false);session.MarkPresented(session.SceneRevision);
                 await session.SetSpeedAsync(2,default);
                 await session.SetPlayingAsync(true,default);
@@ -391,6 +400,25 @@ static class PackageChecks
                 }
             }
             Console.WriteLine($"Local lookahead speed cases exercised: {lookaheadRuns}; clock continuity and underrun checks passed");
+        }
+        var admissionTimeline=manifest.DefaultTimeline;
+        uint admissionDirectory=manifest.Files.Values.Single(f=>f.Path=="timelines/"+manifest.Timelines.ToList().IndexOf(admissionTimeline).ToString("D4")+"/directory.json").Id;
+        var admissionReader=await PackageTimelineReader.OpenAsync(store,admissionDirectory,default);
+        using(var first=await backend.PrepareAsync(admissionTimeline,admissionReader.Bounds.Start,default))
+        using(var last=await backend.PrepareAsync(admissionTimeline,admissionReader.Bounds.End,default))
+        if(last.FramedBytes>first.FramedBytes&&first.FramedBytes>0)
+        {
+            using var constrained=new RerunXRSession(first.FramedBytes);var clock=new FakeTime();
+            await constrained.OpenLocalAsync(store,default,clock,true);constrained.CommitLocalPresentation(constrained.SceneRevision);
+            if(!constrained.ActiveTimeline!.IsNavigation)
+            {
+                await constrained.SetPlayingAsync(true,default);clock.Ticks=long.MaxValue;constrained.PumpLocalClock();
+                await constrained.AdvanceLocalAsync(default);
+                Check(constrained.LocalReplayDiagnostics.Value<bool>("resource_admission_deferred")&&constrained.Scene.Cursor==admissionReader.Bounds.Start,"Memory pressure published a partial front or failed optional preparation");
+                Check(constrained.LocalReplayDiagnostics.Value<long>("retained_framed_bytes")<=first.FramedBytes,"Deferred preparation leaked resource reservations");
+                await constrained.SetPlayingAsync(false,default);
+                Check(!constrained.LocalPlayingIntent&&constrained.PendingLocalFrame==null,"Pause blocked under preparation memory pressure");
+            }
         }
         Console.WriteLine("PASS: actual prepared RRD -> socket-free portable candidate loading, shared typed validation and A→B→A");
     }

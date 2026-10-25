@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.CompilerServices;
 using System.IO;
 using System.Text;
 
@@ -45,6 +46,9 @@ namespace RerunXR.Client
 
     public sealed class PointTile
     {
+        static readonly ConditionalWeakTable<byte[],PointTile> validated = new ConditionalWeakTable<byte[],PointTile>();
+        /// <summary>Reuse validated metadata while the immutable framed input remains owned.</summary>
+        public static PointTile ReadImmutable(byte[] frame) => validated.GetValue(frame, bytes => new PointTile(bytes));
         public byte[] Frame { get; }
         public BinaryHeader Header { get; }
         public float[] Min { get; } = new float[3];

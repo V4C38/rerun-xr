@@ -101,23 +101,34 @@ namespace RerunXR.Presentation
             ObserveLocalClockPresentation();
             if (localPreparationTask != null)
             {
-                if (!localPreparationTask.IsCompleted) return;
-                if (localPreparationTask.IsFaulted)
+                if (!localPreparationTask.IsCompleted && session.PendingLocalFrame == null) return;
+                if (localPreparationTask.IsCompleted)
                 {
-                    Status = PresentationError = localPreparationTask.Exception.GetBaseException().Message;
-                    localPresentationFailed = true; return;
+                    if (localPreparationTask.IsFaulted)
+                    {
+                        Status = PresentationError = localPreparationTask.Exception.GetBaseException().Message;
+                        localPresentationFailed = true; return;
+                    }
+                    localPreparationTask = null;
                 }
-                localPreparationTask = null;
             }
             try
             {
+                if(localPreparationTask==null && Ready && lifetime!=null && session.LocalPlayingIntent)
+                    localPreparationTask=session.AdvanceLocalAsync(lifetime.Token);
+                var ahead=session.FutureLocalFrame;
+                images.PrepareAheadImages(ahead==null?Array.Empty<ulong>():ahead.Scene.Representations.SelectMany(e=>e.blob_ids.Concat(e.resource_blob_ids)).Distinct(),ahead?.Blobs);
                 var candidate = session.PendingLocalFrame;
                 if (candidate != null)
                 {
                     images.Playing = false; depths.Playing = false;
-                    if (!localSceneApply.Stage(session, candidate, (motion.manipulating ? 2 : 6) * 1024 * 1024)) return;
+                    bool staged;
+                    using(new ReplayTrace.Scope(ReplayStage.GpuStage,session.SourceGeneration,session.QueryGeneration))
+                        staged=localSceneApply.Stage(session,candidate,(motion.manipulating?2:6)*1024*1024);
+                    if(!staged)return;
                     bool initial = !Ready;
                     session.MarkLocalCandidateStaged(session.SceneRevision);
+                    if(session.CoalesceOverdueLocalPresentation())return;
                     if(!session.LocalCandidateDue)return;
                     localSceneApply.Reset(session);
                     session.CommitLocalPresentation(session.SceneRevision);ObserveTimelinePresentation();
@@ -132,12 +143,12 @@ namespace RerunXR.Presentation
                     }
                     // Reuse the now-free single lookahead slot in this owner update;
                     // waiting for the next Update adds a frame at every state boundary.
-                    if(lifetime!=null&&session.LocalPlayingIntent)
+                    if(localPreparationTask==null&&lifetime!=null&&session.LocalPlayingIntent)
                         localPreparationTask=session.AdvanceLocalAsync(lifetime.Token);
                 }
                 // Buffering freezes the clock; it must not block the lookahead that can
                 // clear that condition. Candidate staging still enforces renderer admission.
-                else if (Ready && (!Loading || session.LocalBuffering) && lifetime != null)
+                else if (localPreparationTask==null && Ready && (!Loading || session.LocalBuffering) && lifetime != null)
                     localPreparationTask = session.AdvanceLocalAsync(lifetime.Token);
             }
             catch (Exception error)

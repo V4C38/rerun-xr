@@ -33,12 +33,12 @@ namespace RerunXR.Presentation
             go.transform.SetParent(transform,false);panel=go.GetComponent<RectTransform>();panel.sizeDelta=new Vector2(440,340);
             canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
             var chrome=go.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"DimOS teleop",panel.sizeDelta);
-            toggle=RerunPanelChrome.Label(panel,"Close",Close,theme,theme.smallSize);
-            var stop=RerunPanelChrome.Label(panel,"STOP",EmergencyStop,theme,theme.smallSize);stop.color=theme.error;
+            toggle=ControlHover.Button(RerunPanelChrome.Label(panel,"Close",Close,theme,theme.smallSize),theme);
+            var stop=ControlHover.Button(RerunPanelChrome.Label(panel,"STOP",EmergencyStop,theme,theme.smallSize),theme);stop.color=theme.error;
             status=RerunPanelChrome.Label(panel,"",new Rect(-200,91,335,25),theme,theme.smallSize);
-            RerunPanelChrome.Surface(panel,"Joystick",Stick,theme.title,100);
+            ControlHover.Bind(RerunPanelChrome.Surface(panel,"Joystick",Stick,theme.title,100),theme);
             thumb=RerunPanelChrome.Surface(panel,"Joystick position",new Rect(-14,-24,28,28),theme.selection,14).rectTransform;
-            goal=RerunPanelChrome.Label(panel,"Select a goal, then send explicitly",Goal,theme,theme.smallSize);
+            goal=ControlHover.Button(RerunPanelChrome.Label(panel,"Select a goal, then send explicitly",Goal,theme,theme.smallSize),theme);
             var closed=new GameObject("Open DimOS teleoperation",typeof(RectTransform),typeof(Canvas));closed.transform.SetParent(transform,false);
             collapsed=closed.GetComponent<RectTransform>();collapsedCanvas=closed.GetComponent<Canvas>();collapsedCanvas.renderMode=RenderMode.WorldSpace;
             closed.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Teleop · tap to open",new Vector2(440,70));

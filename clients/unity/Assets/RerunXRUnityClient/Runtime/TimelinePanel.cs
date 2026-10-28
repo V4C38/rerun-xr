@@ -56,6 +56,7 @@ namespace RerunXR.Presentation
         CanvasGroup opacity;
         Text timeline, time, status;
         Graphic previous, next, selector, hide, fill, thumb, requestedThumb, presentedThumb, cursor, play, speed, reduced;
+        readonly Dictionary<Control,Graphic> navigationFills=new Dictionary<Control,Graphic>();
         readonly Dictionary<Control,Rect> navigationRects=new Dictionary<Control,Rect>();
         float lastRailFraction;
         Image playIcon;
@@ -86,7 +87,7 @@ namespace RerunXR.Presentation
             hide = Surface("Hide", HideRect, theme.title); hideText=Label("Hide text", "Hide", HideRect, 16, TextAnchor.MiddleCenter);
             reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,18,TextAnchor.MiddleCenter);
             var captions=new[]{"+","−","‹","›","Fit","All"};
-            for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
+            for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);navigationFills[NavigationActions[i]]=Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
             time = Label("Time", "", TimeRect, 18, TextAnchor.MiddleRight);
             timeline.font=theme.MonoFont;time.font=theme.MonoFont;
             play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+12,PlayRect.center.y-12,24,24),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+42,PlayRect.y,PlayRect.width-46,PlayRect.height), 18, TextAnchor.MiddleCenter);
@@ -125,6 +126,7 @@ namespace RerunXR.Presentation
             speedText.text = definition?.IsNavigation==true?"UI only":(owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
+            foreach(var item in navigationFills)item.Value.color=Tint(item.Key);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             var fraction = definition == null ? 0 : (float)owner.NavigationBounds.Fraction(owner.Session.Timeline.Current.t);
             SetRect(fill.rectTransform, new Rect(RailRect.x, RailRect.center.y-3, RailRect.width * fraction, 6));

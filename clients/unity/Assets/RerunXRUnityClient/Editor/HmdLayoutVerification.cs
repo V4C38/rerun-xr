@@ -31,13 +31,33 @@ namespace RerunXR.Spikes.Editor
                     var rect=Rect.MinMaxRect(projected.Min(p=>p.x),projected.Min(p=>p.y),projected.Max(p=>p.x),projected.Max(p=>p.y));
                     foreach(var other in rectangles)if(rect.Overlaps(other))throw new InvalidOperationException("Initial arc panels overlap: "+rect+" vs "+other+" at "+anchor.transform.position+" scale "+anchor.transform.localScale);rectangles.Add(rect);
                 }
+                var before=windows.Select(a=>a.GetComponent<MotionSystem>().targetPosition).ToArray();var sizes=windows.Select(a=>a.GetComponent<MotionSystem>().targetScale).ToArray();
+                workspace.targetYaw+=90;workspace.EvaluateAt(4);
+                for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Vector3.Distance(before[i],windows[i].GetComponent<MotionSystem>().targetPosition)>.001f)throw new InvalidOperationException("Plate yaw moved panels");}
+                workspace.LayoutYaw+=45;
+                for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);var expected=workspace.transform.position+Quaternion.Euler(0,45,0)*(before[i]-workspace.transform.position);if(Vector3.Distance(expected,windows[i].GetComponent<MotionSystem>().targetPosition)>.001f)throw new InvalidOperationException("Rim yaw did not carry panels");}
+                workspace.PanelAnchorReferenceScale=1;workspace.targetScale=3;
+                if(Mathf.Abs(workspace.CircleScaleRatio-2)>.0001f)throw new InvalidOperationException("Circle/content scaling ratio");
+                for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Mathf.Abs(sizes[i]-windows[i].GetComponent<MotionSystem>().targetScale)>.000001f)throw new InvalidOperationException("Recording scale changed panel size");}
+                Debug.Log("RERUN_XR_LAYOUT_TRANSFORMS_PASS independent plate/rim yaw and fixed panel size");
                 Debug.Log("RERUN_XR_INITIAL_ARC_PASS five disjoint viewer-facing panels");
             }
             finally{foreach(var obj in objects)UnityEngine.Object.DestroyImmediate(obj);UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(headObject);UnityEngine.Object.DestroyImmediate(theme);}
         }
+        static void VerifyBrowserStartup()
+        {
+            var root=new GameObject("Browser startup proof");var theme=ScriptableObject.CreateInstance<RerunTheme>();
+            try{var browser=root.AddComponent<ReplayWorkspacePanels>();browser.Initialize(theme);browser.Release();
+                var catalog=Newtonsoft.Json.Linq.JObject.Parse("{\"store_id\":\"browser-proof\",\"entities\":[{\"entity_idx\":1,\"path\":\"/arbitrary\"},{\"entity_idx\":2,\"path\":\"/world/text\"}]}");
+                browser.Apply(null,catalog,new[]{new RerunXR.Client.SceneEntity{entity_idx=1,kind="mesh"},new RerunXR.Client.SceneEntity{entity_idx=2,kind="text_document"}});
+                if(browser.VisibleRowCount!=1)throw new InvalidOperationException("3D default filter used paths rather than representation kinds");browser.SetFilter("");if(browser.VisibleRowCount!=2)throw new InvalidOperationException("All entries filter lost rows");browser.Release();
+                Debug.Log("RERUN_XR_BROWSER_STARTUP_PASS empty release, semantic 3D default, All filter");}
+            finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(theme);}
+        }
         public static void Run()
         {
             HandOcclusionVerification.Check();
+            VerifyBrowserStartup();
             VerifyInitialArc();
             var bounds=TimelinePanel.ControlBounds.Where(p=>p.Value.width>0&&p.Value.height>0).ToArray();
             foreach(var item in bounds)

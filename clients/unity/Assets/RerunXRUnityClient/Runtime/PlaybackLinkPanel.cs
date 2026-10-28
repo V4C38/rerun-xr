@@ -27,18 +27,18 @@ namespace RerunXR.Presentation
             var go=new GameObject("Playback link",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));go.transform.SetParent(transform,false);
             panel=go.GetComponent<RectTransform>();panel.sizeDelta=Bounds.size;canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;fade=go.GetComponent<CanvasGroup>();
             go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Linked playback",Bounds.size);
-            RerunPanelChrome.Label(panel,"Close",Close,theme,theme.smallSize);
+            ControlHover.Button(RerunPanelChrome.Label(panel,"Close",Close,theme,theme.smallSize),theme);
             status=RerunPanelChrome.Label(panel,"Not linked",new Rect(-210,68,350,34),theme,theme.smallSize);
-            groupLabel=RerunPanelChrome.Label(panel,"",new Rect(-210,25,330,35),theme,theme.smallSize);RerunPanelChrome.Label(panel,"Edit",Edit,theme,theme.smallSize);modeLabel=RerunPanelChrome.Label(panel,"",Mode,theme,theme.smallSize);
-            RerunPanelChrome.Label(panel,"Join",Join,theme,theme.smallSize);RerunPanelChrome.Label(panel,"Leave",Leave,theme,theme.smallSize);
+            groupLabel=RerunPanelChrome.Label(panel,"",new Rect(-210,25,330,35),theme,theme.smallSize);ControlHover.Button(RerunPanelChrome.Label(panel,"Edit",Edit,theme,theme.smallSize),theme);modeLabel=ControlHover.Button(RerunPanelChrome.Label(panel,"",Mode,theme,theme.smallSize),theme);
+            ControlHover.Button(RerunPanelChrome.Label(panel,"Join",Join,theme,theme.smallSize),theme);ControlHover.Button(RerunPanelChrome.Label(panel,"Leave",Leave,theme,theme.smallSize),theme);
             limits=RerunPanelChrome.Label(panel,"Desktop input: cursor only; non-1x/follow: sampled≤10Hz",new Rect(-210,-112,420,39),theme,theme.smallSize);
             keyboard=new GameObject("Group keyboard",typeof(RectTransform)).transform;keyboard.SetParent(panel,false);
             RerunPanelChrome.Surface(keyboard,"Keyboard well",new Rect(-220,-125,440,230),theme.dataWell,6);
             keyboardEntry=RerunPanelChrome.Label(keyboard,"",new Rect(-210,70,420,32),theme,theme.smallSize);
-            for(var i=0;i<Keys.Length;i++){keyRects[i]=new Rect(-210+(i%10)*42,30-(i/10)*33,40,30);var label=RerunPanelChrome.Label(keyboard,Keys[i]==' '?"Space":Keys[i].ToString(),keyRects[i],theme,theme.smallSize);label.alignment=TextAnchor.MiddleCenter;}
-            RerunPanelChrome.Label(keyboard,"Delete",Delete,theme,theme.smallSize);RerunPanelChrome.Label(keyboard,"Done",Done,theme,theme.smallSize);keyboard.gameObject.SetActive(false);
+            for(var i=0;i<Keys.Length;i++){keyRects[i]=new Rect(-210+(i%10)*42,30-(i/10)*33,40,30);var label=ControlHover.Button(RerunPanelChrome.Label(keyboard,Keys[i]==' '?"Space":Keys[i].ToString(),keyRects[i],theme,theme.smallSize),theme);label.alignment=TextAnchor.MiddleCenter;}
+            ControlHover.Button(RerunPanelChrome.Label(keyboard,"Delete",Delete,theme,theme.smallSize),theme);ControlHover.Button(RerunPanelChrome.Label(keyboard,"Done",Done,theme,theme.smallSize),theme);keyboard.gameObject.SetActive(false);
             var closed=new GameObject("Playback link toggle",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));closed.transform.SetParent(transform,false);chip=closed.GetComponent<RectTransform>();chip.sizeDelta=Chip.size;chipCanvas=closed.GetComponent<Canvas>();chipCanvas.renderMode=RenderMode.WorldSpace;chipFade=closed.GetComponent<CanvasGroup>();
-            RerunPanelChrome.Surface(chip,"Link toggle",Chip,theme.panel,theme.radiusPanel);RerunPanelChrome.Label(chip,"Link · tap to open",new Rect(-90,-20,180,40),theme,theme.smallSize);
+            ControlHover.Bind(RerunPanelChrome.Surface(chip,"Link toggle",Chip,theme.panel,theme.radiusPanel),theme);RerunPanelChrome.Label(chip,"Link · tap to open",new Rect(-90,-20,180,40),theme,theme.smallSize);
             Refresh();canvas.enabled=chipCanvas.enabled=false;
         }
         void Refresh(){if(groupLabel!=null)groupLabel.text="Group: "+groups[group]+"  · tap to cycle";if(modeLabel!=null)modeLabel.text=desktop?(desktopAuthority?"Desktop → XR · cursor only":"XR → desktop · mapped recording"):"XR peers · shared clock + mode + speed";}

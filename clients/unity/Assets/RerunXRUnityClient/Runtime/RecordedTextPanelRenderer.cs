@@ -59,18 +59,18 @@ namespace RerunXR.Presentation
         {if(request!=PendingRequest)return;RequestInFlight=false;RetryCanceledRequest=retry;}
         public void ShowDiagnostic(string text){documents=null;documentText=text;document=DocumentLines.Build(text,false);rows.SetCount(document.Length);Redraw();chrome.Metadata.text="Source diagnostic";}
         public void ClearDocument(){documents=null;documentText=null;document=Array.Empty<string>();rows.SetCount(0);Redraw();chrome.Metadata.text="No document at cursor";}
-        static string WrapDocument(string value)
+        string WrapDocument(string value)
         {
             var result=new System.Text.StringBuilder();
-            foreach(var line in value.Split('\n')){int column=0;foreach(var word in line.Split(' ')){if(column+word.Length>54&&column>0){result.Append('\n');column=0;}if(column>0){result.Append(' ');column++;}result.Append(word);column+=word.Length;}result.Append('\n');}return result.ToString();
+            foreach(var line in value.Split('\n')){int column=0;foreach(var word in line.Split(' ')){if(column+word.Length>(IsReadme?40:54)&&column>0){result.Append('\n');column=0;}if(column>0){result.Append(' ');column++;}result.Append(word);column+=word.Length;}result.Append('\n');}return result.ToString();
         }
-        public void Apply(RecordedDocument value){if(logs)return;IsReadme=(value.EntityPath??"").IndexOf("readme",StringComparison.OrdinalIgnoreCase)>=0;documents=null;if(documentText==value.Text&&documentType==value.MediaType)return;documentText=value.Text;documentType=value.MediaType;document=DocumentLines.Build(WrapDocument(value.Text),value.MediaType=="text/markdown");rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.EntityPath+(value.Truncated?" · truncated":"");}
+        public void Apply(RecordedDocument value){if(logs)return;IsReadme=(value.EntityPath??"").IndexOf("readme",StringComparison.OrdinalIgnoreCase)>=0;documents=null;if(documentText==value.Text&&documentType==value.MediaType)return;documentText=value.Text;documentType=value.MediaType;if(IsReadme)rows=new RecycledRows(7);document=DocumentLines.Build(WrapDocument(value.Text),value.MediaType=="text/markdown");rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.EntityPath+(value.Truncated?" · truncated":"");}
         public void ApplyDocuments(IEnumerable<DocumentSource> sources){if(logs)return;var value=new DocumentCollection(sources);if(documents!=null&&documentText==value.Text&&documents.SourceIds.Length==value.SourceIds.Length){bool same=true;for(int i=0;i<value.SourceIds.Length;i++)same&=documents.SourceIds[i]==value.SourceIds[i]&&documents.Rows[i]==value.Rows[i];if(same)return;}documents=value;documentText=value.Text;documentType="recorded multi-source documents";document=value.Rows;rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.SourceCount+" source documents"+(value.TruncatedSources>0?" · "+value.TruncatedSources+" truncated":"");}
         void Redraw(){
             VisibleRows=0;for(int slot=0;slot<texts.Count;slot++){
                 int index=rows.SourceIndex(slot);var text=texts[slot];bool active=index>=0;text.gameObject.SetActive(active);if(!active)continue;VisibleRows++;
                 if(logs&&!detailMode){var row=page.Rows[index];text.richText=false;text.text=row.Level+"  "+row.EntityPath+"  "+row.Text.Replace('\n',' ');text.color=row.Rgba==null?LevelColor(row.Level):new Color32(row.Rgba[0],row.Rgba[1],row.Rgba[2],row.Rgba[3]);}
-                else{text.richText=true;text.text=document[index];text.color=theme.text;}
+                else{text.richText=true;text.text=document[index];text.color=theme.text;if(IsReadme){bool heading=document[index].Contains("<b>");text.fontSize=heading?33:27.5f;text.rectTransform.anchoredPosition=new Vector2(0,145-slot*46);text.rectTransform.sizeDelta=new Vector2(688,46);}}
             }
             if(detailMode)chrome.Metadata.text=detailRow.Level+" · "+detailRow.EntityPath+" · "+detailRow.Time;
             else if(logs)chrome.Metadata.text=Severity+" · "+(page==null?"waiting":page.Rows.Length+" recorded rows")+(Search.Length==0?"":" · "+Search);

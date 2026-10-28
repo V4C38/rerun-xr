@@ -15,10 +15,11 @@ namespace RerunXR.Presentation
         Quaternion sourceRotation,heldRotation,retainedFacing,standaloneFacing=Quaternion.identity;
         Vector2 legacyOffset;
         Plane grabPlane;
+        bool movingResize;
         bool haveSlot,free,depthOrigin,resizing,standalone,haveFacing,turning,wasBaseManipulating;
-        float lastWorkspaceScale;
+        float lastWorkspaceScale,lastLayoutYaw;bool layoutYawKnown;
         int initialLayoutSignature;
-        bool followingHead;
+        bool followingHead;Vector3 followVelocity;
         float baseScale=1,uniformScale=1,resizeScale;
         string persistenceKey,applicationIdentity,panelIdentity;
         internal MotionSystem Workspace=>workspace;
@@ -33,10 +34,13 @@ namespace RerunXR.Presentation
         public Vector2 ArcOffset=>free?new Vector2(placement.x,placement.y):legacyOffset;
         public Vector3 FreePosition=>placement;
         public float UniformScale=>uniformScale;
+        internal bool ManualPlacement=>free;
+        internal Vector2 PhysicalSize {get {var chrome=GetComponent<RerunPanelChrome>();return chrome!=null?chrome.PanelSize*baseScale*uniformScale*.75f:new Vector2(.45f,.35f);}}
+
         public bool Grabbed {get;private set;}
         public bool Interactive=>motion!=null&&(motion.Interactive||(GetComponent<PanelWindowController>()?.Minimized??false))&&!(GetComponent<PanelWindowController>()?.Closed??false);
-        Quaternion Facing=>workspace!=null?Quaternion.Euler(0,workspace.transform.eulerAngles.y,0):standaloneFacing;
-        float AnchorRatio=>workspace!=null&&workspace.PanelAnchorReferenceScale>0?workspace.targetScale/workspace.PanelAnchorReferenceScale:1;
+        Quaternion Facing=>workspace!=null?Quaternion.Euler(0,workspace.LayoutYaw,0):standaloneFacing;
+        float AnchorRatio=>1;
         Vector3 Origin=>workspace!=null?workspace.transform.position:standaloneOrigin;
         void OnEnable(){ResetFacing();if(!Active.Contains(this))Active.Add(this);Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;EndGrab();Active.Remove(this);}
@@ -50,7 +54,7 @@ namespace RerunXR.Presentation
             bool fresh=!standalone;standalone=true;head=camera;workspace=null;motion=GetComponent<MotionSystem>();
             if(motion==null)motion=gameObject.AddComponent<MotionSystem>();
             motion.smoothRotationWhileManipulating=true;
-            motion.theme=theme;motion.SetReducedMotion(false);if(fresh){baseScale=transform.localScale.x;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
+            motion.theme=theme;motion.SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion",0)!=0);if(fresh){baseScale=transform.localScale.x;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
             motion.SetFullPose(transform.position,transform.rotation,baseScale);motion.SetInitialScale(baseScale);motion.Place(transform.position,transform.eulerAngles.y);motion.requested=true;
             sourcePosition=transform.position;sourceRotation=transform.rotation;haveSlot=true;Apply();
         }
@@ -97,14 +101,19 @@ namespace RerunXR.Presentation
             if(standalone&&followingHead&&head!=null&&!Grabbed)
             {
                 var direction=head.transform.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();
-                sourcePosition=head.transform.position+direction*.55f;standaloneOrigin=sourcePosition;placement=Vector3.zero;free=true;ResetFacing();
+                var followTarget=head.transform.position+direction*.55f-Vector3.up*.10f;
+                sourcePosition=motion.reducedMotion?followTarget:Vector3.SmoothDamp(sourcePosition,followTarget,ref followVelocity,.3f,2,Time.unscaledDeltaTime);standaloneOrigin=sourcePosition;placement=Vector3.zero;free=true;
+                retainedFacing=Quaternion.LookRotation(sourcePosition-head.transform.position,Vector3.up);haveFacing=true;
             }
             if(!standalone&&workspace!=null)sourcePosition=Origin+Facing*workspaceSlot;
-            Apply();motion.manipulating=(workspace?.manipulating??false)||Grabbed;motion.smoothRotationWhileManipulating=!resizing;
+            Apply();motion.manipulating=Grabbed;motion.smoothRotationWhileManipulating=!resizing;
             if(motion.manipulating)motion.EvaluateAt(Time.realtimeSinceStartupAsDouble);
         }
         void Resolve(out Vector3 position,out Quaternion orientation)
         {
+            if(workspace!=null){if(layoutYawKnown&&haveFacing)retainedFacing=Quaternion.AngleAxis(Mathf.DeltaAngle(lastLayoutYaw,workspace.LayoutYaw),Vector3.up)*retainedFacing;lastLayoutYaw=workspace.LayoutYaw;layoutYawKnown=true;}
+
+            if(motion.role==MotionRole.Timeline){position=sourcePosition;var timelineHead=head!=null?head:Camera.main;var delta=position-(timelineHead!=null?timelineHead.transform.position:position-sourceRotation*Vector3.forward);orientation=delta.sqrMagnitude>.000001f?Quaternion.LookRotation(delta,Vector3.up):sourceRotation;return;}
             if(free)position=Origin+Facing*(placement*AnchorRatio);
             else
             {
@@ -130,26 +139,10 @@ namespace RerunXR.Presentation
         }
         void ResolveDefaultArc(ref Vector3 position)
         {
-            if(standalone||free||ReservedSlot||workspace==null||motion.role==MotionRole.Timeline)return;
-            var siblings=Active.FindAll(a=>a.Workspace==workspace&&a.TargetVisible&&!a.ReservedSlot&&a.Driver.role!=MotionRole.Timeline);
-            siblings.Sort((a,b)=>StringComparer.Ordinal.Compare(a.PersistenceKey,b.PersistenceKey));
-            int index=siblings.IndexOf(this);if(index<0)return;
-            int row=index/5,column=index%5,count=Mathf.Min(5,siblings.Count-row*5);
-            float angle=count<=1?0:Mathf.Lerp(-65,65,column/(float)(count-1));
-            float width=.45f,height=.35f;
-            foreach(var sibling in siblings)
-            {
-                var chrome=sibling.GetComponent<RerunPanelChrome>();if(chrome==null)continue;
-                width=Mathf.Max(width,chrome.PanelSize.x*sibling.baseScale*sibling.uniformScale*.75f);
-                height=Mathf.Max(height,chrome.PanelSize.y*sibling.baseScale*sibling.uniformScale*.75f);
-            }
-            int signature=siblings.Count*397+Mathf.RoundToInt(width*1000)*17+Mathf.RoundToInt(height*1000);
-            foreach(var sibling in siblings)signature=unchecked(signature*31+sibling.PersistenceKey.GetHashCode());
-            if(signature!=initialLayoutSignature){initialLayoutSignature=signature;haveFacing=false;}
-            float radius=Mathf.Max(workspace.theme.mapDistance+workspace.theme.baseRadius*AnchorRatio,(width+.08f)*count/(130*Mathf.Deg2Rad));
-            var arcCenter=Origin-Facing*Vector3.forward*workspace.theme.mapDistance;
-            position=arcCenter+Facing*(Quaternion.Euler(0,angle,0)*Vector3.forward*radius)+Vector3.up*(.3f+row*(height+.12f));
+            if(standalone||free||workspace==null||motion.role==MotionRole.Timeline)return;
+            position=WorkspacePanelLayout.Resolve(this);
         }
+
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
         void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f));}
         public bool TitleHit(Ray ray,out float distance)
@@ -162,14 +155,14 @@ namespace RerunXR.Presentation
         }
         public void BeginGrab(Vector3 point)
         {
-            if(motion==null)return;followingHead=false;
+            if(motion==null||motion.role==MotionRole.Timeline&&!movingResize)return;followingHead=false;
             grabStart=transform.position;heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
             grabPoint=point;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;motion.smoothRotationWhileManipulating=true;
         }
         public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;grabDirection=ray.direction;depthOrigin=true;}
         public void BeginResize(Ray ray,Vector3 fixedCorner,Vector3 movingCorner)
         {
-            BeginGrab(movingCorner);resizing=true;resizePivot=fixedCorner;resizeVector=movingCorner-fixedCorner;resizeScale=uniformScale;
+            movingResize=true;BeginGrab(movingCorner);movingResize=false;resizing=true;resizePivot=fixedCorner;resizeVector=movingCorner-fixedCorner;resizeScale=uniformScale;
             grabPlane=new Plane(transform.forward,movingCorner);
         }
         public void UpdateGrab(Ray ray)

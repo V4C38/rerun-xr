@@ -38,7 +38,7 @@ namespace RerunXR.Client
         const string SlotA="rerunxr.settings.v1.a",SlotB="rerunxr.settings.v1.b";
         sealed class App
         {
-            internal string Id="";internal float? Scale,Speed;
+            internal string Id="";internal float? Scale,Speed,LayoutYaw;
             internal readonly List<(string Id,SavedPanelOffset Offset)> Panels=new List<(string,SavedPanelOffset)>();
         }
         readonly IWorkspacePreferenceStore store;
@@ -99,10 +99,11 @@ namespace RerunXR.Client
                 var result=new List<App>();var seenApps=new HashSet<string>();
                 foreach(var node in appNodes)
                 {
-                    var obj=Object(node);Fields(obj,"id","map_scale","playback_speed","panels");var app=new App{Id=Text(obj["id"])};
+                    var obj=Object(node);Fields(obj,"id","map_scale","playback_speed","panels","layout_yaw");var app=new App{Id=Text(obj["id"])};
                     if(!HashValid(app.Id)||!seenApps.Add(app.Id))throw new JsonException("Invalid preference application");
                     if(obj["map_scale"]?.Type!=JTokenType.Null){app.Scale=Number(obj["map_scale"]);if(!ScaleValid(app.Scale.Value))throw new JsonException("Invalid saved scale");}
                     if(obj["playback_speed"]?.Type!=JTokenType.Null){app.Speed=Number(obj["playback_speed"]);if(!SpeedValid(app.Speed.Value))throw new JsonException("Invalid saved speed");}
+                    if(obj["layout_yaw"]!=null&&obj["layout_yaw"]!.Type!=JTokenType.Null)app.LayoutYaw=Number(obj["layout_yaw"]);
                     var panels=obj["panels"]as JArray??throw new JsonException("Missing panels");if(panels.Count>MaxPanelsPerApplication)throw new JsonException("Panel count exceeds bound");var seen=new HashSet<string>();
                     foreach(var item in panels){var panel=Object(item);Fields(panel,"id","x","y","z","scale");var id=Text(panel["id"]);float x=Number(panel["x"]),y=Number(panel["y"]);bool free=panel["z"]!=null||panel["scale"]!=null;
                         if(!HashValid(id)||!seen.Add(id))throw new JsonException("Invalid panel identity");
@@ -131,11 +132,13 @@ namespace RerunXR.Client
         void Save(bool destructive=false)
         {
             if(revision==ulong.MaxValue){revision=0;destructive=true;}revision++;
-            var payload=new JObject{{"schema",1},{"revision",revision},{"applications",new JArray(apps.Select(a=>new JObject{{"id",a.Id},{"map_scale",a.Scale.HasValue?(JToken)a.Scale.Value:JValue.CreateNull()},{"playback_speed",a.Speed.HasValue?(JToken)a.Speed.Value:JValue.CreateNull()},{"panels",new JArray(a.Panels.Select(p=>PanelJson(p.Id,p.Offset)))}}))},{"recent_hosts",new JArray(hosts)},{"legacy_disabled",legacyDisabled},{"legacy_blocked",new JArray(legacyBlocked.OrderBy(id=>id,StringComparer.Ordinal))}}.ToString(Formatting.None);
+            var payload=new JObject{{"schema",1},{"revision",revision},{"applications",new JArray(apps.Select(a=>new JObject{{"id",a.Id},{"map_scale",a.Scale.HasValue?(JToken)a.Scale.Value:JValue.CreateNull()},{"layout_yaw",a.LayoutYaw.HasValue?(JToken)a.LayoutYaw.Value:JValue.CreateNull()},{"playback_speed",a.Speed.HasValue?(JToken)a.Speed.Value:JValue.CreateNull()},{"panels",new JArray(a.Panels.Select(p=>PanelJson(p.Id,p.Offset)))}}))},{"recent_hosts",new JArray(hosts)},{"legacy_disabled",legacyDisabled},{"legacy_blocked",new JArray(legacyBlocked.OrderBy(id=>id,StringComparer.Ordinal))}}.ToString(Formatting.None);
             var encoded=new JObject{{"payload",payload},{"sha256",Hash(payload)}}.ToString(Formatting.None);if(Encoding.UTF8.GetByteCount(encoded)>MaxBytes)throw new InvalidOperationException("Preference journal exceeds bound");
             try{store.Write(nextA?SlotA:SlotB,encoded);if(destructive)store.Write(nextA?SlotB:SlotA,encoded);store.Flush();nextA=!nextA;}
             catch(Exception error)when(error is System.IO.IOException||error is UnauthorizedAccessException||error is InvalidOperationException){Diagnostic="Settings apply now but could not be saved on this device.";}
         }
+        public bool TryLayoutYaw(string application,out float value){var app=Find(application,false);value=app?.LayoutYaw??0;return app?.LayoutYaw!=null;}
+        public void SaveLayoutYaw(string application,float value){if(!Finite(value))throw new ArgumentOutOfRangeException(nameof(value));Find(application,true)!.LayoutYaw=value;Save();}
         public bool TryMapScale(string application,out float value){var app=Find(application,false);value=app?.Scale??0;return app?.Scale!=null;}
         public void SaveMapScale(string application,float value){if(!ScaleValid(value))throw new ArgumentOutOfRangeException(nameof(value));Find(application,true)!.Scale=value;Save();}
         public bool TryPlaybackSpeed(string application,out float value){var app=Find(application,false);value=app?.Speed??0;return app?.Speed!=null;}

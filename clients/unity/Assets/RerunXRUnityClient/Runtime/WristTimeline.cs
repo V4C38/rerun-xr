@@ -1,0 +1,45 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.XR.Hands;
+namespace RerunXR.Presentation
+{
+    public sealed class WristTimeline:MonoBehaviour
+    {
+        public TimelinePanel Panel {get;private set;}
+        WorkspacePresenter owner;Canvas canvas;CanvasGroup group;
+        readonly List<XRHandSubsystem> systems=new List<XRHandSubsystem>();
+        bool visible,left,pending;double since;bool candidate;
+        Vector3 velocity;
+        void Start()
+        {
+            owner=GetComponent<WorkspacePresenter>();if(owner==null)return;
+            var go=new GameObject("Wrist replay",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
+            canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;group=go.GetComponent<CanvasGroup>();
+            Panel=go.AddComponent<TimelinePanel>();Panel.Initialize(owner,group);canvas.enabled=false;
+            // A wrist surface has no floating-window chrome or persistence.
+            var window=go.GetComponent<PanelWindowController>();if(window!=null)Destroy(window);
+        }
+        void LateUpdate()
+        {
+            if(Panel==null||owner.view==null)return;
+            SubsystemManager.GetSubsystems(systems);var system=systems.Find(s=>s.running);
+            bool Pose(XRHand hand,out Pose pose){pose=default;return hand.isTracked&&hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out pose);}
+            var origin=owner.view.transform.parent;
+            bool Eligible(XRHand hand,out Pose pose){if(!Pose(hand,out pose))return false;var normal=origin.TransformDirection(pose.rotation*Vector3.up);return Vector3.Dot(normal,(owner.view.transform.position-origin.TransformPoint(pose.position)).normalized)<(visible?-.25f:-.55f);}
+            Pose pose=default;bool valid=false;
+            if(system!=null){valid=Eligible(left?system.leftHand:system.rightHand,out pose);if(!visible&&!valid){left=!left;valid=Eligible(left?system.leftHand:system.rightHand,out pose);}}
+            bool wants=valid&&owner.Ready;var now=Time.realtimeSinceStartupAsDouble;
+            if(wants!=visible){if(!pending||candidate!=wants){pending=true;candidate=wants;since=now;}else if(now-since>=(wants?.2:.3)&&!Panel.Captured){visible=wants;pending=false;}}else pending=false;
+            if(system==null||!Pose(left?system.leftHand:system.rightHand,out _)){visible=false;Panel.Release();}
+            canvas.enabled=visible;group.alpha=visible?1:0;if(!visible)return;
+            float scale=(owner.Timeline!=null?owner.Timeline.transform.lossyScale.x:.000234375f)*.5f;
+            var target=origin.TransformPoint(pose.position)+Vector3.up*(.06f+TimelinePanel.PanelSize.y*scale*.5f);
+            var forward=target-owner.view.transform.position;var rotation=Quaternion.LookRotation(forward,Vector3.up);
+            var router=owner.GetComponent<TimelinePointerInput>();bool hover=router!=null&&Panel.RaycastDistance(router.LastRay,out _);
+            if(!Panel.Captured&&!hover){Panel.transform.position=owner.ReducedMotion||Vector3.Distance(Panel.transform.position,target)>.5f?target:Vector3.SmoothDamp(Panel.transform.position,target,ref velocity,.12f);Panel.transform.rotation=Quaternion.Slerp(Panel.transform.rotation,rotation,1-Mathf.Exp(-Time.unscaledDeltaTime*14));}
+            Panel.transform.localScale=Vector3.one*scale;Panel.Refresh();
+        }
+        void OnDestroy(){if(Panel!=null)Destroy(Panel.gameObject);}
+    }
+}

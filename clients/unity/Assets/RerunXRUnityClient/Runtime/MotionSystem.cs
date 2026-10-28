@@ -12,6 +12,8 @@ namespace RerunXR.Presentation
         public Vector3 targetPosition;
         public float targetYaw, targetScale = 1;
         public float PanelAnchorReferenceScale;
+        public float LayoutYaw;public bool LayoutYawInitialized;
+        public float CircleScaleRatio => PanelAnchorReferenceScale>0 ? (targetScale/PanelAnchorReferenceScale+1)*.5f : 1;
         public bool requested, manipulating, reducedMotion;
         // Panels follow positional manipulation directly while their facing turn settles independently.
         public bool smoothRotationWhileManipulating;
@@ -62,7 +64,7 @@ namespace RerunXR.Presentation
         void OnDisable() { Application.onBeforeRender-=Advance; }
         public void Place(Vector3 position, float angle)
         {
-            targetPosition=position;targetYaw=angle;
+            targetPosition=position;targetYaw=angle;if(role==MotionRole.Workspace&&!LayoutYawInitialized){LayoutYaw=angle;LayoutYawInitialized=true;}
             if (initialized && Visibility!=WorkspaceVisibility.Hidden) return;
             var start=position;
             if(theme!=null && !reducedMotion)start+=role==MotionRole.Panel ? (fullRotation?targetRotation:Quaternion.Euler(0,angle,0))*Vector3.forward*theme.motionPanelDistance : role==MotionRole.Workspace ? Vector3.down*theme.motionAppearY : Vector3.zero;

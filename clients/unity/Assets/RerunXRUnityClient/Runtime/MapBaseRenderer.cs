@@ -10,6 +10,9 @@ namespace RerunXR.Presentation
         MotionSystem workspace,anchor,statusMotion;
         RerunTheme theme;
         Mesh mesh;
+        LineRenderer rim;bool rimHovered,pointerHovered;
+        public bool IsRim(Vector3 point)=>Mathf.Abs(Vector3.Distance(new Vector3(point.x,transform.position.y,point.z),transform.position)-radius)<.025f;
+        public void PointerHover(Ray ray){if(Raycast(ray,out var d)){pointerHovered=true;rimHovered=IsRim(ray.GetPoint(d));}else{pointerHovered=false;rimHovered=false;}}
         Material material;
         MeshRenderer surface;
         MaterialPropertyBlock properties;
@@ -56,6 +59,7 @@ namespace RerunXR.Presentation
             label=text.GetComponent<Text>();label.font=theme.BodyFont;label.fontSize=Mathf.CeilToInt(theme.smallSize);label.alignment=TextAnchor.MiddleLeft;label.raycastTarget=false;label.supportRichText=false;
             label.rectTransform.sizeDelta=new Vector2(286,24);label.rectTransform.anchoredPosition=new Vector2(7,0);
             statusMotion=chip.AddComponent<MotionSystem>();statusMotion.theme=theme;statusMotion.ConfigureChoreography(MotionRole.Panel);
+            var ring=new GameObject("Rotate workspace rim");ring.transform.SetParent(transform,false);rim=ring.AddComponent<LineRenderer>();rim.useWorldSpace=false;rim.loop=true;rim.positionCount=96;rim.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));rim.widthMultiplier=.009f*theme.xrScale/1.6f;
             Rebuild();
         }
         public void SetPresentation(Vector3 worldCenter,float worldRadius,bool loading,string error,string message=null)
@@ -80,7 +84,7 @@ namespace RerunXR.Presentation
         {
             distance=0;
             if(!BaseVisible || !new Plane(transform.up,transform.position).Raycast(ray,out distance) || distance<0 || distance>5)return false;
-            var p=transform.InverseTransformPoint(ray.GetPoint(distance));return new Vector2(p.x,p.z).magnitude<=radius;
+            var p=transform.InverseTransformPoint(ray.GetPoint(distance));return new Vector2(p.x,p.z).magnitude<=radius+.025f;
         }
         void OnEnable(){Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;}
@@ -91,7 +95,8 @@ namespace RerunXR.Presentation
             var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x));
             var yaw=Quaternion.Euler(0,workspace.transform.eulerAngles.y,0);
             center=workspace.transform.position+yaw*(workspaceCenter*scale);
-            radius=Mathf.Clamp(workspaceRadius*scale,.01f,1000f);
+            var reference=workspace.PanelAnchorReferenceScale>0?workspace.PanelAnchorReferenceScale:scale;
+            radius=Mathf.Clamp(workspaceRadius*reference*(1+scale/reference)*.5f,.01f,1000f);
             anchor.manipulating=workspace.manipulating;
             anchor.SetTargetPose(center,yaw.eulerAngles.y,1);
             var now=Time.realtimeSinceStartupAsDouble;
@@ -103,6 +108,7 @@ namespace RerunXR.Presentation
                 statusMotion.EvaluateAt(now);
             }
             // Radius is shader geometry, so update it after the final filtered grab pose too.
+            if(rim!=null){rim.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;rim.material.color=rimHovered?theme.selection:theme.textSubdued;for(int i=0;i<96;i++){float a=i*Mathf.PI*2/96;rim.SetPosition(i,new Vector3(Mathf.Sin(a)*(radius+.01f),.002f,Mathf.Cos(a)*(radius+.01f)));}}
             if(surface!=null){properties.SetFloat("_Radius",radius);surface.SetPropertyBlock(properties);}
             if(mesh!=null && !Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
         }
@@ -115,7 +121,7 @@ namespace RerunXR.Presentation
             surface.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;
             properties.SetColor("_BaseColor",recordedStyle?.Background.linear??theme.panel.linear);properties.SetColor("_GridColor",recordedStyle?.Grid.linear??theme.stroke.linear);properties.SetInteger("_BackgroundKind",recordedStyle?.BackgroundKind??0);properties.SetFloat("_GridVisible",recordedStyle?.GridVisible==false?0:1);properties.SetColor("_EdgeColor",theme.stroke.linear);properties.SetColor("_HoverColor",theme.text.linear);properties.SetColor("_SelectionColor",theme.selection.linear);
             properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);
-            properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity);properties.SetFloat("_Hovered",hovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
+            properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity);properties.SetFloat("_Hovered",hovered||pointerHovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
             properties.SetFloat("_Loading",Loading && !workspace.reducedMotion?theme.loadingEdgeAmplitude:0);properties.SetFloat("_Phase",(float)(Time.realtimeSinceStartupAsDouble*theme.loadingEdgeSpeed));surface.SetPropertyBlock(properties);
             var message=!string.IsNullOrEmpty(Error)?Error:Loading?"Loading recording…":status;
             if(message!=null && message.Length>100)message=message.Substring(0,97)+"…";

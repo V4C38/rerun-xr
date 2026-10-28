@@ -26,7 +26,7 @@ namespace RerunXR.Presentation
             var show=typeof(ConnectWizard).GetMethod("Show",BindingFlags.NonPublic|BindingFlags.Instance);
             var controlsField=typeof(ConnectWizard).GetField("controls",BindingFlags.NonPublic|BindingFlags.Instance);
             var report=new JArray();var output=Path.Combine(Application.persistentDataPath,"ui-review");Directory.CreateDirectory(output);
-            foreach(var page in new[]{"home","connect","manual","relay","scan","local-library","opening","settings","panels","resource-cache","recording-catalogue","recordings","compare"})
+            foreach(var page in new[]{"home","connect","manual","relay","scan","local-library","opening","settings","recent-hosts","panels","resource-cache","recording-catalogue","recordings","compare"})
             {
                 wizard.Reopen();typeof(ConnectWizard).GetField("input",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(wizard,page=="relay"?"pin":"host");if(page=="opening")typeof(ConnectWizard).GetField("busy",BindingFlags.NonPublic|BindingFlags.Instance).SetValue(wizard,true);show.Invoke(wizard,new object[]{page=="opening"?"local-library":page});yield return null;yield return new WaitForEndOfFrame();
                 ScreenCapture.CaptureScreenshot("ui-review/"+page+".png");

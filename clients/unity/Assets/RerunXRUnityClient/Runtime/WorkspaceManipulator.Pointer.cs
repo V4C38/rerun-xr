@@ -5,7 +5,7 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspaceManipulator
     {
-        bool pointerWorkspaceCaptured,pointerWorkspaceMoved;
+        bool pointerWorkspaceCaptured,pointerWorkspaceMoved,pointerRim;float pointerYaw,pointerLayoutYaw;
         int pointerWorkspaceSource;
         Plane pointerPlane;
         Vector3 pointerPoint,pointerRoot,pointerDelta;
@@ -23,7 +23,8 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
             Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=false;pointerWorkspaceSource=source;
             pointerPoint=ray.GetPoint(distance);pointerRoot=motion.targetPosition;pointerDelta=Vector3.zero;
-            pointerPlane=new Plane(view.transform.forward,pointerPoint);
+            pointerRim=mapBase!=null&&mapBase.IsRim(pointerPoint);pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
+            pointerPlane=new Plane(pointerRim?Vector3.up:view.transform.forward,pointerPoint);
             return true;
         }
         public void UpdatePointerWorkspaceGrab(Ray ray)
@@ -32,6 +33,7 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable){EndPointerWorkspaceGrab();return;}
             if(!pointerPlane.Raycast(ray,out var distance)||distance<0)return;
             var delta=ray.GetPoint(distance)-pointerPoint;
+            if(pointerRim){var a=Vector3.ProjectOnPlane(pointerPoint-pointerRoot,Vector3.up);var b=Vector3.ProjectOnPlane(ray.GetPoint(distance)-pointerRoot,Vector3.up);if(a.sqrMagnitude>.0001f&&b.sqrMagnitude>.0001f){var angle=Vector3.SignedAngle(a,b,Vector3.up);motion.targetYaw=pointerYaw+angle;motion.LayoutYaw=pointerLayoutYaw+angle;pointerWorkspaceMoved|=Mathf.Abs(angle)>1;motion.manipulating=true;}return;}
             // A click still picks a source entity; deliberate movement starts a grab.
             if(!pointerWorkspaceMoved&&delta.sqrMagnitude<.0001f)return;
             pointerDelta=delta;pointerWorkspaceMoved=true;motion.targetPosition=pointerRoot+delta;motion.manipulating=true;
@@ -63,7 +65,8 @@ namespace RerunXR.Presentation
             float old=motion.targetScale;
             float minimum=minScale>0?minScale:motion.theme.grabMinScale;
             float maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;
-            motion.targetScale=Mathf.Clamp(old*Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f)),minimum,maximum);
+            var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:old;
+            motion.targetScale=Mathf.Clamp(reference*((old/reference+1)*Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f))-1),minimum,maximum);
             motion.targetPosition=pivot+(motion.targetPosition-pivot)*(motion.targetScale/Mathf.Max(.000001f,old));
         }
         bool PollPointerGrab(bool actions)

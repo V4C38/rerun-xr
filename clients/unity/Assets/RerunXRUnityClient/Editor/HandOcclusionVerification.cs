@@ -14,7 +14,7 @@ namespace RerunXR.Spikes.Editor
             var material=new Material(Resources.Load<Shader>("XRHands/HandOcclusion"));
             try
             {
-                target.Create();var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.orthographic=true;camera.orthographicSize=.5f;camera.aspect=1;camera.nearClipPlane=.01f;camera.farClipPlane=10;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.clear;camera.allowHDR=camera.allowMSAA=false;camera.cullingMask=1<<29;camera.targetTexture=target;
+                target.antiAliasing=4;target.Create();var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.orthographic=true;camera.orthographicSize=.5f;camera.aspect=1;camera.nearClipPlane=.01f;camera.farClipPlane=10;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.clear;camera.allowHDR=false;camera.allowMSAA=true;camera.cullingMask=1<<29;camera.targetTexture=target;
                 var canvas=canvasObject.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.worldCamera=camera;canvasObject.transform.position=Vector3.forward;canvasObject.layer=29;
                 var graphic=RerunPanelChrome.Surface(canvasObject.transform,"Occluded UI",new Rect(-.4f,-.4f,.8f,.8f),Color.blue,0);graphic.gameObject.layer=29;
                 sphere.layer=29;sphere.transform.position=new Vector3(0,0,.5f);sphere.transform.localScale=Vector3.one*.2f;sphere.GetComponent<Renderer>().sharedMaterial=material;
@@ -22,6 +22,7 @@ namespace RerunXR.Spikes.Editor
                 sphere.SetActive(false);var reference=Read();sphere.SetActive(true);var masked=Read();
                 if(reference[64*128+64].a<240)throw new InvalidOperationException("UI alpha reference was not opaque");
                 if(masked[64*128+64].a>16||masked[64*128+16].a<240)throw new InvalidOperationException("Hand depth does not reveal passthrough through UI");
+                if(!System.Array.Exists(masked,p=>p.a>16&&p.a<240))throw new InvalidOperationException("Hand edge has no fractional MSAA coverage");
                 var output=Environment.GetEnvironmentVariable("RERUN_XR_WINDOW_OUTPUT");if(output!=null){Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"hand-depth-mask.png"),pixels.EncodeToPNG());}
                 Debug.Log("RERUN_XR_HAND_DEPTH_PASS UI is masked without painting a virtual hand");
             }

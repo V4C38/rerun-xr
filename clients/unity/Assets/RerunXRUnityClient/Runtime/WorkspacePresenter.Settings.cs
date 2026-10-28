@@ -31,13 +31,14 @@ namespace RerunXR.Presentation
             PanelMotion.PersistenceScope=PreferenceApplication();
             presentationPreferences=new PresentationPreferences(new UnityPresentationPreferenceStore(),PanelMotion.PersistenceScope);
             restoreSavedPlaybackSpeed=true;
+            if(UnityWorkspacePreferences.Current.TryLayoutYaw(PanelMotion.PersistenceScope,out var yaw)){motion.LayoutYaw=yaw;motion.LayoutYawInitialized=true;}else motion.LayoutYawInitialized=false;
         }
         void ConfigureSettingsWizard()
         {
             ConfigureResourceCacheWizard();
             ConnectionWizard.ConfigureSettings(()=>ReducedMotion,SetReducedMotion,()=>DominantRight,value=>{EndSettingsGrabs();SetDominantHand(value);},ResetCurrentApplicationSettings,ResetAllApplicationSettings,()=>SettingsContext);
         }
-        public void SaveMapPresentationScale(){if(Session?.Recording!=null)presentationPreferences?.SaveMapScale(motion.targetScale);}
+        public void SaveMapPresentationScale(){if(Session?.Recording!=null){presentationPreferences?.SaveMapScale(motion.targetScale);UnityWorkspacePreferences.Current.SaveLayoutYaw(PanelMotion.PersistenceScope,motion.LayoutYaw);}}
         void UpdateSavedSettings()
         {
             if(!restoreSavedPlaybackSpeed||!Ready||Session?.ActiveTimeline==null||presentationPreferences==null)return;

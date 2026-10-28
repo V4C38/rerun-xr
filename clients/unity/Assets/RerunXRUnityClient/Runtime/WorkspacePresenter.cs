@@ -825,14 +825,15 @@ namespace RerunXR.Presentation
         {
             if(panelMotion==null||!Ready||!fitted)return;
             var world=TryWorkspaceWorldBounds(out var bounds)?bounds:new Bounds(baseCenter,Vector3.zero);
-            var position=TimelineTarget(world,world.center-Quaternion.Euler(0,motion.targetYaw,0)*Vector3.forward*10,theme.timelineBelowBase);
+            baseCenter=MapBase!=null?MapBase.transform.position:baseCenter;
+            var position=TimelineTarget(new Bounds(baseCenter,new Vector3((Manipulator?.mapBase!=null?Manipulator.mapBase.WorldRadius:.3f)*2,0,(Manipulator?.mapBase!=null?Manipulator.mapBase.WorldRadius:.3f)*2)),view.transform.position,theme.timelineBelowBase);
             var direction=position-view.transform.position;
             var orientation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.Euler(0,motion.targetYaw,0);
-            var topOffset=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*.5f*Mathf.Abs((orientation*Vector3.up).y);
-            position.y=world.min.y-.03f-topOffset;
+            var topOffset=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*(timelineGrab?.UniformScale??1)*.5f*Mathf.Abs((orientation*Vector3.up).y);
+            position.y=baseCenter.y-.03f-topOffset;
             panelMotion.SetFullPose(position,orientation,1);
             timelineGrab?.SetSlot(position,orientation);
-            panelMotion.manipulating=motion.manipulating||(timelineGrab?.Grabbed??false);
+            panelMotion.manipulating=timelineGrab?.Grabbed??false;
         }
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
         void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
@@ -875,7 +876,7 @@ namespace RerunXR.Presentation
         }
         void BuildPanel()
         {
-            var anchor = new GameObject("Timeline anchor"); panelMotion = anchor.AddComponent<MotionSystem>(); panelMotion.theme = theme;
+            var anchor = new GameObject("Timeline anchor"); panelMotion = anchor.AddComponent<MotionSystem>(); panelMotion.theme = theme;panelMotion.ConfigureChoreography(MotionRole.Timeline);
             var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
             if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
             panelMotion.Place(view.transform.position + forward * 1.15f - Vector3.up * .6f, Quaternion.LookRotation(forward).eulerAngles.y);
@@ -891,7 +892,7 @@ namespace RerunXR.Presentation
             timelineGrab=root.AddComponent<PanelGrabAnchor>();timelineGrab.Configure(motion,panelMotion);
             timelineGrab.SetSlot(panelMotion.targetPosition,Quaternion.Euler(0,panelMotion.targetYaw,0));
             timelineGrab.SetPersistenceIdentity("workspace","replay-timeline");
-            var workspaceRoot = new GameObject("Workspace browser"); workspaceRoot.transform.SetParent(anchor.transform, false);
+            var workspaceRoot = new GameObject("Workspace browser"); workspaceRoot.transform.SetParent(transform, false);
             WorkspacePanels = workspaceRoot.AddComponent<ReplayWorkspacePanels>(); WorkspacePanels.Initialize(theme); WorkspacePanels.SetAnchor(motion.transform);workspaceRoot.SetActive(false);
             WorkspacePanels.SplatDensityStepRequested+=ChangeSplatDensity;WorkspacePanels.SplatDegreeStepRequested+=ChangeSplatDegree;
             WorkspacePanels.VisibilityChanged += () => { CancelPickInput(); meshMembershipDirty=true; labels.InvalidateScene(); splats?.InvalidateScene(); volumes?.InvalidateScene(); voxels.InvalidateScene(); grids.InvalidateScene(); dirty = true; if (Ready) SetSubscription(motion.requested); };

@@ -15,6 +15,7 @@ namespace RerunXR.Presentation
         public static event Action Changed;
         RerunPanelChrome chrome;RerunTheme theme;PanelGrabAnchor anchor;
         Transform target;Canvas targetCanvas,windowCanvas;GameObject widgets;
+        RoundedPanelGraphic leftVertical,rightVertical;
         RoundedPanelGraphic drag,left,right,minimize,close,collapsed,primary;
         Text collapsedTitle,minimizeLabel,primaryLabel;CameraActionGraphic cameraIcon;
         Action customClose,primaryAction;Func<bool> primaryEnabled;
@@ -39,7 +40,7 @@ namespace RerunXR.Presentation
         {
             var value=chrome.GetComponent<PanelWindowController>();if(value==null)value=chrome.gameObject.AddComponent<PanelWindowController>();
             value.chrome=chrome;value.theme=theme;value.target=chrome.transform;value.targetCanvas=chrome.GetComponent<Canvas>();
-            if(value.widgets==null)value.Build();value.Bind(chrome.GetComponent<PanelGrabAnchor>());return value;
+            if(!windows.Contains(value))windows.Add(value);if(value.widgets==null)value.Build();value.Bind(chrome.GetComponent<PanelGrabAnchor>());return value;
         }
         void OnEnable(){if(!windows.Contains(this))windows.Add(this);if(widgets!=null)widgets.SetActive(true);Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;Release();if(widgets!=null)widgets.SetActive(false);}
@@ -60,6 +61,8 @@ namespace RerunXR.Presentation
             drag=RerunPanelChrome.Surface(widgets.transform,"Move panel",new Rect(),theme.textSubdued,5);
             left=RerunPanelChrome.Surface(widgets.transform,"Resize left corner",new Rect(),theme.title,12);
             right=RerunPanelChrome.Surface(widgets.transform,"Resize right corner",new Rect(),theme.title,12);
+            leftVertical=RerunPanelChrome.Surface(widgets.transform,"Left corner upright",new Rect(),theme.textSubdued,5);
+            rightVertical=RerunPanelChrome.Surface(widgets.transform,"Right corner upright",new Rect(),theme.textSubdued,5);
             minimize=RerunPanelChrome.Surface(widgets.transform,"Minimize panel",new Rect(),theme.title,theme.radiusChip);
             close=RerunPanelChrome.Surface(widgets.transform,"Close panel",new Rect(),theme.title,theme.radiusChip);
             primary=RerunPanelChrome.Surface(widgets.transform,"Panel action",new Rect(),theme.title,theme.radiusChip);
@@ -70,8 +73,6 @@ namespace RerunXR.Presentation
             collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
             var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
-            var l=RerunPanelChrome.Label(left.transform,"⌞",new Rect(-25,-25,50,50),theme,26);l.alignment=TextAnchor.MiddleCenter;
-            var r=RerunPanelChrome.Label(right.transform,"⌟",new Rect(-25,-25,50,50),theme,26);r.alignment=TextAnchor.MiddleCenter;
         }
         void Layout()
         {
@@ -84,9 +85,16 @@ namespace RerunXR.Presentation
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
             RestoreRect=new Rect(-half,-30,half*2,60);
             PrimaryRect=new Rect(half-3*hit-2*gap,top+gap,hit,hit);Set(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
-            Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-3,MoveRect.width-48,6));Set(left,new Rect(LeftResizeRect.center.x-12,LeftResizeRect.center.y-3,24,6));Set(right,new Rect(RightResizeRect.center.x-12,RightResizeRect.center.y-3,24,6));Set(minimize,MinimizeRect);Set(close,CloseRect);Set(collapsed,RestoreRect);
+            const float length=56,thickness=12;
+            float cornerGap=.008f/Mathf.Max(.000001f,target.lossyScale.x);float cornerX=half+cornerGap,cornerY=bottom-cornerGap;
+            Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-thickness/2,112,thickness));
+            Set(left,new Rect(-cornerX,cornerY-thickness/2,length,thickness));Set(right,new Rect(cornerX-length,cornerY-thickness/2,length,thickness));
+            Set(leftVertical,new Rect(-cornerX-thickness/2,cornerY,thickness,length));Set(rightVertical,new Rect(cornerX-thickness/2,cornerY,thickness,length));
+            LeftResizeRect=new Rect(-cornerX-hit/2,cornerY-hit/2,Mathf.Max(hit,length+thickness),Mathf.Max(hit,length+thickness));
+            RightResizeRect=new Rect(cornerX-Mathf.Max(hit,length+thickness)+hit/2,cornerY-hit/2,Mathf.Max(hit,length+thickness),Mathf.Max(hit,length+thickness));Set(minimize,MinimizeRect);Set(close,CloseRect);Set(collapsed,RestoreRect);
             collapsed.gameObject.SetActive(Minimized);collapsedTitle.gameObject.SetActive(Minimized);collapsedTitle.text=Title;
             collapsedTitle.rectTransform.anchoredPosition=RestoreRect.center;collapsedTitle.rectTransform.sizeDelta=new Vector2(RestoreRect.width-32,60);
+            leftVertical.gameObject.SetActive(!Minimized);rightVertical.gameObject.SetActive(!Minimized);leftVertical.color=left.color;rightVertical.color=right.color;
             left.gameObject.SetActive(!Minimized);right.gameObject.SetActive(!Minimized);minimizeLabel.text=Minimized?"+":"−";
         }
         static void Set(Graphic graphic,Rect rect){graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;}
@@ -177,7 +185,7 @@ namespace RerunXR.Presentation
             {
                 if(window==null||window.widgets==null)continue;var normal=window.widgets.transform.forward;
                 float gap=Mathf.Abs(Vector3.Dot(point-window.widgets.transform.position,normal));
-                if(gap>.015f||gap>=distance)continue;
+                if(gap>.06f||gap>=distance)continue;
                 var probe=new Ray(point-normal*.1f,normal);if(window.Hit(probe,out _,out _)){ray=probe;distance=gap;found=true;}
             }
             return found;

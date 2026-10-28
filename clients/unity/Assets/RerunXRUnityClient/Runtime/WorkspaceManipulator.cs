@@ -23,6 +23,7 @@ namespace RerunXR.Presentation
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched,hasBounds;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
         Vector3 anchor,rootStart,pairStart;
+        bool rimGrab;float layoutYawStart;
         float scaleStart,yawStart,minScale=-1,maxScale=-1;
         Bounds grabBounds;
         PanelGrabAnchor grabbedPanel;
@@ -88,23 +89,25 @@ namespace RerunXR.Presentation
             if(!one && motion.ContentReady && motion.requested && !Captured)
             {
                 PanelGrabAnchor panel=null;float distance=0;bool useLeft=false;
-                if(trackedL && gripL && PanelMotion.TryTitleHit(rayL,out panel,out distance))useLeft=true;
-                else if(trackedR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
+                if(trackedL && !fromHandL && gripL && PanelMotion.TryTitleHit(rayL,out panel,out distance))useLeft=true;
+                else if(trackedR && !fromHandR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
                 if(panel!=null){Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
-            var hitL=trackedL && !UiBlocks(rayL) && (Near(l)||RayHit(rayL));var hitR=trackedR && !UiBlocks(rayR) && (Near(r)||RayHit(rayR));
+            var hitL=trackedL && (fromHandL?Near(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && (fromHandR?Near(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
             Hovered=motion.requested && !Captured && (hitL||hitR);
             gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;}
+            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;rimGrab=mapBase!=null&&(mapBase.IsRim(l)||mapBase.IsRim(r));}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.05f)
             {
                 var minimum=minScale>0?minScale:Mathf.Min(theme.grabMinScale,scaleStart*.2f);var maximum=maxScale>0?maxScale:theme.grabMaxScale;
-                motion.targetScale=SoftLimit(scaleStart*Vector3.Distance(l,r)/pairStart.magnitude,minimum,maximum,theme.grabResistance);
+                var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
+                var circleStart=(scaleStart/reference+1)*.5f;
+                motion.targetScale=SoftLimit(reference*(2*circleStart*Vector3.Distance(l,r)/pairStart.magnitude-1),minimum,maximum,theme.grabResistance);
                 var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
-                motion.targetYaw=yawStart+yaw;
+                motion.targetYaw=yawStart+yaw;if(rimGrab)motion.LayoutYaw=layoutYawStart+yaw;
                 motion.targetPosition=rootStart;
             }
             one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);

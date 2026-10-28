@@ -37,8 +37,12 @@ namespace RerunXR.Presentation.Connectivity
         void DrawLocalLibrary()
         {
             SetMessage(busy?"Opening recording…":"Recordings available offline.");
+            if(busy){message.alignment=TextAnchor.MiddleCenter;message.rectTransform.anchoredPosition=Vector2.zero;message.rectTransform.sizeDelta=new Vector2(600,80);
+                var track=RerunPanelChrome.Surface(content,"Opening progress",new Rect(-220,-64,440,10),theme.stroke,5);pageObjects.Add(track.gameObject);
+                var progress=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-220,-64,140,10),theme.selection,5);pageObjects.Add(progress.gameObject);
+                progress.gameObject.AddComponent<OpeningProgress>();
+                Button("local-cancel","Cancel opening",new Rect(-330,-300,660,64),()=>{AbortOperation();Show("local-library");});return;}
             Button("show-examples","Show example content: "+(ShowExampleContent?"On":"Off"),new Rect(-330,176,660,64),()=>{PlayerPrefs.SetInt(ShowExamplesKey,ShowExampleContent?0:1);PlayerPrefs.Save();localLibraryPage=0;Show("local-library");});
-            if(busy){Button("local-cancel","Cancel opening",new Rect(-330,-300,660,64),()=>{AbortOperation();Show("local-library");});return;}
             try
             {
                 var cards=new List<LibraryCard>();

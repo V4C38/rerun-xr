@@ -113,7 +113,31 @@ namespace RerunXR.Spikes.Editor
                 pointer.SubmitRay(body,false);pointer.SubmitRay(body,true);Need(wizard.Interactive&&table.Captured&&pointer.LastTargetKind==14,"open menu globally blocked another panel press");pointer.SubmitRay(body,false);
                 Need(wizard.TryControlRect("local-library",out var library),"source branch missing");var menuRay=At(wizard.transform,library.center);
                 pointer.SubmitRay(menuRay,true);Need(wizard.Page=="local-library"&&!table.Captured,"menu press leaked to data panel");pointer.SubmitRay(menuRay,false);
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
+                Refresh(window);var handBar=At(table.transform,window.MoveRect.center);var handStart=table.transform.position;
+                var submitHand=typeof(TimelinePointerInput).GetMethod("SubmitHand",BindingFlags.Instance|BindingFlags.NonPublic);
+                var handPosition=typeof(TimelinePointerInput).GetField("currentHandPosition",BindingFlags.Instance|BindingFlags.NonPublic);
+                handPosition.SetValue(pointer,Vector3.zero);submitHand.Invoke(pointer,new object[]{null,handBar,false,3,false});submitHand.Invoke(pointer,new object[]{null,handBar,true,3,false});
+                Need(window.Captured,"production pinch did not capture bottom bar");
+                for(int frame=1;frame<=12;frame++){
+                    handPosition.SetValue(pointer,new Vector3(frame*.01f,frame*.005f,frame*.004f));
+                    submitHand.Invoke(pointer,new object[]{null,new Ray(Vector3.one*10,Vector3.left),true,3,false});driver.EvaluateAt(20+frame*.05);Refresh(window);
+                    Need(window.Captured,"pinch drag lost capture while aim changed");
+                }
+                Need(Vector3.Distance(table.transform.position,handStart)>.1f,"captured pinch failed actual panel translation");
+                submitHand.Invoke(pointer,new object[]{null,handBar,false,3,false});Need(!window.Captured,"pinch release retained capture");
+                Refresh(window);var resizeChrome=table.GetComponent<RerunPanelChrome>();
+                var opposite=table.transform.TransformPoint(new Vector3(-resizeChrome.PanelSize.x*.5f,resizeChrome.PanelSize.y*.5f,0));
+                var moving=table.transform.TransformPoint(new Vector3(resizeChrome.PanelSize.x*.5f,-resizeChrome.PanelSize.y*.5f,0));
+                var resizeRay=new Ray(moving-table.transform.forward*.5f,table.transform.forward);anchor.BeginResize(resizeRay,opposite,moving);
+                var smallTarget=opposite+(moving-opposite)*.05f;anchor.UpdateGrab(new Ray(smallTarget-table.transform.forward*.5f,table.transform.forward));driver.EvaluateAt(30);anchor.EndGrab();Refresh(window);
+                Need(anchor.UniformScale<=.2f&&anchor.UniformScale>=.15f,"image-sized panel cannot shrink below old minimum");
+                Need(window.LeftResizeRect.width*table.transform.lossyScale.x>=.021f,"small panel lost usable corner hit target");
+                var farStart=table.transform.position;var farRay=At(table.transform,window.MoveRect.center);window.Pointer(farRay,true,true);
+                var farMove=new Ray(farRay.origin+new Vector3(5,0,5),farRay.direction);window.Pointer(farMove,false,true);driver.EvaluateAt(31);window.Pointer(farMove,false,false);
+                Need(Vector3.Distance(table.transform.position,farStart)>6,"panel is constrained to disc or old plane");
+                var farPosition=table.transform.position;anchor.ReloadSavedOffset();driver.EvaluateAt(32);
+                Need(Vector3.Distance(farPosition,table.transform.position)<.002f,"free room placement did not persist");
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,production_pinch_drag_latches_aim=true,small_panel_corner_hit_target=true,free_placement_beyond_disc=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_WINDOW_USABILITY_PASS free3D corner pivots persistence collapse nonmodal smooth facing");EditorApplication.Exit(0);
             }
             catch(Exception error){File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=false,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);}

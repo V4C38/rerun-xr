@@ -35,9 +35,12 @@ namespace RerunXR.Presentation.Connectivity
                 if(issue!=null)Label(Short(issue,50),new Rect(142,132-row*124,188,112));
                 else Button("catalogue-install-"+index,offline?"Installed":"Download",new Rect(142,132-row*124,188,112),()=>{if(offline)Show("local-library");else InstallCatalogue(entry);});
             }
+            if(entries.Count==0){var empty=Label("No examples loaded. Refresh to browse available recordings.",new Rect(-300,-40,600,100));empty.alignment=TextAnchor.MiddleCenter;}
+            if(pages>1){
             Button("catalogue-previous","Previous",new Rect(-330,-300,220,64),()=>{cataloguePage=(cataloguePage+pages-1)%pages;Show("recording-catalogue");});
             Label((cataloguePage+1)+" / "+pages,new Rect(-94,-300,188,64));
             Button("catalogue-next","Next",new Rect(110,-300,220,64),()=>{cataloguePage=(cataloguePage+1)%pages;Show("recording-catalogue");});
+            }
             Button("catalogue-refresh","Refresh examples",new Rect(-330,-212,660,64),RefreshCatalogue);
             Button("catalogue-back","Installed recordings",new Rect(-330,-300,660,64),()=>Show("local-library"));
         }

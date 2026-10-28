@@ -77,7 +77,7 @@ namespace RerunXR.Presentation
         {
             var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
             float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
-            float hit=theme.minimumControlSize,gap=theme.controlGap;
+            float hit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x)),gap=theme.controlGap;
             MoveRect=new Rect(-80,bottom-hit-8,160,hit);
             LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
@@ -134,6 +134,7 @@ namespace RerunXR.Presentation
                 }
             }
             if(Captured){if(held)anchor?.UpdateGrab(ray);else Release();}
+            close.color=handle==Handle.Close?theme.hover:theme.title;minimize.color=handle==Handle.Minimize?theme.hover:theme.title;primary.color=handle==Handle.Primary?theme.hover:theme.title;
             drag.color=handle==Handle.Move?theme.text:theme.textSubdued;left.color=handle==Handle.ResizeLeft?theme.text:theme.textSubdued;right.color=handle==Handle.ResizeRight?theme.text:theme.textSubdued;
             return hit||Captured;
         }
@@ -146,6 +147,22 @@ namespace RerunXR.Presentation
         {
             foreach(var window in windows)if(window!=null&&window.target==value)return window.ContentInteractive;
             return true;
+        }
+        public static void UpdateHover(Ray ray,float front)
+        {
+            TryHit(ray,out var nearest,out var distance);
+            foreach(var window in windows)
+            {
+                if(window==null||window.widgets==null)continue;
+                var handle=Handle.None;
+                if(window==nearest&&distance<=front+.0001f)window.Hit(ray,out handle,out _);
+                window.drag.color=handle==Handle.Move?window.theme.text:window.theme.textSubdued;
+                window.left.color=handle==Handle.ResizeLeft?window.theme.text:window.theme.textSubdued;
+                window.right.color=handle==Handle.ResizeRight?window.theme.text:window.theme.textSubdued;
+                window.close.color=handle==Handle.Close?window.theme.hover:window.theme.title;
+                window.minimize.color=handle==Handle.Minimize?window.theme.hover:window.theme.title;
+                window.primary.color=handle==Handle.Primary?window.theme.hover:window.theme.title;
+            }
         }
         public static bool TryHit(Ray ray,out PanelWindowController window,out float distance)
         {

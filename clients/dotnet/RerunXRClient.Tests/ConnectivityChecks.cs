@@ -97,7 +97,7 @@ static class ConnectivityChecks
   var match=System.Text.RegularExpressions.Regex.Match(html,"const proof='([a-f0-9]{64})'");Need(match.Success,"Local status CSRF proof");
   string code=null;using var pairing=new PairClient(new Uri((string)setup["origin"]));
   using var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(15));
-  var pending=pairing.PairAsync((string)setup["pin"],"Managed interoperability client",prompt=>code=prompt.Comparison,timeout.Token);
+  var pending=pairing.PairAsync((bool?)setup["direct"]==true?"":(string)setup["pin"],"Managed interoperability client",prompt=>code=prompt.Comparison,timeout.Token);
   while(code==null){Need(!pending.IsCompleted,"Pair failed before comparison");await System.Threading.Tasks.Task.Delay(20,timeout.Token);}
   Need(!pending.IsCompleted,"Credential leaked before host approval");
   var state=JObject.Parse(await local.GetStringAsync(new Uri(status,"api/status")));var challenge=(JObject)state["pending"][0];
@@ -130,7 +130,7 @@ static class ConnectivityChecks
    await session.ConnectAsync(wrongToken,timeout.Token);try{await session.ReceiveAsync(timeout.Token);throw new Exception("Wrong token accepted");}catch(InvalidDataException){}
    Need(session.Hello==null,"Wrong-token hello was published");
   }
-  using(var session=new RerunXR.Client.RerunXRSession{ClientDevice="tamper_source"})
+  if((bool?)setup["production"]!=true)using(var session=new RerunXR.Client.RerunXRSession{ClientDevice="tamper_source"})
   {
    await session.ConnectAsync(credentials,timeout.Token);try{await session.ReceiveAsync(timeout.Token);throw new Exception("Tampered hello accepted");}catch(InvalidDataException){}
    Need(session.Hello==null,"Mismatched hello was published before validation");
@@ -141,6 +141,7 @@ static class ConnectivityChecks
   }
   using var cancelled=new PairClient(new Uri((string)setup["origin"]));using var stop=new System.Threading.CancellationTokenSource();stop.Cancel();
   try{await cancelled.PairAsync((string)setup["pin"],"Cancelled client",_=>{},stop.Token);throw new Exception("Cancellation ignored");}catch(OperationCanceledException){}
+  if((bool?)setup["production"]==true){File.WriteAllText(Output("session-proof.json"),new JObject{{"result","passed"},{"source","production Go2"},{"pin_free_request",(bool?)setup["direct"]==true},{"host_approval_before_token",true},{"wrong_pin_rejected",true},{"wrong_leaf_rejected",true},{"wrong_source_rejected",true},{"wrong_token_rejected",true},{"cancelled_pairing",true},{"synthetic_tamper_and_shutdown_cases","not applicable to production server"}}.ToString());Console.WriteLine("Production TLS pairing and identity rejection checks passed");return;}
   using(var active=new RerunXR.Client.RerunXRSession())
   {
    await active.ConnectAsync(credentials,timeout.Token);await active.ReceiveAsync(timeout.Token);

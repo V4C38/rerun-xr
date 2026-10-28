@@ -120,6 +120,7 @@ impl Host {
         Router::new()
             .route("/connect/info", get(info))
             .route("/pair/challenges", post(begin))
+            .route("/pair/requests", post(begin_request))
             .route("/pair/challenges/{id}/reveal", post(reveal))
             .route("/pair/challenges/{id}/poll", post(poll))
             .layer(DefaultBodyLimit::max(8192))
@@ -141,7 +142,7 @@ impl Host {
 }
 async fn info(State(host): State<Host>) -> Json<Value> {
     Json(
-        json!({"protocol":"rerun-xr/1","identity":host.inner.run.identity,"name":host.inner.name,"pairing":"host_confirmation","version":1}),
+        json!({"protocol":"rerun-xr/1","identity":host.inner.run.identity,"name":host.inner.name,"pairing":"host_confirmation","direct_pairing":true,"version":1}),
     )
 }
 type ApiResult = std::result::Result<Json<Value>, ApiError>;
@@ -191,6 +192,19 @@ async fn begin(
         .lock()
         .map_err(|_| anyhow::anyhow!("Pairing poisoned"))?
         .begin(peer.ip(), request, Instant::now())?;
+    Ok(Json(serde_json::to_value(value)?))
+}
+async fn begin_request(
+    State(host): State<Host>,
+    axum::Extension(Peer(peer)): axum::Extension<Peer>,
+    Json(request): Json<Begin>,
+) -> ApiResult {
+    let value = host
+        .inner
+        .pairing
+        .lock()
+        .map_err(|_| anyhow::anyhow!("Pairing poisoned"))?
+        .begin_request(peer.ip(), request, Instant::now())?;
     Ok(Json(serde_json::to_value(value)?))
 }
 #[derive(Deserialize)]

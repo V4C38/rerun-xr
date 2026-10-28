@@ -155,6 +155,16 @@ impl Pairing {
         self.ips
             .retain(|_, window| now.saturating_duration_since(window.start) < LIFE);
     }
+    /// Discovery supplies the address; trusted-host approval still gates every grant.
+    pub fn begin_request(
+        &mut self,
+        ip: IpAddr,
+        mut request: Begin,
+        now: Instant,
+    ) -> Result<Challenge> {
+        request.pin = self.pin.clone().context("Pairing unavailable")?;
+        self.begin(ip, request, now)
+    }
     pub fn begin(&mut self, ip: IpAddr, request: Begin, now: Instant) -> Result<Challenge> {
         self.expire(now);
         ensure!(
@@ -325,6 +335,34 @@ mod tests {
             )?,
             nonce,
         ))
+    }
+    #[test]
+    fn direct_request_requires_reveal_and_host_approval() -> Result<()> {
+        let (mut host, run, now) = fixture()?;
+        let nonce = "ab".repeat(32);
+        let challenge = host.begin_request(
+            "127.0.0.1".parse()?,
+            Begin {
+                pin: String::new(),
+                client_name: "headset".into(),
+                client_commit: client_commit(&run.identity, &nonce)?,
+            },
+            now,
+        )?;
+        assert!(host.poll(&challenge.id, &nonce, now).is_err());
+        let revealed = host.reveal(&challenge.id, &nonce, now)?;
+        assert!(matches!(
+            host.poll(&challenge.id, &nonce, now)?,
+            Grant::Pending
+        ));
+        let code = comparison(&run.identity, &challenge.id, &nonce, &revealed.server_nonce)?;
+        host.approve(&challenge.id, &code, now)?;
+        assert!(matches!(
+            host.poll(&challenge.id, &nonce, now)?,
+            Grant::Approved { .. }
+        ));
+        assert!(host.poll(&challenge.id, &nonce, now).is_err());
+        Ok(())
     }
     #[test]
     fn independent_transcript_bytes_match_reference() -> Result<()> {

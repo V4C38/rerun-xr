@@ -35,6 +35,7 @@ namespace RerunXR.Presentation
         public void SetReducedMotion(bool value) { reducedMotion=value; }
         public void SetTargetPose(Vector3 position, float angle, float size) { targetPosition=position; targetYaw=angle; targetScale=size; fullRotation=false; }
         public void SetFullPose(Vector3 position,Quaternion orientation,float size){targetPosition=position;targetRotation=orientation;targetYaw=orientation.eulerAngles.y;targetScale=size;fullRotation=true;}
+        public void SnapFacing(Quaternion facing){targetRotation=facing;fullRotation=true;rotation.Reset(facing);transform.rotation=facing;}
         public void SetInitialScale(float value)
         {
             targetScale=value;

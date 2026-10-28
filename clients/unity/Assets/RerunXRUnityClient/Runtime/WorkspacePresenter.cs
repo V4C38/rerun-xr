@@ -420,6 +420,7 @@ namespace RerunXR.Presentation
                             workspaceBounds = bounds; haveWorkspaceBounds = true;
                             points.recordingCenter = bounds.center;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
+                            motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
                             motion.SetInitialScale(presentationPreferences?.MapScale(Mathf.Min(1, .6f / extent),float.Epsilon,theme.grabMaxScale) ?? Mathf.Min(1, .6f / extent));
                             fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
                         }
@@ -792,6 +793,7 @@ namespace RerunXR.Presentation
             if (!haveSourceBounds) return;
             workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = sourceBounds.center;
             var extent = Mathf.Max(.01f, Mathf.Max(sourceBounds.size.x, Mathf.Max(sourceBounds.size.y,sourceBounds.size.z)));
+            motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
             motion.SetInitialScale(Mathf.Min(1,.6f/extent));
             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(sourceBounds.size).y)*.5f; Show();
         }
@@ -815,8 +817,8 @@ namespace RerunXR.Presentation
             if(toward.sqrMagnitude<.1f)toward=Vector3.back;
             var projectedExtent=Mathf.Abs(toward.x)*world.extents.x+Mathf.Abs(toward.z)*world.extents.z;
             var extent=Mathf.Max(projectedExtent,Mathf.Max(world.size.x,world.size.z)*.55f);
-            var position=world.center+toward*(extent+.12f);
-            position.y=world.min.y-Mathf.Max(.15f,belowBase);
+            var position=world.center+toward*(extent+.02f);
+            position.y=world.min.y-Mathf.Max(.02f,belowBase);
             return position;
         }
         void SetTimelineTarget(Vector3 baseCenter)
@@ -826,6 +828,8 @@ namespace RerunXR.Presentation
             var position=TimelineTarget(world,world.center-Quaternion.Euler(0,motion.targetYaw,0)*Vector3.forward*10,theme.timelineBelowBase);
             var direction=position-view.transform.position;
             var orientation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.Euler(0,motion.targetYaw,0);
+            var topOffset=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*.5f*Mathf.Abs((orientation*Vector3.up).y);
+            position.y=world.min.y-.03f-topOffset;
             panelMotion.SetFullPose(position,orientation,1);
             timelineGrab?.SetSlot(position,orientation);
             panelMotion.manipulating=motion.manipulating||(timelineGrab?.Grabbed??false);

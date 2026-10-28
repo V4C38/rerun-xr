@@ -7,7 +7,7 @@ namespace RerunXR.Presentation
     public sealed class RerunTheme : ScriptableObject
     {
         public Color panel = new Color32(13,13,13,255), title = new Color32(23,23,23,255);
-        public Color stroke = new Color32(39,38,38,255), hover = new Color32(39,38,38,255), dataWell = Color.black;
+        public Color stroke = new Color32(39,38,38,255), hover = new Color32(55,78,104,255), dataWell = Color.black;
         public Color text = new Color32(204,204,204,255), textStrong = Color.white, textSubdued = new Color32(85,85,85,255);
         public Color selection = new Color32(24,106,221,255), focus = new Color32(0,75,194,255);
         public Color success = new Color32(0,218,126,255), warning = new Color32(255,122,12,255), error = new Color32(171,1,22,255);

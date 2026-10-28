@@ -48,13 +48,14 @@ namespace RerunXR.Client.Connectivity
         public async Task<ConnectionCredentials> PairAsync(string pin,string clientName,Action<PairPrompt> compare,CancellationToken cancellation)
         {
             if(used)throw new InvalidOperationException("Start a fresh pairing attempt");used=true;
-            if(pin==null||pin.Length!=6||pin.Any(c=>c<'0'||c>'9'))throw new ArgumentException("Enter the six-digit host PIN");
+            if(pin==null||pin.Length!=0&&(pin.Length!=6||pin.Any(c=>c<'0'||c>'9')))throw new ArgumentException("Enter the six-digit host PIN");
             if(clientName==null||clientName.Length==0||Encoding.UTF8.GetByteCount(clientName)>64||clientName.Any(char.IsControl))throw new ArgumentException("Invalid client name");
             var info=await BoundedJson.SendAsync(client,HttpMethod.Get,new Uri(origin,"connect/info"),null,cancellation);
             if(BoundedJson.Text(info,"protocol",32)!="rerun-xr/1")throw new InvalidDataException("This host uses a different protocol");
             string actual;lock(leafLock){actual=observedLeaf??throw new InvalidDataException("Host certificate was not available");}
+            if(pin.Length==0&&(bool?)info["direct_pairing"]!=true)throw new InvalidDataException("This host needs a PIN. Update the server or use manual pairing.");
             var identity=Identity(info,actual);var nonce=PairTranscript.Nonce();
-            var challenge=await BoundedJson.SendAsync(client,HttpMethod.Post,new Uri(origin,"pair/challenges"),new JObject{{"pin",pin},{"client_name",clientName},{"client_commit",PairTranscript.ClientCommit(identity,nonce)}},cancellation);
+            var challenge=await BoundedJson.SendAsync(client,HttpMethod.Post,new Uri(origin,pin.Length==0?"pair/requests":"pair/challenges"),new JObject{{"pin",pin},{"client_name",clientName},{"client_commit",PairTranscript.ClientCommit(identity,nonce)}},cancellation);
             SameIdentity(identity,Identity(challenge,actual));var id=ConnectionCredentials.Hex(BoundedJson.Text(challenge,"id",32),16);var commit=ConnectionCredentials.Hex(BoundedJson.Text(challenge,"server_commit",64),32);
             if(challenge["expires_in_seconds"]?.Type!=JTokenType.Integer||!int.TryParse(challenge["expires_in_seconds"]!.ToString(),out var life)||life<1||life>60)throw new InvalidDataException("Invalid pairing deadline");
             var clock=Stopwatch.StartNew();

@@ -41,7 +41,7 @@ namespace RerunXR.Presentation.Connectivity
             #if UNITY_ANDROID && !UNITY_EDITOR
             picoCamera=gameObject.AddComponent<ByteDance.PICO.CameraPack.PXR_CamTextureManager>();
             picoCamera.AutoOpen=false;
-            if(!picoCamera.IsSupported){Unavailable("Headset camera capture is unavailable. Use the host IP and PIN.");yield break;}
+            if(!picoCamera.IsSupported){Unavailable("Camera capture is unavailable. Choose a host or use manual pairing.");yield break;}
             picoCamera.OpenCameraAsync(ByteDance.PICO.CameraPack.PXRCameraEye.Left,ByteDance.PICO.CameraPack.PXRCameraFPS.FPS30,new Vector2Int(640,640));
             started=Time.unscaledTime;nextCapture=started;StateTo(CameraScanState.Starting,"Starting headset camera…");yield break;
 #else

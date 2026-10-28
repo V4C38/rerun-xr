@@ -94,7 +94,8 @@ namespace RerunXR.Presentation
             if(!tracked){surface.Gate.Reset();surface.Filter.Reset();surface.Visible=false;surface.Canvas.enabled=false;return;}
             hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out palm);
             var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
-            var position=(origin!=null?origin.TransformPoint(palm.position):palm.position)+normal*.003f;
+            var wristPosition=origin!=null?origin.TransformPoint(palm.position):palm.position;
+            var position=wristPosition+normal.normalized*.025f;
             bool facing=Vector3.Dot(normal.normalized,(head.transform.position-position).normalized)>theme.wristFacingThreshold;
             surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
             var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;

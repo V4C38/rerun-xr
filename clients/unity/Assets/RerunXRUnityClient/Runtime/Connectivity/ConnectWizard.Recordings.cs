@@ -15,7 +15,7 @@ namespace RerunXR.Presentation.Connectivity
         static string Short(string text,int limit)=>text.Length<=limit?text:text.Substring(0,limit-1)+"…";
         void DrawRecordings()
         {
-            var model=recordingBrowser?.Invoke();if(model==null){SetMessage("Connect to a host to browse its recordings.");Button("back","Back",new Rect(-330,-212,660,64),()=>Show("home"));return;}
+            var model=recordingBrowser?.Invoke();if(model==null){SetMessage("Connect to a host to browse its recordings.");Button("recording-connect","Connect to a host",new Rect(-330,-212,660,64),()=>Show("connect"));return;}
             recordingRevision=model.Revision;
             SetMessage(model.Diagnostic??(model.Pending?"Opening "+Short(model.DesiredStore??"recording",64)+"…":"Choose a host recording."));
             var pages=Math.Max(1,(model.Choices.Count+RecordingRows-1)/RecordingRows);recordingPage=Math.Min(recordingPage,pages-1);

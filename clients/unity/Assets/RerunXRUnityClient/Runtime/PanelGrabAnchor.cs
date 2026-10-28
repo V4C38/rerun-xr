@@ -10,12 +10,14 @@ namespace RerunXR.Presentation
         internal static readonly List<PanelGrabAnchor> Active=new List<PanelGrabAnchor>();
         MotionSystem workspace,motion;
         Camera head;
+        Vector3 grabDirection;
         Vector3 standaloneOrigin,sourcePosition,workspaceSlot,placement,grabPoint,grabOrigin,grabStart,resizePivot,resizeVector;
         Quaternion sourceRotation,heldRotation,retainedFacing,standaloneFacing=Quaternion.identity;
         Vector2 legacyOffset;
         Plane grabPlane;
         bool haveSlot,free,depthOrigin,resizing,standalone,haveFacing,turning,wasBaseManipulating;
         float lastWorkspaceScale;
+        int initialLayoutSignature;
         bool followingHead;
         float baseScale=1,uniformScale=1,resizeScale;
         string persistenceKey,applicationIdentity,panelIdentity;
@@ -24,6 +26,7 @@ namespace RerunXR.Presentation
         internal string PersistenceKey=>persistenceKey??"";
         internal Vector3 SourcePosition=>sourcePosition;
         internal bool TargetVisible;
+        public bool ReservedSlot;
         internal int ExplicitOrder;
         public string PreferenceApplication=>applicationIdentity??"";
         public string PreferenceIdentity=>panelIdentity??"";
@@ -63,8 +66,9 @@ namespace RerunXR.Presentation
         public void SetPersistenceIdentity(string application,string panel,string legacyKey)=>ConfigureIdentity(application,panel,legacyKey);
         void ConfigureIdentity(string application,string panel,string legacyKey)
         {
+            panel="arc-v2:"+panel;
             if(applicationIdentity==application&&panelIdentity==panel)return;
-            applicationIdentity=application;panelIdentity=panel;persistenceKey=legacyKey;ReloadSavedOffset();
+            ResetFacing();applicationIdentity=application;panelIdentity=panel;persistenceKey=legacyKey;ReloadSavedOffset();
         }
         public void ReloadSavedOffset()
         {
@@ -108,11 +112,12 @@ namespace RerunXR.Presentation
                 var angle=legacyOffset.x/Mathf.Max(.1f,workspace?.theme.panelArcRadius??1.1f)*Mathf.Rad2Deg;
                 position=origin+Quaternion.Euler(0,angle,0)*(sourcePosition-origin)+Vector3.up*legacyOffset.y;
             }
+            ResolveDefaultArc(ref position);
             var camera=head!=null?head:Camera.main;var direction=camera!=null?position-camera.transform.position:sourceRotation*Vector3.forward;
             var desired=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):sourceRotation;
             bool baseManipulating=workspace!=null&&Mathf.Abs(workspace.targetScale-lastWorkspaceScale)>.00001f;lastWorkspaceScale=workspace!=null?workspace.targetScale:0;
             if(Grabbed){retainedFacing=resizing?heldRotation:desired;haveFacing=true;turning=false;}
-            else if(!haveFacing){retainedFacing=desired;haveFacing=true;turning=false;}
+            else if(!haveFacing){retainedFacing=desired;haveFacing=true;turning=false;motion.SnapFacing(desired);}
             else if(baseManipulating&&Vector3.Angle(retainedFacing*Vector3.forward,desired*Vector3.forward)>60){retainedFacing=desired;turning=true;}
             else
             {
@@ -123,8 +128,30 @@ namespace RerunXR.Presentation
             wasBaseManipulating=baseManipulating;
             orientation=retainedFacing;
         }
+        void ResolveDefaultArc(ref Vector3 position)
+        {
+            if(standalone||free||ReservedSlot||workspace==null||motion.role==MotionRole.Timeline)return;
+            var siblings=Active.FindAll(a=>a.Workspace==workspace&&a.TargetVisible&&!a.ReservedSlot&&a.Driver.role!=MotionRole.Timeline);
+            siblings.Sort((a,b)=>StringComparer.Ordinal.Compare(a.PersistenceKey,b.PersistenceKey));
+            int index=siblings.IndexOf(this);if(index<0)return;
+            int row=index/5,column=index%5,count=Mathf.Min(5,siblings.Count-row*5);
+            float angle=count<=1?0:Mathf.Lerp(-65,65,column/(float)(count-1));
+            float width=.45f,height=.35f;
+            foreach(var sibling in siblings)
+            {
+                var chrome=sibling.GetComponent<RerunPanelChrome>();if(chrome==null)continue;
+                width=Mathf.Max(width,chrome.PanelSize.x*sibling.baseScale*sibling.uniformScale*.75f);
+                height=Mathf.Max(height,chrome.PanelSize.y*sibling.baseScale*sibling.uniformScale*.75f);
+            }
+            int signature=siblings.Count*397+Mathf.RoundToInt(width*1000)*17+Mathf.RoundToInt(height*1000);
+            foreach(var sibling in siblings)signature=unchecked(signature*31+sibling.PersistenceKey.GetHashCode());
+            if(signature!=initialLayoutSignature){initialLayoutSignature=signature;haveFacing=false;}
+            float radius=Mathf.Max(workspace.theme.mapDistance+workspace.theme.baseRadius*AnchorRatio,(width+.08f)*count/(130*Mathf.Deg2Rad));
+            var arcCenter=Origin-Facing*Vector3.forward*workspace.theme.mapDistance;
+            position=arcCenter+Facing*(Quaternion.Euler(0,angle,0)*Vector3.forward*radius)+Vector3.up*(.3f+row*(height+.12f));
+        }
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
-        void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale);}
+        void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f));}
         public bool TitleHit(Ray ray,out float distance)
         {
             distance=0;if(!Interactive)return false;
@@ -136,10 +163,10 @@ namespace RerunXR.Presentation
         public void BeginGrab(Vector3 point)
         {
             if(motion==null)return;followingHead=false;
-            Resolve(out grabStart,out _);heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
+            grabStart=transform.position;heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
             grabPoint=point;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;motion.smoothRotationWhileManipulating=true;
         }
-        public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;depthOrigin=true;}
+        public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;grabDirection=ray.direction;depthOrigin=true;}
         public void BeginResize(Ray ray,Vector3 fixedCorner,Vector3 movingCorner)
         {
             BeginGrab(movingCorner);resizing=true;resizePivot=fixedCorner;resizeVector=movingCorner-fixedCorner;resizeScale=uniformScale;
@@ -147,12 +174,15 @@ namespace RerunXR.Presentation
         }
         public void UpdateGrab(Ray ray)
         {
-            if(!Grabbed||!grabPlane.Raycast(ray,out var distance)||distance<0)return;
+            if(!Grabbed)return;
+            if(depthOrigin&&!resizing&&Vector3.Angle(grabDirection,ray.direction)<.001f)
+            {SetWorldPosition(grabStart+ray.origin-grabOrigin);motion.manipulating=true;return;}
+            if(!grabPlane.Raycast(ray,out var distance)||distance<0)return;
             var point=ray.GetPoint(distance);
             if(resizing)
             {
                 float ratio=Vector3.Dot(point-resizePivot,resizeVector)/Mathf.Max(.000001f,resizeVector.sqrMagnitude);
-                uniformScale=Mathf.Clamp(resizeScale*ratio,.75f,3);
+                uniformScale=Mathf.Clamp(resizeScale*ratio,.15f,3);
                 SetWorldPosition(resizePivot+(grabStart-resizePivot)*(uniformScale/resizeScale));
             }
             else
@@ -172,7 +202,7 @@ namespace RerunXR.Presentation
         void SetWorldPosition(Vector3 position)
         {
             var local=Quaternion.Inverse(Facing)*(position-Origin)/Mathf.Max(.000001f,AnchorRatio);
-            placement=new Vector3(Mathf.Clamp(local.x,-4,4),Mathf.Clamp(local.y,-4,4),Mathf.Clamp(local.z,-4,4));free=true;Apply();
+            if(!Finite(local.x)||!Finite(local.y)||!Finite(local.z))return;placement=local;free=true;Apply();
         }
         public void SetArcOffset(Vector2 value)
         {

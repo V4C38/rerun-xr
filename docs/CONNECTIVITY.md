@@ -20,7 +20,10 @@ without closing the current recording; **Back to replay** returns to it. Choose
 another local recording or connect to a host from this menu without restarting
 the app. Expanded pages provide a **Main menu** action.
 
-Choose **Connect to Rerun**, then a discovered or recent host, enter the
+Choose **Connect to Rerun**, then select a discovered or recent host to send a
+connection request without entering a PIN. Compare its code and approve the
+request on the Mac status page. An older host that does not advertise direct
+pairing still requires manual pairing. You can also enter the
 host address and PIN, use **Find host by PIN** when the host has explicitly enabled
 the optional relay, or scan the QR code on the trusted host screen. IP entry has
 an on-screen keyboard; copying a complete connect code is also supported. Recent
@@ -136,3 +139,13 @@ certificate/token/source rejection, actual Unity wizard/pointer/QR/UI/workspace
 checks, portable loopbacks and a fresh signed ARM64 IL2CPP package. Physical
 camera permissions, on-device TLS, Wi-Fi/mDNS/relay reachability and headset
 performance remain unverified.
+
+### Direct requests from discovered hosts
+
+`GET /connect/info` advertises `direct_pairing: true`. Such hosts accept
+`POST /pair/requests` with the existing challenge body and an empty `pin`.
+The PIN is unnecessary when the address is already known. Commitment/reveal,
+TLS/source identity binding, 60-second expiry, shared rate/pending limits,
+trusted-host approval and one-use credential grants remain required.
+`/pair/challenges` retains its original PIN validation for manual/relay pairing.
+Discovery and recent-address entries never grant credentials by themselves.

@@ -27,7 +27,7 @@ namespace RerunXR.Client
         public SavedPanelOffset(float x,float y,float z,float scale)
         {
             if(!Finite(x)||!Finite(y)||!Finite(z)||!Finite(scale)||scale<=0)throw new ArgumentOutOfRangeException(nameof(x));
-            X=Math.Max(-4,Math.Min(4,x));Y=Math.Max(-4,Math.Min(4,y));Z=Math.Max(-4,Math.Min(4,z));Scale=Math.Max(.75f,Math.Min(3,scale));FreePlacement=true;
+            X=x;Y=y;Z=z;Scale=Math.Max(.15f,Math.Min(3,scale));FreePlacement=true;
         }
         static bool Finite(float v)=>!float.IsNaN(v)&&!float.IsInfinity(v);
     }
@@ -106,7 +106,7 @@ namespace RerunXR.Client
                     var panels=obj["panels"]as JArray??throw new JsonException("Missing panels");if(panels.Count>MaxPanelsPerApplication)throw new JsonException("Panel count exceeds bound");var seen=new HashSet<string>();
                     foreach(var item in panels){var panel=Object(item);Fields(panel,"id","x","y","z","scale");var id=Text(panel["id"]);float x=Number(panel["x"]),y=Number(panel["y"]);bool free=panel["z"]!=null||panel["scale"]!=null;
                         if(!HashValid(id)||!seen.Add(id))throw new JsonException("Invalid panel identity");
-                        if(free){float z=Number(panel["z"]),ps=Number(panel["scale"]);if(Math.Abs(x)>4||Math.Abs(y)>4||Math.Abs(z)>4||ps<.75f||ps>3)throw new JsonException("Invalid panel placement");app.Panels.Add((id,new SavedPanelOffset(x,y,z,ps)));}
+                        if(free){float z=Number(panel["z"]),ps=Number(panel["scale"]);if(ps<.15f||ps>3)throw new JsonException("Invalid panel placement");app.Panels.Add((id,new SavedPanelOffset(x,y,z,ps)));}
                         else{if(Math.Abs(x)>1.1f||Math.Abs(y)>.5f)throw new JsonException("Invalid panel offset");app.Panels.Add((id,new SavedPanelOffset(x,y)));}}
                     result.Add(app);
                 }
@@ -148,7 +148,7 @@ namespace RerunXR.Client
         public void SavePanelOffset(string application,string panel,SavedPanelOffset value)
         {
             // Default(SavedPanelOffset) is the valid zero displacement; constructor validates all others.
-            if(!Finite(value.X)||!Finite(value.Y)||!Finite(value.Z)||value.FreePlacement&&(!Finite(value.Scale)||value.Scale<.75f||value.Scale>3))throw new ArgumentException("Invalid panel offset");
+            if(!Finite(value.X)||!Finite(value.Y)||!Finite(value.Z)||value.FreePlacement&&(!Finite(value.Scale)||value.Scale<.15f||value.Scale>3))throw new ArgumentException("Invalid panel offset");
             var app=Find(application,true)!;var id=Identity(panel);app.Panels.RemoveAll(p=>p.Id==id);app.Panels.Insert(0,(id,value));if(app.Panels.Count>MaxPanelsPerApplication)app.Panels.RemoveAt(app.Panels.Count-1);Save();
         }
         public void ResetApplication(string application){var id=Identity(application);apps.RemoveAll(a=>a.Id==id);if(!legacyDisabled){legacyBlocked.Add(id);if(legacyBlocked.Count>256){legacyDisabled=true;legacyBlocked.Clear();}}Save(true);}

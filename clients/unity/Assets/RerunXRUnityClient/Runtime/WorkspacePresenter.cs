@@ -482,6 +482,7 @@ namespace RerunXR.Presentation
             var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
             if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
             motion.Place(view.transform.position + forward * .9f - Vector3.up * (.45f - sceneHalfHeight * motion.targetScale), Quaternion.LookRotation(forward).eulerAngles.y);
+            if(motion.PanelAnchorReferenceScale<=0)motion.PanelAnchorReferenceScale=motion.targetScale;
             PanelMotion.ResetFacing(motion);
             motion.requested = true;
         }
@@ -822,7 +823,7 @@ namespace RerunXR.Presentation
         {
             if(panelMotion==null||!Ready||!fitted)return;
             var world=TryWorkspaceWorldBounds(out var bounds)?bounds:new Bounds(baseCenter,Vector3.zero);
-            var position=TimelineTarget(world,view.transform.position,theme.timelineBelowBase);
+            var position=TimelineTarget(world,world.center-Quaternion.Euler(0,motion.targetYaw,0)*Vector3.forward*10,theme.timelineBelowBase);
             var direction=position-view.transform.position;
             var orientation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.Euler(0,motion.targetYaw,0);
             panelMotion.SetFullPose(position,orientation,1);

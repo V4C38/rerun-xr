@@ -64,8 +64,9 @@ namespace RerunXR.Presentation
         public static void ResolveSlot(MotionSystem workspace,Vector3 offset,out Vector3 position,out Quaternion rotation)
         {
             var facing=Quaternion.Euler(0,workspace.targetYaw,0);
-            var radius=Mathf.Max(.1f,workspace.theme.panelArcRadius);
-            var origin=workspace.transform.position-facing*Vector3.forward*workspace.theme.mapDistance;
+            var ratio=workspace.PanelAnchorReferenceScale>0?workspace.targetScale/workspace.PanelAnchorReferenceScale:1;
+            var radius=Mathf.Max(.1f,workspace.theme.panelArcRadius)*ratio;
+            var origin=workspace.transform.position-facing*Vector3.forward*workspace.theme.mapDistance*ratio;
             var angle=offset.x/radius*Mathf.Rad2Deg;
             position=origin+Quaternion.Euler(0,angle,0)*(facing*Vector3.forward*radius)+Vector3.up*offset.y;
             var head=Camera.main;

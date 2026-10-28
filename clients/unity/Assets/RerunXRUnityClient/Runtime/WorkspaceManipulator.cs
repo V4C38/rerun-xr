@@ -28,6 +28,7 @@ namespace RerunXR.Presentation
         PanelGrabAnchor grabbedPanel;
         bool panelLeft;
         public void SetGrabBounds(Bounds bounds){grabBounds=bounds;hasBounds=true;}
+        void Awake(){if(GetComponent<ManipulationHint>()==null)gameObject.AddComponent<ManipulationHint>();}
         public void SetScaleLimits(float minimum,float maximum){minScale=Mathf.Max(.000001f,minimum);maxScale=Mathf.Max(minScale,maximum);}
         public void SetDominantHand(bool right){dominantRight=right;}
         void OnEnable(){Application.onBeforeRender+=BeforeRender;}
@@ -104,7 +105,7 @@ namespace RerunXR.Presentation
                 motion.targetScale=SoftLimit(scaleStart*Vector3.Distance(l,r)/pairStart.magnitude,minimum,maximum,theme.grabResistance);
                 var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
                 motion.targetYaw=yawStart+yaw;
-                motion.targetPosition=center+Quaternion.Euler(0,yaw,0)*(rootStart-anchor)*(motion.targetScale/Mathf.Max(.000001f,scaleStart));
+                motion.targetPosition=rootStart;
             }
             one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);
         }

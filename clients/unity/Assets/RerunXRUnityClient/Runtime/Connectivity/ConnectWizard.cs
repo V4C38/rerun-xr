@@ -51,6 +51,7 @@ namespace RerunXR.Presentation.Connectivity
         {
             var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*DefaultDistance;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
             GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
+            GetComponent<PanelGrabAnchor>()?.FollowHead();
         }
         void AcquireMulticast()
         {
@@ -69,12 +70,14 @@ namespace RerunXR.Presentation.Connectivity
         }
         void CreateButton(string name,string title,Rect rect,Action action)
         {
-            var surface=RerunPanelChrome.Surface(content,name,rect,theme.dataWell,4);pageObjects.Add(surface.gameObject);var label=Label(title,new Rect(rect.x+5,rect.y+2,rect.width-10,rect.height-4));label.alignment=TextAnchor.MiddleCenter;
+            var surface=RerunPanelChrome.Surface(content,name,rect,theme.dataWell,12);pageObjects.Add(surface.gameObject);surface.gameObject.AddComponent<RaisedButtonFeedback>().Theme=theme;var label=Label(title,new Rect(rect.x+(rect.width>=160?46:8),rect.y+2,rect.width-(rect.width>=160?54:16),rect.height-4));label.alignment=TextAnchor.MiddleCenter;
+            if(rect.width>=160&&title!="Previous"&&title!="Next"){var icon=RerunPanelChrome.Icon(content,name.Contains("local")||name.Contains("recording")?PanelIcon.Play:name.Contains("scan")?PanelIcon.Image:name.Contains("connect")||name.Contains("host")?PanelIcon.Spatial:PanelIcon.Chevron,new Rect(rect.x+14,rect.center.y-12,24,24),theme.text);
+            pageObjects.Add(icon.gameObject);}surface.rectTransform.localPosition+=Vector3.back*2;
             controls.Add(new Control{Name=name,Rect=rect,Background=surface,Action=action});
         }
         void SetPageLayout(string target)
         {
-            var size=target=="home"?new Vector2(720,520):target=="manual"||target=="relay"?new Vector2(720,960):new Vector2(720,800);
+            var size=target=="settings"?new Vector2(720,1040):target=="home"?new Vector2(720,520):target=="manual"||target=="relay"?new Vector2(720,960):new Vector2(720,800);
             if(chromeRoot==null||panelSize!=size)
             {
                 if(chromeRoot!=null){chromeRoot.SetActive(false);if(Application.isPlaying)Destroy(chromeRoot);else DestroyImmediate(chromeRoot);}
@@ -88,7 +91,7 @@ namespace RerunXR.Presentation.Connectivity
             chromeRoot.GetComponent<RerunPanelChrome>().Title.text=title;
             if(target=="home")
             {
-                message.rectTransform.anchoredPosition=new Vector2(0,50);message.rectTransform.sizeDelta=new Vector2(660,28);
+                message.rectTransform.anchoredPosition=new Vector2(0,50);message.rectTransform.sizeDelta=new Vector2(660,56);
             }
             else
             {
@@ -126,7 +129,7 @@ namespace RerunXR.Presentation.Connectivity
             if(target!="scan"&&scanner.State!=CameraScanState.Stopped)scanner.Cancel();
             if(target=="home")
             {
-                SetMessage("Choose how to open a recording.");HeroImage();
+                SetMessage("Look at a control and pinch to select. Touch nearby controls directly.");HeroImage();
                 Button("connect-rerun","Connect to Rerun",new Rect(-330,-40,660,64),()=>Show("connect"));
                 Button("local-library","Local replays",new Rect(-330,-116,660,64),()=>Show("local-library"));
                 Button("preferences","Settings",new Rect(-330,-200,322,64),()=>Show("settings"));
@@ -147,7 +150,7 @@ namespace RerunXR.Presentation.Connectivity
             else if(target=="recordings")DrawRecordings();
             else if(target=="resource-cache")DrawResourceCache();
             else if(target=="panels")DrawPanels();
-            else if(target=="settings")DrawSettings();
+            else if(target=="settings"){DrawSettings();var volume=UnityEngine.Object.FindFirstObjectByType<VolumeRenderer>();if(volume!=null)Button("volume-quality",volume.AdaptiveQuality?"MRI quality: Adaptive":"MRI quality: Full",new Rect(-330,-456,660,64),()=>{volume.AdaptiveQuality=!volume.AdaptiveQuality;Show("settings");});var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)Button("input-mode",pointer.UseHandRays?"Targeting: Hand rays":"Targeting: Eyes + pinch",new Rect(-330,-380,660,64),()=>{pointer.UseHandRays=!pointer.UseHandRays;Show("settings");});}
             else if(target=="manual"||target=="relay")
             {
                 SetMessage(target=="relay"?"Find the host, then compare and approve its pairing code.":"Enter a host address and its six-digit PIN.");
@@ -261,6 +264,7 @@ namespace RerunXR.Presentation.Connectivity
         public void Reopen(){ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();}
         void Update()
         {
+            if(page=="settings"){var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)SetMessage(pointer.InputStatus);}
             RefreshRecordingPage();
             if(page=="scan"&&preview!=null&&scanner.Preview!=null)preview.texture=scanner.Preview;
             if(page=="connect"&&Time.unscaledTime>=nextDiscovery){nextDiscovery=Time.unscaledTime+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("connect");}}
@@ -274,7 +278,7 @@ namespace RerunXR.Presentation.Connectivity
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
             if(!TryDistance(ray,out _)){if(!held)Captured=false;return false;}var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Rect.Contains(new Vector2(hit.x,hit.y)));
-            foreach(var control in controls)control.Background.color=control==target?theme.hover:theme.dataWell;
+            foreach(var control in controls)control.Background.color=control==target?(held?theme.selection:theme.hover):theme.dataWell;
             if(pressed&&target!=null){target.Action();Captured=Interactive&&held;}if(!held)Captured=false;return true;
         }
         public void Release()=>Captured=false;

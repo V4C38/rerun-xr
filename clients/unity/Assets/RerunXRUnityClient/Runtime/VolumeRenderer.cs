@@ -20,6 +20,8 @@ namespace RerunXR.Presentation
         public int RenderLayer;
         public Camera? RenderCamera;
         public bool Manipulating;
+        public bool AdaptiveQuality=true;
+        float qualityRestoreAt;
         public event Action<string>? Diagnostic;
         public IEnumerable<string> Diagnostics=>reported.Values.Distinct();
         public sealed class Volume
@@ -132,6 +134,7 @@ namespace RerunXR.Presentation
         public void RenderPass()
         {
             DrawnVolumes=0;
+            if(Manipulating||motion.manipulating)qualityRestoreAt=Time.unscaledTime+.5f;
             var camera=RenderCamera!=null?RenderCamera:points.RenderCamera;
             var canDraw=cube!=null&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&Visible.Any(v=>points.Allows(v.Entity.view_id)&&Residency.Get(v.Blob)!=null);
             VolumeDepthRequirement.Set(this,camera,canDraw);
@@ -140,7 +143,7 @@ namespace RerunXR.Presentation
             {
                 if(!points.Allows(volume.Entity.view_id))continue;var resource=Residency.Get(volume.Blob);if(resource==null)continue;
                 var matrix=points.SceneMatrixFor(volume.Entity.view_id)*Matrix(volume.Parameters.world_from_volume);
-                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,Manipulating);
+                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&Time.unscaledTime<qualityRestoreAt);
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));
                 var render=new RenderParams(material){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
@@ -154,7 +157,7 @@ namespace RerunXR.Presentation
             properties.SetTexture("_Density",resource.Texture);properties.SetVector("_Dimensions",new Vector4(tile.Width,tile.Height,tile.Depth,0));
             properties.SetVector("_Range",tile.Format==VolumeTile.R16?new Vector4(0,1,0,0):new Vector4(tile.ValueRange[0],tile.ValueRange[1],0,0));
             properties.SetFloat("_Gamma",tile.Gamma);properties.SetFloat("_OpticalDensity",tile.OpticalDensity);properties.SetFloat("_Opacity",opacity);
-            properties.SetInteger("_Colormap",tile.Colormap);properties.SetInteger("_MaximumSteps",manipulating?64:128);
+            properties.SetInteger("_Colormap",tile.Colormap);properties.SetInteger("_MaximumSteps",manipulating?32:128);
         }
         public static Matrix4x4 Matrix(float[] values)
         {
@@ -169,6 +172,7 @@ namespace RerunXR.Presentation
         public void ResetScene()
         {
             requested.Clear();pending.Clear();failed.Clear();reported.Clear();Visible.Clear();Revision=-1;CompletedPresentations=0;DrawnVolumes=0;
+            if(Manipulating||motion.manipulating)qualityRestoreAt=Time.unscaledTime+.5f;
             foreach(var key in properties.Keys.ToArray())ReleaseProperties(key);
             if(Residency!=null)Residency.Retain(Array.Empty<ulong>());
         }

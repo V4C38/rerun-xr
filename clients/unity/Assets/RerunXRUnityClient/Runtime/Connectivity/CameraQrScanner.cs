@@ -11,11 +11,13 @@ namespace RerunXR.Presentation.Connectivity
     {
         public const int MaximumCameraPixels=1280*720;
         readonly QrFrameDecoder decoder=new QrFrameDecoder();
+        ByteDance.PICO.CameraPack.PXR_CamTextureManager picoCamera;
+        RenderTexture captureTarget;Texture2D capturePixels;
         WebCamTexture cameraTexture;Color32[] pixels;byte[] luma;Task<ConnectionCredentials> pending;
         int generation,decodeGeneration;float nextCapture,started;
         public CameraScanState State{get;private set;}=CameraScanState.Stopped;
         public string Message{get;private set;}="";
-        public Texture Preview=>cameraTexture;
+        public Texture Preview=>picoCamera!=null?picoCamera.Texture:cameraTexture;
         public event Action<ConnectionCredentials> Found;
         public event Action StateChanged;
         void StateTo(CameraScanState state,string message){State=state;Message=message;StateChanged?.Invoke();}
@@ -36,11 +38,19 @@ namespace RerunXR.Presentation.Connectivity
             if(!Application.HasUserAuthorization(UserAuthorization.WebCam)){Unavailable("Camera access is off. Enter the host IP and PIN, or paste its connect code.");yield break;}
 #endif
             if(version!=generation)yield break;
+            #if UNITY_ANDROID && !UNITY_EDITOR
+            picoCamera=gameObject.AddComponent<ByteDance.PICO.CameraPack.PXR_CamTextureManager>();
+            picoCamera.AutoOpen=false;
+            if(!picoCamera.IsSupported){Unavailable("Headset camera capture is unavailable. Use the host IP and PIN.");yield break;}
+            picoCamera.OpenCameraAsync(ByteDance.PICO.CameraPack.PXRCameraEye.Left,ByteDance.PICO.CameraPack.PXRCameraFPS.FPS30,new Vector2Int(640,640));
+            started=Time.unscaledTime;nextCapture=started;StateTo(CameraScanState.Starting,"Starting headset camera…");yield break;
+#else
             var devices=WebCamTexture.devices;if(devices.Length==0){Unavailable("No camera is available. Enter the host IP and PIN, or paste its connect code.");yield break;}
             try{cameraTexture=new WebCamTexture(devices[0].name,640,480,10);cameraTexture.Play();started=Time.unscaledTime;nextCapture=started;StateTo(CameraScanState.Starting,"Starting camera…");}catch(Exception){Unavailable("The device camera is unavailable. Enter the host IP and PIN instead.");}
+#endif
         }
         public void Cancel(){generation++;StopAllCoroutines();ReleaseCamera();StateTo(CameraScanState.Stopped,"");}
-        void ReleaseCamera(){var owned=cameraTexture;cameraTexture=null;if(owned!=null){try{owned.Stop();}catch(Exception){}Destroy(owned);}pixels=null;if(pending==null)luma=null;}
+        void ReleaseCamera(){if(picoCamera!=null){picoCamera.Stop();Destroy(picoCamera);picoCamera=null;}if(captureTarget!=null){captureTarget.Release();Destroy(captureTarget);captureTarget=null;}if(capturePixels!=null){Destroy(capturePixels);capturePixels=null;}var owned=cameraTexture;cameraTexture=null;if(owned!=null){try{owned.Stop();}catch(Exception){}Destroy(owned);}pixels=null;if(pending==null)luma=null;}
         void Unavailable(string reason){ReleaseCamera();StateTo(CameraScanState.Unavailable,reason);}
         void Update()
         {
@@ -49,6 +59,17 @@ namespace RerunXR.Presentation.Connectivity
                 var operation=pending;pending=null;
                 if(operation.IsFaulted){_ = operation.Exception;if(decodeGeneration==generation)Unavailable("The camera frame could not be read. Enter the host IP and PIN instead.");}
                 else if(!operation.IsCanceled&&decodeGeneration==generation&&operation.Result!=null){var code=operation.Result;ReleaseCamera();StateTo(CameraScanState.Found,"Server code found.");Found?.Invoke(code);return;}
+            }
+            if(picoCamera!=null)
+            {
+                if(!picoCamera.IsPlaying){if(Time.unscaledTime-started>10)Unavailable("Camera startup timed out. Use the host IP and PIN.");return;}
+                if(pending!=null||Time.unscaledTime<nextCapture)return;nextCapture=Time.unscaledTime+1;
+                if(captureTarget==null){captureTarget=new RenderTexture(640,640,0);captureTarget.Create();capturePixels=new Texture2D(640,640,TextureFormat.RGBA32,false);}
+                var previous=RenderTexture.active;
+                try{Graphics.Blit(picoCamera.Texture,captureTarget);RenderTexture.active=captureTarget;capturePixels.ReadPixels(new Rect(0,0,640,640),0,0);capturePixels.Apply();pixels=capturePixels.GetPixels32();PrepareFrame(pixels,640,640,0,false,ref luma,out var w,out var h);var copy=luma;decodeGeneration=generation;pending=Task.Run(()=>decoder.Decode(copy,w,h));StateTo(CameraScanState.Scanning,"Look at the server QR code.");}
+                catch(Exception){Unavailable("Camera capture failed. Use the host IP and PIN.");}
+                finally{RenderTexture.active=previous;}
+                return;
             }
             if(cameraTexture==null||State!=CameraScanState.Starting&&State!=CameraScanState.Scanning)return;
             if(cameraTexture.width<=16||cameraTexture.height<=16){if(Time.unscaledTime-started>10)Unavailable("The camera did not provide frames. Enter the host IP and PIN instead.");return;}

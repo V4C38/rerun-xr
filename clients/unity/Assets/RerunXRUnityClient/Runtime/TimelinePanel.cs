@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Globalization;
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
@@ -11,28 +12,28 @@ namespace RerunXR.Presentation
     public sealed class TimelinePanel : MonoBehaviour
     {
         public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity }
-        public static readonly Vector2 PanelSize = new Vector2(900, 420);
-        public static readonly Rect PanelRect = new Rect(-450, -210, 900, 420);
-        public static readonly Rect PreviousRect = new Rect(-430, -60, 60, 60);
-        public static readonly Rect NextRect = new Rect(-362, -60, 60, 60);
-        public static readonly Rect RailRect = new Rect(-294, -60, 728, 60);
-        public static readonly Rect TimelineRect = new Rect(-430, 76, 220, 60);
-        public static readonly Rect PlayRect = new Rect(-430, 8, 112, 60);
-        public static readonly Rect SpeedRect = new Rect(-310, 8, 100, 60);
-        public static readonly Rect FollowRect = new Rect(-202, 8, 112, 60);
-        public static readonly Rect ReducedRect = new Rect(-202, 76, 200, 60);
-        public static readonly Rect NetworkRect = new Rect(6, 76, 180, 60);
-        public static readonly Rect ConnectRect = new Rect(194, 76, 104, 60);
-        public static readonly Rect ViewsRect = new Rect(306, 76, 60, 60);
-        public static readonly Rect HideRect = new Rect(374, 76, 60, 60);
-        public static readonly Rect StatusRect = new Rect(-430, -150, 632, 68);
-        public static readonly Rect TimeRect = new Rect(210, -150, 224, 68);
+        public static readonly Vector2 PanelSize = new Vector2(1200, 210);
+        public static readonly Rect PanelRect = new Rect(-600, -105, 1200, 210);
+        public static readonly Rect PreviousRect = new Rect(-580,-48,60,60);
+        public static readonly Rect NextRect = new Rect(-512,-48,60,60);
+        public static readonly Rect RailRect = new Rect(-444,-48,1024,60);
+        public static readonly Rect TimelineRect = new Rect(-580,20,220,60);
+        public static readonly Rect PlayRect = new Rect(-352,20,112,60);
+        public static readonly Rect SpeedRect = new Rect(-232,20,100,60);
+        public static readonly Rect FollowRect = new Rect(-124,20,112,60);
+        public static readonly Rect ReducedRect = new Rect(10000,10000,0,0);
+        public static readonly Rect NetworkRect = new Rect(10000,10000,0,0);
+        public static readonly Rect ConnectRect = new Rect(10000,10000,0,0);
+        public static readonly Rect ViewsRect = new Rect(444,20,60,60);
+        public static readonly Rect HideRect = new Rect(512,20,68,60);
+        public static readonly Rect StatusRect = new Rect(-580,-94,650,32);
+        public static readonly Rect TimeRect = new Rect(80,-94,500,32);
         static readonly Control[] NavigationActions = { Control.ZoomIn, Control.ZoomOut, Control.PanLeft, Control.PanRight, Control.FitActivity, Control.FullRange };
         public static Rect NavigationRect(Control action)
         {
             int index=System.Array.IndexOf(NavigationActions,action);
             if(index<0)throw new System.ArgumentOutOfRangeException(nameof(action));
-            return new Rect(-82+index*68,8,60,60);
+            return new Rect(-4+index*68,20,60,60);
         }
         public static IEnumerable<KeyValuePair<Control,Rect>> ControlBounds
         {
@@ -82,7 +83,7 @@ namespace RerunXR.Presentation
             networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,18,TextAnchor.MiddleCenter);
             connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,18,TextAnchor.MiddleCenter);
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,new Rect(ViewsRect.center.x-14,ViewsRect.center.y-14,28,28),theme.text);
-            hide = Surface("Hide", HideRect, theme.title); hideText=Label("Hide text", "Hide 3D", HideRect, 18, TextAnchor.MiddleCenter);
+            hide = Surface("Hide", HideRect, theme.title); hideText=Label("Hide text", "Hide", HideRect, 16, TextAnchor.MiddleCenter);
             reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,18,TextAnchor.MiddleCenter);
             var captions=new[]{"+","−","‹","›","Fit","All"};
             for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
@@ -110,13 +111,13 @@ namespace RerunXR.Presentation
             time.text = definition == null ? "" : definition.IsNavigation?"No recorded temporal samples":definition.time_type == "temporal"
                 ? "+" + (((decimal)owner.Session.Timeline.Current.t-definition.range[0])/1_000_000_000m).ToString("0.000", CultureInfo.InvariantCulture) + " s"
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
-            status.text = owner.LoadStatusText.Length==0?owner.LiveStatusText:owner.LoadStatusText+"\n"+owner.LiveStatusText;
-            if(owner.NetworkStatusText.Length>0)status.text=(owner.LoadStatusText.Length>0?owner.LoadStatusText:owner.LiveStatusText)+"\n"+owner.NetworkStatusText;
+            status.text=owner.Session==null?"":owner.Session.Scene.Representations.Select(e=>e.entity_idx).Distinct().Count()+" entities";
+            if(owner.LoadStatusText.Length>0)status.text+=" · "+owner.LoadStatusText;
             networkText.text=owner.NetworkButtonText;networkButton.color=Tint(Control.Network);
             status.color=owner.LoadReduced?theme.warning:theme.text;
             var playbackRequested=owner.TimelinePlayingIntent;
             playText.text = definition?.IsNavigation==true?"Static":playbackRequested ? "Pause" : "Play";
-            hideText.text=owner.motion.requested?"Hide 3D":"Show 3D";
+            hideText.text=owner.motion.requested?"Hide":"Show";
             playIcon.sprite=theme.Icon(playbackRequested?PanelIcon.Pause:PanelIcon.Play);
             reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
@@ -135,6 +136,11 @@ namespace RerunXR.Presentation
             presentedThumb.gameObject.SetActive(presented.HasValue&&owner.TimelinePresentedName==definition?.name);
             if(presented.HasValue)SetRect(presentedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(presented.Value)-1.5f,RailRect.center.y-18,3,36));
             if(requested.HasValue)status.text="Seeking… "+status.text;
+            if(definition!=null&&definition.time_type=="temporal")
+            {
+                try{var date=System.DateTimeOffset.FromUnixTimeMilliseconds(owner.Session.Timeline.Current.t/1000000);time.text=date.ToLocalTime().ToString("HH:mm:ss",CultureInfo.InvariantCulture)+" · "+time.text;}
+                catch(System.ArgumentOutOfRangeException){}
+            }
             RefreshDensity(definition);
             RefreshActivity(definition);
             if(connectButton!=null)connectButton.color=Tint(Control.Connect);
@@ -257,7 +263,12 @@ namespace RerunXR.Presentation
             var target = transform.TransformPoint(new Vector3(localPoint.x, localPoint.y, 0));
             return new Ray(target - transform.forward * .3f, transform.forward);
         }
-        Graphic Surface(string name, Rect rect, Color color) => RerunPanelChrome.Surface(transform,name,rect,color,theme.radiusChip);
+        Graphic Surface(string name, Rect rect, Color color)
+        {
+            var result=RerunPanelChrome.Surface(transform,name,rect,color,theme.radiusChip);
+            if(name!="Rail"&&name!="Delivered position"&&name!="Authoritative cursor"&&name!="Requested cursor"&&name!="Presented cursor"&&name!="Pointer")result.gameObject.AddComponent<RaisedButtonFeedback>().Theme=theme;
+            return result;
+        }
         Text Label(string name, string value, Rect rect, int size, TextAnchor alignment = TextAnchor.MiddleLeft)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Text)); go.transform.SetParent(transform, false);

@@ -42,16 +42,32 @@ namespace RerunXR.Presentation
             PlaceHud();
         }
         // Keep a recovery affordance even when Android emulator hardware strings vary.
-        static bool UseScreenHud()=>true;
+        static bool UseScreenHud()
+        {
+            if(Application.isEditor)return true;
+#if UNITY_ANDROID
+            using(var build=new AndroidJavaClass("android.os.Build"))
+            {
+                var hardware=build.GetStatic<string>("HARDWARE")??"";
+                var model=build.GetStatic<string>("MODEL")??"";
+                return hardware.Contains("goldfish")||hardware.Contains("ranchu")||model.Contains("sdk_gphone")||model.Contains("Emulator");
+            }
+#else
+            return false;
+#endif
+        }
         readonly List<Material> hudMaterials=new List<Material>();
         void OnEnable(){Application.onBeforeRender+=PlaceHud;}
         void OnDestroy(){foreach(var material in hudMaterials){if(Application.isPlaying)Destroy(material);else DestroyImmediate(material);}}
         Surface MakeSurface(string name)
         {
             var obj=new GameObject(name,typeof(RectTransform),typeof(Canvas));obj.transform.SetParent(transform,false);obj.transform.localScale=Vector3.one*.001f;
+            bool wrist=name!="Screen menu";if(wrist)obj.transform.localScale=Vector3.one*(.024f/90);
             obj.GetComponent<RectTransform>().sizeDelta=ButtonRect.size;var canvas=obj.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
-            var fill=RerunPanelChrome.Surface(obj.transform,"Menu button",ButtonRect,theme.panel,theme.radiusPanel);
-            var label=RerunPanelChrome.Label(obj.transform,"Menu",new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;
+            var fill=RerunPanelChrome.Surface(obj.transform,"Menu button",ButtonRect,theme.panel,wrist?45:theme.radiusPanel);
+            if(wrist)fill.rectTransform.sizeDelta=new Vector2(90,90);
+            if(wrist){var gear=new GameObject("Gear",typeof(RectTransform),typeof(CanvasRenderer),typeof(WristGearGraphic));gear.transform.SetParent(obj.transform,false);gear.GetComponent<RectTransform>().sizeDelta=new Vector2(48,48);gear.GetComponent<WristGearGraphic>().color=Color.white;}
+            else {var label=RerunPanelChrome.Label(obj.transform,"Menu",new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;}
             canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill};
         }
         void PlaceHud()
@@ -74,11 +90,11 @@ namespace RerunXR.Presentation
         }
         void UpdatePalm(Surface surface,XRHand hand)
         {
-            bool tracked=hand.isTracked&&hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm);
+            bool tracked=hand.isTracked&&hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out var palm);
             if(!tracked){surface.Gate.Reset();surface.Filter.Reset();surface.Visible=false;surface.Canvas.enabled=false;return;}
-            hand.GetJoint(XRHandJointID.Palm).TryGetPose(out palm);
+            hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out palm);
             var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
-            var position=(origin!=null?origin.TransformPoint(palm.position):palm.position)+normal*.035f;
+            var position=(origin!=null?origin.TransformPoint(palm.position):palm.position)+normal*.003f;
             bool facing=Vector3.Dot(normal.normalized,(head.transform.position-position).normalized)>theme.wristFacingThreshold;
             surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
             var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;
@@ -88,7 +104,7 @@ namespace RerunXR.Presentation
         void Activate(){if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
         bool Hit(Surface surface,Ray ray,out float distance)
         {
-            distance=0;return surface!=null&&surface.Visible&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&ButtonRect.Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
+            distance=0;return surface!=null&&surface.Visible&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
         }
         public bool RaycastDistance(Ray ray,out float distance)
         {
@@ -103,7 +119,7 @@ namespace RerunXR.Presentation
             foreach(var surface in surfaces)
             {
                 if(surface==null||!surface.Visible)continue;float d=Mathf.Abs(Vector3.Dot(point-surface.Root.position,surface.Root.forward));
-                if(d<=.012f&&d<distance&&ButtonRect.Contains((Vector2)surface.Root.InverseTransformPoint(point))){distance=d;ray=new Ray(point-surface.Root.forward*.1f,surface.Root.forward);}
+                if(d<=.012f&&d<distance&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(point))){distance=d;ray=new Ray(point-surface.Root.forward*.1f,surface.Root.forward);}
             }
             return !float.IsPositiveInfinity(distance);
         }

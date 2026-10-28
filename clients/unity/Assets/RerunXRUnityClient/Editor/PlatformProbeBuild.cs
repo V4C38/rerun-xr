@@ -131,6 +131,9 @@ namespace RerunXR.Spikes.Editor
             EditorUtility.SetDirty(handFeature);
             var pico = PXR_OpenXRProjectSetting.GetProjectConfig();
             pico.isHandTracking = true;
+            pico.isEyeTracking = true;
+            pico.isEyeTrackingCalibration = true;
+            EnableFeature<UnityEngine.XR.OpenXR.Features.Interactions.EyeGazeInteraction>(xr);
             pico.highFrequencyHand = true;
             pico.foveationEnable = false;
             EditorUtility.SetDirty(pico);

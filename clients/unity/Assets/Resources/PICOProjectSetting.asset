@@ -13,10 +13,10 @@ MonoBehaviour:
   m_Name: PICOProjectSetting
   m_EditorClassIdentifier: ByteDance.PICO.XR::ByteDance.PICO.OpenXR.PXR_OpenXRProjectSetting
   useContentProtect: 0
-  isEyeTracking: 0
+  isEyeTracking: 1
   MRSafeguard: 0
   isHandTracking: 1
-  isEyeTrackingCalibration: 0
+  isEyeTrackingCalibration: 1
   highFrequencyHand: 1
   displayFrequency: 0
   contentProtectFlags: 0

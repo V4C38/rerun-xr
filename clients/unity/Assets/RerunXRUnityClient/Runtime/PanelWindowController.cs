@@ -84,7 +84,7 @@ namespace RerunXR.Presentation
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
             RestoreRect=new Rect(-half,-30,half*2,60);
             PrimaryRect=new Rect(half-3*hit-2*gap,top+gap,hit,hit);Set(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
-            Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-3,MoveRect.width-48,6));Set(left,LeftResizeRect);Set(right,RightResizeRect);Set(minimize,MinimizeRect);Set(close,CloseRect);Set(collapsed,RestoreRect);
+            Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-3,MoveRect.width-48,6));Set(left,new Rect(LeftResizeRect.center.x-12,LeftResizeRect.center.y-3,24,6));Set(right,new Rect(RightResizeRect.center.x-12,RightResizeRect.center.y-3,24,6));Set(minimize,MinimizeRect);Set(close,CloseRect);Set(collapsed,RestoreRect);
             collapsed.gameObject.SetActive(Minimized);collapsedTitle.gameObject.SetActive(Minimized);collapsedTitle.text=Title;
             collapsedTitle.rectTransform.anchoredPosition=RestoreRect.center;collapsedTitle.rectTransform.sizeDelta=new Vector2(RestoreRect.width-32,60);
             left.gameObject.SetActive(!Minimized);right.gameObject.SetActive(!Minimized);minimizeLabel.text=Minimized?"+":"−";
@@ -134,7 +134,7 @@ namespace RerunXR.Presentation
                 }
             }
             if(Captured){if(held)anchor?.UpdateGrab(ray);else Release();}
-            drag.color=hit?theme.text:theme.textSubdued;
+            drag.color=handle==Handle.Move?theme.text:theme.textSubdued;left.color=handle==Handle.ResizeLeft?theme.text:theme.textSubdued;right.color=handle==Handle.ResizeRight?theme.text:theme.textSubdued;
             return hit||Captured;
         }
         public void AdjustDepth(float delta){if(capture==Handle.Move)anchor?.AdjustDepth(delta);}

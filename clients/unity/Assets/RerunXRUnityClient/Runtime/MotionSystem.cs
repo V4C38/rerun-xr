@@ -11,6 +11,7 @@ namespace RerunXR.Presentation
         public RerunTheme theme;
         public Vector3 targetPosition;
         public float targetYaw, targetScale = 1;
+        public float PanelAnchorReferenceScale;
         public bool requested, manipulating, reducedMotion;
         // Panels follow positional manipulation directly while their facing turn settles independently.
         public bool smoothRotationWhileManipulating;

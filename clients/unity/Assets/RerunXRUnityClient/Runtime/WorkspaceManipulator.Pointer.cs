@@ -59,6 +59,7 @@ namespace RerunXR.Presentation
         }
         void ScaleWorkspaceAround(Vector3 pivot,float logarithmicDelta)
         {
+            pivot=motion.targetPosition;
             float old=motion.targetScale;
             float minimum=minScale>0?minScale:motion.theme.grabMinScale;
             float maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;

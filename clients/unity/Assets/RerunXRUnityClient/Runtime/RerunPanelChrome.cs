@@ -105,6 +105,12 @@ namespace RerunXR.Presentation
         {
             var go=new GameObject("Rerun label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);
             var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
+            if(value=="<"||value==">"||value=="Previous"||value=="Next"||value=="Page up"||value=="Page down")
+            {
+                var arrow=new GameObject("Navigation icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(NavigationArrowGraphic));arrow.transform.SetParent(go.transform,false);
+                var graphic=arrow.GetComponent<NavigationArrowGraphic>();graphic.Direction=value=="<"||value=="Previous"?Vector2.left:value=="Page up"?Vector2.up:value=="Page down"?Vector2.down:Vector2.right;graphic.color=theme.text;graphic.raycastTarget=false;graphic.rectTransform.sizeDelta=new Vector2(20,20);graphic.rectTransform.anchoredPosition=value=="<"||value==">"?Vector2.zero:new Vector2(-rect.width*.5f+16,0);
+                if(value=="<"||value==">")text.text="";else{text.text="    "+value;}
+            }
             text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;return text;
         }
         public static Image Icon(Transform parent,PanelIcon icon,Rect rect,Color color)

@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
         public float RimRadius=>radius+.04f;
         public int SegmentAt(Vector3 point)
         {
-            var p=transform.InverseTransformPoint(point);if(Mathf.Abs(new Vector2(p.x,p.z).magnitude-RimRadius)>.025f||Mathf.Abs(p.y)>.06f)return -1;
+            var p=transform.InverseTransformPoint(point);if(Mathf.Abs(new Vector2(p.x,p.z).magnitude-RimRadius)>.0116f||Mathf.Abs(p.y)>.03f)return -1;
             float angle=Mathf.Atan2(p.x,p.z)*Mathf.Rad2Deg+transform.eulerAngles.y-(workspace!=null?workspace.LayoutYaw:0);
             for(int i=0;i<3;i++)if(Mathf.Abs(Mathf.DeltaAngle(angle,i*120))<=24)return i;return -1;
         }
@@ -81,7 +81,7 @@ namespace RerunXR.Presentation
                 var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x));
                 var yaw=Quaternion.Euler(0,workspace.transform.eulerAngles.y,0);
                 workspaceCenter=Quaternion.Inverse(yaw)*(center-workspace.transform.position)/scale;
-                workspaceRadius=radius/scale;haveWorkspacePresentation=true;
+                workspaceRadius=radius/scale;haveWorkspacePresentation=true;workspace.ScalePivotLocal=workspaceCenter;workspace.HasScalePivot=true;
             }
         }
         public void SetInteraction(bool hover,bool grab) {hovered=hover;grabbed=grab;}

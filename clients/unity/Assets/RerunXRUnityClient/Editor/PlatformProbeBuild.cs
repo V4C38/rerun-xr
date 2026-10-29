@@ -69,11 +69,12 @@ namespace RerunXR.Spikes.Editor
             PlayerSettings.SetScriptingDefineSymbols(NamedBuildTarget.Android, inputDefines.ToArray());
 
             var renderer = Asset<UniversalRendererData>("PlatformProbeRenderer");
+            if(!renderer.rendererFeatures.Exists(feature=>feature is RerunXR.Presentation.AdaptiveVolumeFeature)){var feature=ScriptableObject.CreateInstance<RerunXR.Presentation.AdaptiveVolumeFeature>();feature.name="Adaptive volume rendering";AssetDatabase.AddObjectToAsset(feature,renderer);renderer.rendererFeatures.Add(feature);feature.Create();}
             renderer.intermediateTextureMode = IntermediateTextureMode.Auto;
             // Transparent volume ray marching reads opaque scene depth. Cameras
             // request depth only while a completed volume is visible.
             renderer.copyDepthMode = CopyDepthMode.AfterOpaques;
-            EditorUtility.SetDirty(renderer);
+            renderer.SetDirty();EditorUtility.SetDirty(renderer);
             var pipeline = AssetDatabase.LoadAssetAtPath<UniversalRenderPipelineAsset>(SettingsPath + "/PlatformProbeURP.asset");
             if (pipeline == null)
             {

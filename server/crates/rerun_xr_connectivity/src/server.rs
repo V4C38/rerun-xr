@@ -61,13 +61,7 @@ impl Server {
     pub fn terminal_qr(&self) -> Result<Option<String>> {
         self.gate
             .host()
-            .map(|host| {
-                crate::qr::terminal(
-                    &host
-                        .credentials()
-                        .qr(&self.advertised_host, self.address.port())?,
-                )
-            })
+            .map(|host| crate::qr::terminal(host.qr_uri()))
             .transpose()
     }
     pub async fn start(config: Config, router: impl FnOnce(Binding) -> Router) -> Result<Self> {

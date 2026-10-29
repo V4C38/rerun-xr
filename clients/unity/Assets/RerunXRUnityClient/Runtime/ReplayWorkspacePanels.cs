@@ -88,7 +88,7 @@ namespace RerunXR.Presentation
         public static Rect FilterRect=>new Rect(-384,314,768,60);
         public static Rect ViewsRect=>new Rect(-384,246,768,60);
         public Rect SourceRowRect(int row)=>new Rect(-384,RowTop-(row+1)*SourceRowHeight,768,SourceRowHeight);
-        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,60,rect.height);}
+        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,180,rect.height);}
         public Rect SourceFocusRect(int row){var rect=SourceRowRect(row);return new Rect(232,rect.y,152,rect.height);}
         public void Initialize(RerunTheme colors)
         {
@@ -105,8 +105,8 @@ namespace RerunXR.Presentation
             nextViews=RerunPanelChrome.Label(tree,"Next",NextViewsRect,theme,16);nextViews.alignment=TextAnchor.MiddleCenter;
             for(int i=0;i<RowCount;i++){
                 var rect=SourceRowRect(i);rowFills.Add(RerunPanelChrome.Surface(tree,"Entity interaction row",rect,Color.clear,theme.radiusChip));
-                visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(rect.x+16,rect.center.y-14,28,28),theme.text));
-                labels.Add(RerunPanelChrome.Label(tree,"",new Rect(-316,rect.y,540,rect.height),theme,18));
+                visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(rect.x+76,rect.center.y-14,28,28),theme.text));
+                labels.Add(RerunPanelChrome.Label(tree,"",new Rect(-196,rect.y,420,rect.height),theme,18));
                 focusLabels.Add(RerunPanelChrome.Label(tree,"Focus",new Rect(240,rect.y,96,rect.height),theme,16));
                 var cameraObject=new GameObject("Camera action",typeof(RectTransform),typeof(CanvasRenderer),typeof(CameraActionGraphic));cameraObject.transform.SetParent(tree,false);var cameraGlyph=cameraObject.GetComponent<CameraActionGraphic>();cameraGlyph.color=theme.text;cameraGlyph.raycastTarget=false;cameraGlyph.rectTransform.anchoredPosition=new Vector2(288,rect.center.y);cameraGlyph.rectTransform.sizeDelta=new Vector2(30,30);cameraGlyph.gameObject.SetActive(false);cameraFocusIcons.Add(cameraGlyph);
                 focusIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Reset,new Rect(344,rect.center.y-14,28,28),theme.textSubdued));

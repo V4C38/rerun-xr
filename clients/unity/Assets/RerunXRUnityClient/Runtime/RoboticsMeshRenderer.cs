@@ -60,7 +60,8 @@ namespace RerunXR.Presentation
             var stale=new List<(PresentationKey,int)>();foreach(var item in retained)if(item.Value.Generation!=generation)stale.Add(item.Key);
             foreach(var key in stale){var state=retained[key];retained.Remove(key);state.Properties.Clear();state.Group=null;if(recycled.Count<256)recycled.Push(state);}
         }
-        void Awake() { material=material==null?new Material(Shader.Find("RerunXR/Meshes")):Instantiate(material);material.enableInstancing=true; }
+        Material opaqueMaterial;
+        void Awake() {opaqueMaterial=new Material(Resources.Load<Shader>("MeshesOpaque")){enableInstancing=true}; material=material==null?new Material(Shader.Find("RerunXR/Meshes")):Instantiate(material);material.enableInstancing=true; }
         void UpdateMembership(){visibleMembership.Clear();foreach(var id in Visible)visibleMembership.Add(id);}
         void LateUpdate(){RenderPass();}
         public void RenderPass()
@@ -88,7 +89,7 @@ namespace RerunXR.Presentation
                 draw.Properties.SetMatrix("_GeometryFromMesh",posed?Matrix(source.GeometryFromMesh):Matrix4x4.identity);
                 InstancePoseResources.Bind(draw.Properties,points.PoseResources,pose);
                 var bounds=DrawBounds(draw,resource.Tile,pose,scene);
-                var parameters=new RenderParams(material){layer=points.DrawLayer,camera=points.RenderCamera,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                var parameters=new RenderParams(motion.Opacity>=.999f&&resource.Tile.AlbedoFactor[3]==255&&(resource.Tile.TextureBlobId==0||images?.Get(resource.Tile.TextureBlobId)?.Tile.Format==ImageTile.Jpeg)?opaqueMaterial:material){layer=points.DrawLayer,camera=points.RenderCamera,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices,Math.Max(1,pose?.Wire.Count??0));LastRenderedDraws++;
             }
         }
@@ -167,6 +168,6 @@ namespace RerunXR.Presentation
             properties.SetInteger("_MeshFlags",(int)tile.OptionalFlags);properties.SetInteger("_MeshUvOffset",tile.TexcoordsOffset);properties.SetInteger("_MeshFaceMode",tile.FaceMode);
             var factor=tile.AlbedoFactor;properties.SetColor("_MeshFactor",new Color(factor[0]/255f,factor[1]/255f,factor[2]/255f,factor[3]/255f).linear);properties.SetTexture("_MeshTexture",texture==null?Texture2D.whiteTexture:texture);
         }
-        void OnDestroy(){retained.Clear();active.Clear();recycled.Clear();Destroy(material);}
+        void OnDestroy(){retained.Clear();active.Clear();recycled.Clear();Destroy(material);Destroy(opaqueMaterial);}
     }
 }

@@ -70,9 +70,9 @@ namespace RerunXR.Presentation.Editor
                 }
                 currentOpacity=.5f;Draw(Matrix4x4.identity);Check(.5f,1,null,"premultiplied-workspace-opacity");currentOpacity=1;
                 var stepping=new VolumeTile(Frame(false,750,0x3c00,1,8,false,256));residency.Retain(new[]{tile.Header.BlobId,stepping.Header.BlobId});Require(residency.Admit(stepping,out reason),reason??"step-cap admission");residency.Pump(131072,1000);current=residency.Get(750)??throw new InvalidOperationException("Step-cap texture incomplete");
-                foreach(var steps in new[]{128,64})
+                foreach(var steps in new[]{128,32})
                 {
-                    currentManipulating=steps==64;Draw(Matrix4x4.identity);var used=Mathf.CeilToInt(Mathf.Log(10)*steps/8);var wanted=1-Mathf.Exp(-8f*used/steps);var actual=capture.GetPixel(64,64);
+                    currentManipulating=steps==32;Draw(Matrix4x4.identity);var used=Mathf.CeilToInt(Mathf.Log(10)*steps/8);var wanted=1-Mathf.Exp(-8f*used/steps);var actual=capture.GetPixel(64,64);
                     Require(Mathf.Abs(actual.r-wanted)<.001f&&Mathf.Abs(actual.g-wanted)<.001f&&Mathf.Abs(actual.b-wanted)<.001f,$"Production step cap{steps}: expected{wanted} actual{actual}");
                 }
                 currentManipulating=false;current=resource;
@@ -84,6 +84,8 @@ namespace RerunXR.Presentation.Editor
                 opaque=new Material(Shader.Find("Universal Render Pipeline/Unlit"));opaque.SetColor("_BaseColor",Color.red);
                 occluder=GameObject.CreatePrimitive(PrimitiveType.Cube);occluder.name="Known opaque half-volume occluder";occluder.layer=30;occluder.transform.position=new Vector3(.5f,.5f,.5005f);occluder.transform.localScale=new Vector3(2,2,.001f);occluder.GetComponent<Renderer>().sharedMaterial=opaque;
                 Draw(Matrix4x4.identity);Check(.5f,.5f,Color.red,"opaque-depth-termination");
+                var adaptiveObject=new GameObject("Adaptive volume oracle");var adaptive=adaptiveObject.AddComponent<VolumeRenderer>();adaptive.RenderCamera=camera;VolumeRenderer.Active.Add(adaptive);typeof(VolumeRenderer).GetProperty("ResolutionScale").GetSetMethod(true).Invoke(adaptive,new object[]{.5f});
+                try{VolumeRenderer.Bind(bindings,current,Matrix4x4.identity,1,false);bindings.SetFloat("_VolumeRenderResolution",.5f);adaptive.LowResolutionDraws.Add(new VolumeRenderer.LowDraw{Mesh=cube,Material=material,Properties=bindings,Camera=camera,Layer=30});camera.Render();AsyncGPUReadback.WaitAllRequests();var prior=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=prior;Debug.Log("ADAPTIVE_TRACE added="+AdaptiveVolumeFeature.Added+" recorded="+AdaptiveVolumeFeature.Recorded+" composite="+AdaptiveVolumeFeature.Composited+" drawn="+AdaptiveVolumeFeature.Drawn+" active="+VolumeRenderer.Active.Count+" compatibility="+GraphicsSettings.GetRenderPipelineSettings<UnityEngine.Rendering.Universal.RenderGraphSettings>().enableRenderCompatibilityMode);Check(.5f,.5f,Color.red,"adaptive-depth-composite");Debug.Log("RERUN_XR_ADAPTIVE_VOLUME_PASS reduced target, scalar retention, opaque depth composite");}finally{VolumeRenderer.Active.Remove(adaptive);UnityEngine.Object.DestroyImmediate(adaptiveObject);}
                 VerifyEpochs(residency,material);
                 var cached=residency.Get(655)??throw new InvalidOperationException("Completed epoch cache missing");var beforeUploads=residency.CompletedUploads;
                 residency.BudgetBytes=residency.StagingBytes+resource.Bytes*2;residency.Retain(Array.Empty<ulong>());

@@ -21,7 +21,17 @@ namespace RerunXR.Presentation
         public Camera? RenderCamera;
         public bool Manipulating;
         public bool AdaptiveQuality=true;
-        float qualityRestoreAt;
+        public static readonly List<VolumeRenderer> Active=new();
+        public readonly List<LowDraw> LowResolutionDraws=new();
+        public sealed class LowDraw {public Mesh Mesh=null!;public Material Material=null!;public MaterialPropertyBlock Properties=null!;public Camera? Camera;public int Layer;}
+        public float ResolutionScale {get;private set;}=1;
+        void OnEnable(){if(!Active.Contains(this))Active.Add(this);}
+
+        public int MaximumSteps=>adaptiveSteps;public float LastGpuSeconds {get;private set;}public float GpuBudgetSeconds {get;private set;}
+        int lowDrawFrame=-1,qualityFrame=-1;
+        readonly Dictionary<(PresentationKey,Camera),MaterialPropertyBlock> lowProperties=new();
+        int adaptiveSteps=128;float headroomSince;readonly List<UnityEngine.XR.XRDisplaySubsystem> timingDisplays=new();
+        void UpdateQuality(){if(qualityFrame==Time.frameCount)return;qualityFrame=Time.frameCount;if(!AdaptiveQuality){adaptiveSteps=128;ResolutionScale=1;return;}UnityEngine.SubsystemManager.GetSubsystems(timingDisplays);float gpu=0,rate=72;foreach(var display in timingDisplays)if(display.running){display.TryGetAppGPUTimeLastFrame(out gpu);if(!display.TryGetDisplayRefreshRate(out rate)||rate<=0)rate=72;break;}float budget=.8f/Mathf.Max(1,rate);LastGpuSeconds=gpu;GpuBudgetSeconds=budget;if(gpu>budget||Manipulating||motion.manipulating){if(adaptiveSteps==32&&gpu>budget)ResolutionScale=Mathf.Max(.5f,ResolutionScale-.25f);adaptiveSteps=Mathf.Max(32,adaptiveSteps-8);headroomSince=Time.unscaledTime;}else if((gpu<=0||gpu<budget*.8f)&&Time.unscaledTime-headroomSince>1){if(ResolutionScale<1){float next=Mathf.Min(1,ResolutionScale+.25f);if(gpu*next*next/(ResolutionScale*ResolutionScale)<budget*.8f)ResolutionScale=next;}else adaptiveSteps=Mathf.Min(128,adaptiveSteps+16);headroomSince=Time.unscaledTime;}}
         public event Action<string>? Diagnostic;
         public IEnumerable<string> Diagnostics=>reported.Values.Distinct();
         public sealed class Volume
@@ -82,6 +92,7 @@ namespace RerunXR.Presentation
         }
         void ReleaseProperties(PresentationKey key)
         {
+            foreach(var low in lowProperties.Keys.Where(k=>k.Item1.Equals(key)).ToArray()){var obsolete=lowProperties[low];lowProperties.Remove(low);obsolete.Clear();if(propertyPool.Count<32)propertyPool.Push(obsolete);}
             if(!properties.TryGetValue(key,out var block))return;properties.Remove(key);block.Clear();if(propertyPool.Count<32)propertyPool.Push(block);
         }
         MaterialPropertyBlock Properties(PresentationKey key)
@@ -133,9 +144,9 @@ namespace RerunXR.Presentation
         void LateUpdate()=>RenderPass();
         public void RenderPass()
         {
-            DrawnVolumes=0;
-            if(Manipulating||motion.manipulating)qualityRestoreAt=Time.unscaledTime+.5f;
+            DrawnVolumes=0;UpdateQuality();if(!AdaptiveVolumeFeature.Available)ResolutionScale=1;
             var camera=RenderCamera!=null?RenderCamera:points.RenderCamera;
+            if(lowDrawFrame!=Time.frameCount){lowDrawFrame=Time.frameCount;LowResolutionDraws.Clear();}else LowResolutionDraws.RemoveAll(draw=>draw.Camera==camera);
             var canDraw=cube!=null&&motion.ContentReady&&motion.Visibility!=WorkspaceVisibility.Hidden&&Visible.Any(v=>points.Allows(v.Entity.view_id)&&Residency.Get(v.Blob)!=null);
             VolumeDepthRequirement.Set(this,camera,canDraw);
             if(!canDraw)return;
@@ -143,16 +154,17 @@ namespace RerunXR.Presentation
             {
                 if(!points.Allows(volume.Entity.view_id))continue;var resource=Residency.Get(volume.Blob);if(resource==null)continue;
                 var matrix=points.SceneMatrixFor(volume.Entity.view_id)*Matrix(volume.Parameters.world_from_volume);
-                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&Time.unscaledTime<qualityRestoreAt);
+                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));
+                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(ResolutionScale<.999f){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=material,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));
                 var render=new RenderParams(material){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
-                Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);DrawnVolumes++;
+                if(ResolutionScale>=.999f)Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);DrawnVolumes++;
             }
         }
         public static void Bind(MaterialPropertyBlock properties,VolumeResidency.Resource resource,Matrix4x4 matrix,float opacity,bool manipulating)
         {
-            var tile=resource.Tile;
+            properties.SetFloat("_VolumeRenderResolution",1);var tile=resource.Tile;
             properties.SetMatrix("_WorldFromVolume",matrix);properties.SetMatrix("_VolumeFromWorld",matrix.inverse);
             properties.SetTexture("_Density",resource.Texture);properties.SetVector("_Dimensions",new Vector4(tile.Width,tile.Height,tile.Depth,0));
             properties.SetVector("_Range",tile.Format==VolumeTile.R16?new Vector4(0,1,0,0):new Vector4(tile.ValueRange[0],tile.ValueRange[1],0,0));
@@ -171,13 +183,12 @@ namespace RerunXR.Presentation
         }
         public void ResetScene()
         {
-            requested.Clear();pending.Clear();failed.Clear();reported.Clear();Visible.Clear();Revision=-1;CompletedPresentations=0;DrawnVolumes=0;
-            if(Manipulating||motion.manipulating)qualityRestoreAt=Time.unscaledTime+.5f;
+            LowResolutionDraws.Clear();requested.Clear();pending.Clear();failed.Clear();reported.Clear();Visible.Clear();Revision=-1;CompletedPresentations=0;DrawnVolumes=0;
             foreach(var key in properties.Keys.ToArray())ReleaseProperties(key);
             if(Residency!=null)Residency.Retain(Array.Empty<ulong>());
         }
         static void DestroyOwned(UnityEngine.Object resource){if(Application.isPlaying)Destroy(resource);else DestroyImmediate(resource);}
-        void OnDisable()=>VolumeDepthRequirement.Release(this);
+        void OnDisable(){LowResolutionDraws.Clear();Active.Remove(this);VolumeDepthRequirement.Release(this);}
         void OnDestroy(){VolumeDepthRequirement.Release(this);ResetScene();propertyPool.Clear();if(cube!=null)DestroyOwned(cube);if(ownedMaterial!=null)DestroyOwned(ownedMaterial);}
     }
 }

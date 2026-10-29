@@ -45,11 +45,11 @@ namespace RerunXR.Client
         Connectivity.ConnectionCredentials? verifiedConnection;
         string clientDevice="local_development";
         public string ClientDevice{get=>clientDevice;set{BeforeConnection();if(string.IsNullOrEmpty(value)||Encoding.UTF8.GetByteCount(value)>64||value.Any(char.IsControl))throw new ArgumentException("Invalid client device name");clientDevice=value;}}
-        public Task ConnectAsync(Connectivity.ConnectionCredentials credentials,CancellationToken cancellation)
+        public async Task ConnectAsync(Connectivity.ConnectionCredentials credentials,CancellationToken cancellation)
         {
             if(credentials==null)throw new ArgumentNullException(nameof(credentials));
-            BeforeConnection();verifiedConnection=credentials;
-            return ConnectAsync(credentials.Endpoint,credentials.Token,cancellation);
+            BeforeConnection();credentials=await credentials.ResolveBootstrapAsync(cancellation);BeforeConnection();verifiedConnection=credentials;
+            await ConnectAsync(credentials.Endpoint,credentials.Token,cancellation);
         }
         bool enableTypedDepth=true;
         /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>

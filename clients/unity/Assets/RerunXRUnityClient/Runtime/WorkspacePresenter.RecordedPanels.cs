@@ -58,7 +58,7 @@ namespace RerunXR.Presentation
                 if(WorkspacePanels!=null&&WorkspacePanels.TryGetViewRect(panel.ViewId,out var rect)){position=new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0);scale=Mathf.Min(rect.width*1.6f/720,rect.height*.9f/420)*.94f;}
                 PanelMotion.ResolveSlot(motion,position,out var panelPosition,out var panelRotation);
                 panel.GetComponent<PanelGrabAnchor>().ReservedSlot=panel.IsReadme;
-                if(panel.IsReadme){var facing=Quaternion.Euler(0,motion.LayoutYaw,0);panelPosition=motion.transform.position+facing*Vector3.forward*.35f+Vector3.up*.65f;scale=.0011f*theme.xrScale;}
+                if(panel.IsReadme){var facing=Quaternion.Euler(0,motion.LayoutYaw,0);panelPosition=motion.transform.position+facing*Vector3.forward*.35f+Vector3.up*.65f;scale=.55f/(720*.75f);}
                 var presentation=PanelMotion.Apply(panel.transform,motion,panelPosition,panelRotation,scale,motion.requested&&visible,index++);
                 panel.GetComponent<CanvasGroup>().alpha=presentation.Opacity;canvas.enabled&=presentation.Visibility!=WorkspaceVisibility.Hidden;
             }

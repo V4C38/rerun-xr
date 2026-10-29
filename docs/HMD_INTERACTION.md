@@ -165,3 +165,54 @@ Gaps reject source-bounds fallthrough. Hand grab acquisition no longer depends o
 a valid palm joint. Eye actions initialize in Awake and accept orientation-valid
 OpenXR tracking without waiting for position validity or a separate isTracked bit.
 The development log records XR_EYE_READY startup duration for hardware diagnosis.
+
+
+## Spatial columns and large-volume recovery
+
+Replay panels now occupy a deterministic three-column layout: overview and image
+views in the center, recorded entities on the left, and analysis views on the
+right. Side columns widen in fixed two-row slots. The previous collision solver
+and upward displacement loop are removed. Docked columns move with the circle,
+but retain physical sizes and spacing during recording scaling. Their shared
+horizontal heading follows the opposite side of the user with a 3-degree deadband,
+one-second response and 30-degree/second turn cap. The docked timeline shares this
+heading, with its top edge 3 cm below and 1 cm beyond the disc, tilted up 45 degrees.
+
+Dragging detaches a panel into room space. A pin action beside minimize returns
+it to its default dock without resetting its user resize. The permanent timeline
+supports drag and pin, and omits minimize/close buttons. The wrist transport uses
+a wider 1000-by-240 layout with continuous smoothed following and matching hit
+rectangles. Panel titles use the standard 18-point button text size; entity
+visibility targets are 180 logical units wide with unchanged centered eye icons.
+
+Both the disc and its offset handle segments use one-hand translation and two-hand
+rotation/scaling. Neither rotates UI columns. Acquisition ignores all recording
+geometry and bounds; only the disc and visible segments acquire a gesture. Scaling
+integrates a smooth size-dependent sensitivity curve and a 120–250 ms scale spring.
+
+Solid untextured/JPEG meshes use opaque depth-writing rendering; transparent source
+materials retain the existing transparent path. Volume rendering adapts sampling
+to headset GPU timing, and can reduce only the volume target while retaining native
+UI and exact tensor slices. Its depth-aware composite uses bounded transient HDR
+targets. Original volume texels, source values and residency budgets are unchanged.
+
+Hand passthrough uses tighter joint/palm envelopes and continuous alpha feathering
+rather than only MSAA coverage. Black-background mode preserves these real-hand
+cutouts while making the rest of the environment black. This is intentionally not
+a mode that disables all camera passthrough. The preference is global across replays.
+
+Each replay gets an overview when no source README exists; bundled overviews use
+the authored catalogue headline/description. The URDF example starts 1.5 times
+larger. Image and graph panels use half-meter-wide defaults independent of recorded
+blueprint fractions. Camera previews preserve their actual capture aspect ratio,
+and pairing supports the compact pinned bootstrap described in PROTOCOL.md.
+
+Verification covers fixed-column placement, room-space detach/pin, disc-only
+acquisition, two-hand gestures, scale-pivot stability, continuous hand feathering,
+actual volume GPU pixels/depth, opaque mesh depth and full-resolution scalar
+retention. The authentic 30-second Go2 editor replay verifies exact reverse/forward
+seeks, bounded preparation, resource caps and one-click rendered restart. Editor
+playback timing and camera coverage remain unqualified for headset performance;
+these checks do not establish the warm 1× fluidity acceptance targets. Physical
+hand interaction, camera scanning and large-MRI headset frame time require HMD
+acceptance with the installed build.

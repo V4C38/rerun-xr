@@ -110,14 +110,14 @@ namespace RerunXR.Presentation
         {
             if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=selectedRim??(mapBase!=null&&(mapBase.IsRim(l)||mapBase.IsRim(r)));rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
+            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.05f)
             {
                 var minimum=minScale>0?minScale:Mathf.Min(theme.grabMinScale,scaleStart*.2f);var maximum=maxScale>0?maxScale:theme.grabMaxScale;
                 var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
                 var circleStart=(scaleStart/reference+1)*.5f;
-                motion.targetScale=SoftLimit(reference*(2*circleStart*Vector3.Distance(l,r)/pairStart.magnitude-1),minimum,maximum,theme.grabResistance);
+                motion.targetScale=SoftLimit(reference*ScaleCurve(scaleStart/reference,2*circleStart*(Vector3.Distance(l,r)/pairStart.magnitude-1)),minimum,maximum,theme.grabResistance);
                 var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
                 motion.targetYaw=yawStart+yaw;if(rimGrab)motion.LayoutYaw=layoutYawStart+yaw;
                 var ratio=motion.targetScale/Mathf.Max(.000001f,scaleStart);motion.targetPosition=centerStart+(center-anchor)+Quaternion.Euler(0,yaw,0)*(rootStart-centerStart)*ratio;
@@ -130,6 +130,7 @@ namespace RerunXR.Presentation
             TimelinePointerInput.ReadAimPose(device,ref gripPosition,ref gripRotation);
             return new Ray(ToWorld(gripPosition),Direction(gripRotation*Vector3.forward));
         }
+        public static float ScaleCurve(float start,float delta){float integrated=start<=1?start:1+2f/3*(Mathf.Pow(start,1.5f)-1);float target=integrated+delta;return target<=1?Mathf.Max(.01f,target):Mathf.Pow(1+1.5f*(target-1),2f/3);}
         public static float SoftLimit(float value,float min,float max,float resistance)
         {
             return (float)RerunXR.Client.GrabMath.SoftLimit(value,min,max,resistance);
@@ -154,8 +155,8 @@ namespace RerunXR.Presentation
             return router!=null&&WorkspaceRaycast(ray,out var hit)&&router.NearestUiDistance(ray)<hit;
         }
         public bool DirectWorkspaceCandidate(Vector3 p)=>presenter!=null&&presenter.Ready&&motion!=null&&motion.requested&&Near(p);
-        bool Near(Vector3 p){var bounds=grabBounds;if(mapBase!=null&&mapBase.RimBand(p))return mapBase.IsRim(p);if(hasBounds){bounds.Expand(motion.theme.grabNearMargin*2);if(bounds.Contains(p))return true;}return mapBase!=null && mapBase.Contains(p,motion.theme.grabNearMargin);}
-        bool RayHit(Ray ray){if(mapBase!=null && mapBase.Raycast(ray,out var d) && d<=motion.theme.grabRayDistance)return true;return hasBounds && grabBounds.IntersectRay(ray,out d) && d>=0 && d<=motion.theme.grabRayDistance;}
+        bool Near(Vector3 p)=>mapBase!=null&&mapBase.Contains(p,.03f);
+        bool RayHit(Ray ray)=>mapBase!=null&&mapBase.Raycast(ray,out var distance)&&distance<=motion.theme.grabRayDistance;
         bool Hand(XRHand hand,ref bool pinched,out Vector3 p,out Ray ray)
         {
             p=default;ray=default;

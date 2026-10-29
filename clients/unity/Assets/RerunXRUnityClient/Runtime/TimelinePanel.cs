@@ -52,10 +52,10 @@ namespace RerunXR.Presentation
         public bool Rendering => GetComponent<Canvas>().enabled;
         public bool Interactive => GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
         public bool CompactWrist;RoundedPanelGraphic compactBackground;
-        public Rect EffectiveRect=>CompactWrist?new Rect(-400,-105,800,210):PanelRect;
+        public Rect EffectiveRect=>CompactWrist?new Rect(-500,-120,1000,240):PanelRect;
         readonly Dictionary<RectTransform,Rect> originalRects=new Dictionary<RectTransform,Rect>();
         static readonly Rect[] CompactSource={PreviousRect,NextRect,PlayRect,SpeedRect,RailRect,TimeRect};
-        static readonly Rect[] CompactTarget={new Rect(-380,5,150,95),new Rect(-220,5,150,95),new Rect(-60,5,210,95),new Rect(160,5,220,95),new Rect(-380,-65,760,55),new Rect(-380,-102,760,30)};
+        static readonly Rect[] CompactTarget={new Rect(-480,10,180,100),new Rect(-290,10,180,100),new Rect(-100,10,280,100),new Rect(190,10,290,100),new Rect(-480,-65,960,60),new Rect(-480,-112,960,36)};
         Vector2 SourcePoint(Vector2 point){if(!CompactWrist)return point;for(int i=0;i<CompactTarget.Length;i++)if(CompactTarget[i].Contains(point))return CompactSource[i].min+Vector2.Scale((point-CompactTarget[i].min)/CompactTarget[i].size,CompactSource[i].size);return new Vector2(10000,10000);}
         void CompactLayout()
         {

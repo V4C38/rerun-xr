@@ -137,6 +137,7 @@ namespace RerunXR.Presentation.Connectivity
                 Button("local-library","Local replays",new Rect(-330,-116,660,64),()=>Show("local-library"));
                 Button("preferences","Settings",new Rect(-330,-200,322,64),()=>Show("settings"));
                 Button("panels","Panels",new Rect(8,-200,322,64),()=>Show("panels"));
+                Button("background",WorkspacePassthrough.BlackBackground?"Background: Black":"Background: Passthrough",new Rect(-330,-252,660,44),()=>{WorkspacePassthrough.BlackBackground=!WorkspacePassthrough.BlackBackground;Show("home");});
             }
             else if(target=="connect")
             {
@@ -277,7 +278,7 @@ namespace RerunXR.Presentation.Connectivity
         async void FoundCode(ConnectionCredentials credentials)
         {
             if(busy)return;var version=BeginOperation();Show("compare");SetMessage("Checking the QR code's host certificate and source identity…");
-            try{await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
+            try{credentials=await credentials.ResolveBootstrapAsync(operation.Token);await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
             catch(OperationCanceledException){}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("home");SetMessage(error.Message);}}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
@@ -289,7 +290,7 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(page=="settings"){var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)SetMessage(pointer.InputStatus);}
             RefreshRecordingPage();
-            if(page=="scan"&&preview!=null){preview.texture=scanner.Preview;preview.enabled=scanner.Preview!=null;}
+            if(page=="scan"&&preview!=null){preview.texture=scanner.Preview;preview.enabled=scanner.Preview!=null;if(preview.texture!=null){float ratio=(float)preview.texture.width/Mathf.Max(1,preview.texture.height);preview.rectTransform.sizeDelta=ratio>=1.5f?new Vector2(600,600/ratio):new Vector2(400*ratio,400);}}
             if(page=="connect"&&Time.unscaledTime>=nextDiscovery){nextDiscovery=Time.unscaledTime+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("connect");}}
         }
         public bool TryDistance(Ray ray,out float distance)

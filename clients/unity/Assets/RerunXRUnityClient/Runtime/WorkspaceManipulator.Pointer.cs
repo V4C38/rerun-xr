@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
         {
             distance=float.PositiveInfinity;if(mapBase!=null&&mapBase.RayInRimGap(ray))return false;
             if(mapBase!=null&&mapBase.Raycast(ray,out var baseHit))distance=baseHit;
-            if(hasBounds&&grabBounds.IntersectRay(ray,out var boundsHit)&&boundsHit>=0)distance=Mathf.Min(distance,boundsHit);
+
             return motion?.theme!=null&&distance<=motion.theme.grabRayDistance;
         }
         public bool BeginPointerWorkspaceGrab(Ray ray,int source)
@@ -23,7 +23,7 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
             Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=false;pointerWorkspaceSource=source;
             pointerPoint=ray.GetPoint(distance);pointerRoot=motion.targetPosition;pointerDelta=Vector3.zero;
-            pointerRim=mapBase!=null&&mapBase.IsRim(pointerPoint);pointerCenter=mapBase!=null?mapBase.Center:pointerRoot;pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
+            pointerRim=false;pointerCenter=mapBase!=null?mapBase.Center:pointerRoot;pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
             pointerPlane=new Plane(pointerRim?Vector3.up:view.transform.forward,pointerPoint);
             return true;
         }
@@ -61,12 +61,12 @@ namespace RerunXR.Presentation
         }
         void ScaleWorkspaceAround(Vector3 pivot,float logarithmicDelta)
         {
-            pivot=motion.targetPosition;
+            pivot=mapBase!=null?mapBase.Center:motion.targetPosition;
             float old=motion.targetScale;
             float minimum=minScale>0?minScale:motion.theme.grabMinScale;
             float maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;
             var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:old;
-            motion.targetScale=Mathf.Clamp(reference*((old/reference+1)*Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f))-1),minimum,maximum);
+            motion.targetScale=Mathf.Clamp(reference*ScaleCurve(old/reference,(old/reference+1)*(Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f))-1)),minimum,maximum);
             motion.targetPosition=pivot+(motion.targetPosition-pivot)*(motion.targetScale/Mathf.Max(.000001f,old));
         }
         bool PollPointerGrab(bool actions)

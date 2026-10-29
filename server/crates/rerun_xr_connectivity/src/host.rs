@@ -7,6 +7,14 @@ use crate::{
     transport::Peer,
 };
 use anyhow::{Result, ensure};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+fn compact_hex(value: &str) -> Result<String> {
+    let bytes = (0..value.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&value[i..i + 2], 16))
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, Path, Query, Request, State},
@@ -37,6 +45,10 @@ struct Inner {
     csrf: String,
     status_port: u16,
     qr_svg: String,
+    qr_uri: String,
+    qr_capability: String,
+    qr_credentials: String,
+    qr_attempts: Mutex<(Instant, u32)>,
     discovery: Mutex<Option<String>>,
     relay: Mutex<Option<String>>,
 }
@@ -60,6 +72,14 @@ impl Host {
         let mut pairing = Pairing::new(run.clone(), Instant::now());
         pairing.set_pin(Some(pin.clone()))?;
         let uri = run.qr(advertised_host, port)?;
+        let qr_capability = random_hex::<16>()?;
+        let mut compact = url::Url::parse(&uri)?;
+        compact.set_path("/q");
+        compact.set_query(None);
+        compact
+            .query_pairs_mut()
+            .append_pair("c", &compact_hex(&qr_capability)?)
+            .append_pair("fp", &compact_hex(&run.identity.certificate_sha256)?);
         Ok(Self {
             inner: Arc::new(Inner {
                 run,
@@ -69,7 +89,11 @@ impl Host {
                 name,
                 csrf: random_hex::<32>()?,
                 status_port,
-                qr_svg: qr::svg(&uri)?,
+                qr_svg: qr::svg(compact.as_str())?,
+                qr_uri: compact.into(),
+                qr_capability,
+                qr_credentials: uri,
+                qr_attempts: Mutex::new((Instant::now(), 0)),
                 discovery: Mutex::new(None),
                 relay: Mutex::new(None),
             }),
@@ -78,6 +102,9 @@ impl Host {
     /// One process-wide reservation follows every HTTP/WS clone until its bytes retire.
     pub fn retain_network_lease(&self, lease: Arc<dyn Send + Sync>) {
         self.inner.status.retain_network_lease(lease);
+    }
+    pub fn qr_uri(&self) -> &str {
+        &self.inner.qr_uri
     }
     pub fn credentials(&self) -> &RunCredentials {
         &self.inner.run
@@ -119,6 +146,7 @@ impl Host {
     pub fn remote_router(&self) -> Router {
         Router::new()
             .route("/connect/info", get(info))
+            .route("/pair/qr", post(resolve_qr))
             .route("/pair/challenges", post(begin))
             .route("/pair/requests", post(begin_request))
             .route("/pair/challenges/{id}/reveal", post(reveal))
@@ -139,6 +167,31 @@ impl Host {
             .layer(middleware::from_fn_with_state(self.clone(), local_guard))
             .with_state(self.clone())
     }
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct QrResolve {
+    code: String,
+}
+async fn resolve_qr(State(host): State<Host>, Json(request): Json<QrResolve>) -> ApiResult {
+    {
+        let mut attempts = host
+            .inner
+            .qr_attempts
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Pairing unavailable"))?;
+        if attempts.0.elapsed().as_secs() >= 60 {
+            *attempts = (Instant::now(), 0);
+        }
+        if attempts.1 >= 30 {
+            return Err(anyhow::anyhow!("Pairing busy").into());
+        }
+        attempts.1 += 1;
+    }
+    if request.code.len() != 32 || !secret_matches(&request.code, &host.inner.qr_capability) {
+        return Err(anyhow::anyhow!("Pairing code expired").into());
+    }
+    Ok(Json(json!({"uri":host.inner.qr_credentials})))
 }
 async fn info(State(host): State<Host>) -> Json<Value> {
     Json(
@@ -418,6 +471,47 @@ mod tests {
         transport,
     };
     use tokio_util::sync::CancellationToken;
+    #[tokio::test]
+    async fn compact_qr_requires_run_capability_and_never_exposes_credentials_on_failure()
+    -> Result<()> {
+        let tls = transport::TlsMaterial::generate(vec!["localhost".into()])?;
+        let run = RunCredentials::new("qr-test", &tls.leaf_der, None)?;
+        let host = Host::new(run.clone(), "Test".into(), "localhost", 9880, 9881)?;
+        assert!(
+            resolve_qr(
+                State(host.clone()),
+                Json(QrResolve {
+                    code: "0".repeat(32)
+                })
+            )
+            .await
+            .is_err()
+        );
+        let response = resolve_qr(
+            State(host.clone()),
+            Json(QrResolve {
+                code: host.inner.qr_capability.clone(),
+            }),
+        )
+        .await
+        .map_err(|error| error.0)?;
+        assert_eq!(
+            response.0["uri"].as_str(),
+            Some(host.inner.qr_credentials.as_str())
+        );
+        let replacement = Host::new(run, "Test".into(), "localhost", 9880, 9881)?;
+        assert!(
+            resolve_qr(
+                State(replacement),
+                Json(QrResolve {
+                    code: host.inner.qr_capability.clone()
+                })
+            )
+            .await
+            .is_err()
+        );
+        Ok(())
+    }
     #[tokio::test]
     async fn actual_tls_pairing_requires_matching_commitments_local_approval_and_one_use_grant()
     -> Result<()> {

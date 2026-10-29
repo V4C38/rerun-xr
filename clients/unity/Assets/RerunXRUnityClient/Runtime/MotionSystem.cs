@@ -12,6 +12,7 @@ namespace RerunXR.Presentation
         public Vector3 targetPosition;
         public float targetYaw, targetScale = 1;
         public float PanelAnchorReferenceScale;
+        public bool HasScalePivot;public Vector3 ScalePivotLocal;bool settlingScalePivot;
         public bool HasLayoutCenter;public Vector3 LayoutCenter;
         public Vector3 PanelOrigin=>HasLayoutCenter?LayoutCenter:transform.position;
         public float LayoutYaw;public bool LayoutYawInitialized;
@@ -106,16 +107,19 @@ namespace RerunXR.Presentation
             }
             x.Target=targetPosition.x+offset.x;y.Target=targetPosition.y+offset.y;z.Target=targetPosition.z+offset.z;
             yaw.Target=yaw.Value+Mathf.DeltaAngle((float)yaw.Value,targetYaw);scale.Target=targetScale*size;
+            if(role==MotionRole.Workspace&&manipulating&&Mathf.Abs((float)scale.Value-targetScale)>.000001f)settlingScalePivot=true;
             if(reducedMotion || manipulating)
             {
                 // Reduced motion removes all decorative pose animation, including retarget easing.
-                x.Value=x.Target;y.Value=y.Target;z.Value=z.Target;yaw.Value=yaw.Target;scale.Value=scale.Target;
-                x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;
+                x.Value=x.Target;y.Value=y.Target;z.Value=z.Target;yaw.Value=yaw.Target;if(reducedMotion||role!=MotionRole.Workspace)scale.Value=scale.Target;else scale.Step(dt,Mathf.Lerp(.12f,.25f,Mathf.Clamp01((targetScale/Mathf.Max(.000001f,PanelAnchorReferenceScale)-1)/3)));
+                x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=0;if(reducedMotion||role!=MotionRole.Workspace)scale.Velocity=0;
             }
             else {x.Step(dt,response);y.Step(dt,response);z.Step(dt,response);yaw.Step(dt,response);scale.Step(dt,response);}
             if(fullRotation){if(reducedMotion || manipulating&&!smoothRotationWhileManipulating)rotation.Reset(targetRotation);else rotation.Step(targetRotation,dt,role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFacingSettle:response);}
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
-            transform.SetPositionAndRotation(new Vector3((float)x.Value,(float)y.Value,(float)z.Value),fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0));
+            var poseRotation=fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0);var posePosition=new Vector3((float)x.Value,(float)y.Value,(float)z.Value);
+            if(role==MotionRole.Workspace&&HasScalePivot&&settlingScalePivot){posePosition+=poseRotation*(ScalePivotLocal*(targetScale-(float)scale.Value));if(scale.AtRest)settlingScalePivot=false;}
+            transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*(float)scale.Value;
         }
     }

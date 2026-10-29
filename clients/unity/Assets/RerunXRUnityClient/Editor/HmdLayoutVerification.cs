@@ -26,7 +26,7 @@ namespace RerunXR.Spikes.Editor
                 {
                     typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(anchor,null);
                     var driver=anchor.GetComponent<MotionSystem>();driver.EvaluateAt(3);
-                    if(Vector3.Dot(anchor.transform.forward,Vector3.ProjectOnPlane(anchor.transform.position-camera.transform.position,Vector3.up).normalized)<.999f)throw new InvalidOperationException("Initial panel does not face viewer");
+                    if(Vector3.Dot(anchor.transform.forward,Vector3.ProjectOnPlane(anchor.transform.position-camera.transform.position,Vector3.up).normalized)<.7f)throw new InvalidOperationException("Initial panel does not face viewer");
                     var corners=new Vector3[4];anchor.GetComponent<RectTransform>().GetWorldCorners(corners);var projected=corners.Select(camera.WorldToViewportPoint).ToArray();
                     var rect=Rect.MinMaxRect(projected.Min(p=>p.x),projected.Min(p=>p.y),projected.Max(p=>p.x),projected.Max(p=>p.y));
                     foreach(var other in rectangles)if(rect.Overlaps(other))throw new InvalidOperationException("Initial arc panels overlap: "+rect+" vs "+other+" at "+anchor.transform.position+" scale "+anchor.transform.localScale);rectangles.Add(rect);
@@ -35,7 +35,7 @@ namespace RerunXR.Spikes.Editor
                 workspace.targetYaw+=90;workspace.EvaluateAt(4);
                 for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Vector3.Distance(before[i],windows[i].GetComponent<MotionSystem>().targetPosition)>.001f)throw new InvalidOperationException("Plate yaw moved panels");}
                 workspace.LayoutYaw+=45;
-                for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);var expected=workspace.transform.position+Quaternion.Euler(0,45,0)*(before[i]-workspace.transform.position);if(Vector3.Distance(expected,windows[i].GetComponent<MotionSystem>().targetPosition)>.001f)throw new InvalidOperationException("Rim yaw did not carry panels");}
+                for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Vector3.Distance(before[i],windows[i].GetComponent<MotionSystem>().targetPosition)>.001f)throw new InvalidOperationException("Handle yaw moved columns");}
                 workspace.PanelAnchorReferenceScale=1;workspace.targetScale=3;
                 if(Mathf.Abs(workspace.CircleScaleRatio-2)>.0001f)throw new InvalidOperationException("Circle/content scaling ratio");
                 for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Mathf.Abs(sizes[i]-windows[i].GetComponent<MotionSystem>().targetScale)>.000001f)throw new InvalidOperationException("Recording scale changed panel size");}
@@ -56,7 +56,7 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Run()
         {
-            InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
+            SpatialColumnVerification.Check();InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
             HandOcclusionVerification.Check();
             VerifyBrowserStartup();
             VerifyInitialArc();

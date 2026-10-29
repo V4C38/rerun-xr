@@ -61,6 +61,11 @@ namespace RerunXR.Presentation
         {
             using(var sha=SHA256.Create())using(var input=File.OpenRead(path))return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
         }
+        BundledRecordingInfo openingExample;
+        void ResetExamplePresentation(){ActiveExampleTitle=openingExample?.Title;ActiveExampleDescription=openingExample?.Description;InitialExampleScale=openingExample?.Id=="urdf"?1.5f:1;}
+        public string ActiveExampleTitle {get;private set;}
+        public string ActiveExampleDescription {get;private set;}
+        public float InitialExampleScale {get;private set;}=1;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
         {
             var entry=BundledRecordings.SingleOrDefault(e=>e.Id==recording?.Id&&e.ManifestIdentity==recording.ManifestIdentity)??throw new ArgumentException("Unknown bundled example",nameof(recording));
@@ -75,7 +80,7 @@ namespace RerunXR.Presentation
                 if(ExampleFileHash(Path.Combine(root,"manifest.json"))!=entry.ManifestIdentity)throw new InvalidDataException("Bundled example cache identity differs from its pinned manifest");
             }
             finally{exampleExtraction.Release();}
-            await OpenLocalPackageAsync(root,cancellation,entry.Preview);
+            openingExample=entry;try{await OpenLocalPackageAsync(root,cancellation,entry.Preview);}finally{openingExample=null;}
         }
         async Task ExtractBundledExample(BundledRecordingInfo entry,string destination,CancellationToken cancellation)
         {

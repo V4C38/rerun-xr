@@ -143,7 +143,7 @@ namespace RerunXR.Presentation
         public bool PanelDragActive=>(pointerGrab!=null&&pointerGrab.Grabbed)||(windowGrab?.Captured??false);
         void EndPointerGrab(){if(pointerGrab!=null)pointerGrab.EndGrab();pointerGrab=null;}
         void Awake(){eyeStarted=Time.realtimeSinceStartupAsDouble;InitializeGaze();}
-        void Start(){InitializeGaze();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
+        void Start(){InitializeGaze();if(GetComponent<WorkspaceOverview>()==null)gameObject.AddComponent<WorkspaceOverview>();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
         void Update()
         {
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
@@ -290,7 +290,7 @@ namespace RerunXR.Presentation
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
-            presenter.Manipulator?.mapBase?.PointerHover(ray);
+            var circle=presenter.Manipulator;circle?.mapBase?.PointerHover(circle.WorkspaceRaycast(ray,out var distanceToDisc)&&NearestUiDistance(ray)>distanceToDisc?ray:default);
             var wristPanel=GetComponent<WristTimeline>()?.Panel;
             if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;
             if(panel!=wristPanel)wristPanel?.Release();else presenter.Timeline?.Release();

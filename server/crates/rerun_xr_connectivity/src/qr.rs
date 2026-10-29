@@ -28,7 +28,7 @@ pub fn svg(text: &str) -> Result<String> {
     Ok(QrCode::new(text.as_bytes())?
         .render::<svg::Color>()
         .quiet_zone(true)
-        .min_dimensions(320, 320)
+        .min_dimensions(512, 512)
         .build())
 }
 pub fn terminal(text: &str) -> Result<String> {

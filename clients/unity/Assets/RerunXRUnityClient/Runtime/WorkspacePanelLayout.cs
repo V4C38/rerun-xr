@@ -1,49 +1,33 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using UnityEngine;
 namespace RerunXR.Presentation
 {
-    // A bounded, deterministic flow layout. User positions are obstacles, never solver outputs.
     internal static class WorkspacePanelLayout
     {
-        static float cachedYaw,cachedScale;static Vector3 cachedOrigin;
-        static MotionSystem cachedWorkspace;static int cachedFrame=-1,cachedCount=-1;
-        static readonly Dictionary<PanelGrabAnchor,Vector3> positions=new Dictionary<PanelGrabAnchor,Vector3>();
+        sealed class Rig {public float Yaw,Velocity,Radius;public int Frame=-1;public readonly Dictionary<string,Vector3> Slots=new Dictionary<string,Vector3>();public int Left,Right,Center;}
+        static readonly Dictionary<MotionSystem,Rig> rigs=new Dictionary<MotionSystem,Rig>();
+        static Rig Get(MotionSystem workspace)
+        {
+            if(!rigs.TryGetValue(workspace,out var rig)){rig=new Rig();rigs[workspace]=rig;var camera=Camera.main;var away=workspace.PanelOrigin-(camera!=null?camera.transform.position:workspace.PanelOrigin-Vector3.forward);rig.Yaw=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;rig.Radius=Mathf.Max(1.1f,workspace.theme.baseRadius*workspace.CircleScaleRatio+.45f);}
+            if(rig.Frame!=Time.frameCount){rig.Frame=Time.frameCount;var camera=Camera.main;if(camera!=null){var away=workspace.PanelOrigin-camera.transform.position;float target=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;if(workspace.reducedMotion)rig.Yaw=target;else if(Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))>3||Mathf.Abs(rig.Velocity)>.01f)rig.Yaw=Mathf.SmoothDampAngle(rig.Yaw,target,ref rig.Velocity,1,30,Time.unscaledDeltaTime);}}
+            return rig;
+        }
+        internal static Quaternion Orientation(PanelGrabAnchor anchor){var id=anchor.PreferenceIdentity.ToLowerInvariant();bool center=anchor.ReservedSlot||id.Contains("image")||id.Contains("video")||id.Contains("depth");return Heading(anchor.Workspace)*Quaternion.Euler(0,center?0:id.Contains("entities")?-35:35,0);}
+        internal static Quaternion Heading(MotionSystem workspace)=>Quaternion.Euler(0,Get(workspace).Yaw,0);
+        internal static void Reset(MotionSystem workspace){rigs.Remove(workspace);}
         internal static Vector3 Resolve(PanelGrabAnchor anchor)
         {
-            var workspace=anchor.Workspace;
-            var facing=Quaternion.Euler(0,workspace.LayoutYaw,0);
-            var origin=workspace.PanelOrigin;
-            var all=PanelGrabAnchor.Active.Where(a=>a!=null&&a.Workspace==workspace&&a.TargetVisible&&a.Driver.role!=MotionRole.Timeline).OrderBy(a=>a.PersistenceKey,StringComparer.Ordinal).ToList();
-            if(cachedWorkspace==workspace&&cachedCount==all.Count&&cachedYaw==workspace.LayoutYaw&&cachedScale==workspace.targetScale&&cachedOrigin==origin&&(cachedFrame==Time.frameCount||all.Any(a=>a.Grabbed))&&positions.TryGetValue(anchor,out var cached))return cached;
-            cachedYaw=workspace.LayoutYaw;cachedScale=workspace.targetScale;cachedOrigin=origin;cachedWorkspace=workspace;cachedFrame=Time.frameCount;cachedCount=all.Count;positions.Clear();
-            var entries=all.Find(a=>a.PreferenceIdentity=="arc-v2:entities");
-            var automatic=all.Where(a=>!a.ManualPlacement&&!a.ReservedSlot&&a!=entries).ToList();
-            var radius=Mathf.Max(workspace.theme.mapDistance+workspace.theme.baseRadius*workspace.CircleScaleRatio,all.Count>0?all.Max(a=>a.PhysicalSize.x+.08f)*2.8f:1.1f);
-            radius=Mathf.Round(radius/.02f)*.02f;
-            var occupied=new List<Bounds>();
-            foreach(var a in all.Where(a=>a.ManualPlacement))occupied.Add(new Bounds(Quaternion.Inverse(facing)*(a.transform.position-origin),new Vector3(a.PhysicalSize.x+.08f,a.PhysicalSize.y+.08f,.15f)));
-            Vector3 answer=anchor.transform.position;
-            var ordered=new List<PanelGrabAnchor>();if(entries!=null&&!entries.ManualPlacement)ordered.Add(entries);
-            ordered.AddRange(all.Where(a=>a.ReservedSlot&&!a.ManualPlacement));ordered.AddRange(automatic);
-            int left=0,right=0;
-            foreach(var a in ordered)
+            if(!anchor.TargetVisible)return anchor.SourcePosition;var workspace=anchor.Workspace;var rig=Get(workspace);
+            if(!rig.Slots.TryGetValue(anchor.DockGroup??anchor.PersistenceKey,out var slot))
             {
-                var size=a.PhysicalSize;Vector3 p;
-                if(a.ReservedSlot)p=new Vector3(0,.15f+size.y/2,radius);
-                else
-                {
-                    bool useLeft=a==entries||left<=right;int index=useLeft?left++:right++;
-                    float angle=(useLeft?-1:1)*(20+index%3*25)*Mathf.Deg2Rad;
-                    float r=Mathf.Max(radius,(size.x+.08f)*2);
-                    p=new Vector3(Mathf.Sin(angle)*r,.3f+index/3*(size.y+.12f),-workspace.theme.mapDistance+Mathf.Cos(angle)*r);
-                }
-                var box=new Bounds(p,new Vector3(size.x+.08f,size.y+.08f,.15f));
-                for(int attempt=0;attempt<128&&occupied.Any(b=>b.Intersects(box));attempt++) {p.y+=.04f;box.center=p;}
-                occupied.Add(box);positions[a]=origin+facing*p;if(a==anchor)answer=positions[a];
+                var identity=anchor.PreferenceIdentity.ToLowerInvariant();var size=anchor.PhysicalSize;
+                bool center=anchor.ReservedSlot||identity.Contains("image")||identity.Contains("video")||identity.Contains("depth");
+                if(center){int index=anchor.ReservedSlot?0:++rig.Center;slot=new Vector3(0,anchor.ReservedSlot?.93f:.45f-(index-1)*.45f,rig.Radius);}
+                else {bool left=identity.Contains("entities");int index=left?rig.Left++:rig.Right++;int row=index%2,column=index/2;float width=Mathf.Max(.6f,size.x+.08f);var side=Quaternion.Euler(0,left?-35:35,0);slot=new Vector3((left?-1:1)*(.65f+width*.5f),.72f-row*Mathf.Max(.4f,size.y+.08f),rig.Radius-.24f)+side*Vector3.right*((left?-1:1)*column*width);}
+                rig.Slots[anchor.DockGroup??anchor.PersistenceKey]=slot;
             }
-            return answer;
+            return workspace.PanelOrigin+Heading(workspace)*slot;
         }
     }
 }

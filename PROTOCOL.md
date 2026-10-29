@@ -904,3 +904,26 @@ leases, prepare source pages again, or emit another intent. Remote updates omit
 the flag. If present the flag must be boolean; stale revisions remain ignored.
 
 Prepared bar query dependencies: bar chart descriptors may additionally include `source_components`, keyed by component identifier. Each entry carries the resolved native `source_time` (null for static data) and `source_row_id`. These indices preserve dependencies for prepared query invalidation, including changes outside the currently reduced X window. The existing original values provenance and bar geometry fields retain their meanings; binary framing is unchanged. Consumers that do not use prepared queries can ignore the additional metadata.
+
+
+### Compact headset QR bootstrap
+
+The host status page and terminal now encode `rerun-xr://HOST:PORT/q?c=CAPABILITY&fp=SHA256`.
+`CAPABILITY` is a random 128-bit capability scoped to this server run, encoded as
+22 unpadded base64url characters. `SHA256` is the existing 256-bit TLS leaf
+fingerprint encoded as 43 unpadded base64url characters. The parser also accepts
+the equivalent 32/64-character hexadecimal forms. This compact
+format omits the long source identity and session token from the optical payload.
+It uses the same advertised authority and TLS listener as the WebSocket endpoint.
+
+The scanner validates the fingerprint before sending `POST /pair/qr` over HTTPS,
+with JSON `{"code":"HEX_CAPABILITY"}` (the same 128 bits in 32 hexadecimal characters). A valid capability returns `{"uri":"LEGACY_URI"}`;
+the client validates the returned endpoint/fingerprint, then uses the existing
+source/server identity and bearer-token handshake. Redirects are disabled. Requests
+and responses retain the 8192-byte pairing bound, no-store policy, and a shared
+30-attempt/minute limit. Capability rotation occurs on server restart; an old or
+incorrect capability never releases credentials. The capability is excluded from
+credential serialization and must not be logged. No external URL shortener is used.
+
+Legacy full credential QR URIs remain accepted. Computer/PIN pairing is unchanged.
+A newer compact QR requires a supporting client; older clients can still pair by PIN.

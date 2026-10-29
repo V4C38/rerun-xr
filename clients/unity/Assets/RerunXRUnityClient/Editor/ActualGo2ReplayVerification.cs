@@ -20,12 +20,12 @@ namespace RerunXR.Spikes.Editor
     {
         const string Active="rerunxr.actual.go2.replay",Deadline="rerunxr.actual.go2.deadline";
         static int stage,stable;static Task work;static long first,last,initialUploads;static double playStarted,diagnosticAt;
-        static Vector3 robotStart;static uint robotIndex;static float robotMovement;static bool endRestart;
+        static Vector3 robotStart;static uint robotIndex;static float robotMovement;static bool endRestart;static long restartUploads;static long restartCursor;
         static string[] populatedPaths=Array.Empty<string>(),emptyPaths=Array.Empty<string>();
         static ulong[] initialIds;static string identity;static readonly HashSet<ulong> shownCamera=new HashSet<ulong>();
         static long plotCursor,plotScene,plotEnd;static bool queriedPlots,immediateLookahead;
         static long peakStaging,peakPixels,peakFramed,playCompletedUploads;static double playElapsed,playSampleAt,bufferingSeconds,suspendedSeconds,actualSpeed;static bool menuFlow;
-        static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone-unity");
+        static string Output=>Environment.GetEnvironmentVariable("RERUN_XR_GO2_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone-unity");
         static string Control=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_CONTROL_DIR");
         static bool Switches=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_SWITCH")=="1";
         static ActualGo2ReplayVerification(){EditorApplication.update+=Update;}
@@ -79,7 +79,7 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source="unchanged authentic Go2 recording",package_identity=identity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,camera_production_texture_and_plane=true,textured_costmap=true,points_and_coordinate_axes=true,source_scalar_channels=4,forward_reverse_identity=true,completed_image_uploads_during_local_playback=playCompletedUploads,presented_camera_identities=shownCamera.Count,source_playback_seconds=(last-first)/1e9,wall_playback_seconds=playElapsed,requested_speed=1.0,actual_speed=actualSpeed,buffering_wall_seconds=bufferingSeconds,suspended_wall_seconds=suspendedSeconds,peak_framed_bytes=peakFramed,peak_staging_bytes=peakStaging,peak_resident_pixels=peakPixels,covered_presented_cursor=true,same_update_single_lookahead=immediateLookahead,basic_application_navigation=menuFlow,normalized_plot_query_rendered=queriedPlots,normalized_populated_source_paths=populatedPaths,normalized_source_empty_paths=emptyPaths,rendered_robot_source_movement_metres=robotMovement,play_at_end_restarts=endRestart,source_switches=Switches?new[]{"local","host","local"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",source="unchanged authentic Go2 recording",package_identity=identity,interval=new[]{first.ToString(),last.ToString()},offline_no_host_dependency=true,camera_production_texture_and_plane=true,textured_costmap=true,points_and_coordinate_axes=true,source_scalar_channels=4,forward_reverse_identity=true,completed_image_uploads_during_local_playback=playCompletedUploads,presented_camera_identities=shownCamera.Count,source_playback_seconds=(last-first)/1e9,wall_playback_seconds=playElapsed,requested_speed=1.0,actual_speed=actualSpeed,buffering_wall_seconds=bufferingSeconds,suspended_wall_seconds=suspendedSeconds,peak_framed_bytes=peakFramed,peak_staging_bytes=peakStaging,peak_resident_pixels=peakPixels,covered_presented_cursor=true,same_update_bounded_lookahead=immediateLookahead,basic_application_navigation=menuFlow,normalized_plot_query_rendered=queriedPlots,normalized_populated_source_paths=populatedPaths,normalized_source_empty_paths=emptyPaths,rendered_robot_source_movement_metres=robotMovement,play_at_end_restarts=endRestart,source_switches=Switches?new[]{"local","host","local"}:new[]{"local"},hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_ACTUAL_GO2_REPLAY_PASS");EditorApplication.Exit(0);
         }
         static void Update()
@@ -89,7 +89,7 @@ namespace RerunXR.Spikes.Editor
             {
                 Need(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0")),"deadline at stage "+stage);
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.points?.Residency==null)return;
-                if(EditorApplication.timeSinceStartup>=diagnosticAt){diagnosticAt=EditorApplication.timeSinceStartup+1;File.WriteAllText(Path.Combine(Output,"progress.json"),JsonConvert.SerializeObject(new{stage,p.Ready,p.Loading,p.Status,p.PresentationError,work=work?.Status.ToString(),local=p.Session?.LocalReplayDiagnostics,cursor=p.Session?.Timeline.Current.t,presented_cursor=p.TimelinePresentedCursor,camera_frames=shownCamera.Count,completed_images=p.images.CompletedUploadCount}));}
+                if(EditorApplication.timeSinceStartup>=diagnosticAt){diagnosticAt=EditorApplication.timeSinceStartup+1;File.WriteAllText(Path.Combine(Output,"progress.json"),JsonConvert.SerializeObject(new{stage,playing_intent=p.TimelinePlayingIntent,seek_pending=p.TimelineSeekPending,requested=p.RequestedCursor,p.Ready,p.Loading,p.Status,p.PresentationError,work=work?.Status.ToString(),local=p.Session?.LocalReplayDiagnostics,cursor=p.Session?.Timeline.Current.t,presented_cursor=p.TimelinePresentedCursor,camera_frames=shownCamera.Count,completed_images=p.images.CompletedUploadCount}));}
                 if(work!=null){if(!work.IsCompleted)return;work.GetAwaiter().GetResult();work=null;}
                 Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation failed");
                 if(stage==0)
@@ -117,8 +117,8 @@ namespace RerunXR.Spikes.Editor
                         if(p.Session.PresentedRevision!=presented)
                         {
                             Need(p.Session.PresentedRevision==revision&&p.Session.Scene.Cursor==due.Cursor,"owner published a stale or future candidate");
-                            Need(p.Session.QueryGeneration==query+1,"coherent commit did not immediately schedule exactly one lookahead");
-                            Need(p.Session.PendingLocalFrame==null||p.Session.PendingLocalFrame.Cursor==due.NextCursor,"lookahead skipped the next source boundary");immediateLookahead=true;
+                            Need(p.Session.QueryGeneration==query,"Coherent playback unnecessarily restarted preparation generation");var futureStates=(int)p.Session.LocalReplayDiagnostics["future_states"];Need(futureStates>=1&&futureStates<=2,"Coherent commit did not retain bounded preparation ahead");
+                            Need(p.Session.PendingLocalFrame==null||p.Session.PendingLocalFrame.Cursor>=due.NextCursor,"lookahead skipped the next source boundary");immediateLookahead=true;
                         }
                     }
                     if(immediateLookahead){work=RewindAfterSchedulingRegression(p);stage=3;stable=0;}return;
@@ -126,6 +126,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==5){if(!File.Exists(Path.Combine(Control,"host-ready")))return;p.endpoint=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_URL");p.token=Environment.GetEnvironmentVariable("RERUN_XR_TEST_HOST_TOKEN");p.Connect();stage=6;return;}
                 if(stage==6){if(!p.Ready||p.Session?.IsLocal!=false||p.Session.Layout==null)return;work=ConfigureHost(p);stage=7;stable=0;return;}
                 if(stage==8){if(!File.Exists(Path.Combine(Control,"host-stopped")))return;work=p.OpenLocalPackageAsync(Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE"),CancellationToken.None,true);stage=9;stable=0;return;}
+                if(stage==13){if(p.Session.Timeline.Current.t>=last||p.Session.Timeline.Current.mode!="playing"||p.Session.Scene.Cursor<=restartCursor||p.images.CompletedUploadCount<=restartUploads+1)return;endRestart=true;work=RewindAfterSchedulingRegression(p);stage=14;stable=0;return;}
                 if(!Settled(p)||++stable<4)return;
                 if(stage==1)
                 {
@@ -170,9 +171,8 @@ namespace RerunXR.Spikes.Editor
                     playCompletedUploads=p.images.CompletedUploadCount-initialUploads;playElapsed=EditorApplication.timeSinceStartup-playStarted;
                     File.WriteAllText(Path.Combine(Output,"local-playback-trace.json"),JsonConvert.SerializeObject(new{frequency=ReplayTrace.Frequency,capacity=ReplayTrace.Capacity,dropped=ReplayTrace.Dropped,events=ReplayTrace.Snapshot().Select(e=>new{sequence=e.Sequence,ticks=e.Ticks,stage=e.Stage.ToString(),source=e.Source,query=e.Query,request=e.Request,cursor=e.Cursor,resource=e.Resource,value=e.Value})},Formatting.None));ReplayTrace.Enable(false);
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-local-end.png"));
-                    long? coherentEnd=p.Session.Scene.Cursor;p.TogglePlayback();Need(p.Session.Scene.Cursor==coherentEnd,"restart replaced the coherent front before staging");stage=13;stable=0;return;
+                    restartUploads=p.images.CompletedUploadCount;restartCursor=first;long? coherentEnd=p.Session.Scene.Cursor;p.TogglePlayback();Need(p.Session.Scene.Cursor==coherentEnd,"restart replaced the coherent front before staging");stage=13;stable=0;return;
                 }
-                if(stage==13){if(p.Session.Timeline.Current.t>=last||p.Session.Timeline.Current.mode!="playing")return;endRestart=true;work=RewindAfterSchedulingRegression(p);stage=14;stable=0;return;}
                 if(stage==14){CheckRendering(p,true);if(!Switches){Finish(p);return;}Directory.CreateDirectory(Control);File.WriteAllText(Path.Combine(Control,"host-start.request"),"");stage=5;stable=0;return;}
                 if(stage==7){if(p.Session.Scene.Cursor!=first)return;CheckRendering(p,false);Go2ReplayVerification.Capture(p,Path.Combine(Output,"actual-host.png"),true);File.WriteAllText(Path.Combine(Control,"host-stop.request"),"");stage=8;stable=0;return;}
                 if(stage==9){CheckRendering(p,true);Need(initialIds.SequenceEqual(Ids(p)),"host→local retained another source identity");Finish(p);}

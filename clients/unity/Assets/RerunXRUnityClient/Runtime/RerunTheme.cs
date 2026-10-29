@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
         public Color graphRange = new Color32(212,219,255,255), graphOutside = new Color32(191,191,191,255), cursor = Color.white;
         public float bodySize=12.5f, smallSize=10.5f, h3Size=16, h4Size=13, eyebrowSize=11;
         public float minimumControlSize=60, controlGap=8, panelFacingSettle=1f;
-        public float titleBarHeight=24, listItemHeight=24, viewPadding=12, panelMargin=16;
+        public float titleBarHeight=40, listItemHeight=24, viewPadding=12, panelMargin=16;
         public float radiusPanel=10, radiusWell=6, radiusChip=4, hairline=1, selectionWorldWidth=.001f;
         public float settle=.45f, exit=.30f, xrScale=1.6f;
         public float baseOpacity=.85f, baseRadius=.3f, baseThickness=.002f, baseGridSpacing=.05f;

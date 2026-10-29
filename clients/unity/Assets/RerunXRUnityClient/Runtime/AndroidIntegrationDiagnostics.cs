@@ -83,6 +83,7 @@ namespace RerunXR.Presentation
                 }
                 var timelinePanel=presenter.Timeline;
                 if(timelinePanel!=null&&pointer!=null){var plane=new Plane(timelinePanel.transform.forward,timelinePanel.transform.position);if(plane.Raycast(pointer.LastRay,out var hit))report["timeline_ray_local"]=Vector(timelinePanel.transform.InverseTransformPoint(pointer.LastRay.GetPoint(hit)));}
+                report["volume_resolution_scale"]=presenter.volumes?.ResolutionScale;report["volume_steps"]=presenter.volumes?.MaximumSteps;report["gpu_seconds"]=presenter.volumes?.LastGpuSeconds;report["gpu_budget_seconds"]=presenter.volumes?.GpuBudgetSeconds;
                 report["image_waiting_decodes"]=presenter.images?.WaitingDecodes??0;report["image_apply_ms"]=presenter.images?.LastApplyMilliseconds??0;
                 report["reduced_motion"]=presenter.ReducedMotion;
                 report["local_replay"]=session?.IsLocal==true?session.LocalReplayDiagnostics:null;

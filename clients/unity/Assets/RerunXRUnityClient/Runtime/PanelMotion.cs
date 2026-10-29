@@ -11,11 +11,13 @@ namespace RerunXR.Presentation
         public static string PersistenceScope="default";
         static readonly Dictionary<uint,PanelGrabAnchor> viewAnchors=new Dictionary<uint,PanelGrabAnchor>();
         public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null?a.transform:null;
+        static readonly Dictionary<uint,string> dockGroups=new Dictionary<uint,string>();
         static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
         static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();
         public static int PreferenceKeyCacheCount=>preferenceViewKeys.Count;
         public static void SetPreferenceViews(JObject blueprint)
         {
+            dockGroups.Clear();if(blueprint?["containers"] is JArray containers)foreach(var container in containers.OfType<JObject>())if((string)container["kind"]=="Tabs"&&container["children"] is JArray children)foreach(var child in children.OfType<JObject>())if(child["view_id"]?.Type==JTokenType.Integer&&uint.TryParse(child["view_id"].ToString(),out var grouped))dockGroups[grouped]="tabs:"+container["container_id"];
             if(blueprint==null){viewAnchors.Clear();preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
             preferenceViews.Clear();preferenceViewKeys.Clear();
             if(!(blueprint?["views"]is JArray views))return;if(views.Count>65536)throw new InvalidOperationException("View metadata exceeds preference inventory bound");
@@ -32,7 +34,7 @@ namespace RerunXR.Presentation
             var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             if(viewAnchors.Count>=128)viewAnchors.Clear();viewAnchors[viewId]=anchor;
-            anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
+            anchor.DockGroup=(role=="image"||role=="depth"||role=="video")&&dockGroups.TryGetValue(viewId,out var group)?group:null;anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
         }
 
         static readonly List<PanelGrabAnchor> visibleAnchors=new List<PanelGrabAnchor>();
@@ -87,6 +89,8 @@ namespace RerunXR.Presentation
         /// <summary>Register a panel anchor once; only its MotionSystem subsequently writes its pose.</summary>
         public static MotionSystem Apply(Transform panel,MotionSystem workspace,Vector3 target,Quaternion rotation,float scale,bool visible,int order=0)
         {
+            var identity=panel.GetComponent<PanelGrabAnchor>()?.PreferenceIdentity??"";var chrome=panel.GetComponent<RerunPanelChrome>();
+            if(chrome!=null){float width=chrome.PanelSize.x*.75f;bool image=identity.IndexOf("image",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("video",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("depth",StringComparison.OrdinalIgnoreCase)>=0;bool graph=identity.IndexOf("plot",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("graph",StringComparison.OrdinalIgnoreCase)>=0;if(image)scale=.5f/width;else if(graph)scale=.5f/width;else if(!identity.Contains("overview")&&!identity.Contains("entities"))scale=.55f/width;}
             var motion=panel.GetComponent<MotionSystem>();
             var fresh=motion==null;
             if(fresh)motion=panel.gameObject.AddComponent<MotionSystem>();

@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Linq;
 using System.Threading.Tasks;
 using RerunXR.Client.Connectivity;
 using UnityEngine;
@@ -9,7 +10,7 @@ namespace RerunXR.Presentation.Connectivity
     /// <summary>One camera, one decode task, reused pixels/luma; no frame upload.</summary>
     public sealed class CameraQrScanner:MonoBehaviour
     {
-        public const int MaximumCameraPixels=1280*720;
+        public const int MaximumCameraPixels=1024*1024;
         readonly QrFrameDecoder decoder=new QrFrameDecoder();
         ByteDance.PICO.CameraPack.PXR_CamTextureManager picoCamera;
         RenderTexture captureTarget;Texture2D capturePixels;
@@ -46,7 +47,7 @@ namespace RerunXR.Presentation.Connectivity
             while(version==generation&&!picoCamera.IsSupported&&Time.unscaledTime<readyUntil)yield return null;
             if(version!=generation)yield break;
             if(!picoCamera.IsSupported){var result=ByteDance.PICO.XR.PXR_CameraImage.GetAvailableCameras(out var available);Debug.Log("XR_QR_CAPABILITY "+result+" cameras="+(available?.Length??0));Unavailable("Camera could not start ("+result+"). Retry scanning or use Computer + PIN.");yield break;}
-            var modes=picoCamera.GetSupportedResolutions();var size=modes!=null&&modes.Length>0?modes[0]:new Vector2Int(640,640);var rates=picoCamera.GetSupportedFPS();var rate=rates!=null&&rates.Length>0?rates[0]:ByteDance.PICO.CameraPack.PXRCameraFPS.FPS30;
+            var modes=picoCamera.GetSupportedResolutions();var size=modes!=null&&modes.Length>0?modes.OrderBy(mode=>Mathf.Abs(Mathf.Log(Mathf.Max(1,mode.x)/(float)Mathf.Max(1,mode.y)))).ThenBy(mode=>Mathf.Abs(Mathf.Max(mode.x,mode.y)-1024)).First():new Vector2Int(640,640);var rates=picoCamera.GetSupportedFPS();var rate=rates!=null&&rates.Length>0?(rates.Contains(ByteDance.PICO.CameraPack.PXRCameraFPS.FPS30)?ByteDance.PICO.CameraPack.PXRCameraFPS.FPS30:rates[0]):ByteDance.PICO.CameraPack.PXRCameraFPS.FPS30;
             picoCamera.OpenCameraAsync(ByteDance.PICO.CameraPack.PXRCameraEye.Left,rate,size);
             started=Time.unscaledTime;nextCapture=started;StateTo(CameraScanState.Starting,"Starting headset camera…");yield break;
 #else
@@ -69,7 +70,7 @@ namespace RerunXR.Presentation.Connectivity
             {
                 if(!picoCamera.IsPlaying){if(Time.unscaledTime-started>10)Unavailable("Camera startup timed out. Use the host IP and PIN.");return;}
                 if(pending!=null||Time.unscaledTime<nextCapture)return;nextCapture=Time.unscaledTime+1;
-                if(captureTarget==null){var source=picoCamera.Texture;float scale=Mathf.Min(1,1280f/Mathf.Max(1,source.width),720f/Mathf.Max(1,source.height));int captureWidth=Mathf.Max(1,Mathf.RoundToInt(source.width*scale)),captureHeight=Mathf.Max(1,Mathf.RoundToInt(source.height*scale));captureTarget=new RenderTexture(captureWidth,captureHeight,0);captureTarget.Create();capturePixels=new Texture2D(captureWidth,captureHeight,TextureFormat.RGBA32,false);}
+                if(captureTarget==null){var source=picoCamera.Texture;float scale=Mathf.Min(1,1024f/Mathf.Max(1,source.width),1024f/Mathf.Max(1,source.height));int captureWidth=Mathf.Max(1,Mathf.RoundToInt(source.width*scale)),captureHeight=Mathf.Max(1,Mathf.RoundToInt(source.height*scale));captureTarget=new RenderTexture(captureWidth,captureHeight,0);captureTarget.Create();capturePixels=new Texture2D(captureWidth,captureHeight,TextureFormat.RGBA32,false);}
                 var previous=RenderTexture.active;
                 try{Graphics.Blit(picoCamera.Texture,captureTarget);RenderTexture.active=captureTarget;capturePixels.ReadPixels(new Rect(0,0,captureTarget.width,captureTarget.height),0,0);capturePixels.Apply();pixels=capturePixels.GetPixels32();PrepareFrame(pixels,captureTarget.width,captureTarget.height,0,false,ref luma,out var w,out var h);var copy=luma;decodeGeneration=generation;pending=Task.Run(()=>decoder.Decode(copy,w,h));StateTo(CameraScanState.Scanning,"Look at the server QR code.");}
                 catch(Exception){Unavailable("Camera capture failed. Use the host IP and PIN.");}
@@ -93,7 +94,7 @@ namespace RerunXR.Presentation.Connectivity
         public static void PrepareFrame(Color32[] rgba,int width,int height,int rotation,bool mirrored,ref byte[] output,out int outWidth,out int outHeight)
         {
             if(width<1||height<1||(long)width*height>MaximumCameraPixels||rgba==null||rgba.Length!=(long)width*height||rotation!=0&&rotation!=90&&rotation!=180&&rotation!=270)throw new ArgumentException("Camera frame exceeds scan bounds");
-            var stride=Math.Max(1,Math.Max((width+639)/640,(height+639)/640));while(((width+stride-1)/stride)*((height+stride-1)/stride)>QrFrameDecoder.MaximumPixels)stride++;
+            var stride=Math.Max(1,Math.Max((width+1023)/1024,(height+1023)/1024));while(((width+stride-1)/stride)*((height+stride-1)/stride)>QrFrameDecoder.MaximumPixels)stride++;
             var columns=(width+stride-1)/stride;var rows=(height+stride-1)/stride;
             outWidth=rotation==90||rotation==270?rows:columns;outHeight=rotation==90||rotation==270?columns:rows;
             var length=checked(outWidth*outHeight);if(output==null||output.Length!=length)output=new byte[length];

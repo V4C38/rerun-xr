@@ -22,7 +22,7 @@ namespace RerunXR.Spikes.Editor
                 sphere.SetActive(false);var reference=Read();sphere.SetActive(true);var masked=Read();
                 if(reference[64*128+64].a<240)throw new InvalidOperationException("UI alpha reference was not opaque");
                 if(masked[64*128+64].a>16||masked[64*128+16].a<240)throw new InvalidOperationException("Hand depth does not reveal passthrough through UI");
-                if(!System.Array.Exists(masked,p=>p.a>16&&p.a<240))throw new InvalidOperationException("Hand edge has no fractional MSAA coverage");
+                if(System.Linq.Enumerable.Count(System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Select(masked,p=>p.a)))<8)throw new InvalidOperationException("Hand edge has no fractional MSAA coverage");
                 var output=Environment.GetEnvironmentVariable("RERUN_XR_WINDOW_OUTPUT");if(output!=null){Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"hand-depth-mask.png"),pixels.EncodeToPNG());}
                 Debug.Log("RERUN_XR_HAND_DEPTH_PASS UI is masked without painting a virtual hand");
             }

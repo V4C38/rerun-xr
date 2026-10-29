@@ -26,18 +26,18 @@ namespace RerunXR.Presentation
                     if(hand.GetJoint(XRHandJointID.IndexProximal).TryGetPose(out var a)&&hand.GetJoint(XRHandJointID.LittleProximal).TryGetPose(out var b))width=Mathf.Clamp(Vector3.Distance(a.position,b.position),.055f,.11f);
                     if(hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out var wrist)&&hand.GetJoint(XRHandJointID.MiddleProximal).TryGetPose(out var middle))length=Mathf.Clamp(Vector3.Distance(wrist.position,middle.position),.065f,.13f);
                     var origin=camera.transform.parent;
-                    joints[jointCount++]=Matrix4x4.TRS(origin.TransformPoint(palm.position),origin.rotation*palm.rotation,new Vector3(width,.02f,length));
+                    joints[jointCount++]=Matrix4x4.TRS(origin.TransformPoint(palm.position),origin.rotation*palm.rotation,new Vector3(width*.9f,.018f,length*.9f));
                 }
                 for(int index=1;index<=26;index++)
                 {
                     var joint=hand.GetJoint((XRHandJointID)index);if(!joint.TryGetPose(out var pose))continue;
                     var position=camera.transform.parent.TransformPoint(pose.position);
                     float radius=joint.TryGetRadius(out var measured)?Mathf.Clamp(measured,.004f,.018f):.007f;
-                    joints[jointCount++]=Matrix4x4.TRS(position,Quaternion.identity,Vector3.one*(radius*1.7f));
+                    joints[jointCount++]=Matrix4x4.TRS(position,Quaternion.identity,Vector3.one*(radius*1.5f));
                     int previous=index==3||index==7||index==12||index==17||index==22?1:index-1;
                     if(index<=2||!hand.GetJoint((XRHandJointID)previous).TryGetPose(out var before))continue;
                     var from=camera.transform.parent.TransformPoint(before.position);var delta=position-from;
-                    bones[boneCount++]=Matrix4x4.TRS((from+position)*.5f,Quaternion.FromToRotation(Vector3.up,delta),new Vector3(radius*1.7f,delta.magnitude*.5f+radius*.85f,radius*1.7f));
+                    bones[boneCount++]=Matrix4x4.TRS((from+position)*.5f,Quaternion.FromToRotation(Vector3.up,delta),new Vector3(radius*1.5f,delta.magnitude*.5f+radius*.5f,radius*1.5f));
                 }
             }
             if(jointCount>0)Graphics.DrawMeshInstanced(sphere,0,material,joints,jointCount,null,ShadowCastingMode.Off,false,0,camera);

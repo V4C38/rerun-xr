@@ -1,0 +1,3 @@
+using UnityEngine;
+using UnityEngine.UI;
+namespace RerunXR.Presentation { public sealed class PinGraphic:MaskableGraphic { protected override void OnPopulateMesh(VertexHelper h){h.Clear();void Line(Vector2 a,Vector2 b,float w){var n=new Vector2(a.y-b.y,b.x-a.x).normalized*w/2;int i=h.currentVertCount;h.AddVert(a+n,color,Vector2.zero);h.AddVert(b+n,color,Vector2.zero);h.AddVert(b-n,color,Vector2.zero);h.AddVert(a-n,color,Vector2.zero);h.AddTriangle(i,i+1,i+2);h.AddTriangle(i,i+2,i+3);}Line(new Vector2(-7,9),new Vector2(7,9),3);Line(new Vector2(-4,8),new Vector2(-4,0),3);Line(new Vector2(4,8),new Vector2(4,0),3);Line(new Vector2(-8,-1),new Vector2(8,-1),3);Line(new Vector2(0,-2),new Vector2(0,-12),2);raycastTarget=false;} } }

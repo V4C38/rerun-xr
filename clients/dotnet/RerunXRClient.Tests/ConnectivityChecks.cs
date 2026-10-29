@@ -40,6 +40,7 @@ static class ConnectivityChecks
  }
  public static async System.Threading.Tasks.Task Run(string[] args)
  {
+  var compact="rerun-xr://localhost:9880/q?c="+new string('a',32)+"&fp="+new string('b',64);var bootstrap=ConnectionCredentials.Parse(compact);Need(bootstrap.BootstrapCode==new string('a',32)&&bootstrap.Endpoint.AbsolutePath=="/rerun-xr","Compact QR parse");Need(!JObject.FromObject(bootstrap).ToString().Contains(bootstrap.BootstrapCode),"Bootstrap capability serialized into diagnostics");foreach(var malformed in new[]{compact+"&c=x",compact+"#fragment",compact.Replace("c=","unknown="),compact.Replace(new string('a',32),"x")})Bad(()=>ConnectionCredentials.Parse(malformed));
   PinnedUpgrade();
   await PinnedCancellation();
   NavigationPromotion();
@@ -57,6 +58,7 @@ static class ConnectivityChecks
   var modules=(int)qr["width"];const int scale=4;var side=(modules+8)*scale;var luma=new byte[side*side];Array.Fill(luma,(byte)255);
   for(var y=0;y<modules;y++)for(var x=0;x<modules;x++)if((bool)qr["modules"][y*modules+x])for(var dy=0;dy<scale;dy++)for(var dx=0;dx<scale;dx++)luma[((y+4)*scale+dy)*side+(x+4)*scale+dx]=0;
   var decoder=new QrFrameDecoder();var decoded=decoder.Decode(luma,side,side);Need(decoded!=null&&decoded.ServerId==identity.ServerId&&decoded.Token==token,"Actual Rust-encoded QR pixels through production .NET decoder");
+  var compactFixture=JObject.Parse(File.ReadAllText(Fixture("compact-qr.json")));var cm=(int)compactFixture["width"];var cs=(cm+8)*4;var compactPixels=new byte[cs*cs];Array.Fill(compactPixels,(byte)255);for(int y=0;y<cm;y++)for(int x=0;x<cm;x++)if((bool)compactFixture["modules"][y*cm+x])for(int dy=0;dy<4;dy++)for(int dx=0;dx<4;dx++)compactPixels[((y+4)*4+dy)*cs+(x+4)*4+dx]=0;var decodedCompact=decoder.Decode(compactPixels,cs,cs);Need(decodedCompact?.BootstrapCode==new string('a',32)&&cm<modules,"Compact Rust QR pixels retain capability and reduce module density");
   for(var i=0;i<luma.Length;i++)luma[i]=(byte)(255-luma[i]);Need(decoder.Decode(luma,side,side)!=null,"Inverted terminal QR decode");
   Array.Fill(luma,(byte)255);Need(decoder.Decode(luma,side,side)==null,"Blank camera frame");
   Bad(()=>decoder.Decode(new byte[1],2048,2048));

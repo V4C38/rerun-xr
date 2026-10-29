@@ -12,10 +12,12 @@ namespace RerunXR.Presentation
     {
         readonly List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
         public string State { get; private set; } = "waiting-for-xr";
+        public static bool BlackBackground {get=>PlayerPrefs.GetInt("rerunxr.blackBackground",0)!=0;set{PlayerPrefs.SetInt("rerunxr.blackBackground",value?1:0);PlayerPrefs.Save();}}
         float nextCheck;
 
         void Update()
         {
+            var camera=Camera.main;if(camera!=null){camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=BlackBackground?Color.black:Color.clear;}
 #if UNITY_ANDROID && !UNITY_EDITOR && ENABLE_PICO_OPENXR_SDK
             if (Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 1;

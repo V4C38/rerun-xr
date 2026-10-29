@@ -421,7 +421,7 @@ namespace RerunXR.Presentation
                             points.recordingCenter = bounds.center;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
                             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
-                            motion.SetInitialScale(Mathf.Min(1, .6f / extent));
+                            motion.SetInitialScale(Mathf.Min(1, .6f / extent)*InitialExampleScale);
                             fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
                         }
                         }
@@ -547,7 +547,8 @@ namespace RerunXR.Presentation
         public void TogglePlayback()
         {
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
-            var playing=!TimelinePlayingIntent;AudioRenderer?.MuteImmediately();
+            bool atEnd=Session.ActiveTimeline!=null&&Session.Timeline.Current.mode!="follow_live"&&Session.Timeline.Current.t>=Session.ActiveTimeline.Bounds.End;var playing=atEnd||!TimelinePlayingIntent;AudioRenderer?.MuteImmediately();
+            if(atEnd){ResetTimelineSeek();QueueTime(Session.ActiveTimeline.name,Session.ActiveTimeline.Bounds.Start,true,true);FinishTimelineGesture();return;}
             if(seekRequests.PlayingIntent.HasValue){seekRequests.SetPlayingIntent(playing);return;}
             seekResumeCancellation?.Cancel();seekResumeIntent=false;
             ExecuteReplayControl((session,cancellation)=>session.SetPlayingAsync(playing,cancellation));
@@ -794,7 +795,7 @@ namespace RerunXR.Presentation
             workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = sourceBounds.center;
             var extent = Mathf.Max(.01f, Mathf.Max(sourceBounds.size.x, Mathf.Max(sourceBounds.size.y,sourceBounds.size.z)));
             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
-            motion.SetInitialScale(Mathf.Min(1,.6f/extent));
+            motion.SetInitialScale(Mathf.Min(1,.6f/extent)*InitialExampleScale);
             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(sourceBounds.size).y)*.5f; Show();
         }
         bool TryWorkspaceWorldBounds(out Bounds world)
@@ -826,11 +827,11 @@ namespace RerunXR.Presentation
             if(panelMotion==null||!Ready||!fitted)return;
             var world=TryWorkspaceWorldBounds(out var bounds)?bounds:new Bounds(baseCenter,Vector3.zero);
             baseCenter=MapBase!=null?MapBase.transform.position:baseCenter;
-            var position=TimelineTarget(new Bounds(baseCenter,new Vector3((Manipulator?.mapBase!=null?Manipulator.mapBase.WorldRadius:.3f)*2,0,(Manipulator?.mapBase!=null?Manipulator.mapBase.WorldRadius:.3f)*2)),view.transform.position,theme.timelineBelowBase);
-            var direction=position-view.transform.position;
-            var orientation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.Euler(0,motion.targetYaw,0);
-            var topOffset=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*(timelineGrab?.UniformScale??1)*.5f*Mathf.Abs((orientation*Vector3.up).y);
-            position.y=baseCenter.y-.03f-topOffset;
+            var heading=WorkspacePanelLayout.Heading(motion);var toward=-(heading*Vector3.forward);
+            var orientation=heading*Quaternion.Euler(45,0,0);
+            var top=baseCenter+toward*((MapBase!=null?MapBase.WorldRadius:.3f)+.01f)-Vector3.up*.03f;
+            var half=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*(timelineGrab?.UniformScale??1)*.5f;
+            var position=top-orientation*Vector3.up*half;
             panelMotion.SetFullPose(position,orientation,1);
             timelineGrab?.SetSlot(position,orientation);
             panelMotion.manipulating=timelineGrab?.Grabbed??false;

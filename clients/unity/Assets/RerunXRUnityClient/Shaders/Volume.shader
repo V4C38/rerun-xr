@@ -19,7 +19,7 @@ Shader "RerunXR/Volume"
             TEXTURE3D(_Density); SAMPLER(sampler_Density);
             float4x4 _WorldFromVolume, _VolumeFromWorld;
             float4 _Dimensions, _Range;
-            float _Gamma, _OpticalDensity, _Opacity;
+            float _Gamma, _OpticalDensity, _Opacity,_VolumeRenderResolution,_VolumeLowResPass;float4 _VolumeTargetSize;
             uint _Colormap, _MaximumSteps;
             struct Input { float3 position : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
             struct Output { float4 position : SV_POSITION; float3 volumePosition : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
@@ -43,7 +43,8 @@ Shader "RerunXR/Volume"
             float4 Frag(Output input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float2 uv=GetNormalizedScreenSpaceUV(input.position);
+                if(_VolumeRenderResolution>0&&_VolumeRenderResolution<.999&&_VolumeLowResPass<.5)clip(-1);if(_VolumeLowResPass>.5&&_VolumeRenderResolution>=.999)clip(-1);
+                float2 uv=_VolumeLowResPass>.5?input.position.xy/_VolumeTargetSize.xy:GetNormalizedScreenSpaceUV(input.position);
                 #if UNITY_REVERSED_Z
                     const float nearDepth=1,farDepth=0;
                 #else

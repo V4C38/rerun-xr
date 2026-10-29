@@ -51,6 +51,21 @@ namespace RerunXR.Presentation
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
         public bool Interactive => GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
+        public bool CompactWrist;RoundedPanelGraphic compactBackground;
+        public Rect EffectiveRect=>CompactWrist?new Rect(-400,-105,800,210):PanelRect;
+        readonly Dictionary<RectTransform,Rect> originalRects=new Dictionary<RectTransform,Rect>();
+        static readonly Rect[] CompactSource={PreviousRect,NextRect,PlayRect,SpeedRect,RailRect,TimeRect};
+        static readonly Rect[] CompactTarget={new Rect(-380,5,150,95),new Rect(-220,5,150,95),new Rect(-60,5,210,95),new Rect(160,5,220,95),new Rect(-380,-65,760,55),new Rect(-380,-102,760,30)};
+        Vector2 SourcePoint(Vector2 point){if(!CompactWrist)return point;for(int i=0;i<CompactTarget.Length;i++)if(CompactTarget[i].Contains(point))return CompactSource[i].min+Vector2.Scale((point-CompactTarget[i].min)/CompactTarget[i].size,CompactSource[i].size);return new Vector2(10000,10000);}
+        void CompactLayout()
+        {
+            GetComponent<RectTransform>().sizeDelta=EffectiveRect.size;
+            if(compactBackground==null){compactBackground=RerunPanelChrome.Surface(transform,"Wrist transport surface",EffectiveRect,theme.panel,theme.radiusPanel);compactBackground.transform.SetAsFirstSibling();}
+            foreach(Transform child in transform){if(child==compactBackground.transform)continue;var rt=child as RectTransform;if(rt==null)continue;bool dynamic=child.name=="Delivered position"||child.name=="Authoritative cursor"||child.name=="Requested cursor"||child.name=="Presented cursor"||child.name=="Pointer";bool wasActive=child.gameObject.activeSelf;if(!originalRects.TryGetValue(rt,out var original)||dynamic){original=new Rect(rt.anchoredPosition-rt.sizeDelta/2,rt.sizeDelta);originalRects[rt]=original;}
+                int slot=-1;for(int i=0;i<CompactSource.Length;i++)if(CompactSource[i].Contains(original.center)&&original.width<=CompactSource[i].width&&original.height<=CompactSource[i].height){slot=i;break;}
+                bool show=slot>=0&&(!dynamic||child.name=="Delivered position"||wasActive);child.gameObject.SetActive(show);if(!show)continue;var source=CompactSource[slot];var target=CompactTarget[slot];rt.anchoredPosition=target.min+Vector2.Scale((original.center-source.min)/source.size,target.size);rt.sizeDelta=Vector2.Scale(original.size/source.size,target.size);
+            }
+        }
         WorkspacePresenter owner;
         RerunTheme theme;
         CanvasGroup opacity;
@@ -148,6 +163,7 @@ namespace RerunXR.Presentation
             if(connectButton!=null)connectButton.color=Tint(Control.Connect);
             if(viewsButton!=null)viewsButton.color=Tint(Control.Views);
             previous.color = Tint(Control.Previous); next.color = Tint(Control.Next); selector.color = Tint(Control.Timeline); hide.color = Tint(Control.Hide);
+            if(CompactWrist)CompactLayout();
         }
         /// <summary>Visual range highlighting; this does not create a server playback loop.</summary>
         public void SetDensityHighlight(long start,long end) {densityHighlight=new TimelineRange(start,end);highlightTimeline=owner.Session?.ActiveTimeline?.name;}
@@ -213,18 +229,18 @@ namespace RerunXR.Presentation
         public bool RaycastDistance(Ray ray,out float distance)
         {
             distance=0;
-            return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
+            return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&EffectiveRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));
         }
         public bool NearSurface(Vector3 worldPoint) => Interactive &&
             Mathf.Abs(Vector3.Dot(worldPoint - transform.position, transform.forward)) <= .012f &&
-            PanelRect.Contains((Vector2)transform.InverseTransformPoint(worldPoint));
+            EffectiveRect.Contains((Vector2)transform.InverseTransformPoint(worldPoint));
         public void Pointer(Ray ray, bool pressed, bool held)
         {
             if (!Interactive) { Release(); return; }
             var plane = new Plane(transform.forward, transform.position);
             var intersects = plane.Raycast(ray, out var distance) && distance >= 0 && distance <= 5;
             var local = intersects ? (Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)) : Vector2.zero;
-            var inside = intersects && PanelRect.Contains(local);
+            var inside = intersects && EffectiveRect.Contains(local);local=SourcePoint(local);
             hover = inside ? Hit(local) : Control.None;
             cursor.gameObject.SetActive(inside);
             if (inside) cursor.rectTransform.anchoredPosition = local;

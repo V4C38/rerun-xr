@@ -22,7 +22,7 @@ namespace RerunXR.Presentation
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched,hasBounds;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
-        Vector3 anchor,rootStart,pairStart;
+        Vector3 anchor,rootStart,pairStart,centerStart,handStart;
         bool rimGrab;float layoutYawStart;
         float scaleStart,yawStart,minScale=-1,maxScale=-1;
         Bounds grabBounds;
@@ -95,10 +95,16 @@ namespace RerunXR.Presentation
             }
             var hitL=trackedL && (fromHandL?Near(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && (fromHandR?Near(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
             Hovered=motion.requested && !Captured && (hitL||hitR);
+            mapBase?.HoverHands(l,trackedL,r,trackedR);
             gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
+            ApplyTrackedHands(l,gripL,r,gripR);
+        }
+        public void ApplyTrackedHands(Vector3 l,bool gripL,Vector3 r,bool gripR)
+        {
+            if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;rimGrab=mapBase!=null&&(mapBase.IsRim(l)||mapBase.IsRim(r));}
+            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one)rimGrab=mapBase!=null&&(mapBase.IsRim(l)||mapBase.IsRim(r));centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.05f)
             {
@@ -108,8 +114,9 @@ namespace RerunXR.Presentation
                 motion.targetScale=SoftLimit(reference*(2*circleStart*Vector3.Distance(l,r)/pairStart.magnitude-1),minimum,maximum,theme.grabResistance);
                 var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
                 motion.targetYaw=yawStart+yaw;if(rimGrab)motion.LayoutYaw=layoutYawStart+yaw;
-                motion.targetPosition=rootStart;
+                var ratio=motion.targetScale/Mathf.Max(.000001f,scaleStart);motion.targetPosition=centerStart+(center-anchor)+Quaternion.Euler(0,yaw,0)*(rootStart-centerStart)*ratio;
             }
+            else if(rimGrab){var angle=Vector3.SignedAngle(Vector3.ProjectOnPlane(handStart-centerStart,Vector3.up),Vector3.ProjectOnPlane(center-centerStart,Vector3.up),Vector3.up);motion.targetYaw=yawStart+angle;motion.LayoutYaw=layoutYawStart+angle;motion.targetPosition=centerStart+Quaternion.Euler(0,angle,0)*(rootStart-centerStart);}
             one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);
         }
         internal Ray ControllerRay(InputDevice device,Vector3 gripPosition,Quaternion gripRotation)
@@ -140,13 +147,14 @@ namespace RerunXR.Presentation
             var router=presenter.GetComponent<TimelinePointerInput>();
             return router!=null&&WorkspaceRaycast(ray,out var hit)&&router.NearestUiDistance(ray)<hit;
         }
-        bool Near(Vector3 p){var bounds=grabBounds;if(hasBounds){bounds.Expand(motion.theme.grabNearMargin*2);if(bounds.Contains(p))return true;}return mapBase!=null && mapBase.Contains(p,motion.theme.grabNearMargin);}
+        public bool DirectWorkspaceCandidate(Vector3 p)=>presenter!=null&&presenter.Ready&&motion!=null&&motion.requested&&Near(p);
+        bool Near(Vector3 p){var bounds=grabBounds;if(mapBase!=null&&mapBase.RimBand(p))return mapBase.IsRim(p);if(hasBounds){bounds.Expand(motion.theme.grabNearMargin*2);if(bounds.Contains(p))return true;}return mapBase!=null && mapBase.Contains(p,motion.theme.grabNearMargin);}
         bool RayHit(Ray ray){if(mapBase!=null && mapBase.Raycast(ray,out var d) && d<=motion.theme.grabRayDistance)return true;return hasBounds && grabBounds.IntersectRay(ray,out d) && d>=0 && d<=motion.theme.grabRayDistance;}
         bool Hand(XRHand hand,ref bool pinched,out Vector3 p,out Ray ray)
         {
             p=default;ray=default;
             if(!hand.isTracked || !hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) || !hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb) || !hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm))return false;
-            p=(index.position+thumb.position)*.5f;var distance=Vector3.Distance(index.position,thumb.position);pinched=distance<(pinched ? .035f : .025f);
+            p=(index.position+thumb.position)*.5f;var router=presenter.GetComponent<TimelinePointerInput>();pinched=router!=null?router.IsPinching(hand,pinched):Vector3.Distance(index.position,thumb.position)<(pinched?.04f:.028f);
             var direction=Direction(index.position-palm.position).normalized;ray=new Ray(ToWorld(index.position),direction);return true;
         }
         static Vector3 DevicePosition(InputDevice device){device.TryGetFeatureValue(CommonUsages.devicePosition,out var p);return p;}

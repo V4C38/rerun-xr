@@ -544,6 +544,28 @@ MonoBehaviour:
   targetOpenXRApiVersion: 
   required: 0
   customRuntimeLoaderName: 
+--- !u!114 &-2168489437728077299
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c0ab1e37f1873499eaf1b1b85d937663, type: 3}
+  m_Name: CameraCaptureFeature Android
+  m_EditorClassIdentifier: Assembly-CSharp::RerunXR.Presentation.CameraCaptureFeature
+  m_enabled: 1
+  nameUi: Rerun XR Camera Capture
+  version: 1.0.0
+  featureIdInternal: com.rerunxr.camera
+  openxrExtensionStrings: XR_PICO_camera_image XR_EXT_future
+  company: Rerun XR
+  priority: 0
+  targetOpenXRApiVersion: 
+  required: 0
+  customRuntimeLoaderName: 
 --- !u!114 &-2153112443415907212
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1070,6 +1092,7 @@ MonoBehaviour:
   - {fileID: -1427393808091840140}
   - {fileID: -2523814663804219344}
   - {fileID: -5119455156006107970}
+  - {fileID: -2168489437728077299}
   - {fileID: -2551245238176013976}
   - {fileID: 832404437740352879}
   - {fileID: 8510497933466475039}

@@ -69,7 +69,7 @@ namespace RerunXR.Presentation
                 if(pointer!=null)
                 {
                     var ray=pointer.LastRay;
-                    report["pointer"]=new JObject{["source"]=pointer.LastSource,["held"]=pointer.LastHeld,["target_kind"]=pointer.LastTargetKind,["origin"]=Vector(ray.origin),["direction"]=Vector(ray.direction)};
+                    report["pointer"]=new JObject{["gaze_available"]=pointer.GazeAvailable,["tracking_status"]=pointer.InputStatus,["source"]=pointer.LastSource,["held"]=pointer.LastHeld,["target_kind"]=pointer.LastTargetKind,["origin"]=Vector(ray.origin),["direction"]=Vector(ray.direction)};
                     var wizard=presenter.ConnectionWizard;
                     if(wizard!=null)
                     {

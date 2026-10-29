@@ -46,10 +46,10 @@ namespace RerunXR.Presentation.Connectivity
             scanner=gameObject.AddComponent<CameraQrScanner>();scanner.Found+=FoundCode;scanner.StateChanged+=()=>{if(page=="scan")SetMessage(scanner.Message);};
             discovery=new LanDiscovery();AcquireMulticast();discovery.Start();Show("home");
         }
-        public const float DefaultDistance=.55f, DefaultScale=.0006f;
+        public const float DefaultDistance=.7f, DefaultScale=.0006f;
         public void Place(Transform camera)
         {
-            var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.10f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
             GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
             GetComponent<PanelGrabAnchor>()?.FollowHead();
         }
@@ -140,13 +140,12 @@ namespace RerunXR.Presentation.Connectivity
             }
             else if(target=="connect")
             {
-                SetMessage("Select a host, then approve the request on your computer. QR and manual pairing are also available.");
-                Button("manual","Host address + PIN",new Rect(-330,184,322,64),()=>{input="host";Show("manual");});
-                Button("scan","Scan QR code",new Rect(8,184,322,64),()=>{Show("scan");scanner.Begin();});
-                Button("paste","Paste connect code",new Rect(-330,108,322,64),PasteCode);
-                Button("relay","Find host by PIN",new Rect(8,108,322,64),()=>{input="pin";Show("relay");});
-                DrawHosts();
+                SetMessage("Scan the computer’s QR code, or connect using its PIN.");
+                Button("scan","Scan QR code",new Rect(-330,108,660,100),()=>{Show("scan");scanner.Begin();});
+                Button("pin-connect","Computer + PIN",new Rect(-330,-8,660,76),()=>Show("pin-hosts"));
+
             }
+            else if(target=="pin-hosts"){SetMessage("Choose your computer, then enter its PIN.");Button("manual","Enter computer address",new Rect(-330,184,660,64),()=>{input="host";Show("manual");});DrawHosts();}
             else if(target=="local-library")DrawLocalLibrary();
             else if(target=="recording-catalogue")DrawCatalogue();
             else if(target=="recording-details")DrawCatalogueDetails();
@@ -230,10 +229,10 @@ namespace RerunXR.Presentation.Connectivity
             int pages=Math.Max(1,(hosts.Length+2)/3);discoveredPage=Math.Min(discoveredPage,pages-1);
             for(int i=0;i<3&&discoveredPage*3+i<hosts.Length;i++)
             {
-                var candidate=hosts[discoveredPage*3+i];Button("host-"+i,candidate.Name+" · "+candidate.Origin.Authority,new Rect(-330,-40-i*76,660,64),()=>{host=candidate.Origin.Authority;pin="";StartPair(false);});
+                var candidate=hosts[discoveredPage*3+i];Button("host-"+i,candidate.Name+" · "+candidate.Origin.Authority,new Rect(-330,-40-i*76,660,64),()=>{host=candidate.Origin.Authority;input="pin";pin="";Show("manual");});
             }
             if(hosts.Length==0)Label(discovery.UnavailableReason??"Looking for hosts…",new Rect(-330,-60,660,84));
-            if(hosts.Length>3){Button("previous-hosts","Previous",new Rect(-330,-300,210,64),()=>{discoveredPage=(discoveredPage+pages-1)%pages;Show("connect");});Button("next-hosts","Next",new Rect(-104,-300,210,64),()=>{discoveredPage=(discoveredPage+1)%pages;Show("connect");});}
+            if(hosts.Length>3){Button("previous-hosts","Previous",new Rect(-330,-300,210,64),()=>{discoveredPage=(discoveredPage+pages-1)%pages;Show("pin-hosts");});Button("next-hosts","Next",new Rect(-104,-300,210,64),()=>{discoveredPage=(discoveredPage+1)%pages;Show("pin-hosts");});}
             if(recordingBrowser?.Invoke()?.HasCatalog==true)Button("recordings","Host recordings",new Rect(122,-300,208,64),ShowRecordings);
         }
         void Keyboard()
@@ -260,7 +259,7 @@ namespace RerunXR.Presentation.Connectivity
         }
         async void StartPair(bool relay)
         {
-            if(busy)return;if(++attempts>3){attempts=3;SetMessage("Three connection attempts failed. Check the host address, current PIN and Wi-Fi, then reopen Connect to try again.");return;}
+            if(busy)return;if(pin.Length!=6||!pin.All(char.IsDigit)){SetMessage("Enter the computer’s six-digit PIN.");return;}if(++attempts>3){attempts=3;SetMessage("Three connection attempts failed. Check the host address, current PIN and Wi-Fi, then reopen Connect to try again.");return;}
             var version=BeginOperation();
             try
             {

@@ -119,6 +119,7 @@ namespace RerunXR.Spikes.Editor
 #if ENABLE_PICO_OPENXR_SDK
             UnityEditor.XR.OpenXR.Features.FeatureHelpers.RefreshFeatures(BuildTargetGroup.Android);
             EnableFeature<PICOFeature>(xr);
+            EnableFeature<RerunXR.Presentation.CameraCaptureFeature>(xr);
             EnableFeature<OpenXRExtensions>(xr);
             EnableFeature<PassthroughFeature>(xr);
             EnableFeature<DisplayRefreshRateFeature>(xr);

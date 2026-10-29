@@ -10,9 +10,18 @@ namespace RerunXR.Presentation
         MotionSystem workspace,anchor,statusMotion;
         RerunTheme theme;
         Mesh mesh;
-        LineRenderer rim;bool rimHovered,pointerHovered;
-        public bool IsRim(Vector3 point)=>Mathf.Abs(Vector3.Distance(new Vector3(point.x,transform.position.y,point.z),transform.position)-radius)<.025f;
-        public void PointerHover(Ray ray){if(Raycast(ray,out var d)){pointerHovered=true;rimHovered=IsRim(ray.GetPoint(d));}else{pointerHovered=false;rimHovered=false;}}
+        readonly LineRenderer[] rims=new LineRenderer[3];int hoveredSegment=-1;bool pointerHovered;
+        public Vector3 Center=>transform.position;
+        public int SegmentAt(Vector3 point)
+        {
+            var p=transform.InverseTransformPoint(point);if(Mathf.Abs(new Vector2(p.x,p.z).magnitude-radius)>.025f||Mathf.Abs(p.y)>.06f)return -1;
+            float angle=Mathf.Atan2(p.x,p.z)*Mathf.Rad2Deg+transform.eulerAngles.y-(workspace!=null?workspace.LayoutYaw:0);
+            for(int i=0;i<3;i++)if(Mathf.Abs(Mathf.DeltaAngle(angle,i*120))<=24)return i;return -1;
+        }
+        public bool IsRim(Vector3 point)=>SegmentAt(point)>=0;
+        public bool RimBand(Vector3 point){var p=transform.InverseTransformPoint(point);return Mathf.Abs(new Vector2(p.x,p.z).magnitude-radius)<=.025f&&Mathf.Abs(p.y)<=.06f;}
+        public void HoverHands(Vector3 left,bool leftTracked,Vector3 right,bool rightTracked){hoveredSegment=leftTracked?SegmentAt(left):-1;if(hoveredSegment<0&&rightTracked)hoveredSegment=SegmentAt(right);}
+        public void PointerHover(Ray ray){if(Raycast(ray,out var d)){var p=ray.GetPoint(d);pointerHovered=!IsRim(p);hoveredSegment=SegmentAt(p);}else{pointerHovered=false;hoveredSegment=-1;}}
         Material material;
         MeshRenderer surface;
         MaterialPropertyBlock properties;
@@ -59,7 +68,8 @@ namespace RerunXR.Presentation
             label=text.GetComponent<Text>();label.font=theme.BodyFont;label.fontSize=Mathf.CeilToInt(theme.smallSize);label.alignment=TextAnchor.MiddleLeft;label.raycastTarget=false;label.supportRichText=false;
             label.rectTransform.sizeDelta=new Vector2(286,24);label.rectTransform.anchoredPosition=new Vector2(7,0);
             statusMotion=chip.AddComponent<MotionSystem>();statusMotion.theme=theme;statusMotion.ConfigureChoreography(MotionRole.Panel);
-            var ring=new GameObject("Rotate workspace rim");ring.transform.SetParent(transform,false);rim=ring.AddComponent<LineRenderer>();rim.useWorldSpace=false;rim.loop=true;rim.positionCount=96;rim.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));rim.widthMultiplier=.009f*theme.xrScale/1.6f;
+            for(int i=0;i<3;i++){var ring=new GameObject("Rotate segment "+i);ring.transform.SetParent(transform,false);var line=ring.AddComponent<LineRenderer>();line.useWorldSpace=false;line.positionCount=25;line.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));line.widthMultiplier=.009f*theme.xrScale/1.6f;rims[i]=line;}
+
             Rebuild();
         }
         public void SetPresentation(Vector3 worldCenter,float worldRadius,bool loading,string error,string message=null)
@@ -78,13 +88,13 @@ namespace RerunXR.Presentation
         {
             if(!BaseVisible)return false;
             var p=transform.InverseTransformPoint(point);
-            return Mathf.Abs(p.y)<=margin && new Vector2(p.x,p.z).magnitude<=radius+margin;
+            return Mathf.Abs(p.y)<=margin && (new Vector2(p.x,p.z).magnitude<radius-.025f||IsRim(point));
         }
         public bool Raycast(Ray ray,out float distance)
         {
             distance=0;
             if(!BaseVisible || !new Plane(transform.up,transform.position).Raycast(ray,out distance) || distance<0 || distance>5)return false;
-            var p=transform.InverseTransformPoint(ray.GetPoint(distance));return new Vector2(p.x,p.z).magnitude<=radius+.025f;
+            var p=transform.InverseTransformPoint(ray.GetPoint(distance));return new Vector2(p.x,p.z).magnitude<radius-.025f||IsRim(ray.GetPoint(distance));
         }
         void OnEnable(){Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;}
@@ -94,7 +104,7 @@ namespace RerunXR.Presentation
             if(workspace==null || anchor==null || !haveWorkspacePresentation)return;
             var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x));
             var yaw=Quaternion.Euler(0,workspace.transform.eulerAngles.y,0);
-            center=workspace.transform.position+yaw*(workspaceCenter*scale);
+            center=workspace.transform.position+yaw*(workspaceCenter*scale);workspace.LayoutCenter=center;workspace.HasLayoutCenter=true;
             var reference=workspace.PanelAnchorReferenceScale>0?workspace.PanelAnchorReferenceScale:scale;
             radius=Mathf.Clamp(workspaceRadius*reference*(1+scale/reference)*.5f,.01f,1000f);
             anchor.manipulating=workspace.manipulating;
@@ -108,7 +118,8 @@ namespace RerunXR.Presentation
                 statusMotion.EvaluateAt(now);
             }
             // Radius is shader geometry, so update it after the final filtered grab pose too.
-            if(rim!=null){rim.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;rim.material.color=rimHovered?theme.selection:theme.textSubdued;for(int i=0;i<96;i++){float a=i*Mathf.PI*2/96;rim.SetPosition(i,new Vector3(Mathf.Sin(a)*(radius+.01f),.002f,Mathf.Cos(a)*(radius+.01f)));}}
+            for(int i=0;i<3;i++){var line=rims[i];if(line==null)continue;line.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;line.material.color=i==hoveredSegment?theme.selection:theme.textSubdued;for(int j=0;j<25;j++){float a=((workspace!=null?workspace.LayoutYaw:0)-transform.eulerAngles.y+i*120-24+j*2)*Mathf.Deg2Rad;line.SetPosition(j,new Vector3(Mathf.Sin(a)*radius,.002f,Mathf.Cos(a)*radius));}}
+
             if(surface!=null){properties.SetFloat("_Radius",radius);surface.SetPropertyBlock(properties);}
             if(mesh!=null && !Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
         }

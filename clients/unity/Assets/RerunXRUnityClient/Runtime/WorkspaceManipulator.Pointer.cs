@@ -8,7 +8,7 @@ namespace RerunXR.Presentation
         bool pointerWorkspaceCaptured,pointerWorkspaceMoved,pointerRim;float pointerYaw,pointerLayoutYaw;
         int pointerWorkspaceSource;
         Plane pointerPlane;
-        Vector3 pointerPoint,pointerRoot,pointerDelta;
+        Vector3 pointerPoint,pointerRoot,pointerDelta,pointerCenter;
         public bool PointerWorkspaceCaptured=>pointerWorkspaceCaptured;
         bool WorkspacePointerAvailable=>presenter!=null&&presenter.Ready&&view!=null&&motion!=null&&motion.ContentReady&&motion.requested&&!Captured;
         public bool WorkspaceRaycast(Ray ray,out float distance)
@@ -23,7 +23,7 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
             Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=false;pointerWorkspaceSource=source;
             pointerPoint=ray.GetPoint(distance);pointerRoot=motion.targetPosition;pointerDelta=Vector3.zero;
-            pointerRim=mapBase!=null&&mapBase.IsRim(pointerPoint);pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
+            pointerRim=mapBase!=null&&mapBase.IsRim(pointerPoint);pointerCenter=mapBase!=null?mapBase.Center:pointerRoot;pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
             pointerPlane=new Plane(pointerRim?Vector3.up:view.transform.forward,pointerPoint);
             return true;
         }
@@ -33,7 +33,7 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable){EndPointerWorkspaceGrab();return;}
             if(!pointerPlane.Raycast(ray,out var distance)||distance<0)return;
             var delta=ray.GetPoint(distance)-pointerPoint;
-            if(pointerRim){var a=Vector3.ProjectOnPlane(pointerPoint-pointerRoot,Vector3.up);var b=Vector3.ProjectOnPlane(ray.GetPoint(distance)-pointerRoot,Vector3.up);if(a.sqrMagnitude>.0001f&&b.sqrMagnitude>.0001f){var angle=Vector3.SignedAngle(a,b,Vector3.up);motion.targetYaw=pointerYaw+angle;motion.LayoutYaw=pointerLayoutYaw+angle;pointerWorkspaceMoved|=Mathf.Abs(angle)>1;motion.manipulating=true;}return;}
+            if(pointerRim){var a=Vector3.ProjectOnPlane(pointerPoint-pointerCenter,Vector3.up);var b=Vector3.ProjectOnPlane(ray.GetPoint(distance)-pointerCenter,Vector3.up);if(a.sqrMagnitude>.0001f&&b.sqrMagnitude>.0001f){var angle=Vector3.SignedAngle(a,b,Vector3.up);motion.targetYaw=pointerYaw+angle;motion.LayoutYaw=pointerLayoutYaw+angle;motion.targetPosition=pointerCenter+Quaternion.Euler(0,angle,0)*(pointerRoot-pointerCenter);pointerWorkspaceMoved|=Mathf.Abs(angle)>1;motion.manipulating=true;}return;}
             // A click still picks a source entity; deliberate movement starts a grab.
             if(!pointerWorkspaceMoved&&delta.sqrMagnitude<.0001f)return;
             pointerDelta=delta;pointerWorkspaceMoved=true;motion.targetPosition=pointerRoot+delta;motion.manipulating=true;

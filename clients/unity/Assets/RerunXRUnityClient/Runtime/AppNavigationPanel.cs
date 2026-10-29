@@ -113,6 +113,7 @@ namespace RerunXR.Presentation
             foreach(var surface in surfaces)if(Hit(surface,ray,out var hit)&&hit<distance)distance=hit;
             return !float.IsPositiveInfinity(distance);
         }
+        public Transform ContactFrame(Ray ray){Surface best=null;float distance=float.PositiveInfinity;foreach(var surface in surfaces)if(Hit(surface,ray,out var d)&&d<distance){best=surface;distance=d;}return best?.Root;}
         public bool NearSurface(Vector3 point)=>TryNearSurface(point,out _,out _);
         public bool TryNearSurface(Vector3 point,out Ray ray,out float distance)
         {

@@ -421,7 +421,7 @@ namespace RerunXR.Presentation
                             points.recordingCenter = bounds.center;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
                             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
-                            motion.SetInitialScale(presentationPreferences?.MapScale(Mathf.Min(1, .6f / extent),float.Epsilon,theme.grabMaxScale) ?? Mathf.Min(1, .6f / extent));
+                            motion.SetInitialScale(Mathf.Min(1, .6f / extent));
                             fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
                         }
                         }

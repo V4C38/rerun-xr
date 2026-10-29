@@ -28,6 +28,7 @@ namespace RerunXR.Presentation
         public bool ContentInteractive=>!Closed&&!Minimized;
         public string Title=>chrome?.Title?.text??name;
         public Transform Target=>target;
+        public float FooterHeight;
         public Rect MoveRect {get;private set;}
         public Rect LeftResizeRect {get;private set;}
         public Rect RightResizeRect {get;private set;}
@@ -79,7 +80,7 @@ namespace RerunXR.Presentation
             var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
             float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
             float hit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x)),gap=theme.controlGap;
-            MoveRect=new Rect(-80,bottom-hit-8,160,hit);
+            MoveRect=new Rect(-80,bottom-FooterHeight-hit-8,160,hit);
             LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);

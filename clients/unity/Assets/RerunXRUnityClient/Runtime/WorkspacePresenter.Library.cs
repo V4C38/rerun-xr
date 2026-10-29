@@ -53,13 +53,7 @@ namespace RerunXR.Presentation
                 localLibraryLease?.Dispose(); localLibraryLease = lease; lease = null;
                 localInstalledIdentity=installed.Manifest.Identity;
                 StartRecordingThumbnailCapture(localInstalledIdentity);
-                var resume=recordingLibrary.ReadResume(localInstalledIdentity);
-                var definition=resume==null?null:Session.Timelines.SingleOrDefault(t=>t.name==resume.Timeline);
-                if(definition!=null&&resume.Cursor>=definition.Bounds.Start&&resume.Cursor<=definition.Bounds.End&&(!definition.IsNavigation||resume.Speed==1))
-                {
-                    await Session.SetSpeedAsync(resume.Speed,cancellation);
-                    await Session.SeekAsync(resume.Timeline,resume.Cursor,cancellation,false);
-                }
+
             }
             finally { lease?.Dispose(); }
         }

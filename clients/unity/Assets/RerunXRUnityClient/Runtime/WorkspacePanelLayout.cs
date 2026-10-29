@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
         {
             var workspace=anchor.Workspace;
             var facing=Quaternion.Euler(0,workspace.LayoutYaw,0);
-            var origin=workspace.transform.position;
+            var origin=workspace.PanelOrigin;
             var all=PanelGrabAnchor.Active.Where(a=>a!=null&&a.Workspace==workspace&&a.TargetVisible&&a.Driver.role!=MotionRole.Timeline).OrderBy(a=>a.PersistenceKey,StringComparer.Ordinal).ToList();
             if(cachedWorkspace==workspace&&cachedCount==all.Count&&cachedYaw==workspace.LayoutYaw&&cachedScale==workspace.targetScale&&cachedOrigin==origin&&(cachedFrame==Time.frameCount||all.Any(a=>a.Grabbed))&&positions.TryGetValue(anchor,out var cached))return cached;
             cachedYaw=workspace.LayoutYaw;cachedScale=workspace.targetScale;cachedOrigin=origin;cachedWorkspace=workspace;cachedFrame=Time.frameCount;cachedCount=all.Count;positions.Clear();

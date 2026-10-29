@@ -109,3 +109,48 @@ and ray-based hand workspace grabs are disabled. Tracked eyes may still target
 controls, while direct fingertip pressing uses a 6 cm signed approach zone and
 physical contact. Nearby pinches manipulate window handles. Controller rays remain
 available when actual controllers are used. The obsolete hand-ray setting is gone.
+
+
+## Current interaction recovery (October 29)
+
+This section supersedes the older saved-placement, wrist-freeze and continuous
+menu-follow behavior above. Explicitly opening a replay starts a fresh workspace
+in front of the user, with default scale, panel placement and visibility. Device
+preferences and trusted hosts remain available. Active transport recovery retains
+the current session.
+
+The initial menu uses a world-space anchor 70 cm ahead and 12 cm below the eyes.
+It stays still inside a 30-degree viewing cone, then smoothly relocates after
+150 ms outside the cone, or after 30 cm of head translation. Grabbing ends this
+following behavior. Panels turn slowly around the vertical axis without roll or
+pitch. The timeline remains at the front of the circle regardless of plate yaw.
+
+The rotation rim has three 48-degree segments separated by 72-degree gaps. Only
+the segments accept rim interactions and turn blue on hover. Plate-body rotation
+turns the recording alone; rim rotation carries the workspace layout around the
+actual circle center. Two hands can join and leave a gesture without a transform
+jump. Recording scale changes at twice the normalized rate of circle scale.
+
+The wrist timeline follows continuously, including while targeted or held. Its
+compact transport exposes previous, play/pause, next, speed, time and the seek
+rail. Direct fingertip contact and nearby pinch take priority over distant gaze
+hover. Hand rays remain disabled. Captured moving controls use panel-local contact
+coordinates so their motion does not invalidate the gesture.
+
+Eye input accepts orientation-valid tracking with the tracked head as the origin,
+and falls back to the PICO combined-eye provider. A large saccade no longer resets
+acquisition repeatedly. Sustained loss displays a lower-view crossed-eye notice;
+short provider interruptions are debounced. This is tracking availability feedback,
+not a claim of calibrated eye accuracy.
+
+Image mode controls form a taller footer attached to the active image panel; its
+bottom drag bar sits below the footer. Connection starts with QR or Computer/PIN.
+Discovered and recent hosts are inside Computer/PIN. Camera capture requests its
+OpenXR extensions, waits for SDK initialization and permission, preserves capture
+aspect ratio and reports bounded startup failures.
+
+Validation includes the managed suite, Unity layout/input checks, Android package
+checks, example archives and emulator menu hover/screenshot review. The final APK
+was installed on the HMD and its installed bytes checked against the delivery APK.
+Physical touch reliability, eye-provider availability and QR capture require headset
+acceptance; emulator and editor tests do not establish those hardware results.

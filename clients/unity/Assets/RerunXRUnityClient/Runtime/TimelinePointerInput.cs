@@ -16,11 +16,12 @@ namespace RerunXR.Presentation
         readonly List<XRHandSubsystem> hands = new List<XRHandSubsystem>();
         readonly TapGesture tap=new TapGesture();
         bool previousHeld;
-        bool touchArmed,touchRetreat;Vector3 touchPoint,touchNormal;
+        bool touchArmed,touchRetreat;Vector3 touchPoint,touchNormal,touchLocalPoint,touchLocalNormal;Transform touchFrame,aimFrame;Vector3 aimLocalOrigin,aimLocalDirection;
         Ray stableRay,capturedAim;
         Vector3 capturedHandOrigin,currentHandPosition;
         bool haveStableRay;
         bool eyePermissionRequested;int eyeFrame=-1;bool eyeValid;Ray eyeCached;
+        public bool GazeAvailable=>eyeValid;
         public string InputStatus {get;private set;}="Checking tracking";
         bool activeLeft,stableWasLeft;
         LineRenderer aimLine;
@@ -32,18 +33,18 @@ namespace RerunXR.Presentation
             var color=held?Color.white:hit?new Color(.3f,.85f,1):new Color(.6f,.7f,.8f);
             aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(gaze||hit);aimCursor.transform.position=ray.GetPoint(distance);
         }
-        InputAction gazeTracked,gazePosition,gazeRotation,leftPinch,rightPinch;
+        InputAction gazeTracked,gazePosition,gazeRotation,gazeTrackingState,leftPinch,rightPinch;
         readonly Vector3[] previousTips=new Vector3[2];readonly bool[] havePreviousTip=new bool[2];
         void InitializeGaze()
         {
             if(gazeTracked!=null)return;
             InputAction Make(string leaf){var action=new InputAction("Eyes "+leaf,InputActionType.Value);action.AddBinding("<EyeGaze>/pose/"+leaf);action.AddBinding("<XRInputV1::EyeTrackingOpenXR>/pose/"+leaf);action.Enable();return action;}
-            gazeTracked=Make("isTracked");gazePosition=Make("position");gazeRotation=Make("rotation");
+            gazeTracked=Make("isTracked");gazePosition=Make("position");gazeRotation=Make("rotation");gazeTrackingState=Make("trackingState");
             InputAction Pinch(string hand){var action=new InputAction(hand+" pinch",InputActionType.Button);action.AddBinding("<PicoAimHand>{"+hand+"}/indexPressed");action.AddBinding("<MetaAimHand>{"+hand+"}/indexPressed");action.Enable();return action;}
             leftPinch=Pinch("LeftHand");rightPinch=Pinch("RightHand");
         }
-        void OnDestroy(){gazeTracked?.Dispose();gazePosition?.Dispose();gazeRotation?.Dispose();leftPinch?.Dispose();rightPinch?.Dispose();}
-        bool IsPinching(XRHand hand,bool held)
+        void OnDestroy(){gazeTracked?.Dispose();gazePosition?.Dispose();gazeRotation?.Dispose();gazeTrackingState?.Dispose();leftPinch?.Dispose();rightPinch?.Dispose();}
+        public bool IsPinching(XRHand hand,bool held)
         {
             if(!hand.isTracked)return false;
             var action=hand.handedness==Handedness.Left?leftPinch:rightPinch;
@@ -71,14 +72,16 @@ namespace RerunXR.Presentation
             for(int sample=0;sample<=devices.Count;sample++)
             {
                 Vector3 position=default;Quaternion rotation=Quaternion.identity;bool tracked=false;
-                if(sample==devices.Count){tracked=gazeTracked.ReadValue<float>()>.5f;if(tracked){position=gazePosition.ReadValue<Vector3>();rotation=gazeRotation.ReadValue<Quaternion>();}}
+                if(sample==devices.Count){tracked=gazeTracked.ReadValue<float>()>.5f;if(tracked){position=gazePosition.ReadValue<Vector3>();rotation=gazeRotation.ReadValue<Quaternion>();var flags=gazeTrackingState.ReadValue<int>();if((flags&2)!=0&&(flags&1)==0){position=presenter.view.transform.parent!=null?presenter.view.transform.parent.InverseTransformPoint(presenter.view.transform.position):presenter.view.transform.position;}}}
                 else {var device=devices[sample];tracked=device.TryGetFeatureValue(CommonUsages.isTracked,out var t)&&t&&device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("gazePosition"),out position)&&device.TryGetFeatureValue(new InputFeatureUsage<Quaternion>("gazeRotation"),out rotation);}
+                if(!tracked&&sample<devices.Count){var device=devices[sample];if(device.TryGetFeatureValue(new InputFeatureUsage<uint>("CombinedEyePoseStatus"),out var status)&&(status&258u)!=0&&device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("CombinedEyeGazeVector"),out var vector)&&vector.sqrMagnitude>.01f){device.TryGetFeatureValue(new InputFeatureUsage<Vector3>("CombinedEyeGazePoint"),out var point);var world=presenter.view.transform.TransformPoint(point);position=presenter.view.transform.parent!=null?presenter.view.transform.parent.InverseTransformPoint(world):world;var q=presenter.view.transform.rotation*Quaternion.LookRotation(vector,Vector3.up);rotation=presenter.view.transform.parent!=null?Quaternion.Inverse(presenter.view.transform.parent.rotation)*q:q;tracked=true;}}
+
                 if(tracked)
                 {
                     var direction=presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformDirection(rotation*Vector3.forward):rotation*Vector3.forward;
-                    if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude)||Quaternion.Dot(rotation,rotation)<.8f||Quaternion.Dot(rotation,rotation)>1.2f||float.IsNaN(direction.sqrMagnitude)||float.IsInfinity(direction.sqrMagnitude)||Vector3.Distance(ToWorld(position),presenter.view.transform.position)>.25f||direction.sqrMagnitude<.9f||Vector3.Angle(direction,presenter.view.transform.forward)>75){gazeAccepted=false;gazeFilter.Reset();continue;}
+                    if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude)||Quaternion.Dot(rotation,rotation)<.8f||Quaternion.Dot(rotation,rotation)>1.2f||float.IsNaN(direction.sqrMagnitude)||float.IsInfinity(direction.sqrMagnitude)||Vector3.Distance(ToWorld(position),presenter.view.transform.position)>.25f||direction.sqrMagnitude<.9f||Vector3.Angle(direction,presenter.view.transform.forward)>75){continue;}
                     var now=Time.realtimeSinceStartupAsDouble;
-                    if(!gazeAccepted||Vector3.Angle(gazeCandidate,direction)>12){gazeCandidate=direction;gazeCandidateSince=now;gazeAccepted=true;InputStatus="Stabilizing eyes";continue;}
+                    if(!gazeAccepted){gazeCandidate=direction;gazeCandidateSince=now;gazeAccepted=true;InputStatus="Stabilizing eyes";continue;}
                     gazeCandidate=direction;if(now-gazeCandidateSince<.08)continue;
                     direction=gazeFilter.Filter(direction,now,2,.15f,1).normalized;
                     InputStatus="Eyes + pinch";ray=new Ray(ToWorld(position),direction);return true;
@@ -90,10 +93,10 @@ namespace RerunXR.Presentation
         {
             var handOrigin=currentHandPosition;
             var eye=default(Ray);bool gaze=allowGaze&&EyeRay(out eye);if(gaze)ray=eye;
-            if(!previousHeld&&held){capturedHandOrigin=handOrigin;capturedAim=haveStableRay&&allowGaze&&(gaze||stableWasLeft==activeLeft)?stableRay:ray;}
+            if(!previousHeld&&held){capturedHandOrigin=handOrigin;capturedAim=haveStableRay&&allowGaze&&(gaze||stableWasLeft==activeLeft)?stableRay:ray;aimFrame=ContactFrame(capturedAim);if(aimFrame!=null){aimLocalOrigin=aimFrame.InverseTransformPoint(capturedAim.origin);aimLocalDirection=aimFrame.InverseTransformDirection(capturedAim.direction);}}
             if(held)
             {
-                ray=capturedAim;
+                ray=aimFrame!=null?new Ray(aimFrame.TransformPoint(aimLocalOrigin),aimFrame.TransformDirection(aimLocalDirection)):capturedAim;
                 if(PanelDragActive||((presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false))||(presenter.Manipulator?.PointerWorkspaceCaptured??false))ray.origin+=handOrigin-capturedHandOrigin;
             }
             else {stableRay=ray;haveStableRay=true;stableWasLeft=activeLeft;}
@@ -104,8 +107,16 @@ namespace RerunXR.Presentation
             var hit=NearestUiDistance(nearRay);var point=nearRay.GetPoint(float.IsPositiveInfinity(hit)?.1f:hit);float front=Vector3.Dot(point-tip,nearRay.direction);
             if(!touchRetreat&&(front>.006f||hadPriorTip&&Vector3.Dot(point-priorTip,nearRay.direction)>.006f)){touchArmed=true;touchPoint=point;touchNormal=nearRay.direction;}
             bool press=touchArmed&&!touchRetreat&&front<=.003f&&front>=-.012f;
-            if(press){touchPoint=point;touchNormal=nearRay.direction;touchArmed=false;}
+            if(press){touchPoint=point;touchNormal=nearRay.direction;touchArmed=false;touchFrame=ContactFrame(nearRay);if(touchFrame!=null){touchLocalPoint=touchFrame.InverseTransformPoint(point);touchLocalNormal=touchFrame.InverseTransformDirection(touchNormal);}}
             if(Application.isPlaying)ShowAim(nearRay,true,press);Submit(panel,nearRay,press,2);
+        }
+        Transform ContactFrame(Ray ray)
+        {
+            var nav=presenter.NavigationMenu?.ContactFrame(ray);if(nav!=null)return nav;
+            var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null&&wrist.RaycastDistance(ray,out _))return wrist.transform;
+            if(presenter.ConnectionWizard!=null&&presenter.ConnectionWizard.RaycastDistance(ray,out _))return presenter.ConnectionWizard.transform;
+            float nearest=float.PositiveInfinity;Transform result=null;
+            foreach(var window in PanelWindowController.Windows){if(window==null||window.Closed||window.Target==null)continue;var target=window.Target;if(new Plane(target.forward,target.position).Raycast(ray,out var d)&&d>=0&&d<nearest){var rect=target.GetComponent<RectTransform>();if(rect!=null&&rect.rect.Contains((Vector2)target.InverseTransformPoint(ray.GetPoint(d)))){nearest=d;result=target;}}}return result;
         }
         public bool TryDirectSurface(Vector3 tip,out Ray ray,out float distance)
         {
@@ -123,7 +134,7 @@ namespace RerunXR.Presentation
                 if(window==null||window.Closed||window.Minimized||window.Target==null)continue;
                 var target=window.Target;var rect=target.GetComponent<RectTransform>();if(rect!=null)Consider(target,rect.rect,target.GetComponent<Canvas>());
             }
-            var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null)Consider(wrist.transform,TimelinePanel.PanelRect,wrist.GetComponent<Canvas>());
+            var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null)Consider(wrist.transform,wrist.EffectiveRect,wrist.GetComponent<Canvas>());
             ray=best;distance=nearest;return !float.IsPositiveInfinity(nearest);
         }
         int previousSource;
@@ -131,7 +142,7 @@ namespace RerunXR.Presentation
         PanelWindowController windowGrab;
         public bool PanelDragActive=>(pointerGrab!=null&&pointerGrab.Grabbed)||(windowGrab?.Captured??false);
         void EndPointerGrab(){if(pointerGrab!=null)pointerGrab.EndGrab();pointerGrab=null;}
-        void Start(){InitializeGaze();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
+        void Start(){InitializeGaze();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
         void Update()
         {
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
@@ -155,15 +166,13 @@ namespace RerunXR.Presentation
             var subsystem = hands.Find(h => h.running);
             bool Pinching(XRHand hand)=>IsPinching(hand,false);
             bool NearCandidate(XRHand hand){if(!hand.isTracked||!hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var pose))return false;var point=ToWorld(pose.position);return TryDirectSurface(point,out _,out _)||NearestUiDistance(new Ray(point-presenter.view.transform.forward*.03f,presenter.view.transform.forward))<.05f;}
-            if(!previousHeld)activeLeft=subsystem!=null&&(!subsystem.rightHand.isTracked||NearCandidate(subsystem.leftHand)&&!NearCandidate(subsystem.rightHand)||Pinching(subsystem.leftHand)&&!Pinching(subsystem.rightHand));
+            if(!previousHeld&&subsystem!=null){bool ln=NearCandidate(subsystem.leftHand),rn=NearCandidate(subsystem.rightHand);activeLeft=ln!=rn?ln:!subsystem.rightHand.isTracked||Pinching(subsystem.leftHand)&&!Pinching(subsystem.rightHand);}
             var selectedHand=subsystem==null?default:activeLeft?subsystem.leftHand:subsystem.rightHand;
             if (subsystem != null && selectedHand.isTracked &&
-                selectedHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) &&
-                selectedHand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb) &&
-                selectedHand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm))
+                selectedHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index))
             {
                 var tip = ToWorld(index.position);currentHandPosition=tip;int handIndex=activeLeft?0:1;var priorTip=previousTips[handIndex];bool hadPriorTip=havePreviousTip[handIndex];previousTips[handIndex]=tip;havePreviousTip[handIndex]=true;
-                if(previousHeld&&previousSource==2){var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool hold=d<.018f&&d>-.025f&&lateral<.008f;ShowAim(new Ray(touchPoint-touchNormal*.1f,touchNormal),true,hold);Submit(panel,new Ray(touchPoint-touchNormal*.1f,touchNormal),hold,2);if(!hold){touchRetreat=true;touchArmed=false;}return;}
+                if(previousHeld&&previousSource==2){if(touchFrame!=null){touchPoint=touchFrame.TransformPoint(touchLocalPoint);touchNormal=touchFrame.TransformDirection(touchLocalNormal).normalized;}var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool hold=d<.018f&&d>-.025f&&lateral<.008f;ShowAim(new Ray(touchPoint-touchNormal*.1f,touchNormal),true,hold);Submit(panel,new Ray(touchPoint-touchNormal*.1f,touchNormal),hold,2);if(!hold){touchRetreat=true;touchArmed=false;}return;}
                 if(touchRetreat&&Vector3.Distance(tip,touchPoint)>.03f)touchRetreat=false;
                 if(PanelDragActive||previousHeld&&previousSource==3){SubmitHand(panel,new Ray(tip,presenter.view.transform.forward),IsPinching(selectedHand,true),previousSource);return;}
                 var wristPanel=GetComponent<WristTimeline>()?.Panel;
@@ -201,6 +210,7 @@ namespace RerunXR.Presentation
                 }
                 else
                 {
+                    if(presenter.Manipulator!=null&&(presenter.Manipulator.Grabbed||presenter.Manipulator.DirectWorkspaceCandidate(tip)&&IsPinching(selectedHand,previousHeld))){ReleaseAll();previousHeld=false;return;}
                     if(EyeRay(out var gaze)){SubmitHand(panel,gaze,IsPinching(selectedHand,previousHeld),3);}
                     else {if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);ReleaseAll();previousHeld=false;}
 
@@ -437,7 +447,7 @@ namespace RerunXR.Presentation
             else if(kind==8)presenter.RecordedCanvases.Pointer(ray,pressed,held);
             if((kind==0||kind==13)&&source==4&&Mouse.current!=null)
                 presenter.Manipulator?.ScaleWorkspaceAtRay(ray,Mouse.current.scroll.ReadValue().y*.0015f);
-            if((kind==0||kind==13)&&pressed&&(source==1||source==2||source==3||source==4)&&presenter.Manipulator?.BeginPointerWorkspaceGrab(ray,source)==true)
+            if((kind==0||kind==13)&&pressed&&(source==1||source==4)&&presenter.Manipulator?.BeginPointerWorkspaceGrab(ray,source)==true)
             {tap.Begin(Time.realtimeSinceStartupAsDouble,source,ray.origin.x,ray.origin.y,ray.origin.z);presenter.ClearPointHover();LastTargetKind=23;previousHeld=held;return;}
             if(kind==0||kind==13){var pos=ray.origin;double now=Time.realtimeSinceStartupAsDouble;if(pressed)tap.Begin(now,source,pos.x,pos.y,pos.z);else if(held)tap.Move(now,source,pos.x,pos.y,pos.z);else if(previousHeld&&tap.Release(now,source,pos.x,pos.y,pos.z))presenter.RequestScenePick(ray);}else tap.Cancel();
             previousHeld = held;

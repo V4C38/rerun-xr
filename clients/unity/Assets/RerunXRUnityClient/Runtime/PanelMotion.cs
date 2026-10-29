@@ -9,12 +9,14 @@ namespace RerunXR.Presentation
     public static class PanelMotion
     {
         public static string PersistenceScope="default";
+        static readonly Dictionary<uint,PanelGrabAnchor> viewAnchors=new Dictionary<uint,PanelGrabAnchor>();
+        public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null?a.transform:null;
         static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
         static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();
         public static int PreferenceKeyCacheCount=>preferenceViewKeys.Count;
         public static void SetPreferenceViews(JObject blueprint)
         {
-            if(blueprint==null){preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
+            if(blueprint==null){viewAnchors.Clear();preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
             preferenceViews.Clear();preferenceViewKeys.Clear();
             if(!(blueprint?["views"]is JArray views))return;if(views.Count>65536)throw new InvalidOperationException("View metadata exceeds preference inventory bound");
             foreach(var node in views.OfType<JObject>()){var id=node["view_id"];if(id?.Type==JTokenType.Integer&&uint.TryParse(id.ToString(),out var value))preferenceViews[value]=node;}
@@ -29,6 +31,7 @@ namespace RerunXR.Presentation
             }
             var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
+            if(viewAnchors.Count>=128)viewAnchors.Clear();viewAnchors[viewId]=anchor;
             anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
         }
 

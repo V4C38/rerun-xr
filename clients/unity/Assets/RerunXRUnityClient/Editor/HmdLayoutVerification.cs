@@ -26,7 +26,7 @@ namespace RerunXR.Spikes.Editor
                 {
                     typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(anchor,null);
                     var driver=anchor.GetComponent<MotionSystem>();driver.EvaluateAt(3);
-                    if(Vector3.Dot(anchor.transform.forward,(anchor.transform.position-camera.transform.position).normalized)<.999f)throw new InvalidOperationException("Initial panel does not face viewer");
+                    if(Vector3.Dot(anchor.transform.forward,Vector3.ProjectOnPlane(anchor.transform.position-camera.transform.position,Vector3.up).normalized)<.999f)throw new InvalidOperationException("Initial panel does not face viewer");
                     var corners=new Vector3[4];anchor.GetComponent<RectTransform>().GetWorldCorners(corners);var projected=corners.Select(camera.WorldToViewportPoint).ToArray();
                     var rect=Rect.MinMaxRect(projected.Min(p=>p.x),projected.Min(p=>p.y),projected.Max(p=>p.x),projected.Max(p=>p.y));
                     foreach(var other in rectangles)if(rect.Overlaps(other))throw new InvalidOperationException("Initial arc panels overlap: "+rect+" vs "+other+" at "+anchor.transform.position+" scale "+anchor.transform.localScale);rectangles.Add(rect);
@@ -56,6 +56,7 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Run()
         {
+            InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
             HandOcclusionVerification.Check();
             VerifyBrowserStartup();
             VerifyInitialArc();

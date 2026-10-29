@@ -12,6 +12,8 @@ namespace RerunXR.Presentation
         public Vector3 targetPosition;
         public float targetYaw, targetScale = 1;
         public float PanelAnchorReferenceScale;
+        public bool HasLayoutCenter;public Vector3 LayoutCenter;
+        public Vector3 PanelOrigin=>HasLayoutCenter?LayoutCenter:transform.position;
         public float LayoutYaw;public bool LayoutYawInitialized;
         public float CircleScaleRatio => PanelAnchorReferenceScale>0 ? (targetScale/PanelAnchorReferenceScale+1)*.5f : 1;
         public bool requested, manipulating, reducedMotion;

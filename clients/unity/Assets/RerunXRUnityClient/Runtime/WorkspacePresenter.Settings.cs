@@ -28,17 +28,18 @@ namespace RerunXR.Presentation
         }
         void ConfigureApplicationSettings()
         {
-            PanelMotion.PersistenceScope=PreferenceApplication();
+            PanelMotion.PersistenceScope=PreferenceApplication()+":open:"+Guid.NewGuid().ToString("N");
+            foreach(var anchor in PanelGrabAnchor.Active)if(anchor.Workspace==motion)anchor.ReloadSavedOffset();
             presentationPreferences=new PresentationPreferences(new UnityPresentationPreferenceStore(),PanelMotion.PersistenceScope);
-            restoreSavedPlaybackSpeed=true;
-            if(UnityWorkspacePreferences.Current.TryLayoutYaw(PanelMotion.PersistenceScope,out var yaw)){motion.LayoutYaw=yaw;motion.LayoutYawInitialized=true;}else motion.LayoutYawInitialized=false;
+            restoreSavedPlaybackSpeed=false;
+            motion.LayoutYawInitialized=false;
         }
         void ConfigureSettingsWizard()
         {
             ConfigureResourceCacheWizard();
             ConnectionWizard.ConfigureSettings(()=>ReducedMotion,SetReducedMotion,()=>DominantRight,value=>{EndSettingsGrabs();SetDominantHand(value);},ResetCurrentApplicationSettings,ResetAllApplicationSettings,()=>SettingsContext);
         }
-        public void SaveMapPresentationScale(){if(Session?.Recording!=null){presentationPreferences?.SaveMapScale(motion.targetScale);UnityWorkspacePreferences.Current.SaveLayoutYaw(PanelMotion.PersistenceScope,motion.LayoutYaw);}}
+        public void SaveMapPresentationScale(){}
         void UpdateSavedSettings()
         {
             if(!restoreSavedPlaybackSpeed||!Ready||Session?.ActiveTimeline==null||presentationPreferences==null)return;

@@ -23,6 +23,7 @@ namespace RerunXR.Presentation
         public bool RimBand(Vector3 point){var p=transform.InverseTransformPoint(point);return new Vector2(p.x,p.z).magnitude>=radius&&new Vector2(p.x,p.z).magnitude<=RimRadius+.025f&&Mathf.Abs(p.y)<=.06f;}
         public void HoverHands(Vector3 left,bool leftTracked,Vector3 right,bool rightTracked){hoveredSegment=leftTracked?SegmentAt(left):-1;if(hoveredSegment<0&&rightTracked)hoveredSegment=SegmentAt(right);if(hoveredSegment<0)hoveredSegment=gazeSegment;}
         public void PointerHover(Ray ray){if(Raycast(ray,out var d)){var p=ray.GetPoint(d);pointerHovered=!IsRim(p);hoveredSegment=gazeSegment=SegmentAt(p);}else{pointerHovered=false;hoveredSegment=gazeSegment=-1;}}
+        public float ScaleGatePreview;float shownScaleGate;
         Material material;
         MeshRenderer surface;
         MaterialPropertyBlock properties;
@@ -112,7 +113,7 @@ namespace RerunXR.Presentation
             anchor.manipulating=workspace.manipulating;
             anchor.SetTargetPose(center,yaw.eulerAngles.y,1);
             var now=Time.realtimeSinceStartupAsDouble;
-            anchor.EvaluateAt(now);
+            anchor.EvaluateAt(now);workspace.PanelDiscRadius=WorldRadius;
             if(statusMotion!=null)
             {
                 statusMotion.manipulating=workspace.manipulating;
@@ -120,7 +121,7 @@ namespace RerunXR.Presentation
                 statusMotion.EvaluateAt(now);
             }
             // Radius is shader geometry, so update it after the final filtered grab pose too.
-            for(int i=0;i<3;i++){var line=rims[i];if(line==null)continue;line.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;line.material.color=i==hoveredSegment?theme.selection:theme.textSubdued;for(int j=0;j<25;j++){float a=((workspace!=null?workspace.LayoutYaw:0)-transform.eulerAngles.y+i*120-24+j*2)*Mathf.Deg2Rad;line.SetPosition(j,new Vector3(Mathf.Sin(a)*RimRadius,.002f,Mathf.Cos(a)*RimRadius));}}
+            for(int i=0;i<3;i++){var line=rims[i];if(line==null)continue;line.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;line.material.color=i==hoveredSegment?theme.selection:theme.textSubdued;for(int j=0;j<25;j++){float a=((workspace!=null?workspace.LayoutYaw:0)-transform.eulerAngles.y+i*120-24+j*2)*Mathf.Deg2Rad;line.SetPosition(j,new Vector3(Mathf.Sin(a)*RimRadius*(1+shownScaleGate),.002f,Mathf.Cos(a)*RimRadius*(1+shownScaleGate)));}}
 
             if(surface!=null){properties.SetFloat("_Radius",radius);surface.SetPropertyBlock(properties);}
             if(mesh!=null && !Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
@@ -132,6 +133,7 @@ namespace RerunXR.Presentation
             anchor.SetTargetPose(center,workspace.targetYaw,1);
             if(!Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
             surface.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;
+            shownScaleGate=Mathf.Lerp(shownScaleGate,ScaleGatePreview,1-Mathf.Exp(-Time.unscaledDeltaTime/.2f));properties.SetFloat("_GatePreview",shownScaleGate);properties.SetFloat("_OpaqueBackground",WorkspacePassthrough.BlackBackground?1:0);
             properties.SetColor("_BaseColor",recordedStyle?.Background.linear??theme.panel.linear);properties.SetColor("_GridColor",recordedStyle?.Grid.linear??theme.stroke.linear);properties.SetInteger("_BackgroundKind",recordedStyle?.BackgroundKind??0);properties.SetFloat("_GridVisible",recordedStyle?.GridVisible==false?0:1);properties.SetColor("_EdgeColor",theme.stroke.linear);properties.SetColor("_HoverColor",theme.text.linear);properties.SetColor("_SelectionColor",theme.selection.linear);
             properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);
             properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity);properties.SetFloat("_Hovered",hovered||pointerHovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);

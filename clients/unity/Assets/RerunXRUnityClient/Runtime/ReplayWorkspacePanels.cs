@@ -11,8 +11,8 @@ namespace RerunXR.Presentation
     /// <summary>Source-derived layout, interactive tab containers and five large recycled source rows.</summary>
     public sealed partial class ReplayWorkspacePanels : MonoBehaviour
     {
-        const int RowCount=5,PageRows=5;
-        const float Width=800,Height=900,RowTop=238;
+        const int RowCount=7,PageRows=7;
+        const float Width=800,Height=1040,RowTop=238;
         public const float SourceRowHeight=60;
         public static readonly Vector2 BrowserSize=new Vector2(Width,Height);
         public static readonly Rect BrowserRect=new Rect(-Width/2,-Height/2,Width,Height);

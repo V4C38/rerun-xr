@@ -216,3 +216,40 @@ playback timing and camera coverage remain unqualified for headset performance;
 these checks do not establish the warm 1× fluidity acceptance targets. Physical
 hand interaction, camera scanning and large-MRI headset frame time require HMD
 acceptance with the installed build.
+
+
+## Spatial refinement defaults
+
+This section supersedes the wrist remapping, fixed column radius and MRI quality
+switch described above. Wrist transport is a dedicated 19 × 6 cm surface with
+Play/Pause, speed, scrub and elapsed/total time. Its drawing runs after the hand
+cutout with depth testing disabled; its solid background restores compositor
+coverage. The eye cursor is hidden by default and can be enabled in Settings.
+Background mode also lives in Settings; MRI rendering is always adaptive.
+
+Columns use actual image/video/depth content roles, including shared BGR raster
+canvases. Empty raster views do not reserve image space. One authored README or
+description replaces the generated fallback. Side columns use closer spacing and
+fixed upward stacks. Their shared radius follows the actual rendered disc radius
+with an 0.8-second response. Docked bodies reserve additional clearance for bars
+and tabs so their controls remain at least 15 cm above the disc. The permanent
+timeline retains its separate below-disc placement. Entities have seven rows and
+a taller, higher dock. Manual placement remains unrestricted.
+
+Window translation/resize has a 0.20-second response; automatic panel movement
+uses 0.8 seconds. Bar dragging integrates a gain from 1× through the first 8 cm
+up to 3× at 45 cm. Window action hit targets remain 28 mm across scales, with
+22 mm surfaces and constant-size glyphs. Drag/resize strokes are thinner while
+retaining the original handle hit regions. The menu follows vertical eye height
+slowly without changing the existing horizontal cone triggers.
+
+Two hands initially rotate without changing scale. An outward spread of 5 cm
+unlocks inward/outward scaling until either hand releases. A separate disc-only
+preview grows up to 3% near the gate and fades after crossing or release; it never
+changes source content or column radius. Rotation uses filtered angular velocity
+to give fine adjustments lower gain. The MRI tensor view has a full-width slice
+slider above its value-range controls, including exact final-release indexing.
+
+GPU checks verify wrist UI over opaque geometry and real-hand cutouts, along with
+volume/scalar retention. Headset comfort, direct-touch reliability, camera scanning
+and frame-time acceptance remain physical hardware checks.

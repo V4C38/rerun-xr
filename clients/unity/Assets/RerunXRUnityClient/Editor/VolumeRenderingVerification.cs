@@ -15,7 +15,7 @@ namespace RerunXR.Presentation.Editor
     /// separately; this synthetic supplement proves exact bounded behavior.</summary>
     public static class VolumeRenderingVerification
     {
-        public static void Run(){try{RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
+        public static void Run(){try{RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
         public static void Verify(ComputeShader upload)
         {
             var cameraRoot=new GameObject("Volume pixel oracle camera",typeof(Camera));var camera=cameraRoot.GetComponent<Camera>();

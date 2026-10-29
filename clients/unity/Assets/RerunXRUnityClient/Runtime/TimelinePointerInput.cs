@@ -31,7 +31,7 @@ namespace RerunXR.Presentation
             if(aimLine==null){var go=new GameObject("Interaction ray");go.transform.SetParent(transform,false);aimLine=go.AddComponent<LineRenderer>();aimLine.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));aimLine.positionCount=2;aimLine.startWidth=.0005f;aimLine.endWidth=.0002f;aimCursor=GameObject.CreatePrimitive(PrimitiveType.Sphere);Destroy(aimCursor.GetComponent<Collider>());aimCursor.name="Interaction cursor";aimCursor.transform.SetParent(transform,false);aimCursor.transform.localScale=Vector3.one*.008f;aimCursor.GetComponent<Renderer>().material=aimLine.material;}
             float distance=NearestUiDistance(ray);bool hit=!float.IsPositiveInfinity(distance);distance=hit?distance:2;
             var color=held?Color.white:hit?new Color(.3f,.85f,1):new Color(.6f,.7f,.8f);
-            aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(gaze||hit);aimCursor.transform.position=ray.GetPoint(distance);
+            aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(gaze?WorkspacePassthrough.ShowEyeCursor:hit);aimCursor.transform.position=ray.GetPoint(distance);
         }
         InputAction gazeTracked,gazePosition,gazeRotation,gazeTrackingState,leftPinch,rightPinch;
         readonly Vector3[] previousTips=new Vector3[2];readonly bool[] havePreviousTip=new bool[2];

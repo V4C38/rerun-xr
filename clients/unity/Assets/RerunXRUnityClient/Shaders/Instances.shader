@@ -6,7 +6,7 @@ Shader "RerunXR/Instances"
         Pass
         {
             Cull Off
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             ZWrite On
             HLSLPROGRAM
             #pragma target 4.5

@@ -28,12 +28,14 @@ namespace RerunXR.Presentation
             theme=colors;if(anchor!=null)return;
             var canvasRoot=new GameObject("Wrist viewport toggle",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));canvasRoot.transform.SetParent(transform,false);
             canvas=canvasRoot.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;group=canvasRoot.GetComponent<CanvasGroup>();
+            WristOverlay.Apply(canvasRoot.transform);
             canvas.enabled=false;group.alpha=0;canvasRoot.transform.localScale=Vector3.one*(theme.wristDiameter/26);
             canvasRoot.GetComponent<RectTransform>().sizeDelta=new Vector2(26,26);
             RerunPanelChrome.Surface(canvasRoot.transform,"Wrist edge",new Rect(-13,-13,26,26),theme.stroke,13);
             fill=RerunPanelChrome.Surface(canvasRoot.transform,"Wrist viewport",new Rect(-12.5f,-12.5f,25,25),theme.title,12.5f);
             face=fill.transform;
             icon=RerunPanelChrome.Icon(face,PanelIcon.Spatial,new Rect(-7,-7,14,14),theme.text);
+            WristOverlay.Apply(canvasRoot.transform);
             anchor=canvasRoot.AddComponent<MotionSystem>();anchor.theme=theme;anchor.ConfigureChoreography(MotionRole.Wrist);
             anchor.SetFullPose(canvasRoot.transform.position,canvasRoot.transform.rotation,theme.wristDiameter/26);anchor.SetInitialScale(theme.wristDiameter/26);
             pressMotion=face.gameObject.AddComponent<MotionSystem>();pressMotion.theme=theme;pressMotion.ConfigureChoreography(MotionRole.Wrist);pressMotion.requested=true;

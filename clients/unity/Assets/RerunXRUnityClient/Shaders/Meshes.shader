@@ -12,7 +12,7 @@ Shader "RerunXR/Meshes"
         Pass
         {
             Cull Off
-            Blend SrcAlpha OneMinusSrcAlpha
+            Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             ZWrite Off
             HLSLPROGRAM
             #pragma target 4.5

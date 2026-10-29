@@ -137,7 +137,6 @@ namespace RerunXR.Presentation.Connectivity
                 Button("local-library","Local replays",new Rect(-330,-116,660,64),()=>Show("local-library"));
                 Button("preferences","Settings",new Rect(-330,-200,322,64),()=>Show("settings"));
                 Button("panels","Panels",new Rect(8,-200,322,64),()=>Show("panels"));
-                Button("background",WorkspacePassthrough.BlackBackground?"Background: Black":"Background: Passthrough",new Rect(-330,-252,660,44),()=>{WorkspacePassthrough.BlackBackground=!WorkspacePassthrough.BlackBackground;Show("home");});
             }
             else if(target=="connect")
             {
@@ -154,7 +153,7 @@ namespace RerunXR.Presentation.Connectivity
             else if(target=="resource-cache")DrawResourceCache();
             else if(target=="panels")DrawPanels();
             else if(target=="recent-hosts")DrawRecentHosts();
-            else if(target=="settings"){DrawSettings();var volume=UnityEngine.Object.FindFirstObjectByType<VolumeRenderer>();if(volume!=null)Button("volume-quality",volume.AdaptiveQuality?"MRI quality: Adaptive":"MRI quality: Full",new Rect(8,-168,322,64),()=>{volume.AdaptiveQuality=!volume.AdaptiveQuality;Show("settings");});}
+            else if(target=="settings"){DrawSettings();}
             else if(target=="manual"||target=="relay")
             {
                 SetMessage(target=="relay"?"Find the host, then compare and approve its pairing code.":"Enter a host address and its six-digit PIN.");
@@ -186,6 +185,8 @@ namespace RerunXR.Presentation.Connectivity
         }
         void DrawSettings()
         {
+                Button("background",WorkspacePassthrough.BlackBackground?"Background: Black":"Background: Passthrough",new Rect(-330,-168,322,64),()=>{WorkspacePassthrough.BlackBackground=!WorkspacePassthrough.BlackBackground;Show("settings");});
+            Button("eye-cursor","Eye cursor: "+(WorkspacePassthrough.ShowEyeCursor?"On":"Off"),new Rect(8,-168,322,64),()=>{WorkspacePassthrough.ShowEyeCursor=!WorkspacePassthrough.ShowEyeCursor;Show("settings");});
             var preferences=UnityWorkspacePreferences.Current;
             SetMessage((settingsContext?.Invoke()??"No recording open")+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
             Button("reduced-motion","Reduced motion: "+((reducedMotion?.Invoke()??false)?"On":"Off"),new Rect(-330,60,322,64),()=>{setReducedMotion?.Invoke(!(reducedMotion?.Invoke()??false));Show("settings");});

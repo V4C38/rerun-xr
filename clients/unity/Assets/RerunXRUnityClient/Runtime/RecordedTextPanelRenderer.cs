@@ -18,6 +18,9 @@ namespace RerunXR.Presentation
         public uint ViewId{get;private set;}public bool Captured{get;private set;}
         public bool Interactive=>isActiveAndEnabled&&gameObject.activeInHierarchy&&GetComponent<Canvas>().enabled&&GetComponent<CanvasGroup>().alpha>.8f;
         public bool IsReadme {get;private set;}
+        public bool OverviewCandidate=>IsReadme||(!logs&&((chrome?.Title?.text??" ")+" "+(chrome?.Metadata?.text??" ")).ToLowerInvariant().Contains("description"));
+        public void PresentOverview(){if(IsReadme||documentText==null)return;IsReadme=true;rows=new RecycledRows(7);document=DocumentLines.Build(WrapDocument(ReadmeMediaPreview.Excerpt(documentText)),true);rows.SetCount(document.Length);Redraw();}
+
         public bool LogMode=>logs;public RecordedLogPage Page=>page;public int RowOffset=>rows.First;public string SourceDocument=>documentText;public TMP_Text GraphicAt(int slot)=>texts[slot];
         public int PoolCount=>texts.Count;public int VisibleRows{get;private set;}
         public string Search{get;private set;}="";public string Severity{get;private set;}="ALL";

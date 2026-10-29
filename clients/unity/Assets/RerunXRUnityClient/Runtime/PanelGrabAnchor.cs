@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
         public Vector2 ArcOffset=>free?new Vector2(placement.x,placement.y):legacyOffset;
         public Vector3 FreePosition=>placement;
         public float UniformScale=>uniformScale;
-        internal string DockGroup;
+        internal string DockGroup;internal string ContentRole;
         internal bool ManualPlacement=>free;
         void ShareDockState(){if(string.IsNullOrEmpty(DockGroup))return;foreach(var other in Active)if(other!=null&&other!=this&&other.workspace==workspace&&other.DockGroup==DockGroup){other.free=free;other.placement=placement;other.uniformScale=uniformScale;other.heldRotation=heldRotation;other.ResetFacing();other.Apply();}}
         internal Vector2 PhysicalSize {get {var chrome=GetComponent<RerunPanelChrome>();return chrome!=null?chrome.PanelSize*baseScale*uniformScale*.75f:new Vector2(.45f,.35f);}}
@@ -106,9 +106,10 @@ namespace RerunXR.Presentation
                 var direction=head.transform.forward;bool outside=haveLatch&&(Vector3.Angle(latchedDirection,direction)>30||Vector3.Distance(latchedEye,head.transform.position)>.3f);
                 if(!outside)outsideSince=Time.realtimeSinceStartupAsDouble;
                 bool interacting=GetComponent<RerunXR.Presentation.Connectivity.ConnectWizard>()?.Captured??false;
-                if(!interacting&&(!haveLatch||outside&&Time.realtimeSinceStartupAsDouble-outsideSince>.15&&Vector3.Distance(sourcePosition,latchedTarget)<.02f))
+                if(!interacting&&(!haveLatch||outside&&Time.realtimeSinceStartupAsDouble-outsideSince>.15&&Vector3.ProjectOnPlane(sourcePosition-latchedTarget,Vector3.up).magnitude<.02f))
                 {latchedDirection=direction;latchedEye=head.transform.position;direction.y=Mathf.Clamp(direction.y,-.259f,.259f);direction.Normalize();latchedTarget=latchedEye+direction*.7f-Vector3.up*.12f;haveLatch=true;outsideSince=Time.realtimeSinceStartupAsDouble;}
-                if(!interacting)sourcePosition=motion.reducedMotion?latchedTarget:Vector3.SmoothDamp(sourcePosition,latchedTarget,ref followVelocity,.4f,2,Time.unscaledDeltaTime);
+                latchedTarget.y=head.transform.position.y-.12f;
+                if(!interacting)sourcePosition=motion.reducedMotion?latchedTarget:Vector3.SmoothDamp(sourcePosition,latchedTarget,ref followVelocity,.8f,2,Time.unscaledDeltaTime);
                 standaloneOrigin=sourcePosition;placement=Vector3.zero;free=true;retainedFacing=Quaternion.Euler(0,Quaternion.LookRotation(Vector3.ProjectOnPlane(sourcePosition-head.transform.position,Vector3.up)).eulerAngles.y,0);haveFacing=true;
 
             }
@@ -177,7 +178,7 @@ namespace RerunXR.Presentation
         {
             if(!Grabbed)return;
             if(depthOrigin&&!resizing&&Vector3.Angle(grabDirection,ray.direction)<.001f)
-            {SetWorldPosition(grabStart+ray.origin-grabOrigin);motion.manipulating=true;return;}
+            {SetWorldPosition(grabStart+AmplifyDrag(ray.origin-grabOrigin));motion.manipulating=true;return;}
             if(!grabPlane.Raycast(ray,out var distance)||distance<0)return;
             var point=ray.GetPoint(distance);
             if(resizing)
@@ -190,7 +191,7 @@ namespace RerunXR.Presentation
             {
                 var delta=point-grabPoint;
                 if(depthOrigin)delta+=grabPlane.normal*Vector3.Dot(ray.origin-grabOrigin,grabPlane.normal);
-                SetWorldPosition(grabStart+delta);
+                SetWorldPosition(grabStart+AmplifyDrag(delta));
             }
             motion.manipulating=true;
         }
@@ -200,6 +201,7 @@ namespace RerunXR.Presentation
             var camera=head!=null?head:Camera.main;var direction=camera!=null?(motion.targetPosition-camera.transform.position).normalized:transform.forward;
             grabStart+=direction*Mathf.Clamp(metres,-.2f,.2f);SetWorldPosition(motion.targetPosition+direction*Mathf.Clamp(metres,-.2f,.2f));
         }
+        static Vector3 AmplifyDrag(Vector3 delta){float r=delta.magnitude;if(r<=.08f)return delta;float t=Mathf.Clamp01((r-.08f)/.37f);float integral=.37f*(t*t*t-.5f*t*t*t*t);float distance=r+2*(integral+Mathf.Max(0,r-.45f));return delta*(distance/r);}
         void SetWorldPosition(Vector3 position)
         {
             var local=standalone?Quaternion.Inverse(Facing)*(position-Origin)/Mathf.Max(.000001f,AnchorRatio):position;

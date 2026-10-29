@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
             var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             if(viewAnchors.Count>=128)viewAnchors.Clear();viewAnchors[viewId]=anchor;
-            anchor.DockGroup=(role=="image"||role=="depth"||role=="video")&&dockGroups.TryGetValue(viewId,out var group)?group:null;anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
+            anchor.ContentRole=role;anchor.DockGroup=(role=="image"||role=="depth"||role=="video")&&dockGroups.TryGetValue(viewId,out var group)?group:null;anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
         }
 
         static readonly List<PanelGrabAnchor> visibleAnchors=new List<PanelGrabAnchor>();

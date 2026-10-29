@@ -11,7 +11,7 @@ namespace RerunXR.Presentation
         public RerunTheme theme;
         public Vector3 targetPosition;
         public float targetYaw, targetScale = 1;
-        public float PanelAnchorReferenceScale;
+        public float PanelAnchorReferenceScale;public float PanelDiscRadius;
         public bool HasScalePivot;public Vector3 ScalePivotLocal;bool settlingScalePivot;
         public bool HasLayoutCenter;public Vector3 LayoutCenter;
         public Vector3 PanelOrigin=>HasLayoutCenter?LayoutCenter:transform.position;
@@ -92,7 +92,7 @@ namespace RerunXR.Presentation
                 : role==MotionRole.Workspace ? theme.motionMapExitDelay : 0;
             var active=now-transition>=delay;
             if(active)fade.Target=requested?1:0;
-            var response=manipulating || role==MotionRole.Wrist?theme.motionManipulate:requested?theme.settle:theme.exit;
+            var response=manipulating ? .20f : role==MotionRole.Wrist?theme.motionManipulate:requested?(role==MotionRole.Panel||role==MotionRole.Timeline?.8f:theme.settle):theme.exit;
             var f=(float)fade.Value;
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
             var offset=Vector3.zero;var size=1f;
@@ -108,7 +108,7 @@ namespace RerunXR.Presentation
             x.Target=targetPosition.x+offset.x;y.Target=targetPosition.y+offset.y;z.Target=targetPosition.z+offset.z;
             yaw.Target=yaw.Value+Mathf.DeltaAngle((float)yaw.Value,targetYaw);scale.Target=targetScale*size;
             if(role==MotionRole.Workspace&&manipulating&&Mathf.Abs((float)scale.Value-targetScale)>.000001f)settlingScalePivot=true;
-            if(reducedMotion || manipulating)
+            if(reducedMotion || manipulating&&role==MotionRole.Workspace)
             {
                 // Reduced motion removes all decorative pose animation, including retarget easing.
                 x.Value=x.Target;y.Value=y.Target;z.Value=z.Target;yaw.Value=yaw.Target;if(reducedMotion||role!=MotionRole.Workspace)scale.Value=scale.Target;else scale.Step(dt,Mathf.Lerp(.12f,.25f,Mathf.Clamp01((targetScale/Mathf.Max(.000001f,PanelAnchorReferenceScale)-1)/3)));

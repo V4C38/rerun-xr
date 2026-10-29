@@ -13,6 +13,7 @@ namespace RerunXR.Presentation
         readonly List<XRDisplaySubsystem> displays = new List<XRDisplaySubsystem>();
         public string State { get; private set; } = "waiting-for-xr";
         public static bool BlackBackground {get=>PlayerPrefs.GetInt("rerunxr.blackBackground",0)!=0;set{PlayerPrefs.SetInt("rerunxr.blackBackground",value?1:0);PlayerPrefs.Save();}}
+        public static bool ShowEyeCursor {get=>PlayerPrefs.GetInt("rerunxr.showEyeCursor",0)!=0;set{PlayerPrefs.SetInt("rerunxr.showEyeCursor",value?1:0);PlayerPrefs.Save();}}
         float nextCheck;
 
         void Update()

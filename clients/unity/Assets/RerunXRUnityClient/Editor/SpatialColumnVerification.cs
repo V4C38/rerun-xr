@@ -8,7 +8,7 @@ namespace RerunXR.Spikes.Editor
  public static class SpatialColumnVerification
  {
   static void Need(bool value,string message){if(!value)throw new InvalidOperationException(message);}
-  public static void ValidateAndBuild(){OpaqueMesh();WalkingSkeletonBuild.AudioAndroid();}
+  public static void ValidateAndBuild(){OpaqueMesh();RerunXR.Presentation.Editor.WristOverlayVerification.Check();WalkingSkeletonBuild.AudioAndroid();}
   public static void OpaqueMesh()
   {
    RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();

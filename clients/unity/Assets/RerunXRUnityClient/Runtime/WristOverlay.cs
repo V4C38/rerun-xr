@@ -1,0 +1,2 @@
+using UnityEngine;using UnityEngine.UI;
+namespace RerunXR.Presentation {public static class WristOverlay {static Material material;public static void Apply(Transform root){if(material==null)material=new Material(Resources.Load<Shader>("WristOverlay"));foreach(var graphic in root.GetComponentsInChildren<Graphic>(true)){graphic.material=material;if(graphic is RoundedPanelGraphic){var c=graphic.color;c.a=1;graphic.color=c;}}}}}

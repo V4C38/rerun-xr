@@ -23,7 +23,7 @@ namespace RerunXR.Presentation
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched,hasBounds;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
         Vector3 anchor,rootStart,pairStart,centerStart,handStart;
-        bool rimGrab;float layoutYawStart;
+        bool rimGrab,gazeTarget,gazeRim;Vector3 gazePoint,rimHandOffset;float layoutYawStart;
         float scaleStart,yawStart,minScale=-1,maxScale=-1;
         Bounds grabBounds;
         PanelGrabAnchor grabbedPanel;
@@ -38,6 +38,12 @@ namespace RerunXR.Presentation
         [BeforeRenderOrder(-100)]
         void BeforeRender(){Poll(false);}
         bool Captured=>presenter!=null && ((presenter.GetComponent<TimelinePointerInput>()?.PanelDragActive??false) || (presenter.ConnectionWizard?.Captured??false) || (presenter.NavigationMenu?.Captured??false) || (presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || (presenter.Teleop?.Captured??false) || (presenter.LinkPanel?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured) || presenter.TextPanels.Any(p=>p.Captured) || presenter.AudioPanels.Any(p=>p.Captured) || presenter.TablePanels.Any(p=>p.Captured) || presenter.TensorPanels.Any(p=>p.Captured) || presenter.GraphPanels.Any(p=>p.Captured) || presenter.GeoPanels.Any(p=>p.Captured) || presenter.StatePanels.Any(p=>p.Captured) || presenter.BarPanels.Any(p=>p.Captured));
+        public void SetGazeTarget(Ray ray,bool valid)
+        {
+            gazeTarget=valid&&WorkspaceRaycast(ray,out _);gazeRim=false;mapBase?.PointerHover(gazeTarget?ray:default);
+            if(gazeTarget){WorkspaceRaycast(ray,out var hit);gazePoint=ray.GetPoint(hit);gazeRim=mapBase!=null&&mapBase.IsRim(gazePoint);}
+        }
+        public bool HandGrabCandidate(Vector3 point)=>one||gazeTarget||DirectWorkspaceCandidate(point);
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
@@ -93,18 +99,18 @@ namespace RerunXR.Presentation
                 else if(trackedR && !fromHandR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
                 if(panel!=null){Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
-            var hitL=trackedL && (fromHandL?Near(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && (fromHandR?Near(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
+            var hitL=trackedL && (fromHandL?HandGrabCandidate(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && (fromHandR?HandGrabCandidate(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
             Hovered=motion.requested && !Captured && (hitL||hitR);
             mapBase?.HoverHands(l,trackedL,r,trackedR);
             gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
-            ApplyTrackedHands(l,gripL,r,gripR);
+            var near=gripL&&Near(l)||gripR&&Near(r);ApplyTrackedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
         }
-        public void ApplyTrackedHands(Vector3 l,bool gripL,Vector3 r,bool gripR)
+        public void ApplyTrackedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null)
         {
             if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one)rimGrab=mapBase!=null&&(mapBase.IsRim(l)||mapBase.IsRim(r));centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
+            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=selectedRim??(mapBase!=null&&(mapBase.IsRim(l)||mapBase.IsRim(r)));rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.05f)
             {
@@ -116,7 +122,7 @@ namespace RerunXR.Presentation
                 motion.targetYaw=yawStart+yaw;if(rimGrab)motion.LayoutYaw=layoutYawStart+yaw;
                 var ratio=motion.targetScale/Mathf.Max(.000001f,scaleStart);motion.targetPosition=centerStart+(center-anchor)+Quaternion.Euler(0,yaw,0)*(rootStart-centerStart)*ratio;
             }
-            else if(rimGrab){var angle=Vector3.SignedAngle(Vector3.ProjectOnPlane(handStart-centerStart,Vector3.up),Vector3.ProjectOnPlane(center-centerStart,Vector3.up),Vector3.up);motion.targetYaw=yawStart+angle;motion.LayoutYaw=layoutYawStart+angle;motion.targetPosition=centerStart+Quaternion.Euler(0,angle,0)*(rootStart-centerStart);}
+            else if(rimGrab){var angle=Vector3.SignedAngle(Vector3.ProjectOnPlane(handStart+rimHandOffset-centerStart,Vector3.up),Vector3.ProjectOnPlane(center+rimHandOffset-centerStart,Vector3.up),Vector3.up);motion.targetYaw=yawStart+angle;motion.LayoutYaw=layoutYawStart+angle;motion.targetPosition=centerStart+Quaternion.Euler(0,angle,0)*(rootStart-centerStart);}
             one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);
         }
         internal Ray ControllerRay(InputDevice device,Vector3 gripPosition,Quaternion gripRotation)
@@ -153,9 +159,9 @@ namespace RerunXR.Presentation
         bool Hand(XRHand hand,ref bool pinched,out Vector3 p,out Ray ray)
         {
             p=default;ray=default;
-            if(!hand.isTracked || !hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) || !hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb) || !hand.GetJoint(XRHandJointID.Palm).TryGetPose(out var palm))return false;
+            if(!hand.isTracked || !hand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index) || !hand.GetJoint(XRHandJointID.ThumbTip).TryGetPose(out var thumb))return false;
             p=(index.position+thumb.position)*.5f;var router=presenter.GetComponent<TimelinePointerInput>();pinched=router!=null?router.IsPinching(hand,pinched):Vector3.Distance(index.position,thumb.position)<(pinched?.04f:.028f);
-            var direction=Direction(index.position-palm.position).normalized;ray=new Ray(ToWorld(index.position),direction);return true;
+            var direction=view.transform.forward;ray=new Ray(ToWorld(index.position),direction);return true;
         }
         static Vector3 DevicePosition(InputDevice device){device.TryGetFeatureValue(CommonUsages.devicePosition,out var p);return p;}
         Vector3 ToWorld(Vector3 p)=>view.transform.parent!=null?view.transform.parent.TransformPoint(p):p;

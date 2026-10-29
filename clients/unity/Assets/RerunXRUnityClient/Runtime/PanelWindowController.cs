@@ -86,7 +86,7 @@ namespace RerunXR.Presentation
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
             RestoreRect=new Rect(-half,-30,half*2,60);
             PrimaryRect=new Rect(half-3*hit-2*gap,top+gap,hit,hit);Set(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
-            const float length=56,thickness=12;
+            const float length=56,thickness=15;
             float cornerGap=.008f/Mathf.Max(.000001f,target.lossyScale.x);float cornerX=half+cornerGap,cornerY=bottom-cornerGap;
             Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-thickness/2,112,thickness));
             Set(left,new Rect(-cornerX,cornerY-thickness/2,length,thickness));Set(right,new Rect(cornerX-length,cornerY-thickness/2,length,thickness));

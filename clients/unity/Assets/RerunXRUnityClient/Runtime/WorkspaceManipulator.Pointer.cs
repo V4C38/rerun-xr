@@ -13,7 +13,7 @@ namespace RerunXR.Presentation
         bool WorkspacePointerAvailable=>presenter!=null&&presenter.Ready&&view!=null&&motion!=null&&motion.ContentReady&&motion.requested&&!Captured;
         public bool WorkspaceRaycast(Ray ray,out float distance)
         {
-            distance=float.PositiveInfinity;
+            distance=float.PositiveInfinity;if(mapBase!=null&&mapBase.RayInRimGap(ray))return false;
             if(mapBase!=null&&mapBase.Raycast(ray,out var baseHit))distance=baseHit;
             if(hasBounds&&grabBounds.IntersectRay(ray,out var boundsHit)&&boundsHit>=0)distance=Mathf.Min(distance,boundsHit);
             return motion?.theme!=null&&distance<=motion.theme.grabRayDistance;

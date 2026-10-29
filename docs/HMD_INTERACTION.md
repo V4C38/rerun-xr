@@ -154,3 +154,14 @@ checks, example archives and emulator menu hover/screenshot review. The final AP
 was installed on the HMD and its installed bytes checked against the delivery APK.
 Physical touch reliability, eye-provider availability and QR capture require headset
 acceptance; emulator and editor tests do not establish those hardware results.
+
+
+Gaze selection also supports distant circle manipulation without hand rays: look
+at the disc or one of its rotation segments, pinch with either hand, then move the
+hand. A second pinching hand joins the same gesture for scaling/rotation. Nearby
+UI retains direct-touch priority; selection stays latched during the grab. Rim
+segments sit 4 cm outside the disc and all panel/rim grab strokes are 25% thicker.
+Gaps reject source-bounds fallthrough. Hand grab acquisition no longer depends on
+a valid palm joint. Eye actions initialize in Awake and accept orientation-valid
+OpenXR tracking without waiting for position validity or a separate isTracked bit.
+The development log records XR_EYE_READY startup duration for hardware diagnosis.

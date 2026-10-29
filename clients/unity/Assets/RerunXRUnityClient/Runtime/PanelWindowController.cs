@@ -79,21 +79,21 @@ namespace RerunXR.Presentation
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
             var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
         }
-        void SetAction(Graphic graphic,Rect hit){float inset=.003f/Mathf.Max(.000001f,target.lossyScale.x);Set(graphic,new Rect(hit.x+inset,hit.y+inset,hit.width-2*inset,hit.height-2*inset));}
+        void SetAction(Graphic graphic,Rect hit){float inset=.004f/Mathf.Max(.000001f,target.lossyScale.x);Set(graphic,new Rect(hit.x+inset,hit.y+inset,hit.width-2*inset,hit.height-2*inset));}
         void Layout()
         {
             var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
             float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
-            float hit=.028f/Mathf.Max(.000001f,target.lossyScale.x),gap=.006f/Mathf.Max(.000001f,target.lossyScale.x);
+            float hit=.040f/Mathf.Max(.000001f,target.lossyScale.x),gap=.008f/Mathf.Max(.000001f,target.lossyScale.x);
             float handleHit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x));
             MoveRect=new Rect(-80,bottom-FooterHeight-handleHit-8,160,handleHit);
             LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
-            foreach(var button in new[]{close,minimize,pin})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(.011f/(26*Mathf.Max(.000001f,target.lossyScale.x)));
+            foreach(var button in new[]{close,minimize,pin,primary})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(.016f/(26*Mathf.Max(.000001f,target.lossyScale.x)));
             RestoreRect=new Rect(-half,-30,half*2,60);
             PinRect=new Rect(PermanentTimeline?half-hit:half-3*hit-2*gap,top+gap,hit,hit);SetAction(pin,PinRect);close.gameObject.SetActive(!PermanentTimeline);minimize.gameObject.SetActive(!PermanentTimeline);
-            PrimaryRect=new Rect(half-4*hit-3*gap,top+gap,hit,hit);Set(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
+            PrimaryRect=new Rect(half-4*hit-3*gap,top+gap,hit,hit);SetAction(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
             const float length=56,thickness=9;
             float cornerGap=.008f/Mathf.Max(.000001f,target.lossyScale.x);float cornerX=half+cornerGap,cornerY=bottom-cornerGap;
             Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-thickness/2,112,thickness));

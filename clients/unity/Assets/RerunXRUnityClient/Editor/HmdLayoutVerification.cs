@@ -56,7 +56,7 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Run()
         {
-            SpatialColumnVerification.Check();InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
+            DockPolicyVerification.Check();UiHandDragVerification.Check();SpatialColumnVerification.Check();InteractionRecoveryVerification.Check();InteractionRecoveryVerification.CheckPanels();
             HandOcclusionVerification.Check();
             VerifyBrowserStartup();
             VerifyInitialArc();

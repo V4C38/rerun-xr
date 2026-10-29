@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
         {
             owner=GetComponent<WorkspacePresenter>();if(owner==null)return;
             var go=new GameObject("Wrist replay",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
-            canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;group=go.GetComponent<CanvasGroup>();
+            canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.overrideSorting=true;canvas.sortingOrder=32761;group=go.GetComponent<CanvasGroup>();
             Panel=go.AddComponent<TimelinePanel>();Panel.CompactWrist=true;Panel.Initialize(owner,group);canvas.enabled=false;
             // A wrist surface has no floating-window chrome or persistence.
             var window=go.GetComponent<PanelWindowController>();if(window!=null)Destroy(window);

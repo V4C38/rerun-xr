@@ -253,3 +253,41 @@ slider above its value-range controls, including exact final-release indexing.
 GPU checks verify wrist UI over opaque geometry and real-hand cutouts, along with
 volume/scalar retention. Headset comfort, direct-touch reliability, camera scanning
 and frame-time acceptance remain physical hardware checks.
+
+
+## Captured hand dragging and bottom-based docking
+
+This revision replaces the earlier motion speeds, outward-only gate, and fixed
+entity layout. Header controls use 32 mm surfaces, 40 mm hit areas and 48 mm
+spacing. Default floating windows grow 25%; both timelines retain their sizes.
+Column windows dock from their actual bottom/control-bar clearance, 15 cm above
+the disc, without the former README/entities height floors. README still stacks
+above image streams when present. The permanent timeline title is lifted clear
+of its transport row, and its complete header remains below the disc edge.
+
+Windows use a 0.55-second manipulation response and 1.2-second automatic response.
+Translation is capped at 0.8 m/s; corner resizing retains a coupled spring to keep
+its fixed corner stable. Bar dragging integrates a gain from 1× through 2 cm to
+5× at 80 cm. Columns unlock after 15 degrees of viewer-bearing change, follow
+until motion stops, settle and lock again, with a two-second/12-degree-per-second
+heading response. Manual placement remains independent.
+
+Either a 5 cm inward or outward spread unlocks scaling. Pre-gate motion affects
+only an 8% signed disc preview and stronger rim highlighting; source scale begins
+at the crossed gate. Rotation continues throughout. Very close initial hand poses
+show a spread-hands hint instead of reducing the threshold.
+
+UI capture retains the selected hand and tracking joint. Eye gaze selects at
+pinch onset; palm/wrist translation then drives timelines and tensor sliders,
+including the final release position. Captured rays compensate moving wrist
+surfaces and ignore later gaze changes. Direct touch permits lateral slider motion
+until withdrawal instead of cancelling at 8 mm. Image-body selection no longer
+invokes camera or focus operations; those require explicit controls.
+
+The entity browser uses shared drawing/hit rectangles, nine reusable rows and
+7–9 displayed rows depending on optional footer controls. Its filter, tabs, row
+columns, details and pagination occupy separate bands. Wrist canvases use explicit
+high sorting priority and the gear moves toward the forearm and off the skin.
+GPU verification now uses actual Canvas text and an instanced hand mask, rather
+than a mesh-only approximation. Physical headset comfort and tracking acceptance
+still require hardware testing.

@@ -18,12 +18,12 @@ namespace RerunXR.Presentation
         bool previousHeld;
         bool touchArmed,touchRetreat;Vector3 touchPoint,touchNormal,touchLocalPoint,touchLocalNormal;Transform touchFrame,aimFrame;Vector3 aimLocalOrigin,aimLocalDirection;
         Ray stableRay,capturedAim;
-        Vector3 capturedHandOrigin,currentHandPosition;
+        Vector3 capturedHandOrigin,currentHandPosition,capturedHandLocal;
         bool haveStableRay;
         bool eyePermissionRequested,loggedEyeReady;double eyeStarted;int eyeFrame=-1;bool eyeValid;Ray eyeCached;
         public bool GazeAvailable=>eyeValid;
         public string InputStatus {get;private set;}="Checking tracking";
-        bool activeLeft,stableWasLeft;
+        bool activeLeft,stableWasLeft;XRHandJointID dragJoint=XRHandJointID.IndexTip;
         LineRenderer aimLine;
         GameObject aimCursor;
         void ShowAim(Ray ray,bool gaze,bool held,bool controllerLine=false)
@@ -93,14 +93,14 @@ namespace RerunXR.Presentation
         {
             var handOrigin=currentHandPosition;
             var eye=default(Ray);bool gaze=allowGaze&&EyeRay(out eye);if(gaze)ray=eye;
-            if(!previousHeld&&held){capturedHandOrigin=handOrigin;capturedAim=haveStableRay&&allowGaze&&(gaze||stableWasLeft==activeLeft)?stableRay:ray;aimFrame=ContactFrame(capturedAim);if(aimFrame!=null){aimLocalOrigin=aimFrame.InverseTransformPoint(capturedAim.origin);aimLocalDirection=aimFrame.InverseTransformDirection(capturedAim.direction);}}
-            if(held)
+            if(!previousHeld&&held){capturedHandOrigin=handOrigin;capturedAim=haveStableRay&&allowGaze&&(gaze||stableWasLeft==activeLeft)?stableRay:ray;aimFrame=ContactFrame(capturedAim);if(aimFrame!=null){capturedHandLocal=aimFrame.InverseTransformPoint(handOrigin);aimLocalOrigin=aimFrame.InverseTransformPoint(capturedAim.origin);aimLocalDirection=aimFrame.InverseTransformDirection(capturedAim.direction);}}
+            if(held||previousHeld)
             {
-                ray=aimFrame!=null?new Ray(aimFrame.TransformPoint(aimLocalOrigin),aimFrame.TransformDirection(aimLocalDirection)):capturedAim;
-                if(PanelDragActive||((presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false))||(presenter.Manipulator?.PointerWorkspaceCaptured??false))ray.origin+=handOrigin-capturedHandOrigin;
+                ray=PanelDragActive?capturedAim:aimFrame!=null?new Ray(aimFrame.TransformPoint(aimLocalOrigin),aimFrame.TransformDirection(aimLocalDirection)):capturedAim;
+                if(presenter.TensorPanels.Any(p=>p.Captured)||PanelDragActive||((presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false))||(presenter.Manipulator?.PointerWorkspaceCaptured??false))ray.origin+=!PanelDragActive&&aimFrame!=null?handOrigin-aimFrame.TransformPoint(capturedHandLocal):handOrigin-capturedHandOrigin;
             }
             else {stableRay=ray;haveStableRay=true;stableWasLeft=activeLeft;}
-            if(Application.isPlaying)ShowAim(ray,gaze,held);Submit(panel,ray,held,source);
+            if(Application.isPlaying)ShowAim(ray,gaze,held,source==1);Submit(panel,ray,held,source);
         }
         void SubmitDirectTouch(TimelinePanel panel,Vector3 tip,Ray nearRay,Vector3 priorTip,bool hadPriorTip)
         {
@@ -110,6 +110,7 @@ namespace RerunXR.Presentation
             if(press){touchPoint=point;touchNormal=nearRay.direction;touchArmed=false;touchFrame=ContactFrame(nearRay);if(touchFrame!=null){touchLocalPoint=touchFrame.InverseTransformPoint(point);touchLocalNormal=touchFrame.InverseTransformDirection(touchNormal);}}
             if(Application.isPlaying)ShowAim(nearRay,true,press);Submit(panel,nearRay,press,2);
         }
+        void ContinueDirectTouch(TimelinePanel panel,Vector3 tip){if(touchFrame!=null){touchPoint=touchFrame.TransformPoint(touchLocalPoint);touchNormal=touchFrame.TransformDirection(touchLocalNormal).normalized;}var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool dragging=presenter.TensorPanels.Any(p=>p.Captured)||(presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false);if(dragging){touchPoint+=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal);if(touchFrame!=null)touchLocalPoint=touchFrame.InverseTransformPoint(touchPoint);}bool hold=d<.018f&&d>-.025f&&(dragging||lateral<.008f);ShowAim(new Ray(touchPoint-touchNormal*.1f,touchNormal),true,hold);Submit(panel,new Ray(touchPoint-touchNormal*.1f,touchNormal),hold,2);if(!hold){touchRetreat=true;touchArmed=false;}}
         Transform ContactFrame(Ray ray)
         {
             var nav=presenter.NavigationMenu?.ContactFrame(ray);if(nav!=null)return nav;
@@ -161,7 +162,7 @@ namespace RerunXR.Presentation
             {
                 ReadAimPose(controller, ref position, ref rotation);
                 controller.TryGetFeatureValue(CommonUsages.triggerButton, out var held);
-                var controllerRay=new Ray(ToWorld(position), presenter.view.transform.parent.TransformDirection(rotation * Vector3.forward));ShowAim(controllerRay,false,held,true);Submit(panel,controllerRay,held,1);return;
+                var controllerRay=new Ray(ToWorld(position), presenter.view.transform.parent.TransformDirection(rotation * Vector3.forward));currentHandPosition=ToWorld(position);ShowAim(controllerRay,false,held,true);SubmitHand(panel,controllerRay,held,1,false);return;
             }
             SubsystemManager.GetSubsystems(hands);
             var subsystem = hands.Find(h => h.running);
@@ -172,9 +173,9 @@ namespace RerunXR.Presentation
             if (subsystem != null && selectedHand.isTracked &&
                 selectedHand.GetJoint(XRHandJointID.IndexTip).TryGetPose(out var index))
             {
-                var tip = ToWorld(index.position);currentHandPosition=tip;int handIndex=activeLeft?0:1;var priorTip=previousTips[handIndex];bool hadPriorTip=havePreviousTip[handIndex];previousTips[handIndex]=tip;havePreviousTip[handIndex]=true;
+                var tip = ToWorld(index.position);if(!previousHeld)dragJoint=selectedHand.GetJoint(XRHandJointID.Palm).TryGetPose(out _)?XRHandJointID.Palm:selectedHand.GetJoint(XRHandJointID.Wrist).TryGetPose(out _)?XRHandJointID.Wrist:XRHandJointID.IndexTip;if(!selectedHand.GetJoint(dragJoint).TryGetPose(out var dragPose)){RequireInputRelease();return;}currentHandPosition=ToWorld(dragPose.position);int handIndex=activeLeft?0:1;var priorTip=previousTips[handIndex];bool hadPriorTip=havePreviousTip[handIndex];previousTips[handIndex]=tip;havePreviousTip[handIndex]=true;
                 if(presenter.Manipulator?.Grabbed??false){ReleaseAll();previousHeld=false;return;}
-                if(previousHeld&&previousSource==2){if(touchFrame!=null){touchPoint=touchFrame.TransformPoint(touchLocalPoint);touchNormal=touchFrame.TransformDirection(touchLocalNormal).normalized;}var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool hold=d<.018f&&d>-.025f&&lateral<.008f;ShowAim(new Ray(touchPoint-touchNormal*.1f,touchNormal),true,hold);Submit(panel,new Ray(touchPoint-touchNormal*.1f,touchNormal),hold,2);if(!hold){touchRetreat=true;touchArmed=false;}return;}
+                if(previousHeld&&previousSource==2){ContinueDirectTouch(panel,tip);return;}
                 if(touchRetreat&&Vector3.Distance(tip,touchPoint)>.03f)touchRetreat=false;
                 if(PanelDragActive||previousHeld&&previousSource==3){SubmitHand(panel,new Ray(tip,presenter.view.transform.forward),IsPinching(selectedHand,true),previousSource);return;}
                 var wristPanel=GetComponent<WristTimeline>()?.Panel;
@@ -367,7 +368,7 @@ namespace RerunXR.Presentation
             AudioPanelRenderer targetAudio=null;
             GeoMapPanelRenderer targetMap=null;var kind=0; SeriesPanelRenderer targetPlot=null;RecordedTextPanelRenderer targetText=null;TensorPanelRenderer targetTensor=null;GraphPanelRenderer targetGraph=null;TablePanelRenderer targetTable=null; CategoricalPanelRenderer targetCategory=null; var nearest=float.PositiveInfinity;
             // Keep an active drag captured until release, even when its ray crosses a peer.
-            if (held && previousHeld)
+            if (previousHeld)
             {
                 if(presenter.Teleop?.Captured??false)kind=12;
                 if(presenter.SelectionPanel?.Captured??false)kind=11;
@@ -389,7 +390,7 @@ namespace RerunXR.Presentation
             if(kind!=0)foreach(var audio in presenter.AudioPanels)if(audio.Captured){kind=15;targetAudio=audio;break;}
             if (kind==0)
             {
-                if (panel!=null && panel.Interactive && new Plane(panel.transform.forward,panel.transform.position).Raycast(ray,out var distance) && distance>=0 && distance<=5 && TimelinePanel.PanelRect.Contains((Vector2)panel.transform.InverseTransformPoint(ray.GetPoint(distance)))) {kind=1;nearest=distance;}
+                if (panel!=null && panel.RaycastDistance(ray,out var distance)) {kind=1;nearest=distance;}
                 foreach (var plot in presenter.PlotPanels)
                     if (plot.RaycastDistance(ray,out var hit) && hit<nearest) {kind=2;targetPlot=plot;nearest=hit;}
                 foreach(var text in presenter.TextPanels)if(text.RaycastDistance(ray,out var textHit)&&textHit<nearest){kind=7;targetText=text;nearest=textHit;}

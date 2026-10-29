@@ -831,7 +831,7 @@ namespace RerunXR.Presentation
             var orientation=heading*Quaternion.Euler(45,0,0);
             var top=baseCenter+toward*((MapBase!=null?MapBase.WorldRadius:.3f)+.01f)-Vector3.up*.03f;
             var half=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*(timelineGrab?.UniformScale??1)*.5f;
-            var position=top-orientation*Vector3.up*half;
+            var position=top-orientation*Vector3.up*(half+Mathf.Max(.048f,180*(Timeline!=null?Timeline.transform.lossyScale.x:.000234375f)));
             panelMotion.SetFullPose(position,orientation,1);
             timelineGrab?.SetSlot(position,orientation);
             panelMotion.manipulating=timelineGrab?.Grabbed??false;

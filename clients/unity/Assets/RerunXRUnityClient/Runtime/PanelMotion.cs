@@ -90,7 +90,8 @@ namespace RerunXR.Presentation
         public static MotionSystem Apply(Transform panel,MotionSystem workspace,Vector3 target,Quaternion rotation,float scale,bool visible,int order=0)
         {
             var identity=panel.GetComponent<PanelGrabAnchor>()?.PreferenceIdentity??"";var chrome=panel.GetComponent<RerunPanelChrome>();
-            if(chrome!=null){float width=chrome.PanelSize.x*.75f;bool image=identity.IndexOf("image",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("video",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("depth",StringComparison.OrdinalIgnoreCase)>=0;bool graph=identity.IndexOf("plot",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("graph",StringComparison.OrdinalIgnoreCase)>=0;if(image)scale=.5f/width;else if(graph)scale=.5f/width;else if(!identity.Contains("overview")&&!identity.Contains("entities"))scale=.55f/width;}
+            if(chrome!=null){float width=chrome.PanelSize.x*.75f;bool image=identity.IndexOf("image",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("video",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("depth",StringComparison.OrdinalIgnoreCase)>=0;bool graph=identity.IndexOf("plot",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("graph",StringComparison.OrdinalIgnoreCase)>=0;if(image)scale=.625f/width;else if(graph)scale=.625f/width;else if(!identity.Contains("overview")&&!identity.Contains("entities"))scale=.6875f/width;}
+            if(identity.Contains("overview")||identity.Contains("entities"))scale*=1.25f;
             var motion=panel.GetComponent<MotionSystem>();
             var fresh=motion==null;
             if(fresh)motion=panel.gameObject.AddComponent<MotionSystem>();

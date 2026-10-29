@@ -88,6 +88,7 @@ namespace RerunXR.Presentation
             Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
             PanelWindowController.Attach(this,theme);
         }
+        public void LiftTitle(float amount){fullTitleRect.y+=amount;if(TitleVisible)TitleRect=fullTitleRect;foreach(var graphic in new Graphic[]{titleSurface,titleIcon,Title,Metadata})if(graphic!=null)graphic.rectTransform.anchoredPosition+=Vector2.up*amount;}
         public void SetTitleVisible(bool visible){if(TitleVisible==visible)return;TitleVisible=visible;TitleRect=visible?fullTitleRect:Rect.zero;titleSurface?.gameObject.SetActive(visible);titleIcon?.gameObject.SetActive(visible);Title?.gameObject.SetActive(visible);Metadata?.gameObject.SetActive(visible);}
         public void SetState(bool hover,bool selected)
         {

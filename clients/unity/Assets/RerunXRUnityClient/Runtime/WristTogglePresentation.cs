@@ -27,7 +27,7 @@ namespace RerunXR.Presentation
         {
             theme=colors;if(anchor!=null)return;
             var canvasRoot=new GameObject("Wrist viewport toggle",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));canvasRoot.transform.SetParent(transform,false);
-            canvas=canvasRoot.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;group=canvasRoot.GetComponent<CanvasGroup>();
+            canvas=canvasRoot.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.overrideSorting=true;canvas.sortingOrder=32760;group=canvasRoot.GetComponent<CanvasGroup>();
             WristOverlay.Apply(canvasRoot.transform);
             canvas.enabled=false;group.alpha=0;canvasRoot.transform.localScale=Vector3.one*(theme.wristDiameter/26);
             canvasRoot.GetComponent<RectTransform>().sizeDelta=new Vector2(26,26);
@@ -60,7 +60,7 @@ namespace RerunXR.Presentation
             {
                 // The button is offset off the wrist surface; its local +Z points away from the user.
                 var normal=Direction(palm.rotation*Vector3.up).normalized;
-                position=World(wrist.position)+normal*.025f;
+                position=World(wrist.position)+normal*.04f+Direction((wrist.position-palm.position).normalized)*.02f;
                 var toHead=(head.transform.position-position).normalized;
                 facing=Vector3.Dot(normal,toHead)>theme.wristFacingThreshold;
                 var up=Direction(wrist.rotation*Vector3.forward);

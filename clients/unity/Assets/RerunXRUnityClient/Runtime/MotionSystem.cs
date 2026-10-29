@@ -19,7 +19,7 @@ namespace RerunXR.Presentation
         public float CircleScaleRatio => PanelAnchorReferenceScale>0 ? (targetScale/PanelAnchorReferenceScale+1)*.5f : 1;
         public bool requested, manipulating, reducedMotion;
         // Panels follow positional manipulation directly while their facing turn settles independently.
-        public bool smoothRotationWhileManipulating;
+        public bool smoothRotationWhileManipulating;bool havePresentedPose;
         public bool ContentReady=true;
         public MotionRole role;
         public Quaternion targetRotation=Quaternion.identity;
@@ -92,7 +92,7 @@ namespace RerunXR.Presentation
                 : role==MotionRole.Workspace ? theme.motionMapExitDelay : 0;
             var active=now-transition>=delay;
             if(active)fade.Target=requested?1:0;
-            var response=manipulating ? .20f : role==MotionRole.Wrist?theme.motionManipulate:requested?(role==MotionRole.Panel||role==MotionRole.Timeline?.8f:theme.settle):theme.exit;
+            var response=manipulating ? .55f : role==MotionRole.Wrist?theme.motionManipulate:requested?(role==MotionRole.Panel||role==MotionRole.Timeline?1.2f:theme.settle):theme.exit;
             var f=(float)fade.Value;
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
             var offset=Vector3.zero;var size=1f;
@@ -119,6 +119,7 @@ namespace RerunXR.Presentation
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
             var poseRotation=fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0);var posePosition=new Vector3((float)x.Value,(float)y.Value,(float)z.Value);
             if(role==MotionRole.Workspace&&HasScalePivot&&settlingScalePivot){posePosition+=poseRotation*(ScalePivotLocal*(targetScale-(float)scale.Value));if(scale.AtRest)settlingScalePivot=false;}
+            if(!reducedMotion&&havePresentedPose&&(!manipulating||smoothRotationWhileManipulating)&&(role==MotionRole.Panel||role==MotionRole.Timeline))posePosition=Vector3.MoveTowards(transform.position,posePosition,.8f*(float)dt);havePresentedPose=true;
             transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*(float)scale.Value;
         }

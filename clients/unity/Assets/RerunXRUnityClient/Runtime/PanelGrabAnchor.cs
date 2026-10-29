@@ -39,6 +39,7 @@ namespace RerunXR.Presentation
         void ShareDockState(){if(string.IsNullOrEmpty(DockGroup))return;foreach(var other in Active)if(other!=null&&other!=this&&other.workspace==workspace&&other.DockGroup==DockGroup){other.free=free;other.placement=placement;other.uniformScale=uniformScale;other.heldRotation=heldRotation;other.ResetFacing();other.Apply();}}
         internal Vector2 PhysicalSize {get {var chrome=GetComponent<RerunPanelChrome>();return chrome!=null?chrome.PanelSize*baseScale*uniformScale*.75f:new Vector2(.45f,.35f);}}
 
+        internal float DockBottomOutset {get {float scale=baseScale*uniformScale*.75f;var window=GetComponent<PanelWindowController>();float footer=(window!=null?window.FooterHeight:0)*scale;if(!string.IsNullOrEmpty(DockGroup))footer=Mathf.Max(footer,Mathf.Max(.03f,96*scale)+8*scale);return footer+Mathf.Max((workspace!=null?workspace.theme.minimumControlSize:60)*scale,.022f)+8*scale;}}
         public bool Grabbed {get;private set;}
         public bool Interactive=>motion!=null&&(motion.Interactive||(GetComponent<PanelWindowController>()?.Minimized??false))&&!(GetComponent<PanelWindowController>()?.Closed??false);
         Quaternion Facing=>workspace!=null?WorkspacePanelLayout.Heading(workspace):standaloneFacing;
@@ -56,7 +57,7 @@ namespace RerunXR.Presentation
             bool fresh=!standalone;standalone=true;head=camera;workspace=null;motion=GetComponent<MotionSystem>();
             if(motion==null)motion=gameObject.AddComponent<MotionSystem>();
             motion.smoothRotationWhileManipulating=true;
-            motion.theme=theme;motion.SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion",0)!=0);if(fresh){baseScale=transform.localScale.x;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
+            motion.theme=theme;motion.SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion",0)!=0);if(fresh){baseScale=transform.localScale.x*1.25f;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
             motion.SetFullPose(transform.position,transform.rotation,baseScale);motion.SetInitialScale(baseScale);motion.Place(transform.position,transform.eulerAngles.y);motion.requested=true;
             sourcePosition=transform.position;sourceRotation=transform.rotation;haveSlot=true;Apply();
         }
@@ -201,7 +202,7 @@ namespace RerunXR.Presentation
             var camera=head!=null?head:Camera.main;var direction=camera!=null?(motion.targetPosition-camera.transform.position).normalized:transform.forward;
             grabStart+=direction*Mathf.Clamp(metres,-.2f,.2f);SetWorldPosition(motion.targetPosition+direction*Mathf.Clamp(metres,-.2f,.2f));
         }
-        static Vector3 AmplifyDrag(Vector3 delta){float r=delta.magnitude;if(r<=.08f)return delta;float t=Mathf.Clamp01((r-.08f)/.37f);float integral=.37f*(t*t*t-.5f*t*t*t*t);float distance=r+2*(integral+Mathf.Max(0,r-.45f));return delta*(distance/r);}
+        static Vector3 AmplifyDrag(Vector3 delta){float r=delta.magnitude;if(r<=.02f)return delta;float t=Mathf.Clamp01((r-.02f)/.78f);float integral=.78f*(t*t*t-.5f*t*t*t*t);float distance=r+4*(integral+Mathf.Max(0,r-.80f));return delta*(distance/r);}
         void SetWorldPosition(Vector3 position)
         {
             var local=standalone?Quaternion.Inverse(Facing)*(position-Origin)/Mathf.Max(.000001f,AnchorRatio):position;

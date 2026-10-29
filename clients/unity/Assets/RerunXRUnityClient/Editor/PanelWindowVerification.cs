@@ -85,7 +85,7 @@ namespace RerunXR.Spikes.Editor
                 anchor.SetArcOffset(Vector2.zero);anchor.ReloadSavedOffset();driver.EvaluateAt(9.1);
                 Need(anchor.UniformScale==1,"fresh layout retained previous corner scale");
                 int cameraActions=0;window.SetPrimaryAction("Camera",()=>cameraActions++,()=>true);Refresh(window);
-                Need(Mathf.Abs(window.PrimaryRect.width*table.transform.lossyScale.x-.028f)<.0001f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
+                Need(Mathf.Abs(window.PrimaryRect.width*table.transform.lossyScale.x-.040f)<.0001f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
                 window.Pointer(At(table.transform,window.PrimaryRect.center),true,true);Need(cameraActions==1,"large camera action did not invoke callback");
                 Refresh(window);window.Pointer(At(table.transform,window.MinimizeRect.center),true,true);Refresh(window);
                 Need(window.Minimized&&!tableObject.GetComponent<Canvas>().enabled,"minimize did not hide content");

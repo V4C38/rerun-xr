@@ -87,7 +87,7 @@ namespace RerunXR.Presentation
             distance=0;if(!panel.Canvas.enabled||panel.Group.alpha<.8f||!panel.Root.activeInHierarchy)return false;
             return new Plane(panel.Root.transform.forward,panel.Root.transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&new Rect(-320,-240,640,480).Contains((Vector2)panel.Root.transform.InverseTransformPoint(ray.GetPoint(distance)));
         }
-        public bool CameraActionHit(Ray ray){foreach(var panel in panels.Values)if(CameraAvailable?.Invoke(panel.Entity.Key)==true&&Hit(panel,ray,out var distance)){var local=(Vector2)panel.Root.transform.InverseTransformPoint(ray.GetPoint(distance));if(panel.Chrome.TitleRect.Contains(local)&&local.x>170)return true;}return false;}
+        public bool CameraActionHit(Ray ray)=>false;
         public bool RaycastDistance(Ray ray,out float distance){distance=float.PositiveInfinity;foreach(var panel in panels.Values)if(Hit(panel,ray,out var hit)&&hit<distance)distance=hit;return !float.IsPositiveInfinity(distance);}
         public RerunPanelChrome PanelChrome(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.Chrome:null;
         public bool TryNearSurface(Vector3 tip,out Ray ray,out float distance)
@@ -106,7 +106,7 @@ namespace RerunXR.Presentation
             if(!held){Captured=false;return;}if(!pressed||target==null)return;
             Captured=true;SelectionRequested?.Invoke(target.Entity.Key);
             var local=(Vector2)target.Root.transform.InverseTransformPoint(ray.GetPoint(nearest));
-            if(target.Chrome.TitleRect.Contains(local)&&local.x>170&&CameraAvailable?.Invoke(target.Entity.Key)==true)CameraRequested?.Invoke(target.Entity.Key);else FocusRequested?.Invoke(target.Entity.Key);
+
         }
         public void Release(){Captured=false;hovered=null;RefreshChrome();HoverChanged?.Invoke(null);}
         public ImageLayerPresenter PanelLayers(PresentationKey key)=>panels.TryGetValue(key,out var panel)?panel.Layers:null;

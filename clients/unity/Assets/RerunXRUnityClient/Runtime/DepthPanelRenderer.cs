@@ -101,12 +101,12 @@ namespace RerunXR.Presentation
         {
             ray=default;distance=float.PositiveInfinity;foreach(var panel in panels.Values){if(!panel.Canvas.enabled||panel.Group.alpha<.8f)continue;var surface=panel.Canvas.transform;var delta=Mathf.Abs(Vector3.Dot(tip-surface.position,surface.forward));if(delta>.012f||delta>=distance||!new Rect(-320,-240,640,480).Contains((Vector2)surface.InverseTransformPoint(tip)))continue;distance=delta;ray=new Ray(tip-surface.forward*.1f,surface.forward);}return !float.IsPositiveInfinity(distance);
         }
-        public bool CameraActionHit(Ray ray){foreach(var panel in panels.Values)if(CameraAvailable?.Invoke(panel.Entity.Key)==true&&Hit(panel,ray,out var distance)){var local=(Vector2)panel.Canvas.transform.InverseTransformPoint(ray.GetPoint(distance));if(panel.Chrome.TitleRect.Contains(local)&&local.x>170)return true;}return false;}
+        public bool CameraActionHit(Ray ray)=>false;
         public void Pointer(Ray ray,bool pressed,bool held)
         {
             Panel target=null;var nearest=float.PositiveInfinity;foreach(var panel in panels.Values)if(Hit(panel,ray,out var hit)&&hit<nearest){nearest=hit;target=panel;}
             var key=target?.Entity.Key;if(!Nullable.Equals(key,hovered)){hovered=key;RefreshChrome();HoverChanged?.Invoke(key);}
-            if(!held){Captured=false;return;}if(!pressed||target==null)return;Captured=true;SelectionRequested?.Invoke(target.Entity.Key);var local=(Vector2)target.Canvas.transform.InverseTransformPoint(ray.GetPoint(nearest));if(target.Chrome.TitleRect.Contains(local)&&local.x>170&&CameraAvailable?.Invoke(target.Entity.Key)==true)CameraRequested?.Invoke(target.Entity.Key);else FocusRequested?.Invoke(target.Entity.Key);
+            if(!held){Captured=false;return;}if(!pressed||target==null)return;Captured=true;SelectionRequested?.Invoke(target.Entity.Key);var local=(Vector2)target.Canvas.transform.InverseTransformPoint(ray.GetPoint(nearest));
         }
         public void Release(){Captured=false;hovered=null;RefreshChrome();HoverChanged?.Invoke(null);}
         void RefreshChrome(){foreach(var panel in panels.Values)panel.Chrome.SetState(hovered.HasValue&&hovered.Value.Equals(panel.Entity.Key),selected.HasValue&&selected.Value.EntityIndex==panel.Entity.entity_idx);}

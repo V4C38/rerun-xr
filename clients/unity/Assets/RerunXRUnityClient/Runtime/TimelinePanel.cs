@@ -80,7 +80,7 @@ namespace RerunXR.Presentation
             font = theme.BodyFont;
             if(CompactWrist){InitializeWrist();return;}
             GetComponent<RectTransform>().sizeDelta = PanelSize;
-            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);
+            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);chrome.LiftTitle(144);
             previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 24, TextAnchor.MiddleCenter);
             next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 24, TextAnchor.MiddleCenter);
             selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 18);
@@ -234,7 +234,7 @@ namespace RerunXR.Presentation
             hover = inside ? Hit(local) : Control.None;
             cursor.gameObject.SetActive(inside);
             if (inside) cursor.rectTransform.anchoredPosition = local;
-            if (!held) { if(Captured&&active==Control.Rail)owner.FinishTimelineGesture(); Captured = false; active = Control.None; return; }
+            if (!held) { if(Captured&&active==Control.Rail){if(intersects){lastRailFraction=Mathf.Clamp01((local.x-RailRect.x)/RailRect.width);owner.SeekFraction(lastRailFraction,true);}owner.FinishTimelineGesture();} Captured = false; active = Control.None; return; }
             if (pressed && inside)
             {
                 active = Hit(local); Captured = active != Control.None;

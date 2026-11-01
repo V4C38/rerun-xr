@@ -141,14 +141,6 @@ class Program {
 
 class ConnectionDialogCompletionTests(unittest.TestCase):
     def test_production_connection_and_wizard_lifecycle(self):
-        config_path = Path.home() / ".config/rerun-xr/workspace.json"
-        if not config_path.exists():
-            self.skipTest("Requires the configured external Unity Mono installation")
-        config = json.loads(config_path.read_text())
-        development = Path(config["development_root"])
-        mono_root = development / "Applications/Unity" / config["unity_version"] / "Unity.app/Contents/Resources/Scripting/MonoBleedingEdge"
-        if not (mono_root / "bin/mono").is_file():
-            self.skipTest("Unity Mono is unavailable")
         presenter = "\n".join([
             method(RUNTIME / "WorkspacePresenter.Connectivity.cs", "public async Task ConnectVerifiedAsync("),
             method(RUNTIME / "WorkspacePresenter.Recovery.cs", "public void CancelTransportRecovery("),
@@ -156,15 +148,8 @@ class ConnectionDialogCompletionTests(unittest.TestCase):
         ])
         wizard = method(RUNTIME / "Connectivity/ConnectWizard.cs", "async void FoundCode(")
         source = HARNESS.replace("/*PRESENTER*/", presenter).replace("/*WIZARD*/", wizard)
-        temporary = development / "Temporary/pico-rerun-integration"
-        with tempfile.TemporaryDirectory(prefix="connection-dialog-", dir=temporary) as directory:
-            path = Path(directory)
-            (path / "Program.cs").write_text(source)
-            result = subprocess.run([str(mono_root / "bin/mcs"), "-langversion:latest", "-out:" + str(path / "test.exe"), str(path / "Program.cs")], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(mono_root / "bin/mono"), str(path / "test.exe")], capture_output=True, text=True, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            print(result.stdout, end="")
+        from csharp_harness import execute
+        execute(source)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,8 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('suite', choices=['client', 'rust', 'all'], default='all', nargs='?')
 args = parser.parse_args()
 with tempfile.TemporaryDirectory(prefix='rerun-xr-unit-', dir=os.environ.get('RUNNER_TEMP')) as scratch:
-    environment = dict(os.environ, RERUN_XR_PACKAGE_TEST_ROOT=str(Path(scratch)/'packages'), RERUN_XR_AUDIO_WORKER_SOURCE=str(root/'server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs'), RERUN_ANALYTICS_ENABLED='false')
+    scratch=str(Path(scratch).resolve())
+    environment = dict(os.environ, RERUN_XR_PACKAGE_TEST_ROOT=str(Path(scratch)/'packages'), RERUN_XR_AUDIO_WORKER_SOURCE=str(root/'server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs'), RERUN_ANALYTICS_ENABLED='false', RERUN_XR_BUILDS=str(Path(scratch)/'builds'))
     Path(environment['RERUN_XR_PACKAGE_TEST_ROOT']).mkdir()
     def run(command):
         print('+', ' '.join(map(str, command)), flush=True)

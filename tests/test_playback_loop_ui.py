@@ -47,22 +47,6 @@ class Program {
 
 class PlaybackLoopUiTests(unittest.TestCase):
     def test_delayed_remote_pause_and_endpoint_controls(self):
-        configuration = Path.home() / ".config/rerun-xr/workspace.json"
-        if not configuration.is_file():
-            self.skipTest("Requires the configured Unity Mono installation")
-        config = json.loads(configuration.read_text())
-        development = Path(config["development_root"])
-        mono = development / "Applications/Unity" / config["unity_version"] / "Unity.app/Contents/Resources/Scripting/MonoBleedingEdge/bin"
-        if not (mono / "mcs").is_file():
-            self.skipTest("Unity Mono is unavailable")
         handler = method(RUNTIME / "WorkspacePresenter.cs", "public void TogglePlayback(")
-        with tempfile.TemporaryDirectory(prefix="playback-ui-", dir=development / "Temporary/pico-rerun-integration") as folder:
-            root = Path(folder)
-            source = root / "Program.cs"
-            source.write_text(HARNESS.replace("/*HANDLER*/", handler))
-            executable = root / "test.exe"
-            result = subprocess.run([str(mono / "mcs"), "-langversion:latest", "-out:" + str(executable), str(source)], capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(mono / "mono"), str(executable)], capture_output=True, text=True, timeout=20)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            print(result.stdout, end="")
+        from csharp_harness import execute
+        execute(HARNESS.replace("/*HANDLER*/", handler))

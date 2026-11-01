@@ -126,6 +126,7 @@ namespace RerunXR.Presentation
             if(surface!=null){properties.SetFloat("_Radius",radius);surface.SetPropertyBlock(properties);}
             if(mesh!=null && !Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
         }
+        public void HideImmediately(){anchor?.HideImmediately();statusMotion?.HideImmediately();if(surface!=null)surface.enabled=false;foreach(var rim in rims)if(rim!=null)rim.enabled=false;if(chip!=null)chip.GetComponent<Canvas>().enabled=false;}
         void LateUpdate()
         {
             if(theme==null || workspace==null)return;

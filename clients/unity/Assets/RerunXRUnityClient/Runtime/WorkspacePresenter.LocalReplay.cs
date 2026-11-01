@@ -49,6 +49,9 @@ namespace RerunXR.Presentation
                 store = new LocalPackageStore(path, manifest);
                 await store.VerifyAsync(opening.Token);
                 opening.Token.ThrowIfCancellationRequested();
+                DerivedPosePlot posePlot=null;
+                var poseFile=store.Manifest.Files.Values.SingleOrDefault(file=>file.Path=="presentation/camera-position.json");
+                if(poseFile!=null){if(poseFile.Length>1024*1024)throw new InvalidDataException("Camera plot exceeds bound");posePlot=new DerivedPosePlot(JObject.Parse(System.Text.Encoding.UTF8.GetString(await store.ReadAsync(poseFile.Id,0,(int)poseFile.Length,opening.Token))));}
                 var previous = recoveryTask;
                 CancelTransportRecovery();
                 if (gracefulStopTask != null) await gracefulStopTask;
@@ -61,7 +64,7 @@ namespace RerunXR.Presentation
                 lifetime = CancellationTokenSource.CreateLinkedTokenSource(opening.Token);
                 ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();
                 owner = ConfigureSourceSession();
-                localPackageStore = store; store = null;
+                localPackageStore = store; store = null;arkitPosePlot=posePlot;arkitBlueprint=null;arkitPoseFrame=null;
                 localSceneApply = new SceneApplySystem(this);
                 owner.LocalCandidateChanging+=()=>localSceneApply?.Reset(owner);
                 localPresentationFailed = false; stoppingRecovery = false;
@@ -90,6 +93,15 @@ namespace RerunXR.Presentation
                 // upstream registrations, but does not cancel that source on successful opening.
                 opening.Dispose();
             }
+        }
+
+        void CancelLocalOpening()
+        {
+            localOpenCancellation?.Cancel();
+            GetComponent<TimelinePointerInput>()?.CancelCapturedInput();Manipulator?.Release();AudioRenderer?.MuteImmediately();
+            CancelTransportRecovery();
+            Ready=false;motion.HideImmediately();motion.ContentReady=false;panelMotion?.HideImmediately();MapBase?.HideImmediately();GetComponent<WristTimeline>()?.HideImmediately();
+            ResetRecordingPresentation();
         }
 
         void UpdateLocalReplay()

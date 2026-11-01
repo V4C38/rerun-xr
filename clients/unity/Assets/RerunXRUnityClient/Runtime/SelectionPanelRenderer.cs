@@ -26,7 +26,7 @@ namespace RerunXR.Presentation
             delivery=RerunPanelChrome.Label(transform,"",new Rect(-336,48,672,30),theme,14,true);
             for(int i=0;i<PageSize;i++)rows.Add(RerunPanelChrome.Label(transform,"",new Rect(-336,4-i*42,672,36),theme,14,true));
         }
-        void Add(Rect rect,string title){var surface=UiButton.Create(transform,"Selection "+title,rect,title,theme,out _,false,16);controls.Add(rect,surface);}
+        void Add(Rect rect,string title){var surface=UiButton.Create(transform,"Selection "+title,rect,title,theme,out _,false,RerunTheme.DefaultBodyTextSize);controls.Add(rect,surface);}
         public void Present(SourceSelection value){selected=value;currentRate=value.Rate;components=value.Components;shown=true;pending=false;page=0;transformIndex=0;Refresh();}
         public void SetRate(EntityRate value){currentRate=value;pending=false;Refresh();}
         public void SetPending(bool value){pending=value;Refresh();}

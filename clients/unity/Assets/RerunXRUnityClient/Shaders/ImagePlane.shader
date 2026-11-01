@@ -4,6 +4,7 @@ Shader "RerunXR/ImagePlane"
     {
         _MainTex ("Image", 2D) = "black" {}
         _Opacity ("Opacity", Float) = 1
+        [Toggle] _ZWrite ("Write depth", Float) = 0
     }
     SubShader
     {
@@ -11,7 +12,7 @@ Shader "RerunXR/ImagePlane"
         Pass
         {
             Cull Off
-            ZWrite Off
+            ZWrite [_ZWrite]
             ZTest LEqual
             Blend One OneMinusSrcAlpha
             HLSLPROGRAM

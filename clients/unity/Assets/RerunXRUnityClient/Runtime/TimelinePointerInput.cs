@@ -17,6 +17,7 @@ namespace RerunXR.Presentation
         readonly TapGesture tap=new TapGesture();
         bool previousHeld;
         bool touchArmed,touchRetreat;Vector3 touchPoint,touchNormal,touchLocalPoint,touchLocalNormal;Transform touchFrame,aimFrame;Vector3 aimLocalOrigin,aimLocalDirection;
+        Matrix4x4 touchPressLocalToWorld;
         Ray stableRay,capturedAim;
         Vector3 capturedHandOrigin,currentHandPosition,capturedHandLocal;
         bool haveStableRay;
@@ -28,7 +29,7 @@ namespace RerunXR.Presentation
         GameObject aimCursor;
         void ShowAim(Ray ray,bool gaze,bool held,bool controllerLine=false)
         {
-            if(aimLine==null){var go=new GameObject("Interaction ray");go.transform.SetParent(transform,false);aimLine=go.AddComponent<LineRenderer>();aimLine.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));aimLine.positionCount=2;aimLine.startWidth=.0005f;aimLine.endWidth=.0002f;aimCursor=GameObject.CreatePrimitive(PrimitiveType.Sphere);Destroy(aimCursor.GetComponent<Collider>());aimCursor.name="Interaction cursor";aimCursor.transform.SetParent(transform,false);aimCursor.transform.localScale=Vector3.one*.008f;aimCursor.GetComponent<Renderer>().material=aimLine.material;}
+            if(aimLine==null){var go=new GameObject("Interaction ray");go.transform.SetParent(transform,false);aimLine=go.AddComponent<LineRenderer>();aimLine.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));aimLine.positionCount=2;aimLine.startWidth=.0005f;aimLine.endWidth=.0002f;aimCursor=GameObject.CreatePrimitive(PrimitiveType.Sphere);if(Application.isPlaying)Destroy(aimCursor.GetComponent<Collider>());else DestroyImmediate(aimCursor.GetComponent<Collider>());aimCursor.name="Interaction cursor";aimCursor.transform.SetParent(transform,false);aimCursor.transform.localScale=Vector3.one*.008f;aimCursor.GetComponent<Renderer>().material=aimLine.material;}
             float distance=NearestUiDistance(ray);bool hit=!float.IsPositiveInfinity(distance);distance=hit?distance:2;
             var color=held?Color.white:hit?new Color(.3f,.85f,1):new Color(.6f,.7f,.8f);
             aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(gaze?WorkspacePassthrough.ShowEyeCursor:hit);aimCursor.transform.position=ray.GetPoint(distance);
@@ -108,10 +109,10 @@ namespace RerunXR.Presentation
             var hit=NearestUiDistance(nearRay);var point=nearRay.GetPoint(float.IsPositiveInfinity(hit)?.1f:hit);float front=Vector3.Dot(point-tip,nearRay.direction);
             if(!touchRetreat&&(front>.006f||hadPriorTip&&Vector3.Dot(point-priorTip,nearRay.direction)>.006f)){touchArmed=true;touchPoint=point;touchNormal=nearRay.direction;}
             bool press=touchArmed&&!touchRetreat&&front<=.003f&&front>=-.012f;
-            if(press){touchPoint=point;touchNormal=nearRay.direction;touchArmed=false;touchFrame=ContactFrame(nearRay);if(touchFrame!=null){touchLocalPoint=touchFrame.InverseTransformPoint(point);touchLocalNormal=touchFrame.InverseTransformDirection(touchNormal);}}
+            if(press){touchPoint=point;touchNormal=nearRay.direction;touchArmed=false;touchFrame=ContactFrame(nearRay);if(touchFrame!=null){touchPressLocalToWorld=touchFrame.localToWorldMatrix;touchLocalPoint=touchFrame.InverseTransformPoint(point);touchLocalNormal=touchFrame.InverseTransformDirection(touchNormal);}}
             if(Application.isPlaying)ShowAim(nearRay,true,press);Submit(panel,nearRay,press,2);
         }
-        void ContinueDirectTouch(TimelinePanel panel,Vector3 tip){if(touchFrame!=null){touchPoint=touchFrame.TransformPoint(touchLocalPoint);touchNormal=touchFrame.TransformDirection(touchLocalNormal).normalized;}var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool dragging=presenter.TensorPanels.Any(p=>p.Captured)||(presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false);if(dragging){touchPoint+=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal);if(touchFrame!=null)touchLocalPoint=touchFrame.InverseTransformPoint(touchPoint);}bool hold=d<.018f&&d>-.025f&&(dragging||lateral<.008f);ShowAim(new Ray(touchPoint-touchNormal*.1f,touchNormal),true,hold);Submit(panel,new Ray(touchPoint-touchNormal*.1f,touchNormal),hold,2);if(!hold){touchRetreat=true;touchArmed=false;}}
+        void ContinueDirectTouch(TimelinePanel panel,Vector3 tip){if(touchFrame!=null){touchPoint=touchFrame.TransformPoint(touchLocalPoint);touchNormal=touchFrame.TransformDirection(touchLocalNormal).normalized;}var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool dragging=presenter.TensorPanels.Any(p=>p.Captured)||(presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false);if(dragging){touchPoint+=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal);if(touchFrame!=null)touchLocalPoint=touchFrame.InverseTransformPoint(touchPoint);}bool hold=d<.018f&&d>-.025f&&(dragging||lateral<.008f);var ray=new Ray(touchPoint-touchNormal*.1f,touchNormal);ShowAim(ray,true,hold);var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist?.Captured==true&&touchFrame==wrist.transform){ray=new Ray(touchPressLocalToWorld.MultiplyPoint3x4(touchFrame.InverseTransformPoint(ray.origin)),touchPressLocalToWorld.MultiplyVector(touchFrame.InverseTransformDirection(ray.direction)).normalized);}Submit(panel,ray,hold,2);if(!hold){touchRetreat=true;touchArmed=false;}}
         Transform ContactFrame(Ray ray)
         {
             var nav=presenter.NavigationMenu?.ContactFrame(ray);if(nav!=null)return nav;
@@ -148,6 +149,7 @@ namespace RerunXR.Presentation
         void Start(){InitializeGaze();if(GetComponent<WorkspaceOverview>()==null)gameObject.AddComponent<WorkspaceOverview>();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
         void Update()
         {
+            if(aimCursor!=null)aimCursor.SetActive(false);if(aimLine!=null)aimLine.enabled=false;
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
             if(UiReviewProbe.Active){if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);return;}
 #endif

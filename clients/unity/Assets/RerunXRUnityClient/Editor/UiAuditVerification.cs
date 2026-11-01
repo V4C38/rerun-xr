@@ -42,7 +42,7 @@ namespace RerunXR.Spikes.Editor {
     var examples=new[]{Example("mri","MRI volume"),Example("urdf","URDF robot"),Example("go2","Go2 movement"),Example("arkit","ARKitScenes")};
     wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
     var show=typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic);var report=new JArray();
-    foreach(var page in new[]{"home","connect","pin-hosts","manual","scan","local-library","settings","recent-hosts","panels","resource-cache","recording-catalogue","recordings","compare","recovery"}){
+    foreach(var page in new[]{"home","connect","pin-hosts","manual","scan","local-library","settings","recent-hosts","panels","resource-cache","recordings","compare","recovery"}){
      HideWindowControls();if(page=="recovery")wizard.ShowRecovery(RerunXR.Client.RecoveryPhase.RetryRequired,"Connection interrupted. Retry or return Home.");else show.Invoke(wizard,new object[]{page});Canvas.ForceUpdateCanvases();
      foreach(var window in PanelWindowController.Windows.ToArray())if(window!=null){var widgets=(GameObject)typeof(PanelWindowController).GetField("widgets",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(window);if(widgets!=null){widgets.SetActive(window.isActiveAndEnabled);Layer(widgets.transform,window.isActiveAndEnabled?29:0);}if(window.isActiveAndEnabled)window.SendMessage("LateUpdate",SendMessageOptions.DontRequireReceiver);}
      Layer(root.transform,29);Canvas.ForceUpdateCanvases();camera.Render();var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,page+".png"),pixels.EncodeToPNG());
@@ -50,6 +50,7 @@ namespace RerunXR.Spikes.Editor {
      report.Add(new JObject{["page"]=page,["text_count"]=texts.Length,["labels"]=new JArray(texts.Select(t=>t.text))});
      if(page=="home"&&!texts.Any(t=>t.text=="Connect to Rerun Desktop"))throw new Exception("Home connection label missing");
      if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-arkit",out var arkit)||!wizard.TryControlRect("example-open-go2",out var go2)||arkit.y<=go2.y))throw new Exception("ARKitScenes and Go2 must share page one in that order");
+     if(page=="local-library"&&wizard.TryControlRect("browse-examples",out _))throw new Exception("Removed example catalogue route remains");
      if(page=="scan"&&wizard.TryControlRect("scan-hosts",out _))throw new Exception("Redundant scan route remains");
     }
 

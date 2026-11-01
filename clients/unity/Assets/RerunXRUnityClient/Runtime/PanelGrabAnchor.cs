@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
         float lastWorkspaceScale;
         int initialLayoutSignature;
         bool followingHead;Vector3 followVelocity,latchedDirection,latchedEye,latchedTarget;double outsideSince;bool haveLatch;
-        float baseScale=1,uniformScale=1,resizeScale;
+        float baseScale=1,uniformScale=1,resizeScale,grabDistance;
         string persistenceKey,applicationIdentity,panelIdentity;
         internal Camera HeadView=>head;
         internal MotionSystem Workspace=>workspace;
@@ -137,7 +137,7 @@ namespace RerunXR.Presentation
             bool baseManipulating=workspace!=null&&Mathf.Abs(workspace.targetScale-lastWorkspaceScale)>.00001f;lastWorkspaceScale=workspace!=null?workspace.targetScale:0;
             if(Grabbed){retainedFacing=resizing?heldRotation:desired;haveFacing=true;turning=false;}
             else if(!haveFacing){retainedFacing=desired;haveFacing=true;turning=false;motion.SnapFacing(desired);}
-            else if(Quaternion.Angle(retainedFacing,desired)>2){retainedFacing=desired;turning=true;}
+            else if(Quaternion.Angle(retainedFacing,desired)>.01f){retainedFacing=desired;turning=true;}
             else
             {
                 // Finish a latched turn even if the user moves again while it settles.
@@ -170,7 +170,7 @@ namespace RerunXR.Presentation
             filteredDrag=transform.position;dragVelocity=Vector3.zero;dragSampleTime=Time.realtimeSinceStartupAsDouble;grabStart=transform.position;heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
             grabPoint=point;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;motion.smoothRotationWhileManipulating=true;
         }
-        public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;grabDirection=ray.direction;depthOrigin=true;}
+        public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;grabDirection=ray.direction;grabDistance=distance;depthOrigin=true;}
         float MinimumUniformScale {
             get {
                 float minimum=.5f;
@@ -189,8 +189,8 @@ namespace RerunXR.Presentation
         public void UpdateGrab(Ray ray)
         {
             if(!Grabbed)return;
-            if(depthOrigin&&!resizing&&Vector3.Angle(grabDirection,ray.direction)<.001f)
-            {SetDragPosition(grabStart+ray.origin-grabOrigin);motion.manipulating=true;return;}
+            if(depthOrigin&&!resizing)
+            {SetDragPosition(grabStart+ray.GetPoint(grabDistance)-grabPoint);motion.manipulating=true;return;}
             if(!grabPlane.Raycast(ray,out var distance)||distance<0)return;
             var point=ray.GetPoint(distance);
             if(resizing)

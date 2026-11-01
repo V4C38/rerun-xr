@@ -65,6 +65,7 @@ namespace RerunXR.Presentation
         }
         void OnEnable() { last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
+        public void HideImmediately(){requested=observedRequest=false;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
         public void SnapPose(Vector3 position,Quaternion facing,float size)
         {
             SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
@@ -125,7 +126,7 @@ namespace RerunXR.Presentation
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
             var poseRotation=fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0);var posePosition=new Vector3((float)x.Value,(float)y.Value,(float)z.Value);
             if(role==MotionRole.Workspace&&HasScalePivot&&settlingScalePivot){posePosition+=poseRotation*(ScalePivotLocal*(targetScale-(float)scale.Value));if(scale.AtRest)settlingScalePivot=false;}
-            if(!reducedMotion&&havePresentedPose&&(!manipulating||smoothRotationWhileManipulating)&&(role==MotionRole.Panel||role==MotionRole.Timeline))posePosition=Vector3.MoveTowards(transform.position,posePosition,.8f*(float)dt);havePresentedPose=true;
+            if(!reducedMotion&&havePresentedPose&&!manipulating&&(role==MotionRole.Panel||role==MotionRole.Timeline))posePosition=Vector3.MoveTowards(transform.position,posePosition,.8f*(float)dt);havePresentedPose=true;
             transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*(float)scale.Value;
         }

@@ -62,7 +62,7 @@ namespace RerunXR.Presentation
             using(var sha=SHA256.Create())using(var input=File.OpenRead(path))return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
         }
         BundledRecordingInfo openingExample;
-        void ResetExamplePresentation(){ActiveExampleTitle=openingExample?.Title;ActiveExampleDescription=openingExample?.Description;InitialExampleScale=openingExample?.Id=="urdf"?1.5f:1;}
+        void ResetExamplePresentation(){if(Manipulator!=null)Manipulator.TrueSizeScale=openingExample!=null&&(openingExample.Id=="urdf"||openingExample.Id=="arkit-scenes"||openingExample.Id=="go2-moving")?(float?)1:null;ActiveExampleTitle=openingExample?.Title;ActiveExampleDescription=openingExample?.Description;InitialExampleScale=openingExample?.Id=="urdf"?1.5f:1;}
         public string ActiveExampleTitle {get;private set;}
         public string ActiveExampleDescription {get;private set;}
         public float InitialExampleScale {get;private set;}=1;

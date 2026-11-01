@@ -22,6 +22,8 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         const string ShowExamplesKey="rerunxr.show-example-content";
         public bool ShowExampleContent=>PlayerPrefs.GetInt(ShowExamplesKey,1)!=0;
+        public Action CancelLocalOpening;
+        bool openingLocal;
         int localLibraryPage;
         string deletingIdentity;
         public void ConfigureLocalLibrary(Func<IReadOnlyList<InstalledRecording>> list,Func<InstalledRecording,CancellationToken,Task> open,Func<string,CancellationToken,Task> delete)
@@ -41,9 +43,8 @@ namespace RerunXR.Presentation.Connectivity
                 var track=RerunPanelChrome.Surface(content,"Opening progress",new Rect(-220,-64,440,10),theme.stroke,5);pageObjects.Add(track.gameObject);
                 var progress=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-220,-64,140,10),theme.selection,5);pageObjects.Add(progress.gameObject);
                 progress.gameObject.AddComponent<OpeningProgress>();
-                Button("local-cancel","Cancel opening",new Rect(-330,-300,660,64),()=>{AbortOperation();Show("local-library");});return;}
-            Button("show-examples","Show example content: "+(ShowExampleContent?"On":"Off"),new Rect(-330,144,loadCatalogue==null?660:322,64),()=>{PlayerPrefs.SetInt(ShowExamplesKey,ShowExampleContent?0:1);PlayerPrefs.Save();localLibraryPage=0;Show("local-library");});
-            if(loadCatalogue!=null)Button("browse-examples","Browse examples",new Rect(8,144,322,64),ShowCatalogue);
+                Button("local-cancel","Cancel opening",new Rect(-330,-300,660,64),()=>{CancelOpening();Show("home");});return;}
+            Button("show-examples","Show example content: "+(ShowExampleContent?"On":"Off"),new Rect(-330,144,660,64),()=>{PlayerPrefs.SetInt(ShowExamplesKey,ShowExampleContent?0:1);PlayerPrefs.Save();localLibraryPage=0;Show("local-library");});
             try
             {
                 var cards=new List<LibraryCard>();
@@ -92,11 +93,12 @@ namespace RerunXR.Presentation.Connectivity
         void OpenInstalled(InstalledRecording recording){if(openInstalledRecording!=null)OpenRecording(cancellation=>openInstalledRecording(recording,cancellation));}
         async void OpenRecording(Func<CancellationToken,Task> open)
         {
-            if(busy||open==null)return;int version=BeginOperation(TimeSpan.FromMinutes(10));Show("local-library");
+            if(busy||open==null)return;openingLocal=true;int version=BeginOperation(TimeSpan.FromMinutes(10));Show("local-library");
             try{await open(operation.Token);if(version==generation){busy=false;SetMessage("Preparing recording…");}}
             catch(OperationCanceledException){}
             catch(Exception error){LastFailure=error;if(version==generation){busy=false;Show("local-library");SetMessage(error.Message);}}
         }
+        void CancelOpening(){if(!openingLocal)return;openingLocal=false;AbortOperation();CancelLocalOpening?.Invoke();}
         async void DeleteInstalled(string identity)
         {
             if(busy||deleteInstalledRecording==null)return;int version=BeginOperation();Show("local-library");

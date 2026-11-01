@@ -27,6 +27,7 @@ namespace RerunXR.Presentation
             public ImageTile Tile;
             public byte[] Decoded;
             public RenderTexture Texture;
+            public bool IsOpaque=true;
             public int Rows;
             public bool Complete => Rows == Tile.Height;
         }
@@ -262,7 +263,7 @@ namespace RerunXR.Presentation
                     var layerPresenter=root.AddComponent<ImageLayerPresenter>();layerPresenter.Initialize(raw,theme,filteredMaterial);
                     var caption=chrome.Metadata;
                     panel = new Panel {Root=root, Canvas=canvas, Group=root.GetComponent<CanvasGroup>(), Image=raw, Caption=caption,Chrome=chrome,Layers=layerPresenter}; panels.Add(entity.Key,panel);
-                    panel.Chrome.GetComponent<PanelWindowController>().SetPrimaryAction("Camera",()=>{SelectionRequested?.Invoke(panel.Entity.Key);CameraRequested?.Invoke(panel.Entity.Key);},()=>panel.Entity!=null&&CameraAvailable?.Invoke(panel.Entity.Key)==true);
+
                 }
                 panel.Entity = entity;panel.Composition=ImageComposition.Read(entity.Parameters,entity.blob_ids,entity.resource_blob_ids);
                 if(!Playing){panel.PendingEntity=entity;panel.PendingComposition=panel.Composition;}
@@ -388,6 +389,7 @@ namespace RerunXR.Presentation
                             var count = rows*rowBytes;
                             if (r.Decoded != null) NativeArray<byte>.Copy(r.Decoded,r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
                             else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
+                            if(r.IsOpaque){var data=staging.GetRawTextureData<byte>();for(int alpha=3;alpha<count;alpha+=4)if(data[alpha]!=255){r.IsOpaque=false;break;}}
                             staging.Apply(false,false);
                             Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
                             r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;ReplayTrace.Record(ReplayStage.Upload,resource:id,value:count);
@@ -447,9 +449,9 @@ namespace RerunXR.Presentation
                 }
                 PanelMotion.SetViewPersistenceKey(panel.Root.transform,panel.Entity.view_id,"image",(string)panel.Entity.Parameters["entity_path"],"image:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
-                var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
+                var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&!ComposedViews.Contains(panel.Entity.view_id)&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
                 panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?"Look through camera":"";
-                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;
+                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id)&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false;panel.Group.alpha=animated.Opacity;
                 if(!ComposedViews.Contains(panel.Entity.view_id))panel.Layers.Present(panel.PresentedEntity,panel.PresentedComposition,this,panel.Chrome.ContentRect);else panel.Layers.ResetPresentation();
                 if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?"transcoded · ":"")+(panel.PresentedComposition.OverlayOnly?"2D overlays":ReferenceEquals(panel.PresentedEntity,panel.Entity)?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
                 if(r!=null)DrawPlane(panel,r);else{panel.RasterPlanes.Hide();panel.PlaneRenderer=null;panel.PlaneTexture=null;}

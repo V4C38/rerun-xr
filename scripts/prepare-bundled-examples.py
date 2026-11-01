@@ -155,7 +155,38 @@ def attach_mri_tensor(args):
     temporary.replace(package / 'manifest.json')
     print(json.dumps(dict(result='passed', tensor_catalog=relative, original_voxels=density['source'], reused_volume_blob=str(blob), added_source_payload_bytes=0, manifest_sha256=digest(package / 'manifest.json')), indent=2))
 
+def attach_arkit_presentation(args):
+    """Index recorded camera translations without changing source scenes or blueprint."""
+    package=args.output/'arkit-scenes'
+    manifest, files=checked_files(package)
+    entry=next(entry for entry in EXAMPLES if entry['id']=='arkit-scenes')
+    if manifest['source_sha256']!=entry['sha256']:raise ValueError('ARKit source identity changed')
+    samples={};decoder=json.JSONDecoder()
+    for path in sorted((package/'timelines/0000').glob('state-*.pack')):
+        raw=path.read_text();offset=0
+        while offset<len(raw):
+            while offset<len(raw) and raw[offset].isspace():offset+=1
+            if offset==len(raw):break
+            state,offset=decoder.raw_decode(raw,offset)
+            entities=state.get('scene',{}).get('entities',state.get('replace_entities',[]))
+            camera=next((entity for entity in entities if entity['kind']=='lines' and entity['params'].get('role')=='pinhole_frustum' and entity['params'].get('entity_path')=='/world/camera_lowres'),None)
+            if camera is not None:
+                affine=camera['params']['root_from_geometry']
+                samples[int(state['t'])]=[float(value) for value in affine[9:12]]
+    if not 2<=len(samples)<=4096:raise ValueError('Unexpected ARKit camera sample count')
+    rows=[dict(t=str(time),xyz=position) for time,position in sorted(samples.items())]
+    value=dict(schema=1,derived=True,source_sha256=entry['sha256'],entity_path='/world/camera_lowres',coordinate_frame='recorded root RFU',unit='m',timeline='time',samples=rows)
+    relative='presentation/camera-position.json';target=package/relative;target.parent.mkdir(exist_ok=True)
+    target.write_text(json.dumps(value,sort_keys=True,separators=(',',':')))
+    record=next((file for file in manifest['files'] if file['path']==relative),None)
+    if record is None:
+        record=dict(id=max(file['id'] for file in manifest['files'])+1,path=relative);manifest['files'].append(record)
+    record.update(length=target.stat().st_size,sha256=digest(target))
+    (package/'manifest.json').write_text(json.dumps(manifest,sort_keys=True,separators=(',',':')))
+    print('Indexed',len(rows),'recorded ARKit camera translations')
+
 def bundle(args):
+    attach_arkit_presentation(args)
     resources = args.repository / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples'
     archives = args.repository / 'clients/unity/Assets/StreamingAssets/RerunXRExamples'
     for path in (resources, archives):

@@ -75,6 +75,7 @@ namespace RerunXR.Presentation
         }
         void ResetRecordingPresentation()
         {
+            arkitPosePlot=null;arkitPoseFrame=null;arkitBlueprint=null;
             rendererChanges=null;rendererChangeOwner=null;rendererChangeRevision=-1;
             if(panelMotion!=null)panelMotion.requested=false;if(panelCanvas!=null)panelCanvas.enabled=false;
             ResetExamplePresentation();WorkspacePanelLayout.Reset(motion);motion.PanelDiscRadius=0;motion.HasScalePivot=false;motion.HasLayoutCenter=false;motion.LayoutYawInitialized=false;Ready=fitted=hasFittedGeometry=false;sceneHalfHeight=fittedExtent=0;ResetTimelineSeek();

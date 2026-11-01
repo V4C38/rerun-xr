@@ -282,16 +282,16 @@ namespace RerunXR.Presentation
             FlushSubscription();
             if (Session != null && Ready && Loading && (!Session.IsLocal || dirty || Session.PresentationSceneRevision != appliedSceneRevision))
             {
-                WorkspacePanels?.Apply(Session.Blueprint, Session.Recording, Session.Scene.Representations);
+                WorkspacePanels?.Apply(PresentationBlueprint, Session.Recording, PresentationEntities());
                 RestoreRecoveryPanels(Session);
-                if (Session.Blueprint?["views"] is JArray layoutViews && WorkspacePanels != null)
+                if (PresentationBlueprint?["views"] is JArray layoutViews && WorkspacePanels != null)
                     foreach (var layoutView in layoutViews.OfType<JObject>())
                         if (WorkspacePanels.TryGetViewRect(layoutView["view_id"].Value<uint>(), out var layoutRect)) {
                             images.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                             depthPanels.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                             videos.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                         }
-                var representations = Session.Scene.Representations.Where(e => WorkspacePanels == null || WorkspacePanels.SourceVisible(e.entity_idx)).ToArray();
+                var representations = PresentationEntities().Where(e => WorkspacePanels == null || WorkspacePanels.SourceVisible(e.entity_idx)).ToArray();
                 if(rendererChangeOwner!=Session||meshMembershipDirty) {rendererChanges=new SceneChanges();rendererChangeOwner=Session;rendererChangeRevision=-1;}
                 if(rendererChangeRevision!=Session.PresentationSceneRevision) {rendererChanges.Apply(representations);rendererChangeRevision=Session.PresentationSceneRevision;}
                 var pointSceneReady = PreparePointPresentation(representations);
@@ -326,7 +326,7 @@ namespace RerunXR.Presentation
                         if(points.SpatialViews==null){var spatial=gameObject.AddComponent<SpatialViewPresentation>();spatial.Initialize(this);points.SpatialViews=spatial;}
                         points.SpatialViews.SetScene(Session.Layout,representations);
                         if(RecordedCanvases==null){RecordedCanvases=gameObject.AddComponent<RecordedCanvasRenderer>();RecordedCanvases.Initialize(this);RecordedCanvases.CameraAvailable=CameraAvailable;RecordedCanvases.CameraRequested+=LookThroughCamera;RecordedCanvases.FocusRequested+=FocusEntity;RecordedCanvases.SelectionRequested+=key=>SetSelection(key);}
-                        RecordedCanvases.SetScene(Session.Layout,representations);
+                        RecordedCanvases.SetScene(arkitPosePlot!=null?BlueprintLayout.Read(PresentationBlueprint):Session.Layout,representations);
                         // Release previous material loans before admitting replacement textures.
                         meshes.SetScene(representations,images);meshSceneRevision=Session.PresentationSceneRevision;
                     }
@@ -593,7 +593,7 @@ namespace RerunXR.Presentation
         {
             if(!subscriptionPending||subscriptionSending||Session==null||lifetime==null)return;
             var session=Session;var cancellation=lifetime.Token;
-            var request=new {type="subscribe_request",views=subscriptionTarget?(WorkspacePanels?.VisibleViews??new uint[]{0}):Array.Empty<uint>(),active_tabs=WorkspacePanels?.ActiveTabOverrides,visibility=WorkspacePanels?.VisibilityOverrides};
+            var request=new {type="subscribe_request",views=subscriptionTarget?(WorkspacePanels?.VisibleViews??new uint[]{0}).Where(id=>arkitPosePlot==null||id!=RerunXR.Client.Packages.DerivedPosePlot.ViewId).ToArray():Array.Empty<uint>(),active_tabs=WorkspacePanels?.ActiveTabOverrides,visibility=WorkspacePanels?.VisibilityOverrides?.Where(pair=>arkitPosePlot==null||pair.Key!=RerunXR.Client.Packages.DerivedPosePlot.ViewId).ToDictionary(pair=>pair.Key,pair=>pair.Value)};
             var signature=JObject.FromObject(request).ToString(Newtonsoft.Json.Formatting.None);
             subscriptionPending=false;if(signature==subscriptionSignature)return;
             subscriptionSending=true;
@@ -647,6 +647,7 @@ namespace RerunXR.Presentation
         {
             if (Session == null || lifetime == null) return;
             var owner=Session;var limits=owner.ActiveTimeline?.Bounds;if(limits.HasValue){decimal span=Math.Min(Math.Max(1,(decimal)end-start),(decimal)limits.Value.End-limits.Value.Start);decimal low=Math.Max(limits.Value.Start,Math.Min(start,(decimal)limits.Value.End-span));start=(long)low;end=(long)(low+span);}if(plotPanels.TryGetValue(viewId,out var boundedPanel))boundedPanel.ClampRequestedWindow(start,end);RestoreCommittedPlotWindow(viewId);
+            if(arkitPosePlot!=null&&viewId==RerunXR.Client.Packages.DerivedPosePlot.ViewId){arkitPoseFrame=arkitPosePlot.Query(start,end,640);if(plotPanels.TryGetValue(viewId,out var derivedPanel))PresentDerivedPlot(derivedPanel);return;}
             try { await owner.RequestPlotWindowAsync(viewId,start,end,640,lifetime.Token); }
             catch (OperationCanceledException) { if(Session==owner)RejectPlotWindow(viewId,start,end); }
             catch (Exception error) { if(Session==owner){RejectPlotWindow(viewId,start,end);Status=error.Message;} }

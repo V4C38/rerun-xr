@@ -79,7 +79,7 @@ namespace RerunXR.Spikes.Editor
             var center=matrix.MultiplyPoint3x4(Vector3.one*.5f);var corners=Enumerable.Range(0,8).Select(i=>matrix.MultiplyPoint3x4(new Vector3(i&1,(i>>1)&1,(i>>2)&1))).ToArray();
             File.WriteAllText(Path.Combine(Output,"volume-workspace-diagnostics.json"),JsonConvert.SerializeObject(new{matrix=matrix.ToString(),center=center.ToString("R"),corners=corners.Select(c=>c.ToString("R")),viewport=p.view.WorldToViewportPoint(center).ToString("R"),camera=p.view.transform.position.ToString("R"),camera_forward=p.view.transform.forward.ToString("R"),recording_center=p.points.recordingCenter.ToString("R"),scale=p.motion.transform.lossyScale.ToString("R"),allowed=p.points.Allows(volume.Entity.view_id),p.volumes.DrawnVolumes,volume_parameters=volume.Entity.Parameters},Formatting.Indented));
             // Manual editor Camera.Render can run before normal LateUpdate submissions.
-            p.volumes.RenderPass();Go2ReplayVerification.Capture(p,Path.Combine(Output,name));
+            p.volumes.RenderPass();Go2ReplayVerification.Capture(p,Path.Combine(Output,name));if(name=="original-mri-workspace.png")DocumentationCapture.Capture(p,Path.Combine(Output,"documentation","rerun-xr-mri.jpg"));
         }
         static int CaptureShader(TensorPanelRenderer panel,string name)
         {

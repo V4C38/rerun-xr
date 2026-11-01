@@ -36,10 +36,16 @@ namespace RerunXR.Presentation
             float scale=.24f/1000;
             var target=origin.TransformPoint(pose.position)+Vector3.up*(.06f+Panel.EffectiveRect.height*scale*.5f);
             var forward=target-owner.view.transform.position;var rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(forward,Vector3.up),Vector3.up);
-            var router=owner.GetComponent<TimelinePointerInput>();bool hover=router!=null&&Panel.RaycastDistance(router.LastRay,out _);
-            if(!havePlacement||(!hover&&!Panel.Captured)){Panel.transform.position=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(Panel.transform.position,target,ref velocity,.3f);Panel.transform.rotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(Panel.transform.rotation,rotation,1-Mathf.Exp(-Time.unscaledDeltaTime/.4f));}
-            havePlacement=true;Panel.transform.localScale=Vector3.one*scale;Panel.Refresh();
+            FollowPose(target,rotation,Time.unscaledDeltaTime);
+            Panel.transform.localScale=Vector3.one*scale;Panel.Refresh();
         }
+        void FollowPose(Vector3 target,Quaternion rotation,float deltaTime)
+        {
+            Panel.transform.position=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(Panel.transform.position,target,ref velocity,.3f,Mathf.Infinity,deltaTime);
+            Panel.transform.rotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(Panel.transform.rotation,rotation,1-Mathf.Exp(-deltaTime/.4f));
+            havePlacement=true;
+        }
+        public void HideImmediately(){visible=false;pending=false;havePlacement=false;velocity=Vector3.zero;Panel?.Release();if(canvas!=null)canvas.enabled=false;if(group!=null)group.alpha=0;}
         void OnDestroy(){if(Panel!=null)Destroy(Panel.gameObject);}
     }
 }

@@ -29,7 +29,7 @@ namespace RerunXR.Presentation
             var wave=new GameObject("Original source extrema",typeof(RectTransform),typeof(CanvasRenderer),typeof(AudioWaveGraphic));wave.transform.SetParent(well.transform,false);graphic=wave.GetComponent<AudioWaveGraphic>();graphic.Owner=this;graphic.rectTransform.sizeDelta=new Vector2(688,334);graphic.raycastTarget=false;
             for(int i=0;i<8;i++){labels[i]=Text("Recycled audio source",new Rect(-344,FirstY-i*RowHeight-14,198,28),theme.text);}
             details=Text("Original audio provenance",new Rect(-344,-248,688,28),theme.textSubdued);
-            string[] buttons={"Fit","−","+","Mute","Volume −","Volume +"};for(int i=0;i<buttons.Length;i++){var rect=ToolbarRect(i);ControlHover.Bind(UiButton.Create(transform,buttons[i],rect,buttons[i],theme,out _,false,16),theme);}
+            string[] buttons={"Fit","−","+","Mute","Volume −","Volume +"};for(int i=0;i<buttons.Length;i++){var rect=ToolbarRect(i);ControlHover.Bind(UiButton.Create(transform,buttons[i],rect,buttons[i],theme,out _,false,RerunTheme.DefaultBodyTextSize),theme);}
         }
         TMP_Text Text(string name,Rect rect,Color color){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));go.transform.SetParent(transform,false);var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.fontSize=theme.Size(theme.smallSize);text.color=color;text.richText=false;text.raycastTarget=false;text.textWrappingMode=TextWrappingModes.NoWrap;text.overflowMode=TextOverflowModes.Ellipsis;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;return text;}
         public void Apply(RecordedAudio[] value,string[] sourcePaths,string title)

@@ -63,7 +63,7 @@ namespace RerunXR.Spikes.Editor
                 var savedHead=camera.transform.position;int backs=0;window.SetBackAction(()=>backs++);
                 foreach(float distance in new[]{.5f,1.4f,3.5f}){
                     camera.transform.position=table.transform.position-table.transform.forward*distance;Refresh(window);
-                    Need(window.CloseRect.height*table.transform.lossyScale.x<=.03f*Mathf.Clamp(distance/.7f,1,1.4f)+.0001f,"window actions exceeded gentle angular sizing");
+                    Need(window.CloseRect.height*table.transform.lossyScale.x<=.0375f*Mathf.Clamp(distance/.7f,1,1.4f)+.0001f,"window actions exceeded gentle angular sizing");
                     Need(window.BackRect.xMin>=-table.GetComponent<RerunPanelChrome>().PanelSize.x/2-.001f&&window.CloseRect.xMax<=table.GetComponent<RerunPanelChrome>().PanelSize.x/2+.001f,"window actions overflowed total window width");
                     Need(window.BackRect.xMax<window.PinRect.x,"Back overlaps right window actions");
                 }
@@ -153,6 +153,15 @@ namespace RerunXR.Spikes.Editor
                 Need(Vector3.Distance(table.transform.position,farStart)>6,"panel is constrained to disc or old plane");
                 var farPosition=table.transform.position;anchor.ReloadSavedOffset();driver.EvaluateAt(32);
                 Need(Vector3.Distance(farPosition,table.transform.position)>1,"fresh layout retained distant placement");
+                // Fixed 60 Hz samples verify continuous held motion without relying on wall-clock speed.
+                var dragOrigin=anchor.transform.position-anchor.transform.forward;var dragDirection=anchor.transform.forward;var dragStart=anchor.transform.position;
+                anchor.BeginGrab(new Ray(dragOrigin,dragDirection),1);double dragClock=Time.realtimeSinceStartupAsDouble;float largestStep=0;var priorPosition=anchor.transform.position;
+                for(int sample=1;sample<=60;sample++){
+                    typeof(PanelGrabAnchor).GetField("dragSampleTime",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(anchor,Time.realtimeSinceStartupAsDouble-1d/60);
+                    var ray=new Ray(dragOrigin+Vector3.right*(sample*.04f),Quaternion.Euler(0,sample*.0002f,0)*dragDirection);
+                    anchor.UpdateGrab(ray);driver.EvaluateAt(dragClock+sample/60d);largestStep=Mathf.Max(largestStep,Vector3.Distance(priorPosition,anchor.transform.position));Need(anchor.transform.position.x>=priorPosition.x-.0001f,"continuous drag reversed or snapped");priorPosition=anchor.transform.position;
+                }
+                Need(largestStep>.025f&&largestStep<.06f,"held panel retained a speed cap or discontinuous steps");anchor.EndGrab();
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,production_pinch_drag_latches_aim=true,small_panel_corner_hit_target=true,free_placement_beyond_disc=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_WINDOW_USABILITY_PASS free3D corner pivots persistence collapse nonmodal smooth facing");EditorApplication.Exit(0);
             }

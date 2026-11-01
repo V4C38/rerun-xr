@@ -42,7 +42,7 @@ namespace RerunXR.Presentation.Connectivity
             var canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;gameObject.AddComponent<CanvasScaler>();
             var rect=GetComponent<RectTransform>();if(rect==null)rect=gameObject.AddComponent<RectTransform>();rect.sizeDelta=new Vector2(640,570);transform.localScale=Vector3.one*DefaultScale;
             content=rect;
-            message=RerunPanelChrome.Label(content,"",new Rect(-300,182,600,65),theme,Mathf.Max(16,theme.bodySize));message.supportRichText=false;message.alignment=TextAnchor.UpperLeft;message.fontSize=Mathf.Max(16,theme.bodySize>16?Mathf.RoundToInt(theme.bodySize):16);
+            message=RerunPanelChrome.Label(content,"",new Rect(-300,182,600,65),theme,Mathf.Max(16,theme.bodySize));message.supportRichText=false;message.alignment=TextAnchor.UpperLeft;message.fontSize=RerunTheme.DefaultBodyTextSize;
             scanner=gameObject.AddComponent<CameraQrScanner>();scanner.Found+=FoundCode;scanner.StateChanged+=()=>{if(page=="scan")SetMessage(scanner.Message);};
             discovery=new LanDiscovery();AcquireMulticast();discovery.Start();Show("home");
         }
@@ -55,7 +55,7 @@ namespace RerunXR.Presentation.Connectivity
             return true;
 #endif
         }
-        void LateUpdate(){MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
+        void LateUpdate(){LayoutDescription();MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
         public void Place(Transform camera)
         {
             if(camera==null)return;
@@ -71,8 +71,20 @@ namespace RerunXR.Presentation.Connectivity
             try{using var player=new AndroidJavaClass("com.unity3d.player.UnityPlayer");using var activity=player.GetStatic<AndroidJavaObject>("currentActivity");using var context=activity.Call<AndroidJavaObject>("getApplicationContext");using var wifi=context.Call<AndroidJavaObject>("getSystemService","wifi");multicastLock=wifi.Call<AndroidJavaObject>("createMulticastLock","RerunXRDiscovery");multicastLock.Call("setReferenceCounted",false);multicastLock.Call("acquire");}catch(Exception){SetMessage("LAN discovery needs multicast access. Enter the host IP/PIN or scan its QR code.");}
 #endif
         }
-        void SetMessage(string text){if(message!=null)message.text=text.Length>512?text.Substring(0,512):text;}
-        void ClearPage(){foreach(var item in pageObjects){if(item==null)continue;item.SetActive(false);if(Application.isPlaying)Destroy(item);else DestroyImmediate(item);}pageObjects.Clear();controls.Clear();entry=null;preview=null;Captured=false;}
+        void SetMessage(string text){if(message!=null){message.text=text.Length>512?text.Substring(0,512):text;LayoutDescription();}}
+        int descriptionLayoutCount=-1;string descriptionLayoutText,descriptionLayoutPage;
+        void LayoutDescription(){
+            if(message==null||chromeRoot==null||page=="home")return;
+            if(descriptionLayoutCount==pageObjects.Count&&descriptionLayoutText==message.text&&descriptionLayoutPage==page)return;
+            descriptionLayoutCount=pageObjects.Count;descriptionLayoutText=message.text;descriptionLayoutPage=page;
+            float top=-panelSize.y/2+24;
+            foreach(var item in pageObjects){if(item==null||!item.activeSelf)continue;var rt=item.GetComponent<RectTransform>();if(rt!=null)top=Mathf.Max(top,rt.anchoredPosition.y+rt.sizeDelta.y/2);}
+            float width=Mathf.Min(660,panelSize.x-48);
+            var area=PanelDescription.Place(message,-width/2,top,width,theme);
+            var size=new Vector2(panelSize.x,Mathf.Max(panelSize.y,2*(area.yMax+PanelDescription.Gap+theme.titleBarHeight)));
+            chromeRoot.GetComponent<RerunPanelChrome>().Resize(size);content.sizeDelta=size;
+        }
+        void ClearPage(){descriptionLayoutCount=-1;foreach(var item in pageObjects){if(item==null)continue;item.SetActive(false);if(Application.isPlaying)Destroy(item);else DestroyImmediate(item);}pageObjects.Clear();controls.Clear();entry=null;preview=null;Captured=false;}
         Text Label(string value,Rect rect,bool mono=false){var label=RerunPanelChrome.Label(content,value,rect,theme,Mathf.Max(18,theme.bodySize),mono);label.supportRichText=false;pageObjects.Add(label.gameObject);return label;}
         static bool LegacyNavigation(string name)=>name=="back"||name=="main-menu"||name=="return-recording"||name=="catalogue-back"||name=="catalogue-details-back"||name=="recording-host"||name=="recording-close"||name=="recovery-options"||name=="browse-recordings";
         void Button(string name,string title,Rect rect,Action action)
@@ -91,7 +103,7 @@ namespace RerunXR.Presentation.Connectivity
         }
         void SetPageLayout(string target)
         {
-            message.alignment=TextAnchor.UpperLeft;message.fontSize=Mathf.Max(16,theme.bodySize>16?Mathf.RoundToInt(theme.bodySize):16);
+            message.alignment=TextAnchor.UpperLeft;message.fontSize=RerunTheme.DefaultBodyTextSize;
             var size=target=="home"?new Vector2(720,520):target=="manual"||target=="relay"?new Vector2(1080,920):target=="settings"?new Vector2(720,500):target=="recent-hosts"?new Vector2(800,540):new Vector2(1000,680);
             if(chromeRoot==null)
             {
@@ -111,11 +123,12 @@ namespace RerunXR.Presentation.Connectivity
                 message.rectTransform.anchoredPosition=new Vector2(0,size.y/2-88);message.rectTransform.sizeDelta=new Vector2(660,72);
             }
         }
-        public void CloseMenu(){AbortOperation();Release();gameObject.SetActive(false);}
+        public void CloseMenu(){CancelOpening();AbortOperation();Release();gameObject.SetActive(false);}
         void AbortOperation(){generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
-        void NavigateHome(){if(page=="recordings"&&recordingBrowser?.Invoke()?.Pending==true)cancelRecording?.Invoke();AbortOperation();navigation.Clear();Show("home");}
+        void NavigateHome(){CancelOpening();if(page=="recordings"&&recordingBrowser?.Invoke()?.Pending==true)cancelRecording?.Invoke();AbortOperation();navigation.Clear();Show("home");}
         void GoBack()
         {
+            if(openingLocal){CancelOpening();navigation.Clear();Show("home");return;}
             if(page=="recordings"&&recordingBrowser?.Invoke()?.Pending==true)cancelRecording?.Invoke();
             AbortOperation();var target=navigation.Count>0?navigation.Pop():"home";navigatingBack=true;
             try{Show(target);}finally{navigatingBack=false;}
@@ -137,6 +150,7 @@ namespace RerunXR.Presentation.Connectivity
         void Show(string target)
         {
             if(target!=page&&!navigatingBack)navigation.Push(page);
+            if(target=="recording-catalogue"||target=="recording-details")target="local-library";
             ClearPage();page=target;SetPageLayout(target);
             if(target!="scan"&&scanner.State!=CameraScanState.Stopped)scanner.Cancel();
             if(target=="home")
@@ -157,8 +171,6 @@ namespace RerunXR.Presentation.Connectivity
             }
             else if(target=="pin-hosts"){SetMessage("Choose your computer, then enter its PIN.");Button("manual","Enter computer address",new Rect(-330,144,660,64),()=>{input="host";Show("manual");});DrawHosts();}
             else if(target=="local-library")DrawLocalLibrary();
-            else if(target=="recording-catalogue")DrawCatalogue();
-            else if(target=="recording-details")DrawCatalogueDetails();
             else if(target=="recordings")DrawRecordings();
             else if(target=="resource-cache")DrawResourceCache();
             else if(target=="panels")DrawPanels();
@@ -184,6 +196,7 @@ namespace RerunXR.Presentation.Connectivity
                 message.rectTransform.anchoredPosition=new Vector2(0,40);message.rectTransform.sizeDelta=new Vector2(660,280);message.alignment=TextAnchor.MiddleCenter;message.fontSize=22;SetMessage("Waiting for host approval…");
                 Button("cancel","Cancel pairing",new Rect(-330,-300,660,64),GoBack);
             }
+            LayoutDescription();
             chromeRoot.GetComponent<PanelWindowController>().SetBackAction(target=="home"?null:GoBack);
         }
         void DrawSettings()
@@ -310,7 +323,7 @@ namespace RerunXR.Presentation.Connectivity
             if(pressed&&target!=null){target.Action();Captured=Interactive&&held;}if(!held)Captured=false;return true;
         }
         public void Release(){Captured=false;foreach(var control in controls)control.Background.color=theme.title;}
-        void OnDisable(){Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
+        void OnDisable(){openingLocal=false;Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
         void OnDestroy(){operation?.Cancel();operation?.Dispose();discovery?.Dispose();
 #if UNITY_ANDROID && !UNITY_EDITOR
             try{multicastLock?.Call("release");}catch(Exception){}multicastLock?.Dispose();

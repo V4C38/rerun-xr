@@ -6,6 +6,7 @@ namespace RerunXR.Presentation
     [CreateAssetMenu(menuName = "Rerun XR/Theme")]
     public sealed class RerunTheme : ScriptableObject
     {
+        public const int DefaultBodyTextSize=18,DefaultHeadingTextSize=20,DefaultMetadataTextSize=14;
         public const float DefaultTitleBarHeight=40,DefaultViewPadding=12;
         public Color panel = new Color32(13,13,13,255), title = new Color32(23,23,23,255);
         public Color stroke = new Color32(39,38,38,255), hover = new Color32(55,78,104,255), dataWell = Color.black;

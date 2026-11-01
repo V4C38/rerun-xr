@@ -2,11 +2,12 @@ Shader "RerunXR/MapBase"
 {
     SubShader
     {
-        Tags {"RenderType"="Transparent" "Queue"="Transparent-10" "RenderPipeline"="UniversalPipeline"}
+        Tags {"RenderType"="Transparent" "Queue"="Transparent" "RenderPipeline"="UniversalPipeline"}
         Pass
         {
             Cull Off
             ZWrite Off
+            ZTest LEqual
             Blend SrcAlpha OneMinusSrcAlpha, One OneMinusSrcAlpha
             HLSLPROGRAM
             #pragma target 3.5

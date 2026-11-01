@@ -642,7 +642,7 @@ Required evidence: portable and Unity package replay checks; random/forward/reve
 
 ### Catalogue deployment and implemented browsing
 
-`WorkspacePresenter.recordingCatalogueUrl` configures a direct HTTPS JSON endpoint (loopback HTTP is allowed for verification). An empty setting shows a clear unavailable message. Opening installed recordings never fetches this endpoint. **Open recording → Browse examples** loads at most 1 MiB/128 entries, shows title/description/licence/size and compatibility, exposes source attribution, and installs through the existing verified library with progress and cancellation. Refresh results are generation guarded. A changed catalogue never modifies an installed immutable package. There is no shipped catalogue endpoint, bundled demo or accepted public example set yet.
+Update, November 1: the direct example-catalogue UI was removed. Local replays shows the four bundled recordings when Show example content is enabled, alongside verified installed recordings. Opening an installed or bundled recording makes no catalogue request. The download/provider contracts remain tested independently; see [UI polish](UI_POLISH.md).
 
 The catalogue object has integer `schema: 1` and a `recordings` array. Each entry requires exactly these fields:
 

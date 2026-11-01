@@ -65,7 +65,7 @@ namespace RerunXR.Presentation
         {
             widgets=new GameObject("Window controls",typeof(RectTransform),typeof(Canvas));windowCanvas=widgets.GetComponent<Canvas>();windowCanvas.renderMode=RenderMode.WorldSpace;
             back=RerunPanelChrome.Surface(widgets.transform,"Back",new Rect(),theme.title,theme.radiusChip);
-            var backLabel=RerunPanelChrome.Label(back.transform,"‹ Back",new Rect(-70,-25,140,50),theme,22);backLabel.alignment=TextAnchor.MiddleCenter;
+            var backLabel=RerunPanelChrome.Label(back.transform,"‹ Back",new Rect(-70,-25,140,50),theme,RerunTheme.DefaultBodyTextSize);backLabel.alignment=TextAnchor.MiddleCenter;
             drag=RerunPanelChrome.Surface(widgets.transform,"Move panel",new Rect(),theme.textSubdued,5);
             left=RerunPanelChrome.Surface(widgets.transform,"Resize left corner",new Rect(),theme.title,12);
             right=RerunPanelChrome.Surface(widgets.transform,"Resize right corner",new Rect(),theme.title,12);
@@ -90,14 +90,14 @@ namespace RerunXR.Presentation
             var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
             float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
             var view=anchor?.HeadView??Camera.main;float distanceScale=Mathf.Clamp(view!=null?Vector3.Distance(view.transform.position,target.position)/.7f:1,1,1.4f);
-            float hit=.030f*distanceScale/Mathf.Max(.000001f,target.lossyScale.x),gap=.006f/Mathf.Max(.000001f,target.lossyScale.x);
+            float hit=.0375f*distanceScale/Mathf.Max(.000001f,target.lossyScale.x),gap=.006f/Mathf.Max(.000001f,target.lossyScale.x);
             float actionUnits=(PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0))+(backAction!=null?2.5f:0);float fit=Mathf.Min(1,half*2/(actionUnits*hit+Mathf.Ceil(actionUnits)*gap));hit*=fit;gap*=fit;
             float handleHit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x));
             MoveRect=new Rect(-80,bottom-FooterHeight-handleHit-8,160,handleHit);
             LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-(CanClose?2:1)*hit-(CanClose?gap:0),top+gap,hit,hit);
-            foreach(var button in new[]{close,minimize,pin,primary,back})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(hit*.45f/26);
+            foreach(var button in new[]{close,minimize,pin,primary})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(hit*.45f/26);
             float rightActions=PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0);float backRight=Mathf.Min(-half+hit*2.5f,half-rightActions*(hit+gap));
             BackRect=new Rect(backRight-hit*2.5f,top+gap,hit*2.5f,hit);SetAction(back,BackRect);back.gameObject.SetActive(!Minimized&&backAction!=null);
             RestoreRect=new Rect(-half,-30,half*2,60);

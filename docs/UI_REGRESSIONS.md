@@ -72,3 +72,5 @@ must be reported separately from Editor and package checks.
 The subsequent headset corrections and stronger original-data checks are described
 in [UI_FOLLOWUP.md](UI_FOLLOWUP.md). The current gate also includes continuous MRI
 drag, original-example playback/plots, and the managed pause-boundary regression.
+
+The subsequent interaction, camera-depth, cancellation and CI changes are recorded in [UI polish](UI_POLISH.md). Portable unit suites run through `python3 scripts/run-unit-tests.py`, matching the automatic GitHub workflow.

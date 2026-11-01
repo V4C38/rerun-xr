@@ -10,13 +10,14 @@ namespace RerunXR.Presentation {
    return surface;
   }
   public static RoundedPanelGraphic Decorate(Text label,RerunTheme theme){
+   if(label.fontSize<=24)label.fontSize=RerunTheme.DefaultBodyTextSize;
    var rect=label.rectTransform;
    var surface=Surface(rect.parent,label.name+" feedback",new Rect(rect.anchoredPosition-rect.sizeDelta/2,rect.sizeDelta),theme);
    surface.transform.SetSiblingIndex(label.transform.GetSiblingIndex());
    float padding=rect.sizeDelta.x>=60?(rect.sizeDelta.x<120?8:Padding):0;
    rect.sizeDelta=new Vector2(Mathf.Max(0,rect.sizeDelta.x-2*padding),rect.sizeDelta.y);label.gameObject.AddComponent<UiButtonCaption>().Initialize(label);return surface;
   }
-  public static RoundedPanelGraphic Create(Transform parent,string name,Rect bounds,string caption,RerunTheme theme,out Text label,bool reserveIcon=false,float fontSize=18){
+  public static RoundedPanelGraphic Create(Transform parent,string name,Rect bounds,string caption,RerunTheme theme,out Text label,bool reserveIcon=false,float fontSize=RerunTheme.DefaultBodyTextSize){
    var surface=Surface(parent,name,bounds,theme);
    float padding=bounds.width<120?8:Padding;
    float left=reserveIcon?padding+IconSize+IconGap:padding;

@@ -72,7 +72,6 @@ namespace RerunXR.Presentation
                     var chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"Video",new Vector2(640,480));
                     var pixels=new GameObject("YUV pixels",typeof(RectTransform),typeof(CanvasRenderer),typeof(AffineVideoGraphic));pixels.transform.SetParent(root.transform,false);var image=pixels.GetComponent<RawImage>();image.raycastTarget=false;image.uvRect=new Rect(0,1,1,-1);
                     panel=new Panel{Canvas=canvas,Group=root.GetComponent<CanvasGroup>(),Chrome=chrome,Pixels=image};panel.Layers=root.AddComponent<ImageLayerPresenter>();panel.Layers.InitializeExternal(image,theme);panels.Add(entity.Key,panel);
-                    panel.Chrome.GetComponent<PanelWindowController>().SetPrimaryAction("Camera",()=>{SelectionRequested?.Invoke(panel.Entity.Key);CameraRequested?.Invoke(panel.Entity.Key);},()=>panel.Entity!=null&&CameraAvailable?.Invoke(panel.Entity.Key)==true);
                 }
                 AddSnapshot(panel,entity);panel.Entity=entity;panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
             }

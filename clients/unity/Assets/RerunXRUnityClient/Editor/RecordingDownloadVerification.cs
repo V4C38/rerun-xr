@@ -47,21 +47,10 @@ namespace RerunXR.Spikes.Editor
                 var chooserObject=new GameObject("Catalogue chooser",typeof(RectTransform));var chooser=chooserObject.AddComponent<ConnectWizard>();
                 chooser.Initialize(theme,(credentials,cancellation)=>throw new InvalidOperationException("Offline catalogue attempted a host connection"));
                 chooser.ConfigureLocalLibrary(library.List,(installed,cancellation)=>Task.CompletedTask,library.DeleteAsync);
-                chooser.ConfigureCatalogue(cancellation=>downloader.LoadCatalogueAsync(new Uri(prefix,"catalogue.json"),cancellation),(entry,cancellation,progress)=>downloader.InstallAsync(library,entry,cancellation,progress),new HashSet<string>{"scene_v1"});
-                void Click(string name){if(!chooser.TryControlRect(name,out var rect))throw new InvalidOperationException("Catalogue control missing: "+name);var ray=new Ray(chooser.transform.TransformPoint(new Vector3(rect.center.x,rect.center.y,-100)),chooser.transform.forward);chooser.Pointer(ray,true,false);chooser.Release();}
-                async Task Wait(Func<bool> condition){var deadline=DateTime.UtcNow.AddSeconds(30);while(!condition()){if(DateTime.UtcNow>deadline)throw new TimeoutException("Catalogue UI deadline: "+chooser.Message);await Task.Yield();}}
-                chooser.ShowLocalLibrary();Click("browse-recordings");await Wait(()=>chooser.TryControlRect("catalogue-install-0",out _));
-                if(chooser.TryControlRect("catalogue-install-1",out _))throw new InvalidOperationException("Unsupported catalogue entry is downloadable");
-                if(!chooser.GetComponentsInChildren<Text>().Any(t=>t.text.Contains("CC0-1.0")))throw new InvalidOperationException("Catalogue license not displayed");
-                Click("catalogue-details-0");if(chooser.Page!="recording-details")throw new InvalidOperationException("Catalogue details missing");Click("catalogue-copy-source");if(GUIUtility.systemCopyBuffer!="https://example.org/fixture")throw new InvalidOperationException("Catalogue source attribution differs");Click("catalogue-details-back");
-                Click("catalogue-install-0");await Wait(()=>chooser.TryControlRect("catalogue-install-0",out _)&&library.List().Count==1);
-                if(!chooser.GetComponentsInChildren<Text>().Any(t=>t.text=="Installed"))throw new InvalidOperationException("Catalogue did not show verified offline installation");
-                var recording=library.List().Single();
-                // A canceled refresh cannot overwrite the cached catalogue after the user returns.
-                var stale=new TaskCompletionSource<RecordingCatalogue>();chooser.ConfigureCatalogue(cancellation=>stale.Task,(entry,cancellation,progress)=>downloader.InstallAsync(library,entry,cancellation,progress),new HashSet<string>{"scene_v1"});
-                Click("catalogue-refresh");Click("catalogue-cancel");stale.SetResult(new RecordingCatalogue(System.Text.Encoding.UTF8.GetBytes("{\"schema\":1,\"recordings\":[]}")));await Task.Yield();
-                if(!chooser.TryControlRect("catalogue-install-0",out _))throw new InvalidOperationException("Canceled catalogue result replaced cached examples");
-                Click("catalogue-back");if(chooser.Page!="local-library"||!chooser.TryControlRect("local-open-0",out _))throw new InvalidOperationException("Catalogue cannot return to installed offline recordings");
+                await downloader.InstallAsync(library,catalogue.Entries[0],CancellationToken.None);
+                var recording=library.List().Single();chooser.ShowLocalLibrary();
+                if(chooser.TryControlRect("browse-examples",out _)||chooser.TryControlRect("browse-recordings",out _))throw new InvalidOperationException("Removed catalogue UI route remains");
+                if(!chooser.TryControlRect("local-open-0",out _))throw new InvalidOperationException("Verified installed recording is absent from Local replays");
                 if(library.List().Count!=1||recording.Manifest.Identity!=identity)throw new InvalidOperationException("Installed recording identity differs");
                 string timeline=recording.Manifest.Timelines.First();
                 library.SaveResume(identity,new RecordingResumeState(timeline,long.MinValue,.5));
@@ -78,7 +67,7 @@ namespace RerunXR.Spikes.Editor
                 try { await downloader.InstallAsync(library,new Uri(prefix,"corrupt/"),identity,CancellationToken.None); }
                 catch(InvalidDataException) { rejected=true; }
                 if(!rejected||library.List().Count!=0)throw new InvalidOperationException("Corrupt HTTP package was advertised offline");
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,identity,file_backed_http=true,atomic_install=true,exact_resume_persistence=true,catalogue_pointer_controls=true,catalogue_compatibility=true,catalogue_license=true,catalogue_source_attribution=true,canceled_catalogue_result_discarded=true,catalogue_manifest_agreement=true,corrupt_download_rejected=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,identity,file_backed_http=true,atomic_install=true,exact_resume_persistence=true,installed_recording_ui=true,removed_catalogue_routes=true,catalogue_manifest_agreement=true,corrupt_download_rejected=true,hardware_verified=false},Formatting.Indented));
                 UnityEngine.Object.DestroyImmediate(chooserObject);UnityEngine.Object.DestroyImmediate(obj);
                 EditorApplication.Exit(0);
             }

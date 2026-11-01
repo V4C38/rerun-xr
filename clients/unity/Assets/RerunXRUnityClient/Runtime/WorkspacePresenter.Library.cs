@@ -19,6 +19,7 @@ namespace RerunXR.Presentation
         public RecordingLibrary LocalRecordingLibrary => recordingLibrary;
         void ConfigureLocalRecordingLibrary()
         {
+            ConnectionWizard.CancelLocalOpening=CancelLocalOpening;
             try
             {
                 var installedFeatures = LocalPackageFeatures();
@@ -34,10 +35,7 @@ namespace RerunXR.Presentation
                 if(File.Exists(Path.Combine(preview,"manifest.json")))
                     ConnectionWizard.ConfigureDevelopmentRecording(cancellation=>OpenLocalPackageAsync(preview,cancellation,true));
 #endif
-                recordingDownloader??=GetComponent<RecordingDownload>()??gameObject.AddComponent<RecordingDownload>();
-                ConnectionWizard.ConfigureCatalogue(
-                    cancellation=>string.IsNullOrWhiteSpace(recordingCatalogueUrl)?Task.FromException<RecordingCatalogue>(new InvalidOperationException("Examples are not configured for this build. Installed recordings remain available offline.")):recordingDownloader.LoadCatalogueAsync(RecordingCatalogue.DownloadUri(recordingCatalogueUrl),cancellation),
-                    (entry,cancellation,progress)=>recordingDownloader.InstallAsync(recordingLibrary,entry,cancellation,progress),installedFeatures);
+
             }
             catch (Exception error) { Status = "Recording library: " + error.Message; }
         }

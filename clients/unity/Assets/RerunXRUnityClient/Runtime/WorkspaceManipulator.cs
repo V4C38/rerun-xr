@@ -25,6 +25,8 @@ namespace RerunXR.Presentation
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
         Vector3 anchor,rootStart,pairStart,centerStart,handStart;
         bool rimGrab,gazeTarget,gazeRim;Vector3 gazePoint,rimHandOffset;float layoutYawStart;
+        public float? TrueSizeScale;
+        readonly RerunXR.Client.ScaleDetent trueSizeDetent=new RerunXR.Client.ScaleDetent();bool detentReady;
         float crossedGate;float lastPairAngle,rotationVelocity,filteredRotation;bool scaleUnlocked;float scaleStart,yawStart,minScale=-1,maxScale=-1;
         Bounds grabBounds;
         PanelGrabAnchor grabbedPanel;
@@ -111,7 +113,7 @@ namespace RerunXR.Presentation
         {
             if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){if(mapBase!=null)mapBase.ScaleGatePreview=0;scaleUnlocked=false;lastPairAngle=rotationVelocity=filteredRotation=0;anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
+            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){if(mapBase!=null)mapBase.ScaleGatePreview=0;scaleUnlocked=false;detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.005f)
             {
@@ -119,7 +121,15 @@ namespace RerunXR.Presentation
                 var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
                 var circleStart=(scaleStart/reference+1)*.5f;
                 float separation=Vector3.Distance(l,r),change=separation-pairStart.magnitude;if(!scaleUnlocked&&Mathf.Abs(change)>=.05f){scaleUnlocked=true;crossedGate=pairStart.magnitude+Mathf.Sign(change)*.05f;}if(mapBase!=null)mapBase.ScaleGatePreview=scaleUnlocked?0:.08f*Mathf.Sign(change)*Mathf.SmoothStep(0,1,Mathf.Abs(change)/.04f);
-                motion.targetScale=scaleUnlocked?SoftLimit(reference*ScaleCurve(scaleStart/reference,2*circleStart*((separation-crossedGate)/pairStart.magnitude)),minimum,maximum,theme.grabResistance):scaleStart;
+                float scaleSeparation=separation;
+                if(scaleUnlocked&&TrueSizeScale.HasValue){
+                    float Integral(float value)=>value<=1?value:1+2f/3*(Mathf.Pow(value,1.5f)-1);
+                    float boundary=crossedGate+pairStart.magnitude/(2*circleStart)*(Integral(TrueSizeScale.Value/reference)-Integral(scaleStart/reference));
+                    if(!detentReady){trueSizeDetent.Reset(crossedGate,boundary);detentReady=true;}
+                    scaleSeparation=trueSizeDetent.Apply(separation,boundary,pairStart.magnitude*.02f);
+                    if(mapBase!=null&&trueSizeDetent.Holding)mapBase.ScaleGatePreview=.08f;
+                }
+                motion.targetScale=scaleUnlocked?SoftLimit(reference*ScaleCurve(scaleStart/reference,2*circleStart*((scaleSeparation-crossedGate)/pairStart.magnitude)),minimum,maximum,theme.grabResistance):scaleStart;
                 var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
                 float dt=Mathf.Max(.0001f,Time.unscaledDeltaTime),step=Mathf.DeltaAngle(lastPairAngle,yaw);lastPairAngle=yaw;rotationVelocity=Mathf.Lerp(rotationVelocity,step/dt,1-Mathf.Exp(-dt/.09f));filteredRotation+=step*Mathf.Lerp(.25f,1,Mathf.SmoothStep(0,1,(Mathf.Abs(rotationVelocity)-5)/40));yaw=filteredRotation;
                 motion.targetYaw=yawStart+yaw;if(rimGrab)motion.LayoutYaw=layoutYawStart+yaw;

@@ -9,6 +9,18 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspacePresenter
     {
+        public bool TimelineLoopEnabled {get;private set;}
+        bool loopPauseRequested;
+        readonly PlaybackLoop playbackLoop=new PlaybackLoop(); RerunXRSession loopOwner;long loopSource;string loopTimeline;
+        public void ToggleTimelineLoop(){TimelineLoopEnabled=!TimelineLoopEnabled;playbackLoop.Reset();}
+        void ObserveTimelineLoop()
+        {
+            var session=Session;var definition=session?.ActiveTimeline;
+            if(loopOwner!=session||loopSource!=(session?.SourceGeneration??0)||loopTimeline!=definition?.name){playbackLoop.Reset();loopPauseRequested=false;loopOwner=session;loopSource=session?.SourceGeneration??0;loopTimeline=definition?.name;}
+            if(session==null||definition==null){playbackLoop.Reset();return;}
+            if(!playbackLoop.Observe(TimelineLoopEnabled,Ready&&!loopPauseRequested&&!definition.IsNavigation&&session.LiveSources.Sources.Count==0,TimelineSeekPending,TimelinePlayingIntent,session.Timeline.Current.t,definition.Bounds.Start,definition.Bounds.End))return;
+            QueueTime(definition.name,definition.Bounds.Start,true,true);FinishTimelineGesture();
+        }
         readonly TimelineSeekRequests seekRequests = new TimelineSeekRequests();
         readonly TimelineViewport timelineViewport = new TimelineViewport();
         RerunXRSession seekOwner, viewportOwner;

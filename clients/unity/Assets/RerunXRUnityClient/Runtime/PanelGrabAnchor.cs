@@ -22,6 +22,7 @@ namespace RerunXR.Presentation
         bool followingHead;Vector3 followVelocity,latchedDirection,latchedEye,latchedTarget;double outsideSince;bool haveLatch;
         float baseScale=1,uniformScale=1,resizeScale;
         string persistenceKey,applicationIdentity,panelIdentity;
+        internal Camera HeadView=>head;
         internal MotionSystem Workspace=>workspace;
         internal MotionSystem Driver=>motion;
         internal string PersistenceKey=>persistenceKey??"";
@@ -84,7 +85,7 @@ namespace RerunXR.Presentation
             if(string.IsNullOrEmpty(applicationIdentity)||string.IsNullOrEmpty(panelIdentity)){SetArcOffset(Vector2.zero);return;}
             if(preferences.TryPanelOffset(applicationIdentity,panelIdentity,out var saved))
             {
-                if(saved.FreePlacement){free=true;placement=new Vector3(saved.X,saved.Y,saved.Z);uniformScale=saved.Scale;Apply();}
+                if(saved.FreePlacement){free=true;placement=new Vector3(saved.X,saved.Y,saved.Z);uniformScale=Mathf.Clamp(saved.Scale,MinimumUniformScale,3);Apply();}
                 else SetArcOffset(new Vector2(saved.X,saved.Y));return;
             }
             var x=float.NaN;var y=float.NaN;
@@ -102,7 +103,7 @@ namespace RerunXR.Presentation
         void BeforeRender()
         {
             if(motion==null||!haveSlot)return;
-            if(standalone&&followingHead&&head!=null&&!Grabbed)
+            if(standalone&&followingHead&&head!=null&&!Grabbed&&!free)
             {
                 var direction=head.transform.forward;bool outside=haveLatch&&(Vector3.Angle(latchedDirection,direction)>30||Vector3.Distance(latchedEye,head.transform.position)>.3f);
                 if(!outside)outsideSince=Time.realtimeSinceStartupAsDouble;
@@ -170,6 +171,16 @@ namespace RerunXR.Presentation
             grabPoint=point;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;motion.smoothRotationWhileManipulating=true;
         }
         public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;grabDirection=ray.direction;depthOrigin=true;}
+        float MinimumUniformScale {
+            get {
+                float minimum=.5f;
+                // 0.35 degree em height at the normal 0.7 m reading distance.
+                float readable=.7f*Mathf.Tan(.35f*Mathf.Deg2Rad);
+                foreach(var label in GetComponentsInChildren<UnityEngine.UI.Text>(true))
+                    if(label.fontSize>0&&!string.IsNullOrEmpty(label.text))minimum=Mathf.Max(minimum,readable/(label.fontSize*Mathf.Max(.000001f,baseScale*.75f)));
+                return Mathf.Min(3,minimum);
+            }
+        }
         public void BeginResize(Ray ray,Vector3 fixedCorner,Vector3 movingCorner)
         {
             movingResize=true;BeginGrab(movingCorner);movingResize=false;resizing=true;resizePivot=fixedCorner;resizeVector=movingCorner-fixedCorner;resizeScale=uniformScale;
@@ -185,7 +196,7 @@ namespace RerunXR.Presentation
             if(resizing)
             {
                 float ratio=Vector3.Dot(point-resizePivot,resizeVector)/Mathf.Max(.000001f,resizeVector.sqrMagnitude);
-                uniformScale=Mathf.Clamp(resizeScale*ratio,.15f,3);
+                uniformScale=Mathf.Clamp(resizeScale*ratio,MinimumUniformScale,3);
                 SetWorldPosition(resizePivot+(grabStart-resizePivot)*(uniformScale/resizeScale));
             }
             else

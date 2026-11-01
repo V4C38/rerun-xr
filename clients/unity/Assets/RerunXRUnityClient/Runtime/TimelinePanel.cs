@@ -11,16 +11,17 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed partial class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity }
-        public static readonly Vector2 PanelSize = new Vector2(1200, 210);
-        public static readonly Rect PanelRect = new Rect(-600, -105, 1200, 210);
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity, Loop }
+        public static readonly Vector2 PanelSize = new Vector2(1200, 290);
+        public static readonly Rect PanelRect = new Rect(-600, -145, 1200, 290);
         public static readonly Rect PreviousRect = new Rect(-580,-48,60,60);
         public static readonly Rect NextRect = new Rect(-512,-48,60,60);
         public static readonly Rect RailRect = new Rect(-444,-48,1024,60);
-        public static readonly Rect TimelineRect = new Rect(-580,20,220,60);
-        public static readonly Rect PlayRect = new Rect(-352,20,112,60);
-        public static readonly Rect SpeedRect = new Rect(-232,20,100,60);
-        public static readonly Rect FollowRect = new Rect(-124,20,112,60);
+        public static readonly Rect TimelineRect = new Rect(-580,20,180,60);
+        public static readonly Rect PlayRect = new Rect(-392,20,112,60);
+        public static readonly Rect LoopRect = new Rect(-272,20,60,60);
+        public static readonly Rect SpeedRect = new Rect(-204,20,100,60);
+        public static readonly Rect FollowRect = new Rect(-96,20,100,60);
         public static readonly Rect ReducedRect = new Rect(10000,10000,0,0);
         public static readonly Rect NetworkRect = new Rect(10000,10000,0,0);
         public static readonly Rect ConnectRect = new Rect(10000,10000,0,0);
@@ -33,17 +34,17 @@ namespace RerunXR.Presentation
         {
             int index=System.Array.IndexOf(NavigationActions,action);
             if(index<0)throw new System.ArgumentOutOfRangeException(nameof(action));
-            return new Rect(-4+index*68,20,60,60);
+            return new Rect(12+index*68,20,60,60);
         }
         public static IEnumerable<KeyValuePair<Control,Rect>> ControlBounds
         {
             get
             {
+                yield return new KeyValuePair<Control,Rect>(Control.Loop,LoopRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Previous,PreviousRect);yield return new KeyValuePair<Control,Rect>(Control.Next,NextRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Rail,RailRect);yield return new KeyValuePair<Control,Rect>(Control.Timeline,TimelineRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Play,PlayRect);yield return new KeyValuePair<Control,Rect>(Control.Speed,SpeedRect);
-                yield return new KeyValuePair<Control,Rect>(Control.Follow,FollowRect);yield return new KeyValuePair<Control,Rect>(Control.Reduced,ReducedRect);
-                yield return new KeyValuePair<Control,Rect>(Control.Network,NetworkRect);yield return new KeyValuePair<Control,Rect>(Control.Connect,ConnectRect);
+                yield return new KeyValuePair<Control,Rect>(Control.Follow,FollowRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Views,ViewsRect);yield return new KeyValuePair<Control,Rect>(Control.Hide,HideRect);
                 foreach(var action in NavigationActions)yield return new KeyValuePair<Control,Rect>(action,NavigationRect(action));
             }
@@ -69,7 +70,7 @@ namespace RerunXR.Presentation
         TimelineRange? densityHighlight;
         public TimelineDensityGraphic DensityGraph => densityGraph;
         Text playText, speedText, reducedText, followText, hideText;
-        Graphic follow;
+        Graphic follow,loop;
         Control active, hover;
         Font font;
         readonly List<Graphic> activityBands = new List<Graphic>();
@@ -80,7 +81,7 @@ namespace RerunXR.Presentation
             font = theme.BodyFont;
             if(CompactWrist){InitializeWrist();return;}
             GetComponent<RectTransform>().sizeDelta = PanelSize;
-            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);chrome.LiftTitle(144);
+            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);
             previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 24, TextAnchor.MiddleCenter);
             next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 24, TextAnchor.MiddleCenter);
             selector = Surface("Timeline", TimelineRect, theme.title); timeline = Label("Timeline text", "Timeline", TimelineRect, 18);
@@ -94,6 +95,7 @@ namespace RerunXR.Presentation
             time = Label("Time", "", TimeRect, 18, TextAnchor.MiddleRight);
             timeline.font=theme.MonoFont;time.font=theme.MonoFont;
             play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+12,PlayRect.center.y-12,24,24),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+42,PlayRect.y,PlayRect.width-46,PlayRect.height), 18, TextAnchor.MiddleCenter);
+            loop=Surface("Loop recording",LoopRect,theme.title);Label("Loop icon","↻",LoopRect,28,TextAnchor.MiddleCenter);
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 18, TextAnchor.MiddleCenter);
             follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text","Live",FollowRect,18,TextAnchor.MiddleCenter);
             status = Label("Status", "", StatusRect, 18);
@@ -131,6 +133,7 @@ namespace RerunXR.Presentation
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             foreach(var item in navigationFills)item.Value.color=Tint(item.Key);
+            loop.color=owner.TimelineLoopEnabled?theme.selection:Tint(Control.Loop);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             var fraction = definition == null ? 0 : (float)owner.NavigationBounds.Fraction(owner.Session.Timeline.Current.t);
             SetRect(fill.rectTransform, new Rect(RailRect.x, RailRect.center.y-3, RailRect.width * fraction, 6));
@@ -205,6 +208,7 @@ namespace RerunXR.Presentation
             if (ViewsRect.Contains(p)) return Control.Views;
             if (ReducedRect.Contains(p)) return Control.Reduced;
             if (FollowRect.Contains(p)&&LiveSourceCatalog.Negotiated(owner?.Session?.Hello)) return Control.Follow;
+            if(LoopRect.Contains(p))return Control.Loop;
             if (PlayRect.Contains(p)) return Control.Play;
             if (SpeedRect.Contains(p)) return Control.Speed;
             if (PreviousRect.Contains(p)) return Control.Previous;
@@ -247,6 +251,7 @@ namespace RerunXR.Presentation
                     case Control.Views: owner.RestoreViews(); break;
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
                     case Control.Follow: owner.ToggleFollowLive(); break;
+                    case Control.Loop: owner.ToggleTimelineLoop(); break;
                     case Control.Play: owner.TogglePlayback(); break;
                     case Control.Speed: owner.ChangePlaybackSpeed(); break;
                     case Control.Previous: owner.Scrub(-1); break;

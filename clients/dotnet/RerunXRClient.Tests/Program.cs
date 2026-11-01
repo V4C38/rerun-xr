@@ -2,6 +2,8 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+PlaybackLoopChecks.Run();
+if(args.Length==1&&args[0]=="loop-only")return;
 PanelPlacementChecks.Run();
 if(args.Length==2&&args[0]=="local-tensors-prepared"){await LocalTensorChecks.RunPrepared(args[1]);return;}
 if(args.Length==1&&args[0]=="local-tensors-only"){await LocalTensorChecks.Run();return;}

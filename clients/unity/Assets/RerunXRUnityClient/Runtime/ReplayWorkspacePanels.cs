@@ -31,6 +31,9 @@ namespace RerunXR.Presentation
         public IReadOnlyDictionary<uint,bool> VisibilityOverrides=>visibilityOverrides;
         readonly Dictionary<uint,Tabs> tabs=new Dictionary<uint,Tabs>();
         readonly List<Text> labels=new List<Text>();
+        readonly List<RoundedPanelGraphic> eyeFills=new List<RoundedPanelGraphic>();
+        RoundedPanelGraphic selectedCamera;
+        static readonly Rect SelectedCameraRect=new Rect(228,-380,136,72);
         readonly List<Image> visibilityIcons=new List<Image>(),focusIcons=new List<Image>();
         readonly List<Text> focusLabels=new List<Text>();
         readonly List<RoundedPanelGraphic> rowFills=new List<RoundedPanelGraphic>();
@@ -50,8 +53,8 @@ namespace RerunXR.Presentation
         RoundedPanelGraphic splatDensityMinus,splatDensityPlus,splatDegreeMinus,splatDegreePlus;
         public event Action<int> SplatDensityStepRequested,SplatDegreeStepRequested;
         public static readonly Rect SplatDensityMinusRect=new Rect(-210,-240,60,60),SplatDensityPlusRect=new Rect(-142,-240,60,60),SplatDegreeMinusRect=new Rect(148,-240,60,60),SplatDegreePlusRect=new Rect(216,-240,60,60);
-        public static readonly Rect CapMinusRect=new Rect(244,-308,56,56),CapPlusRect=new Rect(312,-308,56,56);
-        public static readonly Rect PreviousPageRect=new Rect(-376,-492,368,56),NextPageRect=new Rect(8,-492,368,56);
+        public static readonly Rect CapMinusRect=new Rect(244,-308,60,60),CapPlusRect=new Rect(312,-308,60,60);
+        public static readonly Rect PreviousPageRect=new Rect(-376,-492,368,60),NextPageRect=new Rect(8,-492,368,60);
         public static Rect PreviousViewsRect=>new Rect(ViewsRect.x,ViewsRect.y,110,60);
         public static Rect NextViewsRect=>new Rect(ViewsRect.xMax-110,ViewsRect.y,110,60);
         public Rect SourceResetRect(int row){var rect=SourceRowRect(row);return new Rect(336,rect.y,40,rect.height);}
@@ -86,10 +89,10 @@ namespace RerunXR.Presentation
         public event Action<PresentationKey?> HoverChanged;
         public void SetAnchor(Transform anchor){sceneAnchor=anchor;}
         public void SetSelected(PresentationKey? key){selected=key;Refresh();}
-        public static Rect FilterRect=>new Rect(-376,412,752,56);
-        public static Rect ViewsRect=>new Rect(-376,344,752,56);
+        public static Rect FilterRect=>new Rect(-376,408,752,60);
+        public static Rect ViewsRect=>new Rect(-376,340,752,60);
         public Rect SourceRowRect(int row)=>new Rect(-376,RowTop-(row+1)*68,752,SourceRowHeight);
-        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,180,rect.height);}
+        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,64,rect.height);}
         public Rect SourceFocusRect(int row){var rect=SourceRowRect(row);return new Rect(228,rect.y,96,rect.height);}
         public void Initialize(RerunTheme colors)
         {
@@ -106,13 +109,16 @@ namespace RerunXR.Presentation
             nextViews=RerunPanelChrome.Label(tree,"Next",NextViewsRect,theme,16);nextViews.alignment=TextAnchor.MiddleCenter;
             for(int i=0;i<RowCount;i++){
                 var rect=SourceRowRect(i);rowFills.Add(RerunPanelChrome.Surface(tree,"Entity interaction row",rect,Color.clear,theme.radiusChip));
-                visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(rect.x+76,rect.center.y-14,28,28),theme.text));
-                labels.Add(RerunPanelChrome.Label(tree,"",new Rect(-184,rect.y,400,rect.height),theme,18));labels[i].horizontalOverflow=HorizontalWrapMode.Wrap;labels[i].verticalOverflow=VerticalWrapMode.Truncate;labels[i].supportRichText=false;
+                eyeFills.Add(RerunPanelChrome.Surface(tree,"Visibility hover",SourceVisibilityRect(i),Color.clear,theme.radiusChip));
+                visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(rect.x+18,rect.center.y-14,28,28),theme.text));
+                labels.Add(RerunPanelChrome.Label(tree,"",new Rect(rect.x+76,rect.y,rect.width-88,rect.height),theme,18));labels[i].horizontalOverflow=HorizontalWrapMode.Wrap;labels[i].verticalOverflow=VerticalWrapMode.Truncate;labels[i].supportRichText=false;
                 focusLabels.Add(RerunPanelChrome.Label(tree,"Focus",new Rect(228,rect.y,96,rect.height),theme,16));
                 var cameraObject=new GameObject("Camera action",typeof(RectTransform),typeof(CanvasRenderer),typeof(CameraActionGraphic));cameraObject.transform.SetParent(tree,false);var cameraGlyph=cameraObject.GetComponent<CameraActionGraphic>();cameraGlyph.color=theme.text;cameraGlyph.raycastTarget=false;cameraGlyph.rectTransform.anchoredPosition=new Vector2(276,rect.center.y);cameraGlyph.rectTransform.sizeDelta=new Vector2(30,30);cameraGlyph.gameObject.SetActive(false);cameraFocusIcons.Add(cameraGlyph);
                 focusIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Reset,new Rect(342,rect.center.y-14,28,28),theme.textSubdued));
             }
             RerunPanelChrome.Surface(tree,"Selection details card",new Rect(-376,-380,752,72),theme.title,theme.radiusWell);
+            selectedCamera=ControlHover.Bind(RerunPanelChrome.Surface(tree,"Look through camera",SelectedCameraRect,theme.title,theme.radiusChip),theme);
+            var cameraLabel=RerunPanelChrome.Label(selectedCamera.transform,"Camera",new Rect(-64,-30,128,60),theme,18);cameraLabel.alignment=TextAnchor.MiddleCenter;
             selectionDetails=RerunPanelChrome.Label(tree,"Select a source for delivered / source values",new Rect(-364,-380,728,72),theme,18);
             capLabel=RerunPanelChrome.Label(tree,"CLASS cap",new Rect(-364,-308,560,56),theme,16,true);
             capMinus=RerunPanelChrome.Surface(tree,"Decrease class cap",CapMinusRect,theme.panel,theme.radiusChip);
@@ -223,11 +229,13 @@ namespace RerunXR.Presentation
             Page(previousPageFill,previousPageLabel,PreviousPageRect,offset>0);Page(nextPageFill,nextPageLabel,NextPageRect,offset+PageRows<filtered.Count);
             filterFill.color=FilterRect.Contains(hoverPoint)?theme.hover:theme.title;
             chrome.Metadata.text=$"{filtered.Count}/{source.Count}";filterText.text="Filter: "+(filter.Length==0?"All":filter)+"   · click to change";
+            bool showCamera=selected.HasValue&&CameraAvailable?.Invoke(selected.Value)==true;selectedCamera.gameObject.SetActive(showCamera);selectionDetails.rectTransform.sizeDelta=new Vector2(showCamera?570:728,72);selectionDetails.rectTransform.anchoredPosition=new Vector2(showCamera?-79:0,-344);
             chrome.SetState(treeHovered,selected.HasValue&&source.Any(row=>row.Id==selected.Value.EntityIndex));
             for(int i=0;i<labels.Count;i++){
-                var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);focusLabels[i].gameObject.SetActive(used);focusIcons[i].gameObject.SetActive(used);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);cameraFocusIcons[i].gameObject.SetActive(false);if(!used)continue;var row=filtered[at];
-                bool cameraAvailable=CameraAvailable?.Invoke(row.Key)==true;focusLabels[i].text=cameraAvailable?"":"Focus";cameraFocusIcons[i].gameObject.SetActive(cameraAvailable);
+                var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);focusLabels[i].gameObject.SetActive(false);focusIcons[i].gameObject.SetActive(false);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);eyeFills[i].gameObject.SetActive(used);cameraFocusIcons[i].gameObject.SetActive(false);if(!used)continue;var row=filtered[at];
+                bool cameraAvailable=CameraAvailable?.Invoke(row.Key)==true;focusLabels[i].text=cameraAvailable?"":"Focus";cameraFocusIcons[i].gameObject.SetActive(false);
                 labels[i].text=row.Path+"  · "+row.Source;labels[i].color=row.Unsupported||!string.IsNullOrEmpty(row.Reason)?theme.warning:theme.text;
+                eyeFills[i].gameObject.SetActive(used);eyeFills[i].color=i==hoverRow&&SourceVisibilityRect(i).Contains(hoverPoint)?new Color(theme.text.r,theme.text.g,theme.text.b,.12f):Color.clear;
                 visibilityIcons[i].sprite=theme.Icon(SourceVisible(row.Id)?PanelIcon.Visible:PanelIcon.Hidden);visibilityIcons[i].color=SourceVisible(row.Id)?theme.text:theme.textSubdued;
                 rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:Color.clear;
             }
@@ -265,8 +273,9 @@ namespace RerunXR.Presentation
             if(viewOffset>0&&PreviousViewsRect.Contains(p)){SetViewPage(viewOffset-ViewPageSize);return;}if(viewOffset+ViewPageSize<knownViews.Count&&NextViewsRect.Contains(p)){SetViewPage(viewOffset+ViewPageSize);return;}
             if(hoverView>=0&&hoverView<knownViews.Count){var id=knownViews[hoverView];SetViewVisible(id,!rectangles.ContainsKey(id));return;}
             if(offset>0&&PreviousPageRect.Contains(p)||offset+PageRows<filtered.Count&&NextPageRect.Contains(p)){offset=Mathf.Clamp(offset+(PreviousPageRect.Contains(p)?-PageRows:PageRows),0,Math.Max(0,filtered.Count-PageRows));Refresh();return;}
+            if(selectedCamera.gameObject.activeSelf&&SelectedCameraRect.Contains(p)){CameraRequested?.Invoke(selected.Value);return;}
             if(hoverRow<0||offset+hoverRow>=filtered.Count)return;var row=filtered[offset+hoverRow];
-            if(SourceResetRect(hoverRow).Contains(p)){FocusRequested?.Invoke(row.Key);return;}if(SourceVisibilityRect(hoverRow).Contains(p))SetSourceVisible(row.Id,!SourceVisible(row.Id));else if(SourceFocusRect(hoverRow).Contains(p)){if(CameraAvailable?.Invoke(row.Key)==true)CameraRequested?.Invoke(row.Key);else FocusRequested?.Invoke(row.Key);}else SelectionRequested?.Invoke(row.Key);
+            if(SourceVisibilityRect(hoverRow).Contains(p))SetSourceVisible(row.Id,!SourceVisible(row.Id));else SelectionRequested?.Invoke(row.Key);
         }
         public void Release(){hoverPoint=new Vector2(float.PositiveInfinity,float.PositiveInfinity);Captured=false;hoverRow=hoverView=-1;treeHovered=false;Refresh();HoverChanged?.Invoke(null);}
         void OnDisable(){Release();}

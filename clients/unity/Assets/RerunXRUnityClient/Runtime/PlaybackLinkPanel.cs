@@ -11,6 +11,7 @@ namespace RerunXR.Presentation
         readonly string[] groups={"review","team","robot"};int group;bool desktop,desktopAuthority,available;
         const string Keys="qwertyuiopasdfghjkl-zxcvbnm_0123456789. ";
         readonly Rect[] keyRects=new Rect[Keys.Length];
+        PanelWindowController linkWindow;
         Transform keyboard;Text keyboardEntry;bool editing;string typed="";
         static readonly Rect Edit=new Rect(130,25,80,35),Done=new Rect(100,-112,110,35),Delete=new Rect(-210,-112,110,35);
         RectTransform panel,chip;Canvas canvas,chipCanvas;CanvasGroup fade,chipFade;MotionSystem owner,animated,chipMotion;bool open;
@@ -26,7 +27,7 @@ namespace RerunXR.Presentation
             theme=value;owner=workspace;
             var go=new GameObject("Playback link",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));go.transform.SetParent(transform,false);
             panel=go.GetComponent<RectTransform>();panel.sizeDelta=Bounds.size;canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;fade=go.GetComponent<CanvasGroup>();
-            go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Linked playback",Bounds.size);
+            go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Linked playback",Bounds.size);linkWindow=go.GetComponent<PanelWindowController>();
             ControlHover.Button(RerunPanelChrome.Label(panel,"Close",Close,theme,theme.smallSize),theme);
             status=RerunPanelChrome.Label(panel,"Not linked",new Rect(-210,68,350,34),theme,theme.smallSize);
             groupLabel=RerunPanelChrome.Label(panel,"",new Rect(-210,25,330,35),theme,theme.smallSize);ControlHover.Button(RerunPanelChrome.Label(panel,"Edit",Edit,theme,theme.smallSize),theme);modeLabel=ControlHover.Button(RerunPanelChrome.Label(panel,"",Mode,theme,theme.smallSize),theme);
@@ -45,8 +46,9 @@ namespace RerunXR.Presentation
         public void SetStatus(bool enabled,string text){available=enabled;if(status!=null)status.text=text;}
         public void SetGroup(string value){var found=Array.IndexOf(groups,value);if(found>=0)group=found;else groups[group]=value;Refresh();}
         public void Release(){}
-        void EditGroup(){editing=true;typed=groups[group];keyboardEntry.text=typed;keyboard.gameObject.SetActive(true);}
-        void Key(Vector2 local){if(Done.Contains(local)){var value=typed.Trim();if(value.Length>0)groups[group]=value;editing=false;keyboard.gameObject.SetActive(false);Refresh();return;}if(Delete.Contains(local)){if(typed.Length>0)typed=typed.Substring(0,typed.Length-1);}else for(var i=0;i<Keys.Length;i++)if(keyRects[i].Contains(local)&&typed.Length<32){typed+=Keys[i];break;}keyboardEntry.text=typed;}
+        void CancelGroupEdit(){editing=false;keyboard.gameObject.SetActive(false);linkWindow.SetBackAction(null);}
+        void EditGroup(){linkWindow.SetBackAction(CancelGroupEdit);editing=true;typed=groups[group];keyboardEntry.text=typed;keyboard.gameObject.SetActive(true);}
+        void Key(Vector2 local){if(Done.Contains(local)){var value=typed.Trim();if(value.Length>0)groups[group]=value;CancelGroupEdit();Refresh();return;}if(Delete.Contains(local)){if(typed.Length>0)typed=typed.Substring(0,typed.Length-1);}else for(var i=0;i<Keys.Length;i++)if(keyRects[i].Contains(local)&&typed.Length<32){typed+=Keys[i];break;}keyboardEntry.text=typed;}
 
         void LateUpdate()
         {

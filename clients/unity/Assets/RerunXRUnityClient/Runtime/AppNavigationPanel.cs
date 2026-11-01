@@ -68,6 +68,7 @@ namespace RerunXR.Presentation
             if(wrist)fill.rectTransform.sizeDelta=new Vector2(90,90);
             if(wrist){var gear=new GameObject("Gear",typeof(RectTransform),typeof(CanvasRenderer),typeof(WristGearGraphic));gear.transform.SetParent(obj.transform,false);gear.GetComponent<RectTransform>().sizeDelta=new Vector2(48,48);gear.GetComponent<WristGearGraphic>().color=Color.white;}
             else {var label=RerunPanelChrome.Label(obj.transform,"Menu",new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;}
+            if(wrist)WristOverlay.Apply(obj.transform);
             canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill};
         }
         void PlaceHud()
@@ -95,7 +96,13 @@ namespace RerunXR.Presentation
             hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out palm);
             var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
             var wristPosition=origin!=null?origin.TransformPoint(palm.position):palm.position;
-            var position=wristPosition+normal.normalized*.025f;
+            var alongHand=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;
+            if(hand.GetJoint(XRHandJointID.MiddleProximal).TryGetPose(out var middle))
+            {
+                var middlePosition=origin!=null?origin.TransformPoint(middle.position):middle.position;
+                if((middlePosition-wristPosition).sqrMagnitude>0.000001f)alongHand=(middlePosition-wristPosition).normalized;
+            }
+            var position=wristPosition-alongHand.normalized*.05f+normal.normalized*.025f;
             bool facing=Vector3.Dot(normal.normalized,(head.transform.position-position).normalized)>theme.wristFacingThreshold;
             surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
             var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;

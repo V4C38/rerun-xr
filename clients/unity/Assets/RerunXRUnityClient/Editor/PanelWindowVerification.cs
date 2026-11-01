@@ -44,6 +44,7 @@ namespace RerunXR.Spikes.Editor
 
         public static void Run()
         {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
             string output=Environment.GetEnvironmentVariable("RERUN_XR_WINDOW_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"window-usability");Directory.CreateDirectory(output);
             using var isolated=UnityWorkspacePreferences.OverrideForVerification(new WorkspacePreferences(new MemoryStore()));
             var theme=ScriptableObject.CreateInstance<RerunTheme>();
@@ -59,6 +60,13 @@ namespace RerunXR.Spikes.Editor
                 for(int i=0;i<100;i++)driver.EvaluateAt(i*.05);
                 var anchor=table.GetComponent<PanelGrabAnchor>();Invoke(anchor,"OnEnable");typeof(PanelGrabAnchor).GetField("head",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(anchor,camera);anchor.SetPersistenceIdentity("window-proof","table");
                 var window=table.GetComponent<PanelWindowController>();Invoke(window,"OnEnable");Refresh(window);
+                var savedHead=camera.transform.position;int backs=0;window.SetBackAction(()=>backs++);
+                foreach(float distance in new[]{.5f,1.4f,3.5f}){
+                    camera.transform.position=table.transform.position-table.transform.forward*distance;Refresh(window);
+                    Need(Mathf.Abs(window.CloseRect.height*table.transform.lossyScale.x-.04f*Mathf.Max(1,distance/.7f))<.0001f,"window actions lost angular sizing");
+                    Need(window.BackRect.xMax<window.PinRect.x,"Back overlaps right window actions");
+                }
+                window.Pointer(At(table.transform,window.BackRect.center),true,true);Need(backs==1,"external Back did not invoke navigation");window.Release();window.SetBackAction(null);camera.transform.position=savedHead;Refresh(window);
                 tableObject.GetComponent<CanvasGroup>().alpha=1;
                 var previousFill=table.transform.Find("Previous").GetComponent<UnityEngine.UI.Graphic>();var idle=previousFill.color;var hoverRay=At(table.transform,TablePanelRenderer.FooterButtonRect(0).center);
                 ControlHover.UpdateAll(hoverRay,false,float.PositiveInfinity);Need(previousFill.color!=idle,"table pagination has no hover feedback");
@@ -85,7 +93,7 @@ namespace RerunXR.Spikes.Editor
                 anchor.SetArcOffset(Vector2.zero);anchor.ReloadSavedOffset();driver.EvaluateAt(9.1);
                 Need(anchor.UniformScale==1,"fresh layout retained previous corner scale");
                 int cameraActions=0;window.SetPrimaryAction("Camera",()=>cameraActions++,()=>true);Refresh(window);
-                Need(Mathf.Abs(window.PrimaryRect.width*table.transform.lossyScale.x-.040f)<.0001f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
+                Need(window.PrimaryRect.width*table.transform.lossyScale.x>=.0399f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
                 window.Pointer(At(table.transform,window.PrimaryRect.center),true,true);Need(cameraActions==1,"large camera action did not invoke callback");
                 Refresh(window);window.Pointer(At(table.transform,window.MinimizeRect.center),true,true);Refresh(window);
                 Need(window.Minimized&&!tableObject.GetComponent<Canvas>().enabled,"minimize did not hide content");
@@ -137,7 +145,7 @@ namespace RerunXR.Spikes.Editor
                 var moving=table.transform.TransformPoint(new Vector3(resizeChrome.PanelSize.x*.5f,-resizeChrome.PanelSize.y*.5f,0));
                 var resizeRay=new Ray(moving-table.transform.forward*.5f,table.transform.forward);anchor.BeginResize(resizeRay,opposite,moving);
                 var smallTarget=opposite+(moving-opposite)*.05f;anchor.UpdateGrab(new Ray(smallTarget-table.transform.forward*.5f,table.transform.forward));driver.EvaluateAt(30);anchor.EndGrab();Refresh(window);
-                Need(anchor.UniformScale<=.2f&&anchor.UniformScale>=.15f,"image-sized panel cannot shrink below old minimum");
+                Need(anchor.UniformScale>=.5f&&anchor.UniformScale<=3,"panel shrank below its readability floor");
                 Need(window.LeftResizeRect.width*table.transform.lossyScale.x>=.021f,"small panel lost usable corner hit target");
                 var farStart=table.transform.position;var farRay=At(table.transform,window.MoveRect.center);window.Pointer(farRay,true,true);
                 var farMove=new Ray(farRay.origin+new Vector3(5,0,5),farRay.direction);window.Pointer(farMove,false,true);driver.EvaluateAt(31);window.Pointer(farMove,false,false);

@@ -24,7 +24,7 @@ namespace RerunXR.Presentation.Editor
             Texture2D image=null;
             try {
                 root.layer=29;root.AddComponent<Canvas>().renderMode=RenderMode.WorldSpace;root.AddComponent<CanvasGroup>();root.transform.localScale=Vector3.one*.01f;
-                var plot=root.AddComponent<SeriesPanelRenderer>();var theme=AssetDatabase.LoadAssetAtPath<RerunTheme>("Assets/RerunXRUnityClient/Resources/RerunXR/RerunTheme.asset");
+                var plot=root.AddComponent<SeriesPanelRenderer>();var theme=AssetDatabase.LoadAssetAtPath<RerunTheme>("Assets/RerunXRUnityClient/Settings/RerunTheme.asset");
                 if(theme==null)theme=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>()?.theme;
                 Need(theme!=null,"theme asset missing");const long t=1_800_000_000_000_000_001;
                 plot.Initialize(5,"Independent variance + trace","Pa",theme,t,t+1,(a,b)=>{});plot.SetChannels(PlotChannelStyle.Read(new JArray(Channel())));

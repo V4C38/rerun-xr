@@ -33,11 +33,11 @@ namespace RerunXR.Presentation
             if(wants!=visible){if(!pending||candidate!=wants){pending=true;candidate=wants;since=now;}else if(now-since>=(wants?.2:.3)&&!Panel.Captured){visible=wants;pending=false;}}else pending=false;
             if(system==null||!Pose(left?system.leftHand:system.rightHand,out _)){visible=false;Panel.Release();}
             canvas.enabled=visible;group.alpha=visible?1:0;if(!visible){havePlacement=false;return;}
-            float scale=.19f/1000;
+            float scale=.24f/1000;
             var target=origin.TransformPoint(pose.position)+Vector3.up*(.06f+Panel.EffectiveRect.height*scale*.5f);
             var forward=target-owner.view.transform.position;var rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(forward,Vector3.up),Vector3.up);
             var router=owner.GetComponent<TimelinePointerInput>();bool hover=router!=null&&Panel.RaycastDistance(router.LastRay,out _);
-            {Panel.transform.position=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(Panel.transform.position,target,ref velocity,.3f);Panel.transform.rotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(Panel.transform.rotation,rotation,1-Mathf.Exp(-Time.unscaledDeltaTime/.4f));}
+            if(!havePlacement||(!hover&&!Panel.Captured)){Panel.transform.position=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(Panel.transform.position,target,ref velocity,.3f);Panel.transform.rotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(Panel.transform.rotation,rotation,1-Mathf.Exp(-Time.unscaledDeltaTime/.4f));}
             havePlacement=true;Panel.transform.localScale=Vector3.one*scale;Panel.Refresh();
         }
         void OnDestroy(){if(Panel!=null)Destroy(Panel.gameObject);}

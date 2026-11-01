@@ -35,7 +35,7 @@ class TransportRecovery {
     public void BeginShutdown() {} public void Cancel(){Cancelled=true;}
 }
 class View { public object transform; }
-class ConnectionCredentials : Credentials {}
+class ConnectionCredentials : Credentials { public Task<ConnectionCredentials> ResolveBootstrapAsync(CancellationToken cancellation){return Task.FromResult(this);} }
 class Presenter {
     public bool isActiveAndEnabled=true, blockedTransport;
     CancellationTokenSource localOpenCancellation;

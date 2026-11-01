@@ -26,6 +26,7 @@ namespace RerunXR.Spikes.Editor
         static void Evaluate(MotionSystem motion,double start){motion.enabled=false;motion.SetReducedMotion(true);for(int i=0;i<80;i++)motion.EvaluateAt(start+i*.05);}
         public static void Run()
         {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
             var preferences=new WorkspacePreferences(new MemoryStore());using var isolated=UnityWorkspacePreferences.OverrideForVerification(preferences);
             var theme=ScriptableObject.CreateInstance<RerunTheme>();var cameraObject=new GameObject("Menu depth head",typeof(Camera));var menuObject=new GameObject("Menu depth Home",typeof(RectTransform));
             try
@@ -44,10 +45,10 @@ namespace RerunXR.Spikes.Editor
                 float angularChange=(ConnectWizard.DefaultScale/ConnectWizard.DefaultDistance)/(.001f/.95f)-1;
                 Need(Mathf.Abs(angularChange)<.04f,"nearer default changed menu angular size");
                 var anchor=menu.GetComponent<PanelGrabAnchor>();Need(anchor!=null,"production standalone menu anchor missing");
-                preferences.SavePanelOffset("application","main-menu",new SavedPanelOffset(.22f,.12f,.72f,1.4f));anchor.ReloadSavedOffset();
+                preferences.SavePanelOffset(anchor.PreferenceApplication,anchor.PreferenceIdentity,new SavedPanelOffset(.22f,.12f,.72f,1.4f));anchor.ReloadSavedOffset();
                 var saved=anchor.FreePosition;var scale=anchor.UniformScale;
                 menu.Reopen();menu.Place(camera.transform);Evaluate(menu.GetComponent<MotionSystem>(),200);
-                Need(Vector3.Distance(anchor.FreePosition,saved)<1e-5f&&Mathf.Abs(anchor.UniformScale-scale)<1e-5f&&Mathf.Abs(scale-1.4f)<1e-5f,"default placement overwrote saved freeXYZ or uniform scale");
+                Need(Vector3.Distance(anchor.FreePosition,saved)<1e-5f&&Mathf.Abs(anchor.UniformScale-scale)<1e-5f&&Mathf.Abs(scale-1.4f)<1e-5f,"default placement overwrote saved freeXYZ or uniform scale: before="+saved+" / "+scale+" after="+anchor.FreePosition+" / "+anchor.UniformScale);
                 var expected=camera.transform.position+Quaternion.Euler(0,camera.transform.eulerAngles.y,0)*saved;
                 Need(Vector3.Distance(menu.transform.position,expected)<1e-4f,"saved user world placement no longer resolves from head origin");
                 string output=Environment.GetEnvironmentVariable("RERUN_XR_MENU_DEPTH_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone/menu-depth");Directory.CreateDirectory(output);

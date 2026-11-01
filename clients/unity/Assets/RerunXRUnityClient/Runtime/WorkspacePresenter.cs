@@ -266,6 +266,7 @@ namespace RerunXR.Presentation
             if (Keyboard.current?.rKey.wasPressedThisFrame == true) SetReducedMotion(!ReducedMotion);
             if (Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
             if (Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
+            ObserveTimelineLoop();
             FlushTimeRequest();
             UpdateReplayPreparation();
             if(Session!=null)videos.Playing=Session.Timeline.Current.mode=="playing";
@@ -547,8 +548,8 @@ namespace RerunXR.Presentation
         public void TogglePlayback()
         {
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
-            bool atEnd=Session.ActiveTimeline!=null&&Session.Timeline.Current.mode!="follow_live"&&Session.Timeline.Current.t>=Session.ActiveTimeline.Bounds.End;var playing=atEnd||!TimelinePlayingIntent;AudioRenderer?.MuteImmediately();
-            if(atEnd){ResetTimelineSeek();QueueTime(Session.ActiveTimeline.name,Session.ActiveTimeline.Bounds.Start,true,true);FinishTimelineGesture();return;}
+            bool atEnd=Session.ActiveTimeline!=null&&Session.Timeline.Current.mode!="follow_live"&&Session.Timeline.Current.t>=Session.ActiveTimeline.Bounds.End;var playing=!TimelinePlayingIntent;loopPauseRequested=!playing;AudioRenderer?.MuteImmediately();
+            if(atEnd&&playing){ResetTimelineSeek();QueueTime(Session.ActiveTimeline.name,Session.ActiveTimeline.Bounds.Start,true,true);FinishTimelineGesture();return;}
             if(seekRequests.PlayingIntent.HasValue){seekRequests.SetPlayingIntent(playing);return;}
             seekResumeCancellation?.Cancel();seekResumeIntent=false;
             ExecuteReplayControl((session,cancellation)=>session.SetPlayingAsync(playing,cancellation));

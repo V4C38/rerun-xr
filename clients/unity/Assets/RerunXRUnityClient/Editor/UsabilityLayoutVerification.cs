@@ -46,6 +46,7 @@ namespace RerunXR.Spikes.Editor
         }
         public static void Run()
         {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
             string output=Environment.GetEnvironmentVariable("RERUN_XR_UI_USABILITY_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS")??throw new InvalidOperationException("External builds required"),"standalone/ui-usability-v1");
             Directory.CreateDirectory(output);
             using var isolated=UnityWorkspacePreferences.OverrideForVerification(new WorkspacePreferences(new MemoryStore()));
@@ -81,9 +82,9 @@ namespace RerunXR.Spikes.Editor
                 controls+=CheckLayout("tensor",TensorPanelRenderer.PanelRect,tensor.ControlBounds.Concat(Enumerable.Range(0,4).Select(TensorPanelRenderer.SliderTrackRect)));
 
                 var browser=root.AddComponent<ReplayWorkspacePanels>();browser.enabled=false;browser.Initialize(theme);browser.SetAnchor(motion.transform);
-                var catalogue=new JObject{["store_id"]="ui-usability",["entities"]=new JArray(Enumerable.Range(1,10).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/"+i.ToString("D2"),["source"]="source"}))};
+                var catalogue=new JObject{["store_id"]="ui-usability",["entities"]=new JArray(Enumerable.Range(1,20).Select(i=>new JObject{["entity_idx"]=i,["path"]="/world/"+i.ToString("D2"),["source"]="source"}))};
                 var blueprint=JObject.Parse("{\"source\":\"recording\",\"root_container\":99,\"views\":[{\"view_id\":0,\"class\":\"Spatial3D\",\"name\":\"Scene\"},{\"view_id\":1,\"class\":\"EntityTree\",\"name\":\"Entities\"}],\"containers\":[{\"container_id\":99,\"kind\":\"Horizontal\",\"children\":[{\"view_id\":0,\"share\":9},{\"view_id\":1,\"share\":1}]}]}");
-                browser.Apply(blueprint,catalogue,Array.Empty<SceneEntity>());
+                browser.Apply(blueprint,catalogue,Array.Empty<SceneEntity>());browser.SetFilter("");
                 var update=typeof(ReplayWorkspacePanels).GetMethod("LateUpdate",BindingFlags.Instance|BindingFlags.NonPublic)!;update.Invoke(browser,null);
                 var panel=browser.Chrome.transform;var driver=panel.GetComponent<MotionSystem>();driver.enabled=false;driver.SetReducedMotion(true);
                 for(int i=1;i<=80;i++)driver.EvaluateAt(i*.05);update.Invoke(browser,null);
@@ -92,14 +93,15 @@ namespace RerunXR.Spikes.Editor
                 Need(panel.GetComponent<RectTransform>().sizeDelta==ReplayWorkspacePanels.BrowserSize&&driver.targetScale>=.0009f,"entity browser is shrunk into the original narrow blueprint slot");
                 var browserRects=new[]{ReplayWorkspacePanels.FilterRect,ReplayWorkspacePanels.PreviousViewsRect,ReplayWorkspacePanels.NextViewsRect,ReplayWorkspacePanels.PreviousPageRect,ReplayWorkspacePanels.NextPageRect,ReplayWorkspacePanels.CapMinusRect,ReplayWorkspacePanels.CapPlusRect,ReplayWorkspacePanels.SplatDensityMinusRect,ReplayWorkspacePanels.SplatDensityPlusRect,ReplayWorkspacePanels.SplatDegreeMinusRect,ReplayWorkspacePanels.SplatDegreePlusRect};
                 controls+=CheckLayout("browser controls",ReplayWorkspacePanels.BrowserRect,browserRects.Concat(Enumerable.Range(0,5).Select(browser.SourceRowRect)));
-                for(int row=0;row<5;row++)Need(browser.SourceVisibilityRect(row).size==new Vector2(60,60),"entity visibility target is undersized");
-                Click(browser,panel,browser.SourceVisibilityRect(0));Need(!browser.SourceVisible(1),"large eye target did not hide the original first source");
-                Click(browser,panel,browser.SourceVisibilityRect(0));Need(browser.SourceVisible(1),"large eye target did not restore its source");
+                for(int row=0;row<5;row++)Need(browser.SourceVisibilityRect(row).width>=60&&browser.SourceVisibilityRect(row).height>=60,"entity visibility target is undersized");
                 PresentationKey? selected=null,focused=null;browser.SelectionRequested+=key=>selected=key;browser.FocusRequested+=key=>focused=key;
+                Click(browser,panel,browser.SourceVisibilityRect(0));Need(!browser.SourceVisible(1)&&!selected.HasValue,"eye target did not hide the original source independently of selection");
+                Click(browser,panel,browser.SourceVisibilityRect(0));Need(browser.SourceVisible(1),"large eye target did not restore its source");
                 Click(browser,panel,browser.SourceRowRect(0));Need(selected?.EntityIndex==1,"row selected another source");
-                Click(browser,panel,browser.SourceFocusRect(0));Need(focused?.EntityIndex==1,"large focus target selected another source");
+                selected=null;Click(browser,panel,browser.SourceFocusRect(0));Need(selected?.EntityIndex==1&&!focused.HasValue,"removed Focus column still intercepts row selection");
+                PresentationKey? cameraSelection=null;browser.CameraAvailable=key=>key.EntityIndex==1;browser.CameraRequested+=key=>cameraSelection=key;browser.SetSelected(new PresentationKey(0,1));Click(browser,panel,(Rect)typeof(ReplayWorkspacePanels).GetField("SelectedCameraRect",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!);Need(cameraSelection?.EntityIndex==1,"selected-entity camera action did not invoke the original source");
                 Click(browser,panel,ReplayWorkspacePanels.NextPageRect);Click(browser,panel,browser.SourceVisibilityRect(0));
-                Need(browser.SourceVisible(1)&&!browser.SourceVisible(6),"paging did not keep eye controls bound to their displayed source");
+                Need(browser.SourceVisible(1)&&!browser.SourceVisible(10),"paging did not keep eye controls bound to their displayed source");
                 Click(browser,panel,ReplayWorkspacePanels.PreviousPageRect);
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,nonoverlapping_large_controls=controls,timeline_draw_hit_agreement=true,entity_default_left=true,entity_readable_size_overrides_narrow_recorded_slot=true,entity_eye_targets_toggle_original_source=true,entity_selection_focus_identity=true,entity_paging_preserves_source_binding=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_UI_USABILITY_PASS "+controls+" usable controls, timeline routing, original entity eye/focus/paging");

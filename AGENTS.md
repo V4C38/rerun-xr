@@ -55,3 +55,16 @@ work without asking for approval again.
 - Report the folders removed, actual space recovered, and remaining free space.
   APFS clones and hard links share storage, so directory sizes cannot be summed
   to predict reclaimed space; measure filesystem free space before and after.
+
+# UI regression verification
+
+- Before committing Unity UI, input, navigation or playback changes, run
+  `scripts/dev run -- python3 scripts/verify-ui.py --android` on the final code.
+  This gates Python lifecycle tests, the managed loop policy, production UI
+  renders, hand/eye input, window controls, layout bounds and Android packaging.
+- Inspect the generated screenshots. Passing geometry assertions alone does not
+  establish readable text, sensible icon spacing or balanced layouts.
+- Retain the portable replay/source-switching regressions through
+  `scripts/dev run -- python3 scripts/verify-local.py --existing-build` when using
+  an already qualified, unchanged native host. Rebuild native code first if it
+  changed. Report physical headset checks separately from software evidence.

@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Run production Unity UI renders and window interactions through scripts/dev run."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+def main():
+    import argparse
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--android',action='store_true')
+    parser.add_argument('--checks',default='renders,windows,menu-depth,usability',help='Comma-separated check groups')
+    args=parser.parse_args()
+    unknown=set(args.checks.split(","))-{"renders","windows","menu-depth","usability"}
+    if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
+    root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
+    import json
+    configuration=json.loads((Path.home()/'.config/rerun-xr/workspace.json').read_text())
+    editor=root/'Applications/Unity'/configuration['unity_version']/'Unity.app/Contents/MacOS/Unity'
+    import importlib.util
+    if args.android and importlib.util.find_spec('websockets') is None:
+        python=root/'Caches/python/rgbd-verification/bin/python'
+        if not python.is_file():raise RuntimeError('Android verification requires the installed websocket-enabled verification Python')
+        print('Using installed verification Python for Android source guards',flush=True)
+        return subprocess.call([str(python),__file__,*sys.argv[1:]])
+    output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
+    output.mkdir(parents=True,exist_ok=True)
+    unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
+    subprocess.run([sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
+    subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
+    for name,entry in [('renders','UiAuditVerification'),('windows','PanelWindowVerification'),('menu-depth','MenuDepthVerification'),('usability','UsabilityLayoutVerification')]:
+        if name not in args.checks.split(','):continue
+        command=[str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(output/(name+'.log'))]
+        result=subprocess.run(command,timeout=900)
+        if result.returncode:
+            print((output/(name+'.log')).read_text()[-12000:])
+            return result.returncode
+    if args.android:
+        import importlib.util
+        import shutil
+        spec=importlib.util.spec_from_file_location('ui_build_snapshot','scripts/verify-image-owners.py')
+        helpers=importlib.util.module_from_spec(spec);spec.loader.exec_module(helpers)
+        project=Path('clients/unity').resolve();backup=output/'build-source-backup'
+        inventory=helpers.snapshot(project,backup)
+        environment=dict(os.environ,RERUN_XR_BUILD_OUTPUT=str(output/'android'))
+        log=output/'android.log'
+        try:
+            result=subprocess.run([str(editor),'-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)],env=environment,timeout=1800)
+            if result.returncode:return result.returncode
+            apk=output/'android/audio/rerun-xr-replay.apk'
+            if apk.stat().st_size>250*1024*1024:
+                import re
+                tools=sorted((p for p in (Path(os.environ['ANDROID_SDK_ROOT'])/'build-tools').iterdir() if (p/'apksigner').is_file()),key=lambda p:tuple(int(n) for n in re.findall(r'\d+',p.name)))
+                subprocess.run([sys.executable,'scripts/compact-development-apk.py','--apk',str(apk),'--build-tools',str(tools[-1])],check=True)
+            subprocess.run([sys.executable,'scripts/verify-audio-package.py','--apk',str(apk),'--build-log',str(log)],check=True)
+            subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
+            with (output/'bundled-apk.json').open('w') as receipt:
+                subprocess.run([sys.executable,'scripts/prepare-bundled-examples.py','verify-apk','--apk',str(apk)],check=True,stdout=receipt)
+            import zipfile
+            with zipfile.ZipFile(apk) as package:
+                metadata=package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')
+                for name in (b'PlaybackLoop\0',b'UiButton\0'):
+                    if name not in metadata:raise RuntimeError('New UI type missing from Android package: '+repr(name))
+        finally:
+            restoration=helpers.restore(project,backup,inventory)
+            (output/"source-restoration.json").write_text(json.dumps(restoration,indent=2))
+    print('PASS:',args.checks, '+ Android package' if args.android else '', '; evidence:',output)
+    return 0
+if __name__=='__main__':
+    sys.exit(main())

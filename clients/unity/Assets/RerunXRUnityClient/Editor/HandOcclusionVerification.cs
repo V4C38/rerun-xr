@@ -24,6 +24,8 @@ namespace RerunXR.Spikes.Editor
                 if(masked[64*128+64].a>16||masked[64*128+16].a<240)throw new InvalidOperationException("Hand depth does not reveal passthrough through UI");
                 if(System.Linq.Enumerable.Count(System.Linq.Enumerable.Distinct(System.Linq.Enumerable.Select(masked,p=>p.a)))<8)throw new InvalidOperationException("Hand edge has no fractional MSAA coverage");
                 var output=Environment.GetEnvironmentVariable("RERUN_XR_WINDOW_OUTPUT");if(output!=null){Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"hand-depth-mask.png"),pixels.EncodeToPNG());}
+                WristOverlay.Apply(canvasObject.transform);
+                var overlay=Read();if(overlay[64*128+64].a<240||overlay[64*128+64].b<200)throw new InvalidOperationException("Wrist controls were erased by the hand cutout");
                 Debug.Log("RERUN_XR_HAND_DEPTH_PASS UI is masked without painting a virtual hand");
             }
             finally{UnityEngine.Object.DestroyImmediate(sphere);UnityEngine.Object.DestroyImmediate(canvasObject);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(material);UnityEngine.Object.DestroyImmediate(pixels);target.Release();UnityEngine.Object.DestroyImmediate(target);}

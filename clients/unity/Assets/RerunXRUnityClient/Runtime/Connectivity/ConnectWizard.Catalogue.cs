@@ -27,13 +27,13 @@ namespace RerunXR.Presentation.Connectivity
             if(busy){Button("catalogue-cancel","Cancel",new Rect(-330,-300,660,64),()=>{CancelOperation();catalogueStatus="Canceled. Verified download files are kept for retry.";Show("recording-catalogue");});return;}
             var entries=catalogue?.Entries??Array.Empty<RecordingCatalogueEntry>();
             var installed=new HashSet<string>((installedRecordings?.Invoke()??Array.Empty<InstalledRecording>()).Select(r=>r.Manifest.Identity));
-            int pages=Math.Max(1,(entries.Count+2)/3);cataloguePage=Math.Min(cataloguePage,pages-1);
-            for(int row=0;row<3&&cataloguePage*3+row<entries.Count;row++){
-                int index=cataloguePage*3+row;var entry=entries[index];var issue=entry.CompatibilityIssue(catalogueFeatures);
+            int pages=Math.Max(1,(entries.Count+1)/2);cataloguePage=Math.Min(cataloguePage,pages-1);
+            for(int row=0;row<2&&cataloguePage*2+row<entries.Count;row++){
+                int index=cataloguePage*2+row;var entry=entries[index];var issue=entry.CompatibilityIssue(catalogueFeatures);
                 bool offline=installed.Contains(entry.Identity);
-                Button("catalogue-details-"+index,Short(entry.Title,40)+"\n"+Short(entry.Description,66)+"\n"+Short(entry.License,30)+" · "+(entry.DownloadBytes/(1024m*1024m)).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" MiB",new Rect(-330,132-row*124,460,112),()=>{catalogueDetails=entry;Show("recording-details");});
-                if(issue!=null)Label(Short(issue,50),new Rect(142,132-row*124,188,112));
-                else Button("catalogue-install-"+index,offline?"Installed":"Download",new Rect(142,132-row*124,188,112),()=>{if(offline)Show("local-library");else InstallCatalogue(entry);});
+                Button("catalogue-details-"+index,Short(entry.Title,40)+"\n"+Short(entry.Description,66)+"\n"+Short(entry.License,30)+" · "+(entry.DownloadBytes/(1024m*1024m)).ToString("0.0",System.Globalization.CultureInfo.InvariantCulture)+" MiB",new Rect(-330,52-row*160,460,144),()=>{catalogueDetails=entry;Show("recording-details");});
+                if(issue!=null)Label(Short(issue,50),new Rect(142,52-row*160,188,144));
+                else Button("catalogue-install-"+index,offline?"Installed":"Download",new Rect(142,52-row*160,188,144),()=>{if(offline)Show("local-library");else InstallCatalogue(entry);});
             }
             if(entries.Count==0){var empty=Label("No examples loaded. Refresh to browse available recordings.",new Rect(-300,-40,600,100));empty.alignment=TextAnchor.MiddleCenter;}
             if(pages>1){

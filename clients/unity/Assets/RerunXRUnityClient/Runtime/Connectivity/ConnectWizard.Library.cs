@@ -42,12 +42,13 @@ namespace RerunXR.Presentation.Connectivity
                 var progress=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-220,-64,140,10),theme.selection,5);pageObjects.Add(progress.gameObject);
                 progress.gameObject.AddComponent<OpeningProgress>();
                 Button("local-cancel","Cancel opening",new Rect(-330,-300,660,64),()=>{AbortOperation();Show("local-library");});return;}
-            Button("show-examples","Show example content: "+(ShowExampleContent?"On":"Off"),new Rect(-330,176,660,64),()=>{PlayerPrefs.SetInt(ShowExamplesKey,ShowExampleContent?0:1);PlayerPrefs.Save();localLibraryPage=0;Show("local-library");});
+            Button("show-examples","Show example content: "+(ShowExampleContent?"On":"Off"),new Rect(-330,144,loadCatalogue==null?660:322,64),()=>{PlayerPrefs.SetInt(ShowExamplesKey,ShowExampleContent?0:1);PlayerPrefs.Save();localLibraryPage=0;Show("local-library");});
+            if(loadCatalogue!=null)Button("browse-examples","Browse examples",new Rect(8,144,322,64),ShowCatalogue);
             try
             {
                 var cards=new List<LibraryCard>();
                 var examples=bundledExamples?.Invoke()??Array.Empty<BundledRecordingInfo>();
-                if(ShowExampleContent)foreach(var example in examples)
+                if(ShowExampleContent)foreach(var example in examples.OrderBy(example=>example.Id.IndexOf("arkit",StringComparison.OrdinalIgnoreCase)>=0?0:example.Id.IndexOf("go2",StringComparison.OrdinalIgnoreCase)>=0?1:example.Id.IndexOf("mri",StringComparison.OrdinalIgnoreCase)>=0?2:3))
                 {
                     var selected=example;var resource=example.ThumbnailResource??"";if(resource.EndsWith(".jpg",StringComparison.OrdinalIgnoreCase)||resource.EndsWith(".png",StringComparison.OrdinalIgnoreCase))resource=resource.Substring(0,resource.Length-4);
                     cards.Add(new LibraryCard{Name="example-open-"+example.Id,Title=example.Title,Status=Duration(example.DurationSeconds)+" · Bundled offline"+(example.Preview?"\nDevelopment preview":""),Thumbnail=Resources.Load<Texture2D>(resource),Open=()=>OpenRecording(cancellation=>openBundledExample(selected,cancellation))});
@@ -76,7 +77,7 @@ namespace RerunXR.Presentation.Connectivity
         }
         void DrawLibraryCard(LibraryCard card,int row)
         {
-            float y=-row*168;
+            float y=-16-row*168;
             var rect=new Rect(-330,y,card.Delete==null?660:572,152);
             if(card.Open!=null)Button(card.Name,"",rect,card.Open);else{var background=RerunPanelChrome.Surface(content,card.Name,rect,theme.dataWell,6);pageObjects.Add(background.gameObject);}
             var imageObject=new GameObject("Recording thumbnail",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));imageObject.transform.SetParent(content,false);

@@ -65,6 +65,12 @@ namespace RerunXR.Presentation
         }
         void OnEnable() { last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
+        public void SnapPose(Vector3 position,Quaternion facing,float size)
+        {
+            SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
+            x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;rotation.Reset(facing);initialized=true;havePresentedPose=true;last=Time.realtimeSinceStartupAsDouble;
+            transform.SetPositionAndRotation(position,facing);transform.localScale=Vector3.one*size;
+        }
         public void Place(Vector3 position, float angle)
         {
             targetPosition=position;targetYaw=angle;if(role==MotionRole.Workspace&&!LayoutYawInitialized){LayoutYaw=angle;LayoutYawInitialized=true;}
@@ -108,7 +114,7 @@ namespace RerunXR.Presentation
             x.Target=targetPosition.x+offset.x;y.Target=targetPosition.y+offset.y;z.Target=targetPosition.z+offset.z;
             yaw.Target=yaw.Value+Mathf.DeltaAngle((float)yaw.Value,targetYaw);scale.Target=targetScale*size;
             if(role==MotionRole.Workspace&&manipulating&&Mathf.Abs((float)scale.Value-targetScale)>.000001f)settlingScalePivot=true;
-            if(reducedMotion || manipulating&&role==MotionRole.Workspace)
+            if(reducedMotion || manipulating)
             {
                 // Reduced motion removes all decorative pose animation, including retarget easing.
                 x.Value=x.Target;y.Value=y.Target;z.Value=z.Target;yaw.Value=yaw.Target;if(reducedMotion||role!=MotionRole.Workspace)scale.Value=scale.Target;else scale.Step(dt,Mathf.Lerp(.12f,.25f,Mathf.Clamp01((targetScale/Mathf.Max(.000001f,PanelAnchorReferenceScale)-1)/3)));

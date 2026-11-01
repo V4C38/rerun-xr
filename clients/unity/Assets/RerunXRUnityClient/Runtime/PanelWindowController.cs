@@ -29,6 +29,7 @@ namespace RerunXR.Presentation
         public string Title=>chrome?.Title?.text??name;
         public Transform Target=>target;
         public float FooterHeight;
+        public bool CanClose=true;public Action<Vector2> ResizeContent;Matrix4x4 resizeWorldToLocal,resizeLocalToWorld;Plane contentResizePlane;Vector2 contentResizeStart;float contentResizeSide;
         public Rect MoveRect {get;private set;}
         public Rect LeftResizeRect {get;private set;}
         public Rect RightResizeRect {get;private set;}
@@ -83,24 +84,25 @@ namespace RerunXR.Presentation
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
             var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
         }
-        void SetAction(Graphic graphic,Rect hit){float inset=.004f/Mathf.Max(.000001f,target.lossyScale.x);Set(graphic,new Rect(hit.x+inset,hit.y+inset,hit.width-2*inset,hit.height-2*inset));}
+        void SetAction(Graphic graphic,Rect hit){float inset=Mathf.Min(Mathf.Min(hit.width,hit.height)*.15f,.004f/Mathf.Max(.000001f,target.lossyScale.x));Set(graphic,new Rect(hit.x+inset,hit.y+inset,hit.width-2*inset,hit.height-2*inset));}
         void Layout()
         {
             var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
             float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
-            var view=anchor?.HeadView??Camera.main;float distanceScale=Mathf.Max(1,view!=null?Vector3.Distance(view.transform.position,target.position)/.7f:1);
-            float hit=.040f*distanceScale/Mathf.Max(.000001f,target.lossyScale.x),gap=.008f/Mathf.Max(.000001f,target.lossyScale.x);
+            var view=anchor?.HeadView??Camera.main;float distanceScale=Mathf.Clamp(view!=null?Vector3.Distance(view.transform.position,target.position)/.7f:1,1,1.4f);
+            float hit=.030f*distanceScale/Mathf.Max(.000001f,target.lossyScale.x),gap=.006f/Mathf.Max(.000001f,target.lossyScale.x);
+            float actionUnits=(PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0))+(backAction!=null?2.5f:0);float fit=Mathf.Min(1,half*2/(actionUnits*hit+Mathf.Ceil(actionUnits)*gap));hit*=fit;gap*=fit;
             float handleHit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x));
             MoveRect=new Rect(-80,bottom-FooterHeight-handleHit-8,160,handleHit);
             LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
-            CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-2*hit-gap,top+gap,hit,hit);
-            foreach(var button in new[]{close,minimize,pin,primary,back})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(.016f*distanceScale/(26*Mathf.Max(.000001f,target.lossyScale.x)));
-            float rightActions=PermanentTimeline?1:primaryAction!=null?4:3;float backRight=Mathf.Min(-half+hit*2.5f,half-rightActions*(hit+gap));
+            CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-(CanClose?2:1)*hit-(CanClose?gap:0),top+gap,hit,hit);
+            foreach(var button in new[]{close,minimize,pin,primary,back})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(hit*.45f/26);
+            float rightActions=PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0);float backRight=Mathf.Min(-half+hit*2.5f,half-rightActions*(hit+gap));
             BackRect=new Rect(backRight-hit*2.5f,top+gap,hit*2.5f,hit);SetAction(back,BackRect);back.gameObject.SetActive(!Minimized&&backAction!=null);
             RestoreRect=new Rect(-half,-30,half*2,60);
-            PinRect=new Rect(PermanentTimeline?half-hit:half-3*hit-2*gap,top+gap,hit,hit);SetAction(pin,PinRect);close.gameObject.SetActive(!PermanentTimeline);minimize.gameObject.SetActive(!PermanentTimeline);
-            PrimaryRect=new Rect(half-4*hit-3*gap,top+gap,hit,hit);SetAction(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
+            PinRect=new Rect(PermanentTimeline?half-hit:half-(CanClose?3:2)*hit-(CanClose?2:1)*gap,top+gap,hit,hit);SetAction(pin,PinRect);close.gameObject.SetActive(!PermanentTimeline&&CanClose);minimize.gameObject.SetActive(!PermanentTimeline);
+            PrimaryRect=new Rect(half-(CanClose?4:3)*hit-(CanClose?3:2)*gap,top+gap,hit,hit);SetAction(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
             const float length=56,thickness=9;
             float cornerGap=.008f/Mathf.Max(.000001f,target.lossyScale.x);float cornerX=half+cornerGap,cornerY=bottom-cornerGap;
             Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-thickness/2,112,thickness));
@@ -120,6 +122,7 @@ namespace RerunXR.Presentation
         {
             if(chrome==null||widgets==null||target==null)return;
             if(anchor==null)anchor=target.GetComponent<PanelGrabAnchor>();
+            if(standalone)MenuOverlay.Apply(widgets.transform);
             Layout();widgets.transform.SetPositionAndRotation(target.position,target.rotation);widgets.transform.localScale=target.lossyScale;
             bool show=Available&&!Closed;windowCanvas.enabled=show;
             if(targetCanvas!=null&&(Closed||Minimized))targetCanvas.enabled=false;
@@ -131,7 +134,7 @@ namespace RerunXR.Presentation
             handle=Handle.None;distance=0;
             if(!Available||Closed||widgets==null||!new Plane(widgets.transform.forward,widgets.transform.position).Raycast(ray,out distance)||distance<0||distance>5)return false;
             Layout();var p=(Vector2)widgets.transform.InverseTransformPoint(ray.GetPoint(distance));
-            if(!Minimized&&backAction!=null&&BackRect.Contains(p))handle=Handle.Back;else if(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true)&&PrimaryRect.Contains(p))handle=Handle.Primary;else if(PinRect.Contains(p))handle=Handle.Pin;else if(!PermanentTimeline&&CloseRect.Contains(p))handle=Handle.Close;else if(!PermanentTimeline&&MinimizeRect.Contains(p))handle=Handle.Minimize;
+            if(!Minimized&&backAction!=null&&BackRect.Contains(p))handle=Handle.Back;else if(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true)&&PrimaryRect.Contains(p))handle=Handle.Primary;else if(PinRect.Contains(p))handle=Handle.Pin;else if(!PermanentTimeline&&CanClose&&CloseRect.Contains(p))handle=Handle.Close;else if(!PermanentTimeline&&MinimizeRect.Contains(p))handle=Handle.Minimize;
             else if(MoveRect.Contains(p))handle=Handle.Move;
             else if(!Minimized&&LeftResizeRect.Contains(p))handle=Handle.ResizeLeft;
             else if(!Minimized&&RightResizeRect.Contains(p))handle=Handle.ResizeRight;
@@ -156,10 +159,12 @@ namespace RerunXR.Presentation
                     var size=chrome.PanelSize;float side=handle==Handle.ResizeLeft?-1:1;
                     var corner=target.TransformPoint(new Vector3(side*size.x*.5f,-size.y*.5f,0));
                     var opposite=target.TransformPoint(new Vector3(-side*size.x*.5f,size.y*.5f,0));
-                    anchor.BeginResize(ray,opposite,corner);
+                    if(ResizeContent!=null){resizeWorldToLocal=target.worldToLocalMatrix;resizeLocalToWorld=target.localToWorldMatrix;contentResizePlane=new Plane(target.forward,target.position);contentResizeStart=size;contentResizeSide=side;anchor.BeginContentResize(corner);}else anchor.BeginResize(ray,opposite,corner);
                 }
             }
-            if(Captured){if(held)anchor?.UpdateGrab(ray);else Release();}
+            if(Captured){if(held){if(ResizeContent!=null&&(capture==Handle.ResizeLeft||capture==Handle.ResizeRight)){
+                if(contentResizePlane.Raycast(ray,out var depth)){var point=resizeWorldToLocal.MultiplyPoint3x4(ray.GetPoint(depth));var opposite=new Vector2(-contentResizeSide*contentResizeStart.x/2,contentResizeStart.y/2);var wanted=new Vector2(contentResizeSide*(point.x-opposite.x),opposite.y-point.y);ResizeContent(wanted);var actual=chrome.PanelSize;var center=new Vector3(opposite.x+contentResizeSide*actual.x/2,opposite.y-actual.y/2,0);anchor.MoveContentTo(resizeLocalToWorld.MultiplyPoint3x4(center));}
+            }else anchor?.UpdateGrab(ray);}else Release();}
             back.color=handle==Handle.Back?theme.hover:theme.title;pin.color=handle==Handle.Pin?theme.hover:theme.title;close.color=handle==Handle.Close?theme.hover:theme.title;minimize.color=handle==Handle.Minimize?theme.hover:theme.title;primary.color=handle==Handle.Primary?theme.hover:theme.title;
             drag.color=handle==Handle.Move?theme.text:theme.textSubdued;left.color=handle==Handle.ResizeLeft?theme.text:theme.textSubdued;right.color=handle==Handle.ResizeRight?theme.text:theme.textSubdued;
             return hit||Captured;
@@ -167,7 +172,7 @@ namespace RerunXR.Presentation
         public void AdjustDepth(float delta){if(capture==Handle.Move)anchor?.AdjustDepth(delta);}
         public void Release(){capture=Handle.None;anchor?.EndGrab();hovered=false;}
         public void ToggleMinimized(){Release();Minimized=!Minimized;if(!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
-        public void Close(){Release();Closed=true;Refresh();customClose?.Invoke();Changed?.Invoke();}
+        public void Close(){if(!CanClose)return;Release();Closed=true;Refresh();customClose?.Invoke();Changed?.Invoke();}
         public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
         public static bool AllowsContent(Transform value)
         {

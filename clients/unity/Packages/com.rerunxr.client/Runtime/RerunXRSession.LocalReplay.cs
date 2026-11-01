@@ -237,7 +237,9 @@ namespace RerunXR.Client
             if (playing && Timelines.Single(d => d.name == (PendingLocalFrame?.Timeline ?? Timeline.Current.timeline)).IsNavigation) throw new InvalidOperationException("Static navigation cannot play");
             if (!playing && localPlayingIntent)
             {
-                // Pause is immediate at the coherent front. Explicit seeks still own an exact target.
+                // Freeze the actual clock before testing coverage: the last published
+                // snapshot can still be inside the front after wall time crossed its boundary.
+                localClock.SetPlaying(false);long pausedCursor=localClock.Cursor;
                 CancelLocalAhead();
                 if(localPlaybackCandidate)
                 {
@@ -245,7 +247,7 @@ namespace RerunXR.Client
                     PendingLocalFrame?.Dispose();PendingLocalFrame=null;
                     localPlaybackCandidate=localPreparing=localUnderrun=false;
                 }
-                if(presentedLocalFrame!=null&&!LocalPresentationCoversCursor)localClock.Seek(presentedLocalFrame.Cursor);
+                if(presentedLocalFrame!=null&&(pausedCursor<presentedLocalFrame.Cursor||presentedLocalFrame.NextCursor.HasValue&&pausedCursor>=presentedLocalFrame.NextCursor.Value))localClock.Seek(presentedLocalFrame.Cursor);
             }
             localPlayingIntent = playing;
             // Pause must stop the clock even during an underrun with no pending candidate.

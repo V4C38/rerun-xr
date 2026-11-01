@@ -315,6 +315,13 @@ static class PackageChecks
             if(!active.IsNavigation)
             {
                 await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                await session.SetPlayingAsync(true,default);
+                // Advance the clock across the next data boundary without pumping
+                // a new published time snapshot; pause must inspect the sampled clock.
+                clock.Ticks+=clock.Frequency*100;
+                await session.SetPlayingAsync(false,default);
+                Check(session.LocalPresentationCoversCursor&&session.Timeline.Current.mode=="paused","Pause froze an uncovered cursor after a between-frame clock boundary");
+                Console.WriteLine("PASS: pause samples the actual clock before checking presented-frame coverage");
                 await session.SetSpeedAsync(2,default);await session.SetPlayingAsync(true,default);
                 session.SetLocalSuspended(true);
                 long frozen=session.Timeline.Current.t, suspendedQuery=session.QueryGeneration;

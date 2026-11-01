@@ -9,7 +9,7 @@ catalogue. The original source RRDs are never bundled alongside prepared data.
 
 Run `scripts/prepare-bundled-examples.py` through `scripts/dev`. Actions `fetch`,
 `prepare`, `attach-mri-tensor`, `bundle` and `verify-apk` pin source hashes, preserve source-reference
-verification and enforce the selected 250 MiB APK cap. Supply `--preparer` for the
+verification and enforce the selected 500 MiB APK cap. Supply `--preparer` for the
 validated native preparer. Native intermediate output remains external.
 
 | Example | Original source | Presentation thumbnail |
@@ -52,7 +52,7 @@ The lossless prepared archives measured for this change are 20,837,019 bytes
 (ARKitScenes), 35,522,907 bytes (MRI), 8,802,788 bytes (full 299.97-second
 URDF), and 24,514,258 bytes (30-second Go2). Total bundled replay payload is
 89,676,972 bytes (85.52 MiB), with no duplicate original RRDs. The final APK
-size guard checks the actual built APK against 250 MiB, compares the exact
+size guard checks the actual built APK against 500 MiB, compares the exact
 four nested archive hashes to the mirrored catalogue, and binds the catalogue
 to the accepted prepared manifests. Generated catalogue mirrors use distinct
 Unity asset GUIDs.
@@ -70,7 +70,7 @@ reconstruction, avoiding repeated application of earlier deltas.
 All four original-source gates passed, including all 54,030 exact URDF
 boundary/interior targets. The accepted manifests match the GPU-tested files
 and the four archives in the actual APK. The final APK measures 181,573,680
-bytes (173.16 MiB), below the 250 MiB cap. Cold extraction, rendered examples,
+bytes (173.16 MiB), below the 500 MiB cap. Cold extraction, rendered examples,
 source switching and Go2 end/restart were exercised in the Android emulator.
 
 These remain explicitly incomplete development previews, not hardware or

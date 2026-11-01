@@ -1,0 +1,2 @@
+using UnityEngine;using UnityEngine.UI;
+namespace RerunXR.Presentation {public static class MenuOverlay {static Material material;static readonly System.Collections.Generic.List<Graphic> graphics=new System.Collections.Generic.List<Graphic>();public static void Apply(Transform root){if(material==null){material=new Material(Resources.Load<Shader>("WristOverlay"));material.renderQueue=4000;}root.GetComponentsInChildren(true,graphics);foreach(var graphic in graphics)if(graphic.material!=material)graphic.material=material;}}}

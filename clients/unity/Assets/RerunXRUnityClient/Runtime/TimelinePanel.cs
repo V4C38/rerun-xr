@@ -95,18 +95,14 @@ namespace RerunXR.Presentation
             time = Label("Time", "", TimeRect, 18, TextAnchor.MiddleRight);
             timeline.font=theme.MonoFont;time.font=theme.MonoFont;
             play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+12,PlayRect.center.y-12,24,24),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+42,PlayRect.y,PlayRect.width-46,PlayRect.height), 18, TextAnchor.MiddleCenter);
-            loop=Surface("Loop recording",LoopRect,theme.title);Label("Loop icon","↻",LoopRect,28,TextAnchor.MiddleCenter);
+            loop=Surface("Loop recording",LoopRect,theme.title);InfinityGraphic.Add(transform,RerunPanelChrome.Inset(LoopRect,16),theme.text);
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 18, TextAnchor.MiddleCenter);
             follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text","Live",FollowRect,18,TextAnchor.MiddleCenter);
             status = Label("Status", "", StatusRect, 18);
-            Surface("Rail", new Rect(RailRect.x, RailRect.center.y-3, RailRect.width, 6), theme.stroke);
-            fill = Surface("Delivered position", new Rect(RailRect.x, RailRect.center.y-3, 0, 6), theme.selection);
+            InitializeRail(RailRect);
             var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
             var densityRect=densityObject.GetComponent<RectTransform>();densityRect.anchorMin=Vector2.zero;densityRect.anchorMax=Vector2.one;densityRect.offsetMin=Vector2.zero;densityRect.offsetMax=Vector2.zero;
             densityGraph=densityObject.GetComponent<TimelineDensityGraphic>();
-            thumb = Surface("Authoritative cursor", new Rect(RailRect.x - 1, RailRect.center.y-20, 2, 40), theme.cursor);
-            requestedThumb=Surface("Requested cursor",new Rect(0,RailRect.center.y-22,3,44),theme.warning);requestedThumb.gameObject.SetActive(false);
-            presentedThumb=Surface("Presented cursor",new Rect(0,RailRect.center.y-18,3,36),theme.selection);presentedThumb.gameObject.SetActive(false);
             cursor = Surface("Pointer", new Rect(-3, -3, 6, 6), theme.selection); cursor.gameObject.SetActive(false);
         }
         public void Refresh()
@@ -135,15 +131,7 @@ namespace RerunXR.Presentation
             foreach(var item in navigationFills)item.Value.color=Tint(item.Key);
             loop.color=owner.TimelineLoopEnabled?theme.selection:Tint(Control.Loop);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
-            var fraction = definition == null ? 0 : (float)owner.NavigationBounds.Fraction(owner.Session.Timeline.Current.t);
-            SetRect(fill.rectTransform, new Rect(RailRect.x, RailRect.center.y-3, RailRect.width * fraction, 6));
-            SetRect(thumb.rectTransform, new Rect(RailRect.x + RailRect.width * fraction - 1, RailRect.center.y-20, 2, 40));
-            var requested=owner.RequestedCursor;
-            requestedThumb.gameObject.SetActive(requested.HasValue&&owner.RequestedTimeline==definition?.name);
-            if(requested.HasValue)SetRect(requestedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(requested.Value)-1.5f,RailRect.center.y-22,3,44));
-            var presented=owner.TimelinePresentedCursor;
-            presentedThumb.gameObject.SetActive(presented.HasValue&&owner.TimelinePresentedName==definition?.name);
-            if(presented.HasValue)SetRect(presentedThumb.rectTransform,new Rect(RailRect.x+RailRect.width*(float)owner.NavigationBounds.Fraction(presented.Value)-1.5f,RailRect.center.y-18,3,36));
+            RefreshRail();var requested=owner.RequestedCursor;
             if(requested.HasValue)status.text="Seeking… "+status.text;
             if(definition!=null&&definition.time_type=="temporal")
             {
@@ -238,7 +226,8 @@ namespace RerunXR.Presentation
             hover = inside ? Hit(local) : Control.None;
             cursor.gameObject.SetActive(inside);
             if (inside) cursor.rectTransform.anchoredPosition = local;
-            if (!held) { if(Captured&&active==Control.Rail){if(intersects){lastRailFraction=Mathf.Clamp01((local.x-RailRect.x)/RailRect.width);owner.SeekFraction(lastRailFraction,true);}owner.FinishTimelineGesture();} Captured = false; active = Control.None; return; }
+            if(PointerRail(ray,pressed,held,inside&&Hit(local)==Control.Rail))return;
+            if (!held) { Captured = false; active = Control.None; return; }
             if (pressed && inside)
             {
                 active = Hit(local); Captured = active != Control.None;
@@ -260,10 +249,7 @@ namespace RerunXR.Presentation
                     case Control.Hide: owner.Toggle(); break;
                 }
             }
-            if (Captured && active == Control.Rail && intersects) {
-                lastRailFraction=Mathf.Clamp01((local.x-RailRect.x)/RailRect.width);
-                owner.SeekFraction(lastRailFraction,pressed);
-            }
+
         }
         public void Release()
         {

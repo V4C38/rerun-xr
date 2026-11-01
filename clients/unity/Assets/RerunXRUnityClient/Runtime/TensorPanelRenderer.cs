@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
         public static readonly Vector2 PanelSize=new Vector2(1040,960);
         public static readonly Rect PanelRect=new Rect(-520,-480,1040,960);
         public static readonly Rect GammaDecreaseRect=new Rect(178,78,156,60),GammaIncreaseRect=new Rect(342,78,156,60);
-        static readonly Rect SliceRect=new Rect(-340,-345,690,60);RoundedPanelGraphic sliceThumb,sliceFill;Rect activeSliceRect;JObject pendingSlice;
+        public static readonly Rect SliceRect=new Rect(-340,-350,690,80);RoundedPanelGraphic sliceThumb,sliceFill;Rect activeSliceRect;JObject pendingSlice;
         public static Rect SliderTrackRect(int row)=>new Rect(246,10-row*68,184,60);
         public IReadOnlyList<Rect> ControlBounds=>buttons;
         public SceneEntity Entity{get;private set;}public TensorParameters Parameters{get;private set;}
@@ -41,7 +41,7 @@ namespace RerunXR.Presentation
             Button(GammaDecreaseRect,"γ −",c=>c["gamma"]=Mathf.Max(.01f,c["gamma"].Value<float>()/1.25f));Button(GammaIncreaseRect,"γ +",c=>c["gamma"]=Mathf.Min(100,c["gamma"].Value<float>()*1.25f));
             for(int row=0;row<4;row++){int captured=row;Button(new Rect(178,10-row*68,60,60),"−",c=>StepIndex(c,captured,-1));Button(new Rect(438,10-row*68,60,60),"+",c=>StepIndex(c,captured,1));Text("Dimension slider",SliderTrackRect(row));}
             Button(new Rect(178,-262,156,60),"Dims ◀",c=>{firstSlider=Math.Max(0,firstSlider-4);});Button(new Rect(342,-262,156,60),"Dims ▶",c=>{firstSlider=Math.Min(Math.Max(0,Sliders().Length-4),firstSlider+4);});
-            ControlHover.Bind(RerunPanelChrome.Surface(transform,"Slice slider",SliceRect,theme.title,theme.radiusChip),theme);sliceFill=RerunPanelChrome.Surface(transform,"Slice progress",new Rect(-330,-321,0,8),theme.selection,4);sliceThumb=RerunPanelChrome.Surface(transform,"Slice thumb",new Rect(-337,-337,14,40),theme.text,7);
+            ControlHover.Bind(RerunPanelChrome.Surface(transform,"Slice slider",SliceRect,theme.title,theme.radiusChip),theme);sliceFill=RerunPanelChrome.Surface(transform,"Slice progress",new Rect(-330,-315,0,10),theme.selection,4);sliceThumb=RerunPanelChrome.Surface(transform,"Slice thumb",new Rect(-337,-338,14,56),theme.text,7);
             string[] ranges={"Min −","Min +","Max −","Max +","Auto range"};
             for(int i=0;i<ranges.Length;i++){int slot=i;Button(new Rect(-340+i*138,-422,130,60),ranges[i],c=>{if(slot==4){c["value_range"]=JValue.CreateNull();return;}var range=c["value_range"] as JArray??new JArray(Parameters.Low,Parameters.High);double span=range[1].Value<double>()-range[0].Value<double>();int endpoint=slot<2?0:1;range[endpoint]=range[endpoint].Value<double>()+span*(slot%2==0?-.1:.1);c["value_range"]=range;});}
         }
@@ -62,7 +62,7 @@ namespace RerunXR.Presentation
             var indices=(JObject)selection["indices"];var sliders=new JArray();for(int d=0;d<rank;d++){bool shown=AxisIndex(selection,"width")==d||AxisIndex(selection,"height")==d;if(shown)indices.Remove(d.ToString());else{if(indices[d.ToString()]==null)indices[d.ToString()]=Parameters.Dimensions[d]["size"].Value<long>()/2;sliders.Add(d);}}selection["sliders"]=sliders;firstSlider=0;
         }
         public void SetSelected(PresentationKey? key){selectedSource=key.HasValue&&Entity!=null&&key.Value.EntityIndex==Entity.entity_idx;Chrome?.SetState(false,selectedSource);}
-        public void ClearData(){Pixels.enabled=false;Resource=null;Release();}
+        public void ClearData(){Pixels.enabled=false;Resource=null;CancelGesture();}
         public void SetPresentation(SceneEntity entity,TensorParameters parameters,TensorResidency.Resource resource)
         {
             Entity=entity;Parameters=parameters;Resource=resource;displayed=parameters.Controls();parameters.Validate(resource.Tile);
@@ -76,7 +76,7 @@ namespace RerunXR.Presentation
             dimensions.text=AxisLabel("width")+" · "+AxisLabel("height");status.text=$"range {Parameters.Low:G5}…{Parameters.High:G5} · γ {Parameters.Gamma:G3} · {TensorParameters.Palettes[Parameters.Colormap-1]} · {((string)Parameters.Raw["filter"])}";
             // Label slots are fixed, including all four recycled slider rows.
             labels[2].text=AxisLabel("width");labels[3].text=AxisLabel("height");labels[6].text=TensorParameters.Palettes[Parameters.Colormap-1];labels[7].text=(string)Parameters.Raw["filter"];
-            var sliders=Sliders();if(sliceThumb!=null){bool available=sliders.Length>0;sliceThumb.gameObject.SetActive(available);sliceFill.gameObject.SetActive(available);if(available){int d=sliders[0];long n=Parameters.Dimensions[d]["size"].Value<long>();float f=n<=1?0:Parameters.Selection["indices"][d.ToString()].Value<long>()/(float)(n-1);sliceThumb.rectTransform.anchoredPosition=new Vector2(-330+670*f,-317);sliceFill.rectTransform.anchoredPosition=new Vector2(-330+335*f,-317);sliceFill.rectTransform.sizeDelta=new Vector2(670*f,8);}}firstSlider=Math.Min(firstSlider,Math.Max(0,sliders.Length-1));
+            var sliders=Sliders();if(sliceThumb!=null){bool available=sliders.Length>0;sliceThumb.gameObject.SetActive(available);sliceFill.gameObject.SetActive(available);if(available){int d=sliders[0];long n=Parameters.Dimensions[d]["size"].Value<long>();float f=n<=1?0:Parameters.Selection["indices"][d.ToString()].Value<long>()/(float)(n-1);sliceThumb.rectTransform.anchoredPosition=new Vector2(-330+670*f,-310);sliceFill.rectTransform.anchoredPosition=new Vector2(-330+335*f,-310);sliceFill.rectTransform.sizeDelta=new Vector2(670*f,10);}}firstSlider=Math.Min(firstSlider,Math.Max(0,sliders.Length-1));
             for(int row=0;row<4;row++){int slot=firstSlider+row;var label=labels[12+row*3];label.text=slot<sliders.Length?"d"+sliders[slot]+"  "+Parameters.Selection["indices"][sliders[slot].ToString()]+"/"+(Parameters.Dimensions[sliders[slot]]["size"].Value<long>()-1):"—";}
         }
         public bool RaycastDistance(Ray ray,out float distance){distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&PanelRect.Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
@@ -89,7 +89,8 @@ namespace RerunXR.Presentation
             if(dragDimension>=0){var controls=(JObject)displayed.DeepClone();long size=Parameters.Dimensions[dragDimension]["size"].Value<long>();double index=Math.Round(Mathf.Clamp01((point.x-activeSliceRect.x)/activeSliceRect.width)*(double)(size-1));controls["selection"]["indices"][dragDimension.ToString()]=(long)index;pendingSlice=controls;if(Time.unscaledTimeAsDouble>=nextDrag){nextDrag=Time.unscaledTimeAsDouble+.1;ControlsRequested?.Invoke(Entity.Key,controls);}}
         }
         public void Release(){if(pendingSlice!=null&&Entity!=null){ControlsRequested?.Invoke(Entity.Key,pendingSlice);pendingSlice=null;}Captured=false;dragDimension=-1;Chrome?.SetState(false,selectedSource);}
-        void OnDisable()=>Release();
+        void CancelGesture(){pendingSlice=null;Captured=false;dragDimension=-1;Chrome?.SetState(false,selectedSource);}
+        void OnDisable()=>CancelGesture();
         void OnDestroy(){if(Material!=null){if(Application.isPlaying)Destroy(Material);else DestroyImmediate(Material);}}
     }
 }

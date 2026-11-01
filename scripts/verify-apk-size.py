@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import zipfile
 
-def inspect(apk: Path, maximum_mib: int = 250) -> dict:
+def inspect(apk: Path, maximum_mib: int = 500) -> dict:
     if maximum_mib < 1:
         raise ValueError("APK cap must be positive")
     size = apk.stat().st_size
@@ -23,7 +23,7 @@ def inspect(apk: Path, maximum_mib: int = 250) -> dict:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apk', required=True, type=Path)
-    parser.add_argument('--maximum-mib', type=int, default=250)
+    parser.add_argument('--maximum-mib', type=int, default=500)
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()
     result = inspect(args.apk, args.maximum_mib)

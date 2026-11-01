@@ -26,7 +26,7 @@ namespace RerunXR.Presentation
         public float motionPanelDistance=.04f, motionPanelScale=.96f;
         public float panelArcRadius=1.1f,mapDistance=.9f,timelineBelowBase=.15f;
         public float handFilterMinCutoff=1.2f,handFilterBeta=8f,handFilterDerivativeCutoff=1f;
-        public float grabMinScale=.2f,grabMaxScale=1f,grabResistance=.15f,grabNearMargin=.025f,grabRayDistance=5f;
+        public float grabMinScale=.2f,grabMaxScale=1000f,grabResistance=.15f,grabNearMargin=.025f,grabRayDistance=5f;
         public float wristDiameter=.026f,wristOpenDelay=.28f,wristCloseDelay=.08f,wristHoverDistance=.015f;
         public float wristContactDistance=.004f,wristPressDepth=.001f,wristFacingThreshold=.1f;
         Font bodyFont,monoFont;

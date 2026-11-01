@@ -45,6 +45,15 @@ def main():
             print((output/(name+'.log')).read_text()[-12000:])
             return result.returncode
     if args.android:
+        examples=root/'Builds/standalone/ui-usability-20261024'
+        environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))
+        subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
+        for name,entry in [('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification')]:
+            log=output/(name+'.log')
+            result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(log)],env=environment,timeout=900)
+            if result.returncode:
+                print(log.read_text()[-12000:]);return result.returncode
+    if args.android:
         import importlib.util
         import shutil
         spec=importlib.util.spec_from_file_location('ui_build_snapshot','scripts/verify-image-owners.py')
@@ -57,10 +66,6 @@ def main():
             result=subprocess.run([str(editor),'-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)],env=environment,timeout=1800)
             if result.returncode:return result.returncode
             apk=output/'android/audio/rerun-xr-replay.apk'
-            if apk.stat().st_size>250*1024*1024:
-                import re
-                tools=sorted((p for p in (Path(os.environ['ANDROID_SDK_ROOT'])/'build-tools').iterdir() if (p/'apksigner').is_file()),key=lambda p:tuple(int(n) for n in re.findall(r'\d+',p.name)))
-                subprocess.run([sys.executable,'scripts/compact-development-apk.py','--apk',str(apk),'--build-tools',str(tools[-1])],check=True)
             subprocess.run([sys.executable,'scripts/verify-audio-package.py','--apk',str(apk),'--build-log',str(log)],check=True)
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
             with (output/'bundled-apk.json').open('w') as receipt:

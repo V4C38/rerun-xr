@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
     {
         public static string PersistenceScope="default";
         static readonly Dictionary<uint,PanelGrabAnchor> viewAnchors=new Dictionary<uint,PanelGrabAnchor>();
-        public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null?a.transform:null;
+        public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null&&a.PreferenceApplication==PersistenceScope?a.transform:null;
         static readonly Dictionary<uint,string> dockGroups=new Dictionary<uint,string>();
         static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
         static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();

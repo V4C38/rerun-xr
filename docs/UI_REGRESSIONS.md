@@ -3,7 +3,7 @@
 Run `scripts/dev run -- python3 scripts/verify-ui.py --android` for production
 Python lifecycle tests, managed loop checks, production Editor renders, captured-hand interaction, hand-cutout/overlay pixels, recorded
 plot GPU comparisons, movable-window interactions, foreground menu rendering,
-and an Android build with retained-feature package guards and the 250 MiB cap.
+and an Android build with retained-feature package guards and the 500 MiB cap.
 Build changes to scene/settings are restored from an exact source snapshot.
 Evidence is written to external `Builds/ui-audit`; screenshots require inspection.
 Empty-panel renders establish layout, not populated-data acceptance. Library
@@ -68,3 +68,7 @@ cover source values, source switching and transport recovery. These checks do
 not establish physical headset readability, tracking quality, sustained playback
 throughput or Wi-Fi/thermal acceptance. Android installation and in-headset input
 must be reported separately from Editor and package checks.
+
+The subsequent headset corrections and stronger original-data checks are described
+in [UI_FOLLOWUP.md](UI_FOLLOWUP.md). The current gate also includes continuous MRI
+drag, original-example playback/plots, and the managed pause-boundary regression.

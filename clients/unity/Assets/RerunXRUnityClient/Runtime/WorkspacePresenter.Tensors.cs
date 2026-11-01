@@ -27,7 +27,7 @@ namespace RerunXR.Presentation
         void CancelObsoleteTensors()
         {
             tensorPending.Clear();tensorFailed.Clear();
-            foreach(var key in tensorPanels.Keys.ToArray()){if(!tensorRequested.TryGetValue(key,out var requested)){Destroy(tensorPanels[key].gameObject);tensorPanels.Remove(key);}else if(tensorPanels[key].Resource==null||tensorPanels[key].Resource.Tile.Header.BlobId!=requested.Blob)tensorPanels[key].ClearData();}
+            foreach(var key in tensorPanels.Keys.ToArray()){if(!tensorRequested.TryGetValue(key,out var requested)){Destroy(tensorPanels[key].gameObject);tensorPanels.Remove(key);}}
             foreach(var pair in tensorRequested)if(!tensorPanels.TryGetValue(pair.Key,out var shown)||shown.Resource==null)tensorPending[pair.Key]=pair.Value;
             TensorResources?.Retain(TensorRequiredIds);
         }
@@ -48,7 +48,7 @@ namespace RerunXR.Presentation
                 foreach(var pair in tensorRequested){
                     if(tensorFailed.Contains(pair.Value.Blob))continue;
                     if(tensorPanels.TryGetValue(pair.Key,out var panel)&&panel.Resource!=null&&panel.Resource.Tile.Header.BlobId==pair.Value.Blob){panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,panel.Resource);tensorPending.Remove(pair.Key);continue;}
-                    if(!playing||!tensorPending.TryGetValue(pair.Key,out var pending)||pending.Blob==pair.Value.Blob){if(!playing&&panel!=null)panel.ClearData();tensorPending[pair.Key]=pair.Value;}
+                    if(!playing||!tensorPending.TryGetValue(pair.Key,out var pending)||pending.Blob==pair.Value.Blob){tensorPending[pair.Key]=pair.Value;}
                 }
             }
             TensorResources.Retain(TensorRequiredIds);
@@ -57,7 +57,7 @@ namespace RerunXR.Presentation
             foreach(var pair in tensorPending.ToArray()){
                 var resource=TensorResources.Get(pair.Value.Blob);if(resource==null)continue;
                 if(!tensorPanels.TryGetValue(pair.Key,out var panel)){
-                    var root=new GameObject("Tensor slice panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);panel=root.AddComponent<TensorPanelRenderer>();panel.Initialize(theme,labels.font,tensorMaterial);panel.ControlsRequested+=RequestTensorControls;panel.SelectionRequested+=key=>SetSelection(key);tensorPanels.Add(pair.Key,panel);
+                    var root=new GameObject("Tensor slice panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);panel=root.AddComponent<TensorPanelRenderer>();panel.Initialize(theme,labels.font,tensorMaterial);var sourceSession=Session;panel.ControlsRequested+=(key,controls)=>{if(Session==sourceSession)RequestTensorControls(key,controls);};panel.SelectionRequested+=key=>SetSelection(key);tensorPanels.Add(pair.Key,panel);
                     PanelMotion.SetViewPersistenceKey(root.transform,pair.Key.ViewId,"tensor",null,"tensor:"+(string)Session.Recording?["store_id"]+":"+pair.Key);
                 }
                 panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,resource);panel.SetSelected(SelectedEntity);tensorPending.Remove(pair.Key);tensorDiagnostics.Remove(pair.Value.Blob);

@@ -33,7 +33,7 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         public const int PointerKind=20;
         public int RecentHostCount=>recent.Count;
-        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Interactive=>isActiveAndEnabled&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
+        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Interactive=>isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
         public Exception LastFailure { get; private set; }
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
@@ -46,12 +46,24 @@ namespace RerunXR.Presentation.Connectivity
             scanner=gameObject.AddComponent<CameraQrScanner>();scanner.Found+=FoundCode;scanner.StateChanged+=()=>{if(page=="scan")SetMessage(scanner.Message);};
             discovery=new LanDiscovery();AcquireMulticast();discovery.Start();Show("home");
         }
-        public const float DefaultDistance=.45f, DefaultScale=.000474f;
+        public const float DefaultDistance=.7f, DefaultScale=.0006f;
+        Transform pendingPlacement;
+        bool TrackedHeadReady(){
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var device=UnityEngine.XR.InputDevices.GetDeviceAtXRNode(UnityEngine.XR.XRNode.Head);return device.isValid&&device.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked,out var tracked)&&tracked;
+#else
+            return true;
+#endif
+        }
+        void LateUpdate(){MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
         public void Place(Transform camera)
         {
-            var direction=camera.forward;direction.y=Mathf.Clamp(direction.y,-.35f,.35f);direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
+            if(camera==null)return;
+            if(!TrackedHeadReady()){pendingPlacement=camera;GetComponent<Canvas>().enabled=false;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(false);return;}
+            GetComponent<Canvas>().enabled=true;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(true);
+            var direction=Vector3.ProjectOnPlane(camera.forward,Vector3.up);if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward;direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
             GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
-            GetComponent<PanelGrabAnchor>()?.FollowHead();
+
         }
         void AcquireMulticast()
         {
@@ -81,15 +93,13 @@ namespace RerunXR.Presentation.Connectivity
         {
             message.alignment=TextAnchor.UpperLeft;message.fontSize=Mathf.Max(16,theme.bodySize>16?Mathf.RoundToInt(theme.bodySize):16);
             var size=target=="home"?new Vector2(720,520):target=="manual"||target=="relay"?new Vector2(1080,920):target=="settings"?new Vector2(720,500):target=="recent-hosts"?new Vector2(800,540):new Vector2(1000,680);
-            if(chromeRoot==null||panelSize!=size)
+            if(chromeRoot==null)
             {
-                if(chromeRoot!=null){chromeRoot.SetActive(false);if(Application.isPlaying)Destroy(chromeRoot);else DestroyImmediate(chromeRoot);}
                 chromeRoot=new GameObject("Navigation surface",typeof(RectTransform));chromeRoot.transform.SetParent(content,false);chromeRoot.transform.SetAsFirstSibling();
                 var chrome=chromeRoot.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Rerun XR",size);
-                // Shared window chrome controls movement, scale, collapse and close.
-                chrome.GetComponent<PanelWindowController>()?.BindStandalone(transform,Camera.main,"main-menu",CloseMenu);
-                panelSize=size;content.sizeDelta=size;
+                chrome.GetComponent<PanelWindowController>().BindStandalone(transform,Camera.main,"main-menu",CloseMenu);
             }
+            chromeRoot.GetComponent<RerunPanelChrome>().Resize(size);panelSize=size;content.sizeDelta=size;
             var title=target switch {"home"=>"Rerun XR","connect"=>"Connect to Rerun Desktop","local-library"=>"Local replays","settings"=>"Settings","pin-hosts"=>"Choose computer","recent-hosts"=>"Saved hosts","panels"=>"Panels","resource-cache"=>"Resource cache","recording-catalogue"=>"Example catalogue","recording-details"=>"Recording details","recordings"=>"Host recordings","scan"=>"Scan QR code","compare"=>"Approve connection","manual"=>"Manual connection","relay"=>"Find a host",_=>"Rerun XR"};
             chromeRoot.GetComponent<RerunPanelChrome>().Title.text=title;chromeRoot.GetComponent<RerunPanelChrome>().Title.fontSize=18;
             if(target=="home")

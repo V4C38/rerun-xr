@@ -439,7 +439,7 @@ namespace RerunXR.Presentation
             }
             if (Session != null) foreach (var plot in plotPanels.Values)
             {
-                plot.SetCursor(Session.Timeline.Current.t);
+                plot.SetCursor(Session.Timeline.Current.t);UpdatePlotFollow(plot);
                 plot.GetComponent<Canvas>().enabled = motion.Visibility != WorkspaceVisibility.Hidden && (WorkspacePanels == null || WorkspacePanels.VisibleViews.Contains(plot.ViewId));
                 plot.GetComponent<CanvasGroup>().alpha = motion.Opacity;
                 var index = plotPanels.Keys.OrderBy(v => v).ToList().IndexOf(plot.ViewId);
@@ -622,9 +622,11 @@ namespace RerunXR.Presentation
                     root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
                     plot = root.AddComponent<SeriesPanelRenderer>();
                     var viewId = entity.view_id;
-                    plot.Initialize(viewId, (string)entity.Parameters["name"] ?? "Recorded scalars", (string)entity.Parameters["units"] ?? "", theme, start, end, (lo, hi) => RequestPlotWindow(viewId,lo,hi));
+                    plot.Initialize(viewId, (string)entity.Parameters["name"]=="/plots/odom"?"Odometry X/Y (m)":(string)entity.Parameters["name"]=="/plots/cmd_vel"?"Commanded motion":(string)entity.Parameters["name"] ?? "Recorded scalars", (string)entity.Parameters["units"] ?? "", theme, start, end, (lo, hi) => RequestPlotWindow(viewId,lo,hi));
                     PanelMotion.SetViewPersistenceKey(plot.transform,entity.view_id,"plot",null,"plot."+(string)Session.Recording?["store_id"]+"."+entity.view_id);
                     plot.SelectionRequested += key => SetSelection(key);
+                    plot.FollowChanged+=follow=>{plotFollowWindows.Remove(viewId);plotRefreshDue.Remove(viewId);};
+                    plot.ShowAllRequested+=()=>{var bounds=Session?.ActiveTimeline?.Bounds;if(bounds.HasValue)RequestPlotWindow(viewId,bounds.Value.Start,bounds.Value.End);};
                     plot.SetSelected(SelectedEntity);
                     plotPanels.Add(entity.view_id,plot);
                 }
@@ -644,7 +646,7 @@ namespace RerunXR.Presentation
         async void RequestPlotWindow(uint viewId,long start,long end)
         {
             if (Session == null || lifetime == null) return;
-            var owner=Session;RestoreCommittedPlotWindow(viewId);
+            var owner=Session;var limits=owner.ActiveTimeline?.Bounds;if(limits.HasValue){decimal span=Math.Min(Math.Max(1,(decimal)end-start),(decimal)limits.Value.End-limits.Value.Start);decimal low=Math.Max(limits.Value.Start,Math.Min(start,(decimal)limits.Value.End-span));start=(long)low;end=(long)(low+span);}if(plotPanels.TryGetValue(viewId,out var boundedPanel))boundedPanel.ClampRequestedWindow(start,end);RestoreCommittedPlotWindow(viewId);
             try { await owner.RequestPlotWindowAsync(viewId,start,end,640,lifetime.Token); }
             catch (OperationCanceledException) { if(Session==owner)RejectPlotWindow(viewId,start,end); }
             catch (Exception error) { if(Session==owner){RejectPlotWindow(viewId,start,end);Status=error.Message;} }

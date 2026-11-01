@@ -19,6 +19,10 @@ namespace RerunXR.Presentation
         internal static Vector3 Resolve(PanelGrabAnchor anchor)
         {
             if(!anchor.TargetVisible)return anchor.SourcePosition;var workspace=anchor.Workspace;var rig=Get(workspace);
+            if(anchor.PreferenceIdentity.ToLowerInvariant().Contains("entities")){
+                var size=anchor.PhysicalSize;float x=-.33f-Mathf.Max(.6f,size.x+.08f)/2;
+                return workspace.PanelOrigin+Heading(workspace)*new Vector3(x,.15f+anchor.DockBottomOutset+size.y/2,rig.Radius-.1f);
+            }
             if(!rig.Slots.TryGetValue(anchor.DockGroup??anchor.PersistenceKey,out var slot))
             {
                 var identity=anchor.PreferenceIdentity.ToLowerInvariant();var size=anchor.PhysicalSize;float bottom=anchor.DockBottomOutset;

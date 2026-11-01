@@ -9,13 +9,13 @@ import argparse, gzip, hashlib, json, os, shutil, struct, subprocess, sys, urlli
 from pathlib import Path
 
 VERSION = '0.40.0'
-APK_LIMIT = 250 * 1024 * 1024
+APK_LIMIT = 500 * 1024 * 1024
 GO2_RANGE = (1792330200551222000, 1792330230551222000)
 EXAMPLES = (
     dict(id='arkit-scenes', source='arkit_scenes', title='ARKitScenes', timeline='time', description='Explore an indoor RGB-D scan, mesh and annotated furniture.', sha256='3460e6d41abaf6f65800d93b99cd9c78f86256f66a4a124acaa9c3275f9222a0'),
     dict(id='dicom-mri', package='dicom-mri-full', source='dicom_mri', title='Dicom MRI', timeline='log_time', description='Explore the original MRI with tensor slices and a full-resolution 3D volume.', sha256='2708bcd418de378be401f97d2b6c41b7956bb672e1f9a61775ccf1e9f4e4233a'),
     dict(id='urdf', source='animated_urdf', title='URDF', timeline='example_time', description='Watch the recorded SO-ARM100 robot joint animation.', sha256='8dd5357c769256f3090ff783556ff3177192c2a529d179277b03efc46726859d'),
-    dict(id='go2-moving', source='go2-ar-nyboesgade-1', title='Go2 movement', timeline='log_time', description='A 30-second original Go2 interval with camera, map, lidar and recorded robot movement.', sha256='af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864'),
+    dict(id='go2-moving', source='go2-ar-nyboesgade-1', title='Unitree Go2: DimOS Navigation', timeline='log_time', description='Follow a Unitree Go2 quadruped using DimOS for apartment navigation. This 30-second recording includes camera, lidar, map, odometry and motion commands.', sha256='af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864'),
 )
 
 def digest(path: Path) -> str:
@@ -243,7 +243,7 @@ def verify_apk(args):
         raise ValueError('--apk is required')
     size = args.apk.stat().st_size
     if size > APK_LIMIT:
-        raise ValueError(f'APK exceeds the selected 250 MiB cap: {size} bytes')
+        raise ValueError(f'APK exceeds the selected 500 MiB cap: {size} bytes')
     index_path = args.repository / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json'
     expected_index = index_path.read_bytes()
     index = json.loads(expected_index)

@@ -60,7 +60,7 @@ namespace RerunXR.Presentation
     public sealed class RerunPanelChrome : MonoBehaviour
     {
         RerunTheme theme;
-        RoundedPanelGraphic rim,titleSurface;
+        RoundedPanelGraphic rim,titleSurface,panelSurface,dataWell;
         Image titleIcon; Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
         public Text Title {get;private set;}
         public Text Metadata {get;private set;}
@@ -77,7 +77,7 @@ namespace RerunXR.Presentation
             theme=colors;PanelSize=size;GetComponent<RectTransform>().sizeDelta=size;
             var rect=new Rect(-size.x/2,-size.y/2,size.x,size.y);
             rim=Surface(transform,"Panel hairline",rect,theme.stroke,theme.radiusPanel);
-            Surface(transform,"Panel surface",Inset(rect,theme.hairline),theme.panel,theme.radiusPanel-theme.hairline);
+            panelSurface=Surface(transform,"Panel surface",Inset(rect,theme.hairline),theme.panel,theme.radiusPanel-theme.hairline);
             TitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);
             fullTitleRect=TitleRect;
             titleSurface=Surface(transform,"Title row",TitleRect,theme.title,theme.radiusPanel-1);
@@ -85,8 +85,18 @@ namespace RerunXR.Presentation
             Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,18);
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
-            Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
+            dataWell=Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
             PanelWindowController.Attach(this,theme);
+        }
+        public void Resize(Vector2 size)
+        {
+            PanelSize=size;GetComponent<RectTransform>().sizeDelta=size;var rect=Bounds(size);
+            void Place(Graphic graphic,Rect area){graphic.rectTransform.anchoredPosition=area.center;graphic.rectTransform.sizeDelta=area.size;}
+            Place(rim,rect);Place(panelSurface,Inset(rect,theme.hairline));
+            fullTitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);TitleRect=TitleVisible?fullTitleRect:Rect.zero;
+            Place(titleSurface,fullTitleRect);Place(titleIcon,new Rect(rect.x+theme.viewPadding,fullTitleRect.center.y-7,14,14));
+            Place(Title,new Rect(rect.x+theme.viewPadding+22,fullTitleRect.y,rect.width-190,fullTitleRect.height));Place(Metadata,new Rect(rect.xMax-150,fullTitleRect.y,138,fullTitleRect.height));
+            ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);Place(dataWell,ContentRect);
         }
         public void LiftTitle(float amount){fullTitleRect.y+=amount;if(TitleVisible)TitleRect=fullTitleRect;foreach(var graphic in new Graphic[]{titleSurface,titleIcon,Title,Metadata})if(graphic!=null)graphic.rectTransform.anchoredPosition+=Vector2.up*amount;}
         public void SetTitleVisible(bool visible){if(TitleVisible==visible)return;TitleVisible=visible;TitleRect=visible?fullTitleRect:Rect.zero;titleSurface?.gameObject.SetActive(visible);titleIcon?.gameObject.SetActive(visible);Title?.gameObject.SetActive(visible);Metadata?.gameObject.SetActive(visible);}

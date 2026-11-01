@@ -88,6 +88,13 @@ The explicit Editor test option `--rerun-xr-max-video-px 2304000` negotiates nat
 
 The full [M2 completion checklist](docs/M2_CHECKLIST.md) tracks software, real-recording demos and hardware gates. The [recording manifest](docs/recordings/m2.json) records authentic Go2 and TUM RGB-D sources, checksums and licenses. Go2 replay software is complete against the supplied recording; hardware gates and the broader M2 catalogue remain. Authentic scan and marker/video recordings are acquired for the remaining features; authentic finite marker lifetime/DELETEALL events remain named acceptance inputs. The scan author’s published laser extrinsic is retained as separately attributed calibration.
 
+### Unitree Go2: DimOS Navigation
+
+The example records a Unitree Go2 quadruped using DimOS for apartment navigation.
+Its camera, lidar, map, odometry and recorded motion commands share the replay timeline.
+Odometry X/Y is measured in metres; commanded forward speed and yaw rate use separate
+scales in m/s and rad/s. Gaps in the command data remain gaps.
+
 Replay the supplied recording with:
 
 ```sh

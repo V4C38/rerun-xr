@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
         internal static readonly List<PanelGrabAnchor> Active=new List<PanelGrabAnchor>();
         MotionSystem workspace,motion;
         Camera head;
-        Vector3 grabDirection;
+        Vector3 grabDirection,filteredDrag,dragVelocity;double dragSampleTime;
         Vector3 standaloneOrigin,sourcePosition,workspaceSlot,placement,grabPoint,grabOrigin,grabStart,resizePivot,resizeVector;
         Quaternion sourceRotation,heldRotation,retainedFacing,standaloneFacing=Quaternion.identity;
         Vector2 legacyOffset;
@@ -65,9 +65,9 @@ namespace RerunXR.Presentation
         public void FollowHead(){followingHead=true;haveLatch=false;}
         public void RecenterStandalone(Camera camera)
         {
-            if(!standalone)return;head=camera;
+            if(!standalone)return;head=camera;followingHead=false;haveLatch=false;followVelocity=Vector3.zero;free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=1;
             standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;
-            sourcePosition=transform.position;sourceRotation=transform.rotation;ResetFacing();Apply();
+            sourcePosition=transform.position;sourceRotation=transform.rotation;ResetFacing();Apply();motion.SnapPose(motion.targetPosition,motion.targetRotation,motion.targetScale);
         }
         public void SetPersistenceKey(string key)=>ConfigureIdentity(PanelMotion.PersistenceScope,key,key);
         public void SetPersistenceIdentity(string application,string panel)=>ConfigureIdentity(application,panel,application+":"+panel);
@@ -153,7 +153,7 @@ namespace RerunXR.Presentation
             position=WorkspacePanelLayout.Resolve(this);
         }
 
-        public void PinToDefault(){EndGrab();free=false;legacyOffset=Vector2.zero;ResetFacing();if(standalone)FollowHead();Apply();ShareDockState();}
+        public void PinToDefault(){EndGrab();free=false;legacyOffset=Vector2.zero;ResetFacing();if(standalone){GetComponent<RerunXR.Presentation.Connectivity.ConnectWizard>()?.Place(head.transform);return;}Apply();ShareDockState();}
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
         void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f));}
         public bool TitleHit(Ray ray,out float distance)
@@ -167,7 +167,7 @@ namespace RerunXR.Presentation
         public void BeginGrab(Vector3 point)
         {
             if(motion==null)return;followingHead=false;
-            grabStart=transform.position;heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
+            filteredDrag=transform.position;dragVelocity=Vector3.zero;dragSampleTime=Time.realtimeSinceStartupAsDouble;grabStart=transform.position;heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
             grabPoint=point;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;motion.smoothRotationWhileManipulating=true;
         }
         public void BeginGrab(Ray ray,float distance){BeginGrab(ray.GetPoint(distance));grabOrigin=ray.origin;grabDirection=ray.direction;depthOrigin=true;}
@@ -190,7 +190,7 @@ namespace RerunXR.Presentation
         {
             if(!Grabbed)return;
             if(depthOrigin&&!resizing&&Vector3.Angle(grabDirection,ray.direction)<.001f)
-            {SetWorldPosition(grabStart+AmplifyDrag(ray.origin-grabOrigin));motion.manipulating=true;return;}
+            {SetDragPosition(grabStart+ray.origin-grabOrigin);motion.manipulating=true;return;}
             if(!grabPlane.Raycast(ray,out var distance)||distance<0)return;
             var point=ray.GetPoint(distance);
             if(resizing)
@@ -203,7 +203,7 @@ namespace RerunXR.Presentation
             {
                 var delta=point-grabPoint;
                 if(depthOrigin)delta+=grabPlane.normal*Vector3.Dot(ray.origin-grabOrigin,grabPlane.normal);
-                SetWorldPosition(grabStart+AmplifyDrag(delta));
+                SetDragPosition(grabStart+delta);
             }
             motion.manipulating=true;
         }
@@ -213,7 +213,9 @@ namespace RerunXR.Presentation
             var camera=head!=null?head:Camera.main;var direction=camera!=null?(motion.targetPosition-camera.transform.position).normalized:transform.forward;
             grabStart+=direction*Mathf.Clamp(metres,-.2f,.2f);SetWorldPosition(motion.targetPosition+direction*Mathf.Clamp(metres,-.2f,.2f));
         }
-        static Vector3 AmplifyDrag(Vector3 delta){float r=delta.magnitude;if(r<=.02f)return delta;float t=Mathf.Clamp01((r-.02f)/.78f);float integral=.78f*(t*t*t-.5f*t*t*t*t);float distance=r+4*(integral+Mathf.Max(0,r-.80f));return delta*(distance/r);}
+        internal void BeginContentResize(Vector3 corner){BeginGrab(corner);resizing=true;}
+        internal void MoveContentTo(Vector3 position){SetWorldPosition(position);}
+        void SetDragPosition(Vector3 position){double now=Time.realtimeSinceStartupAsDouble;float dt=(float)System.Math.Max(.001,System.Math.Min(.05,now-dragSampleTime));dragSampleTime=now;filteredDrag=Vector3.SmoothDamp(filteredDrag,position,ref dragVelocity,.04f,Mathf.Infinity,dt);SetWorldPosition(filteredDrag);}
         void SetWorldPosition(Vector3 position)
         {
             var local=standalone?Quaternion.Inverse(Facing)*(position-Origin)/Mathf.Max(.000001f,AnchorRatio):position;

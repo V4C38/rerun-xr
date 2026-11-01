@@ -17,6 +17,7 @@ namespace RerunXR.Presentation
         public bool DeferredWindowCommit {get;set;}
         PlotWindow requestedWindow;
         public void ResetRequestedWindow()=>requestedWindow=null;
+        public void ClampRequestedWindow(long start,long end){requestedWindow?.Set(start,end);}
         public void RejectWindow(long start,long end){if(requestedWindow!=null&&requestedWindow.Start==start&&requestedWindow.End==end)requestedWindow=null;}
         public uint ViewId { get; private set; }
         public int SampleCount { get { int count=0; if(tile!=null) foreach(var s in tile.Series)count+=s.Times.Length;return count; } }
@@ -33,7 +34,7 @@ namespace RerunXR.Presentation
         bool hovered;
         readonly List<RoundedPanelGraphic> controls=new List<RoundedPanelGraphic>();
         PresentationKey? selected;
-        public event Action<PresentationKey> SelectionRequested;
+        public event Action<PresentationKey> SelectionRequested;public event Action ShowAllRequested;
         public void SetSelected(PresentationKey? key){selected=key;RefreshChrome();}
         void RefreshChrome(){chrome?.SetState(hovered,selected.HasValue&&(selected.Value.ViewId==ViewId||names.ContainsKey(selected.Value.EntityIndex)));}
         public RerunPanelChrome Chrome=>chrome;
@@ -45,11 +46,16 @@ namespace RerunXR.Presentation
         long currentTime;int legendOffset;
         readonly List<string> legendItems=new List<string>();
         bool temporal = true;string viewUnits;
+        public bool FollowCursor{get;private set;}=true;public bool PlaybackEnabled{get;set;}
+        public event Action<bool> FollowChanged;
+        public void SetFollow(bool follow){if(FollowCursor!=follow)requestedWindow=null;FollowCursor=follow;FollowChanged?.Invoke(follow);}
+        static readonly Rect FollowButtonRect=new Rect(-300,-260,288,60),AllButtonRect=new Rect(12,-260,288,60);
+        RoundedPanelGraphic followButton;
         public void SetTemporal(bool value) { if(temporal==value)return;temporal = value; if(Window != null) Redraw(); }
-        const float Left=-235, Right=300, Bottom=-90, Top=78;
-        public static readonly Vector2 PanelSize=new Vector2(640,400);
-        public static readonly Rect PanelRect=new Rect(-320,-200,640,400);
-        public static readonly Rect PreviousLegendRect=new Rect(188,88,60,60),NextLegendRect=new Rect(256,88,60,60);
+        const float Left=-235, Right=300, Bottom=-90, Top=150;
+        public static readonly Vector2 PanelSize=new Vector2(640,560);
+        public static readonly Rect PanelRect=new Rect(-320,-280,640,560);
+        public static readonly Rect PreviousLegendRect=new Rect(188,164,60,60),NextLegendRect=new Rect(256,164,60,60);
         static readonly float[] NavigationX={-240f,-108f,0f,132f};
         public static Rect NavigationRect(int index)=>new Rect(NavigationX[index],-184,index==0||index==2?124:100,60);
         public void Initialize(uint viewId, string title, string units, RerunTheme colors, long start, long end, Action<long,long> onWindow)
@@ -58,9 +64,9 @@ namespace RerunXR.Presentation
             textFont=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");monoFont=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/JetBrainsMono-SDF")??textFont;if(textFont==null)throw new InvalidOperationException("Packaged plot font is missing");
             GetComponent<RectTransform>().sizeDelta=PanelSize;
             chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Plot,title,PanelSize);chrome.Metadata.text=units;
-            titleLabel=Label("",new Rect(-306,88,486,60),18);titleLabel.textWrappingMode=TextWrappingModes.Normal;
+            titleLabel=Label("",new Rect(-306,164,486,60),18);titleLabel.textWrappingMode=TextWrappingModes.Normal;
             RerunPanelChrome.Surface(transform,"Previous legend entries",PreviousLegendRect,theme.title,theme.radiusChip);RerunPanelChrome.Surface(transform,"Next legend entries",NextLegendRect,theme.title,theme.radiusChip);
-            RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(PreviousLegendRect.center.x-14,PreviousLegendRect.center.y-14,28,28),theme.text);RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(NextLegendRect.center.x-14,NextLegendRect.center.y-14,28,28),theme.text).rectTransform.localRotation=Quaternion.Euler(0,0,180);
+            RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(PreviousLegendRect.center.x-14,PreviousLegendRect.center.y-14,28,28),theme.text).rectTransform.localRotation=Quaternion.Euler(0,0,180);RerunPanelChrome.Icon(transform,PanelIcon.Chevron,new Rect(NextLegendRect.center.x-14,NextLegendRect.center.y-14,28,28),theme.text);
             boundsLabel=Label("",new Rect(-310,-90,70,175),theme.Size(theme.smallSize));
             boundsLabel.font=monoFont;
             lowerBoundsLabel=Label("",new Rect(-310,-90,70,77),theme.Size(theme.smallSize));lowerBoundsLabel.gameObject.SetActive(false);
@@ -72,8 +78,10 @@ namespace RerunXR.Presentation
             var navigationIcons=new[]{PanelIcon.Chevron,PanelIcon.Chevron,PanelIcon.ZoomIn,PanelIcon.ZoomOut};
             for(int i=0;i<4;i++){
                 var rect=NavigationRect(i);controls.Add(RerunPanelChrome.Surface(transform,"Plot navigation control",rect,theme.title,theme.radiusChip));
-                var icon=RerunPanelChrome.Icon(transform,navigationIcons[i],new Rect(rect.center.x-14,rect.center.y-14,28,28),theme.text);if(i==1)icon.rectTransform.localRotation=Quaternion.Euler(0,0,180);
+                var icon=RerunPanelChrome.Icon(transform,navigationIcons[i],new Rect(rect.center.x-14,rect.center.y-14,28,28),theme.text);if(i==0)icon.rectTransform.localRotation=Quaternion.Euler(0,0,180);
             }
+            followButton=UiButton.Create(transform,"Follow replay cursor",FollowButtonRect,"Follow",theme,out _);ControlHover.Bind(followButton,theme);
+            ControlHover.Bind(UiButton.Create(transform,"Show all recorded time",AllButtonRect,"All",theme,out _),theme);
             cursor=Surface("Replay cursor",new Rect(Left,Bottom,1,Top-Bottom),theme.text).rectTransform;
         }
         public void SetSeriesName(uint id, string value) { names[id]=value; }
@@ -81,7 +89,7 @@ namespace RerunXR.Presentation
         static string ShortName(string path) { var slash=path.LastIndexOf('/');return slash<0?path:path.Substring(slash+1); }
         public void SetWindow(long start,long end) { if(Window.Start==start&&Window.End==end)return;bool follow=requestedWindow!=null&&requestedWindow.Start==Window.Start&&requestedWindow.End==Window.End;Window.Set(start,end);if(follow)requestedWindow.Set(start,end);Redraw(); }
         public void Apply(SeriesTile value) { if(value.ViewId!=ViewId || tile?.Header.BlobId==value.Header.BlobId) return; tile=value; Redraw(); }
-        public void SetCursor(long time) { currentTime=time; UpdateCursor(); }
+        public void SetCursor(long time) { currentTime=time; UpdateCursor();if(followButton!=null)followButton.color=FollowCursor?theme.selection:theme.title; }
         void UpdateCursor() {
             if(cursor==null || Window==null)return;
             var fraction=Window.Fraction(currentTime); cursor.gameObject.SetActive(fraction>=0 && fraction<=1);
@@ -116,7 +124,7 @@ namespace RerunXR.Presentation
             var legend=new System.Text.StringBuilder();int drawn=0;legendItems.Clear();var legendKeys=new HashSet<string>();
             foreach(var source in tile.Series) {
                 channelStyles.TryGetValue(source.SeriesIndex,out var style);
-                var caption=style?.Name??(names.TryGetValue(source.SeriesIndex,out var sourceName)?ShortName(sourceName):source.SeriesIndex.ToString());var sourceUnit=UnitFor(source,style);
+                var caption=style?.Name??(names.TryGetValue(source.SeriesIndex,out var sourceName)?ShortName(sourceName):source.SeriesIndex.ToString());var sourceUnit=UnitFor(source,style);var path=style?.EntityPath??(names.TryGetValue(source.SeriesIndex,out var recordedPath)?recordedPath:"");caption=path=="/plots/cmd_vel/linear_x"?"Forward command":path=="/plots/cmd_vel/angular_z"?"Yaw command":path=="/plots/odom/x"?"X":path=="/plots/odom/y"?"Y":caption;
                 var legendKey=style==null?source.SeriesIndex.ToString():style.EntityIndex+":"+style.Column+":"+style.Points+":"+sourceUnit+":"+caption;
                 if(legendKeys.Add(legendKey))legendItems.Add(caption+(sourceUnit.Length==0?"":" ["+sourceUnit+"]")+(style!=null&&!style.Visible?" (hidden)":""));
                 if(style!=null&&!style.Visible)continue;
@@ -155,8 +163,9 @@ namespace RerunXR.Presentation
             foreach(var control in controls)control.color=new Rect(control.rectTransform.anchoredPosition-control.rectTransform.sizeDelta/2,control.rectTransform.sizeDelta).Contains(local)?theme.hover:theme.title;
             if(!held){Captured=false;return;}if(!pressed||!hit)return;
             var p=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));Captured=true;
+            if(FollowButtonRect.Contains(p)){SetFollow(true);return;}if(AllButtonRect.Contains(p)){ResetRequestedWindow();SetFollow(false);FollowChanged?.Invoke(false);ShowAllRequested?.Invoke();return;}
             if(PreviousLegendRect.Contains(p)||NextLegendRect.Contains(p)){legendOffset=Mathf.Clamp(legendOffset+(PreviousLegendRect.Contains(p)?-4:4),0,Math.Max(0,legendItems.Count-4));Redraw();}
-            else if(p.y < -116){int control=-1;for(int i=0;i<4;i++)if(NavigationRect(i).Contains(p)){control=i;break;}if(control<0)return;var target=DeferredWindowCommit?(requestedWindow??=new PlotWindow(Window.Start,Window.End)):Window;if(control==0)target.Pan(-.5);else if(control==1)target.Pan(.5);else if(control==2)target.Zoom(.5);else target.Zoom(2);requestWindow?.Invoke(target.Start,target.End);Redraw();}
+            else if(p.y < -116){int control=-1;for(int i=0;i<4;i++)if(NavigationRect(i).Contains(p)){control=i;break;}if(control<0)return;SetFollow(false);var target=DeferredWindowCommit?(requestedWindow??=new PlotWindow(Window.Start,Window.End)):Window;if(control==0)target.Pan(-.5);else if(control==1)target.Pan(.5);else if(control==2)target.Zoom(.5);else target.Zoom(2);requestWindow?.Invoke(target.Start,target.End);Redraw();}
             else if(tile!=null&&tile.Series.Length>0)SelectionRequested?.Invoke(new PresentationKey(ViewId,channelStyles.TryGetValue(tile.Series[0].SeriesIndex,out var selectedStyle)?selectedStyle.EntityIndex:tile.Series[0].SeriesIndex));
         }
         public void Release(){Captured=false;hovered=false;foreach(var control in controls)control.color=theme.title;RefreshChrome();}

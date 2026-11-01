@@ -34,7 +34,7 @@ namespace RerunXR.Presentation.Editor
                 Canvas.ForceUpdateCanvases();camera.Render();image=Read(target);
                 Color Sample(float x,float y){var pixel=camera.WorldToScreenPoint(root.transform.TransformPoint(new Vector3(x,y,0)));return image.GetPixel(Mathf.Clamp(Mathf.RoundToInt(pixel.x),0,image.width-1),Mathf.Clamp(Mathf.RoundToInt(pixel.y),0,image.height-1));}
                 // Golden y extent[-1,15],5%padding gives[-1.8,15.8].
-                float Y(float value)=>-90+(value+1.8f)/17.6f*164;
+                float Y(float value)=>-90+(value+1.8f)/17.6f*236;
                 Directory.CreateDirectory(Path.GetDirectoryName(output));File.WriteAllBytes(output,image.EncodeToPNG());
                 var band=Sample(32.5f,Y(2));var trace=Sample(32.5f,Y(6));
                 Need(band.g>band.r*1.5f&&band.g>.03f,"uncertainty band has no actual pixels");

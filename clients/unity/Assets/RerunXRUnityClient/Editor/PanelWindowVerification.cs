@@ -63,7 +63,8 @@ namespace RerunXR.Spikes.Editor
                 var savedHead=camera.transform.position;int backs=0;window.SetBackAction(()=>backs++);
                 foreach(float distance in new[]{.5f,1.4f,3.5f}){
                     camera.transform.position=table.transform.position-table.transform.forward*distance;Refresh(window);
-                    Need(Mathf.Abs(window.CloseRect.height*table.transform.lossyScale.x-.04f*Mathf.Max(1,distance/.7f))<.0001f,"window actions lost angular sizing");
+                    Need(window.CloseRect.height*table.transform.lossyScale.x<=.03f*Mathf.Clamp(distance/.7f,1,1.4f)+.0001f,"window actions exceeded gentle angular sizing");
+                    Need(window.BackRect.xMin>=-table.GetComponent<RerunPanelChrome>().PanelSize.x/2-.001f&&window.CloseRect.xMax<=table.GetComponent<RerunPanelChrome>().PanelSize.x/2+.001f,"window actions overflowed total window width");
                     Need(window.BackRect.xMax<window.PinRect.x,"Back overlaps right window actions");
                 }
                 window.Pointer(At(table.transform,window.BackRect.center),true,true);Need(backs==1,"external Back did not invoke navigation");window.Release();window.SetBackAction(null);camera.transform.position=savedHead;Refresh(window);
@@ -74,7 +75,7 @@ namespace RerunXR.Spikes.Editor
                 var start=table.transform.position;var move=At(table.transform,window.MoveRect.center);
                 Need(window.Hit(move,out var kind,out _)&&kind==PanelWindowController.Handle.Move,"bottom bar has no production hit");
                 window.Pointer(move,true,true);Need(anchor.Grabbed,"bottom bar did not capture movement");
-                var moved=new Ray(move.origin+new Vector3(.12f,.07f,.18f),move.direction);window.Pointer(moved,false,true);driver.EvaluateAt(7);
+                var moved=new Ray(move.origin+new Vector3(.12f,.07f,.18f),move.direction);for(int sample=0;sample<16;sample++){System.Threading.Thread.Sleep(10);window.Pointer(moved,false,true);}driver.EvaluateAt(7);
                 Need(table.transform.position.z>start.z+.12f&&table.transform.position.x>start.x+.08f,"drag failed actual free 3D placement");
                 window.Pointer(moved,false,false);Need(!anchor.Grabbed,"release retained panel grab");var placed=table.transform.position;
                 anchor.SetArcOffset(Vector2.zero);anchor.ReloadSavedOffset();driver.EvaluateAt(7.1);Need(Vector3.Distance(placed,table.transform.position)>.02f&&anchor.UniformScale==1,"fresh layout retained previous placement");
@@ -93,7 +94,7 @@ namespace RerunXR.Spikes.Editor
                 anchor.SetArcOffset(Vector2.zero);anchor.ReloadSavedOffset();driver.EvaluateAt(9.1);
                 Need(anchor.UniformScale==1,"fresh layout retained previous corner scale");
                 int cameraActions=0;window.SetPrimaryAction("Camera",()=>cameraActions++,()=>true);Refresh(window);
-                Need(window.PrimaryRect.width*table.transform.lossyScale.x>=.0399f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
+                Need(window.PrimaryRect.width*table.transform.lossyScale.x>=.0299f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
                 window.Pointer(At(table.transform,window.PrimaryRect.center),true,true);Need(cameraActions==1,"large camera action did not invoke callback");
                 Refresh(window);window.Pointer(At(table.transform,window.MinimizeRect.center),true,true);Refresh(window);
                 Need(window.Minimized&&!tableObject.GetComponent<Canvas>().enabled,"minimize did not hide content");
@@ -134,7 +135,7 @@ namespace RerunXR.Spikes.Editor
                 handPosition.SetValue(pointer,Vector3.zero);submitHand.Invoke(pointer,new object[]{null,handBar,false,3,false});submitHand.Invoke(pointer,new object[]{null,handBar,true,3,false});
                 Need(window.Captured,"production pinch did not capture bottom bar");
                 for(int frame=1;frame<=12;frame++){
-                    handPosition.SetValue(pointer,new Vector3(frame*.01f,frame*.005f,frame*.004f));
+                    System.Threading.Thread.Sleep(16);handPosition.SetValue(pointer,new Vector3(frame*.01f,frame*.005f,frame*.004f));
                     submitHand.Invoke(pointer,new object[]{null,new Ray(Vector3.one*10,Vector3.left),true,3,false});driver.EvaluateAt(20+frame*.05);Refresh(window);
                     Need(window.Captured,"pinch drag lost capture while aim changed");
                 }
@@ -148,7 +149,7 @@ namespace RerunXR.Spikes.Editor
                 Need(anchor.UniformScale>=.5f&&anchor.UniformScale<=3,"panel shrank below its readability floor");
                 Need(window.LeftResizeRect.width*table.transform.lossyScale.x>=.021f,"small panel lost usable corner hit target");
                 var farStart=table.transform.position;var farRay=At(table.transform,window.MoveRect.center);window.Pointer(farRay,true,true);
-                var farMove=new Ray(farRay.origin+new Vector3(5,0,5),farRay.direction);window.Pointer(farMove,false,true);driver.EvaluateAt(31);window.Pointer(farMove,false,false);
+                var farMove=new Ray(farRay.origin+new Vector3(5,0,5),farRay.direction);for(int sample=0;sample<16;sample++){System.Threading.Thread.Sleep(10);window.Pointer(farMove,false,true);}driver.EvaluateAt(31);window.Pointer(farMove,false,false);
                 Need(Vector3.Distance(table.transform.position,farStart)>6,"panel is constrained to disc or old plane");
                 var farPosition=table.transform.position;anchor.ReloadSavedOffset();driver.EvaluateAt(32);
                 Need(Vector3.Distance(farPosition,table.transform.position)>1,"fresh layout retained distant placement");

@@ -13,7 +13,8 @@ settings.SavePanelOffset("free","window",new SavedPanelOffset(.7f,-.3f,1.2f,1.6f
 settings=new WorkspacePreferences(store);Need(settings.TryPanelOffset("free","window",out var free)&&free.FreePlacement&&free.Z==1.2f&&free.Scale==1.6f,"Free3D panel placement/scale did not reopen");
 Need(settings.TryPanelOffset("application-A","camera/front",out var legacy)&&!legacy.FreePlacement&&legacy.Z==0&&legacy.Scale==1,"Old panel offset migration changed");
 Reject(()=>new SavedPanelOffset(0,0,float.NaN,1));Reject(()=>new SavedPanelOffset(0,0,0,float.PositiveInfinity));
-var bounded=new SavedPanelOffset(99,-99,99,99);Need(bounded.X==4&&bounded.Y== -4&&bounded.Z==4&&bounded.Scale==3,"Free placement safety bounds failed");
+var bounded=new SavedPanelOffset(99,-99,99,99);Need(bounded.X==99&&bounded.Y== -99&&bounded.Z==99&&bounded.Scale==3,"Free placement safety bounds failed");
+settings.SavePanelOffset("free","far",new SavedPanelOffset(6,-5,8,1));settings=new WorkspacePreferences(store);Need(settings.TryPanelOffset("free","far",out var far)&&far.X==6&&far.Y==-5&&far.Z==8,"Room placement was truncated on reload");
 settings.ResetApplication("free");
 Need(!string.Join("",store.Data.Values).Contains("application-A")&&!string.Join("",store.Data.Values).Contains("camera/front"),"Raw source/application identity persisted");
 foreach(var bad in new[]{float.NaN,float.PositiveInfinity,float.NegativeInfinity,0,-1,1001})Reject(()=>settings.SaveMapScale("A",bad));

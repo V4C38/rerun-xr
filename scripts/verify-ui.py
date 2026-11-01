@@ -4,6 +4,14 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import hashlib
+
+def source_identity():
+    roots=[Path('clients/unity/Assets/RerunXRUnityClient'),Path('clients/unity/Packages/com.rerunxr.client/Runtime'),Path('clients/dotnet/RerunXRClient.Tests')]
+    paths=[path for root in roots for path in root.rglob('*') if path.is_file() and not any(part in {'bin','obj'} for part in path.parts) and (path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc','.asmdef'} or path.name.endswith(('.cs.meta','.shader.meta','.compute.meta')))]
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py')]
+    return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
+
 
 def main():
     import argparse
@@ -25,6 +33,7 @@ def main():
         return subprocess.call([str(python),__file__,*sys.argv[1:]])
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
+    initial_source=source_identity()
     unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
     subprocess.run([sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
     subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
@@ -64,6 +73,11 @@ def main():
         finally:
             restoration=helpers.restore(project,backup,inventory)
             (output/"source-restoration.json").write_text(json.dumps(restoration,indent=2))
+            if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
+    final_source=source_identity()
+    changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source},indent=2))
+    if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
     print('PASS:',args.checks, '+ Android package' if args.android else '', '; evidence:',output)
     return 0
 if __name__=='__main__':

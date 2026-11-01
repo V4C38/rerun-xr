@@ -13,8 +13,8 @@ namespace RerunXR.Presentation
     public sealed class TablePanelRenderer:MonoBehaviour
     {
         const int Rows=12,Columns=5;const float Left=-344,Width=688,ColumnWidth=118,ClockWidth=98;
-        public static readonly Vector2 PanelSize=new Vector2(720,620);
-        public static readonly Rect PanelRect=new Rect(-360,-310,720,620);
+        public static readonly Vector2 PanelSize=RerunPanelChrome.SizeForContent(new Vector2(720,620),274);
+        public static readonly Rect PanelRect=RerunPanelChrome.Bounds(PanelSize);
         public static readonly Rect TimelineInputRect=new Rect(Left,214,180,60),StartInputRect=new Rect(Left+188,214,188,60),EndInputRect=new Rect(Left+384,214,188,60),RangeButtonRect=new Rect(Left+580,214,108,60);
         public static Rect FooterButtonRect(int index)=>new Rect(Left+index*98,-282,90,60);
         static readonly Rect DataRect=new Rect(Left,-134,Width,312);
@@ -38,7 +38,7 @@ namespace RerunXR.Presentation
             startInput=Input("Start",StartInputRect);endInput=Input("End",EndInputRect);
             startInput.onEndEdit.AddListener(_=>ApplyRangeFields());endInput.onEndEdit.AddListener(_=>ApplyRangeFields());
             Button("Range",RangeButtonRect);
-            string[] names={"Previous","Next","Columns <","Columns >","Latest-at","Auto-scroll","Not-null"};
+            string[] names={"Prev","Next","Columns <","Columns >","Latest-at","Auto-scroll","Not-null"};
             for(int i=0;i<names.Length;i++){var label=Button(names[i],FooterButtonRect(i));if(i==4)fillLabel=label;if(i==5)autoLabel=label;}
             Redraw();
         }

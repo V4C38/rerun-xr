@@ -73,7 +73,7 @@ namespace RerunXR.Presentation.Connectivity
             var surface=UiButton.Create(content,name,rect,title,theme,out var label,rect.width>=160&&title!="Previous"&&title!="Next");pageObjects.Add(surface.gameObject);pageObjects.Add(label.gameObject);
             if(rect.width>=160&&title!="Previous"&&title!="Next"){
                 var glyph=new GameObject("Action icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(ActionIconGraphic));glyph.transform.SetParent(content,false);
-                var icon=glyph.GetComponent<ActionIconGraphic>();icon.Shape=ActionIconGraphic.ForAction(name);icon.color=theme.text;icon.raycastTarget=false;icon.rectTransform.anchoredPosition=new Vector2(rect.x+26,rect.center.y);icon.rectTransform.sizeDelta=new Vector2(24,24);pageObjects.Add(glyph);
+                var icon=glyph.GetComponent<ActionIconGraphic>();icon.Shape=ActionIconGraphic.ForAction(name);icon.color=theme.text;icon.raycastTarget=false;icon.rectTransform.anchoredPosition=new Vector2(rect.x+UiButton.Padding+UiButton.IconSize/2,rect.center.y);icon.rectTransform.sizeDelta=Vector2.one*UiButton.IconSize;pageObjects.Add(glyph);
             }surface.rectTransform.localPosition+=Vector3.back*2;
             controls.Add(new Control{Name=name,Rect=rect,Background=surface,Action=action});
         }

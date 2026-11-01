@@ -68,7 +68,7 @@ namespace RerunXR.Spikes.Editor
                 }
                 window.Pointer(At(table.transform,window.BackRect.center),true,true);Need(backs==1,"external Back did not invoke navigation");window.Release();window.SetBackAction(null);camera.transform.position=savedHead;Refresh(window);
                 tableObject.GetComponent<CanvasGroup>().alpha=1;
-                var previousFill=table.transform.Find("Previous").GetComponent<UnityEngine.UI.Graphic>();var idle=previousFill.color;var hoverRay=At(table.transform,TablePanelRenderer.FooterButtonRect(0).center);
+                var previousFill=table.transform.Find("Prev").GetComponent<UnityEngine.UI.Graphic>();var idle=previousFill.color;var hoverRay=At(table.transform,TablePanelRenderer.FooterButtonRect(0).center);
                 ControlHover.UpdateAll(hoverRay,false,float.PositiveInfinity);Need(previousFill.color!=idle,"table pagination has no hover feedback");
                 ControlHover.UpdateAll(hoverRay,true,float.PositiveInfinity);Need(previousFill.color==theme.selection,"table pagination has no pressed feedback");
                 var start=table.transform.position;var move=At(table.transform,window.MoveRect.center);

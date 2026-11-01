@@ -9,8 +9,8 @@ namespace RerunXR.Presentation
     /// <summary>Bounded shared chrome and pointer surface for categorical/scalar panels.</summary>
     public abstract class CategoricalPanelRenderer:MonoBehaviour
     {
-        public static readonly Vector2 PanelSize=new Vector2(720,540);
-        public static readonly Rect PanelRect=new Rect(-360,-270,720,540);
+        public static readonly Vector2 PanelSize=RerunPanelChrome.SizeForContent(new Vector2(720,540),234);
+        public static readonly Rect PanelRect=RerunPanelChrome.Bounds(PanelSize);
         public static Rect ToolbarRect(int index)=>new Rect(-338+index*96,174,88,60);
         public RerunPanelChrome Chrome{get;private set;}
         public bool Captured{get;private set;}

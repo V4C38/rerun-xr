@@ -32,8 +32,10 @@ legacy entry names remain suppressed to avoid duplicate navigation controls.
 
 ## Shared UI rules
 
-`UiButton` owns the surface and caption padding for navigation, tables and
-categorical toolbars. `RerunTheme` and `RerunPanelChrome` remain the common color,
+`UiButton` owns shared rounded surfaces, raised feedback and caption padding
+for navigation and recorded-panel toolbars, including graph, map, audio, table,
+categorical, tensor and selection controls. Navigation icons reserve their own
+space rather than relying on caption whitespace. `RerunTheme` and `RerunPanelChrome` remain the common color,
 font, surface and header sources. External Back belongs to
 `PanelWindowController`, alongside pin/minimize/close, with distance-aware visual
 and hit sizes. Controls use the same rectangles for rendering and input.
@@ -48,7 +50,19 @@ changes, pending seeks, pause and ineligible sources reset its restart latch.
 
 ## Evidence boundaries
 
-The audit renders menu pages and empty recorded panels plus both timelines. The
+The audit renders fourteen menu pages, thirteen recorded/workspace panels,
+a populated README and both timelines. Layout assertions cover 118 controls,
+including header clearance, minimum hit size, containment and overlap. Frames
+grow above existing data/control areas, and workspace fit uses those real sizes.
+The inspector, linked playback and teleoperation use larger text and standard
+60-unit controls. The group keyboard uses the same minimum targets. Production
+pointer checks cover join/leave, joystick capture/release, goal and emergency stop
+while disconnected; they dispatch local events without a robot connection. The populated README
+fixture also protects against indexing a ten-row pool after switching to its
+seven-row presentation, and checks return to the ten-row ordinary layout with
+normal typography and no stale media, including identical-text entity switches.
+Source fingerprints reject verification across mixed
+versions of the application. The
 retained plot GPU oracle covers populated recorded data; portable regressions
 cover source values, source switching and transport recovery. These checks do
 not establish physical headset readability, tracking quality, sustained playback

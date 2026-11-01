@@ -11,8 +11,8 @@ namespace RerunXR.Presentation
     /// routes pointer input alongside the plot/browser panels.</summary>
     public sealed class RecordedTextPanelRenderer:MonoBehaviour
     {
-        public static readonly Vector2 PanelSize=new Vector2(720,540);
-        public static readonly Rect PanelRect=new Rect(-360,-270,720,540);
+        public static readonly Vector2 PanelSize=RerunPanelChrome.SizeForContent(new Vector2(720,540),250);
+        public static readonly Rect PanelRect=RerunPanelChrome.Bounds(PanelSize);
         public static readonly Rect SearchRect=new Rect(-344,190,688,60);
         public static Rect FooterButtonRect(int index)=>new Rect(-344+index*174,-252,166,60);
         public uint ViewId{get;private set;}public bool Captured{get;private set;}
@@ -60,23 +60,24 @@ namespace RerunXR.Presentation
         public bool Apply(RecordedLogPage value){if(!logs||value.ViewId!=ViewId||value.RequestId!=PendingRequest)return false;RequestInFlight=false;RetryCanceledRequest=false;page=value;if(!detailMode){rows.SetCount(page.Rows.Length);rows.Scroll(-int.MaxValue);}Redraw();return true;}
         public void FinishRequest(ulong request,bool retry)
         {if(request!=PendingRequest)return;RequestInFlight=false;RetryCanceledRequest=retry;}
-        public void ShowDiagnostic(string text){documents=null;documentText=text;document=DocumentLines.Build(text,false);rows.SetCount(document.Length);Redraw();chrome.Metadata.text="Source diagnostic";}
-        public void ClearDocument(){documents=null;documentText=null;document=Array.Empty<string>();rows.SetCount(0);Redraw();chrome.Metadata.text="No document at cursor";}
+        void SetDocumentMode(bool readme){IsReadme=readme;rows=new RecycledRows(readme?7:10);if(!readme)GetComponent<ReadmeMediaPreview>()?.SetDocument("");}
+        public void ShowDiagnostic(string text){SetDocumentMode(false);documents=null;documentText=text;document=DocumentLines.Build(text,false);rows.SetCount(document.Length);Redraw();chrome.Metadata.text="Source diagnostic";}
+        public void ClearDocument(){SetDocumentMode(false);documents=null;documentText=null;document=Array.Empty<string>();rows.SetCount(0);Redraw();chrome.Metadata.text="No document at cursor";}
         string WrapDocument(string value)
         {
             var result=new System.Text.StringBuilder();
             foreach(var line in value.Split('\n')){int column=0;foreach(var word in line.Split(' ')){if(column+word.Length>(IsReadme?40:54)&&column>0){result.Append('\n');column=0;}if(column>0){result.Append(' ');column++;}result.Append(word);column+=word.Length;}result.Append('\n');}return result.ToString();
         }
-        public void Apply(RecordedDocument value){if(logs)return;IsReadme=(value.EntityPath??"").IndexOf("readme",StringComparison.OrdinalIgnoreCase)>=0;documents=null;if(documentText==value.Text&&documentType==value.MediaType)return;documentText=value.Text;documentType=value.MediaType;if(IsReadme)rows=new RecycledRows(7);if(IsReadme){var media=GetComponent<ReadmeMediaPreview>();if(media==null)media=gameObject.AddComponent<ReadmeMediaPreview>();media.SetDocument(value.Text);}
+        public void Apply(RecordedDocument value){if(logs)return;bool readme=(value.EntityPath??"").IndexOf("readme",StringComparison.OrdinalIgnoreCase)>=0;if(documentText==value.Text&&documentType==value.MediaType&&IsReadme==readme)return;SetDocumentMode(readme);documents=null;documentText=value.Text;documentType=value.MediaType;var media=GetComponent<ReadmeMediaPreview>();if(IsReadme&&media==null)media=gameObject.AddComponent<ReadmeMediaPreview>();if(media!=null)media.SetDocument(IsReadme?value.Text:"");
             document=DocumentLines.Build(WrapDocument(IsReadme?ReadmeMediaPreview.Excerpt(value.Text):value.Text),value.MediaType=="text/markdown");rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.EntityPath+(value.Truncated?" · truncated":"");}
-        public void ApplyDocuments(IEnumerable<DocumentSource> sources){if(logs)return;var value=new DocumentCollection(sources);if(documents!=null&&documentText==value.Text&&documents.SourceIds.Length==value.SourceIds.Length){bool same=true;for(int i=0;i<value.SourceIds.Length;i++)same&=documents.SourceIds[i]==value.SourceIds[i]&&documents.Rows[i]==value.Rows[i];if(same)return;}documents=value;documentText=value.Text;documentType="recorded multi-source documents";document=value.Rows;rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.SourceCount+" source documents"+(value.TruncatedSources>0?" · "+value.TruncatedSources+" truncated":"");}
+        public void ApplyDocuments(IEnumerable<DocumentSource> sources){if(logs)return;var value=new DocumentCollection(sources);if(documents!=null&&documentText==value.Text&&documents.SourceIds.Length==value.SourceIds.Length){bool same=true;for(int i=0;i<value.SourceIds.Length;i++)same&=documents.SourceIds[i]==value.SourceIds[i]&&documents.Rows[i]==value.Rows[i];if(same)return;}if(IsReadme)SetDocumentMode(false);documents=value;documentText=value.Text;documentType="recorded multi-source documents";document=value.Rows;rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.SourceCount+" source documents"+(value.TruncatedSources>0?" · "+value.TruncatedSources+" truncated":"");}
         void BackToLogs(){detailMode=false;rows.SetCount(page?.Rows.Length??0);rows.Scroll(-int.MaxValue);thirdControl.text="Severity";Redraw();}
         void Redraw(){
             chrome.GetComponent<PanelWindowController>().SetBackAction(detailMode?(Action)BackToLogs:null);
             VisibleRows=0;for(int slot=0;slot<texts.Count;slot++){
-                int index=rows.SourceIndex(slot);var text=texts[slot];bool active=index>=0;text.gameObject.SetActive(active);if(!active)continue;VisibleRows++;
+                int index=slot<rows.Capacity?rows.SourceIndex(slot):-1;var text=texts[slot];bool active=index>=0;text.gameObject.SetActive(active);if(!active)continue;VisibleRows++;
                 if(logs&&!detailMode){var row=page.Rows[index];text.richText=false;text.text=row.Level+"  "+row.EntityPath+"  "+row.Text.Replace('\n',' ');text.color=row.Rgba==null?LevelColor(row.Level):new Color32(row.Rgba[0],row.Rgba[1],row.Rgba[2],row.Rgba[3]);}
-                else{text.richText=true;text.text=document[index];text.color=theme.text;if(IsReadme){bool heading=document[index].Contains("<b>");text.fontSize=heading?33:27.5f;text.rectTransform.anchoredPosition=new Vector2(0,145-slot*46);text.rectTransform.sizeDelta=new Vector2(688,46);}}
+                else{text.richText=true;text.text=document[index];text.color=theme.text;text.fontSize=logs?theme.Size(theme.smallSize):22;text.rectTransform.anchoredPosition=new Vector2(0,145-slot*(logs?24:32));text.rectTransform.sizeDelta=new Vector2(688,logs?24:32);if(IsReadme){bool heading=document[index].Contains("<b>");text.fontSize=heading?33:27.5f;text.rectTransform.anchoredPosition=new Vector2(0,145-slot*46);text.rectTransform.sizeDelta=new Vector2(688,46);}}
             }
             if(detailMode)chrome.Metadata.text=detailRow.Level+" · "+detailRow.EntityPath+" · "+detailRow.Time;
             else if(logs)chrome.Metadata.text=Severity+" · "+(page==null?"waiting":page.Rows.Length+" recorded rows")+(Search.Length==0?"":" · "+Search);

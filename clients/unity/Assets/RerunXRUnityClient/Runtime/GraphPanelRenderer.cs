@@ -10,8 +10,8 @@ namespace RerunXR.Presentation
     /// <summary>Bounded, clipped graph panel with recycled labels and captured pan/zoom/fit.</summary>
     public sealed class GraphPanelRenderer:MonoBehaviour
     {
-        public static readonly Vector2 PanelSize=new Vector2(720,540);
-        public static readonly Rect PanelRect=new Rect(-360,-270,720,540);
+        public static readonly Vector2 PanelSize=RerunPanelChrome.SizeForContent(new Vector2(720,540),238);
+        public static readonly Rect PanelRect=RerunPanelChrome.Bounds(PanelSize);
         public static Rect ToolbarRect(int index)=>new Rect(-344+index*70,178,62,60);
         public GraphPanel Data{get;private set;}public uint ViewId=>Data?.ViewId??0;public bool Captured{get;private set;}
         public bool Interactive=>Data!=null&&isActiveAndEnabled&&GetComponent<Canvas>().enabled&&GetComponent<CanvasGroup>().alpha>.8f;
@@ -27,7 +27,7 @@ namespace RerunXR.Presentation
             var draw=new GameObject("Graph nodes and edges",typeof(RectTransform),typeof(CanvasRenderer),typeof(GraphGraphic));draw.transform.SetParent(well.transform,false);graphic=draw.GetComponent<GraphGraphic>();graphic.rectTransform.sizeDelta=graphRect.size;graphic.Owner=this;graphic.raycastTarget=false;
             for(int i=0;i<64;i++){var go=new GameObject("Recycled graph label",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));go.transform.SetParent(well.transform,false);var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.fontSize=theme.Size(12);text.color=theme.text;text.raycastTarget=false;text.richText=false;text.textWrappingMode=TextWrappingModes.NoWrap;text.overflowMode=TextOverflowModes.Ellipsis;text.alignment=TextAlignmentOptions.Center;text.enabled=false;labels.Add(text);}
             var info=new GameObject("Graph source instance",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));info.transform.SetParent(transform,false);details=info.GetComponent<TextMeshProUGUI>();details.font=font;details.fontSize=theme.Size(10);details.color=theme.text;details.richText=false;details.raycastTarget=false;details.textWrappingMode=TextWrappingModes.NoWrap;details.overflowMode=TextOverflowModes.Ellipsis;details.rectTransform.anchoredPosition=new Vector2(0,-238);details.rectTransform.sizeDelta=new Vector2(670,28);
-            var captions=new[]{"Fit","−","+"};for(int i=0;i<captions.Length;i++){var rect=ToolbarRect(i);ControlHover.Bind(RerunPanelChrome.Surface(transform,captions[i],rect,theme.title,theme.radiusChip),theme);var label=RerunPanelChrome.Label(transform,captions[i],rect,theme,18);label.alignment=TextAnchor.MiddleCenter;}
+            var captions=new[]{"Fit","−","+"};for(int i=0;i<captions.Length;i++){var rect=ToolbarRect(i);ControlHover.Bind(UiButton.Create(transform,captions[i],rect,captions[i],theme,out _,false,18),theme);}
         }
         public void Apply(GraphPanel data,string title)
         {

@@ -10,21 +10,23 @@ namespace RerunXR.Presentation
     /// <summary>Bounded selection inspector and actual per-source rate controls.</summary>
     public sealed class SelectionPanelRenderer:MonoBehaviour
     {
-        const int PageSize=7;static readonly Rect Area=new Rect(-320,-220,640,440);
-        public static readonly Rect MinusRect=new Rect(108,102,38,26),PlusRect=new Rect(152,102,38,26),InheritRect=new Rect(198,102,104,26),CloseRect=new Rect(278,182,28,26),PreviousRect=new Rect(-302,-204,72,26),NextRect=new Rect(230,-204,72,26);
+        const int PageSize=7;static readonly Rect Area=new Rect(-360,-340,720,680);
+        public static readonly Rect MinusRect=new Rect(72,154,60,60),PlusRect=new Rect(140,154,60,60),InheritRect=new Rect(208,154,128,60),CloseRect=new Rect(-336,-316,180,60),PreviousRect=new Rect(-144,-316,148,60),NextRect=new Rect(188,-316,148,60);
+        public static Rect PanelRect=>Area;
+        public static IEnumerable<Rect> ControlBounds=>new[]{MinusRect,PlusRect,InheritRect,CloseRect,PreviousRect,NextRect,TransformRect,ClassRect};
         Canvas canvas;CanvasGroup group;RerunPanelChrome chrome;RerunTheme theme;MotionSystem workspace;Text summary,rate,delivery,pageLabel;
         readonly List<Text> rows=new List<Text>();readonly Dictionary<Rect,RoundedPanelGraphic> controls=new Dictionary<Rect,RoundedPanelGraphic>();JArray components=new JArray();SourceSelection selected;EntityRate currentRate;bool shown,pending,hovered;int page;
         public event Action<uint,string> TransformSourceRequested;public event Action<string> ClassRequested;public EntityRate CurrentRate=>currentRate;
-        public static readonly Rect TransformRect=new Rect(160,68,142,26);int transformIndex;
-        public static readonly Rect ClassRect=new Rect(-302,100,92,28);
+        public static readonly Rect TransformRect=new Rect(-336,86,672,60);int transformIndex;
+        public static readonly Rect ClassRect=new Rect(-336,154,180,60);
         public event Action<int> RateStepRequested;public event Action InheritRequested,Closed;
         public SourceSelection Selection=>selected;public int RowPoolCount=>rows.Count;public int Page=>page;public bool Captured{get;private set;}public bool Visible=>canvas!=null&&canvas.enabled&&group.alpha>.8f;
-        public void Initialize(MotionSystem motion,RerunTheme value){workspace=motion;theme=value;canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;gameObject.AddComponent<GraphicRaycaster>();group=gameObject.AddComponent<CanvasGroup>();group.blocksRaycasts=false;var rect=GetComponent<RectTransform>();rect.sizeDelta=Area.size;chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Selection",Area.size);summary=RerunPanelChrome.Label(transform,"",new Rect(-302,136,570,44),theme,theme.smallSize,true);rate=RerunPanelChrome.Label(transform,"",new Rect(-200,98,296,34),theme,theme.smallSize,true);
-            Add(TransformRect,"Transform source");Add(ClassRect,"Rate class");Add(MinusRect,"−");Add(PlusRect,"+");Add(InheritRect,"Inherit");Add(CloseRect,"×");Add(PreviousRect,"Previous");Add(NextRect,"Next");pageLabel=RerunPanelChrome.Label(transform,"",new Rect(-220,-204,440,26),theme,theme.smallSize,true);pageLabel.alignment=TextAnchor.MiddleCenter;
-            delivery=RerunPanelChrome.Label(transform,"",new Rect(-302,70,450,24),theme,theme.smallSize,true);
-            for(int i=0;i<PageSize;i++)rows.Add(RerunPanelChrome.Label(transform,"",new Rect(-302,34-i*31,604,30),theme,theme.smallSize,true));
+        public void Initialize(MotionSystem motion,RerunTheme value){workspace=motion;theme=value;canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;gameObject.AddComponent<GraphicRaycaster>();group=gameObject.AddComponent<CanvasGroup>();group.blocksRaycasts=false;var rect=GetComponent<RectTransform>();rect.sizeDelta=Area.size;chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Selection",Area.size);summary=RerunPanelChrome.Label(transform,"",new Rect(-336,230,672,50),theme,16,true);rate=RerunPanelChrome.Label(transform,"",new Rect(-144,154,204,60),theme,16,true);
+            Add(TransformRect,"Transform source");Add(ClassRect,"Rate class");Add(MinusRect,"−");Add(PlusRect,"+");Add(InheritRect,"Inherit");Add(CloseRect,"Dismiss");Add(PreviousRect,"Previous");Add(NextRect,"Next");pageLabel=RerunPanelChrome.Label(transform,"",new Rect(16,-316,160,60),theme,16,true);pageLabel.alignment=TextAnchor.MiddleCenter;
+            delivery=RerunPanelChrome.Label(transform,"",new Rect(-336,48,672,30),theme,14,true);
+            for(int i=0;i<PageSize;i++)rows.Add(RerunPanelChrome.Label(transform,"",new Rect(-336,4-i*42,672,36),theme,14,true));
         }
-        void Add(Rect rect,string title){controls.Add(rect,RerunPanelChrome.Surface(transform,"Selection "+title,rect,theme.title,theme.radiusChip));var label=RerunPanelChrome.Label(transform,title,rect,theme,theme.smallSize,true);label.alignment=TextAnchor.MiddleCenter;}
+        void Add(Rect rect,string title){var surface=UiButton.Create(transform,"Selection "+title,rect,title,theme,out _,false,16);controls.Add(rect,surface);}
         public void Present(SourceSelection value){selected=value;currentRate=value.Rate;components=value.Components;shown=true;pending=false;page=0;transformIndex=0;Refresh();}
         public void SetRate(EntityRate value){currentRate=value;pending=false;Refresh();}
         public void SetPending(bool value){pending=value;Refresh();}

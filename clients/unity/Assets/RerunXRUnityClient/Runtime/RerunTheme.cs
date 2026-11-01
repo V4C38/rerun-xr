@@ -6,6 +6,7 @@ namespace RerunXR.Presentation
     [CreateAssetMenu(menuName = "Rerun XR/Theme")]
     public sealed class RerunTheme : ScriptableObject
     {
+        public const float DefaultTitleBarHeight=40,DefaultViewPadding=12;
         public Color panel = new Color32(13,13,13,255), title = new Color32(23,23,23,255);
         public Color stroke = new Color32(39,38,38,255), hover = new Color32(55,78,104,255), dataWell = Color.black;
         public Color text = new Color32(204,204,204,255), textStrong = Color.white, textSubdued = new Color32(85,85,85,255);
@@ -14,7 +15,7 @@ namespace RerunXR.Presentation
         public Color graphRange = new Color32(212,219,255,255), graphOutside = new Color32(191,191,191,255), cursor = Color.white;
         public float bodySize=12.5f, smallSize=10.5f, h3Size=16, h4Size=13, eyebrowSize=11;
         public float minimumControlSize=60, controlGap=8, panelFacingSettle=1f;
-        public float titleBarHeight=40, listItemHeight=24, viewPadding=12, panelMargin=16;
+        public float titleBarHeight=DefaultTitleBarHeight, listItemHeight=24, viewPadding=DefaultViewPadding, panelMargin=16;
         public float radiusPanel=10, radiusWell=6, radiusChip=4, hairline=1, selectionWorldWidth=.001f;
         public float settle=.45f, exit=.30f, xrScale=1.6f;
         public float baseOpacity=.85f, baseRadius=.3f, baseThickness=.002f, baseGridSpacing=.05f;

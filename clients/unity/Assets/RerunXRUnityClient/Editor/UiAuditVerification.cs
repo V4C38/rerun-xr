@@ -14,6 +14,22 @@ namespace RerunXR.Spikes.Editor {
  public static class UiAuditVerification {
   static void HideWindowControls(){foreach(var canvas in Resources.FindObjectsOfTypeAll<Canvas>())if(canvas.gameObject.scene.IsValid()&&canvas.name=="Window controls"){canvas.enabled=false;canvas.gameObject.SetActive(false);}}
   static void Layer(Transform root,int layer){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=layer;}
+  static void CheckControlRouting(Component panel,RerunTheme theme){
+   const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+   MotionSystem Ready(Transform target){var motion=target.GetComponent<MotionSystem>()??target.gameObject.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.reducedMotion=true;motion.requested=true;motion.EvaluateAt(0);motion.EvaluateAt(.1);return motion;}
+   Ray At(Transform target,Vector2 point)=>new Ray(target.TransformPoint(new Vector3(point.x,point.y,-1)),target.forward);
+   if(panel is PlaybackLinkPanel link){
+    typeof(PlaybackLinkPanel).GetField("animated",flags).SetValue(link,Ready(link.Panel));link.Open=true;int joins=0,leaves=0;link.JoinRequested+=(group,desktop,authority)=>joins++;link.LeaveRequested+=()=>leaves++;
+    link.Pointer(At(link.Panel,PlaybackLinkPanel.JoinRect.center),true,true);link.Pointer(At(link.Panel,PlaybackLinkPanel.LeaveRect.center),true,true);
+    if(joins!=1||leaves!=1)throw new Exception("Linked playback join/leave control routing failed");
+   }
+   if(panel is TeleopPad teleop){
+    Ready(teleop.Panel);typeof(TeleopPad).GetField("visible",flags).SetValue(teleop,true);teleop.SetAvailable(true,"Ready");int stops=0,goals=0;teleop.StopRequested+=()=>stops++;teleop.GoalRequested+=()=>goals++;
+    teleop.Pointer(At(teleop.Panel,new Vector2(55,20)),true,true);if(!teleop.Captured)throw new Exception("Teleop joystick capture failed");teleop.Release();if(teleop.Captured||stops!=1)throw new Exception("Teleop release did not stop");
+    teleop.SetGoal(true,"Send selected goal");teleop.Pointer(At(teleop.Panel,TeleopPad.GoalRect.center),true,true);if(goals!=1)throw new Exception("Teleop goal routing failed");
+    var stop=(Rect)typeof(TeleopPad).GetField("EmergencyStop",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);teleop.SetAvailable(false,"Disconnected");teleop.Pointer(At(teleop.Panel,stop.center),true,true);if(stops!=2)throw new Exception("Teleop emergency stop unavailable while disconnected");
+   }
+  }
   public static void Run(){
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
    var output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit");Directory.CreateDirectory(output);
@@ -38,14 +54,31 @@ namespace RerunXR.Spikes.Editor {
     }
 
     root.SetActive(false);
-    foreach(var type in new[]{typeof(TablePanelRenderer),typeof(GraphPanelRenderer),typeof(BarChartPanelRenderer),typeof(StateTimelinePanelRenderer),typeof(RecordedTextPanelRenderer),typeof(AudioPanelRenderer),typeof(SeriesPanelRenderer),typeof(ReplayWorkspacePanels),typeof(TensorPanelRenderer),typeof(PlaybackLinkPanel)}){
-     HideWindowControls();var panelObject=new GameObject(type.Name,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
+    foreach(var type in new[]{typeof(TablePanelRenderer),typeof(GraphPanelRenderer),typeof(BarChartPanelRenderer),typeof(StateTimelinePanelRenderer),typeof(RecordedTextPanelRenderer),typeof(AudioPanelRenderer),typeof(SeriesPanelRenderer),typeof(ReplayWorkspacePanels),typeof(TensorPanelRenderer),typeof(PlaybackLinkPanel),typeof(GeoMapPanelRenderer),typeof(SelectionPanelRenderer),typeof(TeleopPad)}){
+     HideWindowControls();var panelObject=type==typeof(SelectionPanelRenderer)?new GameObject(type.Name,typeof(RectTransform)):new GameObject(type.Name,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
      try{
-      panelObject.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;
+      if(panelObject.GetComponent<Canvas>()!=null)panelObject.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;
       var panel=panelObject.AddComponent(type);var initialize=type.GetMethod("Initialize");
-      var arguments=initialize.GetParameters().Select(parameter=>parameter.ParameterType==typeof(MotionSystem)?(object)panelObject.AddComponent<MotionSystem>():parameter.ParameterType==typeof(RerunTheme)?(object)theme:parameter.ParameterType==typeof(TMPro.TMP_FontAsset)?TMPro.TMP_Settings.defaultFontAsset:parameter.ParameterType==typeof(string)?"Recorded panel — long source title":parameter.ParameterType==typeof(uint)?(object)0u:parameter.ParameterType==typeof(ulong)?(object)0UL:parameter.ParameterType==typeof(long)?(object)0L:parameter.ParameterType==typeof(bool)?(object)false:parameter.ParameterType==typeof(Action<long,long>)?(object)(Action<long,long>)((a,b)=>{}):parameter.HasDefaultValue?parameter.DefaultValue:null).ToArray();
-      initialize.Invoke(panel,arguments);if(panel is ReplayWorkspacePanels browser)browser.SetFilter("");foreach(var window in PanelWindowController.Windows.ToArray())if(window!=null){var widgets=(GameObject)typeof(PanelWindowController).GetField("widgets",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(window);if(widgets!=null){widgets.SetActive(false);Layer(widgets.transform,0);}}panelObject.transform.position=Vector3.forward*.7f;panelObject.transform.localScale=Vector3.one*.0006f;Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
+      MotionSystem Workspace(){var value=panelObject.GetComponent<MotionSystem>()??panelObject.AddComponent<MotionSystem>();value.enabled=false;value.theme=theme;value.SetReducedMotion(true);return value;}
+      var arguments=initialize.GetParameters().Select(parameter=>parameter.ParameterType==typeof(Camera)?(object)camera:parameter.ParameterType==typeof(Transform)?(object)camera.transform:parameter.ParameterType==typeof(Shader)?(object)Shader.Find("RerunXR/GeoFeatures"):parameter.ParameterType==typeof(Func<ulong,Texture>)?(object)(Func<ulong,Texture>)(_=>Texture2D.blackTexture):parameter.ParameterType==typeof(MotionSystem)?(object)Workspace():parameter.ParameterType==typeof(RerunTheme)?(object)theme:parameter.ParameterType==typeof(TMPro.TMP_FontAsset)?TMPro.TMP_Settings.defaultFontAsset:parameter.ParameterType==typeof(string)?"Recorded panel — long source title":parameter.ParameterType==typeof(uint)?(object)0u:parameter.ParameterType==typeof(ulong)?(object)0UL:parameter.ParameterType==typeof(long)?(object)0L:parameter.ParameterType==typeof(bool)?(object)false:parameter.ParameterType==typeof(Action<long,long>)?(object)(Action<long,long>)((a,b)=>{}):parameter.HasDefaultValue?parameter.DefaultValue:null).ToArray();
+      initialize.Invoke(panel,arguments);foreach(var canvas in panelObject.GetComponentsInChildren<Canvas>()){canvas.enabled=true;var group=canvas.GetComponent<CanvasGroup>();if(group!=null)group.alpha=1;}if(panel is PlaybackLinkPanel)((Canvas)type.GetField("chipCanvas",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(panel)).enabled=false;if(panel is TeleopPad) ((Canvas)type.GetField("collapsedCanvas",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(panel)).enabled=false;if(panel is ReplayWorkspacePanels browser)browser.SetFilter("");CheckControlRouting(panel,theme);foreach(var caption in panelObject.GetComponentsInChildren<UiButtonCaption>())caption.Refresh();foreach(var window in PanelWindowController.Windows.ToArray())if(window!=null){var widgets=(GameObject)typeof(PanelWindowController).GetField("widgets",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(window);if(widgets!=null){widgets.SetActive(false);Layer(widgets.transform,0);}}panelObject.transform.position=Vector3.forward*.7f;panelObject.transform.localScale=Vector3.one*.0006f;Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
       var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,type.Name+"-empty.png"),pixels.EncodeToPNG());
+      if(panel is PlaybackLinkPanel link){
+       typeof(PlaybackLinkPanel).GetMethod("EditGroup",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(link,null);Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
+       previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,"linked-keyboard.png"),pixels.EncodeToPNG());
+       foreach(var key in link.KeyboardControlBounds)if(key.width<60||key.height<60||!PlaybackLinkPanel.PanelRect.Contains(key.center))throw new Exception("Linked keyboard control undersized or clipped");
+      }
+      if(panel is RecordedTextPanelRenderer documentPanel){
+       documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(new JObject{["entity_idx"]=1,["entity_path"]="/README",["text"]="# Example recording\n\nExplore the recorded scene. Use the timeline to play, seek and inspect samples.\n\n![Preview](resource:RerunXR/Brand/AppIcon)",["media_type"]="text/markdown",["truncated"]=false}));
+       typeof(ReadmeMediaPreview).GetMethod("LateUpdate",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(panelObject.GetComponent<ReadmeMediaPreview>(),null);Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
+       previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,"readme.png"),pixels.EncodeToPNG());
+       var ordinary=new JObject{["entity_idx"]=1,["entity_path"]="/document",["text"]=string.Join("\n",Enumerable.Repeat("A normal document row",14)),["media_type"]="text/markdown",["truncated"]=false};
+       documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(ordinary));
+       if(documentPanel.IsReadme||documentPanel.VisibleRows!=10||documentPanel.GraphicAt(7).fontSize!=22||documentPanel.GraphicAt(7).rectTransform.anchoredPosition.y!=-79)throw new Exception("README to document transition retained the excerpt layout");
+       foreach(var image in panelObject.GetComponentsInChildren<RawImage>(true))if(image.gameObject.activeSelf)throw new Exception("README media leaked into an ordinary document");
+       ordinary["entity_path"]="/README";documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(ordinary));ordinary["entity_path"]="/document";documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(ordinary));
+       if(documentPanel.IsReadme||documentPanel.VisibleRows!=10)throw new Exception("Equal-text entity switch did not restore ordinary document rows");
+      }
      }finally{UnityEngine.Object.DestroyImmediate(panelObject);}
     }
 
@@ -55,7 +88,7 @@ namespace RerunXR.Spikes.Editor {
      foreach(bool wrist in new[]{false,true}){
       HideWindowControls();var panelObject=new GameObject("Timeline audit",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
       try{
-       panelObject.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;var panel=panelObject.AddComponent<TimelinePanel>();panel.CompactWrist=wrist;panel.Initialize(presenter,panelObject.GetComponent<CanvasGroup>());panelObject.transform.position=Vector3.forward*.7f;panelObject.transform.localScale=Vector3.one*(wrist?.00024f:.0006f);Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
+       if(panelObject.GetComponent<Canvas>()!=null)panelObject.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;var panel=panelObject.AddComponent<TimelinePanel>();panel.CompactWrist=wrist;panel.Initialize(presenter,panelObject.GetComponent<CanvasGroup>());panelObject.transform.position=Vector3.forward*.7f;panelObject.transform.localScale=Vector3.one*(wrist?.00024f:.0006f);Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
        var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,wrist?"wrist-timeline.png":"timeline.png"),pixels.EncodeToPNG());
       }finally{UnityEngine.Object.DestroyImmediate(panelObject);}
      }

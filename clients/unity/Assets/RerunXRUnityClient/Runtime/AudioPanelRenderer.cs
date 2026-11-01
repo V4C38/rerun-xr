@@ -10,8 +10,8 @@ namespace RerunXR.Presentation
     /// Eight recycled source rows share the original Audio view, including independently authored members.
     public sealed class AudioPanelRenderer:MonoBehaviour
     {
-        public static readonly Vector2 PanelSize=new Vector2(720,540);
-        public static readonly Rect PanelRect=new Rect(-360,-270,720,540);
+        public static readonly Vector2 PanelSize=RerunPanelChrome.SizeForContent(new Vector2(720,540),234);
+        public static readonly Rect PanelRect=RerunPanelChrome.Bounds(PanelSize);
         public static Rect ToolbarRect(int index)=>new Rect(-344+index*114,174,106,60);
         const float WaveLeft=-138,WaveWidth=480,RowHeight=40,FirstY=140;
         public uint ViewId{get;private set;}public bool Captured{get;private set;}
@@ -29,7 +29,7 @@ namespace RerunXR.Presentation
             var wave=new GameObject("Original source extrema",typeof(RectTransform),typeof(CanvasRenderer),typeof(AudioWaveGraphic));wave.transform.SetParent(well.transform,false);graphic=wave.GetComponent<AudioWaveGraphic>();graphic.Owner=this;graphic.rectTransform.sizeDelta=new Vector2(688,334);graphic.raycastTarget=false;
             for(int i=0;i<8;i++){labels[i]=Text("Recycled audio source",new Rect(-344,FirstY-i*RowHeight-14,198,28),theme.text);}
             details=Text("Original audio provenance",new Rect(-344,-248,688,28),theme.textSubdued);
-            string[] buttons={"Fit","−","+","Mute","Volume −","Volume +"};for(int i=0;i<buttons.Length;i++){var rect=ToolbarRect(i);ControlHover.Bind(RerunPanelChrome.Surface(transform,buttons[i],rect,theme.title,theme.radiusChip),theme);RerunPanelChrome.Label(transform,buttons[i],rect,theme,16);}
+            string[] buttons={"Fit","−","+","Mute","Volume −","Volume +"};for(int i=0;i<buttons.Length;i++){var rect=ToolbarRect(i);ControlHover.Bind(UiButton.Create(transform,buttons[i],rect,buttons[i],theme,out _,false,16),theme);}
         }
         TMP_Text Text(string name,Rect rect,Color color){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));go.transform.SetParent(transform,false);var text=go.GetComponent<TextMeshProUGUI>();text.font=font;text.fontSize=theme.Size(theme.smallSize);text.color=color;text.richText=false;text.raycastTarget=false;text.textWrappingMode=TextWrappingModes.NoWrap;text.overflowMode=TextOverflowModes.Ellipsis;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;return text;}
         public void Apply(RecordedAudio[] value,string[] sourcePaths,string title)

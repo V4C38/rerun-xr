@@ -32,6 +32,7 @@ namespace RerunXR.Spikes.Editor
             {
                 var rect=controls[i];
                 Need(rect.width>=60&&rect.height>=60,name+" undersized control "+i+": "+rect);
+                Need(rect.yMax<=bounds.yMax-RerunTheme.DefaultTitleBarHeight-RerunTheme.DefaultViewPadding,name+" control intrudes into title or header padding "+i);
                 Need(rect.xMin>=bounds.xMin&&rect.xMax<=bounds.xMax&&rect.yMin>=bounds.yMin&&rect.yMax<=bounds.yMax,name+" clipped control "+i);
                 for(int j=0;j<i;j++)Need(!rect.Overlaps(controls[j]),name+" overlapping controls "+i+"/"+j);
             }
@@ -76,6 +77,9 @@ namespace RerunXR.Spikes.Editor
                 controls+=CheckLayout("graph",GraphPanelRenderer.PanelRect,Enumerable.Range(0,3).Select(GraphPanelRenderer.ToolbarRect));
                 controls+=CheckLayout("geo",GeoMapPanelRenderer.PanelRect,Enumerable.Range(0,3).Select(GeoMapPanelRenderer.ToolbarRect));
                 controls+=CheckLayout("audio",AudioPanelRenderer.PanelRect,Enumerable.Range(0,6).Select(AudioPanelRenderer.ToolbarRect));
+                controls+=CheckLayout("linked playback",PlaybackLinkPanel.PanelRect,PlaybackLinkPanel.ControlBounds);
+                controls+=CheckLayout("teleoperation",TeleopPad.PanelRect,TeleopPad.ControlBounds);
+                controls+=CheckLayout("selection",SelectionPanelRenderer.PanelRect,SelectionPanelRenderer.ControlBounds);
                 controls+=CheckLayout("categorical",CategoricalPanelRenderer.PanelRect,Enumerable.Range(0,7).Select(CategoricalPanelRenderer.ToolbarRect));
                 var font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");Need(font!=null,"packaged TMP font unavailable");
                 var tensor=tensorObject.AddComponent<TensorPanelRenderer>();tensor.enabled=false;tensor.Initialize(theme,font!,null!);

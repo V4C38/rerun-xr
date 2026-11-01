@@ -12,7 +12,7 @@ namespace RerunXR.Presentation
         {var item=graphic.gameObject.GetComponent<ControlHover>()??graphic.gameObject.AddComponent<ControlHover>();item.graphic=graphic;item.theme=theme;item.idle=graphic.color;if(!controls.Contains(item))controls.Add(item);return graphic;}
         public static Text Button(Text label,RerunTheme theme)
         {
-            var rect=label.rectTransform;var fill=RerunPanelChrome.Surface(rect.parent,label.name+" feedback",new Rect(rect.anchoredPosition-rect.sizeDelta/2,rect.sizeDelta),theme.title,theme.radiusChip);fill.transform.SetSiblingIndex(label.transform.GetSiblingIndex());Bind(fill,theme);return label;
+            Bind(UiButton.Decorate(label,theme),theme);return label;
         }
         void OnEnable(){if(!controls.Contains(this))controls.Add(this);}
         void OnDisable(){controls.Remove(this);if(graphic!=null)graphic.color=idle;}

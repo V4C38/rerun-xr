@@ -4,14 +4,36 @@ namespace RerunXR.Presentation {
  /// <summary>Shared button geometry. Content and interaction use the same bounds.</summary>
  public static class UiButton {
   public const float Padding=12,IconSize=24,IconGap=12;
-  public static RoundedPanelGraphic Create(Transform parent,string name,Rect bounds,string caption,RerunTheme theme,out Text label,bool reserveIcon=false,float fontSize=18){
+  public static RoundedPanelGraphic Surface(Transform parent,string name,Rect bounds,RerunTheme theme){
    var surface=RerunPanelChrome.Surface(parent,name,bounds,theme.title,theme.radiusChip);
    surface.gameObject.AddComponent<RaisedButtonFeedback>().Theme=theme;
+   return surface;
+  }
+  public static RoundedPanelGraphic Decorate(Text label,RerunTheme theme){
+   var rect=label.rectTransform;
+   var surface=Surface(rect.parent,label.name+" feedback",new Rect(rect.anchoredPosition-rect.sizeDelta/2,rect.sizeDelta),theme);
+   surface.transform.SetSiblingIndex(label.transform.GetSiblingIndex());
+   float padding=rect.sizeDelta.x>=60?(rect.sizeDelta.x<120?8:Padding):0;
+   rect.sizeDelta=new Vector2(Mathf.Max(0,rect.sizeDelta.x-2*padding),rect.sizeDelta.y);label.gameObject.AddComponent<UiButtonCaption>().Initialize(label);return surface;
+  }
+  public static RoundedPanelGraphic Create(Transform parent,string name,Rect bounds,string caption,RerunTheme theme,out Text label,bool reserveIcon=false,float fontSize=18){
+   var surface=Surface(parent,name,bounds,theme);
    float padding=bounds.width<120?8:Padding;
    float left=reserveIcon?padding+IconSize+IconGap:padding;
    label=RerunPanelChrome.Label(parent,caption,new Rect(bounds.x+left,bounds.y+2,Mathf.Max(0,bounds.width-left-padding),bounds.height-4),theme,fontSize);
-   label.alignment=TextAnchor.MiddleCenter;
+   label.alignment=TextAnchor.MiddleCenter;label.gameObject.AddComponent<UiButtonCaption>().Initialize(label);
    return surface;
+  }
+ }
+ /// <summary>Fit changing captions without allowing text to paint over an adjacent icon.</summary>
+ public sealed class UiButtonCaption:MonoBehaviour {
+  Text label;int maximum;string previous;float width=-1;
+  public void Initialize(Text value){label=value;maximum=value.fontSize;Refresh();}
+  void LateUpdate(){Refresh();}
+  public void Refresh(){
+   if(label==null||previous==label.text&&Mathf.Approximately(width,label.rectTransform.rect.width))return;
+   previous=label.text;width=label.rectTransform.rect.width;label.resizeTextForBestFit=false;label.horizontalOverflow=HorizontalWrapMode.Wrap;
+   for(int size=maximum;size>=12;size--){label.fontSize=size;var settings=label.GetGenerationSettings(Vector2.zero);if(label.cachedTextGeneratorForLayout.GetPreferredWidth(label.text,settings)/label.pixelsPerUnit<=width)break;}
   }
  }
 }

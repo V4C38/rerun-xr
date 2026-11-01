@@ -96,6 +96,8 @@ namespace RerunXR.Presentation
             if(rim!=null)rim.color=selected?theme.selection:hover?theme.focus:theme.stroke;
             if(titleSurface!=null)titleSurface.color=hover?theme.hover:theme.title;
         }
+        public static Vector2 SizeForContent(Vector2 minimum,float highestContentEdge)=>new Vector2(minimum.x,Mathf.Max(minimum.y,2*(highestContentEdge+RerunTheme.DefaultTitleBarHeight+RerunTheme.DefaultViewPadding)));
+        public static Rect Bounds(Vector2 size)=>new Rect(-size.x/2,-size.y/2,size.x,size.y);
         public static Rect Inset(Rect rect,float amount)=>new Rect(rect.x+amount,rect.y+amount,rect.width-2*amount,rect.height-2*amount);
         public static RoundedPanelGraphic Surface(Transform parent,string name,Rect rect,Color color,float radius=0)
         {
@@ -106,11 +108,11 @@ namespace RerunXR.Presentation
         {
             var go=new GameObject("Rerun label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);
             var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
-            if(value=="<"||value==">"||value=="Previous"||value=="Next"||value=="Page up"||value=="Page down")
+            if(value=="<"||value==">"||(value=="Previous"||value=="Prev")||value=="Next"||value=="Page up"||value=="Page down")
             {
                 var arrow=new GameObject("Navigation icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(NavigationArrowGraphic));arrow.transform.SetParent(go.transform,false);
-                var graphic=arrow.GetComponent<NavigationArrowGraphic>();graphic.Direction=value=="<"||value=="Previous"?Vector2.left:value=="Page up"?Vector2.up:value=="Page down"?Vector2.down:Vector2.right;graphic.color=theme.text;graphic.raycastTarget=false;graphic.rectTransform.sizeDelta=new Vector2(20,20);graphic.rectTransform.anchoredPosition=value=="<"||value==">"?Vector2.zero:new Vector2(-rect.width*.5f+16,0);
-                if(value=="<"||value==">")text.text="";else{text.text="        "+value;}
+                var graphic=arrow.GetComponent<NavigationArrowGraphic>();graphic.Direction=value=="<"||(value=="Previous"||value=="Prev")?Vector2.left:value=="Page up"?Vector2.up:value=="Page down"?Vector2.down:Vector2.right;graphic.color=theme.text;graphic.raycastTarget=false;graphic.rectTransform.sizeDelta=new Vector2(20,20);graphic.rectTransform.anchoredPosition=value=="<"||value==">"?Vector2.zero:new Vector2(-rect.width*.5f-2,0);
+                if(value=="<"||value==">")text.text="";else{rect.x+=28;rect.width-=28;}
             }
             text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;return text;
         }

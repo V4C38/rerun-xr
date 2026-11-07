@@ -44,6 +44,15 @@ def main():
     stage.mkdir()
     project = Path('clients/unity').resolve()
     original_runtime = runtime_identity(project)
+    audit = builds / 'ui-audit'
+    apk = audit / 'android/audio/rerun-xr-replay.apk'
+    qualification = json.loads((audit / 'bundled-apk.json').read_text())
+    assert qualification['result'] == 'passed' and digest(apk) == qualification['apk_sha256']
+    qualified = {str(Path(name).resolve()): value for name, value in json.loads((audit / 'source-identity.json').read_text())['files'].items()}
+    for relative, value in original_runtime.items():
+        path = project / relative
+        if path.suffix in {'.cs', '.shader', '.compute', '.hlsl', '.cginc'}:
+            assert qualified.get(str(path)) == value, f'Runtime code differs from the qualified APK: {relative}'
     configuration = json.loads((Path.home() / '.config/rerun-xr/workspace.json').read_text())
     editor = development / 'Applications/Unity' / configuration['unity_version'] / 'Unity.app/Contents/MacOS/Unity'
     spec = importlib.util.spec_from_file_location('review_source_snapshot', 'scripts/verify-image-owners.py')
@@ -106,7 +115,7 @@ def main():
                   commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), apk=str(apk),
                   apk_sha256=qualification['apk_sha256'], duration_seconds=round(total, 2), frame_count=len(frames),
                   chapters=chapters, screenshots=[dict(file=name, caption=caption) for name, _, caption in selected],
-                  video_sha256=digest(video), runtime_sources_unchanged=True, installation='Deferred until explicitly requested')
+                  video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Deferred until explicitly requested')
     (output / 'review.json').write_text(json.dumps(review, indent=2) + '\n')
     links = ''.join(f'<figure><a href="{name}"><img src="{name}" alt="{html.escape(caption)}"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name, _, caption in selected)
     chapter_list = ''.join(f'<li><button onclick="const v=document.querySelector(\'video\');v.currentTime={item["seconds"]};v.play()">{int(item["seconds"]) // 60:02d}:{int(item["seconds"]) % 60:02d} — {html.escape(item["title"])}</button></li>' for item in chapters)
@@ -114,6 +123,7 @@ def main():
 <style>body{{margin:40px auto;padding:0 24px;max-width:1200px;background:#171616;color:#f1efeb;font:16px system-ui}}h1{{font-size:32px}}p{{color:#bbb}}video{{width:100%;max-height:75vh;background:black;border-radius:12px}}section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}}figure{{margin:0}}img{{width:100%;border-radius:8px}}figcaption{{padding:10px 0}}button{{background:#292828;color:#f1efeb;border:1px solid #555;padding:10px;border-radius:6px;cursor:pointer}}ul{{display:flex;gap:12px;list-style:none;padding:0;flex-wrap:wrap}}a{{color:#b58cff}}</style>
 <h1>Rerun XR — Review Data</h1><p>Unity-rendered application walkthrough. Scripted interactions; not physical-headset footage.</p>
 <video controls preload="metadata" src="walkthrough.mp4"></video><ul>{chapter_list}</ul><section>{links}</section>
+<p><a href="{html.escape(os.path.relpath(apk, output))}">Qualified APK — install when requested</a></p>
 <p>Build: <code>{qualification['apk_sha256'][:16]}</code> · Source: <code>{review['commit'][:8]}</code> · HMD installation deferred.</p></html>''')
     shutil.copy2(stage / 'capture.log', output / 'capture.log')
     shutil.copy2(stage / 'capture.json', output / 'capture.json')

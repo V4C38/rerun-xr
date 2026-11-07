@@ -88,6 +88,8 @@ work without asking for approval again.
   under `/Volumes/M2_EXT_1/Development/Review Data` containing a short walkthrough
   video and a few selected screenshots. Internal test builds do not require a
   new review package.
+- After build qualification, run `scripts/dev run -- python3 scripts/create-review.py`
+  to create the review package without rebuilding or installing the APK.
 - The video must always show these three parts, in order:
   1. The startup / launch screen.
   2. The tutorial flow.

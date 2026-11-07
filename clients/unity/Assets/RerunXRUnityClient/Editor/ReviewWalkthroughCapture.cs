@@ -22,11 +22,11 @@ namespace RerunXR.Spikes.Editor
         static readonly List<object> chapters=new List<object>();
         static PreferenceVerificationScope preferences;
         static RenderTexture target;static Texture2D pixels;
-        static double start,nextFrame,entered,deadline;static int index,menuStage=-1;
+        static double start,nextFrame,entered;static int index,menuStage=-1;
         static bool initialized,dragging,dragReleased;static Ray dragRay;
         static TutorialStep observed=(TutorialStep)(-1);
         static string Folder=>Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_CAPTURE");
-        static ReviewWalkthroughCapture(){EditorApplication.update+=Update;}
+        static ReviewWalkthroughCapture(){if(SessionState.GetBool(Key,false))preferences=new PreferenceVerificationScope();EditorApplication.update+=Update;}
         public static void Run()
         {
             if(string.IsNullOrEmpty(Folder))throw new InvalidOperationException("RERUN_XR_REVIEW_CAPTURE is required");
@@ -35,7 +35,7 @@ namespace RerunXR.Spikes.Editor
             Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
             preferences=new PreferenceVerificationScope();EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
             var owner=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();owner.token="";owner.endpoint="ws://127.0.0.1:1/ws";
-            SessionState.SetBool(Key,true);deadline=EditorApplication.timeSinceStartup+240;EditorApplication.isPlaying=true;
+            SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(4).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Click(WorkspacePresenter p,Transform frame,Rect bounds)
         {
@@ -69,7 +69,7 @@ namespace RerunXR.Spikes.Editor
         {
             if(!SessionState.GetBool(Key,false)||!EditorApplication.isPlaying)return;
             try{
-                double now=EditorApplication.timeSinceStartup;if(now>deadline)throw new TimeoutException("Review walkthrough timed out");
+                double now=EditorApplication.timeSinceStartup;if(DateTime.UtcNow.Ticks>long.Parse(SessionState.GetString(Key+"deadline","0")))throw new TimeoutException("Review walkthrough timed out");
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.Onboarding==null)return;
                 if(!initialized){
                     p.GetComponent<TimelinePointerInput>().enabled=false;foreach(var b in p.view.GetComponents<Behaviour>())if(b.GetType().Name.Contains("TrackedPoseDriver"))b.enabled=false;

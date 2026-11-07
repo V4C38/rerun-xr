@@ -68,3 +68,35 @@ work without asking for approval again.
   `scripts/dev run -- python3 scripts/verify-local.py --existing-build` when using
   an already qualified, unchanged native host. Rebuild native code first if it
   changed. Report physical headset checks separately from software evidence.
+
+# Checkpoint commits
+
+- Make checkpoint commits throughout implementation. Do not leave a long task's
+  work uncommitted until the end.
+- Commit each coherent, working change after its relevant checks, and create a
+  checkpoint before a long build, validation run, or deployment step. For work
+  that must remain incomplete, use an explicit WIP commit with a clear account
+  of what remains; do not describe it as complete or validated.
+- Keep commits focused and descriptive. Preserve unrelated user changes and do
+  not commit secrets, generated compiler outputs, or disposable review frames.
+- When the user has authorized pushing, push checkpoints during the task and
+  report their commit IDs. Do not wait until the final response to save all work.
+
+# Review media for user-review builds
+
+- Every build intended for the user's review must have one easy-to-find folder
+  under `/Volumes/M2_EXT_1/Development/Review Data` containing a short walkthrough
+  video and a few selected screenshots. Internal test builds do not require a
+  new review package.
+- The video must always show these three parts, in order:
+  1. The startup / launch screen.
+  2. The tutorial flow.
+  3. A short walkthrough of the normal main menu outside the tutorial.
+- Capture real application rendering and transitions. Clearly identify Unity
+  captures versus physical-headset recordings; do not present a slideshow or
+  fabricated animation as an application recording.
+- Include a short index with the build/commit identity, APK location, screenshot
+  captions, and video chapter times. Link the folder and video in the handoff.
+- Inspect the selected screenshots and the encoded video before handing them
+  over. Remove disposable raw capture frames after the review video is verified,
+  while preserving the review package and its build provenance.

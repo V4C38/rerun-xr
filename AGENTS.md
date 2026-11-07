@@ -62,6 +62,11 @@ work without asking for approval again.
   `scripts/dev run -- python3 scripts/verify-ui.py --android` on the final code.
   This gates Python lifecycle tests, the managed loop policy, production UI
   renders, hand/eye input, window controls, layout bounds and Android packaging.
+- After fixing a failed check, rerun the affected suites and their actual
+  dependents. When software checks on the completed code have passed separately,
+  `scripts/dev run -- python3 scripts/verify-ui.py --package-only` builds and
+  inspects the APK without restarting those checks; it does not claim to rerun
+  software verification. Preserve and report the separate evidence.
 - Inspect the generated screenshots. Passing geometry assertions alone does not
   establish readable text, sensible icon spacing or balanced layouts.
 - Retain the portable replay/source-switching regressions through
@@ -69,18 +74,31 @@ work without asking for approval again.
   an already qualified, unchanged native host. Rebuild native code first if it
   changed. Report physical headset checks separately from software evidence.
 
-# Checkpoint commits
+# Milestone workflow and commits
 
-- Make checkpoint commits throughout implementation. Do not leave a long task's
-  work uncommitted until the end.
-- Commit each coherent, working change after its relevant checks, and create a
-  checkpoint before a long build, validation run, or deployment step. For work
-  that must remain incomplete, use an explicit WIP commit with a clear account
-  of what remains; do not describe it as complete or validated.
+For a milestone or large change, follow this order:
+
+1. Complete all implementation changes in the milestone.
+2. Run the relevant checks on the completed changes. Fix failures, rerun the
+   affected checks and their actual dependents, and finish required qualification.
+   Preserve valid results for unchanged inputs; do not restart every passed suite
+   after each small test-harness fix or retry.
+3. Create and inspect the walkthrough video and selected review screenshots.
+4. Create the milestone commit and push it. Bind the existing review media to
+   that commit after checking its source, APK and video hashes.
+
+- Use one coherent final commit per milestone. Do not commit every small fix,
+  test failure, retry or build invocation.
+- For genuinely long work, use an occasional substantial checkpoint only when
+  needed to protect incomplete work before an interruption, risky operation or
+  handoff. Label it WIP, explain what remains, and do not claim it is validated.
+  A validation retry alone is not a checkpoint milestone.
+- Do not leave an entire long task unsaved, but avoid excessive commit churn.
+  If the user requests consolidation, fold the task's WIP commits into its final
+  milestone commit and use a lease when pushing rewritten history.
 - Keep commits focused and descriptive. Preserve unrelated user changes and do
-  not commit secrets, generated compiler outputs, or disposable review frames.
-- When the user has authorized pushing, push checkpoints during the task and
-  report their commit IDs. Do not wait until the final response to save all work.
+  not commit secrets, compiler outputs, disposable frames or unrelated artifacts.
+- When pushing is authorized, push the completed milestone and report its ID.
 
 # Review media for user-review builds
 
@@ -90,6 +108,13 @@ work without asking for approval again.
   new review package.
 - After build qualification, run `scripts/dev run -- python3 scripts/create-review.py`
   to create the review package without rebuilding or installing the APK.
+- Create and inspect the walkthrough video and selected screenshots BEFORE
+  creating the final user-review commit. This order is mandatory. If review
+  reveals an issue, fix it and refresh the required checks/media before committing.
+- After the final commit, run
+  `scripts/dev run -- python3 scripts/create-review.py --bind-commit` to attach
+  its identity to the existing media. Binding must verify the qualified runtime,
+  APK and video hashes; it must not re-record or replace the video after commit.
 - The video must always show these three parts, in order:
   1. The startup / launch screen.
   2. The tutorial flow.

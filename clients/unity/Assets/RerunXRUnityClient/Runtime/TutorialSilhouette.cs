@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
             if(owner==null||quad==null)return;quad.SetActive(Visible&&owner.Ready&&owner.motion.ContentReady);if(!quad.activeSelf)return;
             var camera=owner.view;float height=2*.25f*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f);quad.GetComponent<RectTransform>().sizeDelta=new Vector2(height*Mathf.Max(camera.aspect,1.5f)*1.5f,height*1.5f);
             Render(left,Camera.StereoscopicEye.Left);if(camera.stereoEnabled)Render(right,Camera.StereoscopicEye.Right);else Graphics.Blit(left,right);
-            outline.SetColor("_Accent",owner.theme.tutorialAccent);outline.SetFloat("_Progress",Progress);
+            outline.SetColor("_Accent",owner.theme.tutorialAccent);outline.SetFloat("_Progress",Progress);float stroke=Mathf.Tan(owner.theme.tutorialStrokeDegrees*Mathf.Deg2Rad*.5f)/Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f);outline.SetVector("_StrokeUV",new Vector4(stroke/Mathf.Max(.1f,camera.aspect),stroke,0,0));
             var center=camera.WorldToViewportPoint(owner.MapBase.Center);outline.SetVector("_Center",new Vector4(center.x,center.y,0,0));
         }
         void Render(RenderTexture target,Camera.StereoscopicEye eye){

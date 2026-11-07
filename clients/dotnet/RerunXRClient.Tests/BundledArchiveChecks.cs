@@ -45,13 +45,13 @@ static class BundledArchiveChecks
                 using var compressor=new Compressor(10);if(window!=0)compressor.SetParameter(ZSTD_cParameter.ZSTD_c_windowLog,window);compressor.SetParameter(ZSTD_cParameter.ZSTD_c_checksumFlag,1);
                 byte[] compressed=compressor.Wrap(raw.ToArray()).ToArray();if(mutate!=null)compressed=mutate(compressed);
                 string archive=Path.Combine(root,name+".zst"),destination=Path.Combine(root,name);File.WriteAllBytes(archive,compressed);
-                bool succeeded=false;
-                try { BundledReplayArchive.Extract(archive,destination,compressed.Length,Hash(compressed),total??files.Sum(f=>(long)f.Item2.Length),Hash(manifest),cancellation);succeeded=true; }
+                bool succeeded=false;var reported=new List<double>();
+                try { BundledReplayArchive.Extract(archive,destination,compressed.Length,Hash(compressed),total??files.Sum(f=>(long)f.Item2.Length),Hash(manifest),cancellation,value=>reported.Add(value));succeeded=true; }
                 catch(Exception error) when(!accept && (error is IOException||error is InvalidDataException||error is OperationCanceledException||error is ZstdException))
                 { if(name=="large-window")Check(error.Message.Contains("memory",StringComparison.OrdinalIgnoreCase)||error.Message.Contains("window",StringComparison.OrdinalIgnoreCase),"Oversized window did not fail at decoder admission: "+error.Message); }
                 Check(succeeded==accept,"Bundle admission differed: "+name);
                 if(!accept)Check(!Directory.Exists(destination),"Failed bundle left partial content: "+name);
-                else Check(File.ReadAllBytes(Path.Combine(destination,"blobs/original.pack")).SequenceEqual(payload),"Original package bits changed");
+                else {Check(reported.Count>=4&&reported[^1]==1&&reported.All(v=>v>=0&&v<=1)&&reported.Zip(reported.Skip(1)).All(pair=>pair.First<=pair.Second),"Extraction progress is not measured, monotonic and complete");Check(File.ReadAllBytes(Path.Combine(destination,"blobs/original.pack")).SequenceEqual(payload),"Original package bits changed");}
             }
             Case("valid",valid,true);
             Case("traversal",new[]{("manifest.json",manifest),("../escape",payload)},false);

@@ -1,0 +1,34 @@
+using System.Linq;
+using UnityEngine;
+namespace RerunXR.Presentation {
+ public sealed partial class OnboardingController {
+  float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;
+  float AngularWidth(Vector3 point,float degrees)=>2*Mathf.Max(.05f,Vector3.Distance(owner.view.transform.position,point))*Mathf.Tan(degrees*Mathf.Deg2Rad*.5f);
+  bool HighlightReady(Transform frame){
+   if(!frame.gameObject.activeInHierarchy)return false;
+   if(Step==TutorialStep.Introduction)return elapsed>=3&&!introLeaving;
+   if(Step==TutorialStep.Move)return owner.motion.Visibility==WorkspaceVisibility.Shown&&owner.motion.ContentReady;
+   if(Step==TutorialStep.Welcome||Step==TutorialStep.Library||Step==TutorialStep.Go2||Step==TutorialStep.Finish)return owner.ConnectionWizard.Interactive;
+   var driver=frame.GetComponent<MotionSystem>();if(driver!=null&&!driver.Interactive)return false;
+   var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Target!=null&&(frame==w.Target||frame.IsChildOf(w.Target)||frame==w.ControlFrame));return window==null||window.ContentInteractive;
+  }
+  void UpdateAnnotation(Transform frame,Rect bounds,bool spatial){
+   var camera=owner.view;var head=camera.transform;callout.text=Copy(Step);
+   float width=Mathf.Clamp(callout.preferredWidth+32,120,420),height=52;
+   var surface=calloutRoot.transform.Find("Annotation surface").GetComponent<RectTransform>();surface.pivot=Vector2.zero;surface.anchoredPosition=Vector2.zero;surface.sizeDelta=new Vector2(width,height);
+   callout.rectTransform.pivot=Vector2.zero;callout.rectTransform.anchoredPosition=new Vector2(16,6);callout.rectTransform.sizeDelta=new Vector2(width-32,height-12);
+   Vector3 center=spatial?owner.MapBase.Center:frame.TransformPoint(bounds.center);float depth=Mathf.Clamp(camera.WorldToViewportPoint(center).z,.45f,2.5f),scale=.001f*depth/.8f;calloutRoot.transform.localScale=Vector3.one*scale;
+   float vh=2*depth*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f),vw=vh*camera.aspect;var size=new Vector2(width*scale/vw,height*scale/vh);
+   var rect=new Rect(1,1,-1,-1);float x0=1,y0=1,x1=0,y1=0;
+   for(int i=0;i<4;i++){var world=spatial?center+head.right*((i%2==0?-1:1)*owner.MapBase.WorldRadius)+head.up*((i<2?-1:1)*owner.MapBase.WorldRadius*.4f):frame.TransformPoint(new Vector3(i%2==0?bounds.xMin:bounds.xMax,i<2?bounds.yMin:bounds.yMax,0));var v=camera.WorldToViewportPoint(world);x0=Mathf.Min(x0,v.x);x1=Mathf.Max(x1,v.x);y0=Mathf.Min(y0,v.y);y1=Mathf.Max(y1,v.y);}
+   rect=Rect.MinMaxRect(x0,y0,x1,y1);float gap=.025f;var candidates=new[]{new Vector2(x1+gap,rect.center.y),new Vector2(x0-gap-size.x,rect.center.y),new Vector2(rect.center.x-size.x*.5f,y1+gap),new Vector2(rect.center.x-size.x*.5f,y0-gap-size.y)};
+   float best=float.PositiveInfinity;Vector2 chosen=default;int previousSide=labelSide;
+   for(int i=0;i<candidates.Length;i++){var v=candidates[i];v.x=Mathf.Clamp(v.x,.035f,Mathf.Max(.035f,.965f-size.x));v.y=Mathf.Clamp(v.y,.08f,Mathf.Max(.08f,.92f-size.y));var candidate=new Rect(v,size);float overlap=Mathf.Max(0,Mathf.Min(candidate.xMax,x1)-Mathf.Max(candidate.xMin,x0))*Mathf.Max(0,Mathf.Min(candidate.yMax,y1)-Mathf.Max(candidate.yMin,y0));float cost=overlap*100+Vector2.Distance(v,candidates[i])+(labelPlaced&&i!=previousSide ? .02f : 0);if(cost<best){best=cost;chosen=v;labelSide=i;}}
+   var position=camera.ViewportToWorldPoint(new Vector3(chosen.x,chosen.y,depth));if(!labelPlaced){calloutRoot.transform.position=position;labelPlaced=true;}else calloutRoot.transform.position=Vector3.SmoothDamp(calloutRoot.transform.position,position,ref labelVelocity,.25f);calloutRoot.transform.rotation=head.rotation;
+   var end=calloutRoot.transform.TransformPoint(new Vector3(theme.radiusChip,0,0));Vector3 point;
+   if(spatial){var direction=Vector3.ProjectOnPlane(end-center,Vector3.up).normalized;point=center+direction*(owner.MapBase.WorldRadius+.04f)+Vector3.up*.004f;}
+   else {var local=frame.InverseTransformPoint(end);var expanded=new Rect(bounds.x-5,bounds.y-5,bounds.width+10,bounds.height+10);local.x=Mathf.Clamp(local.x,expanded.xMin,expanded.xMax);local.y=Mathf.Clamp(local.y,expanded.yMin,expanded.yMax);if(expanded.Contains((Vector2)local)){float dx=Mathf.Min(Mathf.Abs(local.x-expanded.xMin),Mathf.Abs(local.x-expanded.xMax)),dy=Mathf.Min(Mathf.Abs(local.y-expanded.yMin),Mathf.Abs(local.y-expanded.yMax));if(dx<dy)local.x=Mathf.Abs(local.x-expanded.xMin)<Mathf.Abs(local.x-expanded.xMax)?expanded.xMin:expanded.xMax;else local.y=Mathf.Abs(local.y-expanded.yMin)<Mathf.Abs(local.y-expanded.yMax)?expanded.yMin:expanded.yMax;}local.z=0;point=frame.TransformPoint(local)-frame.forward*.002f;}
+   var color=theme.tutorialAccent;color.a=Mathf.SmoothStep(0,1,highlightAge/.3f);callout.color=color;leader.startColor=leader.endColor=color;leader.startWidth=AngularWidth(point,theme.tutorialLeaderDegrees);leader.endWidth=AngularWidth(end,theme.tutorialLeaderDegrees);leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);
+  }
+ }
+}

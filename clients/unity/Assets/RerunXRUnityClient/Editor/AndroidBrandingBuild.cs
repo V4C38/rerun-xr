@@ -18,7 +18,7 @@ namespace RerunXR.Spikes.Editor
             foreach(var asset in new[]{"RerunWordmark.png","XRWordmark.png","Startup.wav","go2-moving-intro.bytes","arkit-scenes-intro.bytes"})
                 if(!System.IO.File.Exists("Assets/RerunXRUnityClient/Resources/RerunXR/Brand/"+asset))throw new BuildFailedException("Missing onboarding asset: "+asset);
             var startup=AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/RerunXRUnityClient/Resources/RerunXR/Brand/Startup.wav");
-            if(startup==null||Math.Abs(startup.length-3)>.01f)throw new BuildFailedException("Startup audio must be three seconds");
+            if(startup==null||Math.Abs(startup.length-3.5f)>.01f)throw new BuildFailedException("Startup audio must be 3.5 seconds");
             var icon=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/RerunXRUnityClient/Resources/RerunXR/Brand/AppIcon.png");
             var background=AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/RerunXRUnityClient/Resources/RerunXR/Brand/IconBackground.png");
             if(icon==null||background==null)throw new BuildFailedException("Pinned Rerun Android launcher artwork is missing");

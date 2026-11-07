@@ -41,37 +41,44 @@ namespace RerunXR.Presentation.Connectivity
             float source=image.texture.width/(float)image.texture.height,target=size.x/size.y;
             if(source>target){float fraction=target/source;image.uvRect=new Rect((1-fraction)*.5f,0,fraction,1);}else{float fraction=source/target;image.uvRect=new Rect(0,(1-fraction)*.5f,1,fraction);}
         }
+        public void ResetCarousel(){carouselIndex=0;}
+        int carouselIndex;float carouselOffset;RectTransform carouselTrack;
+        readonly List<(Control Control,Rect Original)> carouselControls=new List<(Control,Rect)>();
+        Texture ExampleThumbnail(BundledRecordingInfo example){var resource=example.ThumbnailResource??"";if(resource.EndsWith(".png")||resource.EndsWith(".jpg"))resource=resource.Substring(0,resource.Length-4);return Resources.Load<Texture2D>(resource);}
+        RawImage Preview(string name,Texture texture,Rect area){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));go.transform.SetParent(content,false);var image=go.GetComponent<RawImage>();image.texture=texture;image.raycastTarget=false;image.rectTransform.anchoredPosition=area.center;image.rectTransform.sizeDelta=area.size;CropPreview(image,area.size);pageObjects.Add(go);return image;}
         void DrawHomeGallery()
         {
-            SetMessage("The Data Layer for Physical AI");message.fontSize=24;message.color=theme.textStrong;
-            message.rectTransform.anchoredPosition=new Vector2(-220,284);message.rectTransform.sizeDelta=new Vector2(440,84);message.alignment=TextAnchor.MiddleLeft;
-            var wordmark=new GameObject("Rerun wordmark",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));wordmark.transform.SetParent(content,false);var logo=wordmark.GetComponent<RawImage>();logo.texture=Resources.Load<Texture2D>("RerunXR/Brand/RerunWordmark");logo.raycastTarget=false;logo.rectTransform.anchoredPosition=new Vector2(-328,362);logo.rectTransform.sizeDelta=new Vector2(240,58);pageObjects.Add(wordmark);
-            var hero=Resources.Load<Texture2D>("RerunXR/Brand/MenuHero");
-            var banner=new GameObject("Rerun hero",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));banner.transform.SetParent(content,false);
-            banner.GetComponent<RawImage>().texture=hero;banner.GetComponent<RawImage>().raycastTarget=false;banner.GetComponent<RectTransform>().anchoredPosition=new Vector2(232,300);banner.GetComponent<RectTransform>().sizeDelta=new Vector2(440,180);CropPreview(banner.GetComponent<RawImage>(),new Vector2(440,180));pageObjects.Add(banner);
-            var heading=Label("Explore a replay",new Rect(-452,160,600,44));heading.fontSize=28;heading.color=theme.textStrong;
-            var examples=(bundledExamples?.Invoke()??Array.Empty<BundledRecordingInfo>()).OrderBy(e=>e.Id=="go2-moving"?0:e.Id=="arkit-scenes"?1:e.Id=="dicom-mri"?2:3).Take(4).ToArray();
+            carouselControls.Clear();SetMessage("");
+            Preview("Rerun hero",Resources.Load<Texture2D>("RerunXR/Brand/MenuHero"),new Rect(-452,114,904,240));
+            var veil=Preview("Hero readability",Texture2D.whiteTexture,new Rect(-452,114,904,240));veil.material=new Material(Resources.Load<Shader>("MenuHeroVeil"));veil.gameObject.AddComponent<OwnedUiMaterial>().Value=veil.material;
+            var logo=Preview("Rerun wordmark",Resources.Load<Texture2D>("RerunXR/Brand/RerunWordmark"),new Rect(-420,245,260,63));logo.uvRect=new Rect(0,0,1,1);
+            var tagline=Label("The Data Layer\nfor Physical AI",new Rect(-420,144,450,84));tagline.fontSize=26;tagline.color=theme.textStrong;
+            Button("preferences","Settings",new Rect(280,274,148,60),()=>Show("settings"));
+            var heading=Label("Explore a replay",new Rect(-452,64,600,44));heading.fontSize=26;heading.color=theme.textStrong;
+            var mask=new GameObject("Replay carousel",typeof(RectTransform),typeof(RectMask2D));mask.transform.SetParent(content,false);var maskRect=mask.GetComponent<RectTransform>();maskRect.anchoredPosition=new Vector2(0,-58);maskRect.sizeDelta=new Vector2(904,240);pageObjects.Add(mask);
+            var track=new GameObject("Carousel track",typeof(RectTransform));track.transform.SetParent(mask.transform,false);carouselTrack=track.GetComponent<RectTransform>();carouselTrack.anchoredPosition=new Vector2(0,58);carouselTrack.sizeDelta=new Vector2(904,240);
+            var examples=(bundledExamples?.Invoke()??Array.Empty<BundledRecordingInfo>()).OrderBy(e=>e.Id.StartsWith("go2")?0:e.Id.StartsWith("arkit")?1:e.Id.Contains("mri")?2:3).ToArray();carouselIndex=Mathf.Clamp(carouselIndex,0,Mathf.Max(0,examples.Length-2));carouselOffset=-464*carouselIndex;
             for(int i=0;i<examples.Length;i++){
-                var example=examples[i];float x=-452+(i%2)*464,y=-56-(i/2)*240;var area=new Rect(x,y,440,220);
-                CreateButton("example-open-"+example.Id,"",area,()=>OpenRecording(c=>openBundledExample(example,c)));
-                var resource=example.ThumbnailResource??"";if(resource.EndsWith(".png")||resource.EndsWith(".jpg"))resource=resource.Substring(0,resource.Length-4);
-                var imageObject=new GameObject(example.Title+" preview",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));imageObject.transform.SetParent(content,false);var image=imageObject.GetComponent<RawImage>();image.texture=Resources.Load<Texture2D>(resource);image.raycastTarget=false;
-                image.rectTransform.anchoredPosition=new Vector2(x+220,y+144);image.rectTransform.sizeDelta=new Vector2(416,128);CropPreview(image,new Vector2(416,128));pageObjects.Add(imageObject);
-                var title=Label(example.Id=="go2-moving"?"Unitree Go2":example.Title,new Rect(x+16,y+34,408,40));title.fontSize=22;title.color=theme.textStrong;
-                var detail=Label(Duration(example.DurationSeconds)+" · Offline",new Rect(x+16,y+8,408,28));detail.fontSize=16;detail.color=theme.text;
+                var example=examples[i];float x=-452+i*464,y=-178;int start=pageObjects.Count;
+                CreateButton("example-open-"+example.Id,"",new Rect(x,y,440,240),()=>OpenRecording(c=>openBundledExample(example,c),example.Title,ExampleThumbnail(example)));
+                carouselControls.Add((controls[controls.Count-1],new Rect(x,y,440,240)));
+                Preview(example.Title+" preview",ExampleThumbnail(example),new Rect(x+12,y+92,416,136));
+                var title=Label(example.Id=="go2-moving"?"Unitree Go2":example.Title,new Rect(x+16,y+44,408,40));title.fontSize=22;title.color=theme.textStrong;
+                var detail=Label(Duration(example.DurationSeconds)+" · Offline",new Rect(x+16,y+12,408,28));detail.fontSize=16;detail.color=theme.text;
+                foreach(var item in pageObjects.Skip(start).ToArray())if(item.transform.parent==content)item.transform.SetParent(carouselTrack,false);
             }
-            Button("local-library","All replays",new Rect(-452,-392,340,64),()=>Show("local-library"));
-            Button("connect-rerun","Connect to Rerun Desktop",new Rect(-96,-392,548,64),()=>Show("connect"));
-            Button("preferences","Settings",new Rect(332,392,120,64),()=>Show("settings"));
+            Button("carousel-left","‹",new Rect(-452,-258,72,60),()=>{if(carouselIndex>0){carouselIndex--;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
+            Button("local-library","All replays",new Rect(-364,-258,728,60),()=>Show("local-library"));
+            Button("carousel-right","›",new Rect(380,-258,72,60),()=>{if(carouselIndex<examples.Length-2){carouselIndex++;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
+            Button("connect-rerun","Connect to Rerun Desktop",new Rect(-452,-350,904,64),()=>Show("connect"));
+            UpdateCarousel(true);
         }
+        float carouselStarted=-1,carouselFrom;
+        void UpdateCarousel(bool snap=false){if(page!="home"||tourWelcome||carouselTrack==null)return;float t=snap?1:Mathf.Clamp01((Time.unscaledTime-carouselStarted)/.25f);carouselOffset=Mathf.Lerp(carouselFrom,-464*carouselIndex,Mathf.SmoothStep(0,1,t));carouselTrack.anchoredPosition=new Vector2(carouselOffset,58);foreach(var entry in carouselControls){var rect=entry.Original;rect.x+=carouselOffset;entry.Control.Rect=rect;entry.Control.Enabled=rect.xMin>=-453&&rect.xMax<=453&&t>=.999f;}var all=bundledExamples?.Invoke()?.Count??0;foreach(var control in controls){if(control.Name=="carousel-left")control.Enabled=carouselIndex>0;if(control.Name=="carousel-right")control.Enabled=carouselIndex<all-2;if(control.Name.StartsWith("carousel-"))control.Background.color=control.Enabled?theme.title:theme.panel;}}
         void DrawLocalLibrary()
         {
             SetMessage(busy?"Opening recording…":"Recordings available offline.");
-            if(busy){message.alignment=TextAnchor.MiddleCenter;message.rectTransform.anchoredPosition=Vector2.zero;message.rectTransform.sizeDelta=new Vector2(600,80);
-                var track=RerunPanelChrome.Surface(content,"Opening progress",new Rect(-220,-64,440,10),theme.stroke,5);pageObjects.Add(track.gameObject);
-                var progress=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-220,-64,140,10),theme.selection,5);pageObjects.Add(progress.gameObject);
-                progress.gameObject.AddComponent<OpeningProgress>();
-                Button("local-cancel","Cancel opening",new Rect(-330,-300,660,64),()=>{CancelOpening();Show("home");});return;}
+            if(busy||openingLocal){DrawOpening();return;}
             Button("show-examples","Show example content: "+(ShowExampleContent?"On":"Off"),new Rect(-330,144,660,64),()=>{PlayerPrefs.SetInt(ShowExamplesKey,ShowExampleContent?0:1);PlayerPrefs.Save();localLibraryPage=0;Show("local-library");});
             try
             {
@@ -80,7 +87,7 @@ namespace RerunXR.Presentation.Connectivity
                 if(ShowExampleContent||TutorialExamples)foreach(var example in examples.OrderBy(example=>TutorialExamples&&example.Id=="go2-moving"?-1:example.Id.IndexOf("arkit",StringComparison.OrdinalIgnoreCase)>=0?0:example.Id.IndexOf("go2",StringComparison.OrdinalIgnoreCase)>=0?1:example.Id.IndexOf("mri",StringComparison.OrdinalIgnoreCase)>=0?2:3))
                 {
                     var selected=example;var resource=example.ThumbnailResource??"";if(resource.EndsWith(".jpg",StringComparison.OrdinalIgnoreCase)||resource.EndsWith(".png",StringComparison.OrdinalIgnoreCase))resource=resource.Substring(0,resource.Length-4);
-                    cards.Add(new LibraryCard{Name="example-open-"+example.Id,Title=example.Title,Status=Duration(example.DurationSeconds)+" · Bundled offline"+(example.Preview?"\nDevelopment preview":""),Thumbnail=Resources.Load<Texture2D>(resource),Open=()=>OpenRecording(cancellation=>openBundledExample(selected,cancellation))});
+                    cards.Add(new LibraryCard{Name="example-open-"+example.Id,Title=example.Title,Status=Duration(example.DurationSeconds)+" · Bundled offline"+(example.Preview?"\nDevelopment preview":""),Thumbnail=Resources.Load<Texture2D>(resource),Open=()=>OpenRecording(cancellation=>openBundledExample(selected,cancellation),selected.Title,ExampleThumbnail(selected))});
                 }
                 var recordings=installedRecordings?.Invoke()??Array.Empty<InstalledRecording>();
                 for(int i=0;i<recordings.Count;i++)
@@ -118,15 +125,15 @@ namespace RerunXR.Presentation.Connectivity
             Label(card.Status??"",new Rect(-138,y+22,card.Delete==null?450:362,64));
             if(card.Delete!=null)Button("local-delete-"+card.Identity,deletingIdentity==card.Identity?"Confirm":"Delete",new Rect(254,y+44,76,64),card.Delete);
         }
-        void OpenInstalled(InstalledRecording recording){if(openInstalledRecording!=null)OpenRecording(cancellation=>openInstalledRecording(recording,cancellation));}
-        async void OpenRecording(Func<CancellationToken,Task> open)
+        void OpenInstalled(InstalledRecording recording){if(openInstalledRecording!=null)OpenRecording(cancellation=>openInstalledRecording(recording,cancellation),recording.Manifest.ApplicationId,RecordingThumbnailCache.Load(recording.Manifest.Identity));}
+        async void OpenRecording(Func<CancellationToken,Task> open,string title="Recording",Texture thumbnail=null)
         {
-            if(busy||open==null)return;openingLocal=true;int version=BeginOperation(TimeSpan.FromMinutes(10));Show("local-library");
+            if(busy||open==null)return;openingLocal=true;openingTitle=title;openingThumbnail=thumbnail;openingFraction=0;openingStage="Preparing recording";int version=BeginOperation(TimeSpan.FromMinutes(10));Show("local-library");
             try{await open(operation.Token);if(version==generation){busy=false;SetMessage("Preparing recording…");}}
             catch(OperationCanceledException){}
             catch(Exception error){LastFailure=error;if(version==generation){busy=false;Show("local-library");SetMessage(error.Message);}}
         }
-        public void DismissPresented(){openingLocal=false;CloseMenu();}
+        public void DismissPresented(){ReportOpeningProgress(1,"Ready");openingLocal=false;CloseMenu();}
         public void CancelPendingOpening()=>CancelOpening();
         void CancelOpening(){if(!openingLocal)return;openingLocal=false;AbortOperation();CancelLocalOpening?.Invoke();}
         async void DeleteInstalled(string identity)

@@ -3,6 +3,7 @@
   "source_manifest_sha256": "7cc5105c6e34eadcf8116c6b522128538bcfa5ca44581410be1c5d38d5cec44c",
   "source_start_seconds": 12,
   "duration_seconds": 6,
-  "fps": 4,
-  "presentation": "bounded source geometry excerpt, normalized for introduction only"
+  "fps": 0,
+  "origin": "horizontal bounds centre and fifth-percentile floor; original metre units",
+  "presentation": "bounded normalized mesh excerpt"
 }

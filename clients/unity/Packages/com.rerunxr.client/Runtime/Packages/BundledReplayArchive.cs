@@ -17,7 +17,7 @@ namespace RerunXR.Client.Packages
     {
         public const long MaximumUnpackedBytes = 1024L * 1024 * 1024;
         public static void Extract(string archive, string destination, long archiveBytes, string archiveHash,
-            long unpackedBytes, string manifestHash, CancellationToken cancellation)
+            long unpackedBytes, string manifestHash, CancellationToken cancellation, Action<double>? progress = null)
         {
             if (unpackedBytes <= 0 || unpackedBytes > MaximumUnpackedBytes || archiveBytes <= 0 ||
                 !HashText(archiveHash) || !HashText(manifestHash) || Directory.Exists(destination))
@@ -64,7 +64,7 @@ namespace RerunXR.Client.Packages
                                     while (remaining > 0)
                                     {
                                         int take = (int)Math.Min(remaining, buffer.Length); ReadExact(decoded, buffer, take, cancellation);
-                                        output.Write(buffer, 0, take); hash.TransformBlock(buffer, 0, take, buffer, 0); remaining -= take;
+                                        output.Write(buffer, 0, take); hash.TransformBlock(buffer, 0, take, buffer, 0); remaining -= take;progress?.Invoke((total+(long)size-remaining)/(double)unpackedBytes);
                                     }
                                     hash.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
                                     string actual = Hex(hash.Hash!);

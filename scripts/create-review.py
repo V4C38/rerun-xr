@@ -10,6 +10,8 @@ import hashlib
 import html
 import importlib.util
 import json
+import re
+from datetime import datetime, timezone
 import os
 from pathlib import Path
 import shutil
@@ -31,6 +33,7 @@ def runtime_identity(project):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
     args = parser.parse_args()
     development = Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     builds = Path(os.environ['RERUN_XR_BUILDS'])
@@ -38,6 +41,27 @@ def main():
         return subprocess.call([str(development / 'Caches/python/rgbd-verification/bin/python'), __file__, *sys.argv[1:]])
     output = (args.output or development / 'Review Data').resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if args.bind_commit:
+        review=json.loads((output/'review.json').read_text())
+        expected=json.loads((output/'qualified-runtime.json').read_text())
+        project=Path('clients/unity').resolve()
+        assert runtime_identity(project)==expected, 'Runtime differs from the inspected walkthrough'
+        assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
+        assert digest(output/'walkthrough.mp4')==review['video_sha256'], 'Walkthrough changed after capture'
+        paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']
+        assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
+        review['commit']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+        commit_time=int(subprocess.check_output(['git','show','-s','--format=%ct','HEAD'],text=True))
+        assert commit_time>=int((output/'walkthrough.mp4').stat().st_mtime), 'Walkthrough must be created before the final commit'
+        review['capture_before_commit']=True
+        review['commit_bound']=True
+        review['bound_at']=datetime.now(timezone.utc).isoformat()
+        (output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
+        index=(output/'index.html').read_text()
+        index=re.sub(r'Source: <code[^>]*>[^<]*</code>',f"Source: <code>{review['commit'][:8]}</code>",index,count=1)
+        (output/'index.html').write_text(index)
+        print(json.dumps({'commit':review['commit'],'existing_video_preserved':True,'qualified_runtime_unchanged':True},indent=2))
+        return 0
     stage = builds / 'review-capture'
     if stage.exists():
         raise RuntimeError(f'Capture staging already exists; inspect its owner before reusing: {stage}')
@@ -72,6 +96,8 @@ def main():
     capture = json.loads((stage / 'capture.json').read_text())
     assert capture['result'] == 'passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
     frames = capture['frames']
+    menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
+    assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
     assert len(frames) >= 100 and len(capture['chapters']) == 3, 'Walkthrough sections are incomplete'
     concat = stage / 'frames.ffconcat'
     lines = ['ffconcat version 1.0']
@@ -92,8 +118,16 @@ def main():
         chapters.append(dict(title=chapter['title'], seconds=round(begin, 2)))
     video = output / 'walkthrough.mp4'
     startup = project / 'Assets/RerunXRUnityClient/Resources/RerunXR/Brand/Startup.wav'
+    intro_frames=[frame for frame in frames if frame['step']=='Introduction']
+    assert intro_frames, 'Immersive introduction is missing'
+    intro_start=intro_frames[0]['seconds']-frames[0]['seconds']
+    intro_duration=intro_frames[-1]['seconds']-intro_frames[0]['seconds']+.05
+    audio_filter=(f"[1:a]volume=0.65,apad[boot];[2:a]atrim=duration={intro_duration},asetpts=PTS-STARTPTS,"
+                  f"volume=0.3,afade=t=in:d=0.6,afade=t=out:st={max(0,intro_duration-.6)}:d=0.6,"
+                  f"adelay={round(intro_start*1000)}:all=1[intro];[boot][intro]amix=inputs=2:normalize=0[audio]")
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-y', '-f', 'concat', '-safe', '0', '-i', str(concat),
-                    '-i', str(startup), '-vf', ','.join(filters), '-af', 'volume=0.65,apad', '-t', str(total),
+                    '-i', str(startup), '-stream_loop', '-1', '-i', str(startup), '-vf', ','.join(filters),
+                    '-filter_complex',audio_filter,'-map','0:v','-map','[audio]','-t', str(total),
                     '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
                     '-movflags', '+faststart', str(video)], check=True)
     probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(video)]))
@@ -105,13 +139,22 @@ def main():
                 ('03-tutorial-3d.png', 'onboarding/spatial-silhouette.png', 'Guided 3D interaction'),
                 ('04-main-menu.png', 'home.png', 'Main menu gallery'),
                 ('05-timeline.png', 'timeline.png', 'Simplified timeline'),
-                ('06-settings.png', 'settings.png', 'Settings')]
+                ('06-settings.png', 'settings.png', 'Settings'),
+                ('07-immersive-intro.png','onboarding/intro.png','Metre-scale LiDAR introduction'),
+                ('08-opening.png','opening.png','Recording-opening progress')]
     for name, source, _ in selected:
         shutil.copy2(audit / source, output / name)
+    from PIL import Image
+    menu_frames=[f for f in frames if f.get('menu_stage')==0 and f.get('menu_page')=='home']
+    settings_frames=[f for f in frames if f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings']
+    assert menu_frames and settings_frames, 'Real menu review frames missing'
+    for name,frame in [('04-main-menu.png',menu_frames[-1]),('06-settings.png',settings_frames[len(settings_frames)//2])]:
+        with Image.open(stage/'frames'/frame['file']) as im:im.save(output/name)
     apk = audit / 'android/audio/rerun-xr-replay.apk'
     qualification = json.loads((audit / 'bundled-apk.json').read_text())
     assert digest(apk) == qualification['apk_sha256']
-    review = dict(capture='Unity production rendering with scripted interactions; not physical-headset footage',
+    (output/'qualified-runtime.json').write_text(json.dumps(original_runtime,sort_keys=True,indent=2)+'\n')
+    review = dict(created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),capture='Unity production rendering with scripted interactions; not physical-headset footage',
                   commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), apk=str(apk),
                   apk_sha256=qualification['apk_sha256'], duration_seconds=round(total, 2), frame_count=len(frames),
                   chapters=chapters, screenshots=[dict(file=name, caption=caption) for name, _, caption in selected],
@@ -129,6 +172,10 @@ def main():
     shutil.copy2(stage / 'capture.json', output / 'capture.json')
     print(json.dumps(review, indent=2), flush=True)
     # Encoded video, screenshots, metadata and capture log are the retained evidence.
+    active=[line for line in subprocess.check_output(['ps','-axo','pid,command'],text=True).splitlines() if str(stage) in line]
+    opened=subprocess.run(['lsof','-t','+D',str(stage)],capture_output=True,text=True)
+    if active or opened.returncode!=1:
+        raise RuntimeError('Capture staging is still in use or open-file inspection failed; retained for inspection')
     shutil.rmtree(stage)
     return 0
 

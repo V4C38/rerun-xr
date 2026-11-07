@@ -54,7 +54,7 @@ namespace RerunXR.Spikes.Editor
         {
             if(!p.ConnectionWizard.Interactive)return false;
             var window=PanelWindowController.Windows.First(w=>w.Standalone&&w.Target==p.ConnectionWizard.transform);
-            Click(p,window.ControlFrame,window.BackRect);return true;
+            Click(p,window.ControlFrame,window.BackRect);return p.ConnectionWizard.Page=="home";
         }
         static void Chapter(string title){chapters.Add(new{title,seconds=EditorApplication.timeSinceStartup-start,frame=index});}
         static void Record(WorkspacePresenter p,double now)
@@ -62,7 +62,7 @@ namespace RerunXR.Spikes.Editor
             if(now<nextFrame)return;nextFrame=now+.05;
             var camera=p.view;var previous=camera.targetTexture;var active=RenderTexture.active;
             try{Canvas.ForceUpdateCanvases();camera.targetTexture=target;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Width,Height),0,0);pixels.Apply();
-                var name=index.ToString("D6")+".jpg";File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(92));frames.Add(new{file=name,seconds=now-start,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString()});index++;
+                var name=index.ToString("D6")+".jpg";File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(92));frames.Add(new{file=name,seconds=now-start,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),menu_page=p.ConnectionWizard.Page,menu_stage=menuStage});index++;
             }finally{camera.targetTexture=previous;RenderTexture.active=active;}
         }
         static void Update()
@@ -90,6 +90,7 @@ namespace RerunXR.Spikes.Editor
                 if(menuStage>=0){NormalMenu(p,now);return;}
                 switch(observed){
                     case TutorialStep.Welcome:if(age>2&&p.ConnectionWizard.Interactive)Target(p);break;
+                    case TutorialStep.Introduction:if(tour.StepSeconds>5)Target(p);break;
                     case TutorialStep.Go2:if(age>2&&p.ConnectionWizard.Interactive)Target(p);break;
                     case TutorialStep.Move:
                         if(age<1.5f)break;
@@ -111,20 +112,22 @@ namespace RerunXR.Spikes.Editor
         {
             if(now-entered<2.8)return;bool advance=false;
             switch(menuStage){
-                case 0:advance=Control(p,"local-library");break;
-                case 1:advance=Back(p);break;
-                case 2:advance=Control(p,"connect-rerun");break;
+                case 0:advance=Control(p,"carousel-right");break;
+                case 1:advance=Control(p,"carousel-left");break;
+                case 2:advance=Control(p,"local-library")&&p.ConnectionWizard.Page=="local-library";break;
                 case 3:advance=Back(p);break;
-                case 4:advance=Control(p,"preferences");break;
+                case 4:advance=Control(p,"connect-rerun")&&p.ConnectionWizard.Page=="connect";break;
                 case 5:advance=Back(p);break;
-                case 6:Finish(null);return;
+                case 6:advance=Control(p,"preferences")&&p.ConnectionWizard.Page=="settings";break;
+                case 7:advance=Back(p);break;
+                case 8:Finish(null);return;
             }
             if(advance){menuStage++;entered=now;}
         }
         static void Finish(Exception error)
         {
             SessionState.SetBool(Key,false);
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,frames,chapters,tutorial_completed=menuStage>=0,normal_menu_completed=menuStage==6,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,frames,chapters,tutorial_completed=menuStage>=0,normal_menu_completed=menuStage==8,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

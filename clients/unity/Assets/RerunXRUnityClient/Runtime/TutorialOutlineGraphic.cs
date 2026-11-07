@@ -5,6 +5,7 @@ namespace RerunXR.Presentation
     /// <summary>Rounded clockwise perimeter, starting on the upper-left corner.</summary>
     public sealed class TutorialOutlineGraphic : MaskableGraphic
     {
+        public Camera CameraReference;public float AngularWidth;
         public float Progress=1,Thickness=4.5f,Radius=10;
         public void Refresh(){SetVerticesDirty();}
         protected override void OnPopulateMesh(VertexHelper mesh)
@@ -19,8 +20,8 @@ namespace RerunXR.Presentation
             points.Insert(0,new Vector2(r.xMin+radius,r.yMax));points.Add(points[0]);
             float perimeter=0;for(int i=1;i<points.Count;i++)perimeter+=Vector2.Distance(points[i-1],points[i]);float remaining=perimeter*Mathf.Clamp01(Progress);
             for(int i=1;i<points.Count&&remaining>0;i++){
-                Vector2 a=points[i-1],b=points[i];float length=Vector2.Distance(a,b);if(length<.001f)continue;b=Vector2.Lerp(a,b,Mathf.Min(1,remaining/length));remaining-=length;Vector2 side=new Vector2(-(b-a).y,(b-a).x).normalized*(Thickness*.5f);int n=mesh.currentVertCount;
-                mesh.AddVert(a-side,color,Vector2.zero);mesh.AddVert(a+side,color,Vector2.zero);mesh.AddVert(b+side,color,Vector2.zero);mesh.AddVert(b-side,color,Vector2.zero);mesh.AddTriangle(n,n+1,n+2);mesh.AddTriangle(n,n+2,n+3);
+                Vector2 a=points[i-1],b=points[i];float length=Vector2.Distance(a,b);if(length<.001f)continue;b=Vector2.Lerp(a,b,Mathf.Min(1,remaining/length));remaining-=length;Vector2 normal=new Vector2(-(b-a).y,(b-a).x).normalized;float Width(Vector2 p){if(CameraReference==null||AngularWidth<=0)return Thickness*.5f;float distance=Vector3.Distance(CameraReference.transform.position,transform.TransformPoint(p));return distance*Mathf.Tan(AngularWidth*Mathf.Deg2Rad*.5f)/Mathf.Max(.000001f,transform.TransformVector(normal).magnitude);}Vector2 side=normal*Width(a),endSide=normal*Width(b);int n=mesh.currentVertCount;
+                mesh.AddVert(a-side,color,Vector2.zero);mesh.AddVert(a+side,color,Vector2.zero);mesh.AddVert(b+endSide,color,Vector2.zero);mesh.AddVert(b-endSide,color,Vector2.zero);mesh.AddTriangle(n,n+1,n+2);mesh.AddTriangle(n,n+2,n+3);
             }
         }
     }

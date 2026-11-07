@@ -12,7 +12,7 @@ namespace RerunXR.Presentation.Connectivity
     /// <summary>Bounded connection UI. Every route ends at certificate-bound hello validation.</summary>
     public sealed partial class ConnectWizard:MonoBehaviour
     {
-        sealed class Control{internal string Name;internal Rect Rect;internal Graphic Background;internal Action Action;}
+        sealed class Control{internal string Name;internal Rect Rect;internal Graphic Background;internal Action Action;internal bool Enabled=true;}
         readonly List<Uri> recent=new List<Uri>();
         readonly Stack<string> navigation=new Stack<string>();
         bool navigatingBack;
@@ -33,7 +33,7 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         public const int PointerKind=20;
         public int RecentHostCount=>recent.Count;
-        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Visible=>isActiveAndEnabled;public bool OpenRequested=>Visible&&!menuClosing;public bool Interactive=>!menuClosing&&isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
+        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Visible=>isActiveAndEnabled;public bool OpenRequested=>Visible&&!menuClosing;public bool Interactive=>(!Application.isPlaying||Time.unscaledTime-pageFadeStarted>=.12f)&&!menuClosing&&isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
         public Exception LastFailure { get; private set; }
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
@@ -56,7 +56,7 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         }
         bool menuClosing;
-        void LateUpdate(){if(menuClosing&&GetComponent<MotionSystem>()?.Visibility==WorkspaceVisibility.Hidden){menuClosing=false;gameObject.SetActive(false);return;}LayoutDescription();MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
+        void LateUpdate(){UpdateCarousel();UpdateOpening();UpdatePageFade();if(menuClosing&&GetComponent<MotionSystem>()?.Visibility==WorkspaceVisibility.Hidden){menuClosing=false;gameObject.SetActive(false);return;}LayoutDescription();MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
         public void Place(Transform camera)
         {
             if(camera==null)return;
@@ -76,7 +76,7 @@ namespace RerunXR.Presentation.Connectivity
         void SetMessage(string text){if(message!=null){message.text=text.Length>512?text.Substring(0,512):text;LayoutDescription();}}
         int descriptionLayoutCount=-1;string descriptionLayoutText,descriptionLayoutPage;
         void LayoutDescription(){
-            if(message==null||chromeRoot==null||page=="home")return;
+            if(message==null||chromeRoot==null||page=="home"||openingLocal)return;
             if(descriptionLayoutCount==pageObjects.Count&&descriptionLayoutText==message.text&&descriptionLayoutPage==page)return;
             descriptionLayoutCount=pageObjects.Count;descriptionLayoutText=message.text;descriptionLayoutPage=page;
             float top=-panelSize.y/2+24;
@@ -86,7 +86,7 @@ namespace RerunXR.Presentation.Connectivity
             var size=new Vector2(panelSize.x,Mathf.Max(panelSize.y,2*(area.yMax+PanelDescription.Gap+theme.titleBarHeight)));
             chromeRoot.GetComponent<RerunPanelChrome>().Resize(size);content.sizeDelta=size;
         }
-        void ClearPage(){descriptionLayoutCount=-1;foreach(var item in pageObjects){if(item==null)continue;item.SetActive(false);if(Application.isPlaying)Destroy(item);else DestroyImmediate(item);}pageObjects.Clear();controls.Clear();entry=null;preview=null;Captured=false;}
+        void ClearPage(){descriptionLayoutCount=-1;FadeOldPage();foreach(var item in pageObjects){if(item==null)continue;if(outgoingPages.Any(old=>old.Root!=null&&item.transform.IsChildOf(old.Root.transform)))continue;item.SetActive(false);if(Application.isPlaying)Destroy(item);else DestroyImmediate(item);}pageObjects.Clear();controls.Clear();entry=null;preview=null;Captured=false;}
         Text Label(string value,Rect rect,bool mono=false){var label=RerunPanelChrome.Label(content,value,rect,theme,Mathf.Max(18,theme.bodySize),mono);label.supportRichText=false;pageObjects.Add(label.gameObject);return label;}
         static bool LegacyNavigation(string name)=>name=="back"||name=="main-menu"||name=="return-recording"||name=="catalogue-back"||name=="catalogue-details-back"||name=="recording-host"||name=="recording-close"||name=="recovery-options"||name=="browse-recordings";
         void Button(string name,string title,Rect rect,Action action)
@@ -96,8 +96,8 @@ namespace RerunXR.Presentation.Connectivity
         }
         void CreateButton(string name,string title,Rect rect,Action action)
         {
-            var surface=UiButton.Create(content,name,rect,title,theme,out var label,rect.width>=160&&title!="Previous"&&title!="Next");pageObjects.Add(surface.gameObject);pageObjects.Add(label.gameObject);
-            if(rect.width>=160&&title!="Previous"&&title!="Next"){
+            var surface=UiButton.Create(content,name,rect,title,theme,out var label,(rect.width>=160||name=="preferences")&&title!="Previous"&&title!="Next");pageObjects.Add(surface.gameObject);pageObjects.Add(label.gameObject);
+            if((rect.width>=160||name=="preferences")&&title!="Previous"&&title!="Next"){
                 var glyph=new GameObject("Action icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(ActionIconGraphic));glyph.transform.SetParent(content,false);
                 var icon=glyph.GetComponent<ActionIconGraphic>();icon.Shape=ActionIconGraphic.ForAction(name);icon.color=theme.text;icon.raycastTarget=false;icon.rectTransform.anchoredPosition=new Vector2(rect.x+UiButton.Padding+UiButton.IconSize/2,rect.center.y);icon.rectTransform.sizeDelta=Vector2.one*UiButton.IconSize;pageObjects.Add(glyph);
             }surface.rectTransform.localPosition+=Vector3.back*2;
@@ -106,7 +106,7 @@ namespace RerunXR.Presentation.Connectivity
         void SetPageLayout(string target)
         {
             message.alignment=TextAnchor.UpperLeft;message.fontSize=RerunTheme.DefaultBodyTextSize;
-            var size=target=="home"?tourWelcome?new Vector2(880,600):new Vector2(1000,940):target=="manual"||target=="relay"?new Vector2(1080,920):target=="settings"?new Vector2(720,500):target=="recent-hosts"?new Vector2(800,540):new Vector2(1000,680);
+            var size=target=="home"?tourWelcome?new Vector2(880,600):new Vector2(1000,820):target=="manual"||target=="relay"?new Vector2(1080,920):target=="settings"?new Vector2(720,500):target=="recent-hosts"?new Vector2(800,540):new Vector2(1000,680);
             if(chromeRoot==null)
             {
                 chromeRoot=new GameObject("Navigation surface",typeof(RectTransform));chromeRoot.transform.SetParent(content,false);chromeRoot.transform.SetAsFirstSibling();
@@ -153,7 +153,7 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(target!=page&&!navigatingBack)navigation.Push(page);
             if(target=="recording-catalogue"||target=="recording-details")target="local-library";
-            ClearPage();page=target;SetPageLayout(target);if(Application.isPlaying)GetComponent<MotionSystem>()?.RestartReveal();
+            ClearPage();page=target;pageFadeStarted=Time.unscaledTime;SetPageLayout(target);
             if(target!="scan"&&scanner.State!=CameraScanState.Stopped)scanner.Cancel();
             if(target=="home"&&tourWelcome)DrawTourWelcome();
             else if(target=="home")
@@ -314,7 +314,7 @@ namespace RerunXR.Presentation.Connectivity
         public bool NearSurface(Vector3 point){var local=transform.InverseTransformPoint(point);return Interactive&&Mathf.Abs(Vector3.Dot(point-transform.position,transform.forward))<.012f&&content.rect.Contains(new Vector2(local.x,local.y));}
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
-            if(!TryDistance(ray,out _)){if(!held)Release();return false;}var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Rect.Contains(new Vector2(hit.x,hit.y)));
+            if(!TryDistance(ray,out _)){if(!held)Release();return false;}var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Enabled&&control.Rect.Contains(new Vector2(hit.x,hit.y)));
             foreach(var control in controls)control.Background.color=control==target?(held?theme.selection:theme.hover):theme.title;
             if(pressed&&target!=null){target.Action();Captured=Interactive&&held;}if(!held)Captured=false;return true;
         }

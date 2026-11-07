@@ -17,8 +17,10 @@ def main():
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--android',action='store_true')
+    parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
     parser.add_argument('--checks',default='renders,windows,menu-depth,usability,onboarding',help='Comma-separated check groups')
     args=parser.parse_args()
+    args.android=args.android or args.package_only
     unknown=set(args.checks.split(","))-{"renders","windows","menu-depth","usability","onboarding"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
@@ -34,31 +36,32 @@ def main():
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
     initial_source=source_identity()
-    unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
-    subprocess.run([sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
-    subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
-    for name,entry in [('renders','UiAuditVerification'),('windows','PanelWindowVerification'),('menu-depth','MenuDepthVerification'),('usability','UsabilityLayoutVerification')]:
-        if name not in args.checks.split(','):continue
-        command=[str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(output/(name+'.log'))]
-        result=subprocess.run(command,timeout=900)
-        if result.returncode:
-            print((output/(name+'.log')).read_text()[-12000:])
-            return result.returncode
-    if 'onboarding' in args.checks.split(','):
-        for name,method in [('onboarding','Run'),('onboarding-skip','RunSkip')]:
-            log=output/(name+'.log')
-            result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],timeout=360)
+    if not args.package_only:
+        unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
+        subprocess.run([sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
+        subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
+        for name,entry in [('renders','UiAuditVerification'),('windows','PanelWindowVerification'),('menu-depth','MenuDepthVerification'),('usability','UsabilityLayoutVerification')]:
+            if name not in args.checks.split(','):continue
+            command=[str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(output/(name+'.log'))]
+            result=subprocess.run(command,timeout=900)
             if result.returncode:
-                print(log.read_text()[-12000:]);return result.returncode
-    if args.android:
-        examples=root/'Builds/standalone/ui-usability-20261024'
-        environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))
-        subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
-        for name,entry in [('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification')]:
-            log=output/(name+'.log')
-            result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(log)],env=environment,timeout=900)
-            if result.returncode:
-                print(log.read_text()[-12000:]);return result.returncode
+                print((output/(name+'.log')).read_text()[-12000:])
+                return result.returncode
+        if 'onboarding' in args.checks.split(','):
+            for name,method in [('onboarding','Run'),('onboarding-skip','RunSkip')]:
+                log=output/(name+'.log')
+                result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],timeout=360)
+                if result.returncode:
+                    print(log.read_text()[-12000:]);return result.returncode
+        if args.android:
+            examples=root/'Builds/standalone/ui-usability-20261024'
+            environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))
+            subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
+            for name,entry in [('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification')]:
+                log=output/(name+'.log')
+                result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(log)],env=environment,timeout=900)
+                if result.returncode:
+                    print(log.read_text()[-12000:]);return result.returncode
     if args.android:
         import importlib.util
         import shutil
@@ -87,9 +90,9 @@ def main():
             if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
     final_source=source_identity()
     changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
-    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source},indent=2))
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only},indent=2))
     if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
-    print('PASS:',args.checks, '+ Android package' if args.android else '', '; evidence:',output)
+    print('PASS:', 'Android package only (software checks completed separately)' if args.package_only else args.checks+(' + Android package' if args.android else ''), '; evidence:',output)
     return 0
 if __name__=='__main__':
     sys.exit(main())

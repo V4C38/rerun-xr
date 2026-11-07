@@ -48,8 +48,9 @@ namespace RerunXR.Presentation
                 }, opening.Token);
                 if (!manifest.Complete && !allowDiagnostics) throw new InvalidDataException("This recording is an incomplete development export");
                 store = new LocalPackageStore(path, manifest);
-                await store.VerifyAsync(opening.Token);
+                await store.VerifyAsync(opening.Token,value=>{if(!opening.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.4f+.4f*(float)value,"Checking recording");});
                 opening.Token.ThrowIfCancellationRequested();
+                ConnectionWizard?.ReportOpeningProgress(.8f,"Preparing replay");
                 DerivedPosePlot posePlot=null;
                 var poseFile=store.Manifest.Files.Values.SingleOrDefault(file=>file.Path=="presentation/camera-position.json");
                 if(poseFile!=null){if(poseFile.Length>1024*1024)throw new InvalidDataException("Camera plot exceeds bound");posePlot=new DerivedPosePlot(JObject.Parse(System.Text.Encoding.UTF8.GetString(await store.ReadAsync(poseFile.Id,0,(int)poseFile.Length,opening.Token))));}
@@ -74,6 +75,7 @@ namespace RerunXR.Presentation
                 await localPreparationTask;
                 if (Session != owner) throw new OperationCanceledException(opening.Token);
                 UpdateLocalSuspension();
+                ConnectionWizard?.ReportOpeningProgress(.9f,"Preparing first frame");
                 Status = "Preparing local recording…";
                 dirty = true;
             }

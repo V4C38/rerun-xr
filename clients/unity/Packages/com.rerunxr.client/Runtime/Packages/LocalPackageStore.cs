@@ -104,7 +104,7 @@ namespace RerunXR.Client.Packages
         }
 
         /// <summary>Installation verification streams complete files with bounded scratch memory.</summary>
-        public async Task VerifyAsync(CancellationToken cancellation)
+        public async Task VerifyAsync(CancellationToken cancellation, Action<double>? progress = null)
         {
             if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(LocalPackageStore));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, lifetime.Token);
@@ -113,7 +113,7 @@ namespace RerunXR.Client.Packages
             {
                 await Task.Run(() =>
                 {
-                    var buffer = new byte[65536];
+                    var buffer = new byte[65536];long verified=0;long expectedBytes=Manifest.Files.Values.Sum(f=>f.Length);
                     foreach (var file in Manifest.Files.Values)
                     {
                         linked.Token.ThrowIfCancellationRequested();
@@ -124,7 +124,7 @@ namespace RerunXR.Client.Packages
                         while ((n = stream.Read(buffer, 0, buffer.Length)) != 0)
                         {
                             linked.Token.ThrowIfCancellationRequested();
-                            total += n;
+                            total += n;verified+=n;progress?.Invoke(expectedBytes==0?1:verified/(double)expectedBytes);
                             if (total > file.Length) throw new InvalidDataException("Package grew during verification");
                             hash.TransformBlock(buffer, 0, n, buffer, 0);
                         }

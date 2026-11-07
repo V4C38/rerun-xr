@@ -8,7 +8,7 @@ namespace RerunXR.Spikes.Editor {
    foreach(bool staging in new[]{false,true}){
     p.ShowConnectionWizard();var wizard=p.ConnectionWizard;wizard.ShowLocalLibrary();Task opening=null;var previous=p.Session;
     Func<CancellationToken,Task> open=async token=>{await Until(()=>wizard.Interactive);token.ThrowIfCancellationRequested();opening=p.OpenLocalPackageAsync(Path.Combine(root,"dicom-mri-full"),token,true);await opening;};
-    typeof(ConnectWizard).GetMethod("OpenRecording",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{open});
+    typeof(ConnectWizard).GetMethod("OpenRecording",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{open,"MRI volume",null});
     if(staging)await Until(()=>p.Session!=previous&&p.Session!=null);else await Until(()=>wizard.Interactive);
     Need(wizard.TryControlRect("local-cancel",out var area),"visible opening must provide Cancel");var point=wizard.transform.TransformPoint(area.center);wizard.Pointer(new Ray(point-wizard.transform.forward*.1f,wizard.transform.forward),true,true);wizard.Release();
     Need(wizard.Page=="home"&&!p.Ready&&!p.MapBase.BaseVisible,"cancel did not return to an empty main menu");

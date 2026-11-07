@@ -14,7 +14,6 @@ import time
 import urllib.request
 
 PACKAGE = "com.rerunxr.client"
-ACTIVITY = PACKAGE + "/com.unity3d.player.UnityPlayerActivity"
 STATE = "/sdcard/Android/data/" + PACKAGE + "/files/integration-state.json"
 
 
@@ -67,7 +66,13 @@ def collect(args):
     if args.launch:
         adb(args.serial, "shell", "am", "force-stop", PACKAGE)
         adb(args.serial, "shell", "rm", "-f", STATE, check=False)
-        adb(args.serial, "shell", "am", "start", "-n", ACTIVITY,
+        resolved = adb(args.serial, "shell", "cmd", "package", "resolve-activity", "--brief",
+                       "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", PACKAGE).stdout
+        activity = next((line.strip() for line in resolved.splitlines() if line.strip().startswith(PACKAGE + "/")), None)
+        if activity is None:
+            raise RuntimeError("The installed package has no launcher activity")
+        adb(args.serial, "shell", "am", "start", "-a", "android.intent.action.MAIN",
+            "-c", "android.intent.category.LAUNCHER", "-n", activity,
             "--ez", "rerun_xr_diagnostics", "true")
         launch_deadline = time.monotonic() + 120
         while not adb(args.serial, "shell", "pidof", PACKAGE, check=False).stdout.strip():

@@ -44,6 +44,13 @@ namespace RerunXR.Spikes.Editor
                     foreach(string page in new[]{"manual","settings","home"}){show.Invoke(menu,new object[]{page});Need(menu.GetComponent<PanelGrabAnchor>()==anchor,"page change replaced menu anchor");Need(Vector3.Distance(menu.GetComponent<MotionSystem>().targetPosition,expected)<.0001f,"page resizing changed menu pose");}
                     Evaluate(menu.GetComponent<MotionSystem>(),100+placements*10);Need(Vector3.Distance(menu.transform.position,expected)<.0001f,"before-render motion pulled the menu back inside the head");placements++;
                 }
+                var driver=menu.GetComponent<MotionSystem>();var placed=driver.targetPosition;
+                anchor.BeginGrab(menu.transform.position);anchor.EndGrab();camera.transform.position+=Vector3.right*.03f;
+                menu.Reopen();menu.Place(camera.transform);Need(Vector3.Distance(driver.targetPosition,placed)<.0001f,"reopening discarded a manual grab");
+                anchor.PinToDefault();anchor.SendMessage("BeforeRender");var expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*.7f-Vector3.up*.12f;
+                Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"Pin did not restore continuous following");
+                camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);anchor.SendMessage("BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*.7f-Vector3.up*.12f;
+                Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"small head turns still have a follow deadzone");
                 string output=Environment.GetEnvironmentVariable("RERUN_XR_MENU_DEPTH_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone/menu-depth");Directory.CreateDirectory(output);
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_MENU_DEPTH_PASS");EditorApplication.Exit(0);

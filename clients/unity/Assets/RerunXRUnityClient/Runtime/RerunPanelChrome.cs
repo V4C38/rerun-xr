@@ -27,10 +27,10 @@ namespace RerunXR.Presentation
         {
             mesh.Clear();var rect=rectTransform.rect;var radius=Mathf.Min(Radius,Mathf.Min(rect.width,rect.height)*.5f);
             if(rect.width<=0||rect.height<=0)return;
-            mesh.AddVert(rect.center,color,Vector2.zero);
+            mesh.AddVert(rect.center,color,new Vector2(.5f,.5f));
             for(int corner=0;corner<4;corner++) {
                 var center=new Vector2(corner==0||corner==3?rect.xMax-radius:rect.xMin+radius,corner<2?rect.yMax-radius:rect.yMin+radius);
-                for(int step=0;step<=8;step++) {var angle=(corner*90+step*90f/8)*Mathf.Deg2Rad;mesh.AddVert(center+new Vector2(Mathf.Cos(angle),Mathf.Sin(angle))*radius,color,Vector2.zero);}
+                for(int step=0;step<=8;step++) {var angle=(corner*90+step*90f/8)*Mathf.Deg2Rad;var p=center+new Vector2(Mathf.Cos(angle),Mathf.Sin(angle))*radius;mesh.AddVert(p,color,new Vector2(Mathf.InverseLerp(rect.xMin,rect.xMax,p.x),Mathf.InverseLerp(rect.yMin,rect.yMax,p.y)));}
             }
             for(int i=0;i<36;i++)mesh.AddTriangle(0,i+1,(i+1)%36+1);
         }
@@ -86,6 +86,7 @@ namespace RerunXR.Presentation
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             dataWell=Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
+            foreach(var surface in new[]{panelSurface,titleSurface,dataWell})surface.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,surface.color);
             PanelWindowController.Attach(this,theme);
         }
         public void Resize(Vector2 size)

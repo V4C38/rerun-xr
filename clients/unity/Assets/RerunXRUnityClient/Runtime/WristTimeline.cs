@@ -7,16 +7,16 @@ namespace RerunXR.Presentation
     public sealed class WristTimeline:MonoBehaviour
     {
         public TimelinePanel Panel {get;private set;}
-        WorkspacePresenter owner;Canvas canvas;CanvasGroup group;
+        WorkspacePresenter owner;Canvas canvas;CanvasGroup group;PanelReveal reveal;
         readonly List<XRHandSubsystem> systems=new List<XRHandSubsystem>();
         bool havePlacement;bool visible,left,pending;double since;bool candidate;
-        Vector3 velocity;
+        Vector3 velocity,fullPosition;Quaternion fullRotation=Quaternion.identity;
         void Start()
         {
             owner=GetComponent<WorkspacePresenter>();if(owner==null)return;
             var go=new GameObject("Wrist replay",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
             canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.overrideSorting=true;canvas.sortingOrder=32761;group=go.GetComponent<CanvasGroup>();
-            Panel=go.AddComponent<TimelinePanel>();Panel.CompactWrist=true;Panel.Initialize(owner,group);canvas.enabled=false;
+            reveal=PanelReveal.Ensure(go);Panel=go.AddComponent<TimelinePanel>();Panel.CompactWrist=true;Panel.Initialize(owner,group);canvas.enabled=false;
             // A wrist surface has no floating-window chrome or persistence.
             var window=go.GetComponent<PanelWindowController>();if(window!=null)Destroy(window);
         }
@@ -32,20 +32,22 @@ namespace RerunXR.Presentation
             bool wants=valid&&owner.Ready;var now=Time.realtimeSinceStartupAsDouble;
             if(wants!=visible){if(!pending||candidate!=wants){pending=true;candidate=wants;since=now;}else if(now-since>=(wants?.2:.3)&&!Panel.Captured){visible=wants;pending=false;}}else pending=false;
             if(system==null||!Pose(left?system.leftHand:system.rightHand,out _)){visible=false;Panel.Release();}
-            canvas.enabled=visible;group.alpha=visible?1:0;if(!visible){havePlacement=false;return;}
+            reveal.SetVisible(visible);canvas.enabled=visible||reveal.Progress>0;group.alpha=1;
+            if(!visible){Panel.transform.SetPositionAndRotation(fullPosition,fullRotation);Panel.transform.localScale=Vector3.one*(.24f/1000);reveal.Apply(Panel.EffectiveRect.height,Time.unscaledDeltaTime);if(reveal.Progress<=0)havePlacement=false;return;}
             float scale=.24f/1000;
             var target=origin.TransformPoint(pose.position)+Vector3.up*(.06f+Panel.EffectiveRect.height*scale*.5f);
             var forward=target-owner.view.transform.position;var rotation=Quaternion.LookRotation(Vector3.ProjectOnPlane(forward,Vector3.up),Vector3.up);
             FollowPose(target,rotation,Time.unscaledDeltaTime);
-            Panel.transform.localScale=Vector3.one*scale;Panel.Refresh();
+            Panel.transform.localScale=Vector3.one*scale;reveal.Apply(Panel.EffectiveRect.height,Time.unscaledDeltaTime);Panel.Refresh();
         }
         void FollowPose(Vector3 target,Quaternion rotation,float deltaTime)
         {
-            Panel.transform.position=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(Panel.transform.position,target,ref velocity,.3f,Mathf.Infinity,deltaTime);
-            Panel.transform.rotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(Panel.transform.rotation,rotation,1-Mathf.Exp(-deltaTime/.4f));
+            fullPosition=owner.ReducedMotion||!havePlacement?target:Vector3.SmoothDamp(fullPosition,target,ref velocity,.3f,Mathf.Infinity,deltaTime);
+            fullRotation=owner.ReducedMotion||!havePlacement?rotation:Quaternion.Slerp(fullRotation,rotation,1-Mathf.Exp(-deltaTime/.4f));
+            Panel.transform.SetPositionAndRotation(fullPosition,fullRotation);
             havePlacement=true;
         }
-        public void HideImmediately(){visible=false;pending=false;havePlacement=false;velocity=Vector3.zero;Panel?.Release();if(canvas!=null)canvas.enabled=false;if(group!=null)group.alpha=0;}
+        public void HideImmediately(){reveal?.HideImmediately();visible=false;pending=false;havePlacement=false;velocity=Vector3.zero;Panel?.Release();if(canvas!=null)canvas.enabled=false;if(group!=null)group.alpha=0;}
         void OnDestroy(){if(Panel!=null)Destroy(Panel.gameObject);}
     }
 }

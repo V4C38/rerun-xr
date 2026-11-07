@@ -16,6 +16,7 @@ Shader "RerunXR/MapBase"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #include "../Resources/SurfaceGaze.hlsl"
             float _OpaqueBackground,_GatePreview;
             float4 _BaseColor,_GridColor,_EdgeColor,_HoverColor,_SelectionColor;
             int _BackgroundKind;
@@ -34,7 +35,9 @@ Shader "RerunXR/MapBase"
                 float3 baseColor=_BaseColor.rgb;
                 if(_BackgroundKind!=0){float3 direction=normalize(input.world-GetCameraPositionWS());float3 rgb=(_BackgroundKind==2?.7:.05)+.2*(direction*.5+.5);baseColor=SRGBToLinear(rgb);}
                 float3 color=lerp(baseColor,_GridColor.rgb,grid*_GridVisible*_GridColor.a);
-                color=lerp(color,_SelectionColor.rgb,_Grabbed);
+                color=lerp(color,_SelectionColor.rgb,_Grabbed*.12);
+                color+=_HoverColor.rgb*_Hovered*.06*pow(saturate(r/radius),8);
+                color=RerunSurfaceGaze(color,input.world);
                 float shimmer=_Loading*(.5+.5*sin(atan2(input.xz.y,input.xz.x)*3-_Phase*6.283185));
                 float3 rim=lerp(_EdgeColor.rgb,_HoverColor.rgb,_Hovered)*(1+shimmer);
                 rim=lerp(rim,_SelectionColor.rgb,saturate(_Grabbed*3));

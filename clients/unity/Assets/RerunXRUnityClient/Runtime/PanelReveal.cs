@@ -1,0 +1,31 @@
+using UnityEngine;
+using UnityEngine.UI;
+namespace RerunXR.Presentation
+{
+    /// <summary>One top-edge anchored reveal for all world-space surfaces. Pose remains owned by its driver.</summary>
+    [DefaultExecutionOrder(1050)]
+    public sealed class PanelReveal : MonoBehaviour
+    {
+        public float Progress {get;private set;}
+        public bool Requested {get;private set;}
+        public bool Interactive=>Requested&&Progress>=.999f;
+        float phase;int advancedFrame=-1;
+        public static float Ease(float t)=>t*t*(3-2*t);
+        public void SetVisible(bool visible){Requested=visible;}
+        public void HideImmediately(){Requested=false;phase=Progress=0;}
+        // Drivers call this after assigning their full pose; it does not accumulate scaling between frames.
+        public void Apply(float height,float deltaTime)
+        {
+            if(advancedFrame!=Time.frameCount){phase=Mathf.MoveTowards(phase,Requested?1:0,deltaTime/RerunTheme.PanelRevealSeconds);advancedFrame=Time.frameCount;}Progress=Ease(phase);
+            ApplyProgress(transform,height,Progress);
+        }
+        public static void ApplyProgress(Transform transform,float height,float progress){
+            var group=transform.GetComponent<CanvasGroup>();if(group!=null)group.alpha=progress;
+            var scale=transform.localScale;var top=transform.TransformPoint(Vector3.up*(height*.5f));
+            transform.localScale=new Vector3(scale.x,scale.y*Mathf.Max(.00001f,progress),scale.z);
+            transform.position+=top-transform.TransformPoint(Vector3.up*(height*.5f));
+        }
+        public void Begin(){phase=Progress=0;Requested=true;}
+        public static PanelReveal Ensure(GameObject go){if(go.GetComponent<CanvasGroup>()==null)go.AddComponent<CanvasGroup>();var reveal=go.GetComponent<PanelReveal>();return reveal!=null?reveal:go.AddComponent<PanelReveal>();}
+    }
+}

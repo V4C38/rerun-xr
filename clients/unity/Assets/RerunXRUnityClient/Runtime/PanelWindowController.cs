@@ -17,17 +17,19 @@ namespace RerunXR.Presentation
         Transform target;Canvas targetCanvas,windowCanvas;GameObject widgets;
         RoundedPanelGraphic leftVertical,rightVertical;
         RoundedPanelGraphic drag,left,right,minimize,close,collapsed,primary,pin,back;
-        Text collapsedTitle,minimizeLabel,primaryLabel;CameraActionGraphic cameraIcon;
+        Text collapsedTitle,minimizeLabel,primaryLabel,backLabel;CameraActionGraphic cameraIcon;
         Action customClose,primaryAction,backAction;Func<bool> primaryEnabled;
+        PanelReveal controlsReveal;
         bool sourceVisible=true,standalone,hovered;
         Handle capture;
         public bool Closed {get;private set;}
         public bool Minimized {get;private set;}
         public bool Captured=>capture!=Handle.None;
         public bool Standalone=>standalone;
-        public bool ContentInteractive=>!Closed&&!Minimized;
+        public bool ContentInteractive=>!Closed&&!Minimized&&(!Application.isPlaying||anchor?.Driver==null||anchor.Driver.Interactive);
         public string Title=>chrome?.Title?.text??name;
         public Transform Target=>target;
+        public Transform ControlFrame=>widgets==null?null:widgets.transform;
         public float FooterHeight;
         public bool CanClose=true;public Action<Vector2> ResizeContent;Matrix4x4 resizeWorldToLocal,resizeLocalToWorld;Plane contentResizePlane;Vector2 contentResizeStart;float contentResizeSide;
         public Rect MoveRect {get;private set;}
@@ -63,9 +65,9 @@ namespace RerunXR.Presentation
         public void SetSourceVisible(bool visible){sourceVisible=visible;}
         void Build()
         {
-            widgets=new GameObject("Window controls",typeof(RectTransform),typeof(Canvas));windowCanvas=widgets.GetComponent<Canvas>();windowCanvas.renderMode=RenderMode.WorldSpace;
+            widgets=new GameObject("Window controls",typeof(RectTransform),typeof(Canvas));controlsReveal=PanelReveal.Ensure(widgets);windowCanvas=widgets.GetComponent<Canvas>();windowCanvas.renderMode=RenderMode.WorldSpace;
             back=RerunPanelChrome.Surface(widgets.transform,"Back",new Rect(),theme.title,theme.radiusChip);
-            var backLabel=RerunPanelChrome.Label(back.transform,"‹ Back",new Rect(-70,-25,140,50),theme,RerunTheme.DefaultBodyTextSize);backLabel.alignment=TextAnchor.MiddleCenter;
+            backLabel=RerunPanelChrome.Label(back.transform,"‹ Back",new Rect(-70,-25,140,50),theme,RerunTheme.DefaultBodyTextSize);backLabel.alignment=TextAnchor.MiddleCenter;
             drag=RerunPanelChrome.Surface(widgets.transform,"Move panel",new Rect(),theme.textSubdued,5);
             left=RerunPanelChrome.Surface(widgets.transform,"Resize left corner",new Rect(),theme.title,12);
             right=RerunPanelChrome.Surface(widgets.transform,"Resize right corner",new Rect(),theme.title,12);
@@ -79,6 +81,7 @@ namespace RerunXR.Presentation
             primaryLabel=RerunPanelChrome.Label(primary.transform,"",new Rect(-30,-30,60,60),theme,16);primaryLabel.alignment=TextAnchor.MiddleCenter;
             var iconObject=new GameObject("Camera icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(CameraActionGraphic));iconObject.transform.SetParent(primary.transform,false);
             cameraIcon=iconObject.GetComponent<CameraActionGraphic>();cameraIcon.color=theme.text;cameraIcon.raycastTarget=false;cameraIcon.rectTransform.sizeDelta=new Vector2(30,30);cameraIcon.gameObject.SetActive(false);
+            foreach(var control in new[]{back,minimize,close,pin,primary,left,right,drag,leftVertical,rightVertical})control.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,control.color,control==left||control==right||control==drag||control==leftVertical||control==rightVertical?(Color?)theme.controlHover:null);
             collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);
             collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
@@ -89,7 +92,7 @@ namespace RerunXR.Presentation
         {
             var size=chrome.PanelSize;float half=Minimized?Mathf.Max(180,Mathf.Min(260,size.x*.5f)):size.x*.5f;
             float bottom=Minimized?-30:-size.y*.5f,top=Minimized?30:size.y*.5f;
-            var view=anchor?.HeadView??Camera.main;float distanceScale=Mathf.Clamp(view!=null?Vector3.Distance(view.transform.position,target.position)/.7f:1,1,1.4f);
+            var view=anchor?.HeadView??Camera.main;float distanceScale=Mathf.Clamp(view!=null?Vector3.Distance(view.transform.position,target.position)/.7f:1,1,theme.controlDistanceMaximum);
             float hit=.0375f*distanceScale/Mathf.Max(.000001f,target.lossyScale.x),gap=.006f/Mathf.Max(.000001f,target.lossyScale.x);
             float actionUnits=(PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0))+(backAction!=null?2.5f:0);float fit=Mathf.Min(1,half*2/(actionUnits*hit+Mathf.Ceil(actionUnits)*gap));hit*=fit;gap*=fit;
             float handleHit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x));
@@ -99,14 +102,15 @@ namespace RerunXR.Presentation
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-(CanClose?2:1)*hit-(CanClose?gap:0),top+gap,hit,hit);
             foreach(var button in new[]{close,minimize,pin,primary})if(button!=null)foreach(Transform child in button.transform)child.localScale=Vector3.one*(hit*.45f/26);
             float rightActions=PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0);float backRight=Mathf.Min(-half+hit*2.5f,half-rightActions*(hit+gap));
+            backLabel.rectTransform.localScale=Vector3.one*(hit/60f);
             BackRect=new Rect(backRight-hit*2.5f,top+gap,hit*2.5f,hit);SetAction(back,BackRect);back.gameObject.SetActive(!Minimized&&backAction!=null);
             RestoreRect=new Rect(-half,-30,half*2,60);
             PinRect=new Rect(PermanentTimeline?half-hit:half-(CanClose?3:2)*hit-(CanClose?2:1)*gap,top+gap,hit,hit);SetAction(pin,PinRect);close.gameObject.SetActive(!PermanentTimeline&&CanClose);minimize.gameObject.SetActive(!PermanentTimeline);
             PrimaryRect=new Rect(half-(CanClose?4:3)*hit-(CanClose?3:2)*gap,top+gap,hit,hit);SetAction(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
-            const float length=56,thickness=9;
+            float length=56,thickness=theme.controlStrokeWidth/Mathf.Max(.000001f,target.lossyScale.x);
             float cornerGap=.008f/Mathf.Max(.000001f,target.lossyScale.x);float cornerX=half+cornerGap,cornerY=bottom-cornerGap;
             Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-thickness/2,112,thickness));
-            Set(left,new Rect(-cornerX,cornerY-thickness/2,length,thickness));Set(right,new Rect(cornerX-length,cornerY-thickness/2,length,thickness));
+            Set(left,new Rect(-cornerX-thickness/2,cornerY-thickness/2,length+thickness/2,thickness));Set(right,new Rect(cornerX-length,cornerY-thickness/2,length+thickness/2,thickness));
             Set(leftVertical,new Rect(-cornerX-thickness/2,cornerY,thickness,length));Set(rightVertical,new Rect(cornerX-thickness/2,cornerY,thickness,length));
             LeftResizeRect=new Rect(-cornerX-handleHit/2,cornerY-handleHit/2,Mathf.Max(handleHit,length+15),Mathf.Max(handleHit,length+15));
             RightResizeRect=new Rect(cornerX-Mathf.Max(handleHit,length+15)+handleHit/2,cornerY-handleHit/2,Mathf.Max(handleHit,length+15),Mathf.Max(handleHit,length+15));SetAction(minimize,MinimizeRect);SetAction(close,CloseRect);Set(collapsed,RestoreRect);
@@ -123,16 +127,20 @@ namespace RerunXR.Presentation
             if(chrome==null||widgets==null||target==null)return;
             if(anchor==null)anchor=target.GetComponent<PanelGrabAnchor>();
             if(standalone)MenuOverlay.Apply(widgets.transform);
-            Layout();widgets.transform.SetPositionAndRotation(target.position,target.rotation);widgets.transform.localScale=target.lossyScale;
-            bool show=Available&&!Closed;windowCanvas.enabled=show;
-            if(targetCanvas!=null&&(Closed||Minimized))targetCanvas.enabled=false;
+            Layout();widgets.transform.SetPositionAndRotation(target.position,target.rotation);float fullScale=Mathf.Max(.000001f,target.lossyScale.x);widgets.transform.localScale=Vector3.one*fullScale;
+            var top=target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0));widgets.transform.position=top-target.up*(chrome.PanelSize.y*.5f*fullScale);
+            bool show=Available&&!Closed;
+            var driver=anchor?.Driver;
+            controlsReveal.SetVisible(show);controlsReveal.Apply(Minimized?60:chrome.PanelSize.y,Application.isPlaying?Time.unscaledDeltaTime:RerunTheme.PanelRevealSeconds);windowCanvas.enabled=show||controlsReveal.Progress>0;
+            if(driver!=null&&show&&!Minimized){widgets.transform.SetPositionAndRotation(target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0))-target.up*(chrome.PanelSize.y*.5f*fullScale),target.rotation);widgets.transform.localScale=Vector3.one*fullScale;PanelReveal.ApplyProgress(widgets.transform,chrome.PanelSize.y,driver.Opacity);windowCanvas.enabled=driver.Visibility!=WorkspaceVisibility.Hidden;}
+            if(targetCanvas!=null&&(Closed||Minimized)&&((anchor?.Driver?.Visibility??WorkspaceVisibility.Hidden)==WorkspaceVisibility.Hidden||!Application.isPlaying))targetCanvas.enabled=false;
             if(!show&&Captured)Release();
         }
         public bool RaycastDistance(Ray ray,out float distance)=>Hit(ray,out _,out distance);
         public bool Hit(Ray ray,out Handle handle,out float distance)
         {
             handle=Handle.None;distance=0;
-            if(!Available||Closed||widgets==null||!new Plane(widgets.transform.forward,widgets.transform.position).Raycast(ray,out distance)||distance<0||distance>5)return false;
+            if(!Available||Closed||Application.isPlaying&&!Minimized&&anchor?.Driver!=null&&!anchor.Driver.Interactive||widgets==null||!new Plane(widgets.transform.forward,widgets.transform.position).Raycast(ray,out distance)||distance<0||distance>5)return false;
             Layout();var p=(Vector2)widgets.transform.InverseTransformPoint(ray.GetPoint(distance));
             if(!Minimized&&backAction!=null&&BackRect.Contains(p))handle=Handle.Back;else if(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true)&&PrimaryRect.Contains(p))handle=Handle.Primary;else if(PinRect.Contains(p))handle=Handle.Pin;else if(!PermanentTimeline&&CanClose&&CloseRect.Contains(p))handle=Handle.Close;else if(!PermanentTimeline&&MinimizeRect.Contains(p))handle=Handle.Minimize;
             else if(MoveRect.Contains(p))handle=Handle.Move;
@@ -166,14 +174,14 @@ namespace RerunXR.Presentation
                 if(contentResizePlane.Raycast(ray,out var depth)){var point=resizeWorldToLocal.MultiplyPoint3x4(ray.GetPoint(depth));var opposite=new Vector2(-contentResizeSide*contentResizeStart.x/2,contentResizeStart.y/2);var wanted=new Vector2(contentResizeSide*(point.x-opposite.x),opposite.y-point.y);ResizeContent(wanted);var actual=chrome.PanelSize;var center=new Vector3(opposite.x+contentResizeSide*actual.x/2,opposite.y-actual.y/2,0);anchor.MoveContentTo(resizeLocalToWorld.MultiplyPoint3x4(center));}
             }else anchor?.UpdateGrab(ray);}else Release();}
             back.color=handle==Handle.Back?theme.hover:theme.title;pin.color=handle==Handle.Pin?theme.hover:theme.title;close.color=handle==Handle.Close?theme.hover:theme.title;minimize.color=handle==Handle.Minimize?theme.hover:theme.title;primary.color=handle==Handle.Primary?theme.hover:theme.title;
-            drag.color=handle==Handle.Move?theme.text:theme.textSubdued;left.color=handle==Handle.ResizeLeft?theme.text:theme.textSubdued;right.color=handle==Handle.ResizeRight?theme.text:theme.textSubdued;
+            drag.color=handle==Handle.Move?theme.hover:theme.textSubdued;left.color=handle==Handle.ResizeLeft?theme.hover:theme.textSubdued;right.color=handle==Handle.ResizeRight?theme.hover:theme.textSubdued;
             return hit||Captured;
         }
         public void AdjustDepth(float delta){if(capture==Handle.Move)anchor?.AdjustDepth(delta);}
         public void Release(){capture=Handle.None;anchor?.EndGrab();hovered=false;}
-        public void ToggleMinimized(){Release();Minimized=!Minimized;if(!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
-        public void Close(){if(!CanClose)return;Release();Closed=true;Refresh();customClose?.Invoke();Changed?.Invoke();}
-        public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
+        public void ToggleMinimized(){Release();Minimized=!Minimized;if(anchor?.Driver!=null)anchor.Driver.requested=!Minimized;if(!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
+        public void Close(){if(!CanClose)return;Release();Closed=true;if(anchor?.Driver!=null)anchor.Driver.requested=false;Refresh();customClose?.Invoke();Changed?.Invoke();}
+        public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(anchor?.Driver!=null)anchor.Driver.requested=true;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
         public static bool AllowsContent(Transform value)
         {
             foreach(var window in windows)if(window!=null&&window.target==value)return window.ContentInteractive;
@@ -187,9 +195,9 @@ namespace RerunXR.Presentation
                 if(window==null||window.widgets==null)continue;
                 var handle=Handle.None;
                 if(window==nearest&&distance<=front+.0001f)window.Hit(ray,out handle,out _);
-                window.drag.color=handle==Handle.Move?window.theme.text:window.theme.textSubdued;
-                window.left.color=handle==Handle.ResizeLeft?window.theme.text:window.theme.textSubdued;
-                window.right.color=handle==Handle.ResizeRight?window.theme.text:window.theme.textSubdued;
+                window.drag.color=handle==Handle.Move?window.theme.hover:window.theme.textSubdued;
+                window.left.color=handle==Handle.ResizeLeft?window.theme.hover:window.theme.textSubdued;
+                window.right.color=handle==Handle.ResizeRight?window.theme.hover:window.theme.textSubdued;
                 window.back.color=handle==Handle.Back?window.theme.hover:window.theme.title;window.pin.color=handle==Handle.Pin?window.theme.hover:window.theme.title;window.close.color=handle==Handle.Close?window.theme.hover:window.theme.title;
                 window.minimize.color=handle==Handle.Minimize?window.theme.hover:window.theme.title;
                 window.primary.color=handle==Handle.Primary?window.theme.hover:window.theme.title;

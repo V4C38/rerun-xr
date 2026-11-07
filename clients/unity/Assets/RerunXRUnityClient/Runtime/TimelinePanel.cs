@@ -12,36 +12,35 @@ namespace RerunXR.Presentation
     public sealed partial class TimelinePanel : MonoBehaviour
     {
         public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity, Loop }
-        public static readonly Vector2 PanelSize = new Vector2(1200, 290);
-        public static readonly Rect PanelRect = new Rect(-600, -145, 1200, 290);
-        public static readonly Rect PreviousRect = new Rect(-580,-48,60,60);
-        public static readonly Rect NextRect = new Rect(-512,-48,60,60);
-        public static readonly Rect RailRect = new Rect(-444,-48,1024,60);
+        public static readonly Vector2 PanelSize = new Vector2(960, 290);
+        public static readonly Rect PanelRect = new Rect(-480, -145, 960, 290);
+        public static readonly Rect PreviousRect = new Rect(0,0,0,0);
+        public static readonly Rect NextRect = new Rect(0,0,0,0);
+        public static readonly Rect RailRect = new Rect(-460,-48,920,60);
         public static readonly Rect TimelineRect = new Rect(0,0,0,0);
-        public static readonly Rect PlayRect = new Rect(-580,20,160,60);
-        public static readonly Rect LoopRect = new Rect(-412,20,60,60);
-        public static readonly Rect SpeedRect = new Rect(-344,20,120,60);
-        public static readonly Rect FollowRect = new Rect(-216,20,100,60);
+        public static readonly Rect PlayRect = new Rect(-460,20,160,60);
+        public static readonly Rect LoopRect = new Rect(-292,20,60,60);
+        public static readonly Rect SpeedRect = new Rect(-224,20,120,60);
+        public static readonly Rect FollowRect = new Rect(-96,20,100,60);
         public static readonly Rect ReducedRect = new Rect(10000,10000,0,0);
         public static readonly Rect NetworkRect = new Rect(10000,10000,0,0);
         public static readonly Rect ConnectRect = new Rect(10000,10000,0,0);
-        public static readonly Rect ViewsRect = new Rect(520,20,60,60);
+        public static readonly Rect ViewsRect = new Rect(400,20,60,60);
         public static readonly Rect HideRect = new Rect(0,0,0,0);
-        public static readonly Rect StatusRect = new Rect(-580,-94,650,32);
-        public static readonly Rect TimeRect = new Rect(80,-94,500,32);
-        static readonly Control[] NavigationActions = { Control.ZoomIn, Control.ZoomOut, Control.PanLeft, Control.PanRight, Control.FitActivity, Control.FullRange };
+        public static readonly Rect StatusRect = new Rect(-460,-94,450,32);
+        public static readonly Rect TimeRect = new Rect(0,-94,460,32);
+        static readonly Control[] NavigationActions = { Control.FitActivity, Control.FullRange };
         public static Rect NavigationRect(Control action)
         {
             int index=System.Array.IndexOf(NavigationActions,action);
             if(index<0)throw new System.ArgumentOutOfRangeException(nameof(action));
-            return new Rect(-108+index*104,20,96,60);
+            return new Rect(12+index*104,20,96,60);
         }
         public static IEnumerable<KeyValuePair<Control,Rect>> ControlBounds
         {
             get
             {
                 yield return new KeyValuePair<Control,Rect>(Control.Loop,LoopRect);
-                yield return new KeyValuePair<Control,Rect>(Control.Previous,PreviousRect);yield return new KeyValuePair<Control,Rect>(Control.Next,NextRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Rail,RailRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Play,PlayRect);yield return new KeyValuePair<Control,Rect>(Control.Speed,SpeedRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Follow,FollowRect);
@@ -51,7 +50,7 @@ namespace RerunXR.Presentation
         }
         public bool Captured { get; private set; }
         public bool Rendering => GetComponent<Canvas>().enabled;
-        public bool Interactive => GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
+        public bool Interactive => GetComponent<Canvas>().enabled&&(!Application.isPlaying||GetComponent<PanelReveal>()==null||GetComponent<PanelReveal>().Interactive)&&PanelWindowController.AllowsContent(transform)&&owner != null && (owner.Ready||owner.NetworkRecovery) && opacity.alpha > .8f;
         public bool CompactWrist;RoundedPanelGraphic compactBackground;
         public Rect EffectiveRect=>CompactWrist?new Rect(-500,-160,1000,320):PanelRect;
         WorkspacePresenter owner;
@@ -82,14 +81,12 @@ namespace RerunXR.Presentation
             if(CompactWrist){InitializeWrist();return;}
             GetComponent<RectTransform>().sizeDelta = PanelSize;
             chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);
-            previous = Surface("Previous", PreviousRect, theme.title); Label("Previous text", "<", PreviousRect, 24, TextAnchor.MiddleCenter);
-            next = Surface("Next", NextRect, theme.title); Label("Next text", ">", NextRect, 24, TextAnchor.MiddleCenter);
             timeline = chrome.Title;
             networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,18,TextAnchor.MiddleCenter);
             connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,18,TextAnchor.MiddleCenter);
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,new Rect(ViewsRect.center.x-14,ViewsRect.center.y-14,28,28),theme.text);
             reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,18,TextAnchor.MiddleCenter);
-            var captions=new[]{"+","−","‹","›","Fit","All"};
+            var captions=new[]{"Fit","All"};
             for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);navigationFills[NavigationActions[i]]=Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
             time = Label("Time", "", TimeRect, 18, TextAnchor.MiddleRight);
             time.font=theme.MonoFont;
@@ -140,7 +137,6 @@ namespace RerunXR.Presentation
             RefreshActivity(definition);
             if(connectButton!=null)connectButton.color=Tint(Control.Connect);
             if(viewsButton!=null)viewsButton.color=Tint(Control.Views);
-            previous.color = Tint(Control.Previous); next.color = Tint(Control.Next);
 
         }
         /// <summary>Visual range highlighting; this does not create a server playback loop.</summary>
@@ -261,7 +257,7 @@ namespace RerunXR.Presentation
         Graphic Surface(string name, Rect rect, Color color)
         {
             var result=RerunPanelChrome.Surface(transform,name,rect,color,theme.radiusChip);
-            if(name!="Rail"&&name!="Delivered position"&&name!="Authoritative cursor"&&name!="Requested cursor"&&name!="Presented cursor"&&name!="Pointer")result.gameObject.AddComponent<RaisedButtonFeedback>().Theme=theme;
+            if(name!="Rail"&&name!="Delivered position"&&name!="Authoritative cursor"&&name!="Requested cursor"&&name!="Presented cursor"&&name!="Pointer"){result.gameObject.AddComponent<RaisedButtonFeedback>().Theme=theme;result.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,color);}
             return result;
         }
         Text Label(string name, string value, Rect rect, int size, TextAnchor alignment = TextAnchor.MiddleLeft)

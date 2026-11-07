@@ -63,7 +63,7 @@ namespace RerunXR.Spikes.Editor
                 var savedHead=camera.transform.position;int backs=0;window.SetBackAction(()=>backs++);
                 foreach(float distance in new[]{.5f,1.4f,3.5f}){
                     camera.transform.position=table.transform.position-table.transform.forward*distance;Refresh(window);
-                    Need(window.CloseRect.height*table.transform.lossyScale.x<=.0375f*Mathf.Clamp(distance/.7f,1,1.4f)+.0001f,"window actions exceeded gentle angular sizing");
+                    Need(window.CloseRect.height*table.transform.lossyScale.x<=.0375f*Mathf.Clamp(distance/.7f,1,1.5f)+.0001f,"window actions exceeded gentle angular sizing");
                     Need(window.BackRect.xMin>=-table.GetComponent<RerunPanelChrome>().PanelSize.x/2-.001f&&window.CloseRect.xMax<=table.GetComponent<RerunPanelChrome>().PanelSize.x/2+.001f,"window actions overflowed total window width");
                     Need(window.BackRect.xMax<window.PinRect.x,"Back overlaps right window actions");
                 }

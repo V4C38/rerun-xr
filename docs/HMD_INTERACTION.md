@@ -291,3 +291,66 @@ high sorting priority and the gear moves toward the forearm and off the skin.
 GPU verification now uses actual Canvas text and an instanced hand mask, rather
 than a mesh-only approximation. Physical headset comfort and tracking acceptance
 still require hardware testing.
+
+
+## Launch presentation and tour
+
+Fresh app processes show the three-second Rerun XR intro and offer the tour every
+time. Resume preserves the current step. Connection links wait for dismissal or
+completion. Skip cancels tutorial-owned opening/playback and returns to empty Home;
+completion keeps Go2 open. Wrist menu access pauses the guide and permits normal
+settings use; an explicit source change ends the guide.
+
+The guide intercepts input before ordinary hover/capture. The current action,
+wrist recovery button and persistent Skip remain available. Its sequence uses the
+actual bundled Go2 replay and `/world/global_costmap` visibility control. Intro
+excerpts come from the pinned Go2 and ARKitScenes packages; regenerate them using
+`scripts/prepare-onboarding-assets.py --examples PATH` with a Python environment
+containing NumPy and CairoSVG. Asset provenance is retained beside the assets.
+
+`RerunTheme.tutorialAccent` controls the purple outline, narration and annotations.
+Shared button hover spreads from the gaze/contact hit in 0.2 seconds and retracts
+in 0.15 seconds. Full workspace motion is the default; the obsolete reduced-motion
+preference no longer controls startup. Opaque backgrounds use a bottom-to-top grey
+sky gradient; passthrough remains the default.
+
+The UI gate now includes `OnboardingVerification.Run` and `RunSkip`, production
+input throughout the full tour, automatic narration timing, source retirement,
+wrist pause/resume, deferred connections, nonempty GPU silhouette masks, hover
+origin/spread/retraction, screenshot evidence and Android type/asset admission.
+Headset comfort, stereo alignment and perceived audio level require physical
+headset evidence separately from these software checks.
+
+## Shared surface and launch behavior (November 2026)
+
+Home now opens directly to the offline replay gallery. Unitree Go2 is the first
+card and the guided tour targets that card directly. Connect and the complete
+local library remain available; Settings is a compact header action.
+
+Every cold start and subsequent Android launcher MAIN intent restarts the
+three-second startup and skippable tutorial. Sleep, tracking loss, and brief
+system settings visits resume the existing session. A loaded replay is paused
+and retained until the user selects another recording. Skipping a restarted tour
+returns to the gallery without disposing that retained replay.
+
+All floating panels and both wrist surfaces use the same half-second smoothstep
+reveal: the top edge stays fixed, width stays full, and height grows from zero.
+Closing reverses it. Decorative reveal is separate from full panel pose and
+input becomes available after opening. Panel and timeline follow share a
+1.2-second positional spring response, a one-second facing response, and the
+same 0.8 m/s positional cap. Home continuously follows horizontal head direction
+at 0.7 m, 0.12 m below eye height. A manual grab disables Home following until
+Pin; changing pages or reopening Home preserves that session placement.
+
+Hover fills the entire control in 100 ms and retracts in 75 ms. Frame control
+bars use the same effect. A separate soft gaze spot provides at most a ten-percent
+brightness lift on UI surfaces, independent of the captured interaction ray.
+The grab circle uses neutral black/grey/white feedback. Its scaling gate keeps
+its bounce, while model preview is capped at half a percent; actual scale still
+unlocks after five centimetres of separation change.
+
+The large timeline is 20 percent narrower, without frame-step, pan, or zoom
+buttons. Its scrub rail, playback, loop, speed, Live, Fit, All and view visibility
+remain. ARKit's default camera-position plot is above depth. Window action
+buttons grow with distance up to 150 percent, preserving caption/icon ratios.
+Control strokes share their physical width and have rounded, joined ends.

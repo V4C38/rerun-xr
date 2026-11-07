@@ -8,7 +8,7 @@ import hashlib
 
 def source_identity():
     roots=[Path('clients/unity/Assets/RerunXRUnityClient'),Path('clients/unity/Packages/com.rerunxr.client/Runtime'),Path('clients/dotnet/RerunXRClient.Tests')]
-    paths=[path for root in roots for path in root.rglob('*') if path.is_file() and not any(part in {'bin','obj'} for part in path.parts) and (path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc','.asmdef'} or path.name.endswith(('.cs.meta','.shader.meta','.compute.meta')))]
+    paths=[path for root in roots for path in root.rglob('*') if path.is_file() and not any(part in {'bin','obj'} for part in path.parts) and (path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc','.asmdef'} or path.name.endswith(('.cs.meta','.shader.meta','.compute.meta','.java.txt')))]
     paths += [Path(__file__),Path('tests/test_playback_loop_ui.py')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
@@ -17,9 +17,9 @@ def main():
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--android',action='store_true')
-    parser.add_argument('--checks',default='renders,windows,menu-depth,usability',help='Comma-separated check groups')
+    parser.add_argument('--checks',default='renders,windows,menu-depth,usability,onboarding',help='Comma-separated check groups')
     args=parser.parse_args()
-    unknown=set(args.checks.split(","))-{"renders","windows","menu-depth","usability"}
+    unknown=set(args.checks.split(","))-{"renders","windows","menu-depth","usability","onboarding"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     import json
@@ -44,6 +44,12 @@ def main():
         if result.returncode:
             print((output/(name+'.log')).read_text()[-12000:])
             return result.returncode
+    if 'onboarding' in args.checks.split(','):
+        for name,method in [('onboarding','Run'),('onboarding-skip','RunSkip')]:
+            log=output/(name+'.log')
+            result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],timeout=360)
+            if result.returncode:
+                print(log.read_text()[-12000:]);return result.returncode
     if args.android:
         examples=root/'Builds/standalone/ui-usability-20261024'
         environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))
@@ -73,7 +79,7 @@ def main():
             import zipfile
             with zipfile.ZipFile(apk) as package:
                 metadata=package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')
-                for name in (b'PlaybackLoop\0',b'UiButton\0',b'ScaleDetent\0',b'DerivedPosePlot\0',b'PanelDescription\0'):
+                for name in (b'PlaybackLoop\0',b'UiButton\0',b'ScaleDetent\0',b'DerivedPosePlot\0',b'PanelDescription\0',b'OnboardingController\0',b'StartupArtwork\0',b'TutorialSilhouette\0',b'RadialHoverFeedback\0',b'PanelReveal\0'):
                     if name not in metadata:raise RuntimeError('New UI type missing from Android package: '+repr(name))
         finally:
             restoration=helpers.restore(project,backup,inventory)

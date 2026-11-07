@@ -139,11 +139,11 @@ namespace RerunXR.Presentation
             Manipulator = GetComponent<WorkspaceManipulator>(); Manipulator.mapBase = MapBase;
             SetDominantHand(PlayerPrefs.GetInt("rerunxr.dominantRight", 1) != 0, false);
             Manipulator.Released += SaveMapPresentationScale;
-            SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion", 0) != 0, false);
+            SetReducedMotion(false, false);
             images.CameraAvailable=CameraAvailable;images.CameraRequested += LookThroughCamera;images.FocusRequested += FocusEntity;
             images.SelectionRequested += key => SetSelection(key);
             InitializeConnectivity();
-            if (!string.IsNullOrWhiteSpace(token)&&pairedConnection==null) Connect();
+            if (!string.IsNullOrWhiteSpace(token)&&pairedConnection==null&&Onboarding?.Running!=true) Connect();
         }
         public void Connect() => StartTransportRecovery(false);
         async Task RunConnectionAttempt(RecoveryAttempt attempt)
@@ -182,7 +182,7 @@ namespace RerunXR.Presentation
                     if(type=="recordings")ObserveRecordingCatalog();
                     if (type == "blueprint")
                     {
-                        PanelMotion.SetPreferenceViews(session.Blueprint);
+                        PanelMotion.SetPreferenceViews(PresentationBlueprint);
                         var spatial=(session.Blueprint["views"] as JArray)?.FirstOrDefault(value=>(string)value["class"]=="Spatial3D"&&value["view_coordinates"]!=null);
                         var coordinates = (string)spatial?["view_coordinates"]??"RDF";
                         points.wireToUnity = Axes(coordinates);
@@ -262,10 +262,10 @@ namespace RerunXR.Presentation
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
             UpdateTeleop();
-            if (Keyboard.current?.spaceKey.wasPressedThisFrame == true) Toggle();
-            if (Keyboard.current?.rKey.wasPressedThisFrame == true) SetReducedMotion(!ReducedMotion);
-            if (Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
-            if (Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
+            if (Onboarding?.Restricted!=true&&Keyboard.current?.spaceKey.wasPressedThisFrame == true) Toggle();
+
+            if (Onboarding?.Restricted!=true&&Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
+            if (Onboarding?.Restricted!=true&&Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
             ObserveTimelineLoop();
             FlushTimeRequest();
             UpdateReplayPreparation();
@@ -854,6 +854,7 @@ namespace RerunXR.Presentation
         }
         void OnGUI()
         {
+            if(!Application.isEditor||Onboarding?.Restricted==true)return;
             GUILayout.BeginArea(new Rect(20, 20, 520, 240), GUI.skin.box);
             GUILayout.Label("Rerun XR · local replay");
             if (!Ready)
@@ -867,8 +868,6 @@ namespace RerunXR.Presentation
             }
             GUILayout.Label(LiveStatusText);
             GUILayout.Label(NetworkStatusText);if(Session?.NetworkNegotiated==true&&GUILayout.Button(NetworkButtonText))CycleNetworkBudget();
-            var reduce = GUILayout.Toggle(ReducedMotion, "Reduced motion"); if (reduce != ReducedMotion) SetReducedMotion(reduce);
-            var dominant = GUILayout.Toggle(DominantRight, "Right-handed (toggle on left wrist)"); if (dominant != DominantRight) SetDominantHand(dominant);
             GUILayout.BeginHorizontal(); if (GUILayout.Button("Previous")) Scrub(-1); if (GUILayout.Button("Next")) Scrub(1);
             if (GUILayout.Button(motion.requested ? "Hide workspace" : "Show workspace")) Toggle(); GUILayout.EndHorizontal();
             GUILayout.EndArea();

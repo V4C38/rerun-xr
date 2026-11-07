@@ -21,7 +21,7 @@ namespace RerunXR.Presentation.Connectivity
             Button("recovery-options","Main menu",new Rect(10,-235,290,40),()=>{cancelRecovery?.Invoke();Reopen();});
             AddMainMenuControl(()=>{cancelRecovery?.Invoke();Reopen();});
         }
-        public void RecoveryPresented(){if(page=="recovery")gameObject.SetActive(false);}
+        public void RecoveryPresented(){if(page=="recovery")DismissPresented();}
         bool PresentRecoveryFailure()
         {
             var phase=recoveryPhase?.Invoke()??RecoveryPhase.Idle;

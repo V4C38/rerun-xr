@@ -15,13 +15,14 @@ namespace RerunXR.Presentation
         public static readonly Rect ButtonRect=new Rect(-45,-30,90,60);
         sealed class Surface
         {
-            internal Transform Root;internal Canvas Canvas;internal RoundedPanelGraphic Fill;
+            internal Vector3 Position;internal Quaternion Rotation=Quaternion.identity;internal PanelReveal Reveal;internal Transform Root;internal Canvas Canvas;internal RoundedPanelGraphic Fill;
             internal bool Visible;internal readonly PalmGestureGate Gate=new PalmGestureGate();
             internal readonly OneEuroVector3 Filter=new OneEuroVector3();
         }
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         Camera head;Func<bool> expanded,dominantRight;Action openMenu,closeMenu;RerunTheme theme;
         Surface hud,left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary;
+        public Transform TutorialSurface=>left?.Visible==true?left.Root:right?.Visible==true?right.Root:hud?.Visible==true?hud.Root:null;
         public bool ScreenHud {get;private set;}
         public bool LeftPalmVisible=>left?.Visible==true;
         public bool RightPalmVisible=>right?.Visible==true;
@@ -65,21 +66,23 @@ namespace RerunXR.Presentation
             bool wrist=name!="Screen menu";if(wrist)obj.transform.localScale=Vector3.one*(.024f/90);
             obj.GetComponent<RectTransform>().sizeDelta=ButtonRect.size;var canvas=obj.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
             var fill=RerunPanelChrome.Surface(obj.transform,"Menu button",ButtonRect,theme.panel,wrist?45:theme.radiusPanel);
+            var hover=fill.gameObject.AddComponent<RadialHoverFeedback>();hover.Initialize(theme,theme.panel);hover.UseOverlay(wrist?4200:5000);
             if(wrist)fill.rectTransform.sizeDelta=new Vector2(90,90);
             if(wrist){var gear=new GameObject("Gear",typeof(RectTransform),typeof(CanvasRenderer),typeof(WristGearGraphic));gear.transform.SetParent(obj.transform,false);gear.GetComponent<RectTransform>().sizeDelta=new Vector2(48,48);gear.GetComponent<WristGearGraphic>().color=Color.white;}
             else {var label=RerunPanelChrome.Label(obj.transform,"Menu",new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;}
             if(wrist)WristOverlay.Apply(obj.transform);
-            canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill};
+            canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill,Reveal=PanelReveal.Ensure(obj)};
         }
         void PlaceHud()
         {
             if(head==null||hud==null)return;
             // Inset into the visible central eye region: the emulator crops the outer XR viewport.
             const float depth=.4f;var position=head.ViewportToWorldPoint(new Vector3(.28f,.72f,depth));
-            hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud;hud.Canvas.enabled=hud.Visible;
+            hud.Position=position;hud.Rotation=head.transform.rotation;hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud;hud.Canvas.enabled=hud.Visible||hud.Reveal.Progress>0;
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
         }
+        void LateUpdate(){foreach(var surface in surfaces){if(surface==null)continue;surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(surface==hud ? .001f : .024f/90);surface.Reveal.SetVisible(surface.Visible);surface.Reveal.Apply(surface==hud?60:90,Time.unscaledDeltaTime);surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;}}
         void Update()
         {
             if(head==null||theme==null)return;PlaceHud();
@@ -92,7 +95,7 @@ namespace RerunXR.Presentation
         void UpdatePalm(Surface surface,XRHand hand)
         {
             bool tracked=hand.isTracked&&hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out var palm);
-            if(!tracked){surface.Gate.Reset();surface.Filter.Reset();surface.Visible=false;surface.Canvas.enabled=false;return;}
+            if(!tracked){surface.Gate.Reset();surface.Filter.Reset();surface.Visible=false;surface.Reveal.SetVisible(false);surface.Canvas.enabled=surface.Reveal.Progress>0;return;}
             hand.GetJoint(XRHandJointID.Wrist).TryGetPose(out palm);
             var origin=head.transform.parent;var normal=origin!=null?origin.TransformDirection(palm.rotation*Vector3.up):palm.rotation*Vector3.up;
             var wristPosition=origin!=null?origin.TransformPoint(palm.position):palm.position;
@@ -107,12 +110,12 @@ namespace RerunXR.Presentation
             surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
             var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;
             position=surface.Filter.Filter(position,Time.realtimeSinceStartupAsDouble,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);
-            surface.Root.SetPositionAndRotation(position,Quaternion.LookRotation(-normal,up));surface.Canvas.enabled=surface.Visible;
+            surface.Position=position;surface.Rotation=Quaternion.LookRotation(-normal,up);surface.Root.SetPositionAndRotation(position,surface.Rotation);surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;
         }
         void Activate(){if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
         bool Hit(Surface surface,Ray ray,out float distance)
         {
-            distance=0;return surface!=null&&surface.Visible&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
+            distance=0;return surface!=null&&surface.Visible&&surface.Reveal.Interactive&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
         }
         public bool RaycastDistance(Ray ray,out float distance)
         {

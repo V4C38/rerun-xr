@@ -11,12 +11,14 @@ namespace RerunXR.Presentation
         public static string PersistenceScope="default";
         static readonly Dictionary<uint,PanelGrabAnchor> viewAnchors=new Dictionary<uint,PanelGrabAnchor>();
         public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null&&a.PreferenceApplication==PersistenceScope?a.transform:null;
+        static readonly Dictionary<uint,int> defaultStack=new Dictionary<uint,int>();
         static readonly Dictionary<uint,string> dockGroups=new Dictionary<uint,string>();
         static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
         static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();
         public static int PreferenceKeyCacheCount=>preferenceViewKeys.Count;
         public static void SetPreferenceViews(JObject blueprint)
         {
+            defaultStack.Clear();if(blueprint?["xr_camera_stack"] is JArray stack)for(int i=0;i<stack.Count;i++)defaultStack[(uint)stack[i]]=i;
             dockGroups.Clear();if(blueprint?["containers"] is JArray containers)foreach(var container in containers.OfType<JObject>())if((string)container["kind"]=="Tabs"&&container["children"] is JArray children)foreach(var child in children.OfType<JObject>())if(child["view_id"]?.Type==JTokenType.Integer&&uint.TryParse(child["view_id"].ToString(),out var grouped))dockGroups[grouped]="tabs:"+container["container_id"];
             if(blueprint==null){viewAnchors.Clear();preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
             preferenceViews.Clear();preferenceViewKeys.Clear();
@@ -34,6 +36,7 @@ namespace RerunXR.Presentation
             var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             if(viewAnchors.Count>=128)viewAnchors.Clear();viewAnchors[viewId]=anchor;
+            anchor.DefaultStack=defaultStack.TryGetValue(viewId,out var stackOrder)?"camera":null;anchor.DefaultStackOrder=stackOrder;
             anchor.ContentRole=role;anchor.DockGroup=(role=="image"||role=="depth"||role=="video")&&dockGroups.TryGetValue(viewId,out var group)?group:null;anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
         }
 
@@ -99,9 +102,9 @@ namespace RerunXR.Presentation
             motion.ConfigureChoreography(MotionRole.Panel,order);
             motion.SetFullPose(target,rotation,scale);
             if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
-            motion.requested=visible && workspace.ContentReady && workspace.requested;
+            motion.requested=visible && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
-            anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible)anchor.ResetFacing();anchor.SetSlot(target,rotation,scale);anchor.TargetVisible=motion.requested;
+            anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible)anchor.ResetFacing();anchor.TargetVisible=motion.requested;anchor.SetSlot(target,rotation,scale);
             panel.GetComponent<PanelWindowController>()?.SetSourceVisible(motion.requested);anchor.ExplicitOrder=order;
             Rank(workspace);
             return motion;

@@ -29,6 +29,7 @@ namespace RerunXR.Presentation
 
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
         {
+            Onboarding?.SourceRequested();
             if (!isActiveAndEnabled) throw new InvalidOperationException("Workspace is inactive");
             localOpenCancellation?.Cancel();
             var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -146,12 +147,12 @@ namespace RerunXR.Presentation
                     session.CommitLocalPresentation(session.SceneRevision);ObserveTimelinePresentation();
                     var spatial = (session.Blueprint["views"] as JArray)?.FirstOrDefault(value => (string)value["class"] == "Spatial3D" && value["view_coordinates"] != null);
                     points.wireToUnity = Axes((string)spatial?["view_coordinates"] ?? "RDF");
-                    PanelMotion.SetPreferenceViews(session.Blueprint);
+                    PanelMotion.SetPreferenceViews(PresentationBlueprint);
                     Ready = true; dirty = true;
                     if (initial)
                     {
                         ConfigureApplicationSettings(); ResetLoadGovernor();
-                        ConnectionWizard?.gameObject.SetActive(false);
+                        ConnectionWizard?.DismissPresented();
                     }
                     // Reuse the now-free single lookahead slot in this owner update;
                     // waiting for the next Update adds a frame at every state boundary.

@@ -9,8 +9,8 @@ namespace RerunXR.Presentation.Connectivity
         public const int RecordingRows=5;
         public void ConfigureRecordings(Func<RecordingBrowser> browser,Action<string> choose,Action cancel){recordingBrowser=browser;chooseRecording=choose;cancelRecording=cancel;}
         public void ShowRecordings(){gameObject.SetActive(true);busy=false;Show("recordings");}
-        public void RecordingPresented(){if(page=="recordings")gameObject.SetActive(false);}
-        void FinishConnection(){if(recordingBrowser?.Invoke()?.HasCatalog==true&&recordingBrowser().Choices.Count>1&&recordingBrowser().CurrentStore==null)ShowRecordings();else gameObject.SetActive(false);}
+        public void RecordingPresented(){if(page=="recordings")DismissPresented();}
+        void FinishConnection(){if(recordingBrowser?.Invoke()?.HasCatalog==true&&recordingBrowser().Choices.Count>1&&recordingBrowser().CurrentStore==null)ShowRecordings();else DismissPresented();}
         void RefreshRecordingPage(){var model=recordingBrowser?.Invoke();if(page=="recordings"&&model!=null&&model.Revision!=recordingRevision)Show("recordings");}
         static string Short(string text,int limit)=>text.Length<=limit?text:text.Substring(0,limit-1)+"…";
         void DrawRecordings()
@@ -32,7 +32,7 @@ namespace RerunXR.Presentation.Connectivity
             Label((recordingPage+1)+" / "+pages,new Rect(-94,-300,188,64));
             Button("recording-next","Next",new Rect(110,-300,220,64),()=>{recordingPage=(recordingPage+1)%pages;Show("recordings");});
             if(model.Pending)Button("recording-cancel","Cancel opening",new Rect(-330,-212,660,64),()=>cancelRecording?.Invoke());
-            else{Button("recording-host","Host / settings",new Rect(-300,-248,290,38),()=>Show("home"));Button("recording-close",model.Presentable?"Return to recording":"Back to connection",new Rect(10,-248,290,38),()=>{if(model.Presentable)gameObject.SetActive(false);else Show("home");});}
+            else{Button("recording-host","Host / settings",new Rect(-300,-248,290,38),()=>Show("home"));Button("recording-close",model.Presentable?"Return to recording":"Back to connection",new Rect(10,-248,290,38),()=>{if(model.Presentable)CloseMenu();else Show("home");});}
         }
     }
 }

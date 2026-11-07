@@ -15,10 +15,20 @@ namespace RerunXR.Presentation
         public static bool BlackBackground {get=>PlayerPrefs.GetInt("rerunxr.blackBackground",0)!=0;set{PlayerPrefs.SetInt("rerunxr.blackBackground",value?1:0);PlayerPrefs.Save();}}
         public static bool ShowEyeCursor {get=>PlayerPrefs.GetInt("rerunxr.showEyeCursor",0)!=0;set{PlayerPrefs.SetInt("rerunxr.showEyeCursor",value?1:0);PlayerPrefs.Save();}}
         float nextCheck;
+        public static float StartupOpacity;
+        GameObject sky;Material skyMaterial;
+        void EnsureSky(Camera camera)
+        {
+            if(sky!=null)return;
+            sky=GameObject.CreatePrimitive(PrimitiveType.Sphere);sky.name="Workspace gradient sky";Destroy(sky.GetComponent<Collider>());sky.transform.SetParent(transform,false);sky.transform.localScale=Vector3.one*100;
+            skyMaterial=new Material(Resources.Load<Shader>("WorkspaceGradient"));sky.GetComponent<Renderer>().sharedMaterial=skyMaterial;
+            sky.GetComponent<Renderer>().shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+        void OnDestroy(){StartupOpacity=0;if(skyMaterial!=null)Destroy(skyMaterial);if(sky!=null)Destroy(sky);}
 
         void Update()
         {
-            var camera=Camera.main;if(camera!=null){camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=BlackBackground?Color.black:Color.clear;}
+            var camera=Camera.main;if(camera!=null){camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.clear;EnsureSky(camera);sky.transform.position=camera.transform.position;var opacity=BlackBackground?1:StartupOpacity;sky.GetComponent<Renderer>().enabled=opacity>.0001f;skyMaterial.SetFloat("_Opacity",opacity);var theme=FindFirstObjectByType<WorkspacePresenter>()?.theme;if(theme!=null){skyMaterial.SetColor("_Bottom",theme.backgroundBottom);skyMaterial.SetColor("_Top",theme.backgroundTop);}}
 #if UNITY_ANDROID && !UNITY_EDITOR && ENABLE_PICO_OPENXR_SDK
             if (Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 1;

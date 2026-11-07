@@ -152,7 +152,7 @@ namespace RerunXR.Presentation
         }
         Button MakeButton(Transform parent,Rect rect,uint id,string name,PanelIcon icon)
         {
-            return new Button {Id=id,Rect=rect,Fill=RerunPanelChrome.Surface(parent,"View tab",rect,theme.title,theme.radiusChip),
+            return new Button {Id=id,Rect=rect,Fill=UiButton.Surface(parent,"View tab",rect,theme),
                 Icon=RerunPanelChrome.Icon(parent,icon,new Rect(rect.x+12,rect.center.y-14,28,28),theme.text),
                 Label=RerunPanelChrome.Label(parent,name,new Rect(rect.x+48,rect.y,Mathf.Max(0,rect.width-56),rect.height),theme,16)};
         }
@@ -239,6 +239,7 @@ namespace RerunXR.Presentation
         public void RestoreViews(){hiddenViews.Clear();visibilityOverrides.Clear();Apply(blueprint,recording,representations);VisibilityChanged?.Invoke();}
         public void SetViewVisible(uint id,bool visible){if(visible)ViewWindow(id)?.Open();if(!knownViews.Contains(id))throw new ArgumentOutOfRangeException(nameof(id));if(parsedLayout!=null){var candidate=new Dictionary<uint,bool>(visibilityOverrides){[id]=visible};try{parsedLayout.Resolve(activeTabs,candidate);}catch(System.IO.InvalidDataException error){budgetNotice=error.Message;Refresh();return;}}visibilityOverrides[id]=visible;if(visible)hiddenViews.Remove(id);else hiddenViews.Add(id);Apply(blueprint,recording,representations);VisibilityChanged?.Invoke();}
         public void SetSourceVisible(uint id,bool visible){if(visible?hiddenSources.Remove(id):hiddenSources.Add(id)){Refresh();VisibilityChanged?.Invoke();}}
+        public bool TutorialSourceControl(string path,out Transform frame,out Rect bounds,out uint id){frame=tree;bounds=default;id=0;var index=filtered.FindIndex(row=>row.Path==path);if(index<0)return false;if(index<offset||index>=offset+PageRows){offset=Mathf.Clamp(index,0,Mathf.Max(0,filtered.Count-PageRows));Refresh();}id=filtered[index].Id;bounds=SourceVisibilityRect(index-offset);return BrowserVisible;}
         public void SetFilter(string value){filter=value??"";offset=0;Refilter();}
         void Refilter(){filtered.Clear();filtered.AddRange(source.Where(row=>filter.Length==0||(filter=="3D"?row.Spatial:filter=="unsupported"?row.Unsupported||!string.IsNullOrEmpty(row.Reason):row.Path.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0||row.Reason.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0)));offset=Math.Min(offset,Math.Max(0,filtered.Count-PageRows));Refresh();}
         void Refresh()

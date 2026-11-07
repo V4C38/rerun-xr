@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
         }
         void LateUpdate()
         {
-            if(input?.presenter?.view==null||canvas==null)return;float dt=Time.unscaledDeltaTime;
+            if(input?.presenter?.view==null||canvas==null)return;if(input.presenter.Onboarding?.Running==true){canvas.enabled=false;return;}float dt=Time.unscaledDeltaTime;
             if(input.GazeAvailable){found+=dt;lost=0;}else{lost+=dt;found=0;}
             bool show=lost>.3f||(alpha>0&&found<.2f);alpha=Mathf.MoveTowards(alpha,show?1:0,dt/(show?.12f:.18f));canvas.enabled=alpha>0;fade.alpha=alpha;
             var head=input.presenter.view;var angles=head.transform.eulerAngles;angles.z=0;var orientation=Quaternion.Euler(angles);var target=head.transform.position+orientation*new Vector3(0,-.9f*.45f/Mathf.Max(.1f,head.projectionMatrix.m11),.9f);

@@ -19,7 +19,7 @@ namespace RerunXR.Presentation.Connectivity
         Func<bool> presentationAvailable;
         public void ConfigurePresentation(Func<bool> available){presentationAvailable=available;}
         bool CanReturnToRecording=>!busy&&presentationAvailable?.Invoke()==true;
-        void ReturnToRecording(){if(CanReturnToRecording){CancelOperation();gameObject.SetActive(false);}}
+        void ReturnToRecording(){if(CanReturnToRecording){CancelOperation();CloseMenu();}}
         Func<bool> reducedMotion,dominantRight;Action<bool> setReducedMotion,setDominantRight;Action resetCurrent,resetAll;Func<string> settingsContext;int recentPage;
         public void ConfigureSettings(Func<bool> reduced,Action<bool> setReduced,Func<bool> dominant,Action<bool> setDominant,Action current,Action all,Func<string> context){reducedMotion=reduced;setReducedMotion=setReduced;dominantRight=dominant;setDominantRight=setDominant;resetCurrent=current;resetAll=all;settingsContext=context;}
         void ReloadRecent(){recent.Clear();foreach(var origin in UnityWorkspacePreferences.Current.RecentHosts)recent.Add(new Uri(origin));}
@@ -33,7 +33,7 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         public const int PointerKind=20;
         public int RecentHostCount=>recent.Count;
-        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Interactive=>isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
+        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Visible=>isActiveAndEnabled;public bool OpenRequested=>Visible&&!menuClosing;public bool Interactive=>!menuClosing&&isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
         public Exception LastFailure { get; private set; }
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
@@ -55,12 +55,14 @@ namespace RerunXR.Presentation.Connectivity
             return true;
 #endif
         }
-        void LateUpdate(){LayoutDescription();MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
+        bool menuClosing;
+        void LateUpdate(){if(menuClosing&&GetComponent<MotionSystem>()?.Visibility==WorkspaceVisibility.Hidden){menuClosing=false;gameObject.SetActive(false);return;}LayoutDescription();MenuOverlay.Apply(transform);if(pendingPlacement!=null&&TrackedHeadReady()){var camera=pendingPlacement;pendingPlacement=null;Place(camera);}}
         public void Place(Transform camera)
         {
             if(camera==null)return;
             if(!TrackedHeadReady()){pendingPlacement=camera;GetComponent<Canvas>().enabled=false;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(false);return;}
             GetComponent<Canvas>().enabled=true;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(true);
+            if(GetComponent<PanelGrabAnchor>()?.ManualPlacement==true)return;
             var direction=Vector3.ProjectOnPlane(camera.forward,Vector3.up);if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,camera.eulerAngles.y,0)*Vector3.forward;direction.Normalize();transform.position=camera.position+direction*DefaultDistance-Vector3.up*.12f;transform.rotation=Quaternion.LookRotation(direction,Vector3.up);
             GetComponent<PanelGrabAnchor>()?.RecenterStandalone(camera.GetComponent<Camera>());
 
@@ -104,7 +106,7 @@ namespace RerunXR.Presentation.Connectivity
         void SetPageLayout(string target)
         {
             message.alignment=TextAnchor.UpperLeft;message.fontSize=RerunTheme.DefaultBodyTextSize;
-            var size=target=="home"?new Vector2(720,520):target=="manual"||target=="relay"?new Vector2(1080,920):target=="settings"?new Vector2(720,500):target=="recent-hosts"?new Vector2(800,540):new Vector2(1000,680);
+            var size=target=="home"?tourWelcome?new Vector2(880,600):new Vector2(1000,940):target=="manual"||target=="relay"?new Vector2(1080,920):target=="settings"?new Vector2(720,500):target=="recent-hosts"?new Vector2(800,540):new Vector2(1000,680);
             if(chromeRoot==null)
             {
                 chromeRoot=new GameObject("Navigation surface",typeof(RectTransform));chromeRoot.transform.SetParent(content,false);chromeRoot.transform.SetAsFirstSibling();
@@ -123,7 +125,7 @@ namespace RerunXR.Presentation.Connectivity
                 message.rectTransform.anchoredPosition=new Vector2(0,size.y/2-88);message.rectTransform.sizeDelta=new Vector2(660,72);
             }
         }
-        public void CloseMenu(){CancelOpening();AbortOperation();Release();gameObject.SetActive(false);}
+        public void CloseMenu(){CancelOpening();AbortOperation();Release();if(!Application.isPlaying){gameObject.SetActive(false);return;}menuClosing=true;if(GetComponent<MotionSystem>() is MotionSystem driver)driver.requested=false;else gameObject.SetActive(false);}
         void AbortOperation(){generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
         void NavigateHome(){CancelOpening();if(page=="recordings"&&recordingBrowser?.Invoke()?.Pending==true)cancelRecording?.Invoke();AbortOperation();navigation.Clear();Show("home");}
         void GoBack()
@@ -143,23 +145,20 @@ namespace RerunXR.Presentation.Connectivity
             var texture=Resources.Load<Texture2D>("RerunXR/Brand/MenuHero");if(texture==null)return;
             var obj=new GameObject("Rerun robot arm banner",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));obj.transform.SetParent(content,false);
             var image=obj.GetComponent<RawImage>();image.texture=texture;image.raycastTarget=false;
-            var rect=obj.GetComponent<RectTransform>();rect.anchoredPosition=new Vector2(0,128);rect.sizeDelta=new Vector2(660,104);
-            float fraction=(104f/660)/(texture.height/(float)texture.width);image.uvRect=new Rect(0,(1-fraction)*.5f,1,fraction);
+            var rect=obj.GetComponent<RectTransform>();rect.anchoredPosition=new Vector2(0,148);rect.sizeDelta=new Vector2(660,156);
+            float fraction=(156f/660)/(texture.height/(float)texture.width);image.uvRect=new Rect(0,(1-fraction)*.5f,1,fraction);
             pageObjects.Add(obj);
         }
         void Show(string target)
         {
             if(target!=page&&!navigatingBack)navigation.Push(page);
             if(target=="recording-catalogue"||target=="recording-details")target="local-library";
-            ClearPage();page=target;SetPageLayout(target);
+            ClearPage();page=target;SetPageLayout(target);if(Application.isPlaying)GetComponent<MotionSystem>()?.RestartReveal();
             if(target!="scan"&&scanner.State!=CameraScanState.Stopped)scanner.Cancel();
-            if(target=="home")
+            if(target=="home"&&tourWelcome)DrawTourWelcome();
+            else if(target=="home")
             {
-                SetMessage("Look at a control and pinch to select. Touch nearby controls directly.");HeroImage();
-                Button("connect-rerun","Connect to Rerun Desktop",new Rect(-330,-40,660,64),()=>Show("connect"));
-                Button("local-library","Local replays",new Rect(-330,-116,660,64),()=>Show("local-library"));
-                Button("preferences","Settings",new Rect(-330,-228,322,64),()=>Show("settings"));
-                Button("panels","Panels",new Rect(8,-228,322,64),()=>Show("panels"));
+                DrawHomeGallery();
             }
             else if(target=="connect")
             {
@@ -196,21 +195,18 @@ namespace RerunXR.Presentation.Connectivity
                 message.rectTransform.anchoredPosition=new Vector2(0,40);message.rectTransform.sizeDelta=new Vector2(660,280);message.alignment=TextAnchor.MiddleCenter;message.fontSize=22;SetMessage("Waiting for host approval…");
                 Button("cancel","Cancel pairing",new Rect(-330,-300,660,64),GoBack);
             }
+
             LayoutDescription();
             chromeRoot.GetComponent<PanelWindowController>().SetBackAction(target=="home"?null:GoBack);
         }
         void DrawSettings()
         {
-                Button("background",WorkspacePassthrough.BlackBackground?"Background: Black":"Background: Passthrough",new Rect(-330,-168,322,64),()=>{WorkspacePassthrough.BlackBackground=!WorkspacePassthrough.BlackBackground;Show("settings");});
-            Button("eye-cursor","Eye cursor: "+(WorkspacePassthrough.ShowEyeCursor?"On":"Off"),new Rect(8,-168,322,64),()=>{WorkspacePassthrough.ShowEyeCursor=!WorkspacePassthrough.ShowEyeCursor;Show("settings");});
+                Button("background",WorkspacePassthrough.BlackBackground?"Background: Gradient":"Background: Passthrough",new Rect(-330,-92,322,64),()=>{WorkspacePassthrough.BlackBackground=!WorkspacePassthrough.BlackBackground;Show("settings");});
+            Button("eye-cursor","Eye cursor: "+(WorkspacePassthrough.ShowEyeCursor?"On":"Off"),new Rect(8,-92,322,64),()=>{WorkspacePassthrough.ShowEyeCursor=!WorkspacePassthrough.ShowEyeCursor;Show("settings");});
             var preferences=UnityWorkspacePreferences.Current;
             SetMessage((settingsContext?.Invoke()??"No recording open")+(preferences.Diagnostic==null?"":"\n"+preferences.Diagnostic));
-            Button("reduced-motion","Reduced motion: "+((reducedMotion?.Invoke()??false)?"On":"Off"),new Rect(-330,60,322,64),()=>{setReducedMotion?.Invoke(!(reducedMotion?.Invoke()??false));Show("settings");});
-            Button("dominant-hand","Dominant hand: "+((dominantRight?.Invoke()??true)?"Right":"Left"),new Rect(8,60,322,64),()=>{setDominantRight?.Invoke(!(dominantRight?.Invoke()??true));Show("settings");});
-            Button("reset-current","Reset recording layout",new Rect(-330,-16,322,64),()=>{resetCurrent?.Invoke();Show("settings");});
-            Button("reset-all","Reset all layouts",new Rect(8,-16,322,64),()=>{resetAll?.Invoke();Show("settings");});
-            Button("saved-hosts","Saved hosts",new Rect(8,-92,322,64),()=>Show("recent-hosts"));
-            Button("resource-cache","Resource cache",new Rect(-330,-92,322,64),()=>Show("resource-cache"));
+            Button("reset-all","Reset all layouts",new Rect(-330,60,660,64),()=>{resetAll?.Invoke();Show("settings");});
+            Button("resource-cache","Resource cache",new Rect(-330,-16,660,64),()=>Show("resource-cache"));
         }
         void DrawRecentHosts()
         {
@@ -302,7 +298,7 @@ namespace RerunXR.Presentation.Connectivity
         int BeginOperation(TimeSpan? timeout=null){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(75));busy=true;return++generation;}
         void CancelOperation(){AbortOperation();navigation.Clear();navigatingBack=true;try{Show("home");}finally{navigatingBack=false;}}
         public void ReportFailure(string reason){Reopen();SetMessage(reason);}
-        public void Reopen(){ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();}
+        public void Reopen(){menuClosing=false;ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();}
         void Update()
         {
             if(page=="settings"){var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)SetMessage(pointer.InputStatus);}

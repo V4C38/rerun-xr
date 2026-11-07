@@ -13,10 +13,11 @@ Shader "RerunXR/GeoFeatures"
    #pragma multi_compile_local _ UNITY_UI_CLIP_RECT
    #include "UnityCG.cginc"
    #include "UnityUI.cginc"
+   #include "../Resources/SurfaceGaze.hlsl"
    float4 _ClipRect;float _Raster;Texture2D<float4> _MainTex;SamplerState sampler_linear_clamp;
    struct Input{float4 vertex:POSITION;float4 color:COLOR;float2 pixel:TEXCOORD0;float2 ab:TEXCOORD1;float2 cd:TEXCOORD2;float4 source: TEXCOORD3;UNITY_VERTEX_INPUT_INSTANCE_ID};
-   struct Output{float4 vertex:SV_POSITION;float4 color:COLOR;float2 pixel:TEXCOORD0;float4 coefficients:TEXCOORD1;float2 local:TEXCOORD2;UNITY_VERTEX_OUTPUT_STEREO};
-   Output Vert(Input input){UNITY_SETUP_INSTANCE_ID(input);Output o=(Output)0;UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.vertex=UnityObjectToClipPos(input.vertex);o.local=input.vertex.xy;o.color=_Raster>0?input.color:float4(input.source.rgb,input.source.a*input.color.a);
+   struct Output{float4 vertex:SV_POSITION;float4 color:COLOR;float2 pixel:TEXCOORD0;float4 coefficients:TEXCOORD1;float2 local:TEXCOORD2;float3 world:TEXCOORD4;UNITY_VERTEX_OUTPUT_STEREO};
+   Output Vert(Input input){UNITY_SETUP_INSTANCE_ID(input);Output o=(Output)0;UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);o.vertex=UnityObjectToClipPos(input.vertex);o.local=input.vertex.xy;o.world=mul(unity_ObjectToWorld,input.vertex).xyz;o.color=_Raster>0?input.color:float4(input.source.rgb,input.source.a*input.color.a);
    #ifndef UNITY_COLORSPACE_GAMMA
    if(_Raster==0)o.color.rgb=GammaToLinearSpace(o.color.rgb);
    #endif
@@ -27,7 +28,7 @@ Shader "RerunXR/GeoFeatures"
    #ifdef UNITY_UI_CLIP_RECT
    color.a*=UnityGet2DClipping(input.local,_ClipRect);
    #endif
-   return color;}
+   color.rgb=RerunSurfaceGaze(color.rgb,input.world);return color;}
   ENDHLSL}
  }
 }

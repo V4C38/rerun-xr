@@ -1,0 +1,49 @@
+#if UNITY_EDITOR
+using System;
+using Newtonsoft.Json.Linq;
+using RerunXR.Presentation;
+using UnityEngine;
+namespace RerunXR.Spikes.Editor
+{
+    /// <summary>Exercises production motion with an explicit clock, including the timeline's child canvas.</summary>
+    public static class PanelRevealVerification
+    {
+        static void Need(bool ok,string message){if(!ok)throw new InvalidOperationException("Panel reveal: "+message);}
+        public static void Verify(RerunTheme theme){
+            foreach(bool childCanvas in new[]{false,true}){
+                var root=childCanvas?new GameObject("Timeline reveal proof"):new GameObject("Panel reveal proof",typeof(RectTransform));
+                try{
+                    var surface=childCanvas?new GameObject("Timeline canvas",typeof(RectTransform),typeof(Canvas)):root;
+                    if(childCanvas)surface.transform.SetParent(root.transform,false);
+                    var rect=surface.GetComponent<RectTransform>();rect.sizeDelta=new Vector2(200,100);
+                    var motion=root.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.ConfigureChoreography(childCanvas?MotionRole.Timeline:MotionRole.Panel);motion.requested=true;
+                    var center=new Vector3(0,1,1);const float scale=.001f;motion.SetFullPose(center,Quaternion.identity,scale);motion.SetInitialScale(scale);motion.Place(center,0);motion.EvaluateAt(0);
+                    var top=center+Vector3.up*.05f;
+                    for(int i=1;i<=50;i++){
+                        motion.EvaluateAt(i*.01);Need(Vector3.Distance(rect.TransformPoint(new Vector3(0,50,0)),top)<.00001f,"top edge moved");
+                        Need(Mathf.Abs(rect.lossyScale.x-scale)<.000001f,"width changed");
+                        if(i==25)Need(Mathf.Abs(motion.Opacity-.5f)<.0001f,"midpoint differs from the global curve");
+                    }
+                    Need(motion.Visibility==WorkspaceVisibility.Shown&&motion.Interactive,"not shown after half a second");
+                    motion.requested=false;for(int i=51;i<=100;i++)motion.EvaluateAt(i*.01);
+                    Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
+                }finally{UnityEngine.Object.DestroyImmediate(root);}
+            }
+            var stackRoot=new GameObject("Camera stack proof");
+            try{
+                var workspace=stackRoot.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;
+                PanelMotion.SetPreferenceViews(JObject.Parse("{\"views\":[{\"view_id\":3,\"class\":\"Depth\",\"name\":\"Depth\"},{\"view_id\":4,\"class\":\"TimeSeries\",\"name\":\"Camera position\"}],\"xr_camera_stack\":[3,4]}"));
+                MotionSystem Panel(uint id,string role){var go=new GameObject(role,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));go.transform.SetParent(stackRoot.transform,false);go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,role,new Vector2(640,480));PanelMotion.SetViewPersistenceKey(go.transform,id,role);go.GetComponent<PanelGrabAnchor>().SendMessage("OnEnable");var driver=PanelMotion.Apply(go.transform,workspace,Vector3.zero,Quaternion.identity,.001f,true);driver.enabled=false;return driver;}
+                var depth=Panel(3,"depth");var plot=Panel(4,"plot");
+                Need(plot.targetPosition.y>depth.targetPosition.y+.4f,"ARKit plot is not above depth");Need(Mathf.Abs(plot.targetPosition.x-depth.targetPosition.x)<.001f,"ARKit stack columns differ");Need(depth.targetPosition.magnitude>.9f,"first panel target still starts at the circle center");
+            }finally{foreach(var anchor in stackRoot.GetComponentsInChildren<PanelGrabAnchor>())anchor.SendMessage("OnDisable");PanelMotion.SetPreferenceViews(null);UnityEngine.Object.DestroyImmediate(stackRoot);}
+            Need(Mathf.Abs(theme.hoverIn-.1f)<.0001f&&Mathf.Abs(theme.hoverOut-.075f)<.0001f,"hover timings drifted");
+            Need(Mathf.Abs(.08f*theme.modelGatePreviewRatio-.005f)<.00001f,"model preview exceeds half a percent");
+            Need(TimelinePanel.PanelSize.x==960,"timeline width drifted");
+            foreach(var action in new[]{TimelinePanel.Control.Previous,TimelinePanel.Control.Next,TimelinePanel.Control.ZoomIn,TimelinePanel.Control.ZoomOut,TimelinePanel.Control.PanLeft,TimelinePanel.Control.PanRight})
+                foreach(var control in TimelinePanel.ControlBounds)Need(control.Key!=action,"removed timeline control remains interactive");
+            Debug.Log("RERUN_XR_SHARED_PANEL_REVEAL_PASS");
+        }
+    }
+}
+#endif

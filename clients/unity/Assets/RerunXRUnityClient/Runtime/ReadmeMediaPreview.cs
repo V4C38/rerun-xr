@@ -28,7 +28,7 @@ namespace RerunXR.Presentation
                 Texture texture=null;var reference=references[i];
                 if(reference.StartsWith("resource:",StringComparison.Ordinal))texture=Resources.Load<Texture2D>(reference.Substring(9));
                 else if(owner?.Session!=null&&!reference.Contains("://")){var entity=owner.Session.Scene.Representations.FirstOrDefault(item=>item.kind=="image"&&(string)item.Parameters["entity_path"]==reference);if(entity!=null&&owner.images.TryPresented(entity.Key,out _,out var resource,out _))texture=resource.Texture;}
-                if(images[i]==null){var node=new GameObject("README media "+i,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));node.transform.SetParent(transform,false);images[i]=node.GetComponent<RawImage>();images[i].raycastTarget=false;}
+                if(images[i]==null){var node=new GameObject("README media "+i,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));node.transform.SetParent(transform,false);images[i]=node.GetComponent<RawImage>();images[i].raycastTarget=false;images[i].material=WristOverlay.SurfaceRaster;}
                 var image=images[i];image.gameObject.SetActive(texture!=null);if(texture==null)continue;image.texture=texture;
                 float width=references.Length==1?672:328,height=104,aspect=texture.width/(float)Mathf.Max(1,texture.height);var size=width/height>aspect?new Vector2(height*aspect,height):new Vector2(width,width/aspect);image.rectTransform.sizeDelta=size;image.rectTransform.anchoredPosition=new Vector2(references.Length==1?0:i==0?-172:172,-132);
             }

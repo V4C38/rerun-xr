@@ -16,7 +16,7 @@ namespace RerunXR.Spikes.Editor {
   static void Layer(Transform root,int layer){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=layer;}
   static void CheckControlRouting(Component panel,RerunTheme theme){
    const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
-   MotionSystem Ready(Transform target){var motion=target.GetComponent<MotionSystem>()??target.gameObject.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.reducedMotion=true;motion.requested=true;motion.EvaluateAt(0);motion.EvaluateAt(.1);return motion;}
+   MotionSystem Ready(Transform target){var motion=target.GetComponent<MotionSystem>()??target.gameObject.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.reducedMotion=true;motion.requested=true;for(int frame=0;frame<=60;frame++)motion.EvaluateAt(frame*.01);return motion;}
    Ray At(Transform target,Vector2 point)=>new Ray(target.TransformPoint(new Vector3(point.x,point.y,-1)),target.forward);
    if(panel is PlaybackLinkPanel link){
     typeof(PlaybackLinkPanel).GetField("animated",flags).SetValue(link,Ready(link.Panel));link.Open=true;int joins=0,leaves=0;link.JoinRequested+=(group,desktop,authority)=>joins++;link.LeaveRequested+=()=>leaves++;
@@ -33,12 +33,12 @@ namespace RerunXR.Spikes.Editor {
   public static void Run(){
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
    var output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit");Directory.CreateDirectory(output);
-   var theme=ScriptableObject.CreateInstance<RerunTheme>();var cameraObject=new GameObject("UI audit camera",typeof(Camera));cameraObject.tag="MainCamera";
+   var theme=ScriptableObject.CreateInstance<RerunTheme>();PanelRevealVerification.Verify(theme);var cameraObject=new GameObject("UI audit camera",typeof(Camera));cameraObject.tag="MainCamera";
    var root=new GameObject("UI audit",typeof(RectTransform));var target=new RenderTexture(1400,1200,24);var pixels=new Texture2D(1400,1200,TextureFormat.RGBA32,false);
    try{
     var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<29;camera.orthographic=true;camera.orthographicSize=.36f;camera.aspect=1400f/1200;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.targetTexture=target;target.Create();
     var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(credentials,cancellation)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
-    BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);return value;}
+    BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+(id=="mri"?"dicom-mri":id=="arkit"?"arkit-scenes":id=="go2"?"go2-moving":id));return value;}
     var examples=new[]{Example("mri","MRI volume"),Example("urdf","URDF robot"),Example("go2","Go2 movement"),Example("arkit","ARKitScenes")};
     wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
     var show=typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic);var report=new JArray();

@@ -1,0 +1,16 @@
+package io.rerun.xr.connectivity;
+
+import android.content.Intent;
+import android.os.Bundle;
+import com.unity3d.player.UnityPlayerActivity;
+
+/** Retains launcher entries until Unity is ready; focus and sleep never create entries. */
+public class RerunXRActivity extends UnityPlayerActivity {
+    private static long launchGeneration;
+    public static synchronized long getLaunchGeneration() { return launchGeneration; }
+    private static synchronized void record(Intent intent) {
+        if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction())) launchGeneration++;
+    }
+    @Override protected void onCreate(Bundle state) { record(getIntent()); super.onCreate(state); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); record(intent); }
+}

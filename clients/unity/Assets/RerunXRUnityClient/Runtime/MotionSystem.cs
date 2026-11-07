@@ -10,14 +10,20 @@ namespace RerunXR.Presentation
     {
         public RerunTheme theme;
         public Vector3 targetPosition;
+        public Vector3 PresentedPosition {get;private set;}
+        public Quaternion PresentedRotation {get;private set;}=Quaternion.identity;
+        public float PresentedScale {get;private set;}=1;
         public float targetYaw, targetScale = 1;
         public float PanelAnchorReferenceScale;public float PanelDiscRadius;
+        public float ScaleGatePreview;
         public bool HasScalePivot;public Vector3 ScalePivotLocal;bool settlingScalePivot;
         public bool HasLayoutCenter;public Vector3 LayoutCenter;
         public Vector3 PanelOrigin=>HasLayoutCenter?LayoutCenter:transform.position;
         public float LayoutYaw;public bool LayoutYawInitialized;
         public float CircleScaleRatio => PanelAnchorReferenceScale>0 ? (targetScale/PanelAnchorReferenceScale+1)*.5f : 1;
         public bool requested, manipulating, reducedMotion;
+        bool contentCaptured;
+        public void HoldContentPose(bool held){if(held&&!contentCaptured)SnapPose(transform.position,transform.rotation,transform.localScale.x);contentCaptured=held;}
         // Panels follow positional manipulation directly while their facing turn settles independently.
         public bool smoothRotationWhileManipulating;bool havePresentedPose;
         public bool ContentReady=true;
@@ -26,13 +32,14 @@ namespace RerunXR.Presentation
         bool fullRotation;
         readonly QuaternionSpring rotation=new QuaternionSpring();
         public int order, panelCount;
-        public float Opacity => (float)fade.Value;
+        public float Opacity => role==MotionRole.Workspace?(float)fade.Value:PanelReveal.Ease(revealPhase);
         public WorkspaceVisibility Visibility => requested
-            ? (fade.AtRest && fade.Value >= .999 ? WorkspaceVisibility.Shown : WorkspaceVisibility.Opening)
-            : (fade.AtRest && fade.Value <= .001 ? WorkspaceVisibility.Hidden : WorkspaceVisibility.Closing);
+            ? (Opacity >= .999 ? WorkspaceVisibility.Shown : WorkspaceVisibility.Opening)
+            : (Opacity <= .001 ? WorkspaceVisibility.Hidden : WorkspaceVisibility.Closing);
         public bool PoseAtRest => x.AtRest && y.AtRest && z.AtRest && yaw.AtRest && scale.AtRest && (!fullRotation || rotation.AtRest);
         public bool RotationAtRest => !fullRotation || rotation.AtRest;
-        public bool Interactive => requested && Opacity > .05f;
+        public bool Interactive => requested && (role==MotionRole.Workspace?Opacity>.05f:Opacity>=.999f);
+        float revealPhase;
         readonly Spring x = new Spring(), y = new Spring(), z = new Spring(), yaw = new Spring(), scale = new Spring(1), fade = new Spring();
         double last, transition;
         bool initialized, observedRequest;
@@ -51,8 +58,8 @@ namespace RerunXR.Presentation
         public void PrepareContentReveal()
         {
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
-            var offset=reducedMotion || theme==null?Vector3.zero:role==MotionRole.Panel?orientation*Vector3.forward*theme.motionPanelDistance:role==MotionRole.Workspace?Vector3.down*theme.motionAppearY:Vector3.zero;
-            var size=reducedMotion || theme==null?1:role==MotionRole.Panel?theme.motionPanelScale:theme.motionAppearScale;
+            var offset=reducedMotion || theme==null?Vector3.zero:role==MotionRole.Workspace?Vector3.down*theme.motionAppearY:Vector3.zero;
+            var size=reducedMotion || theme==null?1:role==MotionRole.Workspace?theme.motionAppearScale:1;
             var position=targetPosition+offset;
             x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;
             yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=targetScale*size;
@@ -63,21 +70,22 @@ namespace RerunXR.Presentation
             transform.SetPositionAndRotation(position,fullRotation?rotation.Value:orientation);
             transform.localScale=Vector3.one*(float)scale.Value;
         }
-        void OnEnable() { last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
+        public void RestartReveal(){revealPhase=0;}
+        void OnEnable() { if(role!=MotionRole.Workspace)revealPhase=0;last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
-        public void HideImmediately(){requested=observedRequest=false;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
+        public void HideImmediately(){requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
         public void SnapPose(Vector3 position,Quaternion facing,float size)
         {
             SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
             x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;rotation.Reset(facing);initialized=true;havePresentedPose=true;last=Time.realtimeSinceStartupAsDouble;
-            transform.SetPositionAndRotation(position,facing);transform.localScale=Vector3.one*size;
+            PresentedPosition=position;PresentedRotation=facing;PresentedScale=size;transform.SetPositionAndRotation(position,facing);transform.localScale=Vector3.one*size;
         }
         public void Place(Vector3 position, float angle)
         {
             targetPosition=position;targetYaw=angle;if(role==MotionRole.Workspace&&!LayoutYawInitialized){LayoutYaw=angle;LayoutYawInitialized=true;}
             if (initialized && Visibility!=WorkspaceVisibility.Hidden) return;
             var start=position;
-            if(theme!=null && !reducedMotion)start+=role==MotionRole.Panel ? (fullRotation?targetRotation:Quaternion.Euler(0,angle,0))*Vector3.forward*theme.motionPanelDistance : role==MotionRole.Workspace ? Vector3.down*theme.motionAppearY : Vector3.zero;
+            if(theme!=null && !reducedMotion)start+=role==MotionRole.Workspace ? Vector3.down*theme.motionAppearY : Vector3.zero;
             x.Value=start.x;x.Target=position.x;y.Value=start.y;y.Target=position.y;z.Value=start.z;z.Target=position.z;
             yaw.Value=yaw.Target=angle;x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=0;
             if(fullRotation)rotation.Reset(targetRotation);
@@ -90,25 +98,26 @@ namespace RerunXR.Presentation
         public void EvaluateAt(double now)
         {
             if(theme==null)return;
+            if(contentCaptured&&requested&&initialized&&Visibility==WorkspaceVisibility.Shown){last=now;return;}
             if(now<last)last=now;
-            var dt=System.Math.Min(now-last,.1);last=now;
-            if(requested!=observedRequest){observedRequest=requested;transition=now;}
+            var elapsed=System.Math.Max(0,now-last);var dt=System.Math.Min(elapsed,.1);last=now;
+            if(requested!=observedRequest){
+                if(requested&&Opacity<=.001f&&role!=MotionRole.Workspace){x.Value=x.Target=targetPosition.x;y.Value=y.Target=targetPosition.y;z.Value=z.Target=targetPosition.z;scale.Value=scale.Target=targetScale;x.Velocity=y.Velocity=z.Velocity=scale.Velocity=0;rotation.Reset(targetRotation);havePresentedPose=false;}
+                observedRequest=requested;transition=now;
+            }
             if(!initialized){Place(targetPosition,targetYaw);scale.Value=scale.Target=targetScale;scale.Velocity=0;rotation.Reset(targetRotation);}
-            var delay=reducedMotion?0:requested
-                ? (role==MotionRole.Panel ? order*theme.motionPanelStagger : role==MotionRole.Timeline ? Mathf.Max(0,panelCount-1)*theme.motionPanelStagger+theme.motionTimelineDelay : 0)
-                : role==MotionRole.Workspace ? theme.motionMapExitDelay : 0;
-            var active=now-transition>=delay;
-            if(active)fade.Target=requested?1:0;
-            var response=manipulating ? .55f : role==MotionRole.Wrist?theme.motionManipulate:requested?(role==MotionRole.Panel||role==MotionRole.Timeline?1.2f:theme.settle):theme.exit;
+            if(role!=MotionRole.Workspace)revealPhase=Mathf.MoveTowards(revealPhase,requested?1:0,(float)elapsed/RerunTheme.PanelRevealSeconds);
+            fade.Target=requested?1:0;
+            var response=manipulating ? .55f : role==MotionRole.Wrist?theme.motionManipulate:requested?(role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFollowResponse:theme.settle):theme.exit;
             var f=(float)fade.Value;
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
             var offset=Vector3.zero;var size=1f;
-            if(!reducedMotion)
+            if(!reducedMotion&&role==MotionRole.Workspace)
             {
                 if(requested)
                 {
                     offset=role==MotionRole.Panel ? orientation*Vector3.forward*(theme.motionPanelDistance*(1-f)) : role==MotionRole.Workspace ? Vector3.down*(theme.motionAppearY*(1-f)) : Vector3.zero;
-                    size=Mathf.Lerp(role==MotionRole.Panel?theme.motionPanelScale:theme.motionAppearScale,1,f);
+                    size=Mathf.Lerp(role==MotionRole.Workspace?theme.motionAppearScale:1,1,f);
                 }
                 else {offset=orientation*Vector3.forward*(theme.motionExitDistance*(1-f));size=Mathf.Lerp(theme.motionExitScale,1,f);}
             }
@@ -126,9 +135,18 @@ namespace RerunXR.Presentation
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
             var poseRotation=fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0);var posePosition=new Vector3((float)x.Value,(float)y.Value,(float)z.Value);
             if(role==MotionRole.Workspace&&HasScalePivot&&settlingScalePivot){posePosition+=poseRotation*(ScalePivotLocal*(targetScale-(float)scale.Value));if(scale.AtRest)settlingScalePivot=false;}
-            if(!reducedMotion&&havePresentedPose&&!manipulating&&(role==MotionRole.Panel||role==MotionRole.Timeline))posePosition=Vector3.MoveTowards(transform.position,posePosition,.8f*(float)dt);havePresentedPose=true;
+            if(!reducedMotion&&havePresentedPose&&!manipulating&&(role==MotionRole.Panel||role==MotionRole.Timeline))posePosition=Vector3.MoveTowards(PresentedPosition,posePosition,theme.panelFollowSpeed*(float)dt);havePresentedPose=true;
+            if(role==MotionRole.Workspace&&HasScalePivot)posePosition-=poseRotation*(ScalePivotLocal*((float)scale.Value*ScaleGatePreview));
+            PresentedPosition=posePosition;PresentedRotation=poseRotation;PresentedScale=(float)scale.Value*(1+ScaleGatePreview);
             transform.SetPositionAndRotation(posePosition,poseRotation);
-            transform.localScale=Vector3.one*(float)scale.Value;
+            transform.localScale=Vector3.one*PresentedScale;
+            if(role!=MotionRole.Workspace){
+                var canvas=GetComponent<Canvas>();if(canvas==null)canvas=GetComponentInChildren<Canvas>();
+                if(canvas!=null){var group=canvas.GetComponent<CanvasGroup>();if(group==null)group=canvas.gameObject.AddComponent<CanvasGroup>();group.alpha=Opacity;}
+                var rect=GetComponent<RectTransform>();
+                if(rect==null&&canvas!=null)rect=canvas.GetComponent<RectTransform>();
+                if(rect!=null){var top=rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));var full=transform.localScale;transform.localScale=new Vector3(full.x,full.y*Mathf.Max(.00001f,Opacity),full.z);transform.position+=top-rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));}
+            }
         }
     }
 }

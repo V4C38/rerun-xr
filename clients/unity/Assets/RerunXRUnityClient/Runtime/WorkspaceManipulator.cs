@@ -43,13 +43,14 @@ namespace RerunXR.Presentation
         bool Captured=>presenter!=null && ((presenter.GetComponent<TimelinePointerInput>()?.PanelDragActive??false) || (presenter.ConnectionWizard?.Captured??false) || (presenter.NavigationMenu?.Captured??false) || (presenter.Timeline?.Captured??false) || (presenter.WorkspacePanels?.Captured??false) || (presenter.images?.Captured??false) || (presenter.depthPanels?.Captured??false) || (presenter.videos?.Captured??false) || (presenter.RecordedCanvases?.Captured??false) || (presenter.Teleop?.Captured??false) || (presenter.LinkPanel?.Captured??false) || (presenter.SelectionPanel?.Captured??false) || presenter.PlotPanels.Any(p=>p.Captured) || presenter.TextPanels.Any(p=>p.Captured) || presenter.AudioPanels.Any(p=>p.Captured) || presenter.TablePanels.Any(p=>p.Captured) || presenter.TensorPanels.Any(p=>p.Captured) || presenter.GraphPanels.Any(p=>p.Captured) || presenter.GeoPanels.Any(p=>p.Captured) || presenter.StatePanels.Any(p=>p.Captured) || presenter.BarPanels.Any(p=>p.Captured));
         public void SetGazeTarget(Ray ray,bool valid)
         {
-            gazeTarget=valid&&WorkspaceRaycast(ray,out _);gazeRim=false;mapBase?.PointerHover(gazeTarget?ray:default);
+            gazeTarget=presenter?.Onboarding?.AllowsWorkspace!=false&&valid&&WorkspaceRaycast(ray,out _);gazeRim=false;mapBase?.PointerHover(gazeTarget?ray:default);
             if(gazeTarget){WorkspaceRaycast(ray,out var hit);gazePoint=ray.GetPoint(hit);gazeRim=mapBase!=null&&mapBase.IsRim(gazePoint);}
         }
         public bool HandGrabCandidate(Vector3 point)=>one||gazeTarget||DirectWorkspaceCandidate(point);
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
+            if(presenter.Onboarding?.AllowsWorkspace==false){Release();Hovered=false;mapBase?.SetInteraction(false,false);return;}
             if(PollPointerGrab(actions))return;
             var left=InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);var right=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             var toggle=false; // Menu affordance owns the controller primary action.
@@ -111,6 +112,7 @@ namespace RerunXR.Presentation
         }
         public void ApplyTrackedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null)
         {
+            if(presenter?.Onboarding?.AllowsWorkspace==false){Release();return;}
             if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
             if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){if(mapBase!=null)mapBase.ScaleGatePreview=0;scaleUnlocked=false;detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}

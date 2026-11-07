@@ -54,7 +54,7 @@ namespace RerunXR.Presentation
         }
         readonly OneEuroVector3 gazeFilter=new OneEuroVector3();
         Vector3 gazeCandidate;double gazeCandidateSince;bool gazeAccepted;
-        bool EyeRay(out Ray ray)
+        public bool EyeRay(out Ray ray)
         {
             if(eyeFrame==Time.frameCount){ray=eyeCached;return eyeValid;}
             eyeFrame=Time.frameCount;eyeValid=ReadEyeRay(out eyeCached);if(eyeValid&&!loggedEyeReady){loggedEyeReady=true;Debug.Log("XR_EYE_READY seconds="+(Time.realtimeSinceStartupAsDouble-eyeStarted).ToString("F3",System.Globalization.CultureInfo.InvariantCulture));}ray=eyeCached;return eyeValid;
@@ -115,6 +115,7 @@ namespace RerunXR.Presentation
         void ContinueDirectTouch(TimelinePanel panel,Vector3 tip){if(touchFrame!=null){touchPoint=touchFrame.TransformPoint(touchLocalPoint);touchNormal=touchFrame.TransformDirection(touchLocalNormal).normalized;}var d=Vector3.Dot(touchPoint-tip,touchNormal);var lateral=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal).magnitude;bool dragging=presenter.TensorPanels.Any(p=>p.Captured)||(presenter.Timeline?.Captured??false)||(GetComponent<WristTimeline>()?.Panel?.Captured??false);if(dragging){touchPoint+=Vector3.ProjectOnPlane(tip-touchPoint,touchNormal);if(touchFrame!=null)touchLocalPoint=touchFrame.InverseTransformPoint(touchPoint);}bool hold=d<.018f&&d>-.025f&&(dragging||lateral<.008f);var ray=new Ray(touchPoint-touchNormal*.1f,touchNormal);ShowAim(ray,true,hold);var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist?.Captured==true&&touchFrame==wrist.transform){ray=new Ray(touchPressLocalToWorld.MultiplyPoint3x4(touchFrame.InverseTransformPoint(ray.origin)),touchPressLocalToWorld.MultiplyVector(touchFrame.InverseTransformDirection(ray.direction)).normalized);}Submit(panel,ray,hold,2);if(!hold){touchRetreat=true;touchArmed=false;}}
         Transform ContactFrame(Ray ray)
         {
+            var tourFrame=presenter.Onboarding?.ContactFrame(ray);if(tourFrame!=null)return tourFrame;
             var nav=presenter.NavigationMenu?.ContactFrame(ray);if(nav!=null)return nav;
             var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null&&wrist.RaycastDistance(ray,out _))return wrist.transform;
             if(presenter.ConnectionWizard!=null&&presenter.ConnectionWizard.RaycastDistance(ray,out _))return presenter.ConnectionWizard.transform;
@@ -150,13 +151,16 @@ namespace RerunXR.Presentation
         void Update()
         {
             if(aimCursor!=null)aimCursor.SetActive(false);if(aimLine!=null)aimLine.enabled=false;
+            if(presenter.Onboarding?.Step==TutorialStep.Boot){Shader.SetGlobalFloat("_RerunGazeValid",0);return;}
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
             if(UiReviewProbe.Active){if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);return;}
 #endif
             var panel = presenter.Timeline;
-            var gazeReady=EyeRay(out var workspaceGaze);var manipulator=presenter.Manipulator;manipulator?.SetGazeTarget(workspaceGaze,gazeReady&&manipulator.WorkspaceRaycast(workspaceGaze,out var workspaceDistance)&&NearestUiDistance(workspaceGaze)>workspaceDistance);
+            var gazeReady=EyeRay(out var workspaceGaze);
+            Shader.SetGlobalFloat("_RerunGazeValid",gazeReady?1:0);Shader.SetGlobalVector("_RerunGazeOrigin",workspaceGaze.origin);Shader.SetGlobalVector("_RerunGazeDirection",workspaceGaze.direction);Shader.SetGlobalFloat("_RerunGazeRadius",presenter.theme.gazeSpotRadius);Shader.SetGlobalFloat("_RerunGazeGain",presenter.theme.gazeSpotBrightness);
+            var manipulator=presenter.Manipulator;manipulator?.SetGazeTarget(workspaceGaze,gazeReady&&manipulator.WorkspaceRaycast(workspaceGaze,out var workspaceDistance)&&NearestUiDistance(workspaceGaze)>workspaceDistance);
             if (presenter.view==null) { ReleaseAll(); previousHeld = false; return; }
-            if(panel!=null&&panel.Interactive&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
+            if(presenter.Onboarding?.Restricted!=true&&panel!=null&&panel.Interactive&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
             var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 && (controller.characteristics & InputDeviceCharacteristics.HandTracking)==0 &&
                 controller.TryGetFeatureValue(CommonUsages.isTracked, out var tracked) && tracked &&
@@ -206,6 +210,7 @@ namespace RerunXR.Presentation
                 if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.TryNearSurface(tip,out var selectionRay,out var selectionDistance)&&selectionDistance<nearest){nearest=selectionDistance;nearRay=selectionRay;}
                 if (presenter.WorkspacePanels != null && presenter.WorkspacePanels.TryNearSurface(tip,out var treeRay,out var treeDistance) && treeDistance<nearest) {nearest=treeDistance;nearRay=treeRay;}
                 if(wristPanel!=null&&wristPanel.NearSurface(tip)){var d=Mathf.Abs(Vector3.Dot(tip-wristPanel.transform.position,wristPanel.transform.forward));if(d<nearest){nearest=d;nearRay=new Ray(tip-wristPanel.transform.forward*.1f,wristPanel.transform.forward);}}
+                if(presenter.Onboarding?.TryNear(tip,out var tourRay,out var tourDistance)==true&&tourDistance<nearest){nearRay=tourRay;nearest=tourDistance;}
                 if(TryDirectSurface(tip,out var directRay,out var directDistance)&&directDistance<nearest){nearRay=directRay;nearest=directDistance;}
                 if (!float.IsPositiveInfinity(nearest)){
                     if(PanelWindowController.TryHit(nearRay,out var nearWindow,out _)&&nearWindow.Hit(nearRay,out var nearHandle,out _)&&(nearHandle==PanelWindowController.Handle.Move||nearHandle==PanelWindowController.Handle.ResizeLeft||nearHandle==PanelWindowController.Handle.ResizeRight))SubmitHand(panel,nearRay,IsPinching(selectedHand,previousHeld),3,false);
@@ -240,7 +245,7 @@ namespace RerunXR.Presentation
         public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
         public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;haveStableRay=false;}
         void ReleaseAll() { windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
-        void OnDisable() { if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); if (presenter != null) ReleaseAll(); previousHeld = false; }
+        void OnDisable() { Shader.SetGlobalFloat("_RerunGazeValid",0); if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformPoint(value):value;
         internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
         {
@@ -266,6 +271,7 @@ namespace RerunXR.Presentation
         {
             var wrist=GetComponent<WristTimeline>()?.Panel;
             float result=float.PositiveInfinity;
+            if(presenter.Onboarding?.ExtraRaycast(ray,out var tutorialDistance)==true)result=tutorialDistance;
             if(wrist!=null&&wrist.RaycastDistance(ray,out var wristDistance))result=wristDistance;
             void Hit(bool found,float distance){if(found&&distance>=0&&distance<result)result=distance;}
             if(presenter.ConnectionWizard!=null)Hit(presenter.ConnectionWizard.RaycastDistance(ray,out var uiDistance1),uiDistance1);
@@ -294,6 +300,8 @@ namespace RerunXR.Presentation
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
+            LastRay=ray;LastHeld=held;LastSource=source;
+            if(presenter.Onboarding?.Route(ray,held,source)==true){previousHeld=held;return;}
             var circle=presenter.Manipulator;circle?.mapBase?.PointerHover(circle.WorkspaceRaycast(ray,out var distanceToDisc)&&NearestUiDistance(ray)>distanceToDisc?ray:default);
             var wristPanel=GetComponent<WristTimeline>()?.Panel;
             if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;

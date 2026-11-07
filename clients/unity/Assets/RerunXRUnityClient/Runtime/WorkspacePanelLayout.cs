@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 namespace RerunXR.Presentation
 {
@@ -13,12 +14,21 @@ namespace RerunXR.Presentation
             if(rig.Frame!=Time.frameCount){rig.Frame=Time.frameCount;rig.Radius=Mathf.SmoothDamp(rig.Radius,Mathf.Max(1,(workspace.PanelDiscRadius>0?workspace.PanelDiscRadius:workspace.theme.baseRadius*workspace.CircleScaleRatio)+.45f),ref rig.RadiusVelocity,.8f,Mathf.Infinity,Time.unscaledDeltaTime);var camera=Camera.main;if(camera!=null){var away=workspace.PanelOrigin-camera.transform.position;float target=Mathf.Atan2(away.x,away.z)*Mathf.Rad2Deg;if(!rig.Following&&Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))>=15)rig.Following=true;if(rig.Following){if(Mathf.Abs(Mathf.DeltaAngle(rig.TargetYaw,target))>.05f)rig.QuietSince=Time.unscaledTime;rig.TargetYaw=target;if(workspace.reducedMotion)rig.Yaw=target;else rig.Yaw=Mathf.SmoothDampAngle(rig.Yaw,target,ref rig.Velocity,2,12,Time.unscaledDeltaTime);if(Time.unscaledTime-rig.QuietSince>.5f&&Mathf.Abs(Mathf.DeltaAngle(rig.Yaw,target))<.5f&&Mathf.Abs(rig.Velocity)<.5f)rig.Following=false;}}}
             return rig;
         }
-        internal static Quaternion Orientation(PanelGrabAnchor anchor){var id=anchor.PreferenceIdentity.ToLowerInvariant();bool center=anchor.ReservedSlot||anchor.ContentRole=="image"||anchor.ContentRole=="video"||anchor.ContentRole=="depth";return Heading(anchor.Workspace)*Quaternion.Euler(0,center?0:id.Contains("entities")?-25:25,0);}
+        internal static Quaternion Orientation(PanelGrabAnchor anchor){var id=anchor.PreferenceIdentity.ToLowerInvariant();bool center=anchor.DefaultStack==null&&(anchor.ReservedSlot||anchor.ContentRole=="image"||anchor.ContentRole=="video"||anchor.ContentRole=="depth");return Heading(anchor.Workspace)*Quaternion.Euler(0,center?0:id.Contains("entities")?-25:25,0);}
         internal static Quaternion Heading(MotionSystem workspace)=>Quaternion.Euler(0,Get(workspace).Yaw,0);
         internal static void Reset(MotionSystem workspace){rigs.Remove(workspace);}
         internal static Vector3 Resolve(PanelGrabAnchor anchor)
         {
             if(!anchor.TargetVisible)return anchor.SourcePosition;var workspace=anchor.Workspace;var rig=Get(workspace);
+            if(anchor.DefaultStack!=null){
+                var members=PanelGrabAnchor.Active.Where(a=>a!=null&&a.Workspace==workspace&&a.DefaultStack==anchor.DefaultStack).Append(anchor).Distinct().OrderBy(a=>a.DefaultStackOrder).ToArray();
+                var key="stack:"+anchor.DefaultStack;
+                if(!rig.Slots.TryGetValue(key,out var column)){
+                    float width=Mathf.Max(.6f,members.Max(a=>a.PhysicalSize.x)+.08f);int index=(rig.Right+1)/2;rig.Right=index*2+2;
+                    column=new Vector3(.33f+width*.5f,0,-.1f)+Quaternion.Euler(0,25,0)*Vector3.right*(index*width);rig.Slots[key]=column;
+                }
+                float height=.15f;foreach(var member in members){float bottom=member.DockBottomOutset;var size=member.PhysicalSize;if(member==anchor)return workspace.PanelOrigin+Heading(workspace)*(column+new Vector3(0,height+bottom+size.y*.5f,rig.Radius));height+=bottom+size.y+.128f;}
+            }
             if(anchor.PreferenceIdentity.ToLowerInvariant().Contains("entities")){
                 var size=anchor.PhysicalSize;float x=-.33f-Mathf.Max(.6f,size.x+.08f)/2;
                 return workspace.PanelOrigin+Heading(workspace)*new Vector3(x,.15f+anchor.DockBottomOutset+size.y/2,rig.Radius-.1f);
@@ -26,7 +36,7 @@ namespace RerunXR.Presentation
             if(!rig.Slots.TryGetValue(anchor.DockGroup??anchor.PersistenceKey,out var slot))
             {
                 var identity=anchor.PreferenceIdentity.ToLowerInvariant();var size=anchor.PhysicalSize;float bottom=anchor.DockBottomOutset;
-                bool center=anchor.ReservedSlot||anchor.ContentRole=="image"||anchor.ContentRole=="video"||anchor.ContentRole=="depth";
+                bool center=anchor.DefaultStack==null&&(anchor.ReservedSlot||anchor.ContentRole=="image"||anchor.ContentRole=="video"||anchor.ContentRole=="depth");
                 if(center){slot=new Vector3(0,.15f+bottom+rig.CenterHeight+size.y*.5f,rig.Radius);if(!anchor.ReservedSlot)rig.CenterHeight+=size.y+bottom+.048f+.08f;}
                 else {bool left=identity.Contains("entities");int index=left?rig.Left++:rig.Right++;int row=index%2,column=index/2;string columnKey=(left?"left:":"right:")+column;rig.Heights.TryGetValue(columnKey,out float height);rig.Heights[columnKey]=height+size.y+bottom+.048f+.08f;float width=Mathf.Max(.6f,size.x+.08f);var side=Quaternion.Euler(0,left?-25:25,0);slot=new Vector3((left?-1:1)*(.33f+width*.5f),.15f+bottom+height+size.y*.5f,rig.Radius-.1f)+side*Vector3.right*((left?-1:1)*column*width);}
                 slot.z-=rig.Radius;slot.y=Mathf.Max(slot.y,.15f+bottom+size.y*.5f);rig.Slots[anchor.DockGroup??anchor.PersistenceKey]=slot;

@@ -19,7 +19,7 @@ namespace RerunXR.Presentation
         bool haveSlot,free,depthOrigin,resizing,standalone,haveFacing,turning,wasBaseManipulating;
         float lastWorkspaceScale;
         int initialLayoutSignature;
-        bool followingHead;Vector3 followVelocity,latchedDirection,latchedEye,latchedTarget;double outsideSince;bool haveLatch;
+        bool sessionManualPlacement;bool followingHead;Vector3 followVelocity,latchedDirection,latchedEye,latchedTarget;double outsideSince;bool haveLatch;
         float baseScale=1,uniformScale=1,resizeScale,grabDistance;
         string persistenceKey,applicationIdentity,panelIdentity;
         internal Camera HeadView=>head;
@@ -29,6 +29,7 @@ namespace RerunXR.Presentation
         internal Vector3 SourcePosition=>sourcePosition;
         internal bool TargetVisible;
         public bool ReservedSlot;
+        internal string DefaultStack;internal int DefaultStackOrder;
         internal int ExplicitOrder;
         public string PreferenceApplication=>applicationIdentity??"";
         public string PreferenceIdentity=>panelIdentity??"";
@@ -36,7 +37,7 @@ namespace RerunXR.Presentation
         public Vector3 FreePosition=>placement;
         public float UniformScale=>uniformScale;
         internal string DockGroup;internal string ContentRole;
-        internal bool ManualPlacement=>free;
+        internal bool ManualPlacement=>standalone?sessionManualPlacement:free;
         void ShareDockState(){if(string.IsNullOrEmpty(DockGroup))return;foreach(var other in Active)if(other!=null&&other!=this&&other.workspace==workspace&&other.DockGroup==DockGroup){other.free=free;other.placement=placement;other.uniformScale=uniformScale;other.heldRotation=heldRotation;other.ResetFacing();other.Apply();}}
         internal Vector2 PhysicalSize {get {var chrome=GetComponent<RerunPanelChrome>();return chrome!=null?chrome.PanelSize*baseScale*uniformScale*.75f:new Vector2(.45f,.35f);}}
 
@@ -58,14 +59,14 @@ namespace RerunXR.Presentation
             bool fresh=!standalone;standalone=true;head=camera;workspace=null;motion=GetComponent<MotionSystem>();
             if(motion==null)motion=gameObject.AddComponent<MotionSystem>();
             motion.smoothRotationWhileManipulating=true;
-            motion.theme=theme;motion.SetReducedMotion(PlayerPrefs.GetInt("rerunxr.reducedMotion",0)!=0);if(fresh){baseScale=transform.localScale.x*1.25f;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
+            motion.theme=theme;motion.ConfigureChoreography(MotionRole.Panel);motion.SetReducedMotion(false);if(fresh){baseScale=transform.localScale.x*1.25f;standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;}
             motion.SetFullPose(transform.position,transform.rotation,baseScale);motion.SetInitialScale(baseScale);motion.Place(transform.position,transform.eulerAngles.y);motion.requested=true;
             sourcePosition=transform.position;sourceRotation=transform.rotation;haveSlot=true;Apply();
         }
-        public void FollowHead(){followingHead=true;haveLatch=false;}
+        public void FollowHead(){followingHead=true;free=false;haveLatch=false;}
         public void RecenterStandalone(Camera camera)
         {
-            if(!standalone)return;head=camera;followingHead=false;haveLatch=false;followVelocity=Vector3.zero;free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=1;
+            if(!standalone)return;head=camera;sessionManualPlacement=false;followingHead=true;haveLatch=false;followVelocity=Vector3.zero;free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=1;
             standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;
             sourcePosition=transform.position;sourceRotation=transform.rotation;ResetFacing();Apply();motion.SnapPose(motion.targetPosition,motion.targetRotation,motion.targetScale);
         }
@@ -105,14 +106,12 @@ namespace RerunXR.Presentation
             if(motion==null||!haveSlot)return;
             if(standalone&&followingHead&&head!=null&&!Grabbed&&!free)
             {
-                var direction=head.transform.forward;bool outside=haveLatch&&(Vector3.Angle(latchedDirection,direction)>30||Vector3.Distance(latchedEye,head.transform.position)>.3f);
-                if(!outside)outsideSince=Time.realtimeSinceStartupAsDouble;
-                bool interacting=GetComponent<RerunXR.Presentation.Connectivity.ConnectWizard>()?.Captured??false;
-                if(!interacting&&(!haveLatch||outside&&Time.realtimeSinceStartupAsDouble-outsideSince>.15&&Vector3.ProjectOnPlane(sourcePosition-latchedTarget,Vector3.up).magnitude<.02f))
-                {latchedDirection=direction;latchedEye=head.transform.position;direction.y=Mathf.Clamp(direction.y,-.259f,.259f);direction.Normalize();latchedTarget=latchedEye+direction*.7f-Vector3.up*.12f;haveLatch=true;outsideSince=Time.realtimeSinceStartupAsDouble;}
-                latchedTarget.y=head.transform.position.y-.12f;
-                if(!interacting)sourcePosition=motion.reducedMotion?latchedTarget:Vector3.SmoothDamp(sourcePosition,latchedTarget,ref followVelocity,.8f,2,Time.unscaledDeltaTime);
-                standaloneOrigin=sourcePosition;placement=Vector3.zero;free=true;retainedFacing=Quaternion.Euler(0,Quaternion.LookRotation(Vector3.ProjectOnPlane(sourcePosition-head.transform.position,Vector3.up)).eulerAngles.y,0);haveFacing=true;
+                var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;
+                if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,head.transform.eulerAngles.y,0)*Vector3.forward;
+                sourcePosition=head.transform.position+direction*.7f-Vector3.up*.12f;
+                standaloneOrigin=sourcePosition;placement=Vector3.zero;
+                sourceRotation=Quaternion.LookRotation(direction,Vector3.up);
+
 
             }
             if(!standalone&&workspace!=null)sourcePosition=Origin+Facing*workspaceSlot;
@@ -131,7 +130,7 @@ namespace RerunXR.Presentation
                 position=origin+Quaternion.Euler(0,angle,0)*(sourcePosition-origin)+Vector3.up*legacyOffset.y;
             }
             ResolveDefaultArc(ref position);
-            if(free&&!standalone&&!Grabbed){orientation=heldRotation;return;}
+            if(free&&!Grabbed){orientation=heldRotation;return;}
             var camera=head!=null?head:Camera.main;var direction=camera!=null?position-camera.transform.position:sourceRotation*Vector3.forward;
             var desired=!standalone&&!free?WorkspacePanelLayout.Orientation(this):direction.sqrMagnitude>.000001f?Quaternion.LookRotation(Vector3.ProjectOnPlane(direction,Vector3.up).normalized,Vector3.up):sourceRotation;
             bool baseManipulating=workspace!=null&&Mathf.Abs(workspace.targetScale-lastWorkspaceScale)>.00001f;lastWorkspaceScale=workspace!=null?workspace.targetScale:0;
@@ -153,7 +152,7 @@ namespace RerunXR.Presentation
             position=WorkspacePanelLayout.Resolve(this);
         }
 
-        public void PinToDefault(){EndGrab();free=false;legacyOffset=Vector2.zero;ResetFacing();if(standalone){GetComponent<RerunXR.Presentation.Connectivity.ConnectWizard>()?.Place(head.transform);return;}Apply();ShareDockState();}
+        public void PinToDefault(){EndGrab();free=false;sessionManualPlacement=false;followingHead=standalone;legacyOffset=Vector2.zero;ResetFacing();if(standalone){FollowHead();uniformScale=1;return;}Apply();ShareDockState();}
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
         void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f));}
         public bool TitleHit(Ray ray,out float distance)
@@ -166,7 +165,7 @@ namespace RerunXR.Presentation
         }
         public void BeginGrab(Vector3 point)
         {
-            if(motion==null)return;followingHead=false;
+            if(motion==null)return;followingHead=false;if(standalone)sessionManualPlacement=true;
             filteredDrag=transform.position;dragVelocity=Vector3.zero;dragSampleTime=Time.realtimeSinceStartupAsDouble;grabStart=transform.position;heldRotation=transform.rotation;retainedFacing=heldRotation;haveFacing=true;turning=false;Grabbed=true;resizing=depthOrigin=false;
             grabPoint=point;grabPlane=new Plane(transform.forward,point);motion.manipulating=true;motion.smoothRotationWhileManipulating=true;
         }

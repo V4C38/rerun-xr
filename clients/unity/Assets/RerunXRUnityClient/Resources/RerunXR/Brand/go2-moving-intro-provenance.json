@@ -1,0 +1,8 @@
+{
+  "source": "go2-moving",
+  "source_manifest_sha256": "25614b635bbf460e07df0ba6b7f3635987153054a83aafb9452812e9b4855b12",
+  "source_start_seconds": 12,
+  "duration_seconds": 6,
+  "fps": 4,
+  "presentation": "bounded source geometry excerpt, normalized for introduction only"
+}

@@ -7,6 +7,7 @@ namespace RerunXR.Presentation {
   public static RoundedPanelGraphic Surface(Transform parent,string name,Rect bounds,RerunTheme theme){
    var surface=RerunPanelChrome.Surface(parent,name,bounds,theme.title,theme.radiusChip);
    surface.gameObject.AddComponent<RaisedButtonFeedback>().Theme=theme;
+   surface.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,theme.title);
    return surface;
   }
   public static RoundedPanelGraphic Decorate(Text label,RerunTheme theme){

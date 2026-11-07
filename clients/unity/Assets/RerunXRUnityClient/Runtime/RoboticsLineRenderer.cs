@@ -50,7 +50,7 @@ namespace RerunXR.Presentation
             return found;
         }
         void Awake() { workspace=points!=null?points.GetComponentInParent<WorkspacePresenter>():null;material = Instantiate(material); material.enableInstancing = true; }
-        void LateUpdate(){RenderPass();}
+        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             if (motion.Visibility == WorkspaceVisibility.Hidden) return;

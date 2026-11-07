@@ -17,7 +17,7 @@ namespace RerunXR.Presentation
             bool hover=graphic.color==Theme.hover;
             if(hover&&!wasHover){if(router!=null&&new Plane(transform.forward,transform.position).Raycast(router.LastRay,out var d)){Vector2 p=transform.InverseTransformPoint(router.LastRay.GetPoint(d));Rect r=graphic.rectTransform.rect;origin=new Vector2(Mathf.InverseLerp(r.xMin,r.xMax,p.x),Mathf.InverseLerp(r.yMin,r.yMax,p.y));}}
             if(!hover&&graphic.color!=idle)idle=graphic.color;
-            amount=Mathf.MoveTowards(amount,hover?1:0,Time.unscaledDeltaTime/(hover?Theme.hoverIn:Theme.hoverOut));wasHover=hover;
+            amount=Mathf.MoveTowards(amount,hover?1:0,PresentationTime.DeltaTime/(hover?Theme.hoverIn:Theme.hoverOut));wasHover=hover;
             owned.SetColor("_HoverColor",hoverTint);owned.SetVector("_Origin",origin);owned.SetFloat("_Reveal",amount);owned.SetFloat("_Aspect",graphic.rectTransform.rect.width/Mathf.Max(1,graphic.rectTransform.rect.height));
             graphic.color=idle;
         }

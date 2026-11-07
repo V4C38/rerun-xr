@@ -362,20 +362,37 @@ Control strokes share their physical width and have rounded, joined ends.
 ## November presentation update
 
 Recording opening reveals 3D data at its final position, then the timeline,
-then the remaining panels. The tutorial waits for this sequence to complete.
+then the remaining panels. In the tutorial only, the timeline and other windows
+wait until scaling is completed. Guidance then waits for the reveal sequence
+and a short stable interval before appearing. Panel headers retain full height
+while expanding horizontally; the body unfolds afterward.
 Normal step changes retract guidance over 180 ms before showing the next target.
 The drag step is followed by “Scale the 3D data”, requiring a real ten-percent
-scale change and release. Camera and Recorded entities steps require a continuous 750 ms look;
+scale change and release. Before grabbing, “This is the robot” targets the
+recorded camera with a generous angular gaze plane, bypassing scene colliders
+and using head direction when eye tracking is unavailable. This avoids relying
+on a tiny mesh collider or an unoccluded physics ray. Closing the tutorial menu
+opens the reusable “You can now explore freely” completion screen.
+
+Guidance labels interpolate in viewport space and remain inside the view even
+when the target is behind the user; thicker leader lines point toward targets.
+The persistent skip control follows the same central view anchor throughout.
+Camera and Recorded entities steps require a continuous 750 ms look;
 head direction substitutes when eye tracking is unavailable. Persistent Skip is
-above the tracking notification, which remains available during the tour.
+below the reserved tracking-notification position. Desktop capture and brief gaze
+loss do not show an eye-tracking warning; sustained unavailability does.
 
 The immersive introduction plays seconds 12–18 of the original Go2 recording at
-10 fps, with a rolling half-second of scans capped at 50,000 points per frame.
+half speed, with a rolling half-second of scans capped at 50,000 points per frame.
 It retains original point colours and metre units, uses a fixed middle-segment
 origin and floor, and streams into a reusable mesh. Its binary frame data and
 source provenance are regenerated with `prepare-onboarding-assets.py`.
 The startup backdrop separately uses 1,280 soft, individually revealed points
-with muted height colours. Startup audio uses rounded C-major notes. These
+with original recorded RGB and distance-dependent bokeh. Startup audio is a
+single deep operating-system-style chord; it is never looped during narration.
+The dots finish revealing half a second before their fade starts; their fade
+precedes the wordmark fade. Black brush backdrops support narrative text and
+actions against the point cloud. Quiet one-shot cues accompany actions, guidance and narrative arrival. These
 presentation changes do not establish headset comfort or perceived audio quality.
 
 
@@ -385,8 +402,9 @@ framing. Its optional hero slot accepts 3D content. Go2 uses a pinned official
 Unitree URDF/DAE model with illustrative camera/LiDAR callouts and a retained
 BSD-3-Clause licence. Regenerate it with `scripts/prepare-go2-model.py`; the
 illustration is a real Unity render made by `Go2ArtworkBake.Run`.
-Every opening of the bundled Go2 sample shows this introduction, including
-openings outside the tutorial. The recording stays hidden during the robot and
+Every replay opening finishes its loading screen before showing the shared
+introduction. Each bundled example has its own phrase; Go2 additionally shows
+the robot. The recording stays hidden during the robot and
 three-second “what it sees” narration, then uses the workspace opening sequence.
 The existing persistent tour-skip control becomes “Skip intro” during standalone
 introductions; skipping reveals the selected recording without closing it.
@@ -395,7 +413,20 @@ Time-series panels now expose only icon-labelled Track time and All actions.
 Their plot area expands into the removed navigation row. Recorded entities keeps
 Filter and separates Windows with a divider and extra spacing; source rows use
 pinch-drag, mouse wheel or controller vertical-axis scrolling instead of Later.
-README panels use bounded paper-like document flow with headings, paragraphs,
-local embedded figures and scrolling. Bundled examples have illustrations;
+README panels use dark backgrounds, bright type and bounded document flow with headings, paragraphs,
+local embedded figures and scrolling. Illustrations are transparent PNG renders;
 Go2's robot image sits directly below its headline. Recorded document text is
 preserved, and switching to ordinary documents restores the original row UI.
+
+Review capture uses a scoped 30 Hz presentation clock and an injected local replay
+clock. Each encoded frame comes from a completed application render, with typed
+GPU geometry submitted once for that capture camera. Frames stream to the video
+encoder; the Unity audio output is recorded directly. The review checks startup
+frame coverage, contiguous simulation times, encoded frame counts and normal
+replay point submissions. Video-only reviews do not build or claim an APK.
+
+Delivered camera frustums in Go2 and ARKit carry persistent blue camera rings
+while their sources are visible. The Go2 model camera callout uses the official
+front-camera joint above LiDAR, at the small nose lens. Base rotation strokes
+start disabled and receive geometry in LateUpdate as well as before rendering,
+so a manually rendered review cannot display their default uninitialized line.

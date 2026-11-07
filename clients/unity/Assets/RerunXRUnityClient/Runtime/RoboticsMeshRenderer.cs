@@ -63,7 +63,7 @@ namespace RerunXR.Presentation
         Material opaqueMaterial;
         void Awake() {opaqueMaterial=new Material(Resources.Load<Shader>("MeshesOpaque")){enableInstancing=true}; material=material==null?new Material(Shader.Find("RerunXR/Meshes")):Instantiate(material);material.enableInstancing=true; }
         void UpdateMembership(){visibleMembership.Clear();foreach(var id in Visible)visibleMembership.Add(id);}
-        void LateUpdate(){RenderPass();}
+        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             LastRenderedDraws=0;

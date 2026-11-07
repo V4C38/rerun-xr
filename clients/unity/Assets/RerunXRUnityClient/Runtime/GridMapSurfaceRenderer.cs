@@ -119,7 +119,7 @@ namespace RerunXR.Presentation
             foreach(var corner in tile.Quad.Skip(1))bounds.Encapsulate(display.MultiplyPoint3x4(Point(corner)));
             bounds.Expand(.001f);return bounds;
         }
-        void LateUpdate(){RenderPass();}
+        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             VisibleDrawCount=0;if(images!=null)ApplyTextures(images);

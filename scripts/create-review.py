@@ -112,7 +112,7 @@ def main():
     try:
         subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
                         '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
-                        '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=600)
+                        '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=2400)
     finally:
         restoration = helper.restore(project, stage / 'source-backup', inventory)
         (output / 'source-restoration.json').write_text(json.dumps(restoration, indent=2) + '\n')
@@ -121,54 +121,36 @@ def main():
     capture = json.loads((stage / 'capture.json').read_text())
     assert capture['result'] == 'passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
     frames = capture['frames']
+    assert sum(f['step']=='Boot' for f in frames)>=100, 'Startup animation frames missing'
+    assert all(abs(f['seconds']-i/30)<1e-6 for i,f in enumerate(frames)), 'Capture skipped a simulation frame'
+    assert any(f.get('point_draws',0)>0 and f.get('menu_stage')==10 for f in frames), 'Normal replay has no LiDAR draw submission'
     menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
     assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
     assert len(frames) >= 100 and len(capture['chapters']) == 3, 'Walkthrough sections are incomplete'
-    concat = stage / 'frames.ffconcat'
-    lines = ['ffconcat version 1.0']
-    for i, frame in enumerate(frames):
-        name = str(stage / 'frames' / frame['file']).replace("'", "'\\''")
-        duration = frames[i + 1]['seconds'] - frame['seconds'] if i + 1 < len(frames) else .05
-        lines += [f"file '{name}'", f'duration {max(.001, duration):.6f}']
-    concat.write_text('\n'.join(lines) + '\n')
-    total = frames[-1]['seconds'] - frames[0]['seconds'] + .05
-    chapters = []
-    filters = ['fps=30', 'drawbox=x=0:y=0:w=iw:h=52:color=black@0.85:t=fill']
-    font = project / 'Assets/RerunXRUnityClient/Resources/RerunXR/Fonts/Inter-Medium.otf'
-    for i, chapter in enumerate(capture['chapters']):
-        begin = max(0, chapter['seconds'] - frames[0]['seconds'])
-        end = capture['chapters'][i + 1]['seconds'] - frames[0]['seconds'] if i + 1 < len(capture['chapters']) else total
-        title = f"{i + 1}. {chapter['title']}"
-        filters.append(f"drawtext=fontfile='{font}':text='{title}':x=24:y=13:fontsize=22:fontcolor=white:enable='between(t,{begin:.3f},{end:.3f})'")
-        chapters.append(dict(title=chapter['title'], seconds=round(begin, 2)))
-    video = output / 'walkthrough.mp4'
-    startup = project / 'Assets/RerunXRUnityClient/Resources/RerunXR/Brand/Startup.wav'
-    intro_frames=[frame for frame in frames if frame['step']=='Introduction']
-    assert intro_frames, 'Immersive introduction is missing'
-    intro_start=intro_frames[0]['seconds']-frames[0]['seconds']
-    intro_duration=intro_frames[-1]['seconds']-intro_frames[0]['seconds']+.05
-    audio_filter=(f"[1:a]volume=0.65,apad[boot];[2:a]atrim=duration={intro_duration},asetpts=PTS-STARTPTS,"
-                  f"volume=0.18,afade=t=in:d=0.6,afade=t=out:st={max(0,intro_duration-.6)}:d=0.6,"
-                  f"adelay={round(intro_start*1000)}:all=1[intro];[boot][intro]amix=inputs=2:normalize=0[audio]")
-    subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-y', '-f', 'concat', '-safe', '0', '-i', str(concat),
-                    '-i', str(startup), '-stream_loop', '-1', '-i', str(startup), '-vf', ','.join(filters),
-                    '-filter_complex',audio_filter,'-map','0:v','-map','[audio]','-t', str(total),
-                    '-c:v', 'libx264', '-preset', 'fast', '-crf', '18', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
-                    '-movflags', '+faststart', str(video)], check=True)
+    total=len(frames)/30.0
+    chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
+    video=output/'walkthrough.mp4'
+    subprocess.run(['ffmpeg','-hide_banner','-loglevel','warning','-y','-i',str(stage/'rendered.mp4'),'-f','f32le','-ar',str(capture.get('audio_sample_rate',48000)),'-ac','2','-i',str(stage/'audio.f32'),'-c:v','copy','-c:a','aac','-b:a','160k','-t',str(total),'-movflags','+faststart',str(video)],check=True)
     probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(video)]))
     assert abs(float(probe['format']['duration']) - total) < .5
     assert any(stream.get('codec_name') == 'h264' for stream in probe['streams'])
+    stream=next(s for s in probe['streams'] if s.get('codec_type')=='video')
+    assert int(stream['nb_frames'])==len(frames), 'Encoded frame count differs from rendered frames'
     if args.video_only:
         review=dict(video_only=True,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         (output/'captured-runtime.json').write_text(json.dumps(original_runtime,indent=2)+'\n');(output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
         from PIL import Image
         selected=[]
         for name,step in [('01-launch.png','Boot'),('02-invitation.png','Welcome'),('03-go2-sensors.png','Robot'),('04-3d-data.png','Scale')]:
-            candidates=[frame for frame in frames if frame['step']==step and frame.get('menu_stage',-1)<0]
+            candidates=[frame for frame in frames if frame['step']==step and frame.get('menu_stage',-1)<0 and (stage/'frames'/frame['file']).exists()]
             if candidates:
                 frame=candidates[min(len(candidates)-1,int(len(candidates)*.7))]
                 with Image.open(stage/'frames'/frame['file']) as im:im.save(output/name)
                 selected.append((name,step))
+        data_frames=[f for f in frames if f.get('menu_stage')==10 and f['step']=='Done' and (stage/'frames'/f['file']).exists()]
+        if data_frames:
+            with Image.open(stage/'frames'/data_frames[-1]['file']) as im:im.save(output/'08-replay-data.png')
+            selected.append(('08-replay-data.png','Replay data without tutorial highlighting'))
         for name,source in [('05-readme.png','go2-readme.png'),('06-graph.png','go2-graph.png'),('07-entities.png','recorded-entities.png')]:
             shutil.copy2(audit/'onboarding'/source,output/name);selected.append((name,name[3:-4]))
         review['screenshots']=[dict(file=name,caption=caption) for name,caption in selected]
@@ -190,12 +172,20 @@ def main():
                 ('06-settings.png', 'settings.png', 'Settings'),
                 ('07-go2-readme.png', 'onboarding/go2-readme.png', 'Illustrated Go2 document'),
                 ('08-entities.png', 'onboarding/recorded-entities.png', 'Recorded entities and Windows subsection'),
-                ('09-graph.png', 'onboarding/go2-graph.png', 'Track time and All graph controls')]
+                ('09-graph.png', 'onboarding/go2-graph.png', 'Track time and All graph controls'),
+                ('10-robot-gaze.png', 'onboarding/robot-gaze.png', 'Look at the recorded robot before grabbing'),
+                ('11-explore-freely.png', 'onboarding/explore-freely.png', 'Tour completion screen'),
+                ('12-immersive-intro.png', 'onboarding/intro.png', 'Narration with black brush backdrops')]
     for name, source, _ in selected:
         shutil.copy2(audit / source, output / name)
     from PIL import Image
-    menu_frames=[f for f in frames if f.get('menu_stage')==0 and f.get('menu_page')=='home']
-    settings_frames=[f for f in frames if f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings']
+    for name,step in [('01-launch.png','Boot'),('02-tutorial-welcome.png','Welcome'),('03-go2-sensors.png','Robot'),('05-3d-data.png','Scale'),('10-robot-gaze.png','LocateRobot'),('11-explore-freely.png','Explore'),('12-immersive-intro.png','Introduction')]:
+        candidates=[f for f in frames if f['step']==step and f.get('menu_stage',-1)<0 and (stage/'frames'/f['file']).exists()]
+        assert candidates, 'Review step missing: '+step
+        frame=min(candidates,key=lambda f:abs(f['seconds']-1.8)) if step=='Boot' else candidates[min(len(candidates)-1,int(len(candidates)*.65))]
+        with Image.open(stage/'frames'/frame['file']) as im:im.save(output/name)
+    menu_frames=[f for f in frames if f.get('menu_stage')==0 and f.get('menu_page')=='home' and (stage/'frames'/f['file']).exists()]
+    settings_frames=[f for f in frames if f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings' and (stage/'frames'/f['file']).exists()]
     assert menu_frames and settings_frames, 'Real menu review frames missing'
     for name,frame in [('04-main-menu.png',menu_frames[-1]),('06-settings.png',settings_frames[len(settings_frames)//2])]:
         with Image.open(stage/'frames'/frame['file']) as im:im.save(output/name)
@@ -221,6 +211,7 @@ def main():
     shutil.copy2(stage / 'capture.log', output / 'capture.log')
     shutil.copy2(stage / 'capture.json', output / 'capture.json')
     print(json.dumps(review, indent=2), flush=True)
+    if args.keep_staging:return 0
     # Encoded video, screenshots, metadata and capture log are the retained evidence.
     active=[line for line in subprocess.check_output(['ps','-axo','pid,command'],text=True).splitlines() if str(stage) in line]
     opened=subprocess.run(['lsof','-t','+D',str(stage)],capture_output=True,text=True)

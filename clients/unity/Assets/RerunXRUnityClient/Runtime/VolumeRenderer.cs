@@ -141,7 +141,7 @@ namespace RerunXR.Presentation
                 if(!failed.Contains(pair.Value.Blob)&&!pending.ContainsKey(pair.Key)&&!Visible.Any(v=>v.Entity.Key.Equals(pair.Key)&&v.Blob==pair.Value.Blob))pending[pair.Key]=pair.Value;
             Residency.Retain(RequiredBlobIds);return uploaded;
         }
-        void LateUpdate()=>RenderPass();
+        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             DrawnVolumes=0;UpdateQuality();if(!AdaptiveVolumeFeature.Available)ResolutionScale=1;

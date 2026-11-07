@@ -70,7 +70,7 @@ namespace RerunXR.Presentation
             label=text.GetComponent<Text>();label.font=theme.BodyFont;label.fontSize=Mathf.CeilToInt(theme.smallSize);label.alignment=TextAnchor.MiddleLeft;label.raycastTarget=false;label.supportRichText=false;
             label.rectTransform.sizeDelta=new Vector2(286,24);label.rectTransform.anchoredPosition=new Vector2(7,0);
             statusMotion=chip.AddComponent<MotionSystem>();statusMotion.theme=theme;statusMotion.ConfigureChoreography(MotionRole.Panel);
-            for(int i=0;i<3;i++){var ring=new GameObject("Rotate segment "+i);ring.transform.SetParent(transform,false);var line=ring.AddComponent<LineRenderer>();line.useWorldSpace=false;line.numCapVertices=8;line.numCornerVertices=8;line.positionCount=25;line.material=new Material(Shader.Find("RerunXR/ControlStroke"));line.widthMultiplier=theme.controlStrokeWidth;rims[i]=line;}
+            for(int i=0;i<3;i++){var ring=new GameObject("Rotate segment "+i);ring.transform.SetParent(transform,false);var line=ring.AddComponent<LineRenderer>();line.useWorldSpace=false;line.numCapVertices=8;line.numCornerVertices=8;line.positionCount=25;line.enabled=false;line.material=new Material(Shader.Find("RerunXR/ControlStroke"));line.widthMultiplier=theme.controlStrokeWidth;rims[i]=line;}
 
             Rebuild();
         }
@@ -112,7 +112,7 @@ namespace RerunXR.Presentation
             radius=Mathf.Clamp(workspaceRadius*reference*(1+scale/reference)*.5f,.01f,1000f);
             anchor.manipulating=workspace.manipulating;
             anchor.SetTargetPose(center,yaw.eulerAngles.y,1);
-            var now=Time.realtimeSinceStartupAsDouble;
+            var now=PresentationTime.Seconds;
             anchor.EvaluateAt(now);workspace.PanelDiscRadius=WorldRadius;
             if(statusMotion!=null)
             {
@@ -134,7 +134,8 @@ namespace RerunXR.Presentation
             anchor.SetTargetPose(center,workspace.targetYaw,1);
             if(!Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
             surface.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;
-            shownScaleGate=Mathf.Lerp(shownScaleGate,ScaleGatePreview,1-Mathf.Exp(-Time.unscaledDeltaTime/(ScaleGatePreview==0?.35f:.12f)));workspace.ScaleGatePreview=shownScaleGate*theme.modelGatePreviewRatio;properties.SetFloat("_GatePreview",shownScaleGate);properties.SetFloat("_OpaqueBackground",WorkspacePassthrough.BlackBackground?1:0);
+            BeforeRender();
+            shownScaleGate=Mathf.Lerp(shownScaleGate,ScaleGatePreview,1-Mathf.Exp(-PresentationTime.DeltaTime/(ScaleGatePreview==0?.35f:.12f)));workspace.ScaleGatePreview=shownScaleGate*theme.modelGatePreviewRatio;properties.SetFloat("_GatePreview",shownScaleGate);properties.SetFloat("_OpaqueBackground",WorkspacePassthrough.BlackBackground?1:0);
             properties.SetColor("_BaseColor",Color.black);properties.SetColor("_GridColor",theme.stroke.linear);properties.SetInteger("_BackgroundKind",0);properties.SetFloat("_GridVisible",recordedStyle?.GridVisible==false?0:1);properties.SetColor("_EdgeColor",theme.stroke.linear);properties.SetColor("_HoverColor",new Color(.22f,.22f,.22f,1).linear);
             properties.SetColor("_SelectionColor",theme.controlSelected.linear);
             properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);

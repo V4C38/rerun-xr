@@ -23,7 +23,7 @@ namespace RerunXR.Presentation.Connectivity
         const string ShowExamplesKey="rerunxr.show-example-content";
         public bool ShowExampleContent=>PlayerPrefs.GetInt(ShowExamplesKey,1)!=0;
         public Action CancelLocalOpening;
-        bool openingLocal;
+        bool openingLocal;public bool OpeningRecording=>openingLocal;
         int localLibraryPage;
         string deletingIdentity;
         public void ConfigureLocalLibrary(Func<IReadOnlyList<InstalledRecording>> list,Func<InstalledRecording,CancellationToken,Task> open,Func<string,CancellationToken,Task> delete)
@@ -67,14 +67,14 @@ namespace RerunXR.Presentation.Connectivity
                 var detail=Label(Duration(example.DurationSeconds)+" · Offline",new Rect(x+16,y+12,408,28));detail.fontSize=16;detail.color=theme.text;
                 foreach(var item in pageObjects.Skip(start).ToArray())if(item.transform.parent==content)item.transform.SetParent(carouselTrack,false);
             }
-            Button("carousel-left","‹",new Rect(-452,-258,112,60),()=>{if(carouselIndex>0){carouselIndex--;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
+            Button("carousel-left","‹",new Rect(-452,-258,112,60),()=>{if(carouselIndex>0){carouselIndex--;carouselStarted=PresentationTime.Now;carouselFrom=carouselOffset;}});
             Button("local-library","All replays",new Rect(-324,-258,648,60),()=>Show("local-library"));
-            Button("carousel-right","›",new Rect(340,-258,112,60),()=>{if(carouselIndex<examples.Length-2){carouselIndex++;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
+            Button("carousel-right","›",new Rect(340,-258,112,60),()=>{if(carouselIndex<examples.Length-2){carouselIndex++;carouselStarted=PresentationTime.Now;carouselFrom=carouselOffset;}});
             Button("connect-rerun","Connect to Rerun Desktop",new Rect(-452,-350,904,64),()=>Show("connect"));
             UpdateCarousel(true);
         }
         float carouselStarted=-1,carouselFrom;
-        void UpdateCarousel(bool snap=false){if(page!="home"||tourWelcome||carouselTrack==null)return;float t=snap?1:Mathf.Clamp01((Time.unscaledTime-carouselStarted)/.25f);carouselOffset=Mathf.Lerp(carouselFrom,-464*carouselIndex,Mathf.SmoothStep(0,1,t));carouselTrack.anchoredPosition=new Vector2(carouselOffset,58);foreach(var entry in carouselControls){var rect=entry.Original;rect.x+=carouselOffset;entry.Control.Rect=rect;entry.Control.Enabled=rect.xMin>=-453&&rect.xMax<=453&&t>=.999f;}var all=bundledExamples?.Invoke()?.Count??0;foreach(var control in controls){if(control.Name=="carousel-left")control.Enabled=carouselIndex>0;if(control.Name=="carousel-right")control.Enabled=carouselIndex<all-2;if(control.Name.StartsWith("carousel-"))control.Background.color=control.Enabled?theme.title:theme.panel;}}
+        void UpdateCarousel(bool snap=false){if(page!="home"||tourWelcome||carouselTrack==null)return;float t=snap?1:Mathf.Clamp01((PresentationTime.Now-carouselStarted)/.25f);carouselOffset=Mathf.Lerp(carouselFrom,-464*carouselIndex,Mathf.SmoothStep(0,1,t));carouselTrack.anchoredPosition=new Vector2(carouselOffset,58);foreach(var entry in carouselControls){var rect=entry.Original;rect.x+=carouselOffset;entry.Control.Rect=rect;entry.Control.Enabled=rect.xMin>=-453&&rect.xMax<=453&&t>=.999f;}var all=bundledExamples?.Invoke()?.Count??0;foreach(var control in controls){if(control.Name=="carousel-left")control.Enabled=carouselIndex>0;if(control.Name=="carousel-right")control.Enabled=carouselIndex<all-2;if(control.Name.StartsWith("carousel-"))control.Background.color=control.Enabled?theme.title:theme.panel;}}
         void DrawLocalLibrary()
         {
             SetMessage(busy?"Opening recording…":"Recordings available offline.");

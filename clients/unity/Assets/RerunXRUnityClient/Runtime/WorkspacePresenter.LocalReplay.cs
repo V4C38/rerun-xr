@@ -11,6 +11,8 @@ using UnityEngine;
 
 namespace RerunXR.Presentation
 {
+    sealed class CaptureReplayTimeSource:RerunXR.Client.Replay.IReplayTimeSource {public long Ticks=>(long)(PresentationTime.Seconds*1000000000);public long Frequency=>1000000000;}
+
     public sealed partial class WorkspacePresenter
     {
         LocalPackageStore localPackageStore;
@@ -29,7 +31,7 @@ namespace RerunXR.Presentation
 
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
         {
-            Onboarding?.SourceRequested();
+            Onboarding?.SourceRequested();Onboarding?.BeginSampleIntroduction();
             if (!isActiveAndEnabled) throw new InvalidOperationException("Workspace is inactive");
             localOpenCancellation?.Cancel();
             var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -71,7 +73,7 @@ namespace RerunXR.Presentation
                 owner.LocalCandidateChanging+=()=>localSceneApply?.Reset(owner);
                 localPresentationFailed = false; stoppingRecovery = false;
                 // Borrowed store stays owned here until jobs and renderer input loans retire.
-                localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, allowDiagnostics: allowDiagnostics);
+                localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, timeSource: PresentationTime.Capturing?new CaptureReplayTimeSource():null, allowDiagnostics: allowDiagnostics);
                 await localPreparationTask;
                 if (Session != owner) throw new OperationCanceledException(opening.Token);
                 UpdateLocalSuspension();
@@ -81,6 +83,7 @@ namespace RerunXR.Presentation
             }
             catch
             {
+                Onboarding?.CancelSampleIntroduction();
                 if (owner != null && Session == owner)
                 {
                     ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();

@@ -178,7 +178,7 @@ namespace RerunXR.Presentation
             min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var any=false;
             foreach(var group in CurrentGroups())if((!key.HasValue||group.Key.Equals(key.Value))&&Bounds(group,out var lo,out var hi)){min=Vector3.Min(min,lo);max=Vector3.Max(max,hi);any=true;}return any;
         }
-        void LateUpdate() { RenderPass(); }
+        void LateUpdate() { if(!PresentationTime.Capturing)RenderPass(); }
         public void RenderPass()
         {
             if(!motion.requested||!motion.ContentReady||!motion.Interactive||motion.manipulating)highlights.ClearHover();

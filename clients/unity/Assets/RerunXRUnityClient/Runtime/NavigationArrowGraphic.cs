@@ -17,6 +17,6 @@ namespace RerunXR.Presentation
     {
         public RerunTheme Theme;UnityEngine.UI.Graphic graphic;Vector3 start;
         void Start(){graphic=GetComponent<UnityEngine.UI.Graphic>();start=transform.localPosition;}
-        void LateUpdate(){if(graphic==null||Theme==null)return;float depth=graphic.color==Theme.selection?1:graphic.color==Theme.hover?4:2;var p=transform.localPosition;p.z=start.z-depth;transform.localPosition=Vector3.Lerp(transform.localPosition,p,1-Mathf.Exp(-Time.unscaledDeltaTime*25));}
+        void LateUpdate(){if(graphic==null||Theme==null)return;float depth=graphic.color==Theme.selection?1:graphic.color==Theme.hover?4:2;var p=transform.localPosition;p.z=start.z-depth;transform.localPosition=Vector3.Lerp(transform.localPosition,p,1-Mathf.Exp(-PresentationTime.DeltaTime*25));}
     }
 }

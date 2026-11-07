@@ -16,12 +16,9 @@ def branding(output):
     (output/'XRWordmark.svg').write_bytes(xr)
     cairosvg.svg2png(bytestring=xr,write_to=str(output/'XRWordmark.png'),output_width=692,output_height=360)
     rate=48000;t=np.arange(rate*3.5)/rate
-    # Rounded, consonant C-major notes; no low drone or dissonant beating.
-    hum=np.zeros_like(t)
-    for onset,frequency in [(0,261.626),(.22,329.628),(.44,391.995)]:
-        age=np.maximum(0,t-onset);env=(1-np.exp(-age/.08))*np.exp(-age/1.1)*(t>=onset)
-        hum+=.035*env*(np.sin(2*math.pi*frequency*age)+.12*np.sin(4*math.pi*frequency*age))
-    hum*=np.minimum(1,np.maximum(0,(3.5-t)/.6))
+    # Deep, restrained operating-system boot chord. This is played once.
+    env=(1-np.exp(-t/.28))*np.exp(-t/.95)*np.minimum(1,np.maximum(0,(3.5-t)/.8))
+    hum=.13*env*(np.sin(2*math.pi*98*t)+.30*np.sin(2*math.pi*147*t)+.12*np.sin(2*math.pi*196*t))
     stereo=np.column_stack([hum,hum])
     with wave.open(str(output/'Startup.wav'),'wb') as f:
         f.setnchannels(2);f.setsampwidth(2);f.setframerate(rate);f.writeframes((stereo*32767).astype('<i2').tobytes())
@@ -103,11 +100,14 @@ def excerpt(root,name,output):
         # Independent soft sprites keep their own reveal seeds in a point buffer.
         sample=middle[np.linspace(0,len(middle)-1,min(1280,len(middle)),dtype=int)]
         low=np.percentile(sample[:,[0,2]],2,axis=0);high=np.percentile(sample[:,[0,2]],98,axis=0)
-        positions=(sample[:,[0,2]]-low)/np.maximum(high-low,1e-6)*[.76,.69]+[.12,.155]
-        heights=np.clip((sample[:,1]-np.percentile(middle[:,1],5))/max(1e-6,np.percentile(middle[:,1],95)-np.percentile(middle[:,1],5)),0,1)
+        startup_vertices,colours,_=frames[len(frames)//2]
+        indices=np.linspace(0,len(startup_vertices)-1,min(1280,len(startup_vertices)),dtype=int)
         with (output/'StartupPoints.bytes').open('wb') as stream:
-            stream.write(struct.pack('<I',len(sample)))
-            for j,((x,y),height) in enumerate(zip(positions,heights)):stream.write(struct.pack('<ffff',x,y,height,(j*.61803398875)%1))
+            stream.write(struct.pack('<I',len(indices)))
+            for j,k in enumerate(indices):
+                point=startup_vertices[k]-origin
+                stream.write(struct.pack('<ffff',*point,(j*.61803398875)%1))
+                stream.write(bytes(colours[min(k,len(colours)-1)]))
     (output/(name+'-intro-provenance.json')).write_text(json.dumps({'source':name,'source_manifest_sha256':hashlib.sha256((p/'manifest.json').read_bytes()).hexdigest(),'source_start_seconds':12,'duration_seconds':6,'fps':10 if name=='go2-moving' else 0,'origin':'fixed middle-frame room-centred observer with balanced angular coverage and fifth-percentile floor; original metre units' if name=='go2-moving' else 'normalized bounds centre','presentation':'animated original metre-scale LiDAR, rolling 0.5-second scans, at most 50000 points/frame' if name=='go2-moving' else 'bounded normalized mesh excerpt'},indent=2))
 
 def main():

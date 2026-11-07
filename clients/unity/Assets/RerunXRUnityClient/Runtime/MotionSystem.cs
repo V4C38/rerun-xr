@@ -43,7 +43,8 @@ namespace RerunXR.Presentation
         public float RevealPhase=>revealPhase;
         public bool OpeningComplete=>requested&&Visibility==WorkspaceVisibility.Shown&&PoseAtRest;
         public MotionSystem TimelineDriver;
-        public bool SurfaceRevealReady=>PanelsReady&&(TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown);
+        public bool TutorialPanelsHeld;
+        public bool SurfaceRevealReady=>!TutorialPanelsHeld&&PanelsReady&&(TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown);
         bool panelsReady;
         public bool PanelsReady=>!OpeningHeld&&ContentReady&&requested&&(contentReveal<0||panelsReady);
         float contentReveal=-1;
@@ -102,7 +103,7 @@ namespace RerunXR.Presentation
         }
         void LateUpdate() { Advance(); }
         [BeforeRenderOrder(100)]
-        void Advance() { EvaluateAt(Time.realtimeSinceStartupAsDouble); }
+        void Advance() { EvaluateAt(PresentationTime.Seconds); }
         /// <summary>Deterministic clock entry point for editor verification and before-render evaluation.</summary>
         public void EvaluateAt(double now)
         {
@@ -159,7 +160,7 @@ namespace RerunXR.Presentation
                 if(canvas!=null){var group=canvas.GetComponent<CanvasGroup>();if(group==null)group=canvas.gameObject.AddComponent<CanvasGroup>();group.alpha=Opacity;}
                 var rect=GetComponent<RectTransform>();
                 if(rect==null&&canvas!=null)rect=canvas.GetComponent<RectTransform>();
-                if(rect!=null){var top=rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));var full=transform.localScale;var dimensions=PanelReveal.ScaleAt(revealPhase);transform.localScale=new Vector3(full.x*Mathf.Max(.00001f,dimensions.x),full.y*dimensions.y,full.z);transform.position+=top-rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));}
+                if(rect!=null){var top=rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));var full=transform.localScale;var chrome=GetComponentInChildren<RerunPanelChrome>();var dimensions=PanelReveal.ScaleAt(revealPhase,chrome!=null?rect.rect.height:0);if(chrome!=null)chrome.ApplyHeaderReveal(dimensions.y);transform.localScale=new Vector3(full.x*Mathf.Max(.00001f,dimensions.x),full.y*dimensions.y,full.z);transform.position+=top-rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));}
             }
         }
     }

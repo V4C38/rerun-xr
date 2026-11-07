@@ -29,6 +29,16 @@ namespace RerunXR.Spikes.Editor
                     Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
                 }finally{UnityEngine.Object.DestroyImmediate(root);}
             }
+            var headerProof=new GameObject("Header reveal proof",typeof(RectTransform),typeof(Canvas));
+            try{
+                var chrome=headerProof.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"Header",new Vector2(640,480));
+                foreach(float phase in new[]{.05f,.15f,.3f,.6f,1f}){
+                    headerProof.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);headerProof.transform.localScale=Vector3.one*.001f;
+                    PanelReveal.ApplyProgress(headerProof.transform,480,phase);
+                    Need(Mathf.Abs(chrome.Title.rectTransform.lossyScale.y-.001f)<.000001f,"header height changed during reveal");
+                    var dimensions=PanelReveal.ScaleAt(phase,480);if(phase<=.3f)Need(Mathf.Abs(dimensions.y-.1f)<.00001f,"body opened before header width completed");
+                }
+            }finally{UnityEngine.Object.DestroyImmediate(headerProof);}
             var stackRoot=new GameObject("Camera stack proof");
             try{
                 var workspace=stackRoot.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;for(int i=0;i<100;i++)workspace.EvaluateAt(i*.1);

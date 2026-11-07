@@ -22,8 +22,9 @@ namespace RerunXR.Presentation
         Ray stableRay,capturedAim;
         Vector3 capturedHandOrigin,currentHandPosition,capturedHandLocal;
         bool haveStableRay;
-        bool eyePermissionRequested,loggedEyeReady;double eyeStarted;int eyeFrame=-1;bool eyeValid;Ray eyeCached;
+        bool eyePermissionRequested,eyePermissionPending,loggedEyeReady;double eyeStarted;int eyeFrame=-1;bool eyeValid;Ray eyeCached;
         public bool GazeAvailable=>eyeValid;
+        public bool EyeTrackingInitializing=>Time.realtimeSinceStartupAsDouble-eyeStarted<2||eyePermissionPending;
         public string InputStatus {get;private set;}="Checking tracking";
         bool activeLeft,stableWasLeft;XRHandJointID dragJoint=XRHandJointID.IndexTip;
         LineRenderer aimLine;
@@ -67,7 +68,7 @@ namespace RerunXR.Presentation
 #if UNITY_ANDROID && !UNITY_EDITOR
             const string permission="com.picovr.permission.EYE_TRACKING";
             if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission))
-            {InputStatus="Touch controls · eye permission required";if(!eyePermissionRequested){eyePermissionRequested=true;UnityEngine.Android.Permission.RequestUserPermission(permission);}return false;}
+            {InputStatus="Touch controls · eye permission required";if(!eyePermissionRequested){eyePermissionRequested=true;eyePermissionPending=true;var callbacks=new UnityEngine.Android.PermissionCallbacks();callbacks.PermissionGranted+=_=>eyePermissionPending=false;callbacks.PermissionDenied+=_=>eyePermissionPending=false;callbacks.PermissionDeniedAndDontAskAgain+=_=>eyePermissionPending=false;UnityEngine.Android.Permission.RequestUserPermission(permission,callbacks);}return false;}
 #endif
             var devices=new List<UnityEngine.XR.InputDevice>();
             InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.EyeTracking,devices);
@@ -313,7 +314,7 @@ namespace RerunXR.Presentation
             LastRay=ray;LastHeld=held;LastSource=source;PanelWindowController.UpdateHover(ray,NearestUiDistance(ray));
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
-            var pressed = held && !previousHeld;
+            var pressed = held && !previousHeld;if(pressed&&!float.IsPositiveInfinity(NearestUiDistance(ray)))UiSound.Play();
             var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&(overview.Captured||overview.RaycastDistance(ray,out var overviewDistance)&&overviewDistance<=NearestUiDistance(ray)+.0001f)){LastTargetKind=25;overview.Pointer(ray,pressed,held);previousHeld=held;return;}
             if(windowGrab!=null)
             {

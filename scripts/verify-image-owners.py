@@ -114,7 +114,11 @@ def restore(project, backup, inventory):
             shutil.copy2(original, target)
             restored.append(str(relative))
     assert all(str(path) in concurrent or filecmp.cmp(project / path, backup / path, shallow=False) for path in inventory)
-    shutil.rmtree(backup)
+    try:shutil.rmtree(backup)
+    except OSError:
+        if backup.exists() and all(p.name==".DS_Store" or p.is_dir() for p in backup.rglob("*")):
+            shutil.rmtree(backup)
+        else:raise
     return {"restored": sorted(restored), "removed_generated_files": sorted(removed), "concurrent_source_changes_preserved": sorted(concurrent), "original_files_preserved": not concurrent}
 
 

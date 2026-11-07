@@ -6,15 +6,18 @@ namespace RerunXR.Presentation {
   void BeginHighlightExit(){LeavingHighlight=true;exitAge=0;exitProgress=Mathf.Clamp01(highlightAge/theme.tutorialOutlineSeconds);}
   void CancelHighlightExit(){LeavingHighlight=false;pendingStep=null;afterHighlight=null;}
   void AdvanceHighlightExit(float dt){exitAge+=dt;float t=Mathf.Clamp01(exitAge/.18f);outline.Progress=exitProgress*(1-PanelReveal.Ease(t));outline.Refresh();var c=theme.tutorialAccent;c.a=1-PanelReveal.Ease(t);outline.color=c;leader.startColor=leader.endColor=c;circleOutline.startColor=circleOutline.endColor=c;calloutRoot.GetComponent<CanvasGroup>().alpha=c.a;silhouette.Progress=outline.Progress;if(t>=1){var next=pendingStep;var action=afterHighlight;CancelHighlightExit();SetVisuals(false);calloutRoot.GetComponent<CanvasGroup>().alpha=1;silhouette.Visible=false;highlightAge=0;if(next.HasValue)EnterNow(next.Value);else action?.Invoke();}}
-  float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;
+  float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;Vector2 labelViewport;
   float AngularWidth(Vector3 point,float degrees)=>2*Mathf.Max(.05f,Vector3.Distance(owner.view.transform.position,point))*Mathf.Tan(degrees*Mathf.Deg2Rad*.5f);
   bool HighlightReady(Transform frame){
    if(!frame.gameObject.activeInHierarchy)return false;
    if(Step==TutorialStep.Introduction)return elapsed>=3&&!introLeaving&&Narration.Interactive;
    if(Step==TutorialStep.Welcome)return Narration.Interactive&&!owner.ConnectionWizard.Visible;
+   if(Step==TutorialStep.Explore)return Narration.Interactive;
    if(Step==TutorialStep.Robot)return elapsed>=2.1f&&Narration.Interactive;
-   if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return owner.OpeningComplete&&(!owner.motion.manipulating||highlightAge>0)&&!owner.ConnectionWizard.Visible;
+   if(Step==TutorialStep.LocateRobot)return owner.motion.PanelsReady&&owner.motion.PoseAtRest&&!owner.ConnectionWizard.Visible;
+   if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return owner.motion.PanelsReady&&(highlightAge>0||owner.motion.PoseAtRest&&!owner.motion.manipulating)&&!owner.ConnectionWizard.Visible;
    if(Step==TutorialStep.Library||Step==TutorialStep.Go2||Step==TutorialStep.Finish)return owner.ConnectionWizard.Interactive;
+   if(Step>=TutorialStep.Play&&Step<=TutorialStep.Wrist&&!owner.OpeningComplete)return false;
    if(owner.ConnectionWizard.OpenRequested&&!owner.ConnectionWizard.Interactive)return false;
    var drivers=frame.GetComponentsInParent<MotionSystem>();if(drivers.Any(driver=>!driver.Interactive||!driver.PoseAtRest))return false;
    var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Target!=null&&(frame==w.Target||frame.IsChildOf(w.Target)||frame==w.ControlFrame));return window==null||window.ContentInteractive&&(frame!=window.ControlFrame||window.ControlsOpacity>=.99f);
@@ -27,15 +30,17 @@ namespace RerunXR.Presentation {
    Vector3 center=spatial?owner.MapBase.Center:frame.TransformPoint(bounds.center);float depth=Mathf.Clamp(camera.WorldToViewportPoint(center).z,.45f,2.5f),scale=.001f*depth/.8f;calloutRoot.transform.localScale=Vector3.one*scale;
    float vh=2*depth*Mathf.Tan(camera.fieldOfView*Mathf.Deg2Rad*.5f),vw=vh*camera.aspect;var size=new Vector2(width*scale/vw,height*scale/vh);
    var rect=new Rect(1,1,-1,-1);float x0=1,y0=1,x1=0,y1=0;
-   for(int i=0;i<4;i++){var world=spatial?center+head.right*((i%2==0?-1:1)*owner.MapBase.WorldRadius)+head.up*((i<2?-1:1)*owner.MapBase.WorldRadius*.4f):frame.TransformPoint(new Vector3(i%2==0?bounds.xMin:bounds.xMax,i<2?bounds.yMin:bounds.yMax,0));var v=camera.WorldToViewportPoint(world);x0=Mathf.Min(x0,v.x);x1=Mathf.Max(x1,v.x);y0=Mathf.Min(y0,v.y);y1=Mathf.Max(y1,v.y);}
+   for(int i=0;i<4;i++){var world=spatial?center+head.right*((i%2==0?-1:1)*owner.MapBase.WorldRadius)+head.up*((i<2?-1:1)*owner.MapBase.WorldRadius*.4f):frame.TransformPoint(new Vector3(i%2==0?bounds.xMin:bounds.xMax,i<2?bounds.yMin:bounds.yMax,0));var v=camera.WorldToViewportPoint(world);if(v.z<=camera.nearClipPlane){var direction=head.InverseTransformDirection(world-head.position);v=new Vector3(.5f+Mathf.Sign(direction.x)*.8f,.5f+Mathf.Sign(direction.y)*.5f,.5f);}x0=Mathf.Min(x0,v.x);x1=Mathf.Max(x1,v.x);y0=Mathf.Min(y0,v.y);y1=Mathf.Max(y1,v.y);}
    rect=Rect.MinMaxRect(x0,y0,x1,y1);float gap=.025f;var candidates=new[]{new Vector2(x1+gap,rect.center.y),new Vector2(x0-gap-size.x,rect.center.y),new Vector2(rect.center.x-size.x*.5f,y1+gap),new Vector2(rect.center.x-size.x*.5f,y0-gap-size.y)};
    float best=float.PositiveInfinity;Vector2 chosen=default;int previousSide=labelSide;
    for(int i=0;i<candidates.Length;i++){var v=candidates[i];v.x=Mathf.Clamp(v.x,.035f,Mathf.Max(.035f,.965f-size.x));v.y=Mathf.Clamp(v.y,.08f,Mathf.Max(.08f,.92f-size.y));var candidate=new Rect(v,size);float overlap=Mathf.Max(0,Mathf.Min(candidate.xMax,x1)-Mathf.Max(candidate.xMin,x0))*Mathf.Max(0,Mathf.Min(candidate.yMax,y1)-Mathf.Max(candidate.yMin,y0));float cost=overlap*100+Vector2.Distance(v,candidates[i])+(labelPlaced&&i!=previousSide ? .02f : 0);if(cost<best){best=cost;chosen=v;labelSide=i;}}
-   var position=camera.ViewportToWorldPoint(new Vector3(chosen.x,chosen.y,depth));if(!labelPlaced){calloutRoot.transform.position=position;labelPlaced=true;}else calloutRoot.transform.position=Vector3.SmoothDamp(calloutRoot.transform.position,position,ref labelVelocity,.25f);calloutRoot.transform.rotation=head.rotation;
+   if(!labelPlaced){labelViewport=chosen;labelPlaced=true;}else labelViewport=Vector2.Lerp(labelViewport,chosen,1-Mathf.Exp(-PresentationTime.DeltaTime/.22f));
+   labelViewport.x=Mathf.Clamp(labelViewport.x,.035f,Mathf.Max(.035f,.965f-size.x));labelViewport.y=Mathf.Clamp(labelViewport.y,.08f,Mathf.Max(.08f,.92f-size.y));
+   calloutRoot.transform.position=camera.ViewportToWorldPoint(new Vector3(labelViewport.x,labelViewport.y,depth));calloutRoot.transform.rotation=head.rotation;
    var end=calloutRoot.transform.TransformPoint(new Vector3(theme.radiusChip,0,0));Vector3 point;
    if(spatial){var direction=Vector3.ProjectOnPlane(end-center,Vector3.up).normalized;point=center+direction*(owner.MapBase.WorldRadius+.04f)+Vector3.up*.004f;}
-   else {var local=frame.InverseTransformPoint(end);var expanded=new Rect(bounds.x-5,bounds.y-5,bounds.width+10,bounds.height+10);local.x=Mathf.Clamp(local.x,expanded.xMin,expanded.xMax);local.y=Mathf.Clamp(local.y,expanded.yMin,expanded.yMax);if(expanded.Contains((Vector2)local)){float dx=Mathf.Min(Mathf.Abs(local.x-expanded.xMin),Mathf.Abs(local.x-expanded.xMax)),dy=Mathf.Min(Mathf.Abs(local.y-expanded.yMin),Mathf.Abs(local.y-expanded.yMax));if(dx<dy)local.x=Mathf.Abs(local.x-expanded.xMin)<Mathf.Abs(local.x-expanded.xMax)?expanded.xMin:expanded.xMax;else local.y=Mathf.Abs(local.y-expanded.yMin)<Mathf.Abs(local.y-expanded.yMax)?expanded.yMin:expanded.yMax;}local.z=0;point=frame.TransformPoint(local)-frame.forward*.002f;}
-   var color=theme.tutorialAccent;color.a=Mathf.SmoothStep(0,1,highlightAge/.3f);callout.color=color;leader.startColor=leader.endColor=color;leader.startWidth=AngularWidth(point,theme.tutorialLeaderDegrees);leader.endWidth=AngularWidth(end,theme.tutorialLeaderDegrees);leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);
+   else {var local=frame.InverseTransformPoint(end);float padding=Step==TutorialStep.LocateRobot?.004f:5;var expanded=new Rect(bounds.x-padding,bounds.y-padding,bounds.width+2*padding,bounds.height+2*padding);local.x=Mathf.Clamp(local.x,expanded.xMin,expanded.xMax);local.y=Mathf.Clamp(local.y,expanded.yMin,expanded.yMax);if(expanded.Contains((Vector2)local)){float dx=Mathf.Min(Mathf.Abs(local.x-expanded.xMin),Mathf.Abs(local.x-expanded.xMax)),dy=Mathf.Min(Mathf.Abs(local.y-expanded.yMin),Mathf.Abs(local.y-expanded.yMax));if(dx<dy)local.x=Mathf.Abs(local.x-expanded.xMin)<Mathf.Abs(local.x-expanded.xMax)?expanded.xMin:expanded.xMax;else local.y=Mathf.Abs(local.y-expanded.yMin)<Mathf.Abs(local.y-expanded.yMax)?expanded.yMin:expanded.yMax;}local.z=0;point=frame.TransformPoint(local)-frame.forward*.002f;}
+   var color=theme.tutorialAccent;color.a=Mathf.SmoothStep(0,1,highlightAge/.3f);callout.color=color;leader.startColor=leader.endColor=color;leader.startWidth=AngularWidth(point,theme.tutorialLeaderDegrees*1.8f);leader.endWidth=AngularWidth(end,theme.tutorialLeaderDegrees*1.8f);leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);
   }
  }
 }

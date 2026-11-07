@@ -35,7 +35,7 @@ namespace RerunXR.Presentation.Connectivity
         public int RecentHostCount=>recent.Count;
         public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Visible=>isActiveAndEnabled;public bool OpenRequested=>Visible&&!menuClosing;public bool NarrativeSuppressed{get;private set;}
         public void SetNarrativeSuppressed(bool value){NarrativeSuppressed=value;var canvas=GetComponent<Canvas>();if(canvas!=null)canvas.enabled=!value;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(!value);}
-        public bool Interactive=>!NarrativeSuppressed&&(!Application.isPlaying||Time.unscaledTime-pageFadeStarted>=.12f&&outgoingPages.Count==0)&&!menuClosing&&isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
+        public bool Interactive=>!NarrativeSuppressed&&(!Application.isPlaying||PresentationTime.Now-pageFadeStarted>=.12f&&outgoingPages.Count==0)&&!menuClosing&&isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
         public Exception LastFailure { get; private set; }
         public IReadOnlyList<DiscoveredHost> Discovered=>discovery?.Snapshot()??Array.Empty<DiscoveredHost>();
         public void Initialize(RerunTheme style,Func<ConnectionCredentials,CancellationToken,Task> connectVerified)
@@ -103,7 +103,7 @@ namespace RerunXR.Presentation.Connectivity
                 var glyph=new GameObject("Action icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(ActionIconGraphic));glyph.transform.SetParent(content,false);
                 var icon=glyph.GetComponent<ActionIconGraphic>();icon.Shape=ActionIconGraphic.ForAction(name);icon.color=theme.text;icon.raycastTarget=false;icon.rectTransform.anchoredPosition=new Vector2(rect.x+UiButton.Padding+UiButton.IconSize/2,rect.center.y);icon.rectTransform.sizeDelta=Vector2.one*UiButton.IconSize;pageObjects.Add(glyph);
             }surface.rectTransform.localPosition+=Vector3.back*2;
-            controls.Add(new Control{Name=name,Rect=rect,Background=surface,Action=action});
+            controls.Add(new Control{Name=name,Rect=rect,Background=surface,Action=()=>{UiSound.Play();action();}});
         }
         void SetPageLayout(string target)
         {
@@ -155,7 +155,7 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(target!=page&&!navigatingBack)navigation.Push(page);
             if(target=="recording-catalogue"||target=="recording-details")target="local-library";
-            ClearPage();page=target;pageFadeStarted=Time.unscaledTime;SetPageLayout(target);
+            ClearPage();page=target;pageFadeStarted=PresentationTime.Now;SetPageLayout(target);
             if(target!="scan"&&scanner.State!=CameraScanState.Stopped)scanner.Cancel();
             if(target=="home"&&tourWelcome)DrawTourWelcome();
             else if(target=="home")
@@ -306,7 +306,7 @@ namespace RerunXR.Presentation.Connectivity
             if(page=="settings"){var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)SetMessage(pointer.InputStatus);}
             RefreshRecordingPage();
             if(page=="scan"&&preview!=null){preview.texture=scanner.Preview;preview.enabled=scanner.Preview!=null;if(preview.texture!=null){float ratio=(float)preview.texture.width/Mathf.Max(1,preview.texture.height);preview.rectTransform.sizeDelta=ratio>=1?new Vector2(400,400/ratio):new Vector2(400*ratio,400);}}
-            if(page=="connect"&&Time.unscaledTime>=nextDiscovery){nextDiscovery=Time.unscaledTime+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("connect");}}
+            if(page=="connect"&&PresentationTime.Now>=nextDiscovery){nextDiscovery=PresentationTime.Now+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("connect");}}
         }
         public bool TryDistance(Ray ray,out float distance)
         {

@@ -60,7 +60,7 @@ namespace RerunXR.Presentation
             foreach(var pair in pending.ToArray()){var cloud=pair.Value;var resource=Residency.Get(cloud.ResourceKey);if(resource==null)continue;var sort=Residency.AcquireSort(cloud.SortKey,cloud.Parameters.rendered_splats,cloud.Parameters.world_from_splats.Length);if(sort==null||sort.AffineEpoch!=cloud.AffineEpoch)continue;Visible.RemoveAll(c=>c.Entity.Key.Equals(pair.Key));Visible.Add(cloud);pending.Remove(pair.Key);CompletedPresentations++;}
             foreach(var pair in requested)if(!pending.ContainsKey(pair.Key)&&!pair.Value.Blobs.Any(failed.Contains)&&!Visible.Any(c=>c.Entity.Key.Equals(pair.Key)&&c.ResourceKey==pair.Value.ResourceKey&&c.AffineEpoch==pair.Value.AffineEpoch))pending[pair.Key]=pair.Value;UpdateRetained();return bytes;
         }
-        void LateUpdate()=>RenderPass();
+        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             DrawnSplats=DrawnClouds=0;if(Residency==null||!motion.ContentReady||motion.Visibility==WorkspaceVisibility.Hidden)return;var camera=RenderCamera!=null?RenderCamera:points.RenderCamera;if(camera==null)return;

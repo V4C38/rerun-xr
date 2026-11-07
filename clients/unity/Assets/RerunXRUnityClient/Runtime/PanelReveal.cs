@@ -19,9 +19,9 @@ namespace RerunXR.Presentation
             if(advancedFrame!=Time.frameCount){phase=Mathf.MoveTowards(phase,Requested?1:0,deltaTime/RerunTheme.PanelRevealSeconds);advancedFrame=Time.frameCount;}Progress=phase;
             ApplyProgress(transform,height,Progress);
         }
-        public static Vector2 ScaleAt(float progress){float phase=progress; return new Vector2(Ease(Mathf.Clamp01(phase/.3f)),Mathf.Lerp(.01f,1,Ease(Mathf.Clamp01((phase-.3f)/.7f))));}
+        public static Vector2 ScaleAt(float progress,float height=0){float phase=progress;float start=height>0?Mathf.Clamp01(RerunTheme.DefaultTitleBarHeight/height):.01f; return new Vector2(Ease(Mathf.Clamp01(phase/.3f)),Mathf.Lerp(start,1,Ease(Mathf.Clamp01((phase-.3f)/.7f))));}
         public static void ApplyProgress(Transform transform,float height,float progress){
-            var dimensions=ScaleAt(progress);
+            var chrome=transform.GetComponentInChildren<RerunPanelChrome>();var dimensions=ScaleAt(progress,chrome!=null?height:0);if(chrome!=null)chrome.ApplyHeaderReveal(dimensions.y);
             var group=transform.GetComponent<CanvasGroup>();if(group!=null)group.alpha=Ease(progress);
             var scale=transform.localScale;var top=transform.TransformPoint(Vector3.up*(height*.5f));
             transform.localScale=new Vector3(scale.x*Mathf.Max(.00001f,dimensions.x),scale.y*dimensions.y,scale.z);

@@ -129,7 +129,7 @@ namespace RerunXR.Presentation
                 yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,Depth=p,Count=resource.Tile.Pixels,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*resource.MaximumPositiveDepth/p.intrinsics[1])};
             }
         }
-        void LateUpdate(){RenderPass();}
+        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             DrawnPixels = points.ReservedDepthPoints = 0;

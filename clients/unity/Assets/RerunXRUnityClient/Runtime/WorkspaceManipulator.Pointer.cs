@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         public bool BeginPointerWorkspaceGrab(Ray ray,int source)
         {
             if(!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
-            Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=false;pointerWorkspaceSource=source;
+            UiSound.Play();Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=false;pointerWorkspaceSource=source;
             pointerPoint=ray.GetPoint(distance);pointerRoot=motion.targetPosition;pointerDelta=Vector3.zero;
             pointerRim=false;pointerCenter=mapBase!=null?mapBase.Center:pointerRoot;pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
             pointerPlane=new Plane(pointerRim?Vector3.up:view.transform.forward,pointerPoint);
@@ -45,7 +45,7 @@ namespace RerunXR.Presentation
             bool moved=pointerWorkspaceMoved;pointerWorkspaceCaptured=pointerWorkspaceMoved=false;
             if(motion!=null)motion.manipulating=false;
             mapBase?.SetInteraction(false,false);
-            if(moved)Released?.Invoke();
+            if(moved){UiSound.Play();Released?.Invoke();}
             return moved;
         }
         public bool ScaleWorkspaceAtRay(Ray ray,float logarithmicDelta)

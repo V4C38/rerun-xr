@@ -35,14 +35,59 @@ class OnboardingAssets(unittest.TestCase):
             self.assertFalse(stream.read(1))
         self.assertGreater(len(hashes), 20, 'Excerpt must animate authentic changing scans; repeated source samples are valid')
 
+    def test_immersive_camera_coverage_and_depth(self):
+        import math
+        data=(BRAND/'go2-moving-intro.bytes').read_bytes();offset=8
+        c,s=math.cos(math.radians(75)),math.sin(math.radians(75))
+        for frame in range(60):
+            n,indices=struct.unpack_from('<II',data,offset);offset+=8
+            points=struct.iter_unpack('<fff',data[offset:offset+n*12]);offset+=n*16+indices*4
+            visible=0;cells=set();depth=[0,0,0]
+            for x,y,z in points:
+                x,z=c*x-s*z,s*x+c*z;y-=.8
+                if z>.2 and abs(x)<z*.625*4/3 and abs(y)<z*.625:
+                    visible+=1;cells.add((int((x/z/(.625*4/3)+1)*20),int((y/z/.625+1)*15)))
+                    depth[0 if z<1.5 else 1 if z<3 else 2]+=1
+            self.assertGreater(visible,5000,frame)
+            self.assertGreater(len(cells),300,frame)
+            self.assertGreater(min(depth),250,frame)
+
     def test_individually_revealed_startup_points(self):
         data = (BRAND / 'StartupPoints.bytes').read_bytes()
         count, = struct.unpack_from('<I', data)
         self.assertEqual(count, 1280)
-        points = list(struct.iter_unpack('<ffff', data[4:]))
+        points = list(struct.iter_unpack('<ffffBBBB', data[4:]))
         self.assertEqual(len(points), count)
         self.assertGreater(len({round(p[3], 5) for p in points}), 1200)
         self.assertGreater(max(p[2] for p in points) - min(p[2] for p in points), .9)
+
+    def test_document_illustration_cutouts(self):
+        import zlib
+        for name in ('Go2RobotIllustration','arkit-scenesIllustration','urdfIllustration','dicom-mriIllustration'):
+            data=(BRAND/(name+'.png')).read_bytes()
+            self.assertEqual(data[:8],b'\x89PNG\r\n\x1a\n')
+            width,height,depth,kind=struct.unpack_from('>IIBB',data,16)
+            self.assertEqual((depth,kind),(8,6),name)
+            offset=8;compressed=bytearray()
+            while offset<len(data):
+                size,=struct.unpack_from('>I',data,offset);tag=data[offset+4:offset+8]
+                if tag==b'IDAT':compressed.extend(data[offset+8:offset+8+size])
+                offset+=size+12
+            raw=zlib.decompress(compressed);stride=width*4;previous=bytearray(stride);alpha_min=255;alpha_max=0
+            for y in range(height):
+                start=y*(stride+1);mode=raw[start];row=bytearray(raw[start+1:start+1+stride])
+                for x in range(stride):
+                    left=row[x-4] if x>=4 else 0;up=previous[x];corner=previous[x-4] if x>=4 else 0
+                    if mode==1:predict=left
+                    elif mode==2:predict=up
+                    elif mode==3:predict=(left+up)//2
+                    elif mode==4:
+                        p=left+up-corner;a,b,c=abs(p-left),abs(p-up),abs(p-corner)
+                        predict=left if a<=b and a<=c else up if b<=c else corner
+                    else:predict=0
+                    row[x]=(row[x]+predict)&255
+                alpha_min=min(alpha_min,min(row[3::4]));alpha_max=max(alpha_max,max(row[3::4]));previous=row
+            self.assertEqual(alpha_min,0,name);self.assertGreater(alpha_max,0,name)
 
     def test_soft_original_audio(self):
         with wave.open(str(BRAND / 'Startup.wav')) as stream:

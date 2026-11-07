@@ -73,7 +73,7 @@ namespace RerunXR.Presentation
             if(entry.Preview)throw new InvalidOperationException("This example requires the development build until its offline providers are qualified");
 #endif
             Onboarding?.SourceRequested();
-            bool introduction=entry.Id=="go2-moving"&&(Onboarding?.BeginSampleIntroduction()??false);
+            bool introduction=(Onboarding?.BeginSampleIntroduction()??false);
             try {
             string root=Path.Combine(Application.persistentDataPath,"BundledRecordings",entry.Id,entry.ManifestIdentity);
             await exampleExtraction.WaitAsync(cancellation);

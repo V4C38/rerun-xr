@@ -10,17 +10,17 @@ namespace RerunXR.Presentation
             input=GetComponent<TimelinePointerInput>();var go=new GameObject("Tracking notification",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));plate=go.transform;canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;fade=go.GetComponent<CanvasGroup>();
             var theme=input.presenter.theme;go.GetComponent<RectTransform>().sizeDelta=new Vector2(300,65);plate.localScale=Vector3.one*.001f;
             RerunPanelChrome.Surface(plate,"Notification",new Rect(-150,-32.5f,300,65),new Color(.125f,.125f,.133f,.94f),32.5f);
-            var text=RerunPanelChrome.Label(plate,"Eye tracking disabled",new Rect(-87,-24,220,48),theme,17);text.color=Color.white;
+            var text=RerunPanelChrome.Label(plate,"Eye tracking unavailable",new Rect(-87,-24,220,48),theme,17);text.color=Color.white;
             var glyph=new GameObject("Crossed eye",typeof(RectTransform),typeof(CanvasRenderer),typeof(CrossedEyeGraphic));glyph.transform.SetParent(plate,false);glyph.GetComponent<RectTransform>().anchoredPosition=new Vector2(-116,0);glyph.GetComponent<RectTransform>().sizeDelta=Vector2.one*28;glyph.GetComponent<CrossedEyeGraphic>().color=Color.white;canvas.overrideSorting=true;canvas.sortingOrder=1000;material=new Material(Resources.Load<Shader>("XRHands/NotificationOverlay"));foreach(var graphic in go.GetComponentsInChildren<Graphic>()){graphic.material=material;graphic.raycastTarget=false;}canvas.enabled=false;
         }
         void LateUpdate()
         {
-            if(input?.presenter?.view==null||canvas==null)return;if(input.presenter.Onboarding?.Step==TutorialStep.Boot){canvas.enabled=false;return;}float dt=Time.unscaledDeltaTime;
+            if(input?.presenter?.view==null||canvas==null)return;if(input.presenter.Onboarding?.Step==TutorialStep.Boot){canvas.enabled=false;return;}float dt=PresentationTime.DeltaTime;if(Application.isEditor||!UnityEngine.XR.XRSettings.isDeviceActive){canvas.enabled=false;return;}input.EyeRay(out _);
             if(input.GazeAvailable){found+=dt;lost=0;}else{lost+=dt;found=0;}
-            bool show=lost>.3f||(alpha>0&&found<.2f);alpha=Mathf.MoveTowards(alpha,show?1:0,dt/(show?.12f:.18f));canvas.enabled=alpha>0;fade.alpha=alpha;
+            bool show=!input.EyeTrackingInitializing&&(lost>2f||(alpha>0&&found<.2f));alpha=Mathf.MoveTowards(alpha,show?1:0,dt/(show?.12f:.18f));canvas.enabled=alpha>0;fade.alpha=alpha;
             var head=input.presenter.view;PoseFor(head,0,out var target,out var q);var t=1-Mathf.Exp(-12*dt);plate.position=Vector3.Lerp(plate.position,target,t);plate.rotation=Quaternion.Slerp(plate.rotation,q,t);var level=plate.eulerAngles;level.z=0;plate.rotation=Quaternion.Euler(level);
         }
-        public static void PoseFor(Camera head,float offset,out Vector3 position,out Quaternion rotation){var angles=head.transform.eulerAngles;angles.z=0;var orientation=Quaternion.Euler(angles);position=head.transform.position+orientation*new Vector3(0,-.9f*.45f/Mathf.Max(.1f,head.projectionMatrix.m11)+offset,.9f);if(OnboardingController.Active?.Step==TutorialStep.Robot||OnboardingController.Active?.Step==TutorialStep.Sees)position-=orientation*Vector3.right*.36f;angles.x-=12;rotation=Quaternion.Euler(angles);}
+        public static void PoseFor(Camera head,float offset,out Vector3 position,out Quaternion rotation){var angles=head.transform.eulerAngles;angles.z=0;var orientation=Quaternion.Euler(angles);position=head.transform.position+orientation*new Vector3(0,-.9f*.45f/Mathf.Max(.1f,head.projectionMatrix.m11)+offset,.9f);angles.x-=12;rotation=Quaternion.Euler(angles);}
         void OnDestroy(){if(plate!=null)Destroy(plate.gameObject);if(material!=null)Destroy(material);}
     }
     public sealed class CrossedEyeGraphic:MaskableGraphic

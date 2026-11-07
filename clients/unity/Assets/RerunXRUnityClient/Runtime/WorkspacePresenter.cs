@@ -75,7 +75,9 @@ namespace RerunXR.Presentation
             }
         }
         public bool TimelineRevealComplete=>panelMotion!=null&&panelMotion.Visibility==WorkspaceVisibility.Shown;
-        public bool OpeningComplete=>motion.PanelsReady&&TimelineRevealComplete&&PanelWindowController.Windows.Where(w=>!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&!w.Closed&&!w.Minimized).All(w=>w.Target.GetComponent<MotionSystem>()?.Visibility!=WorkspaceVisibility.Opening);
+        float openingStableSeconds;
+        public bool OpeningComplete=>openingStableSeconds>=.2f&&!motion.TutorialPanelsHeld;
+        bool OpeningSurfacesReady=>motion.PanelsReady&&TimelineRevealComplete&&PanelWindowController.Windows.Where(w=>!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&!w.Closed&&!w.Minimized).All(w=>w.Target.GetComponent<MotionSystem>()?.Visibility!=WorkspaceVisibility.Opening);
         public bool Loading => Session?.LocalBuffering==true || (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !(Session.IsLocal ? Session.LocalPresentationCoversCursor : Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t))) || dirty || (Session != null && Session.PresentationSceneRevision != appliedSceneRevision) || VideoPending;
         long appliedSceneRevision;
         long meshSceneRevision=-1;
@@ -260,6 +262,7 @@ namespace RerunXR.Presentation
         }
         void Update()
         {
+            motion.TutorialPanelsHeld=Onboarding?.HoldTutorialPanels??false;
             UpdateLocalReplay();
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
@@ -466,7 +469,7 @@ namespace RerunXR.Presentation
                 if(NetworkRecovery)panelMotion.requested=true;
                 else if (Ready && fitted)
                 {
-                    panelMotion.requested = motion.PanelsReady;
+                    panelMotion.requested = motion.PanelsReady&&!motion.TutorialPanelsHeld;
                     panelMotion.ConfigureChoreography(MotionRole.Timeline, 0, PanelMotion.ActivePanelCount(motion));
                 }
                 else panelMotion.requested=false;
@@ -474,6 +477,7 @@ namespace RerunXR.Presentation
                 panelCanvas.enabled = (Ready||NetworkRecovery)&&panelMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             UpdatePresentation();
+            openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
             UpdateSavedSettings();
         }
@@ -767,8 +771,12 @@ namespace RerunXR.Presentation
             foreach (var element in GetComponentsInChildren<MotionSystem>(true)) element.SetReducedMotion(value);
             if (persist) SaveDeviceBoolean("rerunxr.reducedMotion",value);
         }
+#if UNITY_EDITOR
+        public void RenderForReview(){UpdateCameraMarkers();if(motion.OpeningHeld||!motion.ContentReady)return;depths.RenderPass();volumes?.RenderPass();splats?.RenderPass();points.RenderPass();lines.RenderPass();meshes.RenderPass();instances.RenderPass();grids.RenderPass();voxels.RenderPass();images.RenderSpatialPass();videos.RenderSpatialPass();labels.RenderPass();}
+#endif
         void UpdatePresentation()
         {
+            UpdateCameraMarkers();
             if (MapBase == null) return;
             RefreshSelectionDetails();
             var center = motion.targetPosition;

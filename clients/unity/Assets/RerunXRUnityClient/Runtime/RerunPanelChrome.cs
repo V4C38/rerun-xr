@@ -59,7 +59,7 @@ namespace RerunXR.Presentation
     /// <summary>Shared title row, icon, hairline, rounded surface and black content well.</summary>
     public sealed class RerunPanelChrome : MonoBehaviour
     {
-        RerunTheme theme;
+        RerunTheme theme;RectTransform headerRoot;
         RoundedPanelGraphic rim,titleSurface,panelSurface,dataWell;
         Image titleIcon; Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
         public Text Title {get;private set;}
@@ -84,14 +84,17 @@ namespace RerunXR.Presentation
             titleIcon=Icon(transform,icon,new Rect(rect.x+theme.viewPadding,TitleRect.center.y-7,14,14),theme.text);
             Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,20);
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
+            if(headerRoot==null){var header=new GameObject("Full-height title",typeof(RectTransform));header.transform.SetParent(transform,false);headerRoot=header.GetComponent<RectTransform>();foreach(var graphic in new Graphic[]{titleSurface,titleIcon,Title,Metadata})graphic.transform.SetParent(headerRoot,false);}
+            headerRoot.sizeDelta=size;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             dataWell=Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
             foreach(var surface in new[]{panelSurface,titleSurface,dataWell})surface.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,surface.color);
             PanelWindowController.Attach(this,theme);
         }
+        public void ApplyHeaderReveal(float vertical){if(headerRoot==null)return;float inverse=1/Mathf.Max(.00001f,vertical);headerRoot.localScale=new Vector3(1,inverse,1);headerRoot.anchoredPosition=new Vector2(0,PanelSize.y*.5f*(1-inverse));headerRoot.SetAsLastSibling();}
         public void Resize(Vector2 size)
         {
-            PanelSize=size;GetComponent<RectTransform>().sizeDelta=size;var rect=Bounds(size);
+            PanelSize=size;if(headerRoot!=null)headerRoot.sizeDelta=size;GetComponent<RectTransform>().sizeDelta=size;var rect=Bounds(size);
             void Place(Graphic graphic,Rect area){graphic.rectTransform.anchoredPosition=area.center;graphic.rectTransform.sizeDelta=area.size;}
             Place(rim,rect);Place(panelSurface,Inset(rect,theme.hairline));
             fullTitleRect=new Rect(rect.x+1,rect.yMax-theme.titleBarHeight-1,rect.width-2,theme.titleBarHeight);TitleRect=TitleVisible?fullTitleRect:Rect.zero;

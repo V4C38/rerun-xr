@@ -7,7 +7,7 @@ namespace RerunXR.Presentation
     public sealed class RerunTheme : ScriptableObject
     {
         public const int DefaultBodyTextSize=18,DefaultHeadingTextSize=20,DefaultMetadataTextSize=14;
-        public const float DefaultTitleBarHeight=40,DefaultViewPadding=12;
+        public const float DefaultTitleBarHeight=48,DefaultViewPadding=12;
         public const float PanelRevealSeconds=.5f;
         public float gazeSpotRadius=.012f,gazeSpotBrightness=.1f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;
         public float controlStrokeWidth=.0054f,controlDistanceMaximum=1.5f,modelGatePreviewRatio=.0625f;

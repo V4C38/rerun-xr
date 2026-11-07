@@ -60,6 +60,12 @@ namespace RerunXR.Spikes.Editor
                 for(int i=0;i<100;i++)driver.EvaluateAt(i*.05);
                 var anchor=table.GetComponent<PanelGrabAnchor>();Invoke(anchor,"OnEnable");typeof(PanelGrabAnchor).GetField("head",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(anchor,camera);anchor.SetPersistenceIdentity("window-proof","table");
                 var window=table.GetComponent<PanelWindowController>();Invoke(window,"OnEnable");Refresh(window);
+                // A padded body hover reveals chrome without registering an action hit.
+                float hoverNow=Time.unscaledTime;var bodyHover=At(table.transform,new Vector2(table.GetComponent<RerunPanelChrome>().PanelSize.x/2+5,0));
+                PanelWindowController.UpdateHover(bodyHover,float.PositiveInfinity);window.EvaluateHoverAt(hoverNow,.12f);Need(window.ControlsOpacity>.99f,"padded window hover failed");
+                window.EvaluateHoverAt(hoverNow+.99f,.9f);Need(window.ControlsOpacity>.99f,"hover grace ended early");window.EvaluateHoverAt(hoverNow+1.01f,.09f);Need(Mathf.Abs(window.ControlsOpacity-.5f)<.01f,"hover fade did not begin after grace");
+                PanelWindowController.UpdateHover(bodyHover,float.PositiveInfinity);window.EvaluateHoverAt(hoverNow,.06f);Need(window.ControlsOpacity>.99f,"rehover did not reverse fade");
+                window.EvaluateHoverAt(hoverNow+2,.18f);Need(window.ControlsOpacity<.01f,"hover fade did not finish");
                 var savedHead=camera.transform.position;int backs=0;window.SetBackAction(()=>backs++);
                 foreach(float distance in new[]{.5f,1.4f,3.5f}){
                     camera.transform.position=table.transform.position-table.transform.forward*distance;Refresh(window);

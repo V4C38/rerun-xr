@@ -82,7 +82,7 @@ namespace RerunXR.Presentation
             fullTitleRect=TitleRect;
             titleSurface=Surface(transform,"Title row",TitleRect,theme.title,theme.radiusPanel-1);
             titleIcon=Icon(transform,icon,new Rect(rect.x+theme.viewPadding,TitleRect.center.y-7,14,14),theme.text);
-            Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,18);
+            Title=Label(transform,title,new Rect(rect.x+theme.viewPadding+22,TitleRect.y,rect.width-190,TitleRect.height),theme,20);
             Metadata=Label(transform,"",new Rect(rect.xMax-150,TitleRect.y,138,TitleRect.height),theme,theme.smallSize,true);Metadata.alignment=TextAnchor.MiddleRight;Metadata.color=theme.textSubdued;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             dataWell=Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);

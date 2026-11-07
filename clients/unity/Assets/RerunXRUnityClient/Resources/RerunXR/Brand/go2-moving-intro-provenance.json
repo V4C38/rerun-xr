@@ -3,7 +3,7 @@
   "source_manifest_sha256": "25614b635bbf460e07df0ba6b7f3635987153054a83aafb9452812e9b4855b12",
   "source_start_seconds": 12,
   "duration_seconds": 6,
-  "fps": 0,
-  "origin": "horizontal bounds centre and fifth-percentile floor; original metre units",
-  "presentation": "original metre-scale LiDAR snapshot"
+  "fps": 10,
+  "origin": "fixed middle-frame room-centred observer with balanced angular coverage and fifth-percentile floor; original metre units",
+  "presentation": "animated original metre-scale LiDAR, rolling 0.5-second scans, at most 50000 points/frame"
 }

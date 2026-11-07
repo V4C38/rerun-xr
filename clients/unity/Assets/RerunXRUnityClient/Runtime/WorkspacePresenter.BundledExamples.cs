@@ -72,6 +72,9 @@ namespace RerunXR.Presentation
 #if !DEVELOPMENT_BUILD && !UNITY_EDITOR
             if(entry.Preview)throw new InvalidOperationException("This example requires the development build until its offline providers are qualified");
 #endif
+            Onboarding?.SourceRequested();
+            bool introduction=entry.Id=="go2-moving"&&(Onboarding?.BeginSampleIntroduction()??false);
+            try {
             string root=Path.Combine(Application.persistentDataPath,"BundledRecordings",entry.Id,entry.ManifestIdentity);
             await exampleExtraction.WaitAsync(cancellation);
             try
@@ -82,6 +85,7 @@ namespace RerunXR.Presentation
             finally{exampleExtraction.Release();}
             ConnectionWizard?.ReportOpeningProgress(.4f,"Checking recording");
             openingExample=entry;try{await OpenLocalPackageAsync(root,cancellation,entry.Preview);}finally{openingExample=null;}
+            }catch{if(introduction)Onboarding?.CancelSampleIntroduction();throw;}
         }
         async Task ExtractBundledExample(BundledRecordingInfo entry,string destination,CancellationToken cancellation)
         {

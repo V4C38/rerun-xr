@@ -30,10 +30,33 @@ def runtime_identity(project):
     return {str(p.relative_to(project)): digest(p) for root in roots for p in root.rglob('*') if p.is_file()}
 
 
+def remove_old_review(output, screenshots, video_only):
+    """Replace review media in place, leaving active files and unrelated content alone."""
+    keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json"}
+    keep.add("captured-runtime.json" if video_only else "qualified-runtime.json")
+    keep.update(screenshots)
+    stale=[p for p in output.iterdir() if p.name not in keep and (
+        p.is_file() and p.suffix in {".png",".jpg",".mp4",".json",".html",".log"}
+        or p.is_dir() and (p/"review.json").is_file())]
+    processes=subprocess.check_output(["ps","-axo","pid,command"],text=True).splitlines()[1:]
+    for path in stale:
+        assert not any(str(path) in line and int(line.split(None,1)[0]) not in {os.getpid(),os.getppid()} for line in processes), f"Old review still in use: {path}"
+        command=["lsof","+D",str(path)] if path.is_dir() else ["lsof",str(path)]
+        assert subprocess.run(command,capture_output=True).returncode==1, f"Old review has open files: {path}"
+    before=shutil.disk_usage(output).free
+    for path in stale:
+        if path.is_dir():shutil.rmtree(path)
+        else:path.unlink()
+    after=shutil.disk_usage(output).free
+    (output/"cleanup.json").write_text(json.dumps(dict(removed=[str(p) for p in stale],recovered_bytes=after-before,free_bytes=after),indent=2)+"\n")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
+    parser.add_argument('--video-only',action='store_true',help='Create the normal Unity walkthrough without building or associating an APK')
+    parser.add_argument('--keep-staging',action='store_true',help='Keep raw frames until the encoded video is visually inspected')
     args = parser.parse_args()
     development = Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     builds = Path(os.environ['RERUN_XR_BUILDS'])
@@ -43,10 +66,11 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     if args.bind_commit:
         review=json.loads((output/'review.json').read_text())
-        expected=json.loads((output/'qualified-runtime.json').read_text())
+        assert review.get('video_only') or review.get('runtime_code_matches_qualified_apk') is True, 'APK qualification is required for APK review builds'
+        expected=json.loads((output/('captured-runtime.json' if review.get('video_only') else 'qualified-runtime.json')).read_text())
         project=Path('clients/unity').resolve()
         assert runtime_identity(project)==expected, 'Runtime differs from the inspected walkthrough'
-        assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
+        if not review.get('video_only'):assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
         assert digest(output/'walkthrough.mp4')==review['video_sha256'], 'Walkthrough changed after capture'
         paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']
         assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
@@ -60,7 +84,7 @@ def main():
         index=(output/'index.html').read_text()
         index=re.sub(r'Source: <code[^>]*>[^<]*</code>',f"Source: <code>{review['commit'][:8]}</code>",index,count=1)
         (output/'index.html').write_text(index)
-        print(json.dumps({'commit':review['commit'],'existing_video_preserved':True,'qualified_runtime_unchanged':True},indent=2))
+        print(json.dumps({'commit':review['commit'],'existing_video_preserved':True,'captured_runtime_unchanged':True},indent=2))
         return 0
     stage = builds / 'review-capture'
     if stage.exists():
@@ -70,13 +94,14 @@ def main():
     original_runtime = runtime_identity(project)
     audit = builds / 'ui-audit'
     apk = audit / 'android/audio/rerun-xr-replay.apk'
-    qualification = json.loads((audit / 'bundled-apk.json').read_text())
-    assert qualification['result'] == 'passed' and digest(apk) == qualification['apk_sha256']
-    qualified = {str(Path(name).resolve()): value for name, value in json.loads((audit / 'source-identity.json').read_text())['files'].items()}
-    for relative, value in original_runtime.items():
-        path = project / relative
-        if path.suffix in {'.cs', '.shader', '.compute', '.hlsl', '.cginc'}:
-            assert qualified.get(str(path)) == value, f'Runtime code differs from the qualified APK: {relative}'
+    if not args.video_only:
+        qualification = json.loads((audit / 'bundled-apk.json').read_text())
+        assert qualification['result'] == 'passed' and digest(apk) == qualification['apk_sha256']
+        qualified = {str(Path(name).resolve()): value for name, value in json.loads((audit / 'source-identity.json').read_text())['files'].items()}
+        for relative, value in original_runtime.items():
+            path = project / relative
+            if path.suffix in {'.cs', '.shader', '.compute', '.hlsl', '.cginc'}:
+                assert qualified.get(str(path)) == value, f'Runtime code differs from the qualified APK: {relative}'
     configuration = json.loads((Path.home() / '.config/rerun-xr/workspace.json').read_text())
     editor = development / 'Applications/Unity' / configuration['unity_version'] / 'Unity.app/Contents/MacOS/Unity'
     spec = importlib.util.spec_from_file_location('review_source_snapshot', 'scripts/verify-image-owners.py')
@@ -87,7 +112,7 @@ def main():
     try:
         subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
                         '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
-                        '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=360)
+                        '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=600)
     finally:
         restoration = helper.restore(project, stage / 'source-backup', inventory)
         (output / 'source-restoration.json').write_text(json.dumps(restoration, indent=2) + '\n')
@@ -123,7 +148,7 @@ def main():
     intro_start=intro_frames[0]['seconds']-frames[0]['seconds']
     intro_duration=intro_frames[-1]['seconds']-intro_frames[0]['seconds']+.05
     audio_filter=(f"[1:a]volume=0.65,apad[boot];[2:a]atrim=duration={intro_duration},asetpts=PTS-STARTPTS,"
-                  f"volume=0.3,afade=t=in:d=0.6,afade=t=out:st={max(0,intro_duration-.6)}:d=0.6,"
+                  f"volume=0.18,afade=t=in:d=0.6,afade=t=out:st={max(0,intro_duration-.6)}:d=0.6,"
                   f"adelay={round(intro_start*1000)}:all=1[intro];[boot][intro]amix=inputs=2:normalize=0[audio]")
     subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-y', '-f', 'concat', '-safe', '0', '-i', str(concat),
                     '-i', str(startup), '-stream_loop', '-1', '-i', str(startup), '-vf', ','.join(filters),
@@ -133,15 +158,39 @@ def main():
     probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(video)]))
     assert abs(float(probe['format']['duration']) - total) < .5
     assert any(stream.get('codec_name') == 'h264' for stream in probe['streams'])
+    if args.video_only:
+        review=dict(video_only=True,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
+        (output/'captured-runtime.json').write_text(json.dumps(original_runtime,indent=2)+'\n');(output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
+        from PIL import Image
+        selected=[]
+        for name,step in [('01-launch.png','Boot'),('02-invitation.png','Welcome'),('03-go2-sensors.png','Robot'),('04-3d-data.png','Scale')]:
+            candidates=[frame for frame in frames if frame['step']==step and frame.get('menu_stage',-1)<0]
+            if candidates:
+                frame=candidates[min(len(candidates)-1,int(len(candidates)*.7))]
+                with Image.open(stage/'frames'/frame['file']) as im:im.save(output/name)
+                selected.append((name,step))
+        for name,source in [('05-readme.png','go2-readme.png'),('06-graph.png','go2-graph.png'),('07-entities.png','recorded-entities.png')]:
+            shutil.copy2(audit/'onboarding'/source,output/name);selected.append((name,name[3:-4]))
+        review['screenshots']=[dict(file=name,caption=caption) for name,caption in selected]
+        (output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
+        for name in ['capture.log','capture.json']:shutil.copy2(stage/name,output/name)
+        chapters_html=''.join(f'<li>{item["seconds"]:.1f}s — {html.escape(item["title"])}</li>' for item in chapters)
+        images=''.join(f'<figure><a href="{name}"><img src="{name}" style="width:100%"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name,caption in selected)
+        (output/'index.html').write_text(f'<!doctype html><meta charset="utf-8"><title>Rerun XR walkthrough</title><body style="max-width:1200px;margin:30px auto;background:#171717;color:#eee;font:16px system-ui"><h1>Rerun XR walkthrough</h1><p>Real application rendering with scripted interactions; not physical-headset footage.</p><video controls src="walkthrough.mp4" style="width:100%"></video><ul>{chapters_html}</ul><p>Video-only review; no APK built.</p><p>Source: <code>{review['commit'][:8]}</code></p><section style="display:grid;grid-template-columns:1fr 1fr">{images}</section></body>')
+        print(json.dumps(review,indent=2),flush=True)
+        remove_old_review(output,[name for name,_ in selected],True)
+        if args.keep_staging:return 0
+        raise RuntimeError('Raw frames retained for visual inspection; use --keep-staging')
     audit = builds / 'ui-audit'
     selected = [('01-launch.png', 'onboarding/boot.png', 'Startup / launch screen'),
-                ('02-tutorial-welcome.png', 'onboarding/welcome.png', 'Tutorial welcome'),
-                ('03-tutorial-3d.png', 'onboarding/spatial-silhouette.png', 'Guided 3D interaction'),
+                ('02-tutorial-welcome.png', 'onboarding/welcome.png', 'Reusable tour invitation'),
+                ('03-go2-sensors.png', 'onboarding/robot-sensors.png', 'Go2 model and persistent sensor callouts'),
                 ('04-main-menu.png', 'home.png', 'Main menu gallery'),
-                ('05-timeline.png', 'timeline.png', 'Simplified timeline'),
+                ('05-3d-data.png', 'onboarding/scale-highlight.png', 'Guided 3D data interaction'),
                 ('06-settings.png', 'settings.png', 'Settings'),
-                ('07-immersive-intro.png','onboarding/intro.png','Metre-scale LiDAR introduction'),
-                ('08-opening.png','opening.png','Recording-opening progress')]
+                ('07-go2-readme.png', 'onboarding/go2-readme.png', 'Illustrated Go2 document'),
+                ('08-entities.png', 'onboarding/recorded-entities.png', 'Recorded entities and Windows subsection'),
+                ('09-graph.png', 'onboarding/go2-graph.png', 'Track time and All graph controls')]
     for name, source, _ in selected:
         shutil.copy2(audit / source, output / name)
     from PIL import Image
@@ -168,6 +217,7 @@ def main():
 <video controls preload="metadata" src="walkthrough.mp4"></video><ul>{chapter_list}</ul><section>{links}</section>
 <p><a href="{html.escape(os.path.relpath(apk, output))}">Qualified APK — install when requested</a></p>
 <p>Build: <code>{qualification['apk_sha256'][:16]}</code> · Source: <code>{review['commit'][:8]}</code> · HMD installation deferred.</p></html>''')
+    remove_old_review(output,[name for name,_,_ in selected],False)
     shutil.copy2(stage / 'capture.log', output / 'capture.log')
     shutil.copy2(stage / 'capture.json', output / 'capture.json')
     print(json.dumps(review, indent=2), flush=True)
@@ -176,7 +226,10 @@ def main():
     opened=subprocess.run(['lsof','-t','+D',str(stage)],capture_output=True,text=True)
     if active or opened.returncode!=1:
         raise RuntimeError('Capture staging is still in use or open-file inspection failed; retained for inspection')
+    free_before=shutil.disk_usage(stage).free
     shutil.rmtree(stage)
+    free_after=shutil.disk_usage(output).free
+    (output / "capture-cleanup.json").write_text(json.dumps({"removed":[str(stage)],"free_before":free_before,"free_after":free_after,"recovered_bytes":free_after-free_before},indent=2)+"\n")
     return 0
 
 

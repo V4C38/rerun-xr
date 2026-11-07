@@ -11,7 +11,7 @@ namespace RerunXR.Presentation.Connectivity {
    var title=Label(openingTitle??"Recording",new Rect(-330,-64,660,44));title.color=theme.textStrong;title.fontSize=24;
    openingStatus=Label("Preparing recording",new Rect(-330,-112,660,36));openingStatus.fontSize=18;
    var track=RerunPanelChrome.Surface(content,"Opening progress",new Rect(-330,-148,660,12),theme.stroke,6);pageObjects.Add(track.gameObject);
-   var fill=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-330,-148,0,12),theme.tutorialAccent,6);pageObjects.Add(fill.gameObject);openingFill=fill.rectTransform;
+   var fill=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-330,-148,0,12),theme.selection,6);pageObjects.Add(fill.gameObject);openingFill=fill.rectTransform;
    Button("local-cancel","Cancel opening",new Rect(-330,-248,660,64),()=>{CancelOpening();Show("home");});UpdateOpening();
   }
   void UpdateOpening(){if(!openingLocal||openingFill==null)return;float fraction;string stage;lock(openingLock){fraction=openingFraction;stage=openingStage;}openingFill.sizeDelta=new Vector2(660*fraction,12);openingFill.anchoredPosition=new Vector2(-330+330*fraction,-142);if(openingStatus!=null)openingStatus.text=stage+" · "+Mathf.FloorToInt(fraction*100)+"%";}

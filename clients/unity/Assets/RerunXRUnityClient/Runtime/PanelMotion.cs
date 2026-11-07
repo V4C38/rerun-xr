@@ -102,7 +102,7 @@ namespace RerunXR.Presentation
             motion.ConfigureChoreography(MotionRole.Panel,order);
             motion.SetFullPose(target,rotation,scale);
             if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
-            motion.requested=visible && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
+            motion.requested=visible && workspace.SurfaceRevealReady && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible)anchor.ResetFacing();anchor.TargetVisible=motion.requested;anchor.SetSlot(target,rotation,scale);
             panel.GetComponent<PanelWindowController>()?.SetSourceVisible(motion.requested);anchor.ExplicitOrder=order;

@@ -4,7 +4,7 @@ namespace RerunXR.Presentation
 {
     public sealed class ActionIconGraphic:MaskableGraphic
     {
-        public enum Glyph {Chevron,Backspace,Monitor,Qr,Clipboard,Folder,Grid,Trash,Close,Settings,Eye}
+        public enum Glyph {Chevron,Backspace,Monitor,Qr,Clipboard,Folder,Grid,Trash,Close,Settings,Eye,TrackTime,FitAll}
         public Glyph Shape;
         public static Glyph ForAction(string name)
         {
@@ -34,6 +34,8 @@ namespace RerunXR.Presentation
             void Circle(float radius){for(int i=0;i<24;i++){float a=i*Mathf.PI/12,b=(i+1)*Mathf.PI/12;Line(new Vector2(Mathf.Cos(a),Mathf.Sin(a))*radius,new Vector2(Mathf.Cos(b),Mathf.Sin(b))*radius);}}
             switch(Shape)
             {
+                case Glyph.TrackTime:Line(new Vector2(-12,-7),new Vector2(12,-7));Line(new Vector2(2,-11),new Vector2(2,11));Line(new Vector2(-10,5),new Vector2(-4,5));Line(new Vector2(-7,8),new Vector2(-4,5));Line(new Vector2(-7,2),new Vector2(-4,5));break;
+                case Glyph.FitAll:foreach(float x in new[]{-1f,1f})foreach(float y in new[]{-1f,1f}){Line(new Vector2(x*11,y*4),new Vector2(x*11,y*10));Line(new Vector2(x*11,y*10),new Vector2(x*4,y*10));}break;
                 case Glyph.Backspace:Line(new Vector2(-12,0),new Vector2(-5,8));Line(new Vector2(-5,8),new Vector2(11,8));Line(new Vector2(11,8),new Vector2(11,-8));Line(new Vector2(11,-8),new Vector2(-5,-8));Line(new Vector2(-5,-8),new Vector2(-12,0));Line(new Vector2(-1,-4),new Vector2(7,4));Line(new Vector2(-1,4),new Vector2(7,-4));break;
                 case Glyph.Monitor:Box(-11,-6,22,15);Line(new Vector2(0,-6),new Vector2(0,-11));Line(new Vector2(-6,-11),new Vector2(6,-11));break;
                 case Glyph.Qr:Box(-11,3,8,8);Box(3,3,8,8);Box(-11,-11,8,8);Box(3,-11,3,3);Box(8,-6,3,3);break;

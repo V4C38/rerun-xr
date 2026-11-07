@@ -16,7 +16,7 @@ namespace RerunXR.Presentation
         Transform keyboard;Text keyboardEntry;bool editing;string typed="";
         static readonly Rect Edit=new Rect(196,142,140,60),Done=new Rect(136,-304,200,60),Delete=new Rect(-336,-304,200,60);
         RectTransform panel,chip;Canvas canvas,chipCanvas;CanvasGroup fade,chipFade;MotionSystem owner,animated,chipMotion;bool open;
-        static readonly Rect Chip=new Rect(-100,-24,200,48),Close=new Rect(216,226,120,60);
+        static readonly Rect Chip=new Rect(-100,-24,200,48),Close=new Rect(216,218,120,60);
         public bool Open {get=>open;set=>open=value;}
         public RectTransform Panel=>panel;
         public RectTransform ChipPanel=>chip;RerunTheme theme;Text groupLabel,modeLabel,status,limits;
@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
             panel=go.GetComponent<RectTransform>();panel.sizeDelta=Bounds.size;canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;fade=go.GetComponent<CanvasGroup>();
             go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Linked playback",Bounds.size);linkWindow=go.GetComponent<PanelWindowController>();
             ControlHover.Button(RerunPanelChrome.Label(panel,"Collapse",Close,theme,16),theme);
-            status=RerunPanelChrome.Label(panel,"Not linked",new Rect(-336,226,540,60),theme,16);
+            status=RerunPanelChrome.Label(panel,"Not linked",new Rect(-336,218,540,60),theme,16);
             groupLabel=RerunPanelChrome.Label(panel,"",Group,theme,16);ControlHover.Button(RerunPanelChrome.Label(panel,"Edit",Edit,theme,16),theme);modeLabel=ControlHover.Button(RerunPanelChrome.Label(panel,"",Mode,theme,16),theme);
             ControlHover.Button(RerunPanelChrome.Label(panel,"Join",Join,theme,16),theme);ControlHover.Button(RerunPanelChrome.Label(panel,"Leave",Leave,theme,16),theme);
             limits=RerunPanelChrome.Label(panel,"Desktop input: cursor only; non-1x/follow: sampled≤10Hz",new Rect(-336,-100,672,70),theme,16);

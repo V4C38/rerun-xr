@@ -27,18 +27,26 @@ namespace RerunXR.Presentation
         // Panels follow positional manipulation directly while their facing turn settles independently.
         public bool smoothRotationWhileManipulating;bool havePresentedPose;
         public bool ContentReady=true;
+        public bool OpeningHeld;
         public MotionRole role;
         public Quaternion targetRotation=Quaternion.identity;
         bool fullRotation;
         readonly QuaternionSpring rotation=new QuaternionSpring();
         public int order, panelCount;
-        public float Opacity => role==MotionRole.Workspace?(float)fade.Value:PanelReveal.Ease(revealPhase);
-        public WorkspaceVisibility Visibility => requested
+        public float Opacity => role==MotionRole.Workspace?(OpeningHeld?0:(float)fade.Value):PanelReveal.Ease(revealPhase);
+        public WorkspaceVisibility Visibility => role==MotionRole.Workspace&&OpeningHeld?WorkspaceVisibility.Hidden:requested
             ? (Opacity >= .999 ? WorkspaceVisibility.Shown : WorkspaceVisibility.Opening)
             : (Opacity <= .001 ? WorkspaceVisibility.Hidden : WorkspaceVisibility.Closing);
         public bool PoseAtRest => x.AtRest && y.AtRest && z.AtRest && yaw.AtRest && scale.AtRest && (!fullRotation || rotation.AtRest);
         public bool RotationAtRest => !fullRotation || rotation.AtRest;
         public bool Interactive => requested && (role==MotionRole.Workspace?Opacity>.05f:Opacity>=.999f);
+        public float RevealPhase=>revealPhase;
+        public bool OpeningComplete=>requested&&Visibility==WorkspaceVisibility.Shown&&PoseAtRest;
+        public MotionSystem TimelineDriver;
+        public bool SurfaceRevealReady=>PanelsReady&&(TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown);
+        bool panelsReady;
+        public bool PanelsReady=>!OpeningHeld&&ContentReady&&requested&&(contentReveal<0||panelsReady);
+        float contentReveal=-1;
         float revealPhase;
         readonly Spring x = new Spring(), y = new Spring(), z = new Spring(), yaw = new Spring(), scale = new Spring(1), fade = new Spring();
         double last, transition;
@@ -58,8 +66,9 @@ namespace RerunXR.Presentation
         public void PrepareContentReveal()
         {
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
-            var offset=reducedMotion || theme==null?Vector3.zero:role==MotionRole.Workspace?Vector3.down*theme.motionAppearY:Vector3.zero;
-            var size=reducedMotion || theme==null?1:role==MotionRole.Workspace?theme.motionAppearScale:1;
+            contentReveal=0;panelsReady=false;
+            var offset=Vector3.zero;
+            var size=1f;
             var position=targetPosition+offset;
             x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;
             yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=targetScale*size;
@@ -73,7 +82,7 @@ namespace RerunXR.Presentation
         public void RestartReveal(){revealPhase=0;}
         void OnEnable() { if(role!=MotionRole.Workspace)revealPhase=0;last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
-        public void HideImmediately(){requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
+        public void HideImmediately(){contentReveal=-1;panelsReady=false;requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
         public void SnapPose(Vector3 position,Quaternion facing,float size)
         {
             SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
@@ -112,7 +121,7 @@ namespace RerunXR.Presentation
             var f=(float)fade.Value;
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
             var offset=Vector3.zero;var size=1f;
-            if(!reducedMotion&&role==MotionRole.Workspace)
+            if(!reducedMotion&&role==MotionRole.Workspace&&contentReveal<0)
             {
                 if(requested)
                 {
@@ -140,12 +149,17 @@ namespace RerunXR.Presentation
             PresentedPosition=posePosition;PresentedRotation=poseRotation;PresentedScale=(float)scale.Value*(1+ScaleGatePreview);
             transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*PresentedScale;
+            if(role==MotionRole.Workspace&&contentReveal>=0){
+                contentReveal=Mathf.MoveTowards(contentReveal,1,(float)elapsed/RerunTheme.PanelRevealSeconds);
+                transform.localScale*=Mathf.Max(.00001f,PanelReveal.Ease(contentReveal));
+            }
+            if(role==MotionRole.Workspace)panelsReady=ContentReady&&requested&&(contentReveal<0||contentReveal>=1)&&Visibility==WorkspaceVisibility.Shown;
             if(role!=MotionRole.Workspace){
                 var canvas=GetComponent<Canvas>();if(canvas==null)canvas=GetComponentInChildren<Canvas>();
                 if(canvas!=null){var group=canvas.GetComponent<CanvasGroup>();if(group==null)group=canvas.gameObject.AddComponent<CanvasGroup>();group.alpha=Opacity;}
                 var rect=GetComponent<RectTransform>();
                 if(rect==null&&canvas!=null)rect=canvas.GetComponent<RectTransform>();
-                if(rect!=null){var top=rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));var full=transform.localScale;transform.localScale=new Vector3(full.x,full.y*Mathf.Max(.00001f,Opacity),full.z);transform.position+=top-rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));}
+                if(rect!=null){var top=rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));var full=transform.localScale;var dimensions=PanelReveal.ScaleAt(revealPhase);transform.localScale=new Vector3(full.x*Mathf.Max(.00001f,dimensions.x),full.y*dimensions.y,full.z);transform.position+=top-rect.TransformPoint(new Vector3(0,rect.rect.yMax,0));}
             }
         }
     }

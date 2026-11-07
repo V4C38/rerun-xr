@@ -23,7 +23,7 @@ namespace RerunXR.Spikes.Editor
         static PreferenceVerificationScope preferences;
         static RenderTexture target;static Texture2D pixels;
         static double start,nextFrame,entered;static int index,menuStage=-1;
-        static bool initialized,dragging,dragReleased;static Ray dragRay;
+        static bool initialized,dragging,dragReleased;static Ray dragRay;static string clickedTarget;
         static TutorialStep observed=(TutorialStep)(-1);
         static string Folder=>Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_CAPTURE");
         static ReviewWalkthroughCapture(){if(SessionState.GetBool(Key,false))preferences=new PreferenceVerificationScope();EditorApplication.update+=Update;}
@@ -42,7 +42,7 @@ namespace RerunXR.Spikes.Editor
             Vector3 point=frame.TransformPoint(bounds.center);var ray=new Ray(point-frame.forward*.2f,frame.forward);
             var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);input.SubmitRay(ray,false);
         }
-        static void Target(WorkspacePresenter p){if(!p.Onboarding.TryCurrentTarget(out var frame,out var bounds))throw new InvalidOperationException("Missing review target: "+p.Onboarding.Step);Click(p,frame,bounds);}
+        static void Target(WorkspacePresenter p){var key=menuStage+":"+p.Onboarding.Step;if(clickedTarget==key||!p.Onboarding.TryCurrentTarget(out var frame,out var bounds))return;clickedTarget=key;Click(p,frame,bounds);}
         static bool Control(WorkspacePresenter p,string name,bool press=true)
         {
             if(!p.ConnectionWizard.Interactive||!p.ConnectionWizard.TryControlRect(name,out var bounds))return false;
@@ -81,23 +81,27 @@ namespace RerunXR.Spikes.Editor
                 float age=(float)(now-entered);
                 if(menuStage<0){
                     Vector3? look=null;
-                    if(observed==TutorialStep.Move)look=p.MapBase.Center+Vector3.up*.10f;
-                    else if(observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Plot||observed==TutorialStep.Costmap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
+                    if(observed==TutorialStep.Robot)look=p.view.transform.position+Vector3.forward*.85f-Vector3.up*.15f;
+                    else if(observed==TutorialStep.Move||observed==TutorialStep.Scale)look=p.MapBase.Center+Vector3.up*.10f;
+                    else if(observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Entities||observed==TutorialStep.Costmap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
                     var rotation=look.HasValue?Quaternion.LookRotation(look.Value-p.view.transform.position,Vector3.up):Quaternion.identity;
                     p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-Time.unscaledDeltaTime*4));
-                }else p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,Quaternion.identity,1-Mathf.Exp(-Time.unscaledDeltaTime*4));
+                }else p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):Quaternion.identity,1-Mathf.Exp(-Time.unscaledDeltaTime*4));
                 Record(p,now);
                 if(menuStage>=0){NormalMenu(p,now);return;}
                 switch(observed){
-                    case TutorialStep.Welcome:if(age>2&&p.ConnectionWizard.Interactive)Target(p);break;
+                    case TutorialStep.Welcome:if(age>2&&tour.Narration.Interactive&&tour.HighlightSeconds>.5f)Target(p);break;
                     case TutorialStep.Introduction:if(tour.StepSeconds>5)Target(p);break;
                     case TutorialStep.Go2:if(age>2&&p.ConnectionWizard.Interactive)Target(p);break;
+                    case TutorialStep.Robot:if(age>4&&tour.HighlightSeconds>1)Target(p);break;
                     case TutorialStep.Move:
                         if(age<1.5f)break;
                         var input=p.GetComponent<TimelinePointerInput>();
                         if(!dragging&&!dragReleased){dragRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);input.SubmitRay(dragRay,false);input.SubmitRay(dragRay,true);dragging=true;}
                         if(dragging){var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.Clamp01((age-1.5f)/.8f));bool held=age<2.3f;input.SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}break;
-                    case TutorialStep.Play:if(age>1.5f&&p.Timeline.Interactive)Target(p);break;
+                    case TutorialStep.Scale:
+                        if(age>1.5f&&age<2.5f){var scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);var scaleInput=p.GetComponent<TimelinePointerInput>();scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);p.Manipulator.ScalePointerWorkspace(Time.unscaledDeltaTime*.25f);scaleInput.SubmitRay(scaleRay,false);}break;
+                    case TutorialStep.Play:if(age>1.5f&&tour.HighlightSeconds>.75f&&p.Timeline.Interactive)Target(p);break;
                     case TutorialStep.Costmap:if(age>2)Target(p);break;
                     case TutorialStep.Wrist:if(age>1.8f)Target(p);break;
                     case TutorialStep.Finish:if(age>1.8f&&p.ConnectionWizard.Interactive)Target(p);break;
@@ -120,14 +124,19 @@ namespace RerunXR.Spikes.Editor
                 case 5:advance=Back(p);break;
                 case 6:advance=Control(p,"preferences")&&p.ConnectionWizard.Page=="settings";break;
                 case 7:advance=Back(p);break;
-                case 8:Finish(null);return;
+                case 8:advance=Control(p,"example-open-go2-moving");break;
+                case 9:if(p.Onboarding.SampleIntroductionOnly&&p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>3){Target(p);advance=true;}break;
+                case 10:if(p.Onboarding.Step==TutorialStep.Done&&p.Ready){p.ShowMainMenu();advance=true;}break;
+                case 11:advance=Control(p,"example-open-go2-moving");break;
+                case 12:if(p.Onboarding.SampleIntroductionOnly&&p.Onboarding.Step==TutorialStep.Robot){var skip=p.GetComponentsInChildren<RectTransform>(true).First(t=>t.name=="Skip tutorial");Click(p,skip,skip.rect);advance=true;}break;
+                case 13:if(p.Onboarding.Step==TutorialStep.Done&&p.Ready)Finish(null);return;
             }
             if(advance){menuStage++;entered=now;}
         }
         static void Finish(Exception error)
         {
             SessionState.SetBool(Key,false);
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,frames,chapters,tutorial_completed=menuStage>=0,normal_menu_completed=menuStage==8,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,frames,chapters,tutorial_completed=menuStage>=0,normal_menu_completed=menuStage==13,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

@@ -48,9 +48,8 @@ namespace RerunXR.Spikes.Editor
                     Require(panel.DeferredWindowCommit,"local plot controls are not transactional");
                     long oldStart=panel.Window.Start,oldEnd=panel.Window.End;
                     var expected=new PlotWindow(oldStart,oldEnd);expected.Zoom(.5);expected.Zoom(.5);start=expected.Start;end=expected.End;
-                    // Two actual zoom presses compose against desired state while retaining the committed frame.
-                    var ray=new Ray(panel.transform.TransformPoint(new Vector3(SeriesPanelRenderer.NavigationRect(2).center.x,SeriesPanelRenderer.NavigationRect(2).center.y,-500)),panel.transform.forward);
-                    panel.Pointer(ray,true,true);panel.Release();panel.Pointer(ray,true,true);panel.Release();
+                    // Retain backend viewport-query supersession coverage after removing zoom buttons.
+                    panel.SetFollow(false);var query=typeof(WorkspacePresenter).GetMethod("RequestPlotWindow",BindingFlags.Instance|BindingFlags.NonPublic);var first=new PlotWindow(oldStart,oldEnd);first.Zoom(.5);query.Invoke(p,new object[]{view,first.Start,first.End});query.Invoke(p,new object[]{view,start,end});
                     Require(panel.Window.Start==oldStart&&panel.Window.End==oldEnd,"plot controls published an unqueried window");
                     stage=2;stable=0;return;
                 }

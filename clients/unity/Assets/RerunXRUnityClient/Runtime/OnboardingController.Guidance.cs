@@ -2,15 +2,22 @@ using System.Linq;
 using UnityEngine;
 namespace RerunXR.Presentation {
  public sealed partial class OnboardingController {
+  System.Action afterHighlight;TutorialStep? pendingStep;float exitAge,exitProgress;bool LeavingHighlight;
+  void BeginHighlightExit(){LeavingHighlight=true;exitAge=0;exitProgress=Mathf.Clamp01(highlightAge/theme.tutorialOutlineSeconds);}
+  void CancelHighlightExit(){LeavingHighlight=false;pendingStep=null;afterHighlight=null;}
+  void AdvanceHighlightExit(float dt){exitAge+=dt;float t=Mathf.Clamp01(exitAge/.18f);outline.Progress=exitProgress*(1-PanelReveal.Ease(t));outline.Refresh();var c=theme.tutorialAccent;c.a=1-PanelReveal.Ease(t);outline.color=c;leader.startColor=leader.endColor=c;circleOutline.startColor=circleOutline.endColor=c;calloutRoot.GetComponent<CanvasGroup>().alpha=c.a;silhouette.Progress=outline.Progress;if(t>=1){var next=pendingStep;var action=afterHighlight;CancelHighlightExit();SetVisuals(false);calloutRoot.GetComponent<CanvasGroup>().alpha=1;silhouette.Visible=false;highlightAge=0;if(next.HasValue)EnterNow(next.Value);else action?.Invoke();}}
   float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;
   float AngularWidth(Vector3 point,float degrees)=>2*Mathf.Max(.05f,Vector3.Distance(owner.view.transform.position,point))*Mathf.Tan(degrees*Mathf.Deg2Rad*.5f);
   bool HighlightReady(Transform frame){
    if(!frame.gameObject.activeInHierarchy)return false;
-   if(Step==TutorialStep.Introduction)return elapsed>=3&&!introLeaving;
-   if(Step==TutorialStep.Move)return owner.motion.Visibility==WorkspaceVisibility.Shown&&owner.motion.ContentReady;
-   if(Step==TutorialStep.Welcome||Step==TutorialStep.Library||Step==TutorialStep.Go2||Step==TutorialStep.Finish)return owner.ConnectionWizard.Interactive;
-   var driver=frame.GetComponent<MotionSystem>();if(driver!=null&&!driver.Interactive)return false;
-   var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Target!=null&&(frame==w.Target||frame.IsChildOf(w.Target)||frame==w.ControlFrame));return window==null||window.ContentInteractive;
+   if(Step==TutorialStep.Introduction)return elapsed>=3&&!introLeaving&&Narration.Interactive;
+   if(Step==TutorialStep.Welcome)return Narration.Interactive&&!owner.ConnectionWizard.Visible;
+   if(Step==TutorialStep.Robot)return elapsed>=2.1f&&Narration.Interactive;
+   if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return owner.OpeningComplete&&(!owner.motion.manipulating||highlightAge>0)&&!owner.ConnectionWizard.Visible;
+   if(Step==TutorialStep.Library||Step==TutorialStep.Go2||Step==TutorialStep.Finish)return owner.ConnectionWizard.Interactive;
+   if(owner.ConnectionWizard.OpenRequested&&!owner.ConnectionWizard.Interactive)return false;
+   var drivers=frame.GetComponentsInParent<MotionSystem>();if(drivers.Any(driver=>!driver.Interactive||!driver.PoseAtRest))return false;
+   var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Target!=null&&(frame==w.Target||frame.IsChildOf(w.Target)||frame==w.ControlFrame));return window==null||window.ContentInteractive&&(frame!=window.ControlFrame||window.ControlsOpacity>=.99f);
   }
   void UpdateAnnotation(Transform frame,Rect bounds,bool spatial){
    var camera=owner.view;var head=camera.transform;callout.text=Copy(Step);

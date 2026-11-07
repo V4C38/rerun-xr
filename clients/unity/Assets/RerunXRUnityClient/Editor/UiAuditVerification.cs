@@ -79,12 +79,12 @@ namespace RerunXR.Spikes.Editor {
       }
       if(panel is RecordedTextPanelRenderer documentPanel){
        documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(new JObject{["entity_idx"]=1,["entity_path"]="/README",["text"]="# Example recording\n\nExplore the recorded scene. Use the timeline to play, seek and inspect samples.\n\n![Preview](resource:RerunXR/Brand/AppIcon)",["media_type"]="text/markdown",["truncated"]=false}));
-       typeof(ReadmeMediaPreview).GetMethod("LateUpdate",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(panelObject.GetComponent<ReadmeMediaPreview>(),null);Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
+       if(panelObject.GetComponentInChildren<IllustratedDocument>().ImageCount!=1)throw new Exception("Illustrated README lost its embedded image");Layer(panelObject.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
        previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,"readme.png"),pixels.EncodeToPNG());
        var ordinary=new JObject{["entity_idx"]=1,["entity_path"]="/document",["text"]=string.Join("\n",Enumerable.Repeat("A normal document row",14)),["media_type"]="text/markdown",["truncated"]=false};
        documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(ordinary));
        if(documentPanel.IsReadme||documentPanel.VisibleRows!=10||documentPanel.GraphicAt(7).fontSize!=22||documentPanel.GraphicAt(7).rectTransform.anchoredPosition.y!=-79)throw new Exception("README to document transition retained the excerpt layout");
-       foreach(var image in panelObject.GetComponentsInChildren<RawImage>(true))if(image.gameObject.activeSelf)throw new Exception("README media leaked into an ordinary document");
+       foreach(var image in panelObject.GetComponentsInChildren<RawImage>(true))if(image.gameObject.activeInHierarchy)throw new Exception("README media leaked into an ordinary document");
        ordinary["entity_path"]="/README";documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(ordinary));ordinary["entity_path"]="/document";documentPanel.Apply(RerunXR.Client.RecordedDocument.Read(ordinary));
        if(documentPanel.IsReadme||documentPanel.VisibleRows!=10)throw new Exception("Equal-text entity switch did not restore ordinary document rows");
       }

@@ -15,6 +15,7 @@ namespace RerunXR.Presentation
         public WorkspacePresenter presenter;
         readonly List<XRHandSubsystem> hands = new List<XRHandSubsystem>();
         readonly TapGesture tap=new TapGesture();
+        float nextEntityScroll;
         bool previousHeld;
         bool touchArmed,touchRetreat;Vector3 touchPoint,touchNormal,touchLocalPoint,touchLocalNormal;Transform touchFrame,aimFrame;Vector3 aimLocalOrigin,aimLocalDirection;
         Matrix4x4 touchPressLocalToWorld;
@@ -244,7 +245,7 @@ namespace RerunXR.Presentation
         public bool WaitingForInputRelease => requireInputRelease;
         public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
         public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;haveStableRay=false;}
-        void ReleaseAll() { windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        void ReleaseAll() { GetComponent<WorkspaceOverview>()?.Release();windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { Shader.SetGlobalFloat("_RerunGazeValid",0); if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformPoint(value):value;
         internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
@@ -270,7 +271,7 @@ namespace RerunXR.Presentation
         public float NearestUiDistance(Ray ray)
         {
             var wrist=GetComponent<WristTimeline>()?.Panel;
-            float result=float.PositiveInfinity;
+            float result=float.PositiveInfinity;var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&overview.RaycastDistance(ray,out var overviewDistance))result=overviewDistance;
             if(presenter.Onboarding?.ExtraRaycast(ray,out var tutorialDistance)==true)result=tutorialDistance;
             if(wrist!=null&&wrist.RaycastDistance(ray,out var wristDistance))result=wristDistance;
             void Hit(bool found,float distance){if(found&&distance>=0&&distance<result)result=distance;}
@@ -307,11 +308,13 @@ namespace RerunXR.Presentation
             if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;
             if(panel!=wristPanel)wristPanel?.Release();else presenter.Timeline?.Release();
 
+            if(!held&&presenter.WorkspacePanels!=null){float scroll=source==4&&Mouse.current!=null?Mouse.current.scroll.ReadValue().y:0;if(source==1){var scrollDevice=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);if(scrollDevice.TryGetFeatureValue(CommonUsages.primary2DAxis,out var axis)&&Mathf.Abs(axis.y)>.6f)scroll=axis.y;}if(Mathf.Abs(scroll)>.01f&&Time.unscaledTime>=nextEntityScroll&&(presenter.WorkspacePanels.ScrollAt(ray,scroll>0?-1:1)||presenter.TextPanels.Any(p=>p.ScrollAt(ray,scroll>0?-1:1))||(GetComponent<WorkspaceOverview>()?.ScrollAt(ray,scroll>0?-1:1)??false)))nextEntityScroll=Time.unscaledTime+.12f;}
             ControlHover.UpdateAll(ray,held,NearestUiDistance(ray));
             LastRay=ray;LastHeld=held;LastSource=source;PanelWindowController.UpdateHover(ray,NearestUiDistance(ray));
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
             var pressed = held && !previousHeld;
+            var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&(overview.Captured||overview.RaycastDistance(ray,out var overviewDistance)&&overviewDistance<=NearestUiDistance(ray)+.0001f)){LastTargetKind=25;overview.Pointer(ray,pressed,held);previousHeld=held;return;}
             if(windowGrab!=null)
             {
                 LastTargetKind=24;presenter.ClearPointHover();windowGrab.Pointer(ray,false,held);

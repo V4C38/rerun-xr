@@ -130,7 +130,7 @@ namespace RerunXR.Presentation
         void LateUpdate()
         {
             if(theme==null || workspace==null)return;
-            anchor.SetReducedMotion(workspace.reducedMotion);anchor.manipulating=workspace.manipulating;anchor.requested=workspace.requested;
+            anchor.SetReducedMotion(workspace.reducedMotion);anchor.manipulating=workspace.manipulating;anchor.requested=workspace.requested&&!workspace.OpeningHeld;
             anchor.SetTargetPose(center,workspace.targetYaw,1);
             if(!Mathf.Approximately(radius,boundsRadius)){mesh.bounds=new Bounds(Vector3.down*theme.baseThickness*.5f,new Vector3(radius*2,theme.baseThickness,radius*2));boundsRadius=radius;}
             surface.enabled=anchor.Visibility!=WorkspaceVisibility.Hidden;
@@ -143,7 +143,7 @@ namespace RerunXR.Presentation
             var message=!string.IsNullOrEmpty(Error)?Error:Loading?"Loading recording…":status;
             if(message!=null && message.Length>100)message=message.Substring(0,97)+"…";
             label.text=message??"";label.color=!string.IsNullOrEmpty(Error)?theme.error:theme.text;dot.color=!string.IsNullOrEmpty(Error)?theme.error:Loading?theme.warning:theme.success;
-            statusMotion.SetReducedMotion(workspace.reducedMotion);statusMotion.manipulating=workspace.manipulating;statusMotion.requested=workspace.requested && !string.IsNullOrEmpty(message);
+            statusMotion.SetReducedMotion(workspace.reducedMotion);statusMotion.manipulating=workspace.manipulating;statusMotion.requested=workspace.requested&&!workspace.OpeningHeld && !string.IsNullOrEmpty(message);
             statusMotion.SetTargetPose(center+Quaternion.Euler(0,workspace.targetYaw,0)*new Vector3(0,.035f,-radius*.82f),workspace.targetYaw,.000625f*theme.xrScale);
             chipCanvas.enabled=statusMotion.Visibility!=WorkspaceVisibility.Hidden;chipGroup.alpha=statusMotion.Opacity;
         }

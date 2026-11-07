@@ -74,6 +74,8 @@ namespace RerunXR.Presentation
                 return false;
             }
         }
+        public bool TimelineRevealComplete=>panelMotion!=null&&panelMotion.Visibility==WorkspaceVisibility.Shown;
+        public bool OpeningComplete=>motion.PanelsReady&&TimelineRevealComplete&&PanelWindowController.Windows.Where(w=>!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&!w.Closed&&!w.Minimized).All(w=>w.Target.GetComponent<MotionSystem>()?.Visibility!=WorkspaceVisibility.Opening);
         public bool Loading => Session?.LocalBuffering==true || (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !(Session.IsLocal ? Session.LocalPresentationCoversCursor : Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t))) || dirty || (Session != null && Session.PresentationSceneRevision != appliedSceneRevision) || VideoPending;
         long appliedSceneRevision;
         long meshSceneRevision=-1;
@@ -277,7 +279,7 @@ namespace RerunXR.Presentation
             if (Ready && fitted)
             {
                 if (motion.requested && !subscriptionRequested) SetSubscription(true);
-                else if (motion.Visibility == WorkspaceVisibility.Hidden && subscriptionRequested) SetSubscription(false);
+                else if (!motion.OpeningHeld && motion.Visibility == WorkspaceVisibility.Hidden && subscriptionRequested) SetSubscription(false);
             }
             FlushSubscription();
             if (Session != null && Ready && Loading && (!Session.IsLocal || dirty || Session.PresentationSceneRevision != appliedSceneRevision))
@@ -464,7 +466,7 @@ namespace RerunXR.Presentation
                 if(NetworkRecovery)panelMotion.requested=true;
                 else if (Ready && fitted)
                 {
-                    panelMotion.requested = motion.ContentReady;
+                    panelMotion.requested = motion.PanelsReady;
                     panelMotion.ConfigureChoreography(MotionRole.Timeline, 0, PanelMotion.ActivePanelCount(motion));
                 }
                 else panelMotion.requested=false;
@@ -779,9 +781,9 @@ namespace RerunXR.Presentation
                 Manipulator.SetScaleLimits(Mathf.Min(theme.grabMinScale, .12f / Mathf.Max(.01f, workspaceBounds.size.magnitude)), theme.grabMaxScale);
             }
             SetTimelineTarget(center);
-            if(splats!=null)splats.enabled=motion.ContentReady;
-            if(volumes!=null)volumes.enabled=motion.ContentReady;
-            points.enabled = lines.enabled = meshes.enabled = depths.enabled = instances.enabled = voxels.enabled = grids.enabled = labels.enabled = motion.ContentReady;
+            if(splats!=null)splats.enabled=motion.ContentReady&&!motion.OpeningHeld;
+            if(volumes!=null)volumes.enabled=motion.ContentReady&&!motion.OpeningHeld;
+            points.enabled = lines.enabled = meshes.enabled = depths.enabled = instances.enabled = voxels.enabled = grids.enabled = labels.enabled = motion.ContentReady&&!motion.OpeningHeld;
             var sourceError=PresentationError??LiveSourceError;
             var reconnecting=ActiveLiveSource?.Phase==LiveSourcePhase.Connecting||ActiveLiveSource?.Phase==LiveSourcePhase.Reconnecting;
             MapBase.SetPresentation(center, radius, string.IsNullOrEmpty(sourceError) && Session != null && (!Ready || !motion.ContentReady||reconnecting), sourceError);
@@ -880,7 +882,7 @@ namespace RerunXR.Presentation
         }
         void BuildPanel()
         {
-            var anchor = new GameObject("Timeline anchor"); panelMotion = anchor.AddComponent<MotionSystem>(); panelMotion.theme = theme;panelMotion.ConfigureChoreography(MotionRole.Timeline);
+            var anchor = new GameObject("Timeline anchor"); panelMotion = anchor.AddComponent<MotionSystem>(); panelMotion.theme = theme;panelMotion.ConfigureChoreography(MotionRole.Timeline);motion.TimelineDriver=panelMotion;
             var forward = Vector3.ProjectOnPlane(view.transform.forward, Vector3.up).normalized;
             if (forward.sqrMagnitude < .1f) forward = Vector3.forward;
             panelMotion.Place(view.transform.position + forward * 1.15f - Vector3.up * .6f, Quaternion.LookRotation(forward).eulerAngles.y);

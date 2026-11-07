@@ -1,0 +1,32 @@
+{
+  "repository": "https://github.com/unitreerobotics/unitree_ros",
+  "revision": "41dec58c7a3ccb3050243ef16ac2ca74b2b0f9ca",
+  "source_sha256": {
+    "robots/go2_description/urdf/go2_description.urdf": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+    "LICENSE": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d",
+    "robots/go2_description/dae/base.dae": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64",
+    "robots/go2_description/dae/hip.dae": "8735e10617afe252cef0844c1d139d15bc6d4c653660d742fea9fe05c2704d8f",
+    "robots/go2_description/dae/thigh.dae": "a622381ae308897ff143b8bbf02f075457c342b22984205040424a5a983246fa",
+    "robots/go2_description/dae/calf.dae": "29872fa1a435b92bc2b395fdfa7f0aee26101db3c494681896bd4ef24ee7883c",
+    "robots/go2_description/dae/foot.dae": "ffbd95fd641866ce9bd277aa249b92dafc9148d70131fa2c52709a35ce5b710b",
+    "robots/go2_description/dae/thigh_mirror.dae": "c7bae0b0565c2aa4b7cc15a538d795e9153e0f10c821cc18429e92693172bdc6",
+    "robots/go2_description/dae/calf_mirror.dae": "79c66be7ed06760bd5001c067a1fb0ac517f639d8b1a5f89be471903b3f359e1"
+  },
+  "vertices": 337434,
+  "triangles": 112478,
+  "units": "metres",
+  "presentation": "URDF standing pose; 3mm vertex clustering; baked diffuse material/light",
+  "sensor_positions": {
+    "LiDAR": [
+      0,
+      0.27409973451021935,
+      0.293
+    ],
+    "Camera": [
+      0,
+      0.34409973451021936,
+      0.285
+    ]
+  },
+  "output_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00"
+}

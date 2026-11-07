@@ -72,7 +72,7 @@ namespace RerunXR.Spikes.Editor
                 }
                 Need(!TimelinePanel.StatusRect.Overlaps(TimelinePanel.RailRect)&&!TimelinePanel.TimeRect.Overlaps(TimelinePanel.RailRect),"timeline status or clock obscures scrubbing");
                 controls+=CheckLayout("table",TablePanelRenderer.PanelRect,new[]{TablePanelRenderer.TimelineInputRect,TablePanelRenderer.StartInputRect,TablePanelRenderer.EndInputRect,TablePanelRenderer.RangeButtonRect}.Concat(Enumerable.Range(0,7).Select(TablePanelRenderer.FooterButtonRect)));
-                controls+=CheckLayout("plot",SeriesPanelRenderer.PanelRect,new[]{SeriesPanelRenderer.PreviousLegendRect,SeriesPanelRenderer.NextLegendRect}.Concat(Enumerable.Range(0,4).Select(SeriesPanelRenderer.NavigationRect)));
+                controls+=CheckLayout("plot",SeriesPanelRenderer.PanelRect,SeriesPanelRenderer.ControlBounds);
                 controls+=CheckLayout("text",RecordedTextPanelRenderer.PanelRect,new[]{RecordedTextPanelRenderer.SearchRect}.Concat(Enumerable.Range(0,4).Select(RecordedTextPanelRenderer.FooterButtonRect)));
                 controls+=CheckLayout("graph",GraphPanelRenderer.PanelRect,Enumerable.Range(0,3).Select(GraphPanelRenderer.ToolbarRect));
                 controls+=CheckLayout("geo",GeoMapPanelRenderer.PanelRect,Enumerable.Range(0,3).Select(GeoMapPanelRenderer.ToolbarRect));
@@ -106,7 +106,7 @@ namespace RerunXR.Spikes.Editor
                 Click(browser,panel,browser.SourceRowRect(0));Need(selected?.EntityIndex==1,"row selected another source");
                 selected=null;Click(browser,panel,browser.SourceFocusRect(0));Need(selected?.EntityIndex==1&&!focused.HasValue,"removed Focus column still intercepts row selection");
                 PresentationKey? cameraSelection=null;browser.CameraAvailable=key=>key.EntityIndex==1;browser.CameraRequested+=key=>cameraSelection=key;browser.SetSelected(new PresentationKey(0,1));Click(browser,panel,(Rect)typeof(ReplayWorkspacePanels).GetProperty("CurrentCamera",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(browser)!);Need(cameraSelection?.EntityIndex==1,"selected-entity camera action did not invoke the original source");
-                uint secondPageFirst=(uint)browser.RowCapacity+1;Click(browser,panel,ReplayWorkspacePanels.NextPageRect);Click(browser,panel,browser.SourceVisibilityRect(0));
+                uint secondPageFirst=(uint)browser.RowCapacity+1;browser.ScrollSources(browser.RowCapacity);Click(browser,panel,browser.SourceVisibilityRect(0));
                 Need(browser.SourceVisible(1)&&!browser.SourceVisible(secondPageFirst),"paging did not keep eye controls bound to their displayed source");
                 Click(browser,panel,ReplayWorkspacePanels.PreviousPageRect);
                 var imageWindowObject=new GameObject("Visibility linked source",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));imageWindowObject.transform.SetParent(root.transform,false);imageWindowObject.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,"Spatial scene",new Vector2(720,540));PanelMotion.SetViewPersistenceKey(imageWindowObject.transform,0,"image");var linkedWindow=imageWindowObject.GetComponent<PanelWindowController>();

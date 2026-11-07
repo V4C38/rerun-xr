@@ -21,4 +21,4 @@ MonoBehaviour:
   settle: 0.45
   exit: 0.3
   xrScale: 1.6
-  titleBarHeight: 40
+  titleBarHeight: 48

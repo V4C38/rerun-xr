@@ -102,10 +102,14 @@ For a milestone or large change, follow this order:
 
 # Review media for user-review builds
 
-- Every build intended for the user's review must have one easy-to-find folder
-  under `/Volumes/M2_EXT_1/Development/Review Data` containing a short walkthrough
-  video and a few selected screenshots. Internal test builds do not require a
-  new review package.
+- Put the current walkthrough, selected screenshots and review metadata directly
+  in `/Volumes/M2_EXT_1/Development/Review Data`. Do not create review subfolders.
+  On each completed review, replace the usual `walkthrough.mp4` and remove obsolete
+  review files and folders after checking they are unused. Internal test builds
+  do not require new review media.
+- When the user requests video without an APK, run `scripts/dev run -- python3
+  scripts/create-review.py --video-only --keep-staging`. Do not build an APK.
+  Bind the inspected runtime and video hashes; APK checks apply only to APK reviews.
 - After build qualification, run `scripts/dev run -- python3 scripts/create-review.py`
   to create the review package without rebuilding or installing the APK.
 - Create and inspect the walkthrough video and selected screenshots BEFORE

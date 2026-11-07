@@ -35,7 +35,7 @@ namespace RerunXR.Spikes.Editor
             SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(10).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Need(bool value,string why){if(!value)throw new InvalidOperationException("MRI local replay: "+why);}
-        static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.Session?.IsLocal==true&&p.Session.PresentedRevision==p.Session.SceneRevision&&p.motion.Opacity>.99f;
+        static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.Session?.IsLocal==true&&p.Session.PresentedRevision==p.Session.SceneRevision&&p.motion.Opacity>.99f&&p.OpeningComplete;
         static TensorPanelRenderer Panel(WorkspacePresenter p)=>p.TensorPanels.Single();
         static void Click(WorkspacePresenter p,TensorPanelRenderer panel,Rect rect)
         {

@@ -333,9 +333,9 @@ system settings visits resume the existing session. A loaded replay is paused
 and retained until the user selects another recording. Skipping a restarted tour
 returns to the gallery without disposing that retained replay.
 
-All floating panels and both wrist surfaces use the same half-second smoothstep
-reveal: the top edge stays fixed, width stays full, and height grows from zero.
-Closing reverses it. Decorative reveal is separate from full panel pose and
+All floating panels and both wrist surfaces use the same half-second reveal:
+width expands during the first 150 ms at one-percent height, then height expands
+over 350 ms. The top-centre stays fixed; closing reverses the sequence. Decorative reveal is separate from full panel pose and
 input becomes available after opening. Panel and timeline follow share a
 1.2-second positional spring response, a one-second facing response, and the
 same 0.8 m/s positional cap. Home continuously follows horizontal head direction
@@ -343,7 +343,10 @@ at 0.7 m, 0.12 m below eye height. A manual grab disables Home following until
 Pin; changing pages or reopening Home preserves that session placement.
 
 Hover fills the entire control in 100 ms and retracts in 75 ms. Frame control
-bars use the same effect. A separate soft gaze spot provides at most a ten-percent
+bars use the same effect. Window chrome additionally fades in over 120 ms on
+window hover, holds for one second after unhover, and fades out over 180 ms.
+Hover bounds include the external controls and a 15 mm margin. Captured
+manipulation keeps chrome visible; minimized restore surfaces remain visible. A separate soft gaze spot provides at most a ten-percent
 brightness lift on UI surfaces, independent of the captured interaction ray.
 The grab circle uses neutral black/grey/white feedback. Its scaling gate keeps
 its bounce, while model preview is capped at half a percent; actual scale still
@@ -354,3 +357,45 @@ buttons. Its scrub rail, playback, loop, speed, Live, Fit, All and view visibili
 remain. ARKit's default camera-position plot is above depth. Window action
 buttons grow with distance up to 150 percent, preserving caption/icon ratios.
 Control strokes share their physical width and have rounded, joined ends.
+
+
+## November presentation update
+
+Recording opening reveals 3D data at its final position, then the timeline,
+then the remaining panels. The tutorial waits for this sequence to complete.
+Normal step changes retract guidance over 180 ms before showing the next target.
+The drag step is followed by “Scale the 3D data”, requiring a real ten-percent
+scale change and release. Camera and Recorded entities steps require a continuous 750 ms look;
+head direction substitutes when eye tracking is unavailable. Persistent Skip is
+above the tracking notification, which remains available during the tour.
+
+The immersive introduction plays seconds 12–18 of the original Go2 recording at
+10 fps, with a rolling half-second of scans capped at 50,000 points per frame.
+It retains original point colours and metre units, uses a fixed middle-segment
+origin and floor, and streams into a reusable mesh. Its binary frame data and
+source provenance are regenerated with `prepare-onboarding-assets.py`.
+The startup backdrop separately uses 1,280 soft, individually revealed points
+with muted height colours. Startup audio uses rounded C-major notes. These
+presentation changes do not establish headset comfort or perceived audio quality.
+
+
+The invitation and robot introduction use `NarrativeScreen`, a reusable centred
+text/actions composition that follows the user with the menu's horizontal head
+framing. Its optional hero slot accepts 3D content. Go2 uses a pinned official
+Unitree URDF/DAE model with illustrative camera/LiDAR callouts and a retained
+BSD-3-Clause licence. Regenerate it with `scripts/prepare-go2-model.py`; the
+illustration is a real Unity render made by `Go2ArtworkBake.Run`.
+Every opening of the bundled Go2 sample shows this introduction, including
+openings outside the tutorial. The recording stays hidden during the robot and
+three-second “what it sees” narration, then uses the workspace opening sequence.
+The existing persistent tour-skip control becomes “Skip intro” during standalone
+introductions; skipping reveals the selected recording without closing it.
+
+Time-series panels now expose only icon-labelled Track time and All actions.
+Their plot area expands into the removed navigation row. Recorded entities keeps
+Filter and separates Windows with a divider and extra spacing; source rows use
+pinch-drag, mouse wheel or controller vertical-axis scrolling instead of Later.
+README panels use bounded paper-like document flow with headings, paragraphs,
+local embedded figures and scrolling. Bundled examples have illustrations;
+Go2's robot image sits directly below its headline. Recorded document text is
+preserved, and switching to ordinary documents restores the original row UI.

@@ -19,7 +19,7 @@ namespace RerunXR.Presentation.Editor
         public static int Verify(string output)
         {
             RecordedPanelFontAssets.Ensure();var root=new GameObject("Independent recorded panel GPU source");var cameraRoot=new GameObject("Recorded panel verification camera");var camera=cameraRoot.AddComponent<Camera>();
-            camera.transform.position=new Vector3(0,0,-10);camera.orthographic=true;camera.orthographicSize=1.5f;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.cullingMask=1<<29;
+            camera.transform.position=new Vector3(0,0,-10);camera.orthographic=true;camera.orthographicSize=1.8f;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.cullingMask=1<<29;
             var target=new RenderTexture(720,336,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;
             Texture2D image=null;
             try {
@@ -34,7 +34,7 @@ namespace RerunXR.Presentation.Editor
                 Canvas.ForceUpdateCanvases();camera.Render();image=Read(target);
                 Color Sample(float x,float y){var pixel=camera.WorldToScreenPoint(root.transform.TransformPoint(new Vector3(x,y,0)));return image.GetPixel(Mathf.Clamp(Mathf.RoundToInt(pixel.x),0,image.width-1),Mathf.Clamp(Mathf.RoundToInt(pixel.y),0,image.height-1));}
                 // Golden y extent[-1,15],5%padding gives[-1.8,15.8].
-                float Y(float value)=>-90+(value+1.8f)/17.6f*236;
+                float Y(float value)=>-160+(value+1.8f)/17.6f*306;
                 Directory.CreateDirectory(Path.GetDirectoryName(output));File.WriteAllBytes(output,image.EncodeToPNG());
                 var band=Sample(32.5f,Y(2));var trace=Sample(32.5f,Y(6));
                 Need(band.g>band.r*1.5f&&band.g>.03f,"uncertainty band has no actual pixels");

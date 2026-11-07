@@ -20,6 +20,10 @@ namespace RerunXR.Presentation
         Text collapsedTitle,minimizeLabel,primaryLabel,backLabel;CameraActionGraphic cameraIcon;
         Action customClose,primaryAction,backAction;Func<bool> primaryEnabled;
         PanelReveal controlsReveal;
+        float hoverUntil,hoverAlpha;int hoverFrame=-1;
+        public float ControlsOpacity=>hoverAlpha;
+        public void EvaluateHoverAt(float now,float deltaTime){hoverAlpha=Mathf.MoveTowards(hoverAlpha,Minimized||Captured||TutorialEmphasis||now<hoverUntil?1:0,deltaTime/(now<hoverUntil||Captured||TutorialEmphasis?.12f:.18f));}
+        public bool TutorialEmphasis;
         bool sourceVisible=true,standalone,hovered;
         Handle capture;
         public bool Closed {get;private set;}
@@ -127,12 +131,14 @@ namespace RerunXR.Presentation
             if(chrome==null||widgets==null||target==null)return;
             if(anchor==null)anchor=target.GetComponent<PanelGrabAnchor>();
             if(standalone)MenuOverlay.Apply(widgets.transform);
-            Layout();widgets.transform.SetPositionAndRotation(target.position,target.rotation);float fullScale=Mathf.Max(.000001f,target.lossyScale.x);widgets.transform.localScale=Vector3.one*fullScale;
+            Layout();widgets.transform.SetPositionAndRotation(target.position,target.rotation);float fullScale=Mathf.Max(.000001f,anchor?.Driver?.PresentedScale??target.lossyScale.x);widgets.transform.localScale=Vector3.one*fullScale;
             var top=target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0));widgets.transform.position=top-target.up*(chrome.PanelSize.y*.5f*fullScale);
             bool show=Available&&!Closed;
             var driver=anchor?.Driver;
             controlsReveal.SetVisible(show);controlsReveal.Apply(Minimized?60:chrome.PanelSize.y,Application.isPlaying?Time.unscaledDeltaTime:RerunTheme.PanelRevealSeconds);windowCanvas.enabled=show||controlsReveal.Progress>0;
-            if(driver!=null&&show&&!Minimized){widgets.transform.SetPositionAndRotation(target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0))-target.up*(chrome.PanelSize.y*.5f*fullScale),target.rotation);widgets.transform.localScale=Vector3.one*fullScale;PanelReveal.ApplyProgress(widgets.transform,chrome.PanelSize.y,driver.Opacity);windowCanvas.enabled=driver.Visibility!=WorkspaceVisibility.Hidden;}
+            if(driver!=null&&show&&!Minimized){widgets.transform.SetPositionAndRotation(target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0))-target.up*(chrome.PanelSize.y*.5f*fullScale),target.rotation);widgets.transform.localScale=Vector3.one*fullScale;PanelReveal.ApplyProgress(widgets.transform,chrome.PanelSize.y,driver.RevealPhase);windowCanvas.enabled=driver.Visibility!=WorkspaceVisibility.Hidden;}
+            if(hoverFrame!=Time.frameCount){hoverFrame=Time.frameCount;if(Application.isPlaying)EvaluateHoverAt(Time.unscaledTime,Time.unscaledDeltaTime);else hoverAlpha=1;}
+            var hoverGroup=widgets.GetComponent<CanvasGroup>();if(hoverGroup!=null)hoverGroup.alpha*=hoverAlpha;
             if(targetCanvas!=null&&(Closed||Minimized)&&((anchor?.Driver?.Visibility??WorkspaceVisibility.Hidden)==WorkspaceVisibility.Hidden||!Application.isPlaying))targetCanvas.enabled=false;
             if(!show&&Captured)Release();
         }
@@ -193,6 +199,10 @@ namespace RerunXR.Presentation
             foreach(var window in windows)
             {
                 if(window==null||window.widgets==null)continue;
+                if(window.Available&&!window.Closed&&new Plane(window.target.forward,window.target.position).Raycast(ray,out var hoverDistance)&&hoverDistance>=0&&hoverDistance<=5&&hoverDistance<=front+.0001f){
+                    var point=(Vector2)window.target.InverseTransformPoint(ray.GetPoint(hoverDistance));var size=window.chrome.PanelSize;float padding=.015f/Mathf.Max(.000001f,window.target.lossyScale.x);
+                    var area=new Rect(-size.x/2,-size.y/2,size.x,size.y);foreach(var bounds in new[]{window.MoveRect,window.LeftResizeRect,window.RightResizeRect,window.CloseRect,window.PinRect,window.BackRect,window.PrimaryRect})area=Rect.MinMaxRect(Mathf.Min(area.xMin,bounds.xMin),Mathf.Min(area.yMin,bounds.yMin),Mathf.Max(area.xMax,bounds.xMax),Mathf.Max(area.yMax,bounds.yMax));area=RerunPanelChrome.Inset(area,-padding);if(area.Contains(point))window.hoverUntil=Time.unscaledTime+1;
+                }
                 var handle=Handle.None;
                 if(window==nearest&&distance<=front+.0001f)window.Hit(ray,out handle,out _);
                 window.drag.color=handle==Handle.Move?window.theme.hover:window.theme.textSubdued;

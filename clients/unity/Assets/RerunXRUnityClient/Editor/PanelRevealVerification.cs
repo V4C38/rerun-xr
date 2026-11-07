@@ -21,17 +21,17 @@ namespace RerunXR.Spikes.Editor
                     var top=center+Vector3.up*.05f;
                     for(int i=1;i<=50;i++){
                         motion.EvaluateAt(i*.01);Need(Vector3.Distance(rect.TransformPoint(new Vector3(0,50,0)),top)<.00001f,"top edge moved");
-                        Need(Mathf.Abs(rect.lossyScale.x-scale)<.000001f,"width changed");
+                        var dimensions=PanelReveal.ScaleAt(i*.02f);Need(Mathf.Abs(rect.lossyScale.x-scale*Mathf.Max(.00001f,dimensions.x))<.000001f,"horizontal phase differs");Need(Mathf.Abs(rect.lossyScale.y-scale*dimensions.y)<.000001f,"vertical phase differs");
                         if(i==25)Need(Mathf.Abs(motion.Opacity-.5f)<.0001f,"midpoint differs from the global curve");
                     }
                     Need(motion.Visibility==WorkspaceVisibility.Shown&&motion.Interactive,"not shown after half a second");
-                    motion.requested=false;for(int i=51;i<=100;i++)motion.EvaluateAt(i*.01);
+                    motion.requested=false;for(int i=51;i<=100;i++){motion.EvaluateAt(i*.01);var dimensions=PanelReveal.ScaleAt(1-(i-50)*.02f);Need(Mathf.Abs(rect.lossyScale.x-scale*Mathf.Max(.00001f,dimensions.x))<.000001f,"exit horizontal sequence differs");Need(Mathf.Abs(rect.lossyScale.y-scale*dimensions.y)<.000001f,"exit vertical sequence differs");}
                     Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
                 }finally{UnityEngine.Object.DestroyImmediate(root);}
             }
             var stackRoot=new GameObject("Camera stack proof");
             try{
-                var workspace=stackRoot.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;
+                var workspace=stackRoot.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;for(int i=0;i<100;i++)workspace.EvaluateAt(i*.1);
                 PanelMotion.SetPreferenceViews(JObject.Parse("{\"views\":[{\"view_id\":3,\"class\":\"Depth\",\"name\":\"Depth\"},{\"view_id\":4,\"class\":\"TimeSeries\",\"name\":\"Camera position\"}],\"xr_camera_stack\":[3,4]}"));
                 MotionSystem Panel(uint id,string role){var go=new GameObject(role,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));go.transform.SetParent(stackRoot.transform,false);go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,role,new Vector2(640,480));PanelMotion.SetViewPersistenceKey(go.transform,id,role);go.GetComponent<PanelGrabAnchor>().SendMessage("OnEnable");var driver=PanelMotion.Apply(go.transform,workspace,Vector3.zero,Quaternion.identity,.001f,true);driver.enabled=false;return driver;}
                 var depth=Panel(3,"depth");var plot=Panel(4,"plot");

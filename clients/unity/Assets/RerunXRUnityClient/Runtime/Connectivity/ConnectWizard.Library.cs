@@ -52,7 +52,7 @@ namespace RerunXR.Presentation.Connectivity
             Preview("Rerun hero",Resources.Load<Texture2D>("RerunXR/Brand/MenuHero"),new Rect(-452,114,904,240));
             var veil=Preview("Hero readability",Texture2D.whiteTexture,new Rect(-452,114,904,240));veil.material=new Material(Resources.Load<Shader>("MenuHeroVeil"));veil.gameObject.AddComponent<OwnedUiMaterial>().Value=veil.material;
             var logo=Preview("Rerun wordmark",Resources.Load<Texture2D>("RerunXR/Brand/RerunWordmark"),new Rect(-420,245,260,63));logo.uvRect=new Rect(0,0,1,1);
-            var tagline=Label("The Data Layer\nfor Physical AI",new Rect(-420,144,450,84));tagline.fontSize=26;tagline.color=theme.textStrong;
+            var tagline=Label("The Data Layer for Physical AI",new Rect(-420,168,700,60));tagline.fontSize=26;tagline.color=theme.textStrong;
             Button("preferences","Settings",new Rect(280,274,148,60),()=>Show("settings"));
             var heading=Label("Explore a replay",new Rect(-452,64,600,44));heading.fontSize=26;heading.color=theme.textStrong;
             var mask=new GameObject("Replay carousel",typeof(RectTransform),typeof(RectMask2D));mask.transform.SetParent(content,false);var maskRect=mask.GetComponent<RectTransform>();maskRect.anchoredPosition=new Vector2(0,-58);maskRect.sizeDelta=new Vector2(904,240);pageObjects.Add(mask);
@@ -67,9 +67,9 @@ namespace RerunXR.Presentation.Connectivity
                 var detail=Label(Duration(example.DurationSeconds)+" · Offline",new Rect(x+16,y+12,408,28));detail.fontSize=16;detail.color=theme.text;
                 foreach(var item in pageObjects.Skip(start).ToArray())if(item.transform.parent==content)item.transform.SetParent(carouselTrack,false);
             }
-            Button("carousel-left","‹",new Rect(-452,-258,72,60),()=>{if(carouselIndex>0){carouselIndex--;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
-            Button("local-library","All replays",new Rect(-364,-258,728,60),()=>Show("local-library"));
-            Button("carousel-right","›",new Rect(380,-258,72,60),()=>{if(carouselIndex<examples.Length-2){carouselIndex++;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
+            Button("carousel-left","‹",new Rect(-452,-258,112,60),()=>{if(carouselIndex>0){carouselIndex--;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
+            Button("local-library","All replays",new Rect(-324,-258,648,60),()=>Show("local-library"));
+            Button("carousel-right","›",new Rect(340,-258,112,60),()=>{if(carouselIndex<examples.Length-2){carouselIndex++;carouselStarted=Time.unscaledTime;carouselFrom=carouselOffset;}});
             Button("connect-rerun","Connect to Rerun Desktop",new Rect(-452,-350,904,64),()=>Show("connect"));
             UpdateCarousel(true);
         }

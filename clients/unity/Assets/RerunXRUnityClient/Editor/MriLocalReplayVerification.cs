@@ -113,10 +113,11 @@ namespace RerunXR.Spikes.Editor
                 if(!Settled(p)||++stable<4)return;
                 if(stage==1)
                 {
+                    RerunXR.Presentation.Editor.VolumeRenderingVerification.Verify(p.volumeUpload);
                     var entity=p.Session.Scene.Representations.Single(e=>e.kind=="volume");originalVolume=entity.blob_ids.Single();identity=p.LocalPackageIdentity;cursor=p.Session.Timeline.Current.t;VerifyGpu(p);
                     var panel=Panel(p);p.GetComponent<TimelinePointerInput>().enabled=false;brainPixels+=CaptureShader(panel,"original-mri-initial-slice.png");CaptureWorkspace(p,"original-mri-workspace.png");
                     hiddenDimension=(int)((JArray)panel.Parameters.Selection["sliders"])[0];int old=(int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()];expectedIndex=Math.Min((int)panel.Parameters.Dimensions[hiddenDimension]["size"]-1,old+1);
-                    Click(p,panel,panel.ControlBounds[9]);stage=2;stable=0;return;
+                    Need(p.Timeline.LayerNavigation,"MRI bottom transport did not switch to layers");var rail=TimelinePanel.RailRect;float fraction=expectedIndex/(float)(panel.LayerCount-1);var point=p.Timeline.transform.TransformPoint(new Vector3(rail.x+rail.width*fraction,rail.center.y,0));var ray=new Ray(point-p.Timeline.transform.forward*.1f,p.Timeline.transform.forward);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);Need(p.Timeline.Captured,"bottom layer slider did not capture input");input.SubmitRay(ray,false);Need(!p.Timeline.Captured,"bottom layer slider did not release");stage=2;stable=0;return;
                 }
                 if(stage==2)
                 {

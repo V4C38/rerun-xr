@@ -126,7 +126,7 @@ def main():
     assert any(f.get('point_draws',0)>0 and f.get('menu_stage')==10 for f in frames), 'Normal replay has no LiDAR draw submission'
     menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
     assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
-    assert len(frames) >= 100 and len(capture['chapters']) == 3, 'Walkthrough sections are incomplete'
+    assert len(frames) >= 100 and len(capture['chapters']) >= 7, 'Walkthrough sections are incomplete'
     total=len(frames)/30.0
     chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
     video=output/'walkthrough.mp4'

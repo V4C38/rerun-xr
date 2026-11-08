@@ -19,10 +19,10 @@ namespace RerunXR.Presentation
             AddLogo("RerunWordmark",new Rect(-240,-30,372,90));AddLogo("XRWordmark",new Rect(138,-30,168,90));
             var glow=new GameObject("Brand gradient strokes",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));glow.transform.SetParent(logoRoot.transform,false);glow.transform.SetAsFirstSibling();var image=glow.GetComponent<RawImage>();image.rectTransform.sizeDelta=new Vector2(850,500);image.material=new Material(Resources.Load<Shader>("StartupStrokes"));materials.Add(image.material);image.raycastTarget=false;
             BuildBackdrop(logoRoot.transform);
-            audioSource=gameObject.AddComponent<AudioSource>();audioSource.clip=Resources.Load<AudioClip>("RerunXR/Brand/Startup");audioSource.spatialBlend=0;audioSource.playOnAwake=false;audioSource.volume=.65f;
+            audioSource=gameObject.AddComponent<AudioSource>();audioSource.clip=Resources.Load<AudioClip>("RerunXR/Brand/Startup");audioSource.spatialBlend=0;audioSource.playOnAwake=false;audioSource.volume=1f;
         }
         void AddLogo(string name,Rect rect){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));go.transform.SetParent(logoRoot.transform,false);var image=go.GetComponent<RawImage>();image.texture=Resources.Load<Texture2D>("RerunXR/Brand/"+name);image.material=logoMaterial;image.rectTransform.anchoredPosition=rect.center;image.rectTransform.sizeDelta=rect.size;image.raycastTarget=false;}
-        public void BeginBoot(){audioSource.Stop();audioSource.loop=false;audioSource.volume=.65f;audioSource.Play();}
+        public void BeginBoot(){audioSource.Stop();audioSource.loop=false;audioSource.volume=1f;audioSource.Play();}
         public void Boot(float seconds){logoRoot.SetActive(seconds<3.5f);float appear=Mathf.SmoothStep(0,1,seconds/2f),exit=1-Mathf.SmoothStep(0,1,seconds-2.5f);logoGroup.alpha=appear*exit;logoMaterial.SetFloat("_Progress",appear);foreach(var material in materials){material.SetFloat("_TimeProgress",seconds/2.5f);material.SetFloat("_Opacity",appear*(1-Mathf.SmoothStep(0,1,(seconds-2f)/.75f)));}logoRoot.transform.localScale=Vector3.one*(.001f*Mathf.Lerp(.985f,1,appear));}
         void BuildBackdrop(Transform parent){
             var asset=Resources.Load<TextAsset>("RerunXR/Brand/StartupPoints");

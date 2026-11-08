@@ -78,8 +78,14 @@ namespace RerunXR.Presentation
             catch(OperationCanceledException){}catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
             finally{if(Session==session)sendingTensorControl=false;}
         }
+        float VolumeVisibleHeight()
+        {
+            var layer=tensorPanels.Values.FirstOrDefault(panel=>panel.HasLayers);
+            return layer==null||layer.LayerCount<=1?1:layer.LayerIndex/(float)(layer.LayerCount-1);
+        }
         void UpdateTensorPanels()
         {
+            if(volumes!=null&&volumes.VisibleHeightFractionProvider==null)volumes.VisibleHeightFractionProvider=VolumeVisibleHeight;
             int order=0;foreach(var panel in tensorPanels.Values.OrderBy(p=>p.ViewId)){
                 bool visible=motion.Visibility!=WorkspaceVisibility.Hidden&&(WorkspacePanels==null||WorkspacePanels.VisibleViews.Contains(panel.ViewId));float scale=.000625f*theme.xrScale;var position=new Vector3(.4f,.35f,0);
                 if(WorkspacePanels!=null&&WorkspacePanels.TryGetViewRect(panel.ViewId,out var rect)){visible&=rect.width>0&&rect.height>0;position=new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0);scale=Mathf.Min(rect.width*1.6f/720,rect.height*.9f/580)*.94f;}

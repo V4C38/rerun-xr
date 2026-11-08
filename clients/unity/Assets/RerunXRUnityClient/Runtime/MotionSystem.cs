@@ -78,7 +78,7 @@ namespace RerunXR.Presentation
             rotation.Reset(targetRotation);initialized=true;
             last=transition=Time.realtimeSinceStartupAsDouble;observedRequest=requested;
             transform.SetPositionAndRotation(position,fullRotation?rotation.Value:orientation);
-            transform.localScale=Vector3.one*(float)scale.Value;
+            transform.localScale=Vector3.one*.00001f;
         }
         public void RestartReveal(){revealPhase=0;}
         void OnEnable() { if(role!=MotionRole.Workspace)revealPhase=0;last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
@@ -151,7 +151,7 @@ namespace RerunXR.Presentation
             transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*PresentedScale;
             if(role==MotionRole.Workspace&&contentReveal>=0){
-                contentReveal=Mathf.MoveTowards(contentReveal,1,(float)elapsed/RerunTheme.PanelRevealSeconds);
+                contentReveal=Mathf.MoveTowards(contentReveal,1,(float)elapsed/.9f);
                 transform.localScale*=Mathf.Max(.00001f,PanelReveal.Ease(contentReveal));
             }
             if(role==MotionRole.Workspace)panelsReady=ContentReady&&requested&&(contentReveal<0||contentReveal>=1)&&Visibility==WorkspaceVisibility.Shown;

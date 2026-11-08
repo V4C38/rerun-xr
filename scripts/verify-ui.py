@@ -48,7 +48,7 @@ def main():
                 print((output/(name+'.log')).read_text()[-12000:])
                 return result.returncode
         if 'onboarding' in args.checks.split(','):
-            for name,method in [('onboarding','Run'),('onboarding-skip','RunSkip')]:
+            for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
                 log=output/(name+'.log')
                 result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],timeout=360)
                 if result.returncode:

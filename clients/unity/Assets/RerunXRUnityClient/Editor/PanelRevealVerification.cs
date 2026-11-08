@@ -20,12 +20,12 @@ namespace RerunXR.Spikes.Editor
                     var center=new Vector3(0,1,1);const float scale=.001f;motion.SetFullPose(center,Quaternion.identity,scale);motion.SetInitialScale(scale);motion.Place(center,0);motion.EvaluateAt(0);
                     var top=center+Vector3.up*.05f;
                     for(int i=1;i<=50;i++){
-                        motion.EvaluateAt(i*.01);Need(Vector3.Distance(rect.TransformPoint(new Vector3(0,50,0)),top)<.00001f,"top edge moved");
+                        motion.EvaluateAt(i*.02*RerunTheme.PanelRevealSeconds);Need(Vector3.Distance(rect.TransformPoint(new Vector3(0,50,0)),top)<.00001f,"top edge moved");
                         var dimensions=PanelReveal.ScaleAt(i*.02f);Need(Mathf.Abs(rect.lossyScale.x-scale*Mathf.Max(.00001f,dimensions.x))<.000001f,"horizontal phase differs");Need(Mathf.Abs(rect.lossyScale.y-scale*dimensions.y)<.000001f,"vertical phase differs");
                         if(i==25)Need(Mathf.Abs(motion.Opacity-.5f)<.0001f,"midpoint differs from the global curve");
                     }
                     Need(motion.Visibility==WorkspaceVisibility.Shown&&motion.Interactive,"not shown after half a second");
-                    motion.requested=false;for(int i=51;i<=100;i++){motion.EvaluateAt(i*.01);var dimensions=PanelReveal.ScaleAt(1-(i-50)*.02f);Need(Mathf.Abs(rect.lossyScale.x-scale*Mathf.Max(.00001f,dimensions.x))<.000001f,"exit horizontal sequence differs");Need(Mathf.Abs(rect.lossyScale.y-scale*dimensions.y)<.000001f,"exit vertical sequence differs");}
+                    motion.requested=false;for(int i=51;i<=100;i++){motion.EvaluateAt(i*.02*RerunTheme.PanelRevealSeconds);var dimensions=PanelReveal.ScaleAt(1-(i-50)*.02f);Need(Mathf.Abs(rect.lossyScale.x-scale*Mathf.Max(.00001f,dimensions.x))<.000001f,"exit horizontal sequence differs");Need(Mathf.Abs(rect.lossyScale.y-scale*dimensions.y)<.000001f,"exit vertical sequence differs");}
                     Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
                 }finally{UnityEngine.Object.DestroyImmediate(root);}
             }
@@ -39,6 +39,15 @@ namespace RerunXR.Spikes.Editor
                     var dimensions=PanelReveal.ScaleAt(phase,480);if(phase<=.3f)Need(Mathf.Abs(dimensions.y-.1f)<.00001f,"body opened before header width completed");
                 }
             }finally{UnityEngine.Object.DestroyImmediate(headerProof);}
+            foreach(var entry in new[]{new[]{.25f,.5f},new[]{.5f,.5f},new[]{.8f,.8f},new[]{1.2f,1.2f},new[]{1.5f,1.5f},new[]{2f,1.5f}})
+                Need(Mathf.Approximately(TutorialScaleRange.Clamp(.07f*entry[0],.07f),.07f*entry[1]),"tutorial scale range changed an in-range value or failed to clamp");
+            var previewHead=new GameObject("Preview interaction proof");
+            try{
+                var preview=new Go2PreviewInteraction();var bounds=new Bounds(Vector3.forward,Vector3.one*.5f);var ray=new Ray(Vector3.zero,Vector3.forward);
+                preview.Pointer(ray,false,bounds,previewHead.transform);preview.Advance(.18f);Need(Mathf.Abs(preview.HoverScale-1.03f)<.00001f,"preview hover is not three percent");
+                preview.Pointer(ray,true,bounds,previewHead.transform);Need(preview.Captured,"preview did not capture");float before=preview.Yaw;ray.origin+=Vector3.right*.1f;preview.Pointer(ray,true,bounds,previewHead.transform);for(int i=0;i<30;i++)preview.Advance(1f/30);Need(Mathf.Abs(Mathf.DeltaAngle(before,preview.Yaw))>10,"preview drag did not rotate");
+                preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Advance(.25f);Need(!preview.Captured&&Mathf.Abs(preview.HoverScale-1)<.00001f,"preview release did not restore hover scale");
+            }finally{UnityEngine.Object.DestroyImmediate(previewHead);}
             var stackRoot=new GameObject("Camera stack proof");
             try{
                 var workspace=stackRoot.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;for(int i=0;i<100;i++)workspace.EvaluateAt(i*.1);

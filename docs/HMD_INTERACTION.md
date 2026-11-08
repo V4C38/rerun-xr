@@ -430,3 +430,54 @@ while their sources are visible. The Go2 model camera callout uses the official
 front-camera joint above LiDAR, at the small nose lens. Base rotation strokes
 start disabled and receive geometry in LateUpdate as well as before rendering,
 so a manually rendered review cannot display their default uninitialized line.
+
+
+## Example context and interaction update
+
+The shared narrative screen presents a headline, smaller explanatory text and an
+optional cutout illustration. Go2 instead uses the pinned 3D model. Camera callout
+resolution and approximate cadence come from delivered calibration and recorded
+image activity, rather than nominal hardware specifications. Text screens share
+a fading ambient sound bed; startup has additional gain and scaling has a quieter
+cue. XR companion letter spacing overlaps X and R slightly.
+
+The Go2 preview uses one-handed horizontal drag to rotate about its upright axis.
+The input router retains capture; `Go2PreviewInteraction` owns yaw and hover state,
+and `Go2Introduction` applies the resulting visual transforms. Hover increases
+scale by three percent with easing. Automatic rotation pauses during hover and
+drag, then resumes after two idle seconds. Hiding or cancelling releases capture;
+a fresh introduction resets its starting orientation.
+
+The tutorial keeps an opaque black-to-dark-grey sky gradient, independently of
+the saved background preference. Background changes blend over 600 ms. Recording
+capture forces this gradient and restores its temporary override on completion.
+Hardware passthrough is enabled before revealing it and disabled after the
+background becomes opaque.
+
+After grabbing and scaling, the tutorial settles values below 50 percent up to
+50 percent and values above 150 percent down to 150 percent of the Scale-step
+entry scale. Values inside that inclusive range are preserved. It reveals the camera and other
+panels while holding Recorded entities back. Camera gaze precedes Play. The
+moving robot receives a five-second playback focus before Recorded entities
+appears and the remaining tour continues. Subject captions read “Unitree Go2
+robot” and “Phone Camera”; ordinary example openings receive them too. The first
+robot gaze can advance while its annotation remains for three seconds.
+
+Highlight entrance uses a drawn shape, then a drawn leader, then a label expanding
+from its left edge. Shared timing functions avoid independent entrance schedules.
+Example metadata, presentation state, input capture, background blending, audio
+lifecycle and geometry rendering retain separate owners. Presentation eligibility
+is read from the active phase and completed data/reveal state.
+
+MRI uses bottom layer navigation instead of playback controls. Its index reads
+through the existing tensor slice parameters and sends requests through the same
+bounded control path. The selected normalized layer fraction also clips the 3D
+volume to that fraction of its displayed height, keeping the bottom portion.
+Both normal and adaptive ray marching use the same affine height plane. The
+original volume texture, geometry clock, source values and framing bounds remain
+intact. GPU checks cover empty, one-third and full visibility, rotated/reflected
+transforms, adaptive rendering, and original scalar fidelity.
+
+The walkthrough includes standalone Go2, ARKit, URDF and MRI sections after the
+startup, guided tour and normal main-menu navigation. These are production Unity
+renders with scripted input and captured application audio, not headset footage.

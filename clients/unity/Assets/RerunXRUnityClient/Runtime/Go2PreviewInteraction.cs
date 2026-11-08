@@ -1,0 +1,18 @@
+using UnityEngine;
+namespace RerunXR.Presentation {
+ public sealed class Go2PreviewInteraction {
+  public bool Captured {get;private set;}
+  public float Yaw {get;private set;}=145;
+  public float HoverScale {get;private set;}=1;
+  float targetYaw=145,velocity,autoSpeed=8,idle;bool previousHeld,hovered;Plane dragPlane;Vector3 dragStart,dragRight;float initialYaw,width;
+  public bool Pointer(Ray ray,bool held,Bounds bounds,Transform head){
+   bool hit=bounds.IntersectRay(ray,out var distance);hovered=hit||Captured;
+   if(held&&!previousHeld&&hit){Captured=true;dragPlane=new Plane(head.forward,ray.GetPoint(distance));dragStart=ray.GetPoint(distance);dragRight=head.right;initialYaw=targetYaw;width=Mathf.Max(.1f,bounds.size.magnitude*.6f);}
+   if(Captured&&held&&dragPlane.Raycast(ray,out var d))targetYaw=initialYaw-Vector3.Dot(ray.GetPoint(d)-dragStart,dragRight)/width*180;
+   bool consumed=Captured||hit;if(!held)Captured=false;previousHeld=held;return consumed;
+  }
+  public void Advance(float dt){idle=hovered?0:idle+dt;autoSpeed=Mathf.MoveTowards(autoSpeed,!hovered&&idle>=2?8:0,dt*40);targetYaw+=autoSpeed*dt;Yaw=Mathf.SmoothDampAngle(Yaw,targetYaw,ref velocity,.18f,180,dt);HoverScale=Mathf.MoveTowards(HoverScale,hovered?1.03f:1,dt*.03f/(hovered?.18f:.25f));}
+  public void Reset(){Cancel();Yaw=targetYaw=145;velocity=0;autoSpeed=8;HoverScale=1;}
+  public void Cancel(){Captured=previousHeld=hovered=false;idle=0;}
+ }
+}

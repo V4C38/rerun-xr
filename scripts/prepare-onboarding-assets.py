@@ -11,14 +11,14 @@ def branding(output):
     (output/'RerunWordmark.svg').write_bytes(source)
     cairosvg.svg2png(bytestring=source,write_to=str(output/'RerunWordmark.png'),output_width=1488,output_height=360)
     # XR companion uses the wordmark's straight cuts, stroke weight and chamfered corners.
-    xr=b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 27.8 15"><path fill="white" d="M0 0h3.3l3.6 5.1L10.5 0h3.3L8.55 7.5 13.8 15h-3.3L6.9 9.9 3.3 15H0l5.25-7.5zM14.6 0h7.2l4.2 4.2v3.1l-3 3.05 4.8 4.65h-4.5l-4.15-4.1H17.9V15h-3.3zm3.3 2.85V8h3.25l1.55-1.55V4.4l-1.55-1.55z"/></svg>'
+    xr=b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 27.8 15"><path fill="white" d="M0 0h3.3l3.6 5.1L10.5 0h3.3L8.55 7.5 13.8 15h-3.3L6.9 9.9 3.3 15H0l5.25-7.5z"/><path fill="white" transform="translate(-1.2 0)" d="M14.6 0h7.2l4.2 4.2v3.1l-3 3.05 4.8 4.65h-4.5l-4.15-4.1H17.9V15h-3.3zm3.3 2.85V8h3.25l1.55-1.55V4.4l-1.55-1.55z"/></svg>'
 
     (output/'XRWordmark.svg').write_bytes(xr)
     cairosvg.svg2png(bytestring=xr,write_to=str(output/'XRWordmark.png'),output_width=692,output_height=360)
     rate=48000;t=np.arange(rate*3.5)/rate
     # Deep, restrained operating-system boot chord. This is played once.
     env=(1-np.exp(-t/.28))*np.exp(-t/.95)*np.minimum(1,np.maximum(0,(3.5-t)/.8))
-    hum=.13*env*(np.sin(2*math.pi*98*t)+.30*np.sin(2*math.pi*147*t)+.12*np.sin(2*math.pi*196*t))
+    hum=.1686*env*(np.sin(2*math.pi*98*t)+.30*np.sin(2*math.pi*147*t)+.12*np.sin(2*math.pi*196*t))
     stereo=np.column_stack([hum,hum])
     with wave.open(str(output/'Startup.wav'),'wb') as f:
         f.setnchannels(2);f.setsampwidth(2);f.setframerate(rate);f.writeframes((stereo*32767).astype('<i2').tobytes())

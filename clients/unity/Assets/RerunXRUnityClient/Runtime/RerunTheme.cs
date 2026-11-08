@@ -8,14 +8,14 @@ namespace RerunXR.Presentation
     {
         public const int DefaultBodyTextSize=18,DefaultHeadingTextSize=20,DefaultMetadataTextSize=14;
         public const float DefaultTitleBarHeight=48,DefaultViewPadding=12;
-        public const float PanelRevealSeconds=.5f;
+        public const float PanelRevealSeconds=.7f;
         public float gazeSpotRadius=.012f,gazeSpotBrightness=.1f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;
         public float controlStrokeWidth=.0054f,controlDistanceMaximum=1.5f,modelGatePreviewRatio=.0625f;
         public float hoverIn=.1f,hoverOut=.075f,tutorialOutlineSeconds=.5f,tutorialTransition=.4f;
         public Color controlHover = new Color32(140,140,140,255),controlSelected = new Color32(235,235,235,255);
         public float tutorialStrokeDegrees=.24f,tutorialLeaderDegrees=.12f;
         public Color tutorialAccent = new Color32(181,140,255,255);
-        public Color backgroundBottom = new Color32(13,13,13,255), backgroundTop = new Color32(42,42,42,255);
+        public Color backgroundBottom = new Color32(0,0,0,255), backgroundTop = new Color32(34,34,34,255);
         public Color panel = new Color32(13,13,13,255), title = new Color32(23,23,23,255);
         public Color stroke = new Color32(39,38,38,255), hover = new Color32(55,78,104,255), dataWell = Color.black;
         public Color text = new Color32(204,204,204,255), textStrong = Color.white, textSubdued = new Color32(85,85,85,255);

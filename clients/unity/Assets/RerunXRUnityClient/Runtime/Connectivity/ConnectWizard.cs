@@ -300,7 +300,7 @@ namespace RerunXR.Presentation.Connectivity
         int BeginOperation(TimeSpan? timeout=null){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(75));busy=true;return++generation;}
         void CancelOperation(){AbortOperation();navigation.Clear();navigatingBack=true;try{Show("home");}finally{navigatingBack=false;}}
         public void ReportFailure(string reason){Reopen();SetMessage(reason);}
-        public void Reopen(){SetNarrativeSuppressed(false);menuClosing=false;ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();}
+        public void Reopen(){bool opening=!Visible||menuClosing;SetNarrativeSuppressed(false);menuClosing=false;ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();if(opening)GetComponent<MotionSystem>()?.RestartReveal();}
         void Update()
         {
             if(page=="settings"){var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)SetMessage(pointer.InputStatus);}

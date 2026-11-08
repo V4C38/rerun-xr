@@ -16,7 +16,7 @@ namespace RerunXR.Spikes.Editor {
   static void Layer(Transform root,int layer){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=layer;}
   static void CheckControlRouting(Component panel,RerunTheme theme){
    const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
-   MotionSystem Ready(Transform target){var motion=target.GetComponent<MotionSystem>()??target.gameObject.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.reducedMotion=true;motion.requested=true;for(int frame=0;frame<=60;frame++)motion.EvaluateAt(frame*.01);return motion;}
+   MotionSystem Ready(Transform target){var motion=target.GetComponent<MotionSystem>()??target.gameObject.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.reducedMotion=true;motion.requested=true;for(int frame=0;frame<=60;frame++)motion.EvaluateAt(frame*.02);return motion;}
    Ray At(Transform target,Vector2 point)=>new Ray(target.TransformPoint(new Vector3(point.x,point.y,-1)),target.forward);
    if(panel is PlaybackLinkPanel link){
     typeof(PlaybackLinkPanel).GetField("animated",flags).SetValue(link,Ready(link.Panel));link.Open=true;int joins=0,leaves=0;link.JoinRequested+=(group,desktop,authority)=>joins++;link.LeaveRequested+=()=>leaves++;

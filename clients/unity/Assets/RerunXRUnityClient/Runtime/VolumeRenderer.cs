@@ -20,6 +20,7 @@ namespace RerunXR.Presentation
         public int RenderLayer;
         public Camera? RenderCamera;
         public bool Manipulating;
+        public Func<float>? VisibleHeightFractionProvider;
         public bool AdaptiveQuality=true;
         public static readonly List<VolumeRenderer> Active=new();
         public readonly List<LowDraw> LowResolutionDraws=new();
@@ -154,8 +155,8 @@ namespace RerunXR.Presentation
             {
                 if(!points.Allows(volume.Entity.view_id))continue;var resource=Residency.Get(volume.Blob);if(resource==null)continue;
                 var matrix=points.SceneMatrixFor(volume.Entity.view_id)*Matrix(volume.Parameters.world_from_volume);
-                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));
-                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(ResolutionScale<.999f){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=material,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
+                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));BindHeightClip(properties,matrix,VisibleHeightFractionProvider?.Invoke()??1);
+                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(ResolutionScale<.999f){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke()??1);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=material,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));
                 var render=new RenderParams(material){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
@@ -164,12 +165,25 @@ namespace RerunXR.Presentation
         }
         public static void Bind(MaterialPropertyBlock properties,VolumeResidency.Resource resource,Matrix4x4 matrix,float opacity,bool manipulating)
         {
+            properties.SetFloat("_VisibleHeightFraction",1);properties.SetVector("_VolumeHeightPlane",new Vector4(0,1,0,0));
             properties.SetFloat("_VolumeRenderResolution",1);var tile=resource.Tile;
             properties.SetMatrix("_WorldFromVolume",matrix);properties.SetMatrix("_VolumeFromWorld",matrix.inverse);
             properties.SetTexture("_Density",resource.Texture);properties.SetVector("_Dimensions",new Vector4(tile.Width,tile.Height,tile.Depth,0));
             properties.SetVector("_Range",tile.Format==VolumeTile.R16?new Vector4(0,1,0,0):new Vector4(tile.ValueRange[0],tile.ValueRange[1],0,0));
             properties.SetFloat("_Gamma",tile.Gamma);properties.SetFloat("_OpticalDensity",tile.OpticalDensity);properties.SetFloat("_Opacity",opacity);
             properties.SetInteger("_Colormap",tile.Colormap);properties.SetInteger("_MaximumSteps",manipulating?32:128);
+        }
+        public static Vector4 HeightPlane(Matrix4x4 matrix)
+        {
+            float extent=Mathf.Abs(matrix.m10)+Mathf.Abs(matrix.m11)+Mathf.Abs(matrix.m12);
+            if(!(extent>0)||float.IsInfinity(extent))throw new InvalidOperationException("Volume height must be nonzero");
+            float bottom=matrix.m13+Mathf.Min(0,matrix.m10)+Mathf.Min(0,matrix.m11)+Mathf.Min(0,matrix.m12);
+            return new Vector4(matrix.m10/extent,matrix.m11/extent,matrix.m12/extent,(matrix.m13-bottom)/extent);
+        }
+        public static void BindHeightClip(MaterialPropertyBlock properties,Matrix4x4 matrix,float fraction)
+        {
+            properties.SetFloat("_VisibleHeightFraction",Mathf.Clamp01(fraction));
+            properties.SetVector("_VolumeHeightPlane",HeightPlane(matrix));
         }
         public static Matrix4x4 Matrix(float[] values)
         {

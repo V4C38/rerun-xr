@@ -21,6 +21,10 @@ namespace RerunXR.Presentation
         public TensorResidency.Resource Resource{get;private set;}
         public uint ViewId=>Entity.view_id;public bool Captured{get;private set;}
         public bool Interactive=>Resource!=null&&Pixels.enabled&&isActiveAndEnabled&&GetComponent<Canvas>().enabled&&GetComponent<CanvasGroup>().alpha>.8f;
+        public bool HasLayers=>Parameters!=null&&Sliders().Length>0;
+        public long LayerCount=>HasLayers?Parameters.Dimensions[Sliders()[0]]["size"].Value<long>():0;
+        public long LayerIndex=>HasLayers?Parameters.Selection["indices"][Sliders()[0].ToString()].Value<long>():0;
+        public void SelectLayer(float fraction){if(!HasLayers||Entity==null)return;var controls=Parameters.Controls();controls["selection"]["indices"][Sliders()[0].ToString()]=(long)System.Math.Round(Mathf.Clamp01(fraction)*(LayerCount-1));ControlsRequested?.Invoke(Entity.Key,controls);}
         public event Action<PresentationKey,JObject> ControlsRequested;public event Action<PresentationKey> SelectionRequested;
         public Material Material{get;private set;}public RawImage Pixels{get;private set;}
         public RerunPanelChrome Chrome{get;private set;}

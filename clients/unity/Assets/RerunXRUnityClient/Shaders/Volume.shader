@@ -18,7 +18,8 @@ Shader "RerunXR/Volume"
             #include "PinnedColormaps.hlsl"
             TEXTURE3D(_Density); SAMPLER(sampler_Density);
             float4x4 _WorldFromVolume, _VolumeFromWorld;
-            float4 _Dimensions, _Range;
+            float4 _Dimensions, _Range, _VolumeHeightPlane;
+            float _VisibleHeightFraction;
             float _Gamma, _OpticalDensity, _Opacity,_VolumeRenderResolution,_VolumeLowResPass;float4 _VolumeTargetSize;
             uint _Colormap, _MaximumSteps;
             struct Input { float3 position : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -73,6 +74,18 @@ Shader "RerunXR/Volume"
                     float3 hit=ComputeWorldSpacePosition(uv,sceneDepth,UNITY_MATRIX_I_VP);
                     float3 volumeHit=mul(_VolumeFromWorld,float4(hit,1)).xyz;
                     end=min(end,dot(volumeHit-origin,direction));
+                }
+                if(_VisibleHeightFraction<=0)return 0;
+                if(_VisibleHeightFraction<1)
+                {
+                    float height=dot(_VolumeHeightPlane,float4(origin,1));
+                    float slope=dot(_VolumeHeightPlane.xyz,direction);
+                    if(abs(slope)<1e-7){if(height>_VisibleHeightFraction)return 0;}
+                    else
+                    {
+                        float cut=(_VisibleHeightFraction-height)/slope;
+                        if(slope>0)end=min(end,cut);else start=max(start,cut);
+                    }
                 }
                 float lengthInVolume=end-start;if(lengthInVolume<=0)return 0;
                 uint steps=min(max((uint)ceil(lengthInVolume*length(direction*_Dimensions.xyz)),1u),min(_MaximumSteps,128u));

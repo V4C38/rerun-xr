@@ -5,7 +5,7 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspaceManipulator
     {
-        bool pointerWorkspaceCaptured,pointerWorkspaceMoved,pointerRim;float pointerYaw,pointerLayoutYaw;
+        bool pointerWorkspaceCaptured,pointerWorkspaceMoved,pointerRim,pointerWorkspaceScaled;float pointerYaw,pointerLayoutYaw;
         int pointerWorkspaceSource;
         Plane pointerPlane;
         Vector3 pointerPoint,pointerRoot,pointerDelta,pointerCenter;
@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         public bool BeginPointerWorkspaceGrab(Ray ray,int source)
         {
             if(!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
-            UiSound.Play();Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=false;pointerWorkspaceSource=source;
+            UiSound.Play();Release();pointerWorkspaceCaptured=true;pointerWorkspaceMoved=pointerWorkspaceScaled=false;pointerWorkspaceSource=source;
             pointerPoint=ray.GetPoint(distance);pointerRoot=motion.targetPosition;pointerDelta=Vector3.zero;
             pointerRim=false;pointerCenter=mapBase!=null?mapBase.Center:pointerRoot;pointerYaw=motion.targetYaw;pointerLayoutYaw=motion.LayoutYaw;
             pointerPlane=new Plane(pointerRim?Vector3.up:view.transform.forward,pointerPoint);
@@ -45,7 +45,7 @@ namespace RerunXR.Presentation
             bool moved=pointerWorkspaceMoved;pointerWorkspaceCaptured=pointerWorkspaceMoved=false;
             if(motion!=null)motion.manipulating=false;
             mapBase?.SetInteraction(false,false);
-            if(moved){UiSound.Play();Released?.Invoke();}
+            if(moved){if(pointerWorkspaceScaled)UiSound.PlayScale();else UiSound.Play();Released?.Invoke();}
             return moved;
         }
         public bool ScaleWorkspaceAtRay(Ray ray,float logarithmicDelta)
@@ -56,9 +56,11 @@ namespace RerunXR.Presentation
         public void ScalePointerWorkspace(float logarithmicDelta)
         {
             if(!pointerWorkspaceCaptured||!WorkspacePointerAvailable||Mathf.Abs(logarithmicDelta)<.00001f)return;
+            if(!pointerWorkspaceScaled){pointerWorkspaceScaled=true;UiSound.PlayScale();}
             ScaleWorkspaceAround(pointerPoint+pointerDelta,logarithmicDelta);
             pointerRoot=motion.targetPosition-pointerDelta;pointerWorkspaceMoved=true;motion.manipulating=true;
         }
+        public void SettleScaleTo(float size){if(motion==null||size<=0)return;var pivot=mapBase!=null?mapBase.Center:motion.targetPosition;float old=motion.targetScale;motion.targetScale=size;motion.targetPosition=pivot+(motion.targetPosition-pivot)*(size/Mathf.Max(.000001f,old));}
         void ScaleWorkspaceAround(Vector3 pivot,float logarithmicDelta)
         {
             pivot=mapBase!=null?mapBase.Center:motion.targetPosition;

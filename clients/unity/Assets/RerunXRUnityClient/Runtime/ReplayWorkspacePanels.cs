@@ -224,7 +224,7 @@ namespace RerunXR.Presentation
             foreach(var window in PanelWindowController.Windows)if(window!=null)window.FooterHeight=0;
             if(tree==null||sceneAnchor==null)return;var workspace=sceneAnchor.GetComponent<MotionSystem>();if(workspace==null)return;
             Rect rect=default;bool hasTreeRect=hasTreeView&&TryGetViewRect(treeView,out rect);
-            bool browserVisible=representations.Length>0||recording!=null;
+            bool browserVisible=representations.Length>0||recording!=null;var tour=OnboardingController.Active;if(tour!=null&&tour.Running&&!tour.SampleIntroductionOnly&&(tour.Step==TutorialStep.Camera||tour.Step==TutorialStep.Play||tour.Step==TutorialStep.RobotPlayback))browserVisible=false;
             PanelMotion.SetPersistenceKey(tree,"entities");
             // The browser is application UI: use a readable left-side default even
             // when the recording authored a small right-side entity-tree slot.

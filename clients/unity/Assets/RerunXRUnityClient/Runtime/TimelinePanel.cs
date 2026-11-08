@@ -101,10 +101,17 @@ namespace RerunXR.Presentation
             densityGraph=densityObject.GetComponent<TimelineDensityGraphic>();
             cursor = Surface("Pointer", new Rect(-3, -3, 6, 6), theme.selection); cursor.gameObject.SetActive(false);
         }
+        double nextLayerRequest;
+        readonly Dictionary<GameObject,bool> layerHidden=new Dictionary<GameObject,bool>();
+        public bool LayerNavigation=>Layers!=null;
+        TensorPanelRenderer Layers=>owner?.Session?.Scene.Representations.Any(e=>e.kind=="volume")==true?owner.TensorPanels.FirstOrDefault(p=>p.HasLayers):null;
         public void Refresh()
         {
             if (owner == null) return;
+            if(Layers==null&&layerHidden.Count>0){foreach(var item in layerHidden)if(item.Key!=null)item.Key.SetActive(item.Value);layerHidden.Clear();}
             if(CompactWrist){RefreshWrist();return;}
+            if(Layers is TensorPanelRenderer layer){timeline.text="MRI layers";time.text="Layer "+(layer.LayerIndex+1)+" / "+layer.LayerCount;status.text="Drag to explore the volume";foreach(var graphic in GetComponentsInChildren<Graphic>(true)){if(graphic.transform.parent==transform&&graphic.rectTransform.anchoredPosition.y>=20&&graphic.rectTransform.anchoredPosition.y<=80){if(!layerHidden.ContainsKey(graphic.gameObject))layerHidden.Add(graphic.gameObject,graphic.gameObject.activeSelf);graphic.gameObject.SetActive(false);}}densityGraph.gameObject.SetActive(false);requestedThumb.gameObject.SetActive(false);presentedThumb.gameObject.SetActive(false);float fraction=layer.LayerCount<=1?0:layer.LayerIndex/(float)(layer.LayerCount-1);SetRect(fill.rectTransform,new Rect(railBounds.x,railBounds.center.y-3,railBounds.width*fraction,6));SetRect(thumb.rectTransform,new Rect(railBounds.x+railBounds.width*fraction-1,railBounds.center.y-20,2,40));return;}
+            densityGraph.gameObject.SetActive(true);
             var definition = owner.Session?.ActiveTimeline;
             timeline.text = definition == null ? "Timeline" : "Timeline · "+(definition.IsNavigation?definition.navigation.label:definition.name);
             time.text = definition == null ? "" : definition.IsNavigation?"No recorded temporal samples":definition.time_type == "temporal"
@@ -209,6 +216,7 @@ namespace RerunXR.Presentation
             EffectiveRect.Contains((Vector2)transform.InverseTransformPoint(worldPoint));
         public void Pointer(Ray ray, bool pressed, bool held)
         {
+            if(Layers is TensorPanelRenderer layer){if(!Interactive){Captured=false;return;}if(new Plane(transform.forward,transform.position).Raycast(ray,out var hit)){var layerPoint=(Vector2)transform.InverseTransformPoint(ray.GetPoint(hit));if(pressed&&railBounds.Contains(layerPoint))Captured=true;if(Captured&&(!held||PresentationTime.Seconds>=nextLayerRequest)){layer.SelectLayer((layerPoint.x-railBounds.x)/railBounds.width);nextLayerRequest=PresentationTime.Seconds+.1;}}if(!held)Captured=false;return;}
             if(CompactWrist){PointerWrist(ray,pressed,held);return;}
             if (!Interactive) { Release(); return; }
             var plane = new Plane(transform.forward, transform.position);

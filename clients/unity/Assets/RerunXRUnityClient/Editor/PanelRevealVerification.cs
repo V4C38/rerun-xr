@@ -29,6 +29,8 @@ namespace RerunXR.Spikes.Editor
                     Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
                 }finally{UnityEngine.Object.DestroyImmediate(root);}
             }
+            var openingProof=new GameObject("Opening column pose",typeof(RectTransform));
+            try{var driver=openingProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.ConfigureChoreography(MotionRole.Panel);driver.SetInitialScale(.001f);driver.Place(Vector3.zero,0);driver.EvaluateAt(0);driver.requested=true;driver.EvaluateAt(.01);var final=new Vector3(1,2,3);driver.SnapPose(final,Quaternion.Euler(0,25,0),.001f,true);driver.EvaluateAt(.2);Need(Vector3.Distance(driver.PresentedPosition,final)<.00001f,"opening panel drifted toward its column");Need(driver.RevealPhase>.1f,"snapping column pose stalled the appear animation");}finally{UnityEngine.Object.DestroyImmediate(openingProof);}
             var workspaceProof=new GameObject("Menu suspension proof");
             try{
                 var driver=workspaceProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.ConfigureChoreography(MotionRole.Workspace);driver.requested=true;

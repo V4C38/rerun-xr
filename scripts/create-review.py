@@ -34,6 +34,9 @@ def remove_old_review(output, screenshots, video_only):
     """Replace review media in place, leaving active files and unrelated content alone."""
     keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json"}
     keep.add("captured-runtime.json" if video_only else "qualified-runtime.json")
+    short_runtime=output/'playthrough-runtime.json'
+    if short_runtime.exists() and json.loads(short_runtime.read_text())==runtime_identity(Path('clients/unity').resolve()):
+        keep.update({'playthrough.mp4','playthrough.json','playthrough-runtime.json','playthrough-capture.json','playthrough-capture.log'})
     keep.update(screenshots)
     stale=[p for p in output.iterdir() if p.name not in keep and (
         p.is_file() and p.suffix in {".png",".jpg",".mp4",".json",".html",".log"}
@@ -153,13 +156,14 @@ def main():
         assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
     total=len(frames)/30.0
     chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
-    video=output/'walkthrough.mp4'
+    video=output/'walkthrough.pending.mp4'
     subprocess.run(['ffmpeg','-hide_banner','-loglevel','warning','-y','-i',str(stage/'rendered.mp4'),'-f','f32le','-ar',str(capture.get('audio_sample_rate',48000)),'-ac','2','-i',str(stage/'audio.f32'),'-c:v','copy','-c:a','aac','-b:a','160k','-t',str(total),'-movflags','+faststart',str(video)],check=True)
     probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(video)]))
     assert abs(float(probe['format']['duration']) - total) < .5
     assert any(stream.get('codec_name') == 'h264' for stream in probe['streams'])
     stream=next(s for s in probe['streams'] if s.get('codec_type')=='video')
     assert int(stream['nb_frames'])==len(frames), 'Encoded frame count differs from rendered frames'
+    video.replace(output/'walkthrough.mp4');video=output/'walkthrough.mp4'
     if args.video_only:
         review=dict(video_only=True,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         (output/'captured-runtime.json').write_text(json.dumps(original_runtime,indent=2)+'\n');(output/'review.json').write_text(json.dumps(review,indent=2)+'\n')

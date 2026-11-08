@@ -42,9 +42,10 @@ def main():
  observed={frame['step'] for frame in capture['frames'] if frame.get('menu_stage',-1)<0};assert required<=observed, f'Tutorial steps missing: {required-observed}'
  duration=len(capture['frames'])/30;assert 85<=duration<=110, f'Unexpected playthrough duration: {duration}'
  assert any(f['menu_stage']==2 and f['step']=='Done' and 'arkit' in (f.get('example') or '').lower() for f in capture['frames']),'ARKit scene was not rendered'
- video=output/'playthrough.mp4'
+ video=output/'playthrough.pending.mp4'
  subprocess.run(['ffmpeg','-v','warning','-y','-i',str(stage/'rendered.mp4'),'-f','f32le','-ar',str(capture['audio_sample_rate']),'-ac','2','-i',str(stage/'audio.f32'),'-c:v','copy','-c:a','aac','-b:a','160k','-t',str(duration),'-movflags','+faststart',str(video)],check=True)
  subprocess.run(['ffmpeg','-v','error','-i',str(video),'-f','null','-'],check=True)
+ video.replace(output/'playthrough.mp4');video=output/'playthrough.mp4'
  metadata=dict(commit=None if args.draft else commit,capture_base_commit=commit,commit_bound=not args.draft,duration_seconds=duration,capture='Unity production rendering with paced scripted gestures and smooth camera motion; not physical-headset footage',video_sha256=hashlib.sha256(video.read_bytes()).hexdigest(),apk_sha256=None if args.draft else review['apk_sha256'],chapters=capture['chapters'],tutorial_completed=True,arkit_scene_rendered=True)
  (output/'playthrough-runtime.json').write_text(json.dumps(identity,indent=2)+'\n')
  (output/'playthrough.json').write_text(json.dumps(metadata,indent=2)+'\n')

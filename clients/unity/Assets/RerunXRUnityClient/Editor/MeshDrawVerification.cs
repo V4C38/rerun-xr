@@ -46,9 +46,9 @@ namespace RerunXR.Presentation.Editor
                 var converted=Render(2,true);if(converted[0]==front[0]||converted[1]==front[1])throw new InvalidOperationException("Presentation handedness was not corrected independently of node winding");
                 if(shaderName=="RerunXR/MeshesOpaque"){
                     resource.Tile=tile;RoboticsMeshRenderer.BindDraw(lp,resource,null,left,1,false);RoboticsMeshRenderer.BindDraw(rp,resource,null,Matrix4x4.Translate(Vector3.forward*.3f)*left,1,false);lp.SetColor("_MeshFactor",new Color(.25f,1,1,1));
-                    camera.cullingMask=1<<30;
-                    var nearDraw=new RenderParams(material){camera=camera,layer=30,matProps=lp,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
-                    var farDraw=new RenderParams(material){camera=camera,layer=30,matProps=rp,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
+                    camera.cullingMask=1<<29;
+                    var nearDraw=new RenderParams(material){camera=camera,layer=29,matProps=lp,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
+                    var farDraw=new RenderParams(material){camera=camera,layer=29,matProps=rp,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
                     Graphics.RenderPrimitives(nearDraw,MeshTopology.Triangles,tile.Indices);Graphics.RenderPrimitives(farDraw,MeshTopology.Triangles,tile.Indices);camera.Render();
                     RenderTexture.active=target;read.ReadPixels(new Rect(0,0,128,96),0,0);read.Apply();var redPixels=read.GetPixels().Where(c=>c.r>.1f&&c.g<.2f&&c.b<.2f).ToArray();if(redPixels.Length<50||redPixels.Max(c=>c.r)>.8f)throw new InvalidOperationException("Opaque mesh did not reject farther geometry: pixels="+redPixels.Length+" max="+(redPixels.Length>0?redPixels.Max(c=>c.r):0));Debug.Log("RERUN_XR_OPAQUE_MESH_DEPTH_PASS near source mesh rejects later farther mesh");
                 }

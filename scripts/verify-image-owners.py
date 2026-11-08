@@ -8,6 +8,7 @@ import argparse
 import asyncio
 import contextlib
 import filecmp
+import errno
 import hashlib
 import json
 import os
@@ -116,11 +117,17 @@ def restore(project, backup, inventory):
             shutil.copy2(original, target)
             restored.append(str(relative))
     assert all(str(path) in concurrent or filecmp.cmp(project / path, backup / path, shallow=False) for path in inventory)
-    try:shutil.rmtree(backup)
-    except OSError:
-        if backup.exists() and all(p.name==".DS_Store" or p.is_dir() for p in backup.rglob("*")):
+    # Finder may recreate .DS_Store after rmtree has visited a directory.
+    # All source comparisons above have completed before this disposable copy is removed.
+    for attempt in range(5):
+        try:
             shutil.rmtree(backup)
-        else:raise
+            break
+        except OSError as error:
+            if not backup.exists():break
+            if error.errno != errno.ENOTEMPTY or attempt == 4:raise
+            for metadata in backup.rglob(".DS_Store"):metadata.unlink(missing_ok=True)
+            time.sleep(.1)
     return {"restored": sorted(restored), "removed_generated_files": sorted(removed), "concurrent_source_changes_preserved": sorted(concurrent), "original_files_preserved": not concurrent}
 
 

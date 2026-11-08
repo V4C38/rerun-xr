@@ -1,4 +1,4 @@
-Shader "RerunXR/TutorialSilhouette"{Properties{_MainTex("Texture",2D)="white"{} _LeftMask("Left mask",2D)="black"{} _RightMask("Right mask",2D)="black"{} _Progress("Draw progress",Float)=0 _Accent("Accent",Color)=(.71,.55,1,1) _Center("Center",Vector)=(.5,.5,0,0)}SubShader{Tags{"Queue"="Overlay+215" "RenderPipeline"="UniversalPipeline"}Pass{ZTest Always ZWrite Off Cull Off Blend SrcAlpha OneMinusSrcAlpha
+Shader "RerunXR/TutorialSilhouette"{Properties{_MainTex("Texture",2D)="white"{} _LeftMask("Left mask",2D)="black"{} _RightMask("Right mask",2D)="black"{} _Progress("Draw progress",Float)=0 _Accent("Accent",Color)=(.77647,.64314,1,1) _Center("Center",Vector)=(.5,.5,0,0)}SubShader{Tags{"Queue"="Overlay+215" "RenderPipeline"="UniversalPipeline"}Pass{ZTest Always ZWrite Off Cull Off Blend SrcAlpha OneMinusSrcAlpha
 HLSLPROGRAM
 #pragma vertex Vert
 #pragma fragment Frag

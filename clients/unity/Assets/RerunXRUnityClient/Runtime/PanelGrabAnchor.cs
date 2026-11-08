@@ -157,7 +157,7 @@ namespace RerunXR.Presentation
 
         public void PinToDefault(){EndGrab();free=false;sessionManualPlacement=false;followingHead=standalone;legacyOffset=Vector2.zero;ResetFacing();if(standalone){FollowHead();uniformScale=defaultUniformScale;return;}Apply();ShareDockState();}
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
-        void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f));}
+        void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);var size=baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f);if(!standalone&&!Grabbed&&motion.role==MotionRole.Panel&&motion.RevealPhase<1)motion.SnapPose(p,q,size,true);else motion.SetFullPose(p,q,size);}
         public bool TitleHit(Ray ray,out float distance)
         {
             distance=0;if(!Interactive)return false;

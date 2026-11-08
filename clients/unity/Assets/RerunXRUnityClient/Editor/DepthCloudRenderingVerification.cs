@@ -14,7 +14,7 @@ namespace RerunXR.Presentation.Editor
         public static void Verify()
         {
             var cameraRoot=new GameObject("Depth indirect proof camera",typeof(Camera));var camera=cameraRoot.GetComponent<Camera>();
-            camera.transform.position=new Vector3(0,0,-2);camera.orthographic=true;camera.orthographicSize=.75f;camera.aspect=1;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.123f,.456f,.789f,1);camera.cullingMask=1<<30;
+            camera.transform.position=new Vector3(0,0,-2);camera.orthographic=true;camera.orthographicSize=.75f;camera.aspect=1;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.123f,.456f,.789f,1);camera.cullingMask=1<<29;
             var target=new RenderTexture(128,128,24,RenderTextureFormat.ARGBFloat,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;
             var capture=new Texture2D(128,128,TextureFormat.RGBAFloat,false,true);var colors=new Texture2D(5,5,TextureFormat.RGBA32,false,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};for(var y=0;y<5;y++)for(var x=0;x<5;x++)colors.SetPixel(x,y,y<3?(x<3?Color.red:Color.green):(x<3?Color.blue:new Color(1,1,0,1)));colors.Apply();
             var material=new Material(Shader.Find("RerunXR/Depth")){enableInstancing=true};material.SetMatrix("_Scene",Matrix4x4.identity);material.SetFloat("_Opacity",1);
@@ -30,7 +30,7 @@ namespace RerunXR.Presentation.Editor
                         if(typed){entity.Parameters["source_resolution"]=new JArray(5,5);entity.Parameters["sample_origin"]=new JArray(1,1);entity.Parameters["sample_stride"]=2;}
                         var cloud=DepthCloudRenderer.Create(entity);var resource=residency.Depth(tile.Header.BlobId);cloud.Projection.Validate(tile);DepthGpu.Bind(cloud.Properties,resource);cloud.Properties.SetInteger("_Samples",4);cloud.Properties.SetTexture("_Color",colors);
                         arguments.SetData(new uint[]{24,1,0,0});
-                        var parameters=new RenderParams(material){camera=camera,layer=30,matProps=cloud.Properties,worldBounds=new Bounds(new Vector3(0,0,1),Vector3.one*4),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                        var parameters=new RenderParams(material){camera=camera,layer=29,matProps=cloud.Properties,worldBounds=new Bounds(new Vector3(0,0,1),Vector3.one*4),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                         for(var registered=0;registered<2;registered++)
                         {
                             cloud.Properties.SetFloat("_Registered",registered);Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,arguments);camera.Render();

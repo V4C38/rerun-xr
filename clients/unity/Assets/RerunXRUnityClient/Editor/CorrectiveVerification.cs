@@ -126,10 +126,10 @@ namespace RerunXR.Spikes.Editor
         {
             var root=new GameObject("Coverage camera"); var camera=root.AddComponent<Camera>();
             camera.orthographic=true; camera.orthographicSize=1; camera.clearFlags=CameraClearFlags.SolidColor; camera.backgroundColor=Color.black;
-            camera.cullingMask=1<<30; camera.nearClipPlane=.1f; camera.farClipPlane=10; camera.allowMSAA=true;
+            camera.cullingMask=1<<29; camera.nearClipPlane=.1f; camera.farClipPlane=10; camera.allowMSAA=true;
             var shader=Shader.Find("RerunXR/ImagePlane");
-            var back=GameObject.CreatePrimitive(PrimitiveType.Quad); back.layer=30; back.transform.position=new Vector3(0,0,2);
-            var front=GameObject.CreatePrimitive(PrimitiveType.Quad); front.layer=30; front.transform.position=new Vector3(0,0,1);
+            var back=GameObject.CreatePrimitive(PrimitiveType.Quad); back.layer=29; back.transform.position=new Vector3(0,0,2);
+            var front=GameObject.CreatePrimitive(PrimitiveType.Quad); front.layer=29; front.transform.position=new Vector3(0,0,1);
             var green=new Texture2D(1,1,TextureFormat.RGBA32,false); green.SetPixel(0,0,Color.green); green.Apply();
             var red=new Texture2D(1,1,TextureFormat.RGBA32,false); red.SetPixel(0,0,Color.red); red.Apply();
             var bm=new Material(shader); bm.SetTexture("_MainTex",green); bm.SetFloat("_Opacity",1); back.GetComponent<MeshRenderer>().sharedMaterial=bm;
@@ -181,7 +181,7 @@ namespace RerunXR.Spikes.Editor
                     using var buffer=new GraphicsBuffer(GraphicsBuffer.Target.Raw,words.Length,4); buffer.SetData(words);
                     using var args=new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments,1,16); args.SetData(new uint[]{6,1,0,0});
                     geometry.SetBuffer(kind=="Points"?"_Arena":kind=="Meshes"?"_Mesh":"_Depth",buffer);
-                    var parameters=new RenderParams(geometry){camera=camera,layer=30,worldBounds=new Bounds(new Vector3(0,0,2),Vector3.one*4)};
+                    var parameters=new RenderParams(geometry){camera=camera,layer=29,worldBounds=new Bounds(new Vector3(0,0,2),Vector3.one*4)};
                     draw=()=> { if(kind=="Meshes") Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,6); else Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args); };
                     var clear=Pixel(0,1); var solid=Pixel(1,1); var half=Pixel(.5f,1); var faded=Pixel(1,.5f);
                     Require(clear.g>.9f && solid.g<.05f && half.g>.1f && faded.g>.1f,"Image coverage failed over "+kind);

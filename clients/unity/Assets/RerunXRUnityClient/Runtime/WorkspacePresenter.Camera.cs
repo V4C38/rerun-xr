@@ -37,12 +37,13 @@ namespace RerunXR.Presentation
                 for(int i=0;i<segments;i++){float a=i/64f*Mathf.PI*2;ring.SetPosition(i,center+(view.transform.right*Mathf.Cos(a)+view.transform.up*Mathf.Sin(a))*radius);}
             }
         }
-        public bool TryCameraHighlight(out Vector3 center){
-            center=default;if(Session==null||!Ready)return false;
+        public bool TryCameraHighlight(out Vector3 center)=>TryCameraHighlight(out center,out _);
+        internal bool TryCameraHighlight(out Vector3 center,out uint sourceView){
+            center=default;sourceView=0;if(Session==null||!Ready)return false;
             foreach(var entity in Session.Scene.Representations){
-                if((string)entity.Parameters["role"]!="pinhole_frustum"||!points.Allows(entity.view_id)||WorkspacePanels?.SourceVisible(entity.entity_idx)==false)continue;
+                if((string)entity.Parameters["role"]!="pinhole_frustum"||!points.Allows(entity.view_id))continue;
                 var pinhole=SourceCamera(entity.Key);if(pinhole==null)continue;
-                try{var calibration=CameraProjection.Read(pinhole["projection"]);var matrix=points.SceneMatrixFor(entity.view_id)*RoboticsMeshRenderer.Matrix(Array.ConvertAll(calibration.RootFromRdf,value=>(double)value));center=matrix.MultiplyPoint3x4(Vector3.zero);return true;}catch(InvalidDataException){continue;}
+                try{var calibration=CameraProjection.Read(pinhole["projection"]);var matrix=points.SceneMatrixFor(entity.view_id)*RoboticsMeshRenderer.Matrix(Array.ConvertAll(calibration.RootFromRdf,value=>(double)value));center=matrix.MultiplyPoint3x4(Vector3.zero);sourceView=entity.view_id;return true;}catch(InvalidDataException){continue;}
             }return false;
         }
         JObject SourceCamera(PresentationKey key)

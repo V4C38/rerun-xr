@@ -42,7 +42,7 @@ namespace RerunXR.Presentation.Editor
         {
             var root=new GameObject("Mesh UV probe camera",typeof(Camera));var camera=root.GetComponent<Camera>();
             camera.transform.position=new Vector3(0,0,-3);camera.orthographic=true;camera.orthographicSize=1.2f;
-            camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.cyan;camera.cullingMask=1<<30;
+            camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.cyan;camera.cullingMask=1<<29;
             var target=new RenderTexture(128,128,24);target.Create();camera.targetTexture=target;
             var read=new Texture2D(128,128,TextureFormat.RGBA32,false);
             var texture=new Texture2D(2,2,TextureFormat.RGBA32,false,false){filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
@@ -69,7 +69,7 @@ namespace RerunXR.Presentation.Editor
             // must supply flags, byte offset and face mode to the graphics shader.
             material.SetInteger("_MeshFlags",0);material.SetInteger("_MeshUvOffset",0);material.SetInteger("_MeshFaceMode",3);
             var properties=new MaterialPropertyBlock();RoboticsMeshRenderer.BindMaterial(properties,Tile(1),texture);
-            var parameters=new RenderParams(material){camera=camera,layer=30,matProps=properties,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
+            var parameters=new RenderParams(material){camera=camera,layer=29,matProps=properties,worldBounds=new Bounds(Vector3.zero,Vector3.one*4)};
             var previous=RenderTexture.active;
             try {
                 Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,6);camera.Render();RenderTexture.active=target;

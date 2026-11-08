@@ -89,10 +89,10 @@ namespace RerunXR.Presentation
         void OnEnable() { if(role!=MotionRole.Workspace)revealPhase=0;last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
         public void HideImmediately(){contentReveal=-1;panelsReady=false;surfaceRevealAdmitted=false;requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
-        public void SnapPose(Vector3 position,Quaternion facing,float size)
+        public void SnapPose(Vector3 position,Quaternion facing,float size,bool preserveClock=false)
         {
             SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
-            x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;rotation.Reset(facing);initialized=true;havePresentedPose=true;last=Time.realtimeSinceStartupAsDouble;
+            x.Velocity=y.Velocity=z.Velocity=yaw.Velocity=scale.Velocity=0;rotation.Reset(facing);initialized=true;havePresentedPose=true;if(!preserveClock)last=Time.realtimeSinceStartupAsDouble;
             PresentedPosition=position;PresentedRotation=facing;PresentedScale=size;transform.SetPositionAndRotation(position,facing);transform.localScale=Vector3.one*size;
         }
         public void Place(Vector3 position, float angle)

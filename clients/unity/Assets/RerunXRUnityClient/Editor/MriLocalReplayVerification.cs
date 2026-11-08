@@ -83,9 +83,9 @@ namespace RerunXR.Spikes.Editor
         }
         static int CaptureShader(TensorPanelRenderer panel,string name)
         {
-            int width=panel.Parameters.Width,height=panel.Parameters.Height;var root=new GameObject("Original MRI isolated shader proof",typeof(Canvas));var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;root.layer=30;
-            var imageObject=new GameObject("Actual MRI scalar material",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));imageObject.layer=30;imageObject.transform.SetParent(root.transform,false);var image=imageObject.GetComponent<RawImage>();image.texture=Texture2D.whiteTexture;image.material=panel.Material;image.rectTransform.sizeDelta=new Vector2(width,height);
-            var cameraObject=new GameObject("Original MRI isolated camera",typeof(Camera));var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.orthographic=true;camera.orthographicSize=height*.5f;camera.aspect=(float)width/height;camera.transform.position=Vector3.back*10;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.cullingMask=1<<30;
+            int width=panel.Parameters.Width,height=panel.Parameters.Height;var root=new GameObject("Original MRI isolated shader proof",typeof(Canvas));var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;root.layer=29;
+            var imageObject=new GameObject("Actual MRI scalar material",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));imageObject.layer=29;imageObject.transform.SetParent(root.transform,false);var image=imageObject.GetComponent<RawImage>();image.texture=Texture2D.whiteTexture;image.material=panel.Material;image.rectTransform.sizeDelta=new Vector2(width,height);
+            var cameraObject=new GameObject("Original MRI isolated camera",typeof(Camera));var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.orthographic=true;camera.orthographicSize=height*.5f;camera.aspect=(float)width/height;camera.transform.position=Vector3.back*10;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.cullingMask=1<<29;
             var target=new RenderTexture(width*2,height*2,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear);target.Create();camera.targetTexture=target;Texture2D texture=null;
             try
             {

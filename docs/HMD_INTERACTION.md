@@ -558,4 +558,10 @@ tutorial bounds are converted to the outer panel frame. Routine description line
 are hidden. QR/comparison guidance and failures remain visible in the panel body.
 The entity browser defaults to 800 × 920, with its selection hint 24 logical units
 from the bottom. Narrative strokes use per-element seeds, taller geometry and a
-varying right edge while retaining the blue/green/gold palette.
+smooth fades at both ends while retaining the blue/green/gold palette.
+
+After binding the main review to a pushed commit, `scripts/dev run -- python3
+scripts/create-playthrough.py` records a separate approximately 90-second tutorial
+and ARKit playthrough. Its capture mode adds reading pauses, smooth camera
+following and subtle head movement. It preserves the main walkthrough and emits
+`playthrough.mp4` plus commit/APK provenance in the review folder.

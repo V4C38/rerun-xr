@@ -28,9 +28,10 @@ namespace RerunXR.Spikes.Editor
         static double start,nextFrame,entered,dataShown=-1;static int index,menuStage=-1;
         static bool initialized,dragging,dragReleased,scaling,scaledOnce;static Ray scaleRay;static Ray dragRay;static string clickedTarget;
         static double dragStartedAt,scaleStartedAt;
-        static Ray previewRay;static bool previewStarted,previewFinished;
+        static Quaternion stepFacing;static Ray previewRay;static bool previewStarted,previewFinished;
         static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"arkit-scenes","urdf","dicom-mri"};
         static TutorialStep observed=(TutorialStep)(-1);
+        static bool Natural=>Environment.GetEnvironmentVariable("RERUN_XR_NATURAL_PLAYTHROUGH")=="1";
         static string Folder=>Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_CAPTURE");
         static ReviewWalkthroughCapture(){if(SessionState.GetBool(Key,false))preferences=new PreferenceVerificationScope();EditorApplication.update+=Bootstrap;}
         public static void Run()
@@ -91,9 +92,10 @@ namespace RerunXR.Spikes.Editor
                     p.gameObject.AddComponent<ReviewCaptureFrameDriver>().CaptureTick=Tick;initialized=true;Chapter("Startup / launch screen");return;
                 }
                 var tour=p.Onboarding;
-                if(tour.Step!=observed){observed=tour.Step;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter("Tutorial flow");}
+                if(tour.Step!=observed){observed=tour.Step;stepFacing=p.view.transform.rotation;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter("Tutorial flow");}
                 float age=(float)(now-entered);
-                if(dragging){float gestureAge=(float)(now-dragStartedAt);var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.Clamp01(gestureAge/.8f));bool held=gestureAge<.8f;p.GetComponent<TimelinePointerInput>().SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}
+                if(Natural)p.view.transform.position=new Vector3(.018f*Mathf.Sin((float)now*.33f),1.3f+.006f*Mathf.Sin((float)now*.41f),-2+.012f*Mathf.Sin((float)now*.27f));
+                if(dragging){float gestureAge=(float)(now-dragStartedAt);var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.SmoothStep(0,1,gestureAge/(Natural?1.3f:.8f)));bool held=gestureAge<(Natural?1.3f:.8f);p.GetComponent<TimelinePointerInput>().SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}
                 if(scaling){float gestureAge=(float)(now-scaleStartedAt);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(scaleRay,gestureAge<1);if(gestureAge<1)p.Manipulator.ScalePointerWorkspace(PresentationTime.DeltaTime*.75f);else{scaling=false;scaledOnce=true;}}
 
                 if(observed==TutorialStep.Robot&&!previewFinished&&age>2.8f){
@@ -107,40 +109,42 @@ namespace RerunXR.Spikes.Editor
                     if(observed==TutorialStep.Robot)look=p.view.transform.position+Vector3.forward*.85f-Vector3.up*.15f;
                     else if(observed==TutorialStep.Move||observed==TutorialStep.Scale)look=p.MapBase.Center+Vector3.up*.10f;
                     else if(observed==TutorialStep.RobotPlayback||observed==TutorialStep.LocateRobot||observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Entities||observed==TutorialStep.Costmap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
+                    if(Natural&&age<2&&(observed==TutorialStep.LocateRobot||observed==TutorialStep.Camera||observed==TutorialStep.Entities))look=p.view.transform.position+stepFacing*Vector3.forward;
                     var rotation=look.HasValue?Quaternion.LookRotation(look.Value-p.view.transform.position,Vector3.up):Quaternion.identity;
-                    p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime*4));
-                }else {var desired=tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):menuStage>=10&&tour.Step==TutorialStep.Done&&p.Ready?Quaternion.LookRotation(p.MapBase.Center+Vector3.up*.10f-p.view.transform.position,Vector3.up):Quaternion.identity;p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,desired,1-Mathf.Exp(-PresentationTime.DeltaTime*4));}
-                if(menuStage>=0&&menuStage<=8)p.view.transform.position=new Vector3(.045f*Mathf.Sin((float)now*.9f),1.3f,-2);
+                    p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));
+                }else {var desired=tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):(Natural?menuStage>=2:menuStage>=10)&&tour.Step==TutorialStep.Done&&p.Ready?Quaternion.LookRotation(p.MapBase.Center+Vector3.up*.10f-p.view.transform.position,Vector3.up):Quaternion.identity;p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,desired,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));}
+                if(!Natural&&menuStage>=0&&menuStage<=8)p.view.transform.position=new Vector3(.045f*Mathf.Sin((float)now*.9f),1.3f,-2);
                 Record(p,now);
                 if(menuStage>=0){NormalMenu(p,now);return;}
                 switch(observed){
-                    case TutorialStep.Welcome:if(age>2&&tour.Narration.Interactive&&tour.HighlightSeconds>.5f)Target(p);break;
+                    case TutorialStep.Welcome:if(age>(Natural?3:2)&&tour.Narration.Interactive&&tour.HighlightSeconds>.5f)Target(p);break;
                     case TutorialStep.Introduction:if(tour.StepSeconds>5)Target(p);break;
-                    case TutorialStep.Go2:if(age>2&&p.ConnectionWizard.Interactive)Target(p);break;
-                    case TutorialStep.Robot:if(age>4&&tour.HighlightSeconds>1)Target(p);break;
+                    case TutorialStep.Go2:if(age>(Natural?3:2)&&p.ConnectionWizard.Interactive)Target(p);break;
+                    case TutorialStep.Robot:if(age>(Natural?5:4)&&tour.HighlightSeconds>1)Target(p);break;
                     case TutorialStep.Move:
-                        if(age<1.5f)break;
+                        if(age<(Natural?2.5f:1.5f))break;
                         var input=p.GetComponent<TimelinePointerInput>();
                         if(!dragging&&!dragReleased){dragRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);input.SubmitRay(dragRay,false);input.SubmitRay(dragRay,true);dragging=true;dragStartedAt=now;}
                         break;
                     case TutorialStep.Scale:
                         if(age>8)throw new InvalidOperationException("Scale gesture did not advance the tutorial");
-                        if(age>1.5f&&!scaledOnce&&!scaling&&!dragging){var scaleInput=p.GetComponent<TimelinePointerInput>();scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);scaling=true;scaleStartedAt=now;}
+                        if(age>(Natural?2.5f:1.5f)&&!scaledOnce&&!scaling&&!dragging){var scaleInput=p.GetComponent<TimelinePointerInput>();scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);scaling=true;scaleStartedAt=now;}
                         break;
-                    case TutorialStep.Play:if(age>1.5f&&tour.HighlightSeconds>.75f&&p.Timeline.Interactive)Target(p);break;
-                    case TutorialStep.Costmap:if(age>2)Target(p);break;
-                    case TutorialStep.Wrist:if(age>1.8f)Target(p);break;
-                    case TutorialStep.Finish:if(age>1.8f&&p.ConnectionWizard.Interactive)Target(p);break;
-                    case TutorialStep.Explore:if(age>2&&tour.Narration.Interactive)Target(p);break;
+                    case TutorialStep.Play:if(age>(Natural?3:1.5f)&&tour.HighlightSeconds>.75f&&p.Timeline.Interactive)Target(p);break;
+                    case TutorialStep.Costmap:if(age>(Natural?3:2))Target(p);break;
+                    case TutorialStep.Wrist:if(age>(Natural?3:1.8f))Target(p);break;
+                    case TutorialStep.Finish:if(age>(Natural?3:1.8f)&&p.ConnectionWizard.Interactive)Target(p);break;
+                    case TutorialStep.Explore:if(age>(Natural?3:2)&&tour.Narration.Interactive)Target(p);break;
                     case TutorialStep.Done:
                         if(tour.Closing||tour.Narration.Visible)break;
                         if(!p.Ready)throw new InvalidOperationException("Tutorial ended before the replay was ready: "+p.ConnectionWizard.Message);
-                        Chapter("Main menu outside tutorial");menuStage=0;entered=now;p.view.transform.rotation=Quaternion.identity;p.ShowMainMenu();break;
+                        Chapter("Main menu outside tutorial");menuStage=0;entered=now;if(!Natural)p.view.transform.rotation=Quaternion.identity;p.ShowMainMenu();break;
                 }
             }catch(Exception error){Finish(error);}
         }
         static void NormalMenu(WorkspacePresenter p,double now)
         {
+            if(Natural){NaturalMenu(p,now);return;}
             if(now-entered<1.6)return;bool advance=false;
             switch(menuStage){
                 case 0:advance=Control(p,"carousel-right");break;
@@ -170,10 +174,20 @@ namespace RerunXR.Spikes.Editor
             }
             if(advance){menuStage++;entered=now;}
         }
+        static void NaturalMenu(WorkspacePresenter p,double now)
+        {
+            if(now-entered<2)return;
+            if(menuStage==0){if(Control(p,"example-open-arkit-scenes")){Chapter("ARKit scene");menuStage=1;entered=now;}return;}
+            if(menuStage==1){if(p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>5.5){Target(p);menuStage=2;entered=now;}return;}
+            if(p.Onboarding.Step!=TutorialStep.Done||!p.Ready||!p.OpeningComplete)return;
+            if(dataShown<0){dataShown=now;if(!p.TimelinePlayingIntent)p.TogglePlayback();}
+            // Real uninterrupted rendering, with time to read each step and explore ARKit.
+            if(now-dataShown>=8&&now>=90)Finish(null);
+        }
         static void Finish(Exception error)
         {
             SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=menuStage>=0,normal_menu_completed=menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=menuStage>=0,normal_menu_completed=Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

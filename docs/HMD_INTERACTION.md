@@ -550,3 +550,12 @@ The iPad Pro presentation mesh is original authored geometry with a rounded
 third-party model. Reproduction scripts and asset hashes are retained alongside
 the resources. Physical headset appearance and eye-tracking behavior require
 separate device verification.
+
+Menu page bodies now scale independently of their outer chrome: ordinary pages
+use 1.35× content scale, keyboard pages 1.1×, and the already-wide gallery/loading
+pages retain their content scale. Control hit tests use the body frame; exported
+tutorial bounds are converted to the outer panel frame. Routine description lines
+are hidden. QR/comparison guidance and failures remain visible in the panel body.
+The entity browser defaults to 800 × 920, with its selection hint 24 logical units
+from the bottom. Narrative strokes use per-element seeds, taller geometry and a
+varying right edge while retaining the blue/green/gold palette.

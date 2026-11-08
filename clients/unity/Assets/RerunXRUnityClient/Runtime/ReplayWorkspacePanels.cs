@@ -12,8 +12,8 @@ namespace RerunXR.Presentation
     public sealed partial class ReplayWorkspacePanels : MonoBehaviour
     {
         int PageRows=>Mathf.Clamp(Mathf.FloorToInt((RowTop-ListBottom+8)/68),1,32);
-        const float Width=800,Height=1040;
-        Vector2 browserDimensions=new Vector2(Width,Height);float RowTop=>browserDimensions.y/2-356;float ListBottom=>-browserDimensions.y/2+(splatControls?356:rateEnabled?288:220);
+        const float Width=800,Height=920;
+        Vector2 browserDimensions=new Vector2(Width,Height);float RowTop=>browserDimensions.y/2-356;float ListBottom=>-browserDimensions.y/2+(splatControls?356:rateEnabled?248:140);
         Rect CurrentBounds=>RerunPanelChrome.Bounds(browserDimensions);float Left=>-browserDimensions.x/2+24;float InnerWidth=>browserDimensions.x-48;
         readonly List<(Graphic Graphic,Func<Rect> Area)> layoutSlots=new List<(Graphic,Func<Rect>)>();
         Rect At(float bottom,float height=60)=>new Rect(Left,-browserDimensions.y/2+bottom,InnerWidth,height);
@@ -22,7 +22,7 @@ namespace RerunXR.Presentation
         Rect CurrentNextPage=>new Rect(8,-browserDimensions.y/2+24,(InnerWidth-16)/2,60);
         Rect CurrentPreviousViews=>new Rect(browserDimensions.x/2-160,browserDimensions.y/2-124,60,60);
         Rect CurrentNextViews=>new Rect(browserDimensions.x/2-92,browserDimensions.y/2-124,60,60);
-        Rect CurrentCamera=>new Rect(browserDimensions.x/2-172,-browserDimensions.y/2+128,148,80);
+        Rect CurrentCamera=>new Rect(browserDimensions.x/2-172,-browserDimensions.y/2+24,148,80);
         public Vector2 ContentSize=>browserDimensions;public int RowCapacity=>PageRows;
         public IEnumerable<Rect> BrowserControlBounds {
             get {yield return CurrentPreviousViews;yield return CurrentNextViews;yield return CurrentPreviousPage;
@@ -132,9 +132,9 @@ namespace RerunXR.Presentation
             previousViewFill=ButtonSlot("Previous windows","<",()=>CurrentPreviousViews,out previousViews);nextViewFill=ButtonSlot("Next windows",">",()=>CurrentNextViews,out nextViews);
             var divider=RerunPanelChrome.Surface(tree,"Windows subsection divider",new Rect(Left,browserDimensions.y/2-272,InnerWidth,1),theme.stroke);Slot(divider,()=>new Rect(Left,browserDimensions.y/2-272,InnerWidth,1));
             emptyList=Caption("",()=>new Rect(Left,ListBottom+20,InnerWidth,Mathf.Max(60,RowTop-ListBottom-40)),22);emptyList.alignment=TextAnchor.MiddleCenter;
-            Slot(RerunPanelChrome.Surface(tree,"Selection details card",At(128,80),theme.title,theme.radiusWell),()=>At(128,80));
+            Slot(RerunPanelChrome.Surface(tree,"Selection details card",At(24,80),theme.title,theme.radiusWell),()=>At(24,80));
             selectedCamera=ButtonSlot("Look through camera","Camera",()=>CurrentCamera,out var cameraLabel);ControlHover.Bind(selectedCamera,theme);
-            selectionDetails=Caption("Select a source for delivered / source values",()=>At(128,80));
+            selectionDetails=Caption("Select a source for delivered / source values",()=>At(24,80));
             capLabel=Caption("CLASS cap",()=>new Rect(Left,-browserDimensions.y/2+216,InnerWidth-144,60),16);
             capMinus=ButtonSlot("Decrease class cap","−",()=>new Rect(browserDimensions.x/2-160,-browserDimensions.y/2+216,60,60),out _);
             capPlus=ButtonSlot("Increase class cap","+",()=>new Rect(browserDimensions.x/2-92,-browserDimensions.y/2+216,60,60),out _);
@@ -144,7 +144,7 @@ namespace RerunXR.Presentation
             splatDensityPlus=ButtonSlot("Increase splat density","+",()=>new Rect(-142,-browserDimensions.y/2+284,60,60),out _);
             splatDegreeMinus=ButtonSlot("Decrease SH degree","−",()=>new Rect(148,-browserDimensions.y/2+284,60,60),out _);
             splatDegreePlus=ButtonSlot("Increase SH degree","+",()=>new Rect(216,-browserDimensions.y/2+284,60,60),out _);
-            detail=Caption("",()=>At(92,24),14);detail.color=theme.textSubdued;
+            detail=Caption("",()=>At(108,24),14);detail.color=theme.textSubdued;
             previousPageFill=ButtonSlot("Previous entity page","Earlier",()=>CurrentPreviousPage,out previousPageLabel);
             nextPageLabel=Caption("",()=>CurrentNextPage,16);
             Relayout();
@@ -257,7 +257,7 @@ namespace RerunXR.Presentation
             Page(previousPageFill,previousPageLabel,CurrentPreviousPage,offset>0);nextPageLabel.gameObject.SetActive(false);previousPageFill.gameObject.SetActive(false);previousPageLabel.gameObject.SetActive(false);
 
             chrome.Metadata.text=$"{filtered.Count}/{source.Count}";
-            bool showCamera=selected.HasValue&&CameraAvailable?.Invoke(selected.Value)==true;selectedCamera.gameObject.SetActive(showCamera);int cameraSlot=layoutSlots.FindIndex(item=>item.Graphic==selectedCamera);if(cameraSlot>=0)layoutSlots[cameraSlot+1].Graphic.gameObject.SetActive(showCamera);var details=At(128,80);details.x+=12;details.width-=showCamera?184:24;selectionDetails.rectTransform.sizeDelta=details.size;selectionDetails.rectTransform.anchoredPosition=details.center;
+            bool showCamera=selected.HasValue&&CameraAvailable?.Invoke(selected.Value)==true;selectedCamera.gameObject.SetActive(showCamera);int cameraSlot=layoutSlots.FindIndex(item=>item.Graphic==selectedCamera);if(cameraSlot>=0)layoutSlots[cameraSlot+1].Graphic.gameObject.SetActive(showCamera);var details=At(24,80);details.x+=12;details.width-=showCamera?184:24;selectionDetails.rectTransform.sizeDelta=details.size;selectionDetails.rectTransform.anchoredPosition=details.center;
             foreach(var slot in layoutSlots){string name=slot.Graphic.name;if(name=="Decrease class cap"||name=="Increase class cap"||slot.Graphic==capLabel)slot.Graphic.gameObject.SetActive(rateEnabled);}
             capMinus.gameObject.SetActive(rateEnabled);capPlus.gameObject.SetActive(rateEnabled);
             foreach(var graphic in new Graphic[]{splatDensityLabel,splatDegreeLabel,splatDensityMinus,splatDensityPlus,splatDegreeMinus,splatDegreePlus})graphic.gameObject.SetActive(splatControls);

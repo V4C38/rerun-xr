@@ -51,7 +51,7 @@ namespace RerunXR.Presentation
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
-            if(presenter.Onboarding?.AllowsWorkspace==false){Release();Hovered=false;mapBase?.SetInteraction(false,false);return;}
+            if(presenter.Onboarding?.AllowsWorkspace==false||motion.MenuSuspended||motion.MenuVisibility<.999f){Release();Hovered=false;mapBase?.SetInteraction(false,false);return;}
             if(PollPointerGrab(actions))return;
             var left=InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);var right=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             var toggle=false; // Menu affordance owns the controller primary action.

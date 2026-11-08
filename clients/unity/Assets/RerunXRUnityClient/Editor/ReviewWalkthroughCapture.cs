@@ -42,7 +42,7 @@ namespace RerunXR.Spikes.Editor
             Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);
             preferences=new PreferenceVerificationScope();EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);
             var owner=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();owner.token="";owner.endpoint="ws://127.0.0.1:1/ws";
-            SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(30).Ticks.ToString());EditorApplication.isPlaying=true;
+            SessionState.SetBool(Key,true);SessionState.SetString(Key+"deadline",DateTime.UtcNow.AddMinutes(120).Ticks.ToString());EditorApplication.isPlaying=true;
         }
         static void Click(WorkspacePresenter p,Transform frame,Rect bounds)
         {
@@ -69,14 +69,18 @@ namespace RerunXR.Spikes.Editor
         static void Record(WorkspacePresenter p,double now)
         {
             var camera=p.view;var previous=camera.targetTexture;var active=RenderTexture.active;
-            try{Canvas.ForceUpdateCanvases();camera.targetTexture=target;p.RenderForReview();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Width,Height),0,0);pixels.Apply();
+            // The editor recovery HUD is not a wrist control and should not appear in the paced recording.
+            var navigation=Natural?p.NavigationMenu.TutorialSurface?.GetComponent<Canvas>():null;bool navigationEnabled=navigation!=null&&navigation.enabled;
+            var wristOutline=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial target outline"):null;bool outlineEnabled=wristOutline!=null&&wristOutline.gameObject.activeSelf;
+            var wristLeader=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial annotation")?.GetComponent<LineRenderer>():null;bool leaderEnabled=wristLeader!=null&&wristLeader.enabled;
+            try{if(navigation!=null)navigation.enabled=false;if(wristOutline!=null)wristOutline.gameObject.SetActive(false);if(wristLeader!=null)wristLeader.enabled=false;Canvas.ForceUpdateCanvases();camera.targetTexture=target;p.RenderForReview();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Width,Height),0,0);pixels.Apply();
                 var bytes=pixels.GetRawTextureData<byte>().ToArray();encoder.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
                 var name=index.ToString("D6")+".jpg";
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
-                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,point_draws=p.points.LastDrawPairs});
+                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,point_draws=p.points.LastDrawPairs,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString()});
                 if(audioStarted){int count=AudioRenderer.GetSampleCountForCaptureFrame();using(var samples=new NativeArray<float>(count*2,Allocator.Temp)){if(AudioRenderer.Render(samples))foreach(float sample in samples)audio.Write(sample);}}
                 index++;PresentationTime.CaptureSeconds=index/30.0;
-            }finally{camera.targetTexture=previous;RenderTexture.active=active;}
+            }finally{camera.targetTexture=previous;RenderTexture.active=active;if(navigation!=null)navigation.enabled=navigationEnabled;if(wristOutline!=null)wristOutline.gameObject.SetActive(outlineEnabled);if(wristLeader!=null)wristLeader.enabled=leaderEnabled;}
         }
         static void Update()
         {

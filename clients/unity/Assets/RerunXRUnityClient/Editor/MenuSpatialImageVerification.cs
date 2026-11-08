@@ -95,6 +95,10 @@ namespace RerunXR.Spikes.Editor
                 double Difference(Color32[] a,Color32[] b){double sum=0;for(int i=0;i<a.Length;i++)sum+=Math.Abs(a[i].r-b[i].r)+Math.Abs(a[i].g-b[i].g)+Math.Abs(a[i].b-b[i].b);return sum/(a.Length*3);}
                 double oldDelta=Difference(old,flat),strongDelta=Difference(strong,flat);
                 Need(strongDelta>.05&&strongDelta>oldDelta*2,"production Home crop did not gain visible parallax");
+                typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"local-library"});
+                foreach(var effect in root.GetComponentsInChildren<MenuSpatialImage>()){effect.PrepareForCamera(camera);Need(Mathf.Abs(effect.MaximumDepthMetres-.15f)<.00001f,"menu images use inconsistent depth profiles");Need(Mathf.Abs(effect.GetComponent<RawImage>().material.GetFloat("_Depth")*effect.transform.localScale.z*wizard.ContentFrame.localScale.z-250)<.1f,"page-body scale changed image relief");}
+                typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});effects=root.GetComponentsInChildren<MenuSpatialImage>();foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;MenuOverlay.Apply(root.transform);
+                var reopened=Render("home-reopened-right");Need(Difference(strong,reopened)<.05,"reopening Home changed its depth reference or appearance");
                 camera.transform.position=Vector3.left*.08f;Render("home-strong-left");
                 return new JObject{["old_mean_rgb_delta"]=oldDelta,["strong_mean_rgb_delta"]=strongDelta,["gain"]=strongDelta/Math.Max(oldDelta,.00001),["default_relief_enabled"]=true,["sample_head_offset_metres"]=.08,["following_policy_unchanged"]=true};
             }

@@ -44,9 +44,9 @@ namespace RerunXR.Presentation
         {
             if(NavigationMenu!=null)return;
             var root=new GameObject("Application menu",typeof(RectTransform));NavigationMenu=root.AddComponent<AppNavigationPanel>();
-            NavigationMenu.Initialize(theme,view,()=>Onboarding?.Restricted!=true&&ConnectionWizard?.OpenRequested==true,ShowMainMenu,()=>ConnectionWizard?.CloseMenu(),()=>DominantRight);
+            NavigationMenu.Initialize(theme,view,()=>ConnectionWizard?.PresentationOpen==true,ShowMainMenu,()=>ConnectionWizard?.CloseMenu(),()=>DominantRight);
         }
-        public void ShowMainMenu(){if(Onboarding?.Step==TutorialStep.Boot)return;ShowConnectionWizard();Onboarding?.MenuOpened();}
+        public void ShowMainMenu(){ShowConnectionWizard();Onboarding?.MenuOpened();}
         void EnsureConnectionWizard()
         {
             if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,(credentials,cancel)=>{Onboarding?.SourceRequested();return ConnectVerifiedAsync(credentials,cancel);});ConnectionWizard.ConfigurePresentation(()=>Ready);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConfigureRecoveryWizard();ConnectionWizard.Place(view.transform);

@@ -32,7 +32,7 @@
       ],
       "depth_resource": "RerunXR/MenuDepth/go2-moving",
       "depth_sha256": "db54d361efc459853622fd57a3e94f9cf6f3c442bd824fe867d91deba8e2dc81",
-      "max_depth_metres": 0.08,
+      "max_depth_metres": 0.15,
       "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization; zero depth on captured chrome; feathered central scene mask"
     },
     {
@@ -44,7 +44,7 @@
       ],
       "depth_resource": "RerunXR/MenuDepth/arkit-scenes",
       "depth_sha256": "56f03feb6c62f0f315fc8a0d3cfe55a7ff15f082c03a4fa0099029dfb377143e",
-      "max_depth_metres": 0.08,
+      "max_depth_metres": 0.15,
       "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization; zero-depth feathered captured annotation rectangles"
     },
     {
@@ -56,7 +56,7 @@
       ],
       "depth_resource": "RerunXR/MenuDepth/dicom-mri",
       "depth_sha256": "9139a95b0afb7d75b55ce1bc11562d74669fba8cf4a9e05ffcaf005b239c3dfe",
-      "max_depth_metres": 0.08,
+      "max_depth_metres": 0.15,
       "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization; broad volume envelope, smoothed transparent interior"
     },
     {
@@ -68,7 +68,7 @@
       ],
       "depth_resource": "RerunXR/MenuDepth/urdf",
       "depth_sha256": "e736b98c987fda61d5694c76718ffdfe34b55e449fb6a5eac28bfa27d7a38f49",
-      "max_depth_metres": 0.08,
+      "max_depth_metres": 0.15,
       "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization"
     }
   ]

@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         }
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         Camera head;Func<bool> expanded,dominantRight;Action openMenu,closeMenu;RerunTheme theme;
-        Surface hud,left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary;
+        Surface hud,left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary,trackingUnavailable=true;
         public Transform TutorialSurface=>left?.Visible==true?left.Root:right?.Visible==true?right.Root:hud?.Visible==true?hud.Root:null;
         public bool ScreenHud {get;private set;}
         public bool LeftPalmVisible=>left?.Visible==true;
@@ -78,7 +78,7 @@ namespace RerunXR.Presentation
             if(head==null||hud==null)return;
             // Inset into the visible central eye region: the emulator crops the outer XR viewport.
             const float depth=.4f;var position=head.ViewportToWorldPoint(new Vector3(.28f,.72f,depth));
-            hud.Position=position;hud.Rotation=head.transform.rotation;hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud;hud.Canvas.enabled=hud.Visible||hud.Reveal.Progress>0;
+            hud.Position=position;hud.Rotation=head.transform.rotation;hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud||trackingUnavailable;hud.Canvas.enabled=hud.Visible||hud.Reveal.Progress>0;
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
         }
@@ -86,7 +86,7 @@ namespace RerunXR.Presentation
         void Update()
         {
             if(head==null||theme==null)return;PlaceHud();
-            SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(item=>item.running);
+            SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(item=>item.running);trackingUnavailable=subsystem==null||!subsystem.leftHand.isTracked&&!subsystem.rightHand.isTracked;PlaceHud();
             UpdatePalm(left,subsystem!=null?subsystem.leftHand:default);UpdatePalm(right,subsystem!=null?subsystem.rightHand:default);
             var node=(dominantRight?.Invoke()??true)?XRNode.LeftHand:XRNode.RightHand;
             var controller=InputDevices.GetDeviceAtXRNode(node);controller.TryGetFeatureValue(CommonUsages.primaryButton,out var primary);

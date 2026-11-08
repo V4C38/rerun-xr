@@ -38,6 +38,11 @@ namespace RerunXR.Spikes.Editor
                 Need(driver.targetPosition==position&&driver.targetScale==2,"menu modified saved workspace pose");
                 driver.MenuSuspended=false;for(int frame=46;frame<=90;frame++)driver.EvaluateAt(frame*.01);
                 Need(Mathf.Abs(workspaceProof.transform.localScale.x-2)<.001f,"menu close failed to restore uniform scale");
+                driver.SetReducedMotion(true);for(int frame=91;frame<=300;frame++)driver.EvaluateAt(frame*.01);
+                var timeline=new GameObject("Late tutorial timeline").AddComponent<MotionSystem>();timeline.transform.SetParent(workspaceProof.transform,false);timeline.enabled=false;timeline.theme=theme;timeline.ConfigureChoreography(MotionRole.Timeline);driver.TimelineDriver=timeline;
+                driver.TimelineRequired=false;Need(driver.SurfaceRevealReady,"camera panels were not admitted without a timeline");
+                driver.TimelineRequired=true;timeline.requested=true;Need(driver.SurfaceRevealReady,"enabling the Play-step timeline collapsed already admitted camera panels");
+                driver.MenuSuspended=true;Need(!driver.SurfaceRevealReady&&!driver.Interactive,"suspended recording remained interactive");
             }finally{UnityEngine.Object.DestroyImmediate(workspaceProof);}
             var headerProof=new GameObject("Header reveal proof",typeof(RectTransform),typeof(Canvas));
             try{

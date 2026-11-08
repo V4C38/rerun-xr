@@ -154,7 +154,7 @@ namespace RerunXR.Presentation
         {
             if(!Application.isEditor&&!Application.isFocused){ReleaseAll();previousHeld=false;return;}
             if(aimCursor!=null)aimCursor.SetActive(false);if(aimLine!=null)aimLine.enabled=false;
-            if(presenter.Onboarding?.Step==TutorialStep.Boot){Shader.SetGlobalFloat("_RerunGazeValid",0);return;}
+
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
             if(UiReviewProbe.Active){if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false);return;}
 #endif
@@ -304,6 +304,11 @@ namespace RerunXR.Presentation
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
             LastRay=ray;LastHeld=held;LastSource=source;
+            var recovery=presenter.NavigationMenu;
+            if(recovery?.Interactive==true&&(recovery.Captured||recovery.RaycastDistance(ray,out _))){
+                bool press=held&&!previousHeld&&!requireInputRelease;if(!held)requireInputRelease=false;
+                if(press)ReleaseAll();presenter.ClearPointHover();LastTargetKind=AppNavigationPanel.PointerKind;recovery.Pointer(ray,press,held);previousHeld=held;previousSource=source;return;
+            }
             if(!PanelDragActive&&presenter.Onboarding?.Route(ray,held,source)==true){previousHeld=held;return;}
             if(!PanelDragActive&&held&&presenter.Onboarding?.AllowsActivation(ray)==false)held=false;
             var circle=presenter.Manipulator;circle?.mapBase?.PointerHover(circle.WorkspaceRaycast(ray,out var distanceToDisc)&&NearestUiDistance(ray)>distanceToDisc?ray:default);

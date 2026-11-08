@@ -42,15 +42,16 @@ namespace RerunXR.Presentation
             : (Opacity <= .001 ? WorkspaceVisibility.Hidden : WorkspaceVisibility.Closing);
         public bool PoseAtRest => x.AtRest && y.AtRest && z.AtRest && yaw.AtRest && scale.AtRest && (!fullRotation || rotation.AtRest);
         public bool RotationAtRest => !fullRotation || rotation.AtRest;
-        public bool Interactive => !MenuSuspended && requested && (role==MotionRole.Workspace?Opacity>.05f:Opacity>=.999f);
+        public bool Interactive => !MenuSuspended && (role!=MotionRole.Workspace||MenuVisibility>=.999f) && requested && (role==MotionRole.Workspace?Opacity>.05f:Opacity>=.999f);
         public float RevealPhase=>revealPhase;
         public bool OpeningComplete=>requested&&Visibility==WorkspaceVisibility.Shown&&PoseAtRest;
         public MotionSystem TimelineDriver;
         public bool TutorialPanelsHeld;
         public bool TimelineRequired=true;
-        public bool SurfaceRevealReady=>!TutorialPanelsHeld&&PanelsReady&&(!TimelineRequired||TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown);
+        bool surfaceRevealAdmitted;
+        public bool SurfaceRevealReady {get {if(TutorialPanelsHeld||!PanelsReady)return false;if(!surfaceRevealAdmitted)surfaceRevealAdmitted=!TimelineRequired||TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown;return surfaceRevealAdmitted;}}
         bool panelsReady;
-        public bool PanelsReady=>!MenuSuspended&&!OpeningHeld&&ContentReady&&requested&&(contentReveal<0||panelsReady);
+        public bool PanelsReady=>!MenuSuspended&&MenuVisibility>=.999f&&!OpeningHeld&&ContentReady&&requested&&(contentReveal<0||panelsReady);
         float contentReveal=-1;
         float revealPhase;
         readonly Spring x = new Spring(), y = new Spring(), z = new Spring(), yaw = new Spring(), scale = new Spring(1), fade = new Spring();
@@ -71,7 +72,7 @@ namespace RerunXR.Presentation
         public void PrepareContentReveal()
         {
             var orientation=fullRotation?targetRotation:Quaternion.Euler(0,targetYaw,0);
-            contentReveal=0;panelsReady=false;
+            contentReveal=0;panelsReady=false;surfaceRevealAdmitted=false;
             var offset=Vector3.zero;
             var size=1f;
             var position=targetPosition+offset;
@@ -87,7 +88,7 @@ namespace RerunXR.Presentation
         public void RestartReveal(){revealPhase=0;}
         void OnEnable() { if(role!=MotionRole.Workspace)revealPhase=0;last=Time.realtimeSinceStartupAsDouble; Application.onBeforeRender+=Advance; }
         void OnDisable() { Application.onBeforeRender-=Advance; }
-        public void HideImmediately(){contentReveal=-1;panelsReady=false;requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
+        public void HideImmediately(){contentReveal=-1;panelsReady=false;surfaceRevealAdmitted=false;requested=observedRequest=false;revealPhase=0;fade.Value=fade.Target=fade.Velocity=0;manipulating=false;}
         public void SnapPose(Vector3 position,Quaternion facing,float size)
         {
             SetFullPose(position,facing,size);x.Value=x.Target=position.x;y.Value=y.Target=position.y;z.Value=z.Target=position.z;yaw.Value=yaw.Target=targetYaw;scale.Value=scale.Target=size;
@@ -112,7 +113,7 @@ namespace RerunXR.Presentation
         public void EvaluateAt(double now)
         {
             if(theme==null)return;
-            if(contentCaptured&&requested&&initialized&&Visibility==WorkspaceVisibility.Shown){last=now;return;}
+            if(contentCaptured&&!MenuSuspended&&MenuVisibility>=.999f&&requested&&initialized&&Visibility==WorkspaceVisibility.Shown){last=now;return;}
             if(now<last)last=now;
             var elapsed=System.Math.Max(0,now-last);var dt=System.Math.Min(elapsed,.1);last=now;
             if(requested!=observedRequest){

@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
         Plane pointerPlane;
         Vector3 pointerPoint,pointerRoot,pointerDelta,pointerCenter;
         public bool PointerWorkspaceCaptured=>pointerWorkspaceCaptured;
-        bool WorkspacePointerAvailable=>presenter?.Onboarding?.AllowsWorkspace!=false&&presenter!=null&&presenter.Ready&&view!=null&&motion!=null&&motion.ContentReady&&motion.requested&&!Captured;
+        bool WorkspacePointerAvailable=>presenter?.Onboarding?.AllowsWorkspace!=false&&presenter!=null&&presenter.Ready&&view!=null&&motion!=null&&motion.ContentReady&&motion.Interactive&&!Captured;
         public bool WorkspaceRaycast(Ray ray,out float distance)
         {
             distance=float.PositiveInfinity;if(mapBase!=null&&mapBase.RayInRimGap(ray))return false;

@@ -7,6 +7,6 @@ float3 RerunSurfaceGaze(float3 color,float3 worldPosition)
 {
     float distance=length(cross(worldPosition-_RerunGazeOrigin.xyz,_RerunGazeDirection.xyz))/max(.001,_RerunGazeRadius);
     float strength=_RerunGazeValid*_RerunGazeGain*exp(-2*distance*distance);
-    return color+max(color,.08)*strength+float3(.012,.012,.012)*_RerunGazeValid*exp(-2*distance*distance);
+    return color+(max(color,.025)+float3(.006,.006,.006))*strength;
 }
 #endif

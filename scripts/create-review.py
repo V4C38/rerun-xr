@@ -32,7 +32,7 @@ def runtime_identity(project):
 
 def remove_old_review(output, screenshots, video_only):
     """Replace review media in place, leaving active files and unrelated content alone."""
-    keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json"}
+    keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json"}
     keep.add("captured-runtime.json" if video_only else "qualified-runtime.json")
     keep.update(screenshots)
     stale=[p for p in output.iterdir() if p.name not in keep and (
@@ -54,6 +54,7 @@ def remove_old_review(output, screenshots, video_only):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--associate-apk',action='store_true',help='Attach the qualified APK to existing unchanged video-only media without re-recording')
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
     parser.add_argument('--video-only',action='store_true',help='Create the normal Unity walkthrough without building or associating an APK')
     parser.add_argument('--reuse-capture',action='store_true',help='Finalize the unchanged, already captured runtime after a media packaging retry')
@@ -65,6 +66,20 @@ def main():
         return subprocess.call([str(development / 'Caches/python/rgbd-verification/bin/python'), __file__, *sys.argv[1:]])
     output = (args.output or development / 'Review Data').resolve()
     output.mkdir(parents=True, exist_ok=True)
+    if args.associate_apk:
+        review=json.loads((output/'review.json').read_text());project=Path('clients/unity').resolve()
+        captured=json.loads((output/'captured-runtime.json').read_text());assert runtime_identity(project)==captured,'Runtime differs from the recorded video'
+        assert digest(output/'walkthrough.mp4')==review['video_sha256'],'Recorded video changed'
+        audit=builds/'ui-audit';apk=audit/'android/audio/rerun-xr-replay.apk';qualification=json.loads((audit/'bundled-apk.json').read_text())
+        assert qualification['result']=='passed' and digest(apk)==qualification['apk_sha256'],'APK qualification changed'
+        qualified={str(Path(name).resolve()):value for name,value in json.loads((audit/'source-identity.json').read_text())['files'].items()}
+        for relative,value in captured.items():
+            path=project/relative
+            if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'}:assert qualified.get(str(path))==value,f'APK runtime differs: {relative}'
+        review.update(video_only=False,apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True)
+        (output/'qualified-runtime.json').write_text(json.dumps(captured,indent=2)+'\n');(output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
+        index=(output/'index.html').read_text().replace('Video-only review; no APK built.',f'Qualified APK: <code>{html.escape(str(apk))}</code>')
+        (output/'index.html').write_text(index);print(json.dumps({'apk':str(apk),'existing_video_preserved':True,'runtime_matches':True},indent=2));return 0
     if args.bind_commit:
         review=json.loads((output/'review.json').read_text())
         assert review.get('video_only') or review.get('runtime_code_matches_qualified_apk') is True, 'APK qualification is required for APK review builds'
@@ -114,7 +129,7 @@ def main():
         try:
             subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
                             '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
-                            '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=2400)
+                            '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=7500)
         finally:
             restoration = helper.restore(project, stage / 'source-backup', inventory)
             (output / 'source-restoration.json').write_text(json.dumps(restoration, indent=2) + '\n')

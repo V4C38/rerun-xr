@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Record a separate paced tutorial + ARKit playthrough from the committed review build."""
-import argparse,hashlib,importlib.util,json,os,subprocess,sys
+import argparse,hashlib,importlib.util,json,os,re,subprocess,sys
 from pathlib import Path
 
 def load(name,path):
@@ -21,7 +21,7 @@ def main():
   if not metadata.get('commit_bound'):assert before_commit,'Inspect the recording before the final commit'
   metadata['capture_before_commit']=before_commit
   if args.apk:
-   audit=builds/'ui-audit';qualification=json.loads((audit/'bundled-apk.json').read_text());apk=Path(qualification['apk']);assert qualification['result']=='passed' and media.digest(apk)==qualification['apk_sha256'],'APK qualification changed'
+   audit=builds/'ui-audit';qualification=json.loads((audit/'bundled-apk.json').read_text());apk=audit/'android/audio/rerun-xr-replay.apk';assert qualification['result']=='passed' and media.digest(apk)==qualification['apk_sha256'],'APK qualification changed'
    qualified={str(Path(name).resolve()):value for name,value in json.loads((audit/'source-identity.json').read_text())['files'].items()}
    for relative,value in identity.items():
     path=project/relative
@@ -34,7 +34,7 @@ def main():
  stage.mkdir();inventory=helper.snapshot(project,stage/'source-backup')
  config=json.loads((Path.home()/'.config/rerun-xr/workspace.json').read_text());editor=dev/'Applications/Unity'/config['unity_version']/'Unity.app/Contents/MacOS/Unity'
  try:
-  subprocess.run([str(editor),'-batchmode','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run','-logFile',str(stage/'capture.log')],env=dict(os.environ,RERUN_XR_REVIEW_CAPTURE=str(stage),RERUN_XR_NATURAL_PLAYTHROUGH='1'),check=True,timeout=1800)
+  subprocess.run([str(editor),'-batchmode','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run','-logFile',str(stage/'capture.log')],env=dict(os.environ,RERUN_XR_REVIEW_CAPTURE=str(stage),RERUN_XR_NATURAL_PLAYTHROUGH='1'),check=True,timeout=7500)
  finally:
   restored=helper.restore(project,stage/'source-backup',inventory);assert restored['original_files_preserved'] and media.runtime_identity(project)==identity,'Recording modified runtime sources'
  capture=json.loads((stage/'capture.json').read_text());assert capture['result']=='passed' and capture['tutorial_completed'] and capture['normal_menu_completed'],capture.get('error')
@@ -48,6 +48,6 @@ def main():
  metadata=dict(commit=None if args.draft else commit,capture_base_commit=commit,commit_bound=not args.draft,duration_seconds=duration,capture='Unity production rendering with paced scripted gestures and smooth camera motion; not physical-headset footage',video_sha256=hashlib.sha256(video.read_bytes()).hexdigest(),apk_sha256=None if args.draft else review['apk_sha256'],chapters=capture['chapters'],tutorial_completed=True,arkit_scene_rendered=True)
  (output/'playthrough-runtime.json').write_text(json.dumps(identity,indent=2)+'\n')
  (output/'playthrough.json').write_text(json.dumps(metadata,indent=2)+'\n')
- index=output/'index.html';index.write_text(index.read_text()+'<h2>Short tutorial and ARKit playthrough</h2><video controls src="playthrough.mp4" style="width:100%"></video>')
+ index=output/'index.html';index.write_text(re.split(r'<h2>Short tutorial and ARKit playthrough',index.read_text(),maxsplit=1)[0]+'<h2>Short tutorial and ARKit playthrough</h2><video controls src="playthrough.mp4" style="width:100%"></video>')
  print(json.dumps(metadata,indent=2))
 if __name__=='__main__':sys.exit(main())

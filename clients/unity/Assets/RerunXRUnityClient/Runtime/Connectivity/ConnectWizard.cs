@@ -35,7 +35,7 @@ namespace RerunXR.Presentation.Connectivity
 #endif
         public const int PointerKind=20;
         public int RecentHostCount=>recent.Count;
-        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Visible=>isActiveAndEnabled;public bool OpenRequested=>Visible&&!menuClosing;public bool NarrativeSuppressed{get;private set;}
+        public string Page=>page;public string Message=>message==null?"":message.text;public bool Captured{get;private set;}public bool Visible=>isActiveAndEnabled;public bool OpenRequested=>Visible&&!menuClosing;public bool NarrativeSuppressed{get;private set;}public bool PresentationOpen=>OpenRequested&&!NarrativeSuppressed;
         public void SetNarrativeSuppressed(bool value){NarrativeSuppressed=value;var canvas=GetComponent<Canvas>();if(canvas!=null)canvas.enabled=!value;chromeRoot?.GetComponent<PanelWindowController>()?.SetSourceVisible(!value);}
         public bool Interactive=>!NarrativeSuppressed&&(!Application.isPlaying||PresentationTime.Now-pageFadeStarted>=.12f&&outgoingPages.Count==0)&&!menuClosing&&isActiveAndEnabled&&pendingPlacement==null&&(chromeRoot?.GetComponent<PanelWindowController>()?.ContentInteractive??true);
         public Exception LastFailure { get; private set; }

@@ -17,10 +17,12 @@ def main():
     import argparse
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--android',action='store_true')
+    parser.add_argument('--existing-apk',action='store_true',help='Inspect the unchanged APK from pre-review-build.json after running software checks')
     parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
     parser.add_argument('--checks',default='renders,windows,menu-depth,usability,onboarding',help='Comma-separated check groups')
     args=parser.parse_args()
     args.android=args.android or args.package_only
+    if args.existing_apk and not args.android:parser.error("--existing-apk requires --android")
     unknown=set(args.checks.split(","))-{"renders","windows","menu-depth","usability","onboarding"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
@@ -68,12 +70,21 @@ def main():
         spec=importlib.util.spec_from_file_location('ui_build_snapshot','scripts/verify-image-owners.py')
         helpers=importlib.util.module_from_spec(spec);spec.loader.exec_module(helpers)
         project=Path('clients/unity').resolve();backup=output/'build-source-backup'
-        inventory=helpers.snapshot(project,backup)
+        prebuild_receipt=None
+        inventory=None if args.existing_apk else helpers.snapshot(project,backup)
         environment=dict(os.environ,RERUN_XR_BUILD_OUTPUT=str(output/'android'))
         log=output/'android.log'
         try:
-            result=subprocess.run([str(editor),'-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)],env=environment,timeout=1800)
-            if result.returncode:return result.returncode
+            if args.existing_apk:
+                prebuild_receipt=json.loads((output/'pre-review-build.json').read_text());log=Path(prebuild_receipt['build_log'])
+                receipt_apk=Path(prebuild_receipt['apk']);assert receipt_apk.resolve()==(output/'android/audio/rerun-xr-replay.apk').resolve(), 'Pre-review receipt points to a different APK'
+                assert hashlib.sha256(receipt_apk.read_bytes()).hexdigest()==prebuild_receipt['apk_sha256'], 'Pre-review APK changed'
+                media_spec=importlib.util.spec_from_file_location('ui_runtime_identity','scripts/create-review.py');media=importlib.util.module_from_spec(media_spec);media_spec.loader.exec_module(media)
+                assert media.runtime_identity(project)==prebuild_receipt['runtime_identity'], 'Runtime changed since the pre-review APK was built'
+                assert prebuild_receipt['source_restoration']['original_files_preserved'], 'Pre-review build modified source files'
+            else:
+                result=subprocess.run([str(editor),'-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)],env=environment,timeout=1800)
+                if result.returncode:return result.returncode
             apk=output/'android/audio/rerun-xr-replay.apk'
             subprocess.run([sys.executable,'scripts/verify-audio-package.py','--apk',str(apk),'--build-log',str(log)],check=True)
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
@@ -85,12 +96,12 @@ def main():
                 for name in (b'PlaybackLoop\0',b'UiButton\0',b'ScaleDetent\0',b'DerivedPosePlot\0',b'PanelDescription\0',b'OnboardingController\0',b'StartupArtwork\0',b'TutorialSilhouette\0',b'RadialHoverFeedback\0',b'PanelReveal\0',b'NarrativeScreen\0',b'ExampleModelResource\0',b'ExampleHero\0',b'ExampleIntroductionController\0',b'FeatureAnnotation\0',b'IllustratedDocument\0'):
                     if name not in metadata:raise RuntimeError('New UI type missing from Android package: '+repr(name))
         finally:
-            restoration=helpers.restore(project,backup,inventory)
+            restoration=(prebuild_receipt or {}).get("source_restoration",{"original_files_preserved":True,"existing_apk_receipt_unavailable":True}) if args.existing_apk else helpers.restore(project,backup,inventory)
             (output/"source-restoration.json").write_text(json.dumps(restoration,indent=2))
             if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
     final_source=source_identity()
     changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
-    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only},indent=2))
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk},indent=2))
     if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
     print('PASS:', 'Android package only (software checks completed separately)' if args.package_only else args.checks+(' + Android package' if args.android else ''), '; evidence:',output)
     return 0

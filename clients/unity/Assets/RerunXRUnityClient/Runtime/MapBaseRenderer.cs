@@ -105,11 +105,13 @@ namespace RerunXR.Presentation
         void BeforeRender()
         {
             if(workspace==null || anchor==null || !haveWorkspacePresentation)return;
-            var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x)/(1+workspace.ScaleGatePreview));
             var yaw=Quaternion.Euler(0,workspace.transform.eulerAngles.y,0);
-            center=workspace.transform.position+yaw*(workspaceCenter*scale*(1+workspace.ScaleGatePreview));workspace.LayoutCenter=center;workspace.HasLayoutCenter=true;
-            var reference=workspace.PanelAnchorReferenceScale>0?workspace.PanelAnchorReferenceScale:scale;
-            radius=Mathf.Clamp(workspaceRadius*reference*(1+scale/reference)*.5f,.01f,1000f);
+            if(!workspace.MenuSuspended&&workspace.MenuVisibility>=.999f){
+                var scale=Mathf.Max(.000001f,Mathf.Abs(workspace.transform.lossyScale.x)/(1+workspace.ScaleGatePreview));
+                center=workspace.transform.position+yaw*(workspaceCenter*scale*(1+workspace.ScaleGatePreview));workspace.LayoutCenter=center;workspace.HasLayoutCenter=true;
+                var reference=workspace.PanelAnchorReferenceScale>0?workspace.PanelAnchorReferenceScale:scale;
+                radius=Mathf.Clamp(workspaceRadius*reference*(1+scale/reference)*.5f,.01f,1000f);
+            }
             anchor.manipulating=workspace.manipulating;
             anchor.SetTargetPose(center,yaw.eulerAngles.y,1);
             var now=PresentationTime.Seconds;

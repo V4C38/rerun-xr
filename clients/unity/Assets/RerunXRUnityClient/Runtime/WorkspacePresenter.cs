@@ -265,9 +265,9 @@ namespace RerunXR.Presentation
         object menuSource;bool menuPaused,menuResume;
         void Update()
         {
-            bool menuOpen=ConnectionWizard?.OpenRequested==true&&!ConnectionWizard.OpeningRecording&&!motion.OpeningHeld;
+            bool menuOpen=ConnectionWizard?.PresentationOpen==true;
             if(!ReferenceEquals(menuSource,Session?.Recording)){menuSource=Session?.Recording;menuPaused=false;menuResume=false;}
-            if(menuOpen&&!menuPaused&&Ready){EndSettingsGrabs();menuPaused=true;menuResume=TimelinePlayingIntent;if(menuResume)TogglePlayback();}
+            if(menuOpen&&!menuPaused&&Ready){EndSettingsGrabs();motion.ScaleGatePreview=0;if(MapBase!=null)MapBase.ScaleGatePreview=0;menuPaused=true;menuResume=TimelinePlayingIntent;if(menuResume)TogglePlayback();}
             if(!menuOpen&&menuPaused){menuPaused=false;if(menuResume&&Ready&&!TimelinePlayingIntent)TogglePlayback();menuResume=false;}
             motion.MenuSuspended=menuOpen&&Ready;
             if(panelMotion!=null){if(motion.MenuSuspended||panelMotion.MenuSuspended)panelMotion.TransitionSpeed=2;else if(panelMotion.Visibility==WorkspaceVisibility.Shown)panelMotion.TransitionSpeed=1;panelMotion.MenuSuspended=motion.MenuSuspended;}
@@ -791,6 +791,7 @@ namespace RerunXR.Presentation
         {
             UpdateCameraMarkers();
             if (MapBase == null) return;
+            if(motion.MenuSuspended||motion.MenuVisibility<.999f)return;
             RefreshSelectionDetails();
             var center = motion.targetPosition;
             var radius = .3f;

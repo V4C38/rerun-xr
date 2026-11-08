@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.CompilerServices;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.UI;
@@ -16,6 +17,8 @@ namespace RerunXR.Presentation
             public float max_depth_metres;
             [NonSerialized] public Texture2D source,depth;
         }
+        sealed class MenuReference {public Vector3 Eye;}
+        static readonly ConditionalWeakTable<Transform,MenuReference> references=new ConditionalWeakTable<Transform,MenuReference>();
         static Catalog catalog;
         static readonly int WorldToImage=Shader.PropertyToID("_WorldToImage"),ImageRect=Shader.PropertyToID("_ImageRect"),
             UvRect=Shader.PropertyToID("_UvRect"),ReferenceEye=Shader.PropertyToID("_ReferenceEye"),Depth=Shader.PropertyToID("_Depth");
@@ -54,14 +57,18 @@ namespace RerunXR.Presentation
         {
             if(owned==null||image==null||camera==null)return;
             var rect=image.rectTransform;var bounds=rect.rect;var crop=image.uvRect;
-            if(!haveReference){referenceFrame=image.canvas.rootCanvas.transform;referenceEye=referenceFrame.InverseTransformPoint(camera.transform.position);haveReference=true;}
+            referenceFrame=image.canvas.rootCanvas.transform;
+            var driver=referenceFrame.GetComponent<MotionSystem>();
+            bool fullyOpen=!Application.isPlaying||driver==null||driver.role==MotionRole.Workspace||driver.RevealPhase>=.99999f;
+            if(!haveReference&&fullyOpen){var shared=references.GetValue(referenceFrame,frame=>new MenuReference{Eye=frame.InverseTransformPoint(camera.transform.position)});referenceEye=shared.Eye;haveReference=true;}
             owned.SetMatrix(WorldToImage,rect.worldToLocalMatrix);
             owned.SetVector(ImageRect,new Vector4(bounds.x,bounds.y,bounds.width,bounds.height));
             owned.SetVector(UvRect,new Vector4(crop.x,crop.y,crop.width,crop.height));
-            owned.SetVector(ReferenceEye,rect.InverseTransformPoint(referenceFrame.TransformPoint(referenceEye)));
-            // UI units scale with the panel. Its normal 0.0006 scale makes these 150/80 mm recesses.
-            owned.SetFloat(Depth,SpatialEnabled&&!(reducedMotion?.Invoke()??false)?profile.max_depth_metres/.0006f:0);
+            owned.SetVector(ReferenceEye,haveReference?rect.InverseTransformPoint(referenceFrame.TransformPoint(referenceEye)):rect.InverseTransformPoint(camera.transform.position));
+            // Page-body enlargement must not change relief; uniform panel scaling still does.
+            float bodyScale=Mathf.Abs(rect.lossyScale.z)/Mathf.Max(.000001f,Mathf.Abs(referenceFrame.lossyScale.z));
+            owned.SetFloat(Depth,fullyOpen&&haveReference&&SpatialEnabled&&!(reducedMotion?.Invoke()??false)?profile.max_depth_metres/(.0006f*Mathf.Max(.000001f,bodyScale)):0);
         }
-        public void ResetReference(){haveReference=false;}
+        public void ResetReference(){if(referenceFrame!=null)references.Remove(referenceFrame);haveReference=false;}
     }
 }

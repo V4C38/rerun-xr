@@ -565,3 +565,13 @@ scripts/create-playthrough.py` records a separate approximately 90-second tutori
 and ARKit playthrough. Its capture mode adds reading pauses, smooth camera
 following and subtle head movement. It preserves the main walkthrough and emits
 `playthrough.mp4` plus commit/APK provenance in the review folder.
+
+The permanent recorded-subject annotation owns the Go2 robot name throughout the
+LocateRobot and RobotPlayback tutorial steps. Those steps retain their gaze target
+and timing without a second tutorial callout or outline. Annotation creation is
+idempotent for the active recording, including tutorial restarts. The onboarding
+regression checks assert exactly one permanent annotation and no tutorial label.
+
+For a label-fix review before committing, `create-playthrough.py --draft` records
+without claiming APK qualification. After checks and commit, `--bind-commit --apk`
+verifies the existing video and runtime hashes and associates the qualified APK.

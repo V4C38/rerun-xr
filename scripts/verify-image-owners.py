@@ -79,8 +79,8 @@ def snapshot(project, backup):
     for name in ("Assets", "Packages", "ProjectSettings"):
         source = project / name
         assert not any(p.is_symlink() for p in source.rglob("*")), "Verification source snapshot requires ordinary files"
-        shutil.copytree(source, backup / name)
-        inventory.update(p.relative_to(project) for p in source.rglob("*") if p.is_file())
+        shutil.copytree(source, backup / name, ignore=shutil.ignore_patterns(".DS_Store"))
+        inventory.update(p.relative_to(project) for p in source.rglob("*") if p.is_file() and p.name != ".DS_Store")
     return inventory
 
 
@@ -93,6 +93,8 @@ def restore(project, backup, inventory):
 
     for name in ("Assets", "Packages", "ProjectSettings"):
         for path in (project / name).rglob("*"):
+            if path.name == ".DS_Store":
+                continue
             if path.is_file() and path.relative_to(project) not in inventory:
                 if source_file(path):
                     concurrent.append(str(path.relative_to(project)))

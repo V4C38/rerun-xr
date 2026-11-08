@@ -93,7 +93,7 @@ namespace RerunXR.Presentation
         public static MotionSystem Apply(Transform panel,MotionSystem workspace,Vector3 target,Quaternion rotation,float scale,bool visible,int order=0)
         {
             var identity=panel.GetComponent<PanelGrabAnchor>()?.PreferenceIdentity??"";var chrome=panel.GetComponent<RerunPanelChrome>();
-            if(chrome!=null){var existing=panel.GetComponent<PanelGrabAnchor>();bool center=existing!=null&&(existing.ReservedSlot||existing.DefaultStack==null&&(existing.ContentRole=="image"||existing.ContentRole=="video"||existing.ContentRole=="depth"));scale=(center?.78125f:.625f)/(chrome.PanelSize.x*.75f);}
+            if(chrome!=null){var existing=panel.GetComponent<PanelGrabAnchor>();bool center=existing!=null&&(existing.ReservedSlot||existing.DefaultStack==null&&(existing.ContentRole=="image"||existing.ContentRole=="video"||existing.ContentRole=="depth"));scale=(center?.9375f:.75f)/(chrome.PanelSize.x*.75f);}
             var motion=panel.GetComponent<MotionSystem>();
             var fresh=motion==null;
             if(fresh)motion=panel.gameObject.AddComponent<MotionSystem>();

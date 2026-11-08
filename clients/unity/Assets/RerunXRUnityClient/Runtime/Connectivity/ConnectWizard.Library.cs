@@ -36,10 +36,11 @@ namespace RerunXR.Presentation.Connectivity
             internal string Name,Title,Status,Identity;internal Texture Thumbnail;internal Func<Texture> LoadThumbnail;internal Action Open,Delete;
         }
         static string Duration(double seconds)=>seconds<=0?"Static":seconds<60?Math.Round(seconds)+" seconds":TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
-        static void CropPreview(RawImage image,Vector2 size){
+        void CropPreview(RawImage image,Vector2 size){
             if(image.texture==null){image.color=new Color(.08f,.08f,.08f,1);return;}
             float source=image.texture.width/(float)image.texture.height,target=size.x/size.y;
             if(source>target){float fraction=target/source;image.uvRect=new Rect((1-fraction)*.5f,0,fraction,1);}else{float fraction=source/target;image.uvRect=new Rect(0,(1-fraction)*.5f,1,fraction);}
+            MenuSpatialImage.Attach(image,()=>reducedMotion?.Invoke()??false);
         }
         public void ResetCarousel(){carouselIndex=0;}
         int carouselIndex;float carouselOffset;RectTransform carouselTrack;

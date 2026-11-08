@@ -14,9 +14,9 @@ namespace RerunXR.Presentation
             material=new Material(Resources.Load<Shader>("TutorialLine"));shape=gameObject.AddComponent<LineRenderer>();shape.sharedMaterial=material;shape.useWorldSpace=true;shape.startWidth=shape.endWidth=.0025f;
             var line=new GameObject("Annotation leader");line.transform.SetParent(transform,false);leader=line.AddComponent<LineRenderer>();leader.sharedMaterial=material;leader.useWorldSpace=true;leader.positionCount=2;leader.startWidth=leader.endWidth=.003f;
             var label=new GameObject("Annotation label",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));label.transform.SetParent(transform,false);plate=label.transform;canvas=label.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.overrideSorting=true;canvas.sortingOrder=2001;group=label.GetComponent<CanvasGroup>();
-            float height=string.IsNullOrEmpty(description)?58:105;labelHeight=height;RerunPanelChrome.Surface(plate,"Label background",new Rect(0,0,310,height),theme.panel,8);connection=RerunPanelChrome.Surface(plate,"Leader connection",new Rect(0,0,3,height),theme.tutorialAccent,0).rectTransform;
-            var text=RerunPanelChrome.Label(plate,title,new Rect(14,height-40,282,34),theme,25);text.color=theme.tutorialAccent;
-            if(!string.IsNullOrEmpty(description)){var body=RerunPanelChrome.Label(plate,description,new Rect(14,8,282,52),theme,20);body.fontStyle=FontStyle.Normal;}
+            float height=string.IsNullOrEmpty(description)?64:142;labelHeight=height;RerunPanelChrome.Surface(plate,"Label background",new Rect(0,0,310,height),theme.panel,8);connection=RerunPanelChrome.Surface(plate,"Leader connection",new Rect(0,0,3,height),theme.tutorialAccent,0).rectTransform;
+            var text=RerunPanelChrome.Label(plate,title,new Rect(14,height-54,282,46),theme,25);text.color=theme.tutorialAccent;
+            if(!string.IsNullOrEmpty(description)){var body=RerunPanelChrome.Label(plate,description,new Rect(14,12,282,74),theme,20);body.fontStyle=FontStyle.Normal;}
             canvas.enabled=shape.enabled=leader.enabled=false;MenuOverlay.Apply(plate);
         }
         public void Show(){if(started)return;requested=started=true;age=exitAge=0;UiSound.Play();}

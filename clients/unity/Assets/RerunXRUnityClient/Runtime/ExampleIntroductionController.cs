@@ -7,6 +7,7 @@ namespace RerunXR.Presentation
         enum Phase{Hidden,Preparing,Hero,Transition,Closing,Content}
         Phase phase;WorkspacePresenter owner;NarrativeScreen narration;ExampleHero hero;ExampleIntroduction profile;Action revealed;float seconds;object source;
         public bool Standalone{get;private set;}
+        public float Seconds=>seconds;
         public bool Transitioning=>phase==Phase.Transition||phase==Phase.Closing;
         public TutorialStep ReviewStep=>phase==Phase.Preparing?TutorialStep.Preparing:phase==Phase.Hero?TutorialStep.Robot:phase==Phase.Content?TutorialStep.Loading:phase==Phase.Hidden?TutorialStep.Done:TutorialStep.Sees;
         public void Initialize(WorkspacePresenter presenter,NarrativeScreen screen,ExampleHero model){owner=presenter;narration=screen;hero=model;}

@@ -333,14 +333,15 @@ system settings visits resume the existing session. A loaded replay is paused
 and retained until the user selects another recording. Skipping a restarted tour
 returns to the gallery without disposing that retained replay.
 
-All floating panels and both wrist surfaces use the same half-second reveal:
-width expands during the first 150 ms at one-percent height, then height expands
-over 350 ms. The top-centre stays fixed; closing reverses the sequence. Decorative reveal is separate from full panel pose and
-input becomes available after opening. Panel and timeline follow share a
-1.2-second positional spring response, a one-second facing response, and the
-same 0.8 m/s positional cap. Home continuously follows horizontal head direction
-at 0.7 m, 0.12 m below eye height. A manual grab disables Home following until
-Pin; changing pages or reopening Home preserves that session placement.
+Floating panels reveal over 700 ms: the full-height header expands horizontally
+for 210 ms, then the body unfolds vertically for 490 ms. The top centre stays
+fixed and closing reverses the sequence. Controls accept clicks only after the
+reveal finishes. Wrist controls scale uniformly at their tracked wrist positions.
+The timeline consumes the presented 3D-data pose directly, avoiding a second
+positional spring. Home follows horizontal head direction at 1.1 m, 0.12 m below
+eye height, with an 800 ms follower. Every menu page uses the same frame and
+physical scale. A manual grab disables Home following until Pin; changing pages
+or reopening Home preserves that session placement.
 
 Hover fills the entire control in 100 ms and retracts in 75 ms. Frame control
 bars use the same effect. Window chrome additionally fades in over 120 ms on
@@ -354,7 +355,7 @@ unlocks after five centimetres of separation change.
 
 The large timeline is 20 percent narrower, without frame-step, pan, or zoom
 buttons. Its scrub rail, playback, loop, speed, Live, Fit, All and view visibility
-remain. ARKit's default camera-position plot is above depth. Window action
+remain. ARKit retains its camera-position plot and omits the empty depth-image panel; recorded spatial depth remains available. Window action
 buttons grow with distance up to 150 percent, preserving caption/icon ratios.
 Control strokes share their physical width and have rounded, joined ends.
 
@@ -367,16 +368,19 @@ wait until scaling is completed. Guidance then waits for the reveal sequence
 and a short stable interval before appearing. Panel headers retain full height
 while expanding horizontally; the body unfolds afterward.
 Normal step changes retract guidance over 180 ms before showing the next target.
-The drag step is followed by “Scale the 3D data”, requiring a real ten-percent
-scale change and release. Before grabbing, “This is the robot” targets the
+The drag step is followed by “Scale the 3D data”, completing when scaling begins. Panel reveals wait for release and any scale
+correction to settle. Grabbing likewise completes when the interaction begins. Before grabbing, “This is the robot” targets the
 recorded camera with a generous angular gaze plane, bypassing scene colliders
 and using head direction when eye tracking is unavailable. This avoids relying
 on a tiny mesh collider or an unoccluded physics ray. Closing the tutorial menu
 opens the reusable “You can now explore freely” completion screen.
 
-Guidance labels interpolate in viewport space and remain inside the view even
-when the target is behind the user; thicker leader lines point toward targets.
-The persistent skip control follows the same central view anchor throughout.
+Guidance labels remain still in world space while inside the safe view area and
+billboard without sideways roll. After 350 ms outside that area, a 1.2-second
+follower brings the label back into view. Leaders follow the live target through
+the complete removal animation, with a purple edge where the leader meets its
+label. The persistent skip control sits below Continue on narrative screens,
+and otherwise follows the central head anchor smoothly.
 Camera and Recorded entities steps require a continuous 750 ms look;
 head direction substitutes when eye tracking is unavailable. Persistent Skip is
 below the reserved tracking-notification position. Desktop capture and brief gaze
@@ -389,9 +393,10 @@ origin and floor, and streams into a reusable mesh. Its binary frame data and
 source provenance are regenerated with `prepare-onboarding-assets.py`.
 The startup backdrop separately uses 1,280 soft, individually revealed points
 with original recorded RGB and distance-dependent bokeh. Startup audio is a
-single deep operating-system-style chord; it is never looped during narration.
+deep operating-system-style chord with a brighter layer; text screens share a
+separate fading ambient bed.
 The dots finish revealing half a second before their fade starts; their fade
-precedes the wordmark fade. Black brush backdrops support narrative text and
+precedes the wordmark fade. Procedural dark brush volumes at varied depths support narrative text and
 actions against the point cloud. Quiet one-shot cues accompany actions, guidance and narrative arrival. These
 presentation changes do not establish headset comfort or perceived audio quality.
 
@@ -403,11 +408,10 @@ Unitree URDF/DAE model with illustrative camera/LiDAR callouts and a retained
 BSD-3-Clause licence. Regenerate it with `scripts/prepare-go2-model.py`; the
 illustration is a real Unity render made by `Go2ArtworkBake.Run`.
 Every replay opening finishes its loading screen before showing the shared
-introduction. Each bundled example has its own phrase; Go2 additionally shows
-the robot. The recording stays hidden during the robot and
+introduction. Each bundled example has its own model and contextual callouts. The recording stays hidden during the robot and
 three-second “what it sees” narration, then uses the workspace opening sequence.
-The existing persistent tour-skip control becomes “Skip intro” during standalone
-introductions; skipping reveals the selected recording without closing it.
+Standalone introductions use Continue without an additional skip control. The
+tutorial retains its Skip tutorial control.
 
 Time-series panels now expose only icon-labelled Track time and All actions.
 Their plot area expands into the removed navigation row. Recorded entities keeps
@@ -434,19 +438,31 @@ so a manually rendered review cannot display their default uninitialized line.
 
 ## Example context and interaction update
 
-The shared narrative screen presents a headline, smaller explanatory text and an
-optional cutout illustration. Go2 instead uses the pinned 3D model. Camera callout
-resolution and approximate cadence come from delivered calibration and recorded
-image activity, rather than nominal hardware specifications. Text screens share
-a fading ambient sound bed; startup has additional gain and scaling has a quieter
-cue. XR companion letter spacing overlaps X and R slightly.
+`ExampleIntroduction` owns immutable example profiles. `ExampleIntroductionController`
+owns ordinary introduction sequencing independently of tutorial progress;
+`NarrativeScreen` presents the headline and actions. After the headline appears,
+it moves upward while the model scales in, then the sensor callouts draw.
+Continue accepts input immediately. Titles have no subtitle. Go2 uses the pinned
+official model, ARKit a procedural LiDAR iPad Pro matching the capture provenance,
+URDF the recorded SO-ARM100 mesh, and MRI a procedural scanner. Sensor descriptions
+are deliberately short; camera specifications use delivered calibration and image
+activity rather than nominal hardware claims.
 
-The Go2 preview uses one-handed horizontal drag to rotate about its upright axis.
-The input router retains capture; `Go2PreviewInteraction` owns yaw and hover state,
-and `Go2Introduction` applies the resulting visual transforms. Hover increases
-scale by three percent with easing. Automatic rotation pauses during hover and
-drag, then resumes after two idle seconds. Hiding or cancelling releases capture;
-a fresh introduction resets its starting orientation.
+`PreviewRotation` owns yaw and hover state, the router retains pointer capture,
+and `ExampleHero` alone applies model transforms. Horizontal dragging rotates
+without translating. All heroes rotate automatically, including while hovered;
+automatic rotation pauses only during active dragging. Hover eases to 103 percent
+scale. A fresh introduction resets the initial orientation. Audio lifecycle and
+visual sequencing have separate owners; startup has additional gain and scaling
+a quieter cue. The XR companion letters overlap slightly.
+
+Source presentation metadata travels explicitly with each local opening request.
+A request identity prevents stale failures from cancelling a newer introduction;
+metadata is assigned only when the source commits. Go2 and ARKit fitting uses
+manifest-checked bounds scanned across the full recording, including the Go2
+costmap, without modifying source coordinates. Ordinary animated recordings loop
+by default and autoplay one second after their panels finish revealing. Static
+MRI and guided tutorial playback remain explicit.
 
 The tutorial keeps an opaque black-to-dark-grey sky gradient, independently of
 the saved background preference. Background changes blend over 600 ms. Recording
@@ -469,7 +485,9 @@ Example metadata, presentation state, input capture, background blending, audio
 lifecycle and geometry rendering retain separate owners. Presentation eligibility
 is read from the active phase and completed data/reveal state.
 
-MRI uses bottom layer navigation instead of playback controls. Its index reads
+MRI starts with all layers visible and uses bottom layer navigation instead of
+playback controls. Its image panel contains only the large image, layer slider
+and style selector, with a one-time slider annotation. Its index reads
 through the existing tensor slice parameters and sends requests through the same
 bounded control path. The selected normalized layer fraction also clips the 3D
 volume to that fraction of its displayed height, keeping the bottom portion.
@@ -481,3 +499,19 @@ transforms, adaptive rendering, and original scalar fidelity.
 The walkthrough includes standalone Go2, ARKit, URDF and MRI sections after the
 startup, guided tour and normal main-menu navigation. These are production Unity
 renders with scripted input and captured application audio, not headset footage.
+
+Bundled README summaries stay below 80 words, omit the exploration section and
+preserve illustration aspect ratios. Recorded entities uses All, 3D, Images and
+Charts filters, type icons, complete-row hover targets and separate eye actions;
+its details sit below the list and Windows is visibly separated. Hidden panels
+retain their resources until the reverse reveal completes.
+
+Computer discovery, address and PIN share one fixed-size page. The keyboard has
+aligned QWERTY rows, a symbol palette and a separate numeric PIN layout. Pairing
+failures and timeouts report recovery actions. QR pairing returns to scanning
+with feedback on failure and never requires a PIN screen.
+
+Menu photographs preserve their original RGB assets. `MenuSpatialImage` adds
+bounded stereo parallax from pinned DepthAnythingV2 Small depth maps, with a flat
+fallback for unknown images and Reduced Motion. Image input, depth preparation,
+rendering and verification remain separate concerns.

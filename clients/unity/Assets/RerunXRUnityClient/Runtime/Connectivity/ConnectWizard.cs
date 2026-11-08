@@ -15,7 +15,7 @@ namespace RerunXR.Presentation.Connectivity
         sealed class Control{internal string Name;internal Rect Rect;internal Graphic Background;internal Action Action;internal bool Enabled=true;}
         readonly List<Uri> recent=new List<Uri>();
         readonly Stack<string> navigation=new Stack<string>();
-        bool navigatingBack;
+        bool navigatingBack,symbolKeyboard;
         Func<bool> presentationAvailable;
         public void ConfigurePresentation(Func<bool> available){presentationAvailable=available;}
         bool CanReturnToRecording=>!busy&&presentationAvailable?.Invoke()==true;
@@ -144,6 +144,7 @@ namespace RerunXR.Presentation.Connectivity
             var image=obj.GetComponent<RawImage>();image.texture=texture;image.raycastTarget=false;
             var rect=obj.GetComponent<RectTransform>();rect.anchoredPosition=new Vector2(0,148);rect.sizeDelta=new Vector2(660,156);
             float fraction=(156f/660)/(texture.height/(float)texture.width);image.uvRect=new Rect(0,(1-fraction)*.5f,1,fraction);
+            MenuSpatialImage.Attach(image,()=>reducedMotion?.Invoke()??false);
             pageObjects.Add(obj);
         }
         void Show(string target)
@@ -177,7 +178,7 @@ namespace RerunXR.Presentation.Connectivity
                 SetMessage(target=="relay"?"Find the host, then compare and approve its pairing code.":"Enter a host address and its six-digit PIN.");
                 if(target=="manual"){DrawInlineHosts();}if(target=="manual")Button("host-field","Address: "+host,new Rect(-400,190,800,64),()=>{input="host";Show("manual");});
                 Button("pin-field","PIN: "+pin,new Rect(-400,114,800,64),()=>{input="pin";Show(target);});
-                entry=Label(input=="host"?host:pin,new Rect(-400,44,800,60),true);Keyboard();
+                entry=Label(input=="host"?host:pin,new Rect(-400,44,input=="host"?620:800,60),true);Keyboard();
                 Button("pair","Pair with host",new Rect(-400,-410,800,64),()=>StartPair(target=="relay"));
             }
             else if(target=="scan")
@@ -193,7 +194,7 @@ namespace RerunXR.Presentation.Connectivity
                 Button("cancel","Cancel pairing",new Rect(-330,-300,660,64),GoBack);
             }
 
-            LayoutDescription();
+            Release();LayoutDescription();
             chromeRoot.GetComponent<PanelWindowController>().SetBackAction(target=="home"?null:GoBack);
         }
         void DrawSettings()
@@ -251,13 +252,14 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(input=="pin")
             {
-                for(int digit=0;digit<=9;digit++){var value=(char)('0'+digit);int row=digit==0?3:(digit-1)/3,column=digit==0?1:(digit-1)%3;Button("key-"+value,value.ToString(),new Rect(-168+column*116,20-row*72,104,64),()=>Edit(value));}
+                for(int digit=0;digit<=9;digit++){var value=(char)('0'+digit);int row=digit==0?3:(digit-1)/3,column=digit==0?1:(digit-1)%3;Button("key-"+value,value.ToString(),new Rect(-168+column*116,-32-row*72,104,64),()=>Edit(value));}
             }
             else
             {
-                var rows=new[]{"1234567890","qwertyuiop","asdfghjkl:","zxcvbnm.-[]"};float cell=800f/rows.Max(r=>r.Length);
+                var rows=symbolKeyboard?new[]{"1234567890",":.-[]/_~%","+?#=&@","()"}:new[]{"1234567890","qwertyuiop","asdfghjkl","zxcvbnm.-"};float cell=80;
+                Button("keyboard-mode",symbolKeyboard?"ABC":"Symbols",new Rect(240,44,160,64),()=>{symbolKeyboard=!symbolKeyboard;Show("manual");});
                 for(int row=0;row<rows.Length;row++)for(int column=0;column<rows[row].Length;column++)
-                {var value=rows[row][column];Button("key-"+value,value.ToString(),new Rect(-400+(800-cell*rows[row].Length)*.5f+column*cell,-32-row*72,cell-8,64),()=>Edit(value));}
+                {var value=rows[row][column];Button("key-"+value,value.ToString(),new Rect(-400+(symbolKeyboard?(800-cell*rows[row].Length)*.5f:row==2?cell*.25f:row==3?cell*.75f:0)+column*cell,-32-row*72,cell-8,64),()=>Edit(value));}
             }
             Button("erase","Backspace",new Rect(-400,-330,256,64),()=>{if(input=="host"&&host.Length>0)host=host.Substring(0,host.Length-1);if(input=="pin"&&pin.Length>0)pin=pin.Substring(0,pin.Length-1);RefreshEntry();});
             Button("clear","Clear",new Rect(-128,-330,256,64),()=>{if(input=="host")host="";else pin="";RefreshEntry();});
@@ -290,7 +292,7 @@ namespace RerunXR.Presentation.Connectivity
         {
             if(busy)return;var version=BeginOperation();Show("compare");SetMessage("Checking the QR code's host certificate and source identity…");
             try{credentials=await credentials.ResolveBootstrapAsync(operation.Token);await connect(credentials,operation.Token);Remember(credentials);if(version==generation){busy=false;FinishConnection();}}
-            catch(OperationCanceledException){}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("scan");SetMessage("Could not connect: "+error.Message+" Scan again to retry.");scanner.Begin();}}}
+            catch(OperationCanceledException){if(version==generation){busy=false;Show("scan");scanner.Begin();SetMessage("Connection timed out. Check the host and scan again.");}}catch(Exception error){LastFailure=error;if(version==generation){busy=false;if(!PresentRecoveryFailure()){Show("scan");SetMessage("Could not connect: "+error.Message+" Scan again to retry.");scanner.Begin();}}}
         }
         void Remember(ConnectionCredentials credentials){var origin=new UriBuilder("https",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/").Uri;UnityWorkspacePreferences.Current.RememberHost(origin.AbsoluteUri);ReloadRecent();}
         int BeginOperation(TimeSpan? timeout=null){LastFailure=null;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(75));busy=true;return++generation;}
@@ -313,10 +315,11 @@ namespace RerunXR.Presentation.Connectivity
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
             if(!TryDistance(ray,out _)){if(!held)Release();return false;}var local=transform.InverseTransformPoint(ray.origin);var direction=transform.InverseTransformVector(ray.direction);var hit=local+direction*(-local.z/direction.z);var target=controls.FirstOrDefault(control=>control.Enabled&&control.Rect.Contains(new Vector2(hit.x,hit.y)));
-            foreach(var control in controls)control.Background.color=control==target?(held?theme.selection:theme.hover):theme.title;
+            foreach(var control in controls)control.Background.color=control==target?(held?theme.selection:theme.hover):IdleColor(control);
             if(pressed&&target!=null){target.Action();Captured=Interactive&&held;}if(!held)Captured=false;return true;
         }
-        public void Release(){Captured=false;foreach(var control in controls)control.Background.color=theme.title;}
+        Color IdleColor(Control control)=>control.Name=="host-field"&&input=="host"||control.Name=="pin-field"&&input=="pin"?theme.selection:theme.title;
+        public void Release(){Captured=false;foreach(var control in controls)control.Background.color=IdleColor(control);}
         void OnDisable(){openingLocal=false;Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
         void OnDestroy(){operation?.Cancel();operation?.Dispose();discovery?.Dispose();
 #if UNITY_ANDROID && !UNITY_EDITOR

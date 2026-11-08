@@ -29,9 +29,9 @@ namespace RerunXR.Presentation
 
         static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "tensor_rows_v1", "large_volume_f16", "table_rows_v1", "bar_rows_v1", "text_rows_v1", "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
 
-        public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false)
+        public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false,BundledRecordingInfo example=null)
         {
-            Onboarding?.SourceRequested();Onboarding?.BeginSampleIntroduction();
+            long request=++sourcePresentationRequest;Onboarding?.SourceRequested();Onboarding?.BeginSampleIntroduction();
             if (!isActiveAndEnabled) throw new InvalidOperationException("Workspace is inactive");
             localOpenCancellation?.Cancel();
             var opening = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -48,6 +48,7 @@ namespace RerunXR.Presentation
                     if (file.Length > PackageManifest.MaximumJsonBytes) throw new InvalidDataException("Manifest exceeds bound");
                     return new PackageManifest(File.ReadAllBytes(file.FullName), supported);
                 }, opening.Token);
+                if(example!=null&&manifest.Identity!=example.ManifestIdentity)throw new InvalidDataException("Example metadata does not match the selected recording");
                 if (!manifest.Complete && !allowDiagnostics) throw new InvalidDataException("This recording is an incomplete development export");
                 store = new LocalPackageStore(path, manifest);
                 await store.VerifyAsync(opening.Token,value=>{if(!opening.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.4f+.4f*(float)value,"Checking recording");});
@@ -66,7 +67,7 @@ namespace RerunXR.Presentation
                 activeSourceResume = null; resumePoint = null; resumePanels = null; ClearRecoveryIntents();
                 lifetime?.Cancel(); Session?.Dispose(); lifetime?.Dispose();
                 lifetime = CancellationTokenSource.CreateLinkedTokenSource(opening.Token);
-                ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();
+                ResetRecordingPresentation(example); points.Residency.ResetSource(); instances.ResetSource();
                 owner = ConfigureSourceSession();
                 localPackageStore = store; store = null;arkitPosePlot=posePlot;arkitBlueprint=null;arkitPoseFrame=null;
                 localSceneApply = new SceneApplySystem(this);
@@ -83,7 +84,7 @@ namespace RerunXR.Presentation
             }
             catch
             {
-                Onboarding?.CancelSampleIntroduction();
+                if(request==sourcePresentationRequest)Onboarding?.CancelSampleIntroduction();
                 if (owner != null && Session == owner)
                 {
                     ResetRecordingPresentation(); points.Residency.ResetSource(); instances.ResetSource();

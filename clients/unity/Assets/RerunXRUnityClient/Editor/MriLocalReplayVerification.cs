@@ -23,7 +23,7 @@ namespace RerunXR.Spikes.Editor
         const string Active="rerunxr.mri.local.active",Deadline="rerunxr.mri.local.deadline";
         static int stage,stable;static Task work;static long cursor;static double diagnosticAt;static string identity;
         static ulong originalVolume,scalarBeforeStyle;static int hiddenDimension,expectedIndex;static float expectedGamma;
-        static int scalarReads,volumeReads,brainPixels;static string expectedPalette;static bool indexPointer,gammaPointer,axisQuery,sourceSwitch,dragVerified;static Ray heldSliceRay;
+        static int scalarReads,volumeReads,brainPixels;static string expectedPalette;static bool indexPointer,palettePointer,axisQuery,sourceSwitch,dragVerified;static Ray heldSliceRay;
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone-unity");
         static string Package=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE");
         static string OtherPackage=>Environment.GetEnvironmentVariable("RERUN_XR_MRI_RETURN_PACKAGE");
@@ -96,7 +96,7 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=identity,original_dimensions=new[]{512,512,212},original_f16_volume_gpu_reads=volumeReads,original_f16_slice_cpu_and_gpu_reads=scalarReads,original_brain_shader_pixels=brainPixels,actual_index_pointer=indexPointer,continuous_drag_before_release=dragVerified,actual_palette_pointer=gammaPointer,axis_query=axisQuery,source_switch=sourceSwitch,geometry_cursor_unchanged=true,full_volume_fidelity=true,local_without_host=true,hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=identity,original_dimensions=new[]{512,512,212},original_f16_volume_gpu_reads=volumeReads,original_f16_slice_cpu_and_gpu_reads=scalarReads,original_brain_shader_pixels=brainPixels,actual_index_pointer=indexPointer,continuous_drag_before_release=dragVerified,actual_palette_pointer=palettePointer,axis_query=axisQuery,source_switch=sourceSwitch,geometry_cursor_unchanged=true,full_volume_fidelity=true,local_without_host=true,hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_MRI_LOCAL_PASS full_volume_original_slices_pointer_style_axes_switch");EditorApplication.Exit(0);
         }
         static void Update()
@@ -133,7 +133,7 @@ namespace RerunXR.Spikes.Editor
                 if(stage==23){var panel=Panel(p);Need((int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()]==expectedIndex,"MRI release lost final slice");expectedPalette=TensorParameters.Palettes[(System.Array.IndexOf(TensorParameters.Palettes,(string)panel.Parameters.Raw["colormap"])+1)%TensorParameters.Palettes.Length];scalarBeforeStyle=panel.Resource.Tile.Header.BlobId;Need(panel.ControlBounds.Count==2,"MRI retained hidden axis/gamma/range controls");Click(p,panel,new Rect(-340,-422,690,60));stage=3;stable=0;return;}
                 if(stage==3)
                 {
-                    var panel=Panel(p);if((string)panel.Parameters.Raw["colormap"]!=expectedPalette)return;Need(panel.Resource.Tile.Header.BlobId==scalarBeforeStyle,"palette styling regenerated or changed source scalar values");gammaPointer=true;VerifyGpu(p);
+                    var panel=Panel(p);if((string)panel.Parameters.Raw["colormap"]!=expectedPalette)return;Need(panel.Resource.Tile.Header.BlobId==scalarBeforeStyle,"palette styling regenerated or changed source scalar values");palettePointer=true;VerifyGpu(p);
                     var controls=panel.Parameters.Controls();controls["selection"]=new JObject{["width"]=new JObject{["dimension"]=1,["invert"]=false},["height"]=new JObject{["dimension"]=0,["invert"]=true},["indices"]=new JObject{["2"]=256},["sliders"]=new JArray(2)};
                     work=p.Session.SetTensorControlsAsync(panel.Entity.Key,controls,CancellationToken.None);stage=4;stable=0;return;
                 }

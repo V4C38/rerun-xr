@@ -15,8 +15,8 @@ namespace RerunXR.Spikes.Editor {
     if(opening!=null)try{await opening;}catch(OperationCanceledException){}
     await Until(()=>p.Session==null);await Task.Delay(50);
     Need(!p.MapBase.BaseVisible&&!p.PlotPanels.Any()&&!p.TextPanels.Any()&&p.RecordedCanvases.CanvasCount==0,"cancel retained recording assets");
-    await p.OpenLocalPackageAsync(Path.Combine(root,"go2-moving"),CancellationToken.None,true);await Until(()=>p.Ready&&!p.Loading&&p.motion.ContentReady);
-    Need(p.Session?.IsLocal==true&&p.PlotPanels.Count()==2,"new source after cancellation was cleared by stale completion");
+    var example=p.BundledRecordings.Single(e=>e.Id=="go2-moving");await p.OpenLocalPackageAsync(Path.Combine(root,"go2-moving"),CancellationToken.None,true,example);await Until(()=>p.Ready&&!p.Loading&&p.motion.ContentReady);
+    Need(p.ActiveExampleId=="go2-moving"&&p.Session?.IsLocal==true&&p.PlotPanels.Count()==2,"new source after cancellation was cleared by stale completion");
    }
    File.WriteAllText(Path.Combine(output,"cancellation.json"),new JObject{{"result","passed"},{"actual_cancel_button",true},{"before_preparation_and_staging",true},{"scene_panels_and_circle_cleared",true},{"new_source_survives_old_completion",true},{"hardware_verified",false}}.ToString());
   }

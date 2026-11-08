@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 namespace RerunXR.Presentation
 {
@@ -12,9 +13,9 @@ namespace RerunXR.Presentation
             public Feature(string title,string description,Vector3 position,float radius=.025f){Title=title;Description=description;Position=position;Radius=radius;}
         }
         public readonly string Id,Title,Description,Transition,HeroResource;
-        public readonly Feature[] Features;
+        public IReadOnlyList<Feature> Features{get;}
         public float InitialYaw=>Id=="arkit-scenes"||Id=="dicom-mri"?0:145;
-        ExampleIntroduction(string id,string title,string description,string transition,string resource,params Feature[] features){Id=id;Title=title;Description=description;Transition=transition;HeroResource=resource;Features=features;}
+        ExampleIntroduction(string id,string title,string description,string transition,string resource,params Feature[] features){Id=id;Title=title;Description=description;Transition=transition;HeroResource=resource;Features=Array.AsReadOnly(features);}
         public static ExampleIntroduction For(string id)
         {
             switch(id){

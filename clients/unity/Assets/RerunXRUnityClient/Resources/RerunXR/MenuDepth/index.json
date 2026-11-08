@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "model": {
+    "name": "Depth Anything V2 Small",
+    "code_revision": "a561b849ebae10a6f5ef49e26c83cbbcd36c71bf",
+    "model_revision": "03876f8651c73a60fe4c2c48294e09fcb6838fcf",
+    "weights_sha256": "715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378",
+    "license": "Apache-2.0",
+    "input_size": 518,
+    "torch": "2.7.1",
+    "device": "mps"
+  },
+  "images": [
+    {
+      "source_resource": "RerunXR/Brand/MenuHero",
+      "source_sha256": "95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504",
+      "source_size": [
+        1000,
+        562
+      ],
+      "depth_resource": "RerunXR/MenuDepth/MenuHero",
+      "depth_sha256": "4181ba66b6fee1b251edf0a083757f8f189b1bc947c66cf0a4f3d874da404a2c",
+      "max_depth_metres": 0.02,
+      "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization"
+    },
+    {
+      "source_resource": "RerunXR/Examples/go2-moving",
+      "source_sha256": "24c0713328eac0db42dc5b5ca207b4b8de8e0b0f7329c1a605b7b24b92921d12",
+      "source_size": [
+        1600,
+        1200
+      ],
+      "depth_resource": "RerunXR/MenuDepth/go2-moving",
+      "depth_sha256": "db54d361efc459853622fd57a3e94f9cf6f3c442bd824fe867d91deba8e2dc81",
+      "max_depth_metres": 0.008,
+      "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization; zero depth on captured chrome; feathered central scene mask"
+    },
+    {
+      "source_resource": "RerunXR/Examples/arkit-scenes",
+      "source_sha256": "147885bf934859b5ac6430e3e1dbe08e8f05c4f453d3429140cc25c07d625c04",
+      "source_size": [
+        480,
+        480
+      ],
+      "depth_resource": "RerunXR/MenuDepth/arkit-scenes",
+      "depth_sha256": "56f03feb6c62f0f315fc8a0d3cfe55a7ff15f082c03a4fa0099029dfb377143e",
+      "max_depth_metres": 0.008,
+      "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization; zero-depth feathered captured annotation rectangles"
+    },
+    {
+      "source_resource": "RerunXR/Examples/dicom-mri",
+      "source_sha256": "d9ec9b272f2aeec35b2d67b9bca046ad4a2a1848bd78dff797f0070fc1b1c67b",
+      "source_size": [
+        480,
+        480
+      ],
+      "depth_resource": "RerunXR/MenuDepth/dicom-mri",
+      "depth_sha256": "9139a95b0afb7d75b55ce1bc11562d74669fba8cf4a9e05ffcaf005b239c3dfe",
+      "max_depth_metres": 0.008,
+      "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization; broad volume envelope, smoothed transparent interior"
+    },
+    {
+      "source_resource": "RerunXR/Examples/urdf",
+      "source_sha256": "f89b587211b85f3aef6adcca1de8625763b72148b2f97f96d0820ba78a1d1802",
+      "source_size": [
+        480,
+        480
+      ],
+      "depth_resource": "RerunXR/MenuDepth/urdf",
+      "depth_sha256": "e736b98c987fda61d5694c76718ffdfe34b55e449fb6a5eac28bfa27d7a38f49",
+      "max_depth_metres": 0.008,
+      "corrections": "bilateral edge preservation; 2/98 percentile relative-depth normalization"
+    }
+  ]
+}

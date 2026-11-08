@@ -138,6 +138,8 @@ class Program {
         Console.WriteLine("PASS production wizard closes after hello and keeps transport alive");
         wizard=new Wizard((credentials,cancel)=>Task.FromException(new IOException("Host unavailable")));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="scan"&&wizard.Message.Contains("Host unavailable")&&wizard.ScanStarts==1,"QR failure lost scan recovery or actionable status");
         Console.WriteLine("PASS QR failure remains in scan flow without PIN entry");
+        wizard=new Wizard((credentials,cancel)=>Task.FromCanceled(new CancellationToken(true)));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="scan"&&wizard.Message.Contains("timed out")&&wizard.ScanStarts==1,"QR timeout left a busy or silent dialog");
+        Console.WriteLine("PASS QR timeout provides scan recovery");
     }
     static int Main(){try {Run().GetAwaiter().GetResult();return 0;}catch(Exception error){Console.Error.WriteLine(error);return 1;}}
 }

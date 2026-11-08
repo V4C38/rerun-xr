@@ -27,6 +27,7 @@ namespace RerunXR.Spikes.Editor
         static RenderTexture target;static Texture2D pixels;
         static double start,nextFrame,entered,dataShown=-1;static int index,menuStage=-1;
         static bool initialized,dragging,dragReleased,scaling,scaledOnce;static Ray scaleRay;static Ray dragRay;static string clickedTarget;
+        static double dragStartedAt,scaleStartedAt;
         static Ray previewRay;static bool previewStarted,previewFinished;
         static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"arkit-scenes","urdf","dicom-mri"};
         static TutorialStep observed=(TutorialStep)(-1);
@@ -92,8 +93,11 @@ namespace RerunXR.Spikes.Editor
                 var tour=p.Onboarding;
                 if(tour.Step!=observed){observed=tour.Step;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter("Tutorial flow");}
                 float age=(float)(now-entered);
-                if(observed==TutorialStep.Robot&&!previewFinished&&age>2.8f&&p.ActiveExampleTitle.Contains("Go2")){
-                    var model=p.GetComponentsInChildren<MeshRenderer>(true).FirstOrDefault(renderer=>renderer.name=="Unitree Go2 model");
+                if(dragging){float gestureAge=(float)(now-dragStartedAt);var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.Clamp01(gestureAge/.8f));bool held=gestureAge<.8f;p.GetComponent<TimelinePointerInput>().SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}
+                if(scaling){float gestureAge=(float)(now-scaleStartedAt);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(scaleRay,gestureAge<1);if(gestureAge<1)p.Manipulator.ScalePointerWorkspace(PresentationTime.DeltaTime*.75f);else{scaling=false;scaledOnce=true;}}
+
+                if(observed==TutorialStep.Robot&&!previewFinished&&age>2.8f){
+                    var model=p.GetComponentInChildren<ExampleHero>()?.GetComponentsInChildren<MeshRenderer>().FirstOrDefault();
                     if(model!=null){var input=p.GetComponent<TimelinePointerInput>();if(!previewStarted){previewRay=new Ray(p.view.transform.position,(model.bounds.center-p.view.transform.position).normalized);input.SubmitRay(previewRay,false);previewStarted=true;}
                         if(age<3.1f)input.SubmitRay(previewRay,false);else if(age<3.9f){var moved=previewRay;moved.origin+=p.view.transform.right*((age-3.1f)*.12f);input.SubmitRay(moved,true);}else{input.SubmitRay(previewRay,false);previewFinished=true;}}
                 }
@@ -106,6 +110,7 @@ namespace RerunXR.Spikes.Editor
                     var rotation=look.HasValue?Quaternion.LookRotation(look.Value-p.view.transform.position,Vector3.up):Quaternion.identity;
                     p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime*4));
                 }else {var desired=tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):menuStage>=10&&tour.Step==TutorialStep.Done&&p.Ready?Quaternion.LookRotation(p.MapBase.Center+Vector3.up*.10f-p.view.transform.position,Vector3.up):Quaternion.identity;p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,desired,1-Mathf.Exp(-PresentationTime.DeltaTime*4));}
+                if(menuStage>=0&&menuStage<=8)p.view.transform.position=new Vector3(.045f*Mathf.Sin((float)now*.9f),1.3f,-2);
                 Record(p,now);
                 if(menuStage>=0){NormalMenu(p,now);return;}
                 switch(observed){
@@ -116,11 +121,12 @@ namespace RerunXR.Spikes.Editor
                     case TutorialStep.Move:
                         if(age<1.5f)break;
                         var input=p.GetComponent<TimelinePointerInput>();
-                        if(!dragging&&!dragReleased){dragRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);input.SubmitRay(dragRay,false);input.SubmitRay(dragRay,true);dragging=true;}
-                        if(dragging){var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.Clamp01((age-1.5f)/.8f));bool held=age<2.3f;input.SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}break;
+                        if(!dragging&&!dragReleased){dragRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);input.SubmitRay(dragRay,false);input.SubmitRay(dragRay,true);dragging=true;dragStartedAt=now;}
+                        break;
                     case TutorialStep.Scale:
-                        if(age>8){File.WriteAllText(Path.Combine(Folder,"scale-state.json"),JsonConvert.SerializeObject(new{target=p.motion.targetScale,presented=p.motion.PresentedScale,rest=p.motion.PoseAtRest,grab=p.Manipulator.Grabbed,pointer=p.Manipulator.PointerWorkspaceCaptured,manipulating=p.motion.manipulating,position=p.motion.targetPosition.ToString(),actual=p.motion.transform.position.ToString()},Formatting.Indented));throw new InvalidOperationException("Scale correction did not settle; inspect scale-state.json");}
-                        if(age>1.5f&&!scaledOnce){var scaleInput=p.GetComponent<TimelinePointerInput>();if(!scaling){scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);scaling=true;}if(age<2.5f){scaleInput.SubmitRay(scaleRay,true);p.Manipulator.ScalePointerWorkspace(PresentationTime.DeltaTime*.75f);}else{scaleInput.SubmitRay(scaleRay,false);scaling=false;scaledOnce=true;}}break;
+                        if(age>8)throw new InvalidOperationException("Scale gesture did not advance the tutorial");
+                        if(age>1.5f&&!scaledOnce&&!scaling&&!dragging){var scaleInput=p.GetComponent<TimelinePointerInput>();scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);scaling=true;scaleStartedAt=now;}
+                        break;
                     case TutorialStep.Play:if(age>1.5f&&tour.HighlightSeconds>.75f&&p.Timeline.Interactive)Target(p);break;
                     case TutorialStep.Costmap:if(age>2)Target(p);break;
                     case TutorialStep.Wrist:if(age>1.8f)Target(p);break;

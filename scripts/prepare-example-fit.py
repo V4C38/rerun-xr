@@ -32,7 +32,7 @@ def prepare(package):
    for entity in state.get('scene',{}).get('entities',state.get('replace_entities',[])):
     par=entity['params'];path=par.get('entity_path','')
     if entity['kind']=='points' and path=='/world/lidar':draws=[(bid,par.get('root_from_geometry')) for bid in entity['blob_ids']]
-    elif entity['kind']=='mesh' and path=='/world/mesh':draws=[(d['blob_id'],d['root_from_mesh']) for d in par.get('mesh_draws',[])]
+    elif entity['kind']=='mesh' and (path=='/world/mesh' or 'costmap' in path):draws=[(d['blob_id'],d['root_from_mesh']) for d in par.get('mesh_draws',[])]
     else:continue
     for bid,matrix in draws:
      box=bounds(bid)

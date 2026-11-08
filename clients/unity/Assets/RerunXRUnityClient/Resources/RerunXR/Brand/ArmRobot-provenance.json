@@ -1,0 +1,24 @@
+{
+  "source_sha256": "8dd5357c769256f3090ff783556ff3177192c2a529d179277b03efc46726859d",
+  "source_manifest_sha256": "058f6cf02a1f37514103e8b14b38cd5dae5797dcb71acd65ee13fefe87559c0c",
+  "output_sha256": "99dfd3dce5116d0fe9da29b446879e8286bde4e1e0abd3014cd832ee66c0a6d4",
+  "features": {
+    "Shoulder": [
+      -0.0793203004268644,
+      0.08803995054302806,
+      -0.037298930132030436
+    ],
+    "Elbow": [
+      0.050166424039816734,
+      0.3003148521636125,
+      0.016488461674956812
+    ],
+    "Gripper": [
+      0.04691031342892836,
+      0.4155194547527125,
+      0.015094010390169143
+    ]
+  },
+  "vertices": 146190,
+  "presentation": "Original recorded SO-ARM100 meshes in first recorded pose; uniform scale and centering only"
+}

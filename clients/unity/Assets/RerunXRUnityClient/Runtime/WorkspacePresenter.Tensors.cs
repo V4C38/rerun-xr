@@ -78,9 +78,10 @@ namespace RerunXR.Presentation
             catch(OperationCanceledException){}catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
             finally{if(Session==session)sendingTensorControl=false;}
         }
-        float VolumeVisibleHeight()
+        internal TensorPanelRenderer VolumeLayers{get{var sources=Session?.Scene.Representations.Where(e=>e.kind=="volume").Select(e=>e.entity_idx).Distinct().ToArray();return sources==null?null:tensorPanels.Values.Where(panel=>panel.HasLayers&&sources.Contains(panel.Entity.entity_idx)).OrderBy(panel=>panel.ViewId).FirstOrDefault();}}
+        float VolumeVisibleHeight(PresentationKey volume)
         {
-            var layer=tensorPanels.Values.FirstOrDefault(panel=>panel.HasLayers);
+            var layer=tensorPanels.Values.Where(panel=>panel.Entity.entity_idx==volume.EntityIndex&&panel.HasLayers).OrderBy(panel=>panel.ViewId).FirstOrDefault();
             return layer==null||layer.LayerCount<=1?1:layer.LayerIndex/(float)(layer.LayerCount-1);
         }
         void UpdateTensorPanels()

@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
             if(aimLine==null){var go=new GameObject("Interaction ray");go.transform.SetParent(transform,false);aimLine=go.AddComponent<LineRenderer>();aimLine.material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));aimLine.positionCount=2;aimLine.startWidth=.0005f;aimLine.endWidth=.0002f;aimCursor=GameObject.CreatePrimitive(PrimitiveType.Sphere);if(Application.isPlaying)Destroy(aimCursor.GetComponent<Collider>());else DestroyImmediate(aimCursor.GetComponent<Collider>());aimCursor.name="Interaction cursor";aimCursor.transform.SetParent(transform,false);aimCursor.transform.localScale=Vector3.one*.008f;aimCursor.GetComponent<Renderer>().material=aimLine.material;}
             float distance=NearestUiDistance(ray);bool hit=!float.IsPositiveInfinity(distance);distance=hit?distance:2;
             var color=held?Color.white:hit?new Color(.3f,.85f,1):new Color(.6f,.7f,.8f);
-            aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(gaze?WorkspacePassthrough.ShowEyeCursor:hit);aimCursor.transform.position=ray.GetPoint(distance);
+            aimLine.material.color=color;aimLine.enabled=controllerLine;aimLine.SetPosition(0,ray.origin);aimLine.SetPosition(1,ray.GetPoint(distance));aimCursor.SetActive(controllerLine?hit:WorkspacePassthrough.ShowEyeCursor);aimCursor.transform.position=ray.GetPoint(distance);
         }
         InputAction gazeTracked,gazePosition,gazeRotation,gazeTrackingState,leftPinch,rightPinch;
         readonly Vector3[] previousTips=new Vector3[2];readonly bool[] havePreviousTip=new bool[2];
@@ -162,7 +162,7 @@ namespace RerunXR.Presentation
             Shader.SetGlobalFloat("_RerunGazeValid",gazeReady?1:0);Shader.SetGlobalVector("_RerunGazeOrigin",workspaceGaze.origin);Shader.SetGlobalVector("_RerunGazeDirection",workspaceGaze.direction);Shader.SetGlobalFloat("_RerunGazeRadius",presenter.theme.gazeSpotRadius);Shader.SetGlobalFloat("_RerunGazeGain",presenter.theme.gazeSpotBrightness);
             var manipulator=presenter.Manipulator;manipulator?.SetGazeTarget(workspaceGaze,gazeReady&&manipulator.WorkspaceRaycast(workspaceGaze,out var workspaceDistance)&&NearestUiDistance(workspaceGaze)>workspaceDistance);
             if (presenter.view==null) { ReleaseAll(); previousHeld = false; return; }
-            if(presenter.Onboarding?.Restricted!=true&&panel!=null&&panel.Interactive&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
+            if((presenter.Onboarding?.AllowsWorkspace??true)&&panel!=null&&panel.Interactive&&!PanelDragActive&&!(presenter.Manipulator?.PointerWorkspaceCaptured??false)&&TwoRayGesture()){previousHeld=false;return;}
             var controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
             if ((controller.characteristics & InputDeviceCharacteristics.Controller) != 0 && (controller.characteristics & InputDeviceCharacteristics.HandTracking)==0 &&
                 controller.TryGetFeatureValue(CommonUsages.isTracked, out var tracked) && tracked &&
@@ -304,6 +304,7 @@ namespace RerunXR.Presentation
         {
             LastRay=ray;LastHeld=held;LastSource=source;
             if(presenter.Onboarding?.Route(ray,held,source)==true){previousHeld=held;return;}
+            if(held&&presenter.Onboarding?.AllowsActivation(ray)==false)held=false;
             var circle=presenter.Manipulator;circle?.mapBase?.PointerHover(circle.WorkspaceRaycast(ray,out var distanceToDisc)&&NearestUiDistance(ray)>distanceToDisc?ray:default);
             var wristPanel=GetComponent<WristTimeline>()?.Panel;
             if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;

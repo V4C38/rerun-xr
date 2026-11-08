@@ -62,7 +62,10 @@ class Presenter {
     public void Connect(){StartTransportRecovery(false);}
     /*PRESENTER*/
 }
+class Scanner { public int Starts;public void Begin(){Starts++;} }
 class Wizard {
+    readonly Scanner scanner=new Scanner();
+    public int ScanStarts=>scanner.Starts;
     public bool Visible=true,Finished,Busy;
     bool busy; int generation;
     CancellationTokenSource operation;
@@ -133,6 +136,8 @@ class Program {
         Need(!wizard.Visible&&wizard.Finished,"successful connect left the checking dialog visible");
         Need(!p.recoveryOwner.Cancelled,"closing the successful dialog canceled its transport");
         Console.WriteLine("PASS production wizard closes after hello and keeps transport alive");
+        wizard=new Wizard((credentials,cancel)=>Task.FromException(new IOException("Host unavailable")));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="scan"&&wizard.Message.Contains("Host unavailable")&&wizard.ScanStarts==1,"QR failure lost scan recovery or actionable status");
+        Console.WriteLine("PASS QR failure remains in scan flow without PIN entry");
     }
     static int Main(){try {Run().GetAwaiter().GetResult();return 0;}catch(Exception error){Console.Error.WriteLine(error);return 1;}}
 }

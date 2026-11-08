@@ -9,7 +9,7 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspacePresenter
     {
-        public bool TimelineLoopEnabled {get;private set;}
+        public bool TimelineLoopEnabled {get;private set;}=true;
         bool loopPauseRequested;
         readonly PlaybackLoop playbackLoop=new PlaybackLoop(); RerunXRSession loopOwner;long loopSource;string loopTimeline;
         public void ToggleTimelineLoop(){TimelineLoopEnabled=!TimelineLoopEnabled;playbackLoop.Reset();}

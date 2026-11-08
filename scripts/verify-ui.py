@@ -82,7 +82,7 @@ def main():
             import zipfile
             with zipfile.ZipFile(apk) as package:
                 metadata=package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')
-                for name in (b'PlaybackLoop\0',b'UiButton\0',b'ScaleDetent\0',b'DerivedPosePlot\0',b'PanelDescription\0',b'OnboardingController\0',b'StartupArtwork\0',b'TutorialSilhouette\0',b'RadialHoverFeedback\0',b'PanelReveal\0',b'NarrativeScreen\0',b'Go2Introduction\0',b'IllustratedDocument\0'):
+                for name in (b'PlaybackLoop\0',b'UiButton\0',b'ScaleDetent\0',b'DerivedPosePlot\0',b'PanelDescription\0',b'OnboardingController\0',b'StartupArtwork\0',b'TutorialSilhouette\0',b'RadialHoverFeedback\0',b'PanelReveal\0',b'NarrativeScreen\0',b'ExampleModelResource\0',b'ExampleHero\0',b'ExampleIntroductionController\0',b'FeatureAnnotation\0',b'IllustratedDocument\0'):
                     if name not in metadata:raise RuntimeError('New UI type missing from Android package: '+repr(name))
         finally:
             restoration=helpers.restore(project,backup,inventory)

@@ -108,14 +108,14 @@ namespace RerunXR.Presentation
             {
                 var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;
                 if(direction.sqrMagnitude<.001f)direction=Quaternion.Euler(0,head.transform.eulerAngles.y,0)*Vector3.forward;
-                sourcePosition=head.transform.position+direction*.7f-Vector3.up*.12f;
+                sourcePosition=head.transform.position+direction*Connectivity.ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 standaloneOrigin=sourcePosition;placement=Vector3.zero;
                 sourceRotation=Quaternion.LookRotation(direction,Vector3.up);
 
 
             }
             if(!standalone&&workspace!=null)sourcePosition=Origin+Facing*workspaceSlot;
-            Apply();motion.manipulating=Grabbed;motion.smoothRotationWhileManipulating=!resizing;
+            Apply();motion.manipulating=Grabbed||motion.role==MotionRole.Timeline&&!free;motion.smoothRotationWhileManipulating=!resizing;
             if(motion.manipulating)motion.EvaluateAt(Time.realtimeSinceStartupAsDouble);
         }
         void Resolve(out Vector3 position,out Quaternion orientation)

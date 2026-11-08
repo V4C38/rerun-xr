@@ -6,11 +6,11 @@ namespace RerunXR.Presentation
     [CreateAssetMenu(menuName = "Rerun XR/Theme")]
     public sealed class RerunTheme : ScriptableObject
     {
-        public const int DefaultBodyTextSize=18,DefaultHeadingTextSize=20,DefaultMetadataTextSize=14;
+        public const int DefaultBodyTextSize=24,DefaultHeadingTextSize=28,DefaultMetadataTextSize=18;
         public const float DefaultTitleBarHeight=48,DefaultViewPadding=12;
         public const float PanelRevealSeconds=.7f;
-        public float gazeSpotRadius=.012f,gazeSpotBrightness=.1f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;
-        public float controlStrokeWidth=.0054f,controlDistanceMaximum=1.5f,modelGatePreviewRatio=.0625f;
+        public float gazeSpotRadius=.015f,gazeSpotBrightness=.15f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;
+        public float controlStrokeWidth=.00702f,controlDistanceMaximum=1.5f,modelGatePreviewRatio=.0625f;
         public float hoverIn=.1f,hoverOut=.075f,tutorialOutlineSeconds=.5f,tutorialTransition=.4f;
         public Color controlHover = new Color32(140,140,140,255),controlSelected = new Color32(235,235,235,255);
         public float tutorialStrokeDegrees=.24f,tutorialLeaderDegrees=.12f;
@@ -33,7 +33,7 @@ namespace RerunXR.Presentation
         public float motionManipulate=.06f, motionReduced=.2f, motionPanelStagger=.03f, motionTimelineDelay=.06f, motionMapExitDelay=.06f;
         public float motionAppearY=.03f, motionAppearScale=.97f, motionExitDistance=.02f, motionExitScale=.98f;
         public float motionPanelDistance=.04f, motionPanelScale=.96f;
-        public float panelArcRadius=1.1f,mapDistance=.9f,timelineBelowBase=.15f;
+        public float panelArcRadius=1.1f,mapDistance=1.2f,timelineBelowBase=.15f;
         public float handFilterMinCutoff=1.2f,handFilterBeta=8f,handFilterDerivativeCutoff=1f;
         public float grabMinScale=.2f,grabMaxScale=1000f,grabResistance=.15f,grabNearMargin=.025f,grabRayDistance=5f;
         public float wristDiameter=.026f,wristOpenDelay=.28f,wristCloseDelay=.08f,wristHoverDistance=.015f;

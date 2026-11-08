@@ -100,7 +100,7 @@ namespace RerunXR.Presentation
             float hit=.0375f*distanceScale/Mathf.Max(.000001f,target.lossyScale.x),gap=.006f/Mathf.Max(.000001f,target.lossyScale.x);
             float actionUnits=(PermanentTimeline?1:(CanClose?3:2)+(primaryAction!=null?1:0))+(backAction!=null?2.5f:0);float fit=Mathf.Min(1,half*2/(actionUnits*hit+Mathf.Ceil(actionUnits)*gap));hit*=fit;gap*=fit;
             float handleHit=Mathf.Max(theme.minimumControlSize,.022f/Mathf.Max(.000001f,target.lossyScale.x));
-            MoveRect=new Rect(-80,bottom-FooterHeight-handleHit-8,160,handleHit);
+            MoveRect=new Rect(-120,bottom-FooterHeight-handleHit-8,240,handleHit);
             LeftResizeRect=new Rect(-half-hit*.5f,bottom-hit*.5f,hit,hit);
             RightResizeRect=new Rect(half-hit*.5f,bottom-hit*.5f,hit,hit);
             CloseRect=new Rect(half-hit,top+gap,hit,hit);MinimizeRect=new Rect(half-(CanClose?2:1)*hit-(CanClose?gap:0),top+gap,hit,hit);
@@ -113,7 +113,7 @@ namespace RerunXR.Presentation
             PrimaryRect=new Rect(half-(CanClose?4:3)*hit-(CanClose?3:2)*gap,top+gap,hit,hit);SetAction(primary,PrimaryRect);primary.gameObject.SetActive(!Minimized&&primaryAction!=null&&(primaryEnabled?.Invoke()??true));
             float length=56,thickness=theme.controlStrokeWidth/Mathf.Max(.000001f,target.lossyScale.x);
             float cornerGap=.008f/Mathf.Max(.000001f,target.lossyScale.x);float cornerX=half+cornerGap,cornerY=bottom-cornerGap;
-            Set(drag,new Rect(MoveRect.x+24,MoveRect.center.y-thickness/2,112,thickness));
+            Set(drag,new Rect(MoveRect.x+36,MoveRect.center.y-thickness/2,168,thickness));
             Set(left,new Rect(-cornerX-thickness/2,cornerY-thickness/2,length+thickness/2,thickness));Set(right,new Rect(cornerX-length,cornerY-thickness/2,length+thickness/2,thickness));
             Set(leftVertical,new Rect(-cornerX-thickness/2,cornerY,thickness,length));Set(rightVertical,new Rect(cornerX-thickness/2,cornerY,thickness,length));
             LeftResizeRect=new Rect(-cornerX-handleHit/2,cornerY-handleHit/2,Mathf.Max(handleHit,length+15),Mathf.Max(handleHit,length+15));

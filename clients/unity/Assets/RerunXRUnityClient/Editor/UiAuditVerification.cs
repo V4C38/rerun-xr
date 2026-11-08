@@ -50,7 +50,7 @@ namespace RerunXR.Spikes.Editor {
      Layer(root.transform,29);Canvas.ForceUpdateCanvases();camera.Render();var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,page+".png"),pixels.EncodeToPNG());
      var texts=root.GetComponentsInChildren<Text>().Where(t=>t.gameObject.activeInHierarchy&&!string.IsNullOrWhiteSpace(t.text)).ToArray();
      report.Add(new JObject{["page"]=page,["text_count"]=texts.Length,["labels"]=new JArray(texts.Select(t=>t.text))});
-     if(page=="home"&&!texts.Any(t=>t.text=="Connect to Rerun Desktop"))throw new Exception("Home connection label missing");
+     if(page=="home"&&!texts.Any(t=>t.text=="Connect to Rerun XR Desktop"))throw new Exception("Home connection label missing");
      if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-arkit",out var arkit)||!wizard.TryControlRect("example-open-go2",out var go2)||arkit.y<=go2.y))throw new Exception("ARKitScenes and Go2 must share page one in that order");
      if(page=="local-library"&&wizard.TryControlRect("browse-examples",out _))throw new Exception("Removed example catalogue route remains");
      if(page=="scan"&&wizard.TryControlRect("scan-hosts",out _))throw new Exception("Redundant scan route remains");
@@ -104,7 +104,7 @@ namespace RerunXR.Spikes.Editor {
     }finally{UnityEngine.Object.DestroyImmediate(presenterObject);}
     File.WriteAllText(Path.Combine(output,"renders.json"),report.ToString());
     foreach(var pair in TimelinePanel.ControlBounds)if(pair.Value.width>0&&pair.Value.x<1000&&!TimelinePanel.PanelRect.Contains(pair.Value.center))throw new Exception("Timeline control outside panel: "+pair.Key);
-    HandOcclusionVerification.Check();UiHandDragVerification.Check();
+    HandOcclusionVerification.Check();UiHandDragVerification.Check();ExamplePresentationVerification.Verify(camera,theme);
     RerunXR.Presentation.Editor.RecordedPanelRenderingVerification.Verify(Path.Combine(output,"recorded-plot.png"));
     File.WriteAllText(Path.Combine(output,"verification.json"),"{\"result\":\"passed\"}");Debug.Log("RERUN_XR_UI_AUDIT_PASS");EditorApplication.Exit(0);
    }finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(theme);UnityEngine.Object.DestroyImmediate(pixels);target.Release();UnityEngine.Object.DestroyImmediate(target);}

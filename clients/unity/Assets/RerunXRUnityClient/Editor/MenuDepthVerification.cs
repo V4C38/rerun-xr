@@ -39,7 +39,7 @@ namespace RerunXR.Spikes.Editor
                 foreach(var position in new[]{new Vector3(0,1.3f,0),new Vector3(3,1.65f,-2)})foreach(float yaw in new[]{0f,45f,-70f})foreach(float pitch in new[]{0f,60f,-60f}){
                     camera.transform.SetPositionAndRotation(position,Quaternion.Euler(pitch,yaw,0));
                     preferences.SavePanelOffset(anchor.PreferenceApplication,anchor.PreferenceIdentity,new SavedPanelOffset(0,0,0,1.4f));anchor.ReloadSavedOffset();
-                    menu.Reopen();menu.Place(camera.transform);var forward=Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized;var expected=position+forward*.7f-Vector3.up*.12f;
+                    menu.Reopen();menu.Place(camera.transform);var forward=Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized;var expected=position+forward*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                     Need(Vector3.Distance(menu.transform.position,expected)<.0001f,"menu did not snap in front on reopen");
                     foreach(string page in new[]{"manual","settings","home"}){show.Invoke(menu,new object[]{page});Need(menu.GetComponent<PanelGrabAnchor>()==anchor,"page change replaced menu anchor");Need(Vector3.Distance(menu.GetComponent<MotionSystem>().targetPosition,expected)<.0001f,"page resizing changed menu pose");}
                     Evaluate(menu.GetComponent<MotionSystem>(),100+placements*10);Need(Vector3.Distance(menu.transform.position,expected)<.0001f,"before-render motion pulled the menu back inside the head");placements++;
@@ -47,9 +47,9 @@ namespace RerunXR.Spikes.Editor
                 var driver=menu.GetComponent<MotionSystem>();var placed=driver.targetPosition;
                 anchor.BeginGrab(menu.transform.position);anchor.EndGrab();camera.transform.position+=Vector3.right*.03f;
                 menu.Reopen();menu.Place(camera.transform);Need(Vector3.Distance(driver.targetPosition,placed)<.0001f,"reopening discarded a manual grab");
-                anchor.PinToDefault();anchor.SendMessage("BeforeRender");var expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*.7f-Vector3.up*.12f;
+                anchor.PinToDefault();anchor.SendMessage("BeforeRender");var expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"Pin did not restore continuous following");
-                camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);anchor.SendMessage("BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*.7f-Vector3.up*.12f;
+                camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);anchor.SendMessage("BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"small head turns still have a follow deadzone");
                 string output=Environment.GetEnvironmentVariable("RERUN_XR_MENU_DEPTH_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone/menu-depth");Directory.CreateDirectory(output);
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));

@@ -23,7 +23,7 @@ namespace RerunXR.Spikes.Editor
         const string Active="rerunxr.mri.local.active",Deadline="rerunxr.mri.local.deadline";
         static int stage,stable;static Task work;static long cursor;static double diagnosticAt;static string identity;
         static ulong originalVolume,scalarBeforeStyle;static int hiddenDimension,expectedIndex;static float expectedGamma;
-        static int scalarReads,volumeReads,brainPixels;static bool indexPointer,gammaPointer,axisQuery,sourceSwitch,dragVerified;static Ray heldSliceRay;
+        static int scalarReads,volumeReads,brainPixels;static string expectedPalette;static bool indexPointer,gammaPointer,axisQuery,sourceSwitch,dragVerified;static Ray heldSliceRay;
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone-unity");
         static string Package=>Environment.GetEnvironmentVariable("RERUN_XR_TEST_PACKAGE");
         static string OtherPackage=>Environment.GetEnvironmentVariable("RERUN_XR_MRI_RETURN_PACKAGE");
@@ -96,7 +96,7 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(WorkspacePresenter p)
         {
-            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=identity,original_dimensions=new[]{512,512,212},original_f16_volume_gpu_reads=volumeReads,original_f16_slice_cpu_and_gpu_reads=scalarReads,original_brain_shader_pixels=brainPixels,actual_index_pointer=indexPointer,continuous_drag_before_release=dragVerified,actual_gamma_pointer=gammaPointer,axis_query=axisQuery,source_switch=sourceSwitch,geometry_cursor_unchanged=true,full_volume_fidelity=true,local_without_host=true,hardware_verified=false},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",package_identity=identity,original_dimensions=new[]{512,512,212},original_f16_volume_gpu_reads=volumeReads,original_f16_slice_cpu_and_gpu_reads=scalarReads,original_brain_shader_pixels=brainPixels,actual_index_pointer=indexPointer,continuous_drag_before_release=dragVerified,actual_palette_pointer=gammaPointer,axis_query=axisQuery,source_switch=sourceSwitch,geometry_cursor_unchanged=true,full_volume_fidelity=true,local_without_host=true,hardware_verified=false},Formatting.Indented));
             SessionState.SetBool(Active,false);Debug.Log("RERUN_XR_MRI_LOCAL_PASS full_volume_original_slices_pointer_style_axes_switch");EditorApplication.Exit(0);
         }
         static void Update()
@@ -116,7 +116,7 @@ namespace RerunXR.Spikes.Editor
                     RerunXR.Presentation.Editor.VolumeRenderingVerification.Verify(p.volumeUpload);
                     var entity=p.Session.Scene.Representations.Single(e=>e.kind=="volume");originalVolume=entity.blob_ids.Single();identity=p.LocalPackageIdentity;cursor=p.Session.Timeline.Current.t;VerifyGpu(p);
                     var panel=Panel(p);p.GetComponent<TimelinePointerInput>().enabled=false;brainPixels+=CaptureShader(panel,"original-mri-initial-slice.png");CaptureWorkspace(p,"original-mri-workspace.png");
-                    hiddenDimension=(int)((JArray)panel.Parameters.Selection["sliders"])[0];int old=(int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()];expectedIndex=Math.Min((int)panel.Parameters.Dimensions[hiddenDimension]["size"]-1,old+1);
+                    hiddenDimension=(int)((JArray)panel.Parameters.Selection["sliders"])[0];int old=(int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()];Need(old==(int)panel.LayerCount-1,"MRI did not open with every layer visible");expectedIndex=(int)Math.Round((panel.LayerCount-1)/3f);
                     Need(p.Timeline.LayerNavigation,"MRI bottom transport did not switch to layers");var rail=TimelinePanel.RailRect;float fraction=expectedIndex/(float)(panel.LayerCount-1);var point=p.Timeline.transform.TransformPoint(new Vector3(rail.x+rail.width*fraction,rail.center.y,0));var ray=new Ray(point-p.Timeline.transform.forward*.1f,p.Timeline.transform.forward);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);Need(p.Timeline.Captured,"bottom layer slider did not capture input");input.SubmitRay(ray,false);Need(!p.Timeline.Captured,"bottom layer slider did not release");stage=2;stable=0;return;
                 }
                 if(stage==2)
@@ -130,10 +130,10 @@ namespace RerunXR.Spikes.Editor
                     if(stage==21){brainPixels+=CaptureShader(panel,"original-mri-drag-first.png");var rect=TensorPanelRenderer.SliceRect;var point=panel.transform.TransformPoint(new Vector3(rect.x+10+(rect.width-20)*.8f,rect.center.y,0));heldSliceRay=new Ray(point-panel.transform.forward*.1f,panel.transform.forward);expectedIndex=(int)Math.Round(((int)panel.Parameters.Dimensions[hiddenDimension]["size"]-1)*.8);p.GetComponent<TimelinePointerInput>().SubmitRay(heldSliceRay,true);stage=22;stable=0;return;}
                     brainPixels+=CaptureShader(panel,"original-mri-drag-second.png");p.GetComponent<TimelinePointerInput>().SubmitRay(heldSliceRay,false);Need(!panel.Captured,"MRI final release stuck");dragVerified=true;stage=23;stable=0;return;
                 }
-                if(stage==23){var panel=Panel(p);Need((int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()]==expectedIndex,"MRI release lost final slice");expectedGamma=panel.Parameters.Gamma*1.25f;scalarBeforeStyle=panel.Resource.Tile.Header.BlobId;Click(p,panel,TensorPanelRenderer.GammaIncreaseRect);stage=3;stable=0;return;}
+                if(stage==23){var panel=Panel(p);Need((int)panel.Parameters.Selection["indices"][hiddenDimension.ToString()]==expectedIndex,"MRI release lost final slice");expectedPalette=TensorParameters.Palettes[(System.Array.IndexOf(TensorParameters.Palettes,(string)panel.Parameters.Raw["colormap"])+1)%TensorParameters.Palettes.Length];scalarBeforeStyle=panel.Resource.Tile.Header.BlobId;Need(panel.ControlBounds.Count==2,"MRI retained hidden axis/gamma/range controls");Click(p,panel,new Rect(-340,-422,690,60));stage=3;stable=0;return;}
                 if(stage==3)
                 {
-                    var panel=Panel(p);if(Math.Abs(panel.Parameters.Gamma-expectedGamma)>.0001f)return;Need(panel.Resource.Tile.Header.BlobId==scalarBeforeStyle,"gamma styling regenerated or changed source scalar values");gammaPointer=true;VerifyGpu(p);
+                    var panel=Panel(p);if((string)panel.Parameters.Raw["colormap"]!=expectedPalette)return;Need(panel.Resource.Tile.Header.BlobId==scalarBeforeStyle,"palette styling regenerated or changed source scalar values");gammaPointer=true;VerifyGpu(p);
                     var controls=panel.Parameters.Controls();controls["selection"]=new JObject{["width"]=new JObject{["dimension"]=1,["invert"]=false},["height"]=new JObject{["dimension"]=0,["invert"]=true},["indices"]=new JObject{["2"]=256},["sliders"]=new JArray(2)};
                     work=p.Session.SetTensorControlsAsync(panel.Entity.Key,controls,CancellationToken.None);stage=4;stable=0;return;
                 }

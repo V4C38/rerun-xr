@@ -43,7 +43,7 @@ namespace RerunXR.Spikes.Editor
                 Need(Mathf.Approximately(TutorialScaleRange.Clamp(.07f*entry[0],.07f),.07f*entry[1]),"tutorial scale range changed an in-range value or failed to clamp");
             var previewHead=new GameObject("Preview interaction proof");
             try{
-                var preview=new Go2PreviewInteraction();var bounds=new Bounds(Vector3.forward,Vector3.one*.5f);var ray=new Ray(Vector3.zero,Vector3.forward);
+                var preview=new PreviewRotation();var bounds=new Bounds(Vector3.forward,Vector3.one*.5f);var ray=new Ray(Vector3.zero,Vector3.forward);
                 preview.Pointer(ray,false,bounds,previewHead.transform);preview.Advance(.18f);Need(Mathf.Abs(preview.HoverScale-1.03f)<.00001f,"preview hover is not three percent");
                 preview.Pointer(ray,true,bounds,previewHead.transform);Need(preview.Captured,"preview did not capture");float before=preview.Yaw;ray.origin+=Vector3.right*.1f;preview.Pointer(ray,true,bounds,previewHead.transform);for(int i=0;i<30;i++)preview.Advance(1f/30);Need(Mathf.Abs(Mathf.DeltaAngle(before,preview.Yaw))>10,"preview drag did not rotate");
                 preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Advance(.25f);Need(!preview.Captured&&Mathf.Abs(preview.HoverScale-1)<.00001f,"preview release did not restore hover scale");

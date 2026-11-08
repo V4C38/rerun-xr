@@ -26,6 +26,7 @@ namespace RerunXR.Presentation
         public long UnpackedBytes {get;internal set;}
         public double DurationSeconds {get;internal set;}
         public bool Preview {get;internal set;}
+        public Bounds? SpatialFit {get;internal set;}
     }
     public sealed partial class WorkspacePresenter
     {
@@ -50,7 +51,8 @@ namespace RerunXR.Presentation
                     if(archive!=id+".rxba.zst"||!ExampleHash(sha)||!ExampleHash(manifest))throw new InvalidDataException("Invalid bundled example archive");
                     long packed=(long?)entry["archive_bytes"]??0,unpacked=(long?)entry["unpacked_bytes"]??0;
                     if(packed<=0||packed>250L*1024*1024||unpacked<=0||unpacked>1024L*1024*1024)throw new InvalidDataException("Bundled example exceeds extraction allowance");
-                    result.Add(new BundledRecordingInfo{Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
+                    Bounds? fit=null;if(entry["spatial_fit"] is JObject spatial){if((int?)spatial["schema"]!=1||(string)spatial["source_sha256"]!=(string)entry["source_sha256"]||(string)spatial["coordinate_frame"]!="recorded root RFU"||!(spatial["bounds_min"] is JArray lo)||!(spatial["bounds_max"] is JArray hi)||lo.Count!=3||hi.Count!=3)throw new InvalidDataException("Invalid example spatial fit");var min=new Vector3((float)lo[0],(float)lo[1],(float)lo[2]);var max=new Vector3((float)hi[0],(float)hi[1],(float)hi[2]);if(!float.IsFinite(min.sqrMagnitude)||!float.IsFinite(max.sqrMagnitude)||max.x<=min.x||max.y<=min.y||max.z<=min.z)throw new InvalidDataException("Invalid example spatial extent");fit=new Bounds((min+max)/2,max-min);}
+                    result.Add(new BundledRecordingInfo{SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
                 }
                 if(result.Count!=entries.Count)throw new InvalidDataException("Invalid bundled example entry");
                 return bundledRecordings=result.AsReadOnly();
@@ -61,12 +63,13 @@ namespace RerunXR.Presentation
         {
             using(var sha=SHA256.Create())using(var input=File.OpenRead(path))return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
         }
-        BundledRecordingInfo openingExample;
-        void ResetExamplePresentation(){if(Manipulator!=null)Manipulator.TrueSizeScale=openingExample!=null&&(openingExample.Id=="urdf"||openingExample.Id=="arkit-scenes"||openingExample.Id=="go2-moving")?(float?)1:null;ActiveExampleTitle=openingExample?.Title;ActiveExampleDescription=openingExample?.Description;InitialExampleScale=openingExample?.Id=="urdf"?1.5f:1;}
-        public string ActiveExampleId=>openingExample?.Id;
-        public string ActiveExampleTitle {get;private set;}
-        public string ActiveExampleDescription {get;private set;}
-        public float InitialExampleScale {get;private set;}=1;
+        BundledRecordingInfo openingExample,activeExample;
+        void ResetExamplePresentation(){activeExample=openingExample;if(Manipulator!=null)Manipulator.TrueSizeScale=openingExample!=null&&(openingExample.Id=="urdf"||openingExample.Id=="arkit-scenes"||openingExample.Id=="go2-moving")?(float?)1:null;}
+        public string ActiveExampleId=>activeExample?.Id;
+        public string ActiveExampleTitle=>activeExample?.Title;
+        public string ActiveExampleDescription=>activeExample?.Description;
+        float FitExtent(Bounds bounds)=>activeExample?.SpatialFit!=null?Mathf.Sqrt(bounds.size.x*bounds.size.x+bounds.size.y*bounds.size.y)*1.08f:Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
+        public float InitialExampleScale=>activeExample?.Id=="urdf"?1.5f:1;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
         {
             var entry=BundledRecordings.SingleOrDefault(e=>e.Id==recording?.Id&&e.ManifestIdentity==recording.ManifestIdentity)??throw new ArgumentException("Unknown bundled example",nameof(recording));

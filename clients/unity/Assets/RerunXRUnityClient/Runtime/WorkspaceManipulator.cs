@@ -17,8 +17,9 @@ namespace RerunXR.Presentation
         public bool dominantRight=true;
         public string GestureHint=>two&&!scaleUnlocked&&pairStart.magnitude<=.05f?"Spread hands to scale":null;
         public bool Hovered {get;private set;}
+        public bool Scaling=>two;
         public bool Grabbed=>motion!=null && motion.manipulating;
-        public event Action Released;
+        public event Action Released,GrabStarted,ScaleStarted;
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched,hasBounds;
@@ -115,6 +116,7 @@ namespace RerunXR.Presentation
             if(presenter?.Onboarding?.AllowsWorkspace==false){Release();return;}
             if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
+            if(!one)GrabStarted?.Invoke();if(both&&!two)ScaleStarted?.Invoke();
             if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){if(mapBase!=null)mapBase.ScaleGatePreview=0;scaleUnlocked=false;detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.005f)

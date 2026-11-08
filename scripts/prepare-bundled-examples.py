@@ -138,7 +138,7 @@ def attach_mri_tensor(args):
     if struct.unpack_from('<3H', header, 24) != (512, 512, 212) or header[30] != 2 or length != 24 + 36 + 55574528 * 2:
         raise ValueError('MRI volume was resampled or changed encoding')
     low, high = struct.unpack_from('<2f', header, 44)
-    value = dict(schema=1, sources=[dict(view_id=view['view_id'], entity_idx=volume['entity_idx'], entity_path='/volume', timeline=state['timeline_id'], sample_time='1792577051325280989', static_data=False, row_id='18e08354a8c04beb0699b95d4b12a239', component='Volume3D:values', dimensions=[dict(size=212, name='up'), dict(size=512, name='back'), dict(size=512, name='right')], encoding='volume_f16', blob_id=str(blob), value_range=[low, high], default_controls=dict(selection=dict(width=dict(dimension=2, invert=False), height=dict(dimension=0, invert=True), indices={'1': 256}, sliders=[1]), colormap='Viridis', gamma=1, filter='Nearest', value_range=None))])
+    value = dict(schema=1, sources=[dict(view_id=view['view_id'], entity_idx=volume['entity_idx'], entity_path='/volume', timeline=state['timeline_id'], sample_time='1792577051325280989', static_data=False, row_id='18e08354a8c04beb0699b95d4b12a239', component='Volume3D:values', dimensions=[dict(size=212, name='up'), dict(size=512, name='back'), dict(size=512, name='right')], encoding='volume_f16', blob_id=str(blob), value_range=[low, high], default_controls=dict(selection=dict(width=dict(dimension=2, invert=False), height=dict(dimension=1, invert=True), indices={'0': 211}, sliders=[0]), colormap='Viridis', gamma=1, filter='Nearest', value_range=None))])
     relative = 'queries/tensors.json'
     target = package / relative
     target.parent.mkdir(exist_ok=True)
@@ -186,6 +186,7 @@ def attach_arkit_presentation(args):
     print('Indexed',len(rows),'recorded ARKit camera translations')
 
 def bundle(args):
+    subprocess.run([sys.executable,str(args.repository/"scripts/prepare-example-fit.py"),"--packages",str(args.output)],check=True)
     attach_arkit_presentation(args)
     resources = args.repository / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples'
     archives = args.repository / 'clients/unity/Assets/StreamingAssets/RerunXRExamples'
@@ -247,7 +248,8 @@ def bundle(args):
         if not thumbnail.exists():
             raise ValueError('Required actual example thumbnail is missing: ' + str(thumbnail))
         total += target.stat().st_size
-        result.append(dict(id=entry['id'], title=entry['title'], description=entry['description'], thumbnail_resource='RerunXR/Examples/' + entry['id'], archive_file=target.name, archive_bytes=target.stat().st_size, archive_sha256=digest(target), unpacked_bytes=unpacked, manifest_sha256=digest(package / 'manifest.json'), duration_seconds=duration, preview=not manifest['complete'], source_sha256=entry['sha256']))
+        fit=json.loads((package/'presentation/spatial-fit.json').read_text()) if (package/'presentation/spatial-fit.json').exists() else None
+        result.append(dict(spatial_fit=fit,id=entry['id'], title=entry['title'], description=entry['description'], thumbnail_resource='RerunXR/Examples/' + entry['id'], archive_file=target.name, archive_bytes=target.stat().st_size, archive_sha256=digest(target), unpacked_bytes=unpacked, manifest_sha256=digest(package / 'manifest.json'), duration_seconds=duration, preview=not manifest['complete'], source_sha256=entry['sha256']))
         print(entry['id'], target.stat().st_size, 'archive bytes;', unpacked, 'unpacked bytes', flush=True)
     base = args.base_apk.stat().st_size
     # Leave measurable headroom for the small UI/assets change; the final APK guard is authoritative.

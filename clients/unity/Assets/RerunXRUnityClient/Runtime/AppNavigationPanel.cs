@@ -82,7 +82,7 @@ namespace RerunXR.Presentation
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
         }
-        void LateUpdate(){foreach(var surface in surfaces){if(surface==null)continue;surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(surface==hud ? .001f : .024f/90);surface.Reveal.SetVisible(surface.Visible);surface.Reveal.Apply(surface==hud?60:90,Time.unscaledDeltaTime);surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;}}
+        void LateUpdate(){foreach(var surface in surfaces){if(surface==null)continue;surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(surface==hud ? .001f : .024f/90);surface.Reveal.SetVisible(surface.Visible);surface.Reveal.Apply(surface==hud?60:90,Time.unscaledDeltaTime);if(surface!=hud){surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(.024f/90*PanelReveal.Ease(surface.Reveal.Progress));}surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;}}
         void Update()
         {
             if(head==null||theme==null)return;PlaceHud();
@@ -105,12 +105,12 @@ namespace RerunXR.Presentation
                 var middlePosition=origin!=null?origin.TransformPoint(middle.position):middle.position;
                 if((middlePosition-wristPosition).sqrMagnitude>0.000001f)alongHand=(middlePosition-wristPosition).normalized;
             }
-            var position=wristPosition-alongHand.normalized*.05f+normal.normalized*.025f;
+            var position=wristPosition+normal.normalized*.025f;
             bool facing=Vector3.Dot(normal.normalized,(head.transform.position-position).normalized)>theme.wristFacingThreshold;
             surface.Visible=surface.Gate.Update(facing,true,Time.realtimeSinceStartupAsDouble,theme.wristOpenDelay,theme.wristCloseDelay);
             var up=origin!=null?origin.TransformDirection(palm.rotation*Vector3.forward):palm.rotation*Vector3.forward;
             position=surface.Filter.Filter(position,Time.realtimeSinceStartupAsDouble,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);
-            surface.Position=position;surface.Rotation=Quaternion.LookRotation(-normal,up);surface.Root.SetPositionAndRotation(position,surface.Rotation);surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;
+            surface.Position=position;surface.Rotation=Quaternion.LookRotation(-normal,up);surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;
         }
         void Activate(){if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
         bool Hit(Surface surface,Ray ray,out float distance)

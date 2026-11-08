@@ -32,7 +32,7 @@ namespace RerunXR.Presentation
                     var node=new GameObject("Camera highlight "+path);node.transform.SetParent(cameraMarkerRoot,false);ring=node.AddComponent<LineRenderer>();ring.sharedMaterial=cameraMarkerMaterial;ring.useWorldSpace=true;ring.positionCount=65;ring.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;ring.receiveShadows=false;cameraMarkers.Add(entity.Key,ring);
                 }
                 if(!cameraMarkerSeen.TryGetValue(entity.Key,out var seen)||seen<Time.frameCount-1)cameraMarkerStarted[entity.Key]=PresentationTime.Seconds;cameraMarkerSeen[entity.Key]=Time.frameCount;int segments=Mathf.Max(2,Mathf.CeilToInt(65*Mathf.Clamp01((float)(PresentationTime.Seconds-cameraMarkerStarted[entity.Key])/.5f)));ring.positionCount=segments;
-                var distance=Vector3.Distance(view.transform.position,center);float reveal=Mathf.Clamp01(motion.transform.localScale.x/Mathf.Max(.000001f,motion.targetScale));float radius=Mathf.Clamp(distance*.012f,.006f,.025f)*reveal;
+                var distance=Vector3.Distance(view.transform.position,center);float reveal=Mathf.Clamp01(motion.transform.localScale.x/Mathf.Max(.000001f,motion.targetScale));float radius=Mathf.Clamp(distance*.006f,.003f,.0125f)*reveal;
                 ring.enabled=reveal>.01f;ring.startWidth=ring.endWidth=Mathf.Clamp(distance*.0013f,.001f,.003f);var color=theme.selection;color.a=motion.Opacity*reveal;ring.startColor=ring.endColor=color;
                 for(int i=0;i<segments;i++){float a=i/64f*Mathf.PI*2;ring.SetPosition(i,center+(view.transform.right*Mathf.Cos(a)+view.transform.up*Mathf.Sin(a))*radius);}
             }

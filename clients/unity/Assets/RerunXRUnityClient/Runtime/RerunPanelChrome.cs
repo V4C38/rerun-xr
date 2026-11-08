@@ -116,12 +116,12 @@ namespace RerunXR.Presentation
         public static RoundedPanelGraphic Surface(Transform parent,string name,Rect rect,Color color,float radius=0)
         {
             var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RoundedPanelGraphic));go.transform.SetParent(parent,false);
-            var graphic=go.GetComponent<RoundedPanelGraphic>();graphic.Radius=radius;graphic.color=color;graphic.raycastTarget=false;graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;return graphic;
+            var graphic=go.GetComponent<RoundedPanelGraphic>();graphic.Radius=radius;graphic.material=UiSurfaceMaterial.Shared;graphic.color=color;graphic.raycastTarget=false;graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;return graphic;
         }
         public static Text Label(Transform parent,string value,Rect rect,RerunTheme theme,float size,bool mono=false)
         {
             var go=new GameObject("Rerun label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);
-            var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
+            var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=Mathf.Max(22,theme.Size(size*1.2f));text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
             if(value=="<"||value==">"||(value=="Previous"||value=="Prev")||value=="Next"||value=="Page up"||value=="Page down")
             {
                 var arrow=new GameObject("Navigation icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(NavigationArrowGraphic));arrow.transform.SetParent(go.transform,false);

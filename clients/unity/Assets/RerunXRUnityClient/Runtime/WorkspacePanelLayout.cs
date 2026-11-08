@@ -21,24 +21,24 @@ namespace RerunXR.Presentation
         {
             if(!anchor.TargetVisible)return anchor.SourcePosition;var workspace=anchor.Workspace;var rig=Get(workspace);
             if(anchor.DefaultStack!=null){
-                var members=PanelGrabAnchor.Active.Where(a=>a!=null&&a.Workspace==workspace&&a.DefaultStack==anchor.DefaultStack).Append(anchor).Distinct().OrderBy(a=>a.DefaultStackOrder).ToArray();
+                var members=PanelGrabAnchor.Active.Where(a=>a!=null&&a.Workspace==workspace&&a.DefaultStack==anchor.DefaultStack&&a.TargetVisible).Append(anchor).Distinct().OrderBy(a=>a.DefaultStackOrder).ToArray();
                 var key="stack:"+anchor.DefaultStack;
                 if(!rig.Slots.TryGetValue(key,out var column)){
                     float width=Mathf.Max(.6f,members.Max(a=>a.PhysicalSize.x)+.08f);int index=(rig.Right+1)/2;rig.Right=index*2+2;
-                    column=new Vector3(.33f+width*.5f,0,-.1f)+Quaternion.Euler(0,25,0)*Vector3.right*(index*width);rig.Slots[key]=column;
+                    column=new Vector3(.414625f+width*.5f,0,-.1f)+Quaternion.Euler(0,25,0)*Vector3.right*(index*width);rig.Slots[key]=column;
                 }
-                float height=.15f;foreach(var member in members){float bottom=member.DockBottomOutset;var size=member.PhysicalSize;if(member==anchor)return workspace.PanelOrigin+Heading(workspace)*(column+new Vector3(0,height+bottom+size.y*.5f,rig.Radius));height+=bottom+size.y+.128f;}
+                float height=.15f;foreach(var member in members){float bottom=member.DockBottomOutset;var size=member.PhysicalSize;if(member==anchor)return workspace.PanelOrigin+Heading(workspace)*(column+new Vector3(0,height+bottom+size.y*.5f,rig.Radius));height+=bottom+size.y+.024f;}
             }
             if(anchor.PreferenceIdentity.ToLowerInvariant().Contains("entities")){
-                var size=anchor.PhysicalSize;float x=-.33f-Mathf.Max(.6f,size.x+.08f)/2;
+                var size=anchor.PhysicalSize;float x=-.414625f-Mathf.Max(.6f,size.x+.08f)/2;
                 return workspace.PanelOrigin+Heading(workspace)*new Vector3(x,.15f+anchor.DockBottomOutset+size.y/2,rig.Radius-.1f);
             }
             if(!rig.Slots.TryGetValue(anchor.DockGroup??anchor.PersistenceKey,out var slot))
             {
                 var identity=anchor.PreferenceIdentity.ToLowerInvariant();var size=anchor.PhysicalSize;float bottom=anchor.DockBottomOutset;
                 bool center=anchor.DefaultStack==null&&(anchor.ReservedSlot||anchor.ContentRole=="image"||anchor.ContentRole=="video"||anchor.ContentRole=="depth");
-                if(center){slot=new Vector3(0,.15f+bottom+rig.CenterHeight+size.y*.5f,rig.Radius);if(!anchor.ReservedSlot)rig.CenterHeight+=size.y+bottom+.048f+.08f;}
-                else {bool left=identity.Contains("entities");int index=left?rig.Left++:rig.Right++;int row=index%2,column=index/2;string columnKey=(left?"left:":"right:")+column;rig.Heights.TryGetValue(columnKey,out float height);rig.Heights[columnKey]=height+size.y+bottom+.048f+.08f;float width=Mathf.Max(.6f,size.x+.08f);var side=Quaternion.Euler(0,left?-25:25,0);slot=new Vector3((left?-1:1)*(.33f+width*.5f),.15f+bottom+height+size.y*.5f,rig.Radius-.1f)+side*Vector3.right*((left?-1:1)*column*width);}
+                if(center){slot=new Vector3(0,.15f+bottom+rig.CenterHeight+size.y*.5f,rig.Radius);if(!anchor.ReservedSlot)rig.CenterHeight+=size.y+bottom+.024f;}
+                else {bool left=identity.Contains("entities");int index=left?rig.Left++:rig.Right++;int row=index%2,column=index/2;string columnKey=(left?"left:":"right:")+column;rig.Heights.TryGetValue(columnKey,out float height);rig.Heights[columnKey]=height+size.y+bottom+.024f;float width=Mathf.Max(.6f,size.x+.08f);var side=Quaternion.Euler(0,left?-25:25,0);slot=new Vector3((left?-1:1)*(.414625f+width*.5f),.15f+bottom+height+size.y*.5f,rig.Radius-.1f)+side*Vector3.right*((left?-1:1)*column*width);}
                 slot.z-=rig.Radius;slot.y=Mathf.Max(slot.y,.15f+bottom+size.y*.5f);rig.Slots[anchor.DockGroup??anchor.PersistenceKey]=slot;
             }
             slot.y=Mathf.Max(slot.y,.15f+anchor.DockBottomOutset+anchor.PhysicalSize.y*.5f);

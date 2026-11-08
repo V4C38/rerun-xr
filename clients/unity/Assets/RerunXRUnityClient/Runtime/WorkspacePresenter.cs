@@ -139,6 +139,7 @@ namespace RerunXR.Presentation
             var baseRoot = new GameObject("Map base"); baseRoot.transform.SetParent(transform, false);
             MapBase = baseRoot.AddComponent<MapBaseRenderer>(); MapBase.Configure(motion, theme);
             if (selection == null) selection = gameObject.AddComponent<SelectionBoundsRenderer>();
+            gameObject.AddComponent<MriLayerGuidance>().Initialize(this);
             selection.Initialize(this);
             Manipulator = GetComponent<WorkspaceManipulator>(); Manipulator.mapBase = MapBase;
             SetDominantHand(PlayerPrefs.GetInt("rerunxr.dominantRight", 1) != 0, false);
@@ -296,7 +297,7 @@ namespace RerunXR.Presentation
                             depthPanels.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                             videos.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                         }
-                var representations = PresentationEntities().Where(e => WorkspacePanels == null || WorkspacePanels.SourceVisible(e.entity_idx)).ToArray();
+                var representations = PresentationEntities().Where(e => WorkspacePanels == null || WorkspacePanels.RetainSourcePresentation(e.entity_idx)).ToArray();
                 if(rendererChangeOwner!=Session||meshMembershipDirty) {rendererChanges=new SceneChanges();rendererChangeOwner=Session;rendererChangeRevision=-1;}
                 if(rendererChangeRevision!=Session.PresentationSceneRevision) {rendererChanges.Apply(representations);rendererChangeRevision=Session.PresentationSceneRevision;}
                 var pointSceneReady = PreparePointPresentation(representations);
@@ -418,11 +419,12 @@ namespace RerunXR.Presentation
                             }
                         }
                         if (!first) {
+                        if(activeExample?.SpatialFit is Bounds completeBounds)bounds=completeBounds;
                         sourceBounds = bounds; haveSourceBounds = true;
-                        var extent = Mathf.Max(.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y,bounds.size.z)));
+                        var extent = Mathf.Max(.01f,FitExtent(bounds));
                         // Calibration/markers can precede the map. Expand the initial fit when
                         // substantial spatial data arrives, without resetting ordinary updates.
-                        if (!hasFittedGeometry || (!motion.manipulating && extent > fittedExtent * 1.5f)) {
+                        if (!hasFittedGeometry || (activeExample?.SpatialFit==null&&!motion.manipulating && extent > fittedExtent * 1.5f)) {
                             workspaceBounds = bounds; haveWorkspaceBounds = true;
                             points.recordingCenter = bounds.center;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
@@ -477,7 +479,7 @@ namespace RerunXR.Presentation
                 panelCanvas.enabled = (Ready||NetworkRecovery)&&panelMotion.Visibility != WorkspaceVisibility.Hidden;
             }
             UpdatePresentation();
-            openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;
+            openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;ObserveOpeningPlayback();
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
             UpdateSavedSettings();
         }
@@ -551,6 +553,9 @@ namespace RerunXR.Presentation
             CancelObsoleteTensors(); splats?.CancelObsoletePlayback(); volumes?.CancelObsoletePlayback(); depths.CancelObsoletePlayback();grids.CancelObsoletePlayback();voxels.CancelObsoletePlayback();
             SendReplayControl(LiveSourceCatalog.FollowRequest(Session.Hello,Session.Timeline.Current.mode!="follow_live"));
         }
+        long automaticPlaybackSource=-1;RerunXRSession automaticPlaybackOwner;float automaticPlaybackReadyAt=-1;bool automaticPlaybackIssued;
+        void ObserveOpeningPlayback(){if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackReadyAt=-1;automaticPlaybackIssued=false;}if(Session==null||automaticPlaybackIssued||ActiveExampleId=="dicom-mri"||Session.ActiveTimeline?.IsNavigation==true||Session.ActiveTimeline==null||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||Session.LiveSources.Sources.Count>0)return;if(Onboarding?.Running==true&&!Onboarding.SampleIntroductionOnly)return;if(!OpeningComplete||Onboarding?.Running==true){automaticPlaybackReadyAt=-1;return;}if(automaticPlaybackReadyAt<0)automaticPlaybackReadyAt=PresentationTime.Now;if(PresentationTime.Now-automaticPlaybackReadyAt<1)return;automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();}
+        public void CancelOpeningAutoplay(){automaticPlaybackIssued=true;}
         public void TogglePlayback()
         {
             if (!Ready || Session == null || Session.ActiveTimeline?.IsNavigation==true) return;
@@ -807,7 +812,7 @@ namespace RerunXR.Presentation
         {
             if (!haveSourceBounds) return;
             workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = sourceBounds.center;
-            var extent = Mathf.Max(.01f, Mathf.Max(sourceBounds.size.x, Mathf.Max(sourceBounds.size.y,sourceBounds.size.z)));
+            var extent = Mathf.Max(.01f, FitExtent(sourceBounds));
             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
             motion.SetInitialScale(Mathf.Min(1,.6f/extent)*InitialExampleScale);
             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(sourceBounds.size).y)*.5f; Show();
@@ -848,7 +853,7 @@ namespace RerunXR.Presentation
             var position=top-orientation*Vector3.up*(half+Mathf.Max(.048f,180*(Timeline!=null?Timeline.transform.lossyScale.x:.000234375f)));
             panelMotion.SetFullPose(position,orientation,1);
             timelineGrab?.SetSlot(position,orientation);
-            panelMotion.manipulating=timelineGrab?.Grabbed??false;
+            panelMotion.manipulating=true;
         }
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
         void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}

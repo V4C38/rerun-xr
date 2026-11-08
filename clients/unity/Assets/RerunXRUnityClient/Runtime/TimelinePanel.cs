@@ -104,7 +104,7 @@ namespace RerunXR.Presentation
         double nextLayerRequest;
         readonly Dictionary<GameObject,bool> layerHidden=new Dictionary<GameObject,bool>();
         public bool LayerNavigation=>Layers!=null;
-        TensorPanelRenderer Layers=>owner?.Session?.Scene.Representations.Any(e=>e.kind=="volume")==true?owner.TensorPanels.FirstOrDefault(p=>p.HasLayers):null;
+        TensorPanelRenderer Layers=>owner?.VolumeLayers;
         public void Refresh()
         {
             if (owner == null) return;
@@ -241,7 +241,7 @@ namespace RerunXR.Presentation
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
                     case Control.Follow: owner.ToggleFollowLive(); break;
                     case Control.Loop: owner.ToggleTimelineLoop(); break;
-                    case Control.Play: owner.TogglePlayback(); break;
+                    case Control.Play: owner.CancelOpeningAutoplay();owner.TogglePlayback(); break;
                     case Control.Speed: owner.ChangePlaybackSpeed(); break;
                     case Control.Previous: owner.Scrub(-1); break;
                     case Control.Next: owner.Scrub(1); break;

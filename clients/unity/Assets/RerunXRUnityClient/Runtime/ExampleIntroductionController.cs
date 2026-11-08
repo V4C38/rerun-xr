@@ -1,0 +1,26 @@
+using System;
+using UnityEngine;
+namespace RerunXR.Presentation
+{
+    public sealed class ExampleIntroductionController:MonoBehaviour
+    {
+        enum Phase{Hidden,Preparing,Hero,Transition,Closing,Content}
+        Phase phase;WorkspacePresenter owner;NarrativeScreen narration;ExampleHero hero;ExampleIntroduction profile;Action revealed;float seconds;object source;
+        public bool Standalone{get;private set;}
+        public bool Transitioning=>phase==Phase.Transition||phase==Phase.Closing;
+        public TutorialStep ReviewStep=>phase==Phase.Preparing?TutorialStep.Preparing:phase==Phase.Hero?TutorialStep.Robot:phase==Phase.Content?TutorialStep.Loading:phase==Phase.Hidden?TutorialStep.Done:TutorialStep.Sees;
+        public void Initialize(WorkspacePresenter presenter,NarrativeScreen screen,ExampleHero model){owner=presenter;narration=screen;hero=model;}
+        public void PrepareStandalone(){CancelImmediately();Standalone=true;phase=Phase.Preparing;owner.motion.OpeningHeld=true;source=null;}
+        public void Show(ExampleIntroduction value,Action afterReveal){profile=value;revealed=afterReveal;source=owner.Session?.Recording;phase=Phase.Hero;seconds=0;owner.NavigationMenu.gameObject.SetActive(false);owner.ConnectionWizard.SetNarrativeSuppressed(true);narration.Show(profile.Title,"Continue",Continue,withHero:true);hero.Show(profile);}
+        public void Continue(){if(phase!=Phase.Hero)return;hero.Hide();narration.Show(profile.Transition,null,null);phase=Phase.Transition;seconds=0;}
+        public void CancelImmediately(){phase=Phase.Hidden;Standalone=false;revealed=null;hero?.HideImmediately();narration?.HideImmediately();if(owner!=null){owner.motion.OpeningHeld=false;owner.ConnectionWizard.SetNarrativeSuppressed(false);}}
+        void LateUpdate(){if(phase==Phase.Hidden||owner==null)return;seconds+=PresentationTime.DeltaTime;
+            if(phase!=Phase.Preparing&&!ReferenceEquals(source,owner.Session?.Recording)){CancelImmediately();return;}
+            if(phase==Phase.Preparing){if(owner.ConnectionWizard.LastFailure!=null){CancelImmediately();return;}if(owner.Ready&&owner.motion.ContentReady&&!owner.Loading&&!owner.ConnectionWizard.Visible)Show(ExampleIntroduction.For(owner.ActiveExampleId),null);return;}
+            if(phase==Phase.Transition&&seconds>=4.1f){narration.Hide();phase=Phase.Closing;}
+            if(phase==Phase.Closing&&!narration.Visible&&!hero.Visible){owner.motion.OpeningHeld=false;owner.motion.PrepareContentReveal();owner.ConnectionWizard.SetNarrativeSuppressed(false);owner.NavigationMenu.gameObject.SetActive(true);if(Standalone)phase=Phase.Content;else{phase=Phase.Hidden;var action=revealed;revealed=null;action?.Invoke();}}
+            if(phase==Phase.Content&&owner.OpeningComplete){if(owner.TryCameraHighlight(out _)){var node=new GameObject("Recorded subject annotation");node.transform.SetParent(owner.transform,false);node.AddComponent<RecordedSubjectAnnotation>().Show(owner,false);}phase=Phase.Hidden;Standalone=false;}
+        }
+        void OnDestroy(){revealed=null;}
+    }
+}

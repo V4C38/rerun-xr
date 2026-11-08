@@ -48,7 +48,7 @@ namespace RerunXR.Presentation.Connectivity
             scanner=gameObject.AddComponent<CameraQrScanner>();scanner.Found+=FoundCode;scanner.StateChanged+=()=>{if(page=="scan")SetMessage(scanner.Message);};
             discovery=new LanDiscovery();AcquireMulticast();discovery.Start();Show("home");
         }
-        public const float DefaultDistance=1.1f, DefaultScale=.00045f;
+        public const float DefaultDistance=1.1f, DefaultScale=.00054f;
         Transform pendingPlacement;
         bool TrackedHeadReady(){
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -302,7 +302,7 @@ namespace RerunXR.Presentation.Connectivity
         public void Reopen(){bool opening=!Visible||menuClosing;SetNarrativeSuppressed(false);menuClosing=false;ReloadRecent();CancelOperation();attempts=0;gameObject.SetActive(true);chromeRoot?.GetComponent<PanelWindowController>()?.Open();if(opening)GetComponent<MotionSystem>()?.RestartReveal();}
         void Update()
         {
-            if(page=="settings"){var pointer=UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>();if(pointer!=null)SetMessage(pointer.InputStatus);}
+
             RefreshRecordingPage();
             if(page=="scan"&&preview!=null){preview.texture=scanner.Preview;preview.enabled=scanner.Preview!=null;if(preview.texture!=null){float ratio=(float)preview.texture.width/Mathf.Max(1,preview.texture.height);preview.rectTransform.sizeDelta=ratio>=1?new Vector2(400,400/ratio):new Vector2(400*ratio,400);}}
             if(page=="connect"&&PresentationTime.Now>=nextDiscovery){nextDiscovery=PresentationTime.Now+2;var signature=string.Join("|",Discovered.Select(item=>item.Id+item.Origin));if(signature!=discoverySignature){discoverySignature=signature;Show("connect");}}

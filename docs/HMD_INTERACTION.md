@@ -526,3 +526,27 @@ uses the same visibility-button rectangle for icon placement, hover and input.
 On application focus loss, pointer routing releases captures and suspends app
 actions. This software behavior does not establish that the physical PICO system
 menu gesture has been verified.
+
+### Menu suspension and presentation revisions
+
+The menu starts at 120 percent of its previous uniform scale. Opening it releases
+active grabs, pauses a playing recording, and reverses the recording presentation
+at twice normal speed. Closing restores the presentation and the previous playback
+intent. Source replacement and tutorial restart discard stale resume intent.
+The map base and status surface participate in suspension. Panel placement and
+visibility choices are retained.
+
+Recorded entities lists all sources without a filter control. Its eye region has
+a stronger hover fill than the row. Shared surface gaze illumination uses a wider
+soft spot with a brightness floor for dark panels; panel surfaces no longer use
+the competing radial color write-back component. Tutorial menu title and resize
+controls route through ordinary panel input, retaining captured gestures.
+
+The example transition hold is 2.6 seconds. Recorded subject labels remain until
+source replacement, and robot circles have half their previous radius. MRI uses
+the CC0 Innerscene mesh with its modeled bore liner, head coil and patient table.
+The iPad Pro presentation mesh is original authored geometry with a rounded
+11-inch-style enclosure, dual rear cameras and LiDAR; it is not the unavailable
+third-party model. Reproduction scripts and asset hashes are retained alongside
+the resources. Physical headset appearance and eye-tracking behavior require
+separate device verification.

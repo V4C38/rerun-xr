@@ -1,0 +1,8 @@
+{
+  "source": "https://www.innerscene.com/api/library/mri-scanner-d575e68d/download",
+  "source_sha256": "2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0",
+  "output_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
+  "vertices": 25416,
+  "scale": 0.12,
+  "license": "CC0-1.0"
+}

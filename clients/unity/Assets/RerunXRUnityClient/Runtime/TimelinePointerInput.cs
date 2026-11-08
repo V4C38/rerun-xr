@@ -304,8 +304,8 @@ namespace RerunXR.Presentation
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
             LastRay=ray;LastHeld=held;LastSource=source;
-            if(presenter.Onboarding?.Route(ray,held,source)==true){previousHeld=held;return;}
-            if(held&&presenter.Onboarding?.AllowsActivation(ray)==false)held=false;
+            if(!PanelDragActive&&presenter.Onboarding?.Route(ray,held,source)==true){previousHeld=held;return;}
+            if(!PanelDragActive&&held&&presenter.Onboarding?.AllowsActivation(ray)==false)held=false;
             var circle=presenter.Manipulator;circle?.mapBase?.PointerHover(circle.WorkspaceRaycast(ray,out var distanceToDisc)&&NearestUiDistance(ray)>distanceToDisc?ray:default);
             var wristPanel=GetComponent<WristTimeline>()?.Panel;
             if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;

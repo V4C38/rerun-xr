@@ -9,7 +9,7 @@ namespace RerunXR.Presentation
         public const int DefaultBodyTextSize=20,DefaultHeadingTextSize=22,DefaultMetadataTextSize=15;
         public const float DefaultTitleBarHeight=48,DefaultViewPadding=12;
         public const float PanelRevealSeconds=.7f;
-        public float gazeSpotRadius=.015f,gazeSpotBrightness=.15f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;
+        public float gazeSpotRadius=.030f,gazeSpotBrightness=.15f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;
         public float controlStrokeWidth=.00702f,controlDistanceMaximum=1.5f,modelGatePreviewRatio=.0625f;
         public float hoverIn=.1f,hoverOut=.075f,tutorialOutlineSeconds=.5f,tutorialTransition=.4f;
         public Color controlHover = new Color32(140,140,140,255),controlSelected = new Color32(235,235,235,255);

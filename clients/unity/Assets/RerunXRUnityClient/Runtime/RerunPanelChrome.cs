@@ -88,7 +88,7 @@ namespace RerunXR.Presentation
             headerRoot.sizeDelta=size;
             ContentRect=new Rect(rect.x+theme.viewPadding,rect.y+theme.viewPadding,rect.width-2*theme.viewPadding,rect.height-theme.titleBarHeight-2*theme.viewPadding);
             dataWell=Surface(transform,"Data well",ContentRect,theme.dataWell,theme.radiusWell);
-            foreach(var surface in new[]{panelSurface,titleSurface,dataWell})surface.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,surface.color);
+
             PanelWindowController.Attach(this,theme);
         }
         public void ApplyHeaderReveal(float vertical){if(headerRoot==null)return;float inverse=1/Mathf.Max(.00001f,vertical);headerRoot.localScale=new Vector3(1,inverse,1);headerRoot.anchoredPosition=new Vector2(0,PanelSize.y*.5f*(1-inverse));headerRoot.SetAsLastSibling();}

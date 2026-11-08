@@ -261,8 +261,16 @@ namespace RerunXR.Presentation
             if (Mathf.Abs(matrix.determinant) < .9f) throw new InvalidOperationException("Recording axes are not orthogonal");
             return matrix;
         }
+        public void DiscardMenuPlaybackResume(){menuResume=false;}
+        object menuSource;bool menuPaused,menuResume;
         void Update()
         {
+            bool menuOpen=ConnectionWizard?.OpenRequested==true&&!ConnectionWizard.OpeningRecording&&!motion.OpeningHeld;
+            if(!ReferenceEquals(menuSource,Session?.Recording)){menuSource=Session?.Recording;menuPaused=false;menuResume=false;}
+            if(menuOpen&&!menuPaused&&Ready){EndSettingsGrabs();menuPaused=true;menuResume=TimelinePlayingIntent;if(menuResume)TogglePlayback();}
+            if(!menuOpen&&menuPaused){menuPaused=false;if(menuResume&&Ready&&!TimelinePlayingIntent)TogglePlayback();menuResume=false;}
+            motion.MenuSuspended=menuOpen&&Ready;
+            if(panelMotion!=null){if(motion.MenuSuspended||panelMotion.MenuSuspended)panelMotion.TransitionSpeed=2;else if(panelMotion.Visibility==WorkspaceVisibility.Shown)panelMotion.TransitionSpeed=1;panelMotion.MenuSuspended=motion.MenuSuspended;}
             motion.TutorialPanelsHeld=Onboarding?.HoldTutorialPanels??false;motion.TimelineRequired=Onboarding?.TimelineEligible??true;
             UpdateLocalReplay();
             UpdateTransportRecovery();
@@ -554,7 +562,7 @@ namespace RerunXR.Presentation
             SendReplayControl(LiveSourceCatalog.FollowRequest(Session.Hello,Session.Timeline.Current.mode!="follow_live"));
         }
         long automaticPlaybackSource=-1;RerunXRSession automaticPlaybackOwner;float automaticPlaybackReadyAt=-1;bool automaticPlaybackIssued;
-        void ObserveOpeningPlayback(){if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackReadyAt=-1;automaticPlaybackIssued=false;}if(Session==null||automaticPlaybackIssued||ActiveExampleId=="dicom-mri"||Session.ActiveTimeline?.IsNavigation==true||Session.ActiveTimeline==null||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||Session.LiveSources.Sources.Count>0)return;if(Onboarding?.Running==true&&!Onboarding.SampleIntroductionOnly)return;if(!OpeningComplete||Onboarding?.Running==true){automaticPlaybackReadyAt=-1;return;}if(automaticPlaybackReadyAt<0)automaticPlaybackReadyAt=PresentationTime.Now;if(PresentationTime.Now-automaticPlaybackReadyAt<1)return;automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();}
+        void ObserveOpeningPlayback(){if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackReadyAt=-1;automaticPlaybackIssued=false;}if(motion.MenuSuspended||Session==null||automaticPlaybackIssued||ActiveExampleId=="dicom-mri"||Session.ActiveTimeline?.IsNavigation==true||Session.ActiveTimeline==null||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||Session.LiveSources.Sources.Count>0)return;if(Onboarding?.Running==true&&!Onboarding.SampleIntroductionOnly)return;if(!OpeningComplete||Onboarding?.Running==true){automaticPlaybackReadyAt=-1;return;}if(automaticPlaybackReadyAt<0)automaticPlaybackReadyAt=PresentationTime.Now;if(PresentationTime.Now-automaticPlaybackReadyAt<1)return;automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();}
         public void CancelOpeningAutoplay(){automaticPlaybackIssued=true;}
         public void TogglePlayback()
         {

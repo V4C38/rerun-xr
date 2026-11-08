@@ -25,7 +25,7 @@ namespace RerunXR.Presentation
         Rect CurrentCamera=>new Rect(browserDimensions.x/2-172,-browserDimensions.y/2+128,148,80);
         public Vector2 ContentSize=>browserDimensions;public int RowCapacity=>PageRows;
         public IEnumerable<Rect> BrowserControlBounds {
-            get {yield return CurrentFilter;yield return CurrentPreviousViews;yield return CurrentNextViews;yield return CurrentPreviousPage;
+            get {yield return CurrentPreviousViews;yield return CurrentNextViews;yield return CurrentPreviousPage;
                 foreach(var button in viewButtons)if(button.Fill.gameObject.activeSelf)yield return button.Rect;
                 for(int i=0;i<PageRows;i++)yield return SourceRowRect(i);
                 if(rateEnabled){yield return new Rect(browserDimensions.x/2-160,-browserDimensions.y/2+216,60,60);yield return new Rect(browserDimensions.x/2-92,-browserDimensions.y/2+216,60,60);}
@@ -90,7 +90,7 @@ namespace RerunXR.Presentation
         public string SelectionDetailsText=>selectionDetails==null?"":selectionDetails.text;
         public void SetSelectionDetails(string text,int cap,bool enabled,bool fixedQuality=false){if(selectionDetails==null)return;selectionDetails.text=text??"Select a source";bool changed=rateEnabled!=enabled;capLabel.text=fixedQuality?"Fixed prepared quality":$"CLASS cap: {cap} Hz";rateEnabled=enabled;capLabel.gameObject.SetActive(enabled);capMinus.gameObject.SetActive(enabled);capPlus.gameObject.SetActive(enabled);capLabel.color=enabled?theme.text:theme.textSubdued;capMinus.color=capPlus.color=enabled?theme.panel:theme.title;if(changed)Relayout();}
         RerunTheme theme;
-        string filter="3D",recordingId="";
+        string filter="",recordingId="";
         int offset,hoverRow=-1,hoverView=-1;
         bool treeHovered;
         PresentationKey? selected;
@@ -131,7 +131,7 @@ namespace RerunXR.Presentation
             Caption("Windows",()=>new Rect(Left,browserDimensions.y/2-124,InnerWidth-160,60),20);
             previousViewFill=ButtonSlot("Previous windows","<",()=>CurrentPreviousViews,out previousViews);nextViewFill=ButtonSlot("Next windows",">",()=>CurrentNextViews,out nextViews);
             var divider=RerunPanelChrome.Surface(tree,"Windows subsection divider",new Rect(Left,browserDimensions.y/2-272,InnerWidth,1),theme.stroke);Slot(divider,()=>new Rect(Left,browserDimensions.y/2-272,InnerWidth,1));
-            filterFill=ButtonSlot("Entity filter","",()=>CurrentFilter,out filterText);filterText.alignment=TextAnchor.MiddleLeft;var filterIcon=RerunPanelChrome.Icon(tree,PanelIcon.Filter,new Rect(),theme.text);Slot(filterIcon,()=>new Rect(CurrentFilter.x+14,CurrentFilter.center.y-14,28,28));Slot(filterText,()=>new Rect(CurrentFilter.x+56,CurrentFilter.y,CurrentFilter.width-68,CurrentFilter.height));emptyList=Caption("",()=>new Rect(Left,ListBottom+20,InnerWidth,Mathf.Max(60,RowTop-ListBottom-40)),22);emptyList.alignment=TextAnchor.MiddleCenter;
+            emptyList=Caption("",()=>new Rect(Left,ListBottom+20,InnerWidth,Mathf.Max(60,RowTop-ListBottom-40)),22);emptyList.alignment=TextAnchor.MiddleCenter;
             Slot(RerunPanelChrome.Surface(tree,"Selection details card",At(128,80),theme.title,theme.radiusWell),()=>At(128,80));
             selectedCamera=ButtonSlot("Look through camera","Camera",()=>CurrentCamera,out var cameraLabel);ControlHover.Bind(selectedCamera,theme);
             selectionDetails=Caption("Select a source for delivered / source values",()=>At(128,80));
@@ -152,7 +152,7 @@ namespace RerunXR.Presentation
         void Relayout(){
             if(chrome==null)return;foreach(var slot in layoutSlots){var area=slot.Area();slot.Graphic.rectTransform.anchoredPosition=area.center;slot.Graphic.rectTransform.sizeDelta=area.size;}
             while(labels.Count<PageRows){int i=labels.Count;var area=SourceRowRect(i);rowFills.Add(UiButton.Surface(tree,"Source row",area,theme));eyeFills.Add(UiButton.Surface(tree,"Source visibility",SourceVisibilityRect(i),theme));visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(),theme.text));typeIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Entities,new Rect(),theme.text));labels.Add(RerunPanelChrome.Label(tree,"",area,theme,24));}
-            for(int i=0;i<labels.Count;i++){var area=SourceRowRect(i);void Place(Graphic graphic,Rect bounds){graphic.rectTransform.anchoredPosition=bounds.center;graphic.rectTransform.sizeDelta=bounds.size;}Place(rowFills[i],area);Place(eyeFills[i],SourceVisibilityRect(i));Place(visibilityIcons[i],new Rect(area.x+58,area.center.y-14,28,28));Place(typeIcons[i],new Rect(area.x+150,area.center.y-14,28,28));Place(labels[i],new Rect(area.x+190,area.y,area.width-202,area.height));}
+            for(int i=0;i<labels.Count;i++){var area=SourceRowRect(i);void Place(Graphic graphic,Rect bounds){graphic.rectTransform.anchoredPosition=bounds.center;graphic.rectTransform.sizeDelta=bounds.size;}Place(rowFills[i],area);Place(eyeFills[i],SourceVisibilityRect(i));Place(visibilityIcons[i],new Rect(area.x+58,area.center.y-14,28,28));Place(typeIcons[i],new Rect(area.x+150,area.center.y-14,28,28));Place(labels[i],new Rect(area.x+198,area.y,area.width-210,area.height));}
             offset=Math.Min(offset,Math.Max(0,filtered.Count-PageRows));RebuildViews();Refresh();
         }
         Button MakeButton(Transform parent,Rect rect,uint id,string name,PanelIcon icon)
@@ -166,7 +166,7 @@ namespace RerunXR.Presentation
         {
             if(tree==null)return;var candidate=layout==null?null:BlueprintLayout.Read(layout);blueprint=layout;parsedLayout=candidate;recording=catalog;representations=values.ToArray();
             var incoming=(string)catalog?["store_id"]??"";
-            if(incoming!=recordingId){recordingId=incoming;hiddenSources.Clear();retiringSources.Clear();hiddenViews.Clear();activeTabs.Clear();visibilityOverrides.Clear();offset=0;filter="3D";}
+            if(incoming!=recordingId){recordingId=incoming;hiddenSources.Clear();retiringSources.Clear();hiddenViews.Clear();activeTabs.Clear();visibilityOverrides.Clear();offset=0;filter="";}
             var previous=new HashSet<uint>(VisibleViews);hasTreeView=false;budgetNotice=(string)layout?["budget_notice"]??"";knownViews.Clear();viewNames.Clear();rectangles.Clear();
             foreach(var tab in tabs.Values)tab.Area=new Rect();
             if(layout?["views"] is JArray views)foreach(var view in views.OfType<JObject>())if(view["view_id"]!=null){var id=(uint)view["view_id"];knownViews.Add(id);viewNames[id]=(string)view["name"]??(string)view["class"]??id.ToString();if((string)view["class"]=="EntityTree"){treeView=id;hasTreeView=true;}}
@@ -247,16 +247,16 @@ namespace RerunXR.Presentation
         public void SetViewVisible(uint id,bool visible){if(visible)ViewWindow(id)?.Open();if(!knownViews.Contains(id))throw new ArgumentOutOfRangeException(nameof(id));if(parsedLayout!=null){var candidate=new Dictionary<uint,bool>(visibilityOverrides){[id]=visible};try{parsedLayout.Resolve(activeTabs,candidate);}catch(System.IO.InvalidDataException error){budgetNotice=error.Message;Refresh();return;}}visibilityOverrides[id]=visible;if(visible)hiddenViews.Remove(id);else hiddenViews.Add(id);Apply(blueprint,recording,representations);VisibilityChanged?.Invoke();}
         public void SetSourceVisible(uint id,bool visible){if(!(visible?hiddenSources.Remove(id):hiddenSources.Add(id)))return;bool hasPanel=false;foreach(var view in representations.Where(e=>e.entity_idx==id).Select(e=>e.view_id).Distinct()){var panel=PanelMotion.ViewTransform(view);var window=panel!=null?panel.GetComponent<PanelWindowController>():null;if(window==null)continue;if(visible)window.Open();else{window.Close();hasPanel=true;}}if(visible)retiringSources.Remove(id);else if(hasPanel)retiringSources[id]=PresentationTime.Now+RerunTheme.PanelRevealSeconds;Refresh();VisibilityChanged?.Invoke();}
         public bool TutorialSourceControl(string path,out Transform frame,out Rect bounds,out uint id){frame=tree;bounds=default;id=0;var index=filtered.FindIndex(row=>row.Path==path);if(index<0)return false;if(index<offset||index>=offset+PageRows){offset=Mathf.Clamp(index,0,Mathf.Max(0,filtered.Count-PageRows));Refresh();}id=filtered[index].Id;bounds=SourceVisibilityRect(index-offset);return BrowserVisible;}
-        public void SetFilter(string value){filter=value??"";offset=0;Refilter();}
-        void Refilter(){filtered.Clear();filtered.AddRange(source.Where(row=>filter.Length==0||(filter=="3D"?row.Spatial:filter=="Images"?row.Image:filter=="Charts"?row.Chart:row.Path.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0||row.Reason.IndexOf(filter,StringComparison.OrdinalIgnoreCase)>=0)));offset=Math.Min(offset,Math.Max(0,filtered.Count-PageRows));Refresh();}
+        public void SetFilter(string value){filter="";offset=0;Refilter();}
+        void Refilter(){filtered.Clear();filtered.AddRange(source);offset=Math.Min(offset,Math.Max(0,filtered.Count-PageRows));Refresh();}
         void Refresh()
         {
             if(chrome==null||detail==null)return;
             void Page(RoundedPanelGraphic fill,Text label,Rect area,bool available){if(fill==null)return;fill.gameObject.SetActive(available);if(label!=null)label.gameObject.SetActive(available);fill.color=area.Contains(hoverPoint)?theme.hover:theme.title;}
             Page(previousViewFill,previousViews,CurrentPreviousViews,viewOffset>0);Page(nextViewFill,nextViews,CurrentNextViews,viewOffset+ViewPageSize<WindowViews.Count);
             Page(previousPageFill,previousPageLabel,CurrentPreviousPage,offset>0);nextPageLabel.gameObject.SetActive(false);previousPageFill.gameObject.SetActive(false);previousPageLabel.gameObject.SetActive(false);
-            filterFill.color=CurrentFilter.Contains(hoverPoint)?theme.hover:theme.title;
-            chrome.Metadata.text=$"{filtered.Count}/{source.Count}";filterText.text="Filter: "+(filter.Length==0?"All":filter);
+
+            chrome.Metadata.text=$"{filtered.Count}/{source.Count}";
             bool showCamera=selected.HasValue&&CameraAvailable?.Invoke(selected.Value)==true;selectedCamera.gameObject.SetActive(showCamera);int cameraSlot=layoutSlots.FindIndex(item=>item.Graphic==selectedCamera);if(cameraSlot>=0)layoutSlots[cameraSlot+1].Graphic.gameObject.SetActive(showCamera);var details=At(128,80);details.x+=12;details.width-=showCamera?184:24;selectionDetails.rectTransform.sizeDelta=details.size;selectionDetails.rectTransform.anchoredPosition=details.center;
             foreach(var slot in layoutSlots){string name=slot.Graphic.name;if(name=="Decrease class cap"||name=="Increase class cap"||slot.Graphic==capLabel)slot.Graphic.gameObject.SetActive(rateEnabled);}
             capMinus.gameObject.SetActive(rateEnabled);capPlus.gameObject.SetActive(rateEnabled);
@@ -267,7 +267,7 @@ namespace RerunXR.Presentation
             for(int i=0;i<labels.Count;i++){
                 var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);typeIcons[i].gameObject.SetActive(used);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);eyeFills[i].gameObject.SetActive(used);if(!used)continue;var row=filtered[at];
                 typeIcons[i].sprite=theme.Icon(row.Image?PanelIcon.Image:row.Chart?PanelIcon.Plot:row.Spatial?PanelIcon.Spatial:PanelIcon.Entities);labels[i].text=row.Path;labels[i].color=row.Unsupported||!string.IsNullOrEmpty(row.Reason)?theme.warning:theme.text;
-                eyeFills[i].gameObject.SetActive(used);eyeFills[i].color=i==hoverRow&&SourceVisibilityRect(i).Contains(hoverPoint)?theme.hover:theme.title;
+                eyeFills[i].gameObject.SetActive(used);eyeFills[i].color=i==hoverRow&&SourceVisibilityRect(i).Contains(hoverPoint)?Color.Lerp(theme.hover,Color.white,.18f):theme.title;
                 visibilityIcons[i].sprite=theme.Icon(SourceVisible(row.Id)?PanelIcon.Visible:PanelIcon.Hidden);visibilityIcons[i].color=SourceVisible(row.Id)?theme.text:theme.textSubdued;
                 rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:theme.title;
             }
@@ -302,7 +302,7 @@ namespace RerunXR.Presentation
             if(splatControls){if(new Rect(SplatDensityMinusRect.x,-browserDimensions.y/2+284,60,60).Contains(p)){SplatDensityStepRequested?.Invoke(-1);return;}if(new Rect(SplatDensityPlusRect.x,-browserDimensions.y/2+284,60,60).Contains(p)){SplatDensityStepRequested?.Invoke(1);return;}if(new Rect(SplatDegreeMinusRect.x,-browserDimensions.y/2+284,60,60).Contains(p)){SplatDegreeStepRequested?.Invoke(-1);return;}if(new Rect(SplatDegreePlusRect.x,-browserDimensions.y/2+284,60,60).Contains(p)){SplatDegreeStepRequested?.Invoke(1);return;}}
             if(rateEnabled&&new Rect(browserDimensions.x/2-160,-browserDimensions.y/2+216,60,60).Contains(p)){RateStepRequested?.Invoke(-1);return;}
             if(rateEnabled&&new Rect(browserDimensions.x/2-92,-browserDimensions.y/2+216,60,60).Contains(p)){RateStepRequested?.Invoke(1);return;}
-            if(CurrentFilter.Contains(p)){SetFilter(filters[(Array.IndexOf(filters,filter)+1)%filters.Length]);return;}
+
             if(viewOffset>0&&CurrentPreviousViews.Contains(p)){SetViewPage(viewOffset-ViewPageSize);return;}if(viewOffset+ViewPageSize<WindowViews.Count&&CurrentNextViews.Contains(p)){SetViewPage(viewOffset+ViewPageSize);return;}
             if(hoverView>=0&&hoverView<knownViews.Count){var id=knownViews[hoverView];if(ViewWindow(id)?.Minimized==true)ViewWindow(id).Open();else SetViewVisible(id,!WindowShown(id));return;}
             if(offset>0&&CurrentPreviousPage.Contains(p)){ScrollSources(-PageRows);return;}

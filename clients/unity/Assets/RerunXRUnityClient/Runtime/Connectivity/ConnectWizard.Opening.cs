@@ -7,9 +7,9 @@ namespace RerunXR.Presentation.Connectivity {
   public float OpeningFraction {get{lock(openingLock)return openingFraction;}}
   public void ReportOpeningProgress(float fraction,string stage){lock(openingLock){openingFraction=Mathf.Max(openingFraction,Mathf.Clamp01(fraction));openingStage=stage;}}
   void DrawOpening(){SetMessage("Opening recording…");message.rectTransform.anchoredPosition=new Vector2(0,264);message.rectTransform.sizeDelta=new Vector2(660,44);message.alignment=TextAnchor.MiddleLeft;message.fontSize=24;
-   Preview("Opening recording preview",openingThumbnail??Resources.Load<Texture2D>("RerunXR/Brand/AppIcon"),new Rect(-330,0,660,224));
-   var title=Label(openingTitle??"Recording",new Rect(-330,-64,660,44));title.color=theme.textStrong;title.fontSize=24;
-   openingStatus=Label("Preparing recording",new Rect(-330,-112,660,36));openingStatus.fontSize=18;
+   Preview("Opening recording preview",openingThumbnail??Resources.Load<Texture2D>("RerunXR/Brand/AppIcon"),new Rect(-440,-10,880,248));
+   var title=Label(openingTitle??"Recording",new Rect(-440,-66,880,44));title.color=theme.textStrong;title.fontSize=24;
+   openingStatus=Label("Preparing recording",new Rect(-440,-114,880,36));openingStatus.fontSize=18;
    var track=RerunPanelChrome.Surface(content,"Opening progress",new Rect(-330,-148,660,12),theme.stroke,6);pageObjects.Add(track.gameObject);
    var fill=RerunPanelChrome.Surface(content,"Preparing recording",new Rect(-330,-148,0,12),theme.selection,6);pageObjects.Add(fill.gameObject);openingFill=fill.rectTransform;
    Button("local-cancel","Cancel opening",new Rect(-330,-248,660,64),()=>{CancelOpening();Show("home");});UpdateOpening();

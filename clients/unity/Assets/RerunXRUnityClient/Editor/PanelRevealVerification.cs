@@ -29,6 +29,16 @@ namespace RerunXR.Spikes.Editor
                     Need(motion.Visibility==WorkspaceVisibility.Hidden&&!motion.Interactive,"exit exceeded half a second");
                 }finally{UnityEngine.Object.DestroyImmediate(root);}
             }
+            var workspaceProof=new GameObject("Menu suspension proof");
+            try{
+                var driver=workspaceProof.AddComponent<MotionSystem>();driver.enabled=false;driver.theme=theme;driver.ConfigureChoreography(MotionRole.Workspace);driver.requested=true;
+                var position=new Vector3(1,2,3);driver.SnapPose(position,Quaternion.identity,2);driver.EvaluateAt(0);driver.MenuSuspended=true;
+                for(int frame=1;frame<=45;frame++)driver.EvaluateAt(frame*.01);
+                Need(workspaceProof.transform.localScale.x<.001f&&!driver.Interactive,"menu failed to collapse workspace at twice reveal speed");
+                Need(driver.targetPosition==position&&driver.targetScale==2,"menu modified saved workspace pose");
+                driver.MenuSuspended=false;for(int frame=46;frame<=90;frame++)driver.EvaluateAt(frame*.01);
+                Need(Mathf.Abs(workspaceProof.transform.localScale.x-2)<.001f,"menu close failed to restore uniform scale");
+            }finally{UnityEngine.Object.DestroyImmediate(workspaceProof);}
             var headerProof=new GameObject("Header reveal proof",typeof(RectTransform),typeof(Canvas));
             try{
                 var chrome=headerProof.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"Header",new Vector2(640,480));

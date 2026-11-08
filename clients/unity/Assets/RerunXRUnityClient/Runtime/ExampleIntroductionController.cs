@@ -18,7 +18,7 @@ namespace RerunXR.Presentation
         void LateUpdate(){if(phase==Phase.Hidden||owner==null)return;seconds+=PresentationTime.DeltaTime;
             if(phase!=Phase.Preparing&&!ReferenceEquals(source,owner.Session?.Recording)){CancelImmediately();return;}
             if(phase==Phase.Preparing){if(owner.ConnectionWizard.LastFailure!=null){CancelImmediately();return;}if(!ReferenceEquals(preparingSource,owner.Session?.Recording)&&owner.Session?.Recording!=null&&owner.Ready&&owner.motion.ContentReady&&!owner.Loading&&!owner.ConnectionWizard.Visible)Show(ExampleIntroduction.For(owner.ActiveExampleId),null);return;}
-            if(phase==Phase.Transition&&seconds>=4.1f){narration.Hide();phase=Phase.Closing;}
+            if(phase==Phase.Transition&&seconds>=2.6f){narration.Hide();phase=Phase.Closing;}
             if(phase==Phase.Closing&&!narration.Visible&&!hero.Visible){owner.motion.OpeningHeld=false;owner.motion.PrepareContentReveal();owner.ConnectionWizard.SetNarrativeSuppressed(false);owner.NavigationMenu.gameObject.SetActive(true);if(Standalone)phase=Phase.Content;else{phase=Phase.Hidden;var action=revealed;revealed=null;action?.Invoke();}}
             if(phase==Phase.Content&&owner.OpeningComplete){if(owner.TryCameraHighlight(out _)){var node=new GameObject("Recorded subject annotation");node.transform.SetParent(owner.transform,false);node.AddComponent<RecordedSubjectAnnotation>().Show(owner,false);}phase=Phase.Hidden;Standalone=false;}
         }

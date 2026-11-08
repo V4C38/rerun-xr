@@ -152,6 +152,7 @@ namespace RerunXR.Presentation
         void Start(){InitializeGaze();if(GetComponent<WorkspaceOverview>()==null)gameObject.AddComponent<WorkspaceOverview>();if(GetComponent<EyeTrackingNotice>()==null)gameObject.AddComponent<EyeTrackingNotice>();if(GetComponent<WristTimeline>()==null)gameObject.AddComponent<WristTimeline>();if(GetComponent<TrackedHandPresentation>()==null)gameObject.AddComponent<TrackedHandPresentation>();}
         void Update()
         {
+            if(!Application.isEditor&&!Application.isFocused){ReleaseAll();previousHeld=false;return;}
             if(aimCursor!=null)aimCursor.SetActive(false);if(aimLine!=null)aimLine.enabled=false;
             if(presenter.Onboarding?.Step==TutorialStep.Boot){Shader.SetGlobalFloat("_RerunGazeValid",0);return;}
 #if UNITY_ANDROID && DEVELOPMENT_BUILD

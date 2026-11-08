@@ -121,7 +121,7 @@ namespace RerunXR.Presentation
         public static Text Label(Transform parent,string value,Rect rect,RerunTheme theme,float size,bool mono=false)
         {
             var go=new GameObject("Rerun label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);
-            var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=Mathf.Max(22,theme.Size(size*1.2f));text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
+            var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
             if(value=="<"||value==">"||(value=="Previous"||value=="Prev")||value=="Next"||value=="Page up"||value=="Page down")
             {
                 var arrow=new GameObject("Navigation icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(NavigationArrowGraphic));arrow.transform.SetParent(go.transform,false);

@@ -117,7 +117,7 @@ namespace RerunXR.Presentation
         public static Rect FilterRect=>new Rect(-376,172,752,60);
         public static Rect ViewsRect=>new Rect(-376,340,752,60);
         public Rect SourceRowRect(int row)=>new Rect(Left,RowTop-(row+1)*68+8,InnerWidth,SourceRowHeight);
-        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,80,rect.height);}
+        public Rect SourceVisibilityRect(int row){var rect=SourceRowRect(row);return new Rect(rect.x,rect.y,144,rect.height);}
         public Rect SourceFocusRect(int row){var rect=SourceRowRect(row);return new Rect(228,rect.y,96,rect.height);}
         void Slot(Graphic graphic,Func<Rect> area){layoutSlots.Add((graphic,area));}
         Text Caption(string text,Func<Rect> area,int size=18){var label=RerunPanelChrome.Label(tree,text,area(),theme,size);Slot(label,area);return label;}
@@ -152,7 +152,7 @@ namespace RerunXR.Presentation
         void Relayout(){
             if(chrome==null)return;foreach(var slot in layoutSlots){var area=slot.Area();slot.Graphic.rectTransform.anchoredPosition=area.center;slot.Graphic.rectTransform.sizeDelta=area.size;}
             while(labels.Count<PageRows){int i=labels.Count;var area=SourceRowRect(i);rowFills.Add(UiButton.Surface(tree,"Source row",area,theme));eyeFills.Add(UiButton.Surface(tree,"Source visibility",SourceVisibilityRect(i),theme));visibilityIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Visible,new Rect(),theme.text));typeIcons.Add(RerunPanelChrome.Icon(tree,PanelIcon.Entities,new Rect(),theme.text));labels.Add(RerunPanelChrome.Label(tree,"",area,theme,24));}
-            for(int i=0;i<labels.Count;i++){var area=SourceRowRect(i);void Place(Graphic graphic,Rect bounds){graphic.rectTransform.anchoredPosition=bounds.center;graphic.rectTransform.sizeDelta=bounds.size;}Place(rowFills[i],area);Place(eyeFills[i],SourceVisibilityRect(i));Place(visibilityIcons[i],new Rect(area.x+58,area.center.y-14,28,28));Place(typeIcons[i],new Rect(area.x+96,area.center.y-16,32,32));Place(labels[i],new Rect(area.x+144,area.y,area.width-156,area.height));}
+            for(int i=0;i<labels.Count;i++){var area=SourceRowRect(i);void Place(Graphic graphic,Rect bounds){graphic.rectTransform.anchoredPosition=bounds.center;graphic.rectTransform.sizeDelta=bounds.size;}Place(rowFills[i],area);Place(eyeFills[i],SourceVisibilityRect(i));Place(visibilityIcons[i],new Rect(area.x+58,area.center.y-14,28,28));Place(typeIcons[i],new Rect(area.x+150,area.center.y-14,28,28));Place(labels[i],new Rect(area.x+190,area.y,area.width-202,area.height));}
             offset=Math.Min(offset,Math.Max(0,filtered.Count-PageRows));RebuildViews();Refresh();
         }
         Button MakeButton(Transform parent,Rect rect,uint id,string name,PanelIcon icon)
@@ -254,7 +254,7 @@ namespace RerunXR.Presentation
             if(chrome==null||detail==null)return;
             void Page(RoundedPanelGraphic fill,Text label,Rect area,bool available){if(fill==null)return;fill.gameObject.SetActive(available);if(label!=null)label.gameObject.SetActive(available);fill.color=area.Contains(hoverPoint)?theme.hover:theme.title;}
             Page(previousViewFill,previousViews,CurrentPreviousViews,viewOffset>0);Page(nextViewFill,nextViews,CurrentNextViews,viewOffset+ViewPageSize<WindowViews.Count);
-            Page(previousPageFill,previousPageLabel,CurrentPreviousPage,offset>0);nextPageLabel.text=$"{Math.Min(filtered.Count,offset+1)}–{Math.Min(filtered.Count,offset+PageRows)} / {filtered.Count}";
+            Page(previousPageFill,previousPageLabel,CurrentPreviousPage,offset>0);nextPageLabel.gameObject.SetActive(false);previousPageFill.gameObject.SetActive(false);previousPageLabel.gameObject.SetActive(false);
             filterFill.color=CurrentFilter.Contains(hoverPoint)?theme.hover:theme.title;
             chrome.Metadata.text=$"{filtered.Count}/{source.Count}";filterText.text="Filter: "+(filter.Length==0?"All":filter);
             bool showCamera=selected.HasValue&&CameraAvailable?.Invoke(selected.Value)==true;selectedCamera.gameObject.SetActive(showCamera);int cameraSlot=layoutSlots.FindIndex(item=>item.Graphic==selectedCamera);if(cameraSlot>=0)layoutSlots[cameraSlot+1].Graphic.gameObject.SetActive(showCamera);var details=At(128,80);details.x+=12;details.width-=showCamera?184:24;selectionDetails.rectTransform.sizeDelta=details.size;selectionDetails.rectTransform.anchoredPosition=details.center;
@@ -267,9 +267,9 @@ namespace RerunXR.Presentation
             for(int i=0;i<labels.Count;i++){
                 var at=offset+i;var used=i<PageRows&&at<filtered.Count;labels[i].gameObject.SetActive(used);typeIcons[i].gameObject.SetActive(used);visibilityIcons[i].gameObject.SetActive(used);rowFills[i].gameObject.SetActive(used);eyeFills[i].gameObject.SetActive(used);if(!used)continue;var row=filtered[at];
                 typeIcons[i].sprite=theme.Icon(row.Image?PanelIcon.Image:row.Chart?PanelIcon.Plot:row.Spatial?PanelIcon.Spatial:PanelIcon.Entities);labels[i].text=row.Path;labels[i].color=row.Unsupported||!string.IsNullOrEmpty(row.Reason)?theme.warning:theme.text;
-                eyeFills[i].gameObject.SetActive(used);eyeFills[i].color=i==hoverRow&&SourceVisibilityRect(i).Contains(hoverPoint)?new Color(theme.text.r,theme.text.g,theme.text.b,.12f):Color.clear;
+                eyeFills[i].gameObject.SetActive(used);eyeFills[i].color=i==hoverRow&&SourceVisibilityRect(i).Contains(hoverPoint)?theme.hover:theme.title;
                 visibilityIcons[i].sprite=theme.Icon(SourceVisible(row.Id)?PanelIcon.Visible:PanelIcon.Hidden);visibilityIcons[i].color=SourceVisible(row.Id)?theme.text:theme.textSubdued;
-                rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:Color.clear;
+                rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:theme.title;
             }
             foreach(var button in viewButtons)if(button.Fill.gameObject.activeSelf){button.Icon.sprite=theme.Icon(WindowShown(button.Id)?PanelIcon.Visible:PanelIcon.Hidden);button.Fill.color=hoverView==knownViews.IndexOf(button.Id)?theme.hover:theme.title;bool minimized=ViewWindow(button.Id)?.Minimized??false;button.Icon.color=minimized?theme.warning:theme.text;button.Label.text=ShortName(viewNames[button.Id])+(minimized?" (minimized)":"");}
             emptyList.gameObject.SetActive(filtered.Count==0);emptyList.text=filter.Length==0?"No recorded entities at this time.":"No entries match this filter.";detail.text=hoverRow>=0&&offset+hoverRow<filtered.Count?filtered[offset+hoverRow].Reason:budgetNotice;

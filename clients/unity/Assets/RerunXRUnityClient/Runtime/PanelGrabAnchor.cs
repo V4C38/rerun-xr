@@ -20,6 +20,7 @@ namespace RerunXR.Presentation
         float lastWorkspaceScale;
         int initialLayoutSignature;
         bool sessionManualPlacement;bool followingHead;Vector3 followVelocity,latchedDirection,latchedEye,latchedTarget;double outsideSince;bool haveLatch;
+        float defaultUniformScale=1;
         float baseScale=1,uniformScale=1,resizeScale,grabDistance;
         string persistenceKey,applicationIdentity,panelIdentity;
         internal Camera HeadView=>head;
@@ -36,6 +37,8 @@ namespace RerunXR.Presentation
         public Vector2 ArcOffset=>free?new Vector2(placement.x,placement.y):legacyOffset;
         public Vector3 FreePosition=>placement;
         public float UniformScale=>uniformScale;
+        public void SetDefaultUniformScale(float value){defaultUniformScale=value;SetUniformScale(value);}
+        public void SetUniformScale(float value){uniformScale=Mathf.Clamp(value,MinimumUniformScale,3);Apply();ShareDockState();}
         internal string DockGroup;internal string ContentRole;
         internal bool ManualPlacement=>standalone?sessionManualPlacement:free;
         void ShareDockState(){if(string.IsNullOrEmpty(DockGroup))return;foreach(var other in Active)if(other!=null&&other!=this&&other.workspace==workspace&&other.DockGroup==DockGroup){other.free=free;other.placement=placement;other.uniformScale=uniformScale;other.heldRotation=heldRotation;other.ResetFacing();other.Apply();}}
@@ -66,7 +69,7 @@ namespace RerunXR.Presentation
         public void FollowHead(){followingHead=true;free=false;haveLatch=false;}
         public void RecenterStandalone(Camera camera)
         {
-            if(!standalone)return;head=camera;sessionManualPlacement=false;followingHead=true;haveLatch=false;followVelocity=Vector3.zero;free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=1;
+            if(!standalone)return;head=camera;sessionManualPlacement=false;followingHead=true;haveLatch=false;followVelocity=Vector3.zero;free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=defaultUniformScale;
             standaloneOrigin=camera!=null?camera.transform.position:Vector3.zero;standaloneFacing=camera!=null?Quaternion.Euler(0,camera.transform.eulerAngles.y,0):Quaternion.identity;
             sourcePosition=transform.position;sourceRotation=transform.rotation;ResetFacing();Apply();motion.SnapPose(motion.targetPosition,motion.targetRotation,motion.targetScale);
         }
@@ -81,7 +84,7 @@ namespace RerunXR.Presentation
         }
         public void ReloadSavedOffset()
         {
-            if(!standalone){free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=1;ResetFacing();Apply();return;}
+            if(!standalone){free=false;placement=Vector3.zero;legacyOffset=Vector2.zero;uniformScale=defaultUniformScale;ResetFacing();Apply();return;}
             var preferences=UnityWorkspacePreferences.Current;
             if(string.IsNullOrEmpty(applicationIdentity)||string.IsNullOrEmpty(panelIdentity)){SetArcOffset(Vector2.zero);return;}
             if(preferences.TryPanelOffset(applicationIdentity,panelIdentity,out var saved))
@@ -152,7 +155,7 @@ namespace RerunXR.Presentation
             position=WorkspacePanelLayout.Resolve(this);
         }
 
-        public void PinToDefault(){EndGrab();free=false;sessionManualPlacement=false;followingHead=standalone;legacyOffset=Vector2.zero;ResetFacing();if(standalone){FollowHead();uniformScale=1;return;}Apply();ShareDockState();}
+        public void PinToDefault(){EndGrab();free=false;sessionManualPlacement=false;followingHead=standalone;legacyOffset=Vector2.zero;ResetFacing();if(standalone){FollowHead();uniformScale=defaultUniformScale;return;}Apply();ShareDockState();}
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
         void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);motion.SetFullPose(p,q,baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f));}
         public bool TitleHit(Ray ray,out float distance)
@@ -223,7 +226,7 @@ namespace RerunXR.Presentation
         public void SetArcOffset(Vector2 value)
         {
             if(!Finite(value.x)||!Finite(value.y))value=Vector2.zero;
-            legacyOffset=new Vector2(Mathf.Clamp(value.x,-1.1f,1.1f),Mathf.Clamp(value.y,-.5f,.5f));free=false;uniformScale=1;Apply();
+            legacyOffset=new Vector2(Mathf.Clamp(value.x,-1.1f,1.1f),Mathf.Clamp(value.y,-.5f,.5f));free=false;uniformScale=defaultUniformScale;Apply();
         }
         public void EndGrab()
         {

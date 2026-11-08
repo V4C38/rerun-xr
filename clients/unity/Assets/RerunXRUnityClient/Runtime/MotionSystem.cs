@@ -44,7 +44,8 @@ namespace RerunXR.Presentation
         public bool OpeningComplete=>requested&&Visibility==WorkspaceVisibility.Shown&&PoseAtRest;
         public MotionSystem TimelineDriver;
         public bool TutorialPanelsHeld;
-        public bool SurfaceRevealReady=>!TutorialPanelsHeld&&PanelsReady&&(TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown);
+        public bool TimelineRequired=true;
+        public bool SurfaceRevealReady=>!TutorialPanelsHeld&&PanelsReady&&(!TimelineRequired||TimelineDriver==null||TimelineDriver.Visibility==WorkspaceVisibility.Shown);
         bool panelsReady;
         public bool PanelsReady=>!OpeningHeld&&ContentReady&&requested&&(contentReveal<0||panelsReady);
         float contentReveal=-1;

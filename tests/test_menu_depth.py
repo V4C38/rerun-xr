@@ -22,7 +22,7 @@ class MenuDepthAssets(unittest.TestCase):
             depth=RESOURCES/(item['depth_resource']+'.png')
             self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),item['source_sha256'])
             self.assertEqual(hashlib.sha256(depth.read_bytes()).hexdigest(),item['depth_sha256'])
-            self.assertTrue(0<item['max_depth_metres']<=.02)
+            self.assertEqual(item['max_depth_metres'],.15 if item['source_resource'].endswith('MenuHero') else .08)
 
     def test_depth_is_linear_uncompressed_and_bounded(self):
         for path in DEPTH.glob('*.png'):

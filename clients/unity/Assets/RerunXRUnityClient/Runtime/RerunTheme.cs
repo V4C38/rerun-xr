@@ -6,7 +6,7 @@ namespace RerunXR.Presentation
     [CreateAssetMenu(menuName = "Rerun XR/Theme")]
     public sealed class RerunTheme : ScriptableObject
     {
-        public const int DefaultBodyTextSize=24,DefaultHeadingTextSize=28,DefaultMetadataTextSize=18;
+        public const int DefaultBodyTextSize=20,DefaultHeadingTextSize=22,DefaultMetadataTextSize=15;
         public const float DefaultTitleBarHeight=48,DefaultViewPadding=12;
         public const float PanelRevealSeconds=.7f;
         public float gazeSpotRadius=.015f,gazeSpotBrightness=.15f,panelFollowResponse=1.2f,panelFollowSpeed=.8f;

@@ -68,7 +68,7 @@ namespace RerunXR.Presentation
         public string ActiveExampleId=>activeExample?.Id;
         public string ActiveExampleTitle=>activeExample?.Title;
         public string ActiveExampleDescription=>activeExample?.Description;
-        float FitExtent(Bounds bounds)=>activeExample?.SpatialFit!=null?Mathf.Sqrt(bounds.size.x*bounds.size.x+bounds.size.y*bounds.size.y)*1.08f:Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
+        float FitExtent(Bounds bounds)=>Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
         public float InitialExampleScale=>activeExample?.Id=="urdf"?1.5f:1;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
         {

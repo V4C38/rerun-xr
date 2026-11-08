@@ -339,8 +339,8 @@ fixed and closing reverses the sequence. Controls accept clicks only after the
 reveal finishes. Wrist controls scale uniformly at their tracked wrist positions.
 The timeline consumes the presented 3D-data pose directly, avoiding a second
 positional spring. Home follows horizontal head direction at 1.1 m, 0.12 m below
-eye height, with an 800 ms follower. Every menu page uses the same frame and
-physical scale. A manual grab disables Home following until Pin; changing pages
+eye height, with an 800 ms follower. The home menu retains its 1000 × 820 logical layout and uses a 75-percent root
+scale. Other pages retain the same physical scale. A manual grab disables Home following until Pin; changing pages
 or reopening Home preserves that session placement.
 
 Hover fills the entire control in 100 ms and retracts in 75 ms. Frame control
@@ -375,12 +375,12 @@ and using head direction when eye tracking is unavailable. This avoids relying
 on a tiny mesh collider or an unoccluded physics ray. Closing the tutorial menu
 opens the reusable “You can now explore freely” completion screen.
 
-Guidance labels remain still in world space while inside the safe view area and
-billboard without sideways roll. After 350 ms outside that area, a 1.2-second
+Guidance labels smoothly follow their current target with a 350 ms positional
+follower and billboard without sideways roll. After 350 ms outside that area, a 1.2-second
 follower brings the label back into view. Leaders follow the live target through
 the complete removal animation, with a purple edge where the leader meets its
-label. The persistent skip control sits below Continue on narrative screens,
-and otherwise follows the central head anchor smoothly.
+label. The persistent skip control is parented directly below Continue when that action
+is present. Otherwise it follows a bottom-centre viewport anchor, including pitch.
 Camera and Recorded entities steps require a continuous 750 ms look;
 head direction substitutes when eye tracking is unavailable. Persistent Skip is
 below the reserved tracking-notification position. Desktop capture and brief gaze
@@ -458,9 +458,9 @@ a quieter cue. The XR companion letters overlap slightly.
 
 Source presentation metadata travels explicitly with each local opening request.
 A request identity prevents stale failures from cancelling a newer introduction;
-metadata is assigned only when the source commits. Go2 and ARKit fitting uses
-manifest-checked bounds scanned across the full recording, including the Go2
-costmap, without modifying source coordinates. Ordinary animated recordings loop
+metadata is assigned only when the source commits. Go2 and ARKit centering uses manifest-checked bounds scanned across the full
+recording, including the Go2 costmap. Scale follows the original geometry fit
+policy independently; full-recording bounds do not shrink the dataset. Ordinary animated recordings loop
 by default and autoplay one second after their panels finish revealing. Static
 MRI and guided tutorial playback remain explicit.
 
@@ -506,7 +506,7 @@ Charts filters, type icons, complete-row hover targets and separate eye actions;
 its details sit below the list and Windows is visibly separated. Hidden panels
 retain their resources until the reverse reveal completes.
 
-Computer discovery, address and PIN share one fixed-size page. The keyboard has
+Computer discovery, address and PIN share one page. The keyboard has
 aligned QWERTY rows, a symbol palette and a separate numeric PIN layout. Pairing
 failures and timeouts report recovery actions. QR pairing returns to scanning
 with feedback on failure and never requires a PIN screen.
@@ -515,3 +515,14 @@ Menu photographs preserve their original RGB assets. `MenuSpatialImage` adds
 bounded stereo parallax from pinned DepthAnythingV2 Small depth maps, with a flat
 fallback for unknown images and Reduced Motion. Image input, depth preparation,
 rendering and verification remain separate concerns.
+
+The tutorial timeline remains hidden during camera inspection and reveals at the
+Play step. Readiness ignores surfaces held by the current tutorial phase. Side
+panels retain their original role-specific sizes; only centre panels receive the
+25-percent width increase. Illustrated README panels measure their content height
+and scroll only when capped. Recorded entities omits the pagination footer and
+uses the same visibility-button rectangle for icon placement, hover and input.
+
+On application focus loss, pointer routing releases captures and suspends app
+actions. This software behavior does not establish that the physical PICO system
+menu gesture has been verified.

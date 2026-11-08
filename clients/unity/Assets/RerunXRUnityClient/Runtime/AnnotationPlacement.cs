@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
             bool outside=viewport.z<=camera.nearClipPlane||viewport.x<.08f||viewport.x>right||viewport.y<.1f||viewport.y>top;
             outsideSeconds=outside?outsideSeconds+dt:0;
             if(outsideSeconds>=.35f){viewport.x=Mathf.Clamp(viewport.x,.08f,right);viewport.y=Mathf.Clamp(viewport.y,.1f,top);viewport.z=Mathf.Clamp(viewport.z,.6f,2.5f);position=Vector3.SmoothDamp(position,camera.ViewportToWorldPoint(viewport),ref velocity,1.2f,Mathf.Infinity,dt);}
-            else velocity=Vector3.zero;
+            else position=Vector3.SmoothDamp(position,initial,ref velocity,.35f,Mathf.Infinity,dt);
             return position;
         }
         public static Quaternion Facing(Camera camera,Vector3 position){var direction=position-camera.transform.position;return direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):Quaternion.identity;}

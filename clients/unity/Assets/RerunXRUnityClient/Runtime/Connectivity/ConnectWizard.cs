@@ -103,16 +103,17 @@ namespace RerunXR.Presentation.Connectivity
         void SetPageLayout(string target)
         {
             message.alignment=TextAnchor.UpperLeft;message.fontSize=RerunTheme.DefaultBodyTextSize;
-            var size=new Vector2(1000,920);
+            var size=target=="manual"||target=="relay"?new Vector2(1000,920):new Vector2(1000,820);
             if(chromeRoot==null)
             {
                 chromeRoot=new GameObject("Navigation surface",typeof(RectTransform));chromeRoot.transform.SetParent(content,false);chromeRoot.transform.SetAsFirstSibling();
                 var chrome=chromeRoot.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Rerun XR",size);
                 chrome.GetComponent<PanelWindowController>().BindStandalone(transform,Camera.main,"main-menu",CloseMenu);
+                GetComponent<PanelGrabAnchor>()?.SetDefaultUniformScale(1.15f);
             }
             chromeRoot.GetComponent<RerunPanelChrome>().Resize(size);panelSize=size;content.sizeDelta=size;
             var title=target switch {"home"=>"Main menu","connect"=>"Connect to Rerun XR Desktop","local-library"=>"Local replays","settings"=>"Settings","pin-hosts"=>"Choose computer","recent-hosts"=>"Saved hosts","panels"=>"Panels","resource-cache"=>"Resource cache","recording-catalogue"=>"Example catalogue","recording-details"=>"Recording details","recordings"=>"Host recordings","scan"=>"Scan QR code","compare"=>"Approve connection","manual"=>"Manual connection","relay"=>"Find a host",_=>"Rerun XR"};
-            chromeRoot.GetComponent<RerunPanelChrome>().Title.text=title;chromeRoot.GetComponent<RerunPanelChrome>().Title.fontSize=28;
+            chromeRoot.GetComponent<RerunPanelChrome>().Title.text=title;chromeRoot.GetComponent<RerunPanelChrome>().Title.fontSize=22;
             if(target=="home")
             {
                 message.rectTransform.anchoredPosition=new Vector2(0,50);message.rectTransform.sizeDelta=new Vector2(660,28);message.alignment=TextAnchor.MiddleCenter;

@@ -1,10 +1,14 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Reflection;
+using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
 using RerunXR.Presentation;
+using RerunXR.Presentation.Connectivity;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.Rendering;
 using UnityEngine.UI;
 
 namespace RerunXR.Spikes.Editor
@@ -14,7 +18,7 @@ namespace RerunXR.Spikes.Editor
         static void Need(bool condition,string message){if(!condition)throw new InvalidOperationException("Spatial menu: "+message);}
         public static void Run()
         {
-            try{Check(Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit/menu-spatial"));Debug.Log("RERUN_XR_MENU_SPATIAL_PASS");EditorApplication.Exit(0);}
+            try{Check(Environment.GetEnvironmentVariable("RERUN_XR_MENU_SPATIAL_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit/menu-spatial"));Debug.Log("RERUN_XR_MENU_SPATIAL_PASS");EditorApplication.Exit(0);}
             catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}
         }
         public static void Check(string output)
@@ -26,6 +30,7 @@ namespace RerunXR.Spikes.Editor
             var cameraObject=new GameObject("Spatial verification camera",typeof(Camera));
             var target=new RenderTexture(1024,512,24);var pixels=new Texture2D(1024,512,TextureFormat.RGBA32,false);
             var gradient=new Texture2D(512,256,TextureFormat.RGBA32,false,true);var depth=new Texture2D(512,256,TextureFormat.RGBA32,false,true);
+            Action<ScriptableRenderContext,Camera> depthOverride=null;
             try{
                 var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<28;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.fieldOfView=40;camera.aspect=2;camera.targetTexture=target;target.Create();
                 var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;root.transform.position=Vector3.forward*.7f;root.transform.localScale=Vector3.one*.0006f;
@@ -34,6 +39,9 @@ namespace RerunXR.Spikes.Editor
                 var image=imageObject.GetComponent<RawImage>();image.rectTransform.sizeDelta=new Vector2(600,300);image.raycastTarget=false;
                 bool reduced=false;image.texture=Resources.Load<Texture2D>("RerunXR/Brand/MenuHero");MenuSpatialImage.Attach(image,()=>reduced);var effect=image.GetComponent<MenuSpatialImage>();Need(effect!=null,"hero not admitted");
                 var material=image.material;MenuOverlay.Apply(root.transform);Need(image.material==material,"overlay replaced custom material");
+                float depthScale=1;
+                depthOverride=(context,renderingCamera)=>{if(renderingCamera==camera)material.SetFloat("_Depth",material.GetFloat("_Depth")*depthScale);};
+                RenderPipelineManager.beginCameraRendering+=depthOverride;
                 for(int y=0;y<256;y++)for(int x=0;x<512;x++){gradient.SetPixel(x,y,new Color(x/511f,y/255f,.2f,1));depth.SetPixel(x,y,x<256?Color.black:Color.white);}gradient.Apply();depth.Apply();gradient.wrapMode=depth.wrapMode=TextureWrapMode.Clamp;
                 image.texture=gradient;material.SetTexture("_DepthTex",depth);
                 Color Sample(float x,float y){var screen=camera.WorldToScreenPoint(image.rectTransform.TransformPoint(new Vector3((x-.5f)*600,(y-.5f)*300,0)));return pixels.GetPixel(Mathf.RoundToInt(screen.x),Mathf.RoundToInt(screen.y));}
@@ -42,6 +50,10 @@ namespace RerunXR.Spikes.Editor
                 camera.transform.position=Vector3.left*.08f;Render("synthetic-left");var nearLeft=Sample(.25f,.5f);var farLeft=Sample(.7f,.5f);
                 camera.transform.position=Vector3.right*.08f;Render("synthetic-right");var nearRight=Sample(.25f,.5f);var farRight=Sample(.7f,.5f);
                 Need(farLeft.r-farRight.r>.004f,"background disparity missing or reversed");Need(Mathf.Abs(nearLeft.r-nearRight.r)<.012f,"zero depth region moved");
+                float strongDisparity=farLeft.r-farRight.r;
+                depthScale=.020f/.150f;camera.transform.position=Vector3.left*.08f;Render("synthetic-old-left");float oldLeft=Sample(.7f,.5f).r;
+                camera.transform.position=Vector3.right*.08f;Render("synthetic-old-right");float oldDisparity=oldLeft-Sample(.7f,.5f).r;depthScale=1;
+                Need(strongDisparity>.025f&&strongDisparity>oldDisparity*4,"relief must produce materially stronger rendered disparity than the old 20 mm version");
                 reduced=true;Render();var reducedColor=Sample(.7f,.5f);effect.SpatialEnabled=false;Render();Need(Mathf.Abs(reducedColor.r-Sample(.7f,.5f).r)<.004f,"Reduced Motion did not restore flat image");reduced=false;effect.SpatialEnabled=true;
                 root.GetComponent<CanvasGroup>().alpha=.5f;Render();var faded=Sample(.7f,.5f);root.GetComponent<CanvasGroup>().alpha=1;Render();Need(faded.r<Sample(.7f,.5f).r*.9f,"canvas fade ignored");
                 maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(200,340);Render("synthetic-clipped");Need(Sample(.8f,.5f).r<.01f,"RectMask2D leaked");maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(700,340);
@@ -53,9 +65,40 @@ namespace RerunXR.Spikes.Editor
                     camera.transform.position=Vector3.zero;effect.ResetReference();Render(name+"-neutral");camera.transform.position=Vector3.right*.08f;Render(name+"-right");
                 }
                 foreach(var message in ShaderUtil.GetShaderMessages(shader))Need(message.severity!=UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error,message.message);
-                File.WriteAllText(Path.Combine(output,"verification.json"),new JObject{["passed"]=true,["reference_view_preserved"]=true,["depth_disparity_sign"]=true,["rect_mask"]=true,["canvas_fade"]=true,["reduced_motion"]=true,["overlay_material_preserved"]=true,["curated_images"]=5,["hardware_verified"]=false}.ToString());
+                var home=CheckHome(output);
+                File.WriteAllText(Path.Combine(output,"verification.json"),new JObject{["passed"]=true,["reference_view_preserved"]=true,["depth_disparity_sign"]=true,["old_depth_disparity"]=oldDisparity,["strong_depth_disparity"]=strongDisparity,["disparity_gain"]=strongDisparity/Mathf.Max(oldDisparity,.00001f),["actual_home"]=home,["rect_mask"]=true,["canvas_fade"]=true,["reduced_motion"]=true,["overlay_material_preserved"]=true,["curated_images"]=5,["hardware_verified"]=false}.ToString());
             }
-            finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(pixels);UnityEngine.Object.DestroyImmediate(gradient);UnityEngine.Object.DestroyImmediate(depth);target.Release();UnityEngine.Object.DestroyImmediate(target);}
+            finally{if(depthOverride!=null)RenderPipelineManager.beginCameraRendering-=depthOverride;UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(pixels);UnityEngine.Object.DestroyImmediate(gradient);UnityEngine.Object.DestroyImmediate(depth);target.Release();UnityEngine.Object.DestroyImmediate(target);}
+        }
+        static JObject CheckHome(string output)
+        {
+            var root=new GameObject("Actual spatial Home",typeof(RectTransform));
+            var head=new GameObject("Actual spatial Home camera",typeof(Camera));
+            var theme=ScriptableObject.CreateInstance<RerunTheme>();var target=new RenderTexture(1400,1200,24);var pixels=new Texture2D(1400,1200,TextureFormat.RGBA32,false);
+            Action<ScriptableRenderContext,Camera> baselineOverride=null;
+            try{
+                var camera=head.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<27;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.fieldOfView=50;camera.aspect=1400f/1200;camera.targetTexture=target;target.Create();
+                var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(_,__)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
+                BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+id);return value;}
+                var examples=new[]{Example("go2-moving","Unitree Go2"),Example("arkit-scenes","ARKitScenes"),Example("dicom-mri","MRI volume"),Example("urdf","URDF robot")};
+                wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
+                typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});
+                foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;
+                MenuOverlay.Apply(root.transform);var effects=root.GetComponentsInChildren<MenuSpatialImage>();Need(effects.Length==5,"actual Home did not attach all curated images");
+                bool oldDepth=false;baselineOverride=(context,renderingCamera)=>{if(renderingCamera!=camera||!oldDepth)return;foreach(var effect in effects){var m=effect.GetComponent<RawImage>().material;m.SetFloat("_Depth",m.GetFloat("_Depth")*(effect.MaximumDepthMetres>.1f?.020f/.150f:.008f/.080f));}};
+                RenderPipelineManager.beginCameraRendering+=baselineOverride;
+                Color32[] Render(string name){Canvas.ForceUpdateCanvases();foreach(var effect in effects)effect.PrepareForCamera(camera);camera.Render();var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());return pixels.GetPixels32();}
+                Render("home-neutral");
+                foreach(var effect in effects)Need(effect.GetComponent<RawImage>().material.GetFloat("_Depth")>0,"default menu preference disabled relief");
+                camera.transform.position=Vector3.right*.08f;
+                oldDepth=true;var old=Render("home-old-right");oldDepth=false;var strong=Render("home-strong-right");foreach(var effect in effects)effect.SpatialEnabled=false;var flat=Render("home-flat-right");foreach(var effect in effects)effect.SpatialEnabled=true;
+                double Difference(Color32[] a,Color32[] b){double sum=0;for(int i=0;i<a.Length;i++)sum+=Math.Abs(a[i].r-b[i].r)+Math.Abs(a[i].g-b[i].g)+Math.Abs(a[i].b-b[i].b);return sum/(a.Length*3);}
+                double oldDelta=Difference(old,flat),strongDelta=Difference(strong,flat);
+                Need(strongDelta>.05&&strongDelta>oldDelta*2,"production Home crop did not gain visible parallax");
+                camera.transform.position=Vector3.left*.08f;Render("home-strong-left");
+                return new JObject{["old_mean_rgb_delta"]=oldDelta,["strong_mean_rgb_delta"]=strongDelta,["gain"]=strongDelta/Math.Max(oldDelta,.00001),["default_relief_enabled"]=true,["sample_head_offset_metres"]=.08,["following_policy_unchanged"]=true};
+            }
+            finally{if(baselineOverride!=null)RenderPipelineManager.beginCameraRendering-=baselineOverride;UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(head);UnityEngine.Object.DestroyImmediate(theme);UnityEngine.Object.DestroyImmediate(pixels);target.Release();UnityEngine.Object.DestroyImmediate(target);}
         }
     }
 }

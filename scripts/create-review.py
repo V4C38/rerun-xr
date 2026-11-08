@@ -56,6 +56,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
     parser.add_argument('--video-only',action='store_true',help='Create the normal Unity walkthrough without building or associating an APK')
+    parser.add_argument('--reuse-capture',action='store_true',help='Finalize the unchanged, already captured runtime after a media packaging retry')
     parser.add_argument('--keep-staging',action='store_true',help='Keep raw frames until the encoded video is visually inspected')
     args = parser.parse_args()
     development = Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
@@ -87,9 +88,9 @@ def main():
         print(json.dumps({'commit':review['commit'],'existing_video_preserved':True,'captured_runtime_unchanged':True},indent=2))
         return 0
     stage = builds / 'review-capture'
-    if stage.exists():
+    if stage.exists() and not args.reuse_capture:
         raise RuntimeError(f'Capture staging already exists; inspect its owner before reusing: {stage}')
-    stage.mkdir()
+    stage.mkdir(exist_ok=args.reuse_capture)
     project = Path('clients/unity').resolve()
     original_runtime = runtime_identity(project)
     audit = builds / 'ui-audit'
@@ -107,17 +108,20 @@ def main():
     spec = importlib.util.spec_from_file_location('review_source_snapshot', 'scripts/verify-image-owners.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    inventory = helper.snapshot(project, stage / 'source-backup')
-    environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage))
-    try:
-        subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
-                        '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
-                        '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=2400)
-    finally:
-        restoration = helper.restore(project, stage / 'source-backup', inventory)
-        (output / 'source-restoration.json').write_text(json.dumps(restoration, indent=2) + '\n')
-        if not restoration['original_files_preserved'] or runtime_identity(project) != original_runtime:
-            raise RuntimeError('Review capture changed application sources; inspect the retained staging evidence')
+    if not args.reuse_capture:
+        inventory = helper.snapshot(project, stage / 'source-backup')
+        environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage))
+        try:
+            subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
+                            '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
+                            '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=2400)
+        finally:
+            restoration = helper.restore(project, stage / 'source-backup', inventory)
+            (output / 'source-restoration.json').write_text(json.dumps(restoration, indent=2) + '\n')
+            if not restoration['original_files_preserved'] or runtime_identity(project) != original_runtime:
+                raise RuntimeError('Review capture changed application sources; inspect the retained staging evidence')
+    else:
+        assert json.loads((output/'source-restoration.json').read_text())['original_files_preserved'], 'Previous capture source restoration failed'
     capture = json.loads((stage / 'capture.json').read_text())
     assert capture['result'] == 'passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
     frames = capture['frames']
@@ -127,6 +131,11 @@ def main():
     menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
     assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
     assert len(frames) >= 100 and len(capture['chapters']) >= 7, 'Walkthrough sections are incomplete'
+    example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
+    titles={entry['id']:entry['title'] for entry in example_index['recordings']}
+    for intro_stage,identity in [(9,'go2-moving'),(12,'arkit-scenes'),(14,'urdf'),(16,'dicom-mri')]:
+        introductions=[frame for frame in frames if frame.get('menu_stage')==intro_stage and frame.get('step')=='Robot']
+        assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
     total=len(frames)/30.0
     chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
     video=output/'walkthrough.mp4'

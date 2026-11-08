@@ -59,7 +59,7 @@ namespace RerunXR.Presentation
             owned.SetVector(ImageRect,new Vector4(bounds.x,bounds.y,bounds.width,bounds.height));
             owned.SetVector(UvRect,new Vector4(crop.x,crop.y,crop.width,crop.height));
             owned.SetVector(ReferenceEye,rect.InverseTransformPoint(referenceFrame.TransformPoint(referenceEye)));
-            // UI units scale with the panel. Its normal 0.0006 scale makes these 20/8 mm recesses.
+            // UI units scale with the panel. Its normal 0.0006 scale makes these 150/80 mm recesses.
             owned.SetFloat(Depth,SpatialEnabled&&!(reducedMotion?.Invoke()??false)?profile.max_depth_metres/.0006f:0);
         }
         public void ResetReference(){haveReference=false;}

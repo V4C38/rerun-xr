@@ -163,7 +163,7 @@ namespace RerunXR.Spikes.Editor
                         if(p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>8){Target(p);return;}
                         if(p.Onboarding.Step!=TutorialStep.Done||!p.OpeningComplete)return;
                         if(dataShown<0){dataShown=now;if(sample<2&&!p.TimelinePlayingIntent)p.TogglePlayback();}
-                        if(sample==2&&p.TensorPanels.FirstOrDefault() is TensorPanelRenderer layer){layer.SelectLayer(Mathf.PingPong((float)(now-dataShown)/5,1));}
+                        if(sample==2&&p.TensorPanels.FirstOrDefault() is TensorPanelRenderer layer){layer.SelectLayer(Mathf.Lerp(.95f,.33f,Mathf.Clamp01((float)(now-dataShown-2)/4)));}
                         if(now-dataShown>8){dataShown=-1;advance=true;}
                     }
                     break;

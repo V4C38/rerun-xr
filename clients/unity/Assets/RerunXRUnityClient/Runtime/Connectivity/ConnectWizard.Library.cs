@@ -55,7 +55,7 @@ namespace RerunXR.Presentation.Connectivity
             var logo=Preview("Rerun wordmark",Resources.Load<Texture2D>("RerunXR/Brand/RerunWordmark"),new Rect(-420,245,260,63));logo.uvRect=new Rect(0,0,1,1);var xr=Preview("XR wordmark",Resources.Load<Texture2D>("RerunXR/Brand/XRWordmark"),new Rect(-154,245,118,63));xr.uvRect=new Rect(0,0,1,1);
             var tagline=Label("The Data Layer for Physical AI",new Rect(-420,168,700,60));tagline.fontSize=28;tagline.color=theme.textStrong;
             Button("preferences","Settings",new Rect(216,274,212,60),()=>Show("settings"));
-            var heading=Label("Explore a replay",new Rect(-452,64,600,44));heading.fontSize=32;heading.color=theme.textStrong;
+            var heading=Label("Explore a replay",new Rect(-452,64,600,44));heading.fontSize=26;heading.color=theme.textStrong;
             var mask=new GameObject("Replay carousel",typeof(RectTransform),typeof(RectMask2D));mask.transform.SetParent(content,false);var maskRect=mask.GetComponent<RectTransform>();maskRect.anchoredPosition=new Vector2(0,-58);maskRect.sizeDelta=new Vector2(904,240);pageObjects.Add(mask);
             var track=new GameObject("Carousel track",typeof(RectTransform));track.transform.SetParent(mask.transform,false);carouselTrack=track.GetComponent<RectTransform>();carouselTrack.anchoredPosition=new Vector2(0,58);carouselTrack.sizeDelta=new Vector2(904,240);
             var examples=(bundledExamples?.Invoke()??Array.Empty<BundledRecordingInfo>()).OrderBy(e=>e.Id.StartsWith("go2")?0:e.Id.StartsWith("arkit")?1:e.Id.Contains("mri")?2:3).ToArray();carouselIndex=Mathf.Clamp(carouselIndex,0,Mathf.Max(0,examples.Length-2));carouselOffset=-464*carouselIndex;
@@ -64,8 +64,8 @@ namespace RerunXR.Presentation.Connectivity
                 CreateButton("example-open-"+example.Id,"",new Rect(x,y,440,240),()=>OpenRecording(c=>openBundledExample(example,c),example.Title,ExampleThumbnail(example)));
                 carouselControls.Add((controls[controls.Count-1],new Rect(x,y,440,240)));
                 Preview(example.Title+" preview",ExampleThumbnail(example),new Rect(x+12,y+92,416,136));
-                var title=Label(example.Id=="go2-moving"?"Unitree Go2":example.Title,new Rect(x+16,y+36,408,52));title.fontSize=40;title.color=theme.textStrong;
-                var detail=Label(Duration(example.DurationSeconds)+" · Offline",new Rect(x+16,y,408,36));detail.fontSize=28;detail.color=theme.text;
+                var title=Label(example.Id=="go2-moving"?"Unitree Go2":example.Title,new Rect(x+16,y+36,408,52));title.fontSize=22;title.color=theme.textStrong;
+                var detail=Label(Duration(example.DurationSeconds)+" · Offline",new Rect(x+16,y,408,36));detail.fontSize=16;detail.color=theme.text;
                 foreach(var item in pageObjects.Skip(start).ToArray())if(item.transform.parent==content)item.transform.SetParent(carouselTrack,false);
             }
             Button("carousel-left","‹",new Rect(-452,-258,112,60),()=>{if(carouselIndex>0){carouselIndex--;carouselStarted=PresentationTime.Now;carouselFrom=carouselOffset;}});

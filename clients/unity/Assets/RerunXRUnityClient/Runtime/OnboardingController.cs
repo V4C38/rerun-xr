@@ -16,6 +16,7 @@ namespace RerunXR.Presentation
         public bool Paused {get;private set;}
         public float StepSeconds=>SampleIntroductionOnly?exampleIntroduction.Seconds:elapsed;public float HighlightSeconds=>highlightAge;
         public bool Restricted=>!SampleIntroductionOnly&&Step!=TutorialStep.Done&&!Paused;
+        public bool TimelineEligible=>!Restricted||Step==TutorialStep.Play||Step==TutorialStep.RobotPlayback||Step==TutorialStep.Entities||Step==TutorialStep.Costmap||Step==TutorialStep.Wrist||Step==TutorialStep.Finish||Step==TutorialStep.Explore;
         public bool AllowsWorkspace=>!Restricted||owner!=null&&owner.Ready&&!owner.motion.OpeningHeld&&Step>=TutorialStep.LocateRobot;
         public void CancelPreviewInteraction()=>robotIntroduction?.CancelInteraction();
         public bool PreviewCaptured=>robotIntroduction!=null&&robotIntroduction.Captured;
@@ -40,7 +41,7 @@ namespace RerunXR.Presentation
             var root=new GameObject("Startup composition");anchor=root.transform;anchor.SetParent(transform,false);PlaceAnchor();
             artwork=new GameObject("Startup artwork").AddComponent<StartupArtwork>();artwork.Initialize(anchor,theme);
             var ui=new GameObject("Tutorial persistent controls",typeof(RectTransform),typeof(Canvas));overlay=ui.transform;overlay.SetParent(transform,false);overlay.localScale=Vector3.one*.0006f;ui.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;ui.GetComponent<Canvas>().overrideSorting=true;ui.GetComponent<Canvas>().sortingOrder=2002;
-            NarrativeBackdrop.Create(overlay,new Rect(-220,-82,440,164));skip=UiButton.Create(overlay,"Skip tutorial",new Rect(-100,-32,200,64),"Skip tutorial",theme,out skipLabel);skipFrame=skip.rectTransform;
+            NarrativeBackdrop.Create(overlay,new Rect(-220,-82,440,164));skip=UiButton.Create(overlay,"Skip tour",new Rect(-100,-32,200,64),"Skip tour",theme,out skipLabel);skipFrame=skip.rectTransform;
             Narration=new GameObject("Reusable narration screen",typeof(RectTransform)).AddComponent<NarrativeScreen>();Narration.transform.SetParent(transform,false);Narration.Initialize(owner.view,theme);
             robotIntroduction=new GameObject("Robot introduction").AddComponent<ExampleHero>();robotIntroduction.transform.SetParent(transform,false);robotIntroduction.Initialize(Narration,theme);robotIntroduction.HideImmediately();exampleIntroduction=gameObject.AddComponent<ExampleIntroductionController>();exampleIntroduction.Initialize(owner,Narration,robotIntroduction);
             outlineRoot=new GameObject("Tutorial target outline",typeof(RectTransform),typeof(Canvas),typeof(CanvasRenderer),typeof(TutorialOutlineGraphic));outlineRoot.transform.SetParent(transform,false);outlineRoot.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;outlineRoot.GetComponent<Canvas>().overrideSorting=true;outlineRoot.GetComponent<Canvas>().sortingOrder=2000;outline=outlineRoot.GetComponent<TutorialOutlineGraphic>();outline.color=theme.tutorialAccent;outline.raycastTarget=false;
@@ -58,7 +59,7 @@ namespace RerunXR.Presentation
             owner.ConnectionWizard.ResetCarousel();router?.CancelCapturedInput();owner.Manipulator?.Release();
             if(owner.TimelinePlayingIntent)owner.TogglePlayback();restoreWorkspace=owner.Ready&&owner.motion.requested;owner.motion.requested=false;
             artwork.EndExamples();Narration.HideImmediately();robotIntroduction.HideImmediately();owner.motion.OpeningHeld=false;silhouette.Visible=false;
-            exampleIntroduction.CancelImmediately();skipLabel.text="Skip tutorial";recording=null;tutorialOwnsSource=false;introLeaving=false;bootStarted=false;Paused=false;Closing=false;elapsed=stageWait=pauseElapsed=0;
+            exampleIntroduction.CancelImmediately();skipLabel.text="Skip tour";recording=null;tutorialOwnsSource=false;introLeaving=false;bootStarted=false;Paused=false;Closing=false;elapsed=stageWait=pauseElapsed=0;
             CancelHighlightExit();Step=TutorialStep.Boot;releaseRequired=true;heldBefore=false;outlineFrame=null;highlightAge=0;labelPlaced=false;SetVisuals(false);
             owner.ConnectionWizard.gameObject.SetActive(false);owner.NavigationMenu.gameObject.SetActive(false);
             owner.ConnectionWizard.GetComponent<PanelGrabAnchor>()?.RecenterStandalone(owner.view);
@@ -144,7 +145,20 @@ namespace RerunXR.Presentation
             UpdateOverlay();if(!LeavingHighlight)UpdateTarget();
         }
         void Fail(string reason){Complete(false);owner.ConnectionWizard.ReportFailure(reason);}
-        void UpdateOverlay(){if(overlay==null)return;overlay.gameObject.SetActive(Step!=TutorialStep.Boot&&Step!=TutorialStep.Welcome&&Step!=TutorialStep.Preparing&&!SampleIntroductionOnly&&Running);var head=owner.view.transform;EyeTrackingNotice.PoseFor(owner.view,-.085f,out var skipPosition,out var skipRotation);if(Narration.Visible){var narrativeFrame=Narration.transform;var primaryBounds=Narration.PrimaryRect;skipPosition=narrativeFrame.TransformPoint(new Vector3(primaryBounds.center.x,primaryBounds.yMin-90,0));skipRotation=narrativeFrame.rotation;}if(!skipPlaced){overlay.SetPositionAndRotation(skipPosition,skipRotation);skipPlaced=true;}else{overlay.position=Vector3.SmoothDamp(overlay.position,skipPosition,ref skipVelocity,.8f);overlay.rotation=Quaternion.Slerp(overlay.rotation,skipRotation,1-Mathf.Exp(-PresentationTime.DeltaTime/.8f));}overlay.localScale=Vector3.one*.001f;MenuOverlay.Apply(overlay);}
+        void UpdateOverlay(){
+            if(overlay==null)return;
+            overlay.gameObject.SetActive(Step!=TutorialStep.Boot&&Step!=TutorialStep.Welcome&&Step!=TutorialStep.Preparing&&Step!=TutorialStep.Explore&&!SampleIntroductionOnly&&Running);
+            if(Narration.TryPrimary(out var frame,out var bounds)){
+                if(overlay.parent!=frame)overlay.SetParent(frame,false);
+                overlay.localPosition=new Vector3(bounds.center.x,bounds.yMin-70,0);overlay.localRotation=Quaternion.identity;overlay.localScale=Vector3.one;skipPlaced=false;skipVelocity=Vector3.zero;
+            }else{
+                if(overlay.parent!=transform)overlay.SetParent(transform,true);
+                var camera=owner.view;float depth=.8f;var position=camera.ViewportToWorldPoint(new Vector3(.5f,.12f,depth));var rotation=camera.transform.rotation;
+                if(!skipPlaced){overlay.SetPositionAndRotation(position,rotation);skipPlaced=true;}else{overlay.position=Vector3.SmoothDamp(overlay.position,position,ref skipVelocity,.45f);overlay.rotation=Quaternion.Slerp(overlay.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime/.45f));}
+                overlay.localScale=Vector3.one*.001f;
+            }MenuOverlay.Apply(overlay);
+        }
+
         public bool TryCurrentTarget(out Transform frame,out Rect bounds)=>TryTarget(out frame,out bounds,out _);
         bool TryTarget(out Transform frame,out Rect bounds,out uint source){
             frame=null;bounds=default;source=0;
@@ -174,22 +188,22 @@ namespace RerunXR.Presentation
             MenuOverlay.Apply(outlineRoot.transform);MenuOverlay.Apply(calloutRoot.transform);
         }
         public static bool Hit(Transform frame,Rect bounds,Ray ray,out float distance){distance=0;return frame!=null&&frame.gameObject.activeInHierarchy&&new Plane(frame.forward,frame.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&bounds.Contains((Vector2)frame.InverseTransformPoint(ray.GetPoint(distance)));}
-        public Transform ContactFrame(Ray ray){if(Running&&Hit(skipFrame,skipFrame.rect,ray,out _))return skipFrame;if(Step==TutorialStep.Welcome&&Narration.TrySecondary(out var secondaryFrame,out var secondaryBounds)&&Hit(secondaryFrame,secondaryBounds,ray,out _))return secondaryFrame;if(Restricted&&TryTarget(out var f,out var b,out _)&&Hit(f,b,ray,out _))return f;return null;}
+        public Transform ContactFrame(Ray ray){if(Narration.TryPrimary(out var narrativeFrame,out var narrativeBounds)&&Hit(narrativeFrame,narrativeBounds,ray,out _))return narrativeFrame;if(Running&&Hit(skipFrame,skipFrame.rect,ray,out _))return skipFrame;if(Step==TutorialStep.Welcome&&Narration.TrySecondary(out var secondaryFrame,out var secondaryBounds)&&Hit(secondaryFrame,secondaryBounds,ray,out _))return secondaryFrame;if(Restricted&&TryTarget(out var f,out var b,out _)&&Hit(f,b,ray,out _))return f;return null;}
         public bool ExtraRaycast(Ray ray,out float distance){distance=float.PositiveInfinity;if(!Running||Step==TutorialStep.Boot)return false;if(Hit(skipFrame,skipFrame.rect,ray,out var d))distance=d;if(Narration.Visible&&Narration.Raycast(ray,out d))distance=Mathf.Min(distance,d);if(Restricted&&TryTarget(out var frame,out var bounds,out _)&&Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Hit(frame,bounds,ray,out d))distance=Mathf.Min(distance,d);return !float.IsPositiveInfinity(distance);}
-        public bool TryNear(Vector3 tip,out Ray ray,out float distance){ray=default;distance=float.PositiveInfinity;if(!Running||Step==TutorialStep.Boot)return false;if(Step==TutorialStep.Robot&&robotIntroduction.TryNear(tip,owner.view.transform,out ray,out distance))return true;Transform best=null;float nearest=float.PositiveInfinity; // Local candidates avoid capturing an out parameter in callbacks.
+        public bool TryNear(Vector3 tip,out Ray ray,out float distance){ray=default;distance=float.PositiveInfinity;if(!Running||Step==TutorialStep.Boot)return false;Transform best=null;float nearest=float.PositiveInfinity; // Local candidates avoid capturing an out parameter in callbacks.
             if(Step==TutorialStep.Welcome&&Narration.TrySecondary(out var secondaryFrame,out var secondaryBounds)&&Hit(secondaryFrame,secondaryBounds,new Ray(tip-secondaryFrame.forward*.1f,secondaryFrame.forward),out var secondaryHit)&&Mathf.Abs(secondaryHit-.1f)<.06f){distance=Mathf.Abs(secondaryHit-.1f);ray=new Ray(tip-secondaryFrame.forward*.1f,secondaryFrame.forward);return true;}
             if(Hit(skipFrame,skipFrame.rect,new Ray(tip-skipFrame.forward*.1f,skipFrame.forward),out var hit)){nearest=Mathf.Abs(hit-.1f);if(nearest<.06f)best=skipFrame;}
-            if(Restricted&&Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&TryTarget(out var frame,out var bounds,out _)&&Hit(frame,bounds,new Ray(tip-frame.forward*.1f,frame.forward),out hit)){float d=Mathf.Abs(hit-.1f);if(d<.06f&&d<nearest){best=frame;nearest=d;}}
-            distance=nearest;if(best==null)return false;ray=new Ray(tip-best.forward*.1f,best.forward);return true;
+            if(Narration.TryPrimary(out var primaryFrame,out var primaryBounds)&&Hit(primaryFrame,primaryBounds,new Ray(tip-primaryFrame.forward*.1f,primaryFrame.forward),out var primaryHit)&&Mathf.Abs(primaryHit-.1f)<.06f){distance=Mathf.Abs(primaryHit-.1f);ray=new Ray(tip-primaryFrame.forward*.1f,primaryFrame.forward);return true;}if(Restricted&&Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&TryTarget(out var frame,out var bounds,out _)&&Hit(frame,bounds,new Ray(tip-frame.forward*.1f,frame.forward),out hit)){float d=Mathf.Abs(hit-.1f);if(d<.06f&&d<nearest){best=frame;nearest=d;}}
+            distance=nearest;if(best==null)return Step==TutorialStep.Robot&&robotIntroduction.TryNear(tip,owner.view.transform,out ray,out distance);ray=new Ray(tip-best.forward*.1f,best.forward);return true;
         }
         public bool AllowsActivation(Ray ray){if(!Restricted||SampleIntroductionOnly)return true;if(owner.Manipulator.PointerWorkspaceCaptured)return true;if(AllowsWorkspace&&owner.Manipulator.WorkspaceRaycast(ray,out var distance)&&router.NearestUiDistance(ray)>distance)return true;if(owner.NavigationMenu.RaycastDistance(ray,out _))return true;if(Hit(skipFrame,skipFrame.rect,ray,out _))return true;return !LeavingHighlight&&TryTarget(out var frame,out var bounds,out _)&&HighlightReady(frame)&&Hit(frame,bounds,ray,out _);}
         bool RouteWorkspace(Ray ray,bool held,bool pressed,int source){if(owner.Manipulator.PointerWorkspaceCaptured){if(held){owner.Manipulator.UpdatePointerWorkspaceGrab(ray);if(source==4&&UnityEngine.InputSystem.Mouse.current!=null)owner.Manipulator.ScalePointerWorkspace(UnityEngine.InputSystem.Mouse.current.scroll.ReadValue().y*.0015f);}else owner.Manipulator.EndPointerWorkspaceGrab();}else if(pressed&&(source==1||source==4))owner.Manipulator.BeginPointerWorkspaceGrab(ray,source);return true;}
         public bool Route(Ray ray,bool held,int source){
-            if(!Running)return false;bool pressed=held&&!heldBefore;heldBefore=held;if(SampleIntroductionOnly){if(Step==TutorialStep.Preparing||Step==TutorialStep.Loading)return false;if(robotIntroduction.Captured)return robotIntroduction.Pointer(ray,held,owner.view.transform);if(Narration.Pointer(ray,pressed))return true;return robotIntroduction.Pointer(ray,held,owner.view.transform);}
+            if(!Running)return false;bool pressed=held&&!heldBefore;heldBefore=held;if(SampleIntroductionOnly){if(Step==TutorialStep.Preparing||Step==TutorialStep.Loading)return false;if(Narration.Pointer(ray,pressed)){if(pressed)robotIntroduction.CancelInteraction();return true;}if(robotIntroduction.Captured)return robotIntroduction.Pointer(ray,held,owner.view.transform);return robotIntroduction.Pointer(ray,held,owner.view.transform);}
             if(Step==TutorialStep.Boot)return true;if(Step==TutorialStep.Preparing)return false;
             if(AllowsWorkspace&&owner.Manipulator.PointerWorkspaceCaptured)return false;
             if(AllowsWorkspace&&owner.Manipulator.WorkspaceRaycast(ray,out var workspaceDistance)&&router.NearestUiDistance(ray)>workspaceDistance)return false;
-            if(Step==TutorialStep.Robot&&robotIntroduction.Captured)return robotIntroduction.Pointer(ray,held,owner.view.transform);
+            if(Step==TutorialStep.Robot&&robotIntroduction.Captured&&!Narration.Raycast(ray,out _))return robotIntroduction.Pointer(ray,held,owner.view.transform);
             bool skipHit=Hit(skipFrame,skipFrame.rect,ray,out _);skip.color=skipHit?theme.hover:theme.title;
             if(releaseRequired){if(!held)releaseRequired=false;return Restricted||skipHit;}
             if(skipHit){if(pressed){UiSound.Play();Skip();}return true;}

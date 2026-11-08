@@ -13,6 +13,14 @@ namespace RerunXR.Presentation
         float height,scroll,pressY,pressScroll;bool dragging;string identity;
         public bool Captured{get;private set;}
         public float ScrollOffset=>scroll;
+        public float ContentHeight=>height;
+        public void Resize(Rect area){
+            var root=GetComponent<RectTransform>();root.anchoredPosition=area.center;root.sizeDelta=area.size;
+            var paper=transform.Find("Document paper").GetComponent<RectTransform>();paper.sizeDelta=area.size;
+            bool scrollable=height>area.height-24;viewport.sizeDelta=new Vector2(area.width-24,area.height-(scrollable?60:24));viewport.anchoredPosition=new Vector2(0,scrollable?18:0);
+            foreach(var label in transform.GetComponentsInChildren<Text>(true)){label.rectTransform.anchoredPosition=new Vector2(0,-area.height/2+21);label.rectTransform.sizeDelta=new Vector2(area.width-48,30);label.gameObject.SetActive(scrollable);}Layout();
+        }
+
         public int ImageCount{get;private set;}
         public void Initialize(RerunTheme colors,Rect area){theme=colors;var root=GetComponent<RectTransform>();root.anchoredPosition=area.center;root.sizeDelta=area.size;
             RerunPanelChrome.Surface(transform,"Document paper",new Rect(-area.width/2,-area.height/2,area.width,area.height),theme.panel,3);

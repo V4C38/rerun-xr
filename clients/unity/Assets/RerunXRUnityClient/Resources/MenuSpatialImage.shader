@@ -41,29 +41,30 @@ Shader "RerunXR/MenuSpatialImage"
                 float2 uv=v.uv;
                 float3 eye=mul(_WorldToImage,float4(GetCameraPositionWS(),1)).xyz;
                 float2 aperture=mul(_WorldToImage,float4(v.world,1)).xy;
-                // A finite shallow height field, viewed independently by each eye. No camera-centre stereo shortcut.
+                // A bounded height field, viewed independently by each eye. No camera-centre stereo shortcut.
                 float facing=saturate(-eye.z/max(length(float3(aperture,0)-eye),.001));
                 float depth=_Depth*smoothstep(.25,.5,facing)*step(.001,-eye.z);
                 if(depth>.0001){
                     float lower=0,upper=depth;
-                    [unroll] for(int n=1;n<=16;n++){
-                        float d=depth*n/16;
+                    [unroll] for(int n=1;n<=32;n++){
+                        float d=depth*n/32;
                         float2 sampleUv=SourceUv(aperture,eye,d);
                         float surface=SAMPLE_TEXTURE2D_LOD(_DepthTex,sampler_DepthTex,saturate(sampleUv),0).r*depth;
                         if(d>=surface){upper=d;break;}lower=d;
                     }
-                    [unroll] for(int n=0;n<3;n++){
+                    [unroll] for(int n=0;n<4;n++){
                         float d=(lower+upper)*.5;
                         float2 sampleUv=SourceUv(aperture,eye,d);
                         if(d>=SAMPLE_TEXTURE2D_LOD(_DepthTex,sampler_DepthTex,saturate(sampleUv),0).r*depth)upper=d;else lower=d;
                     }
                     float2 projected=SourceUv(aperture,eye,(lower+upper)*.5);
-                    // Do not stretch/clamp unknown borders or amplify large pose excursions.
+                    // Permit visible relief, then smoothly reduce only offsets heading into unknown borders.
                     float2 offset=projected-uv;
                     float limit=max(abs(offset.x),abs(offset.y));
-                    offset*=min(1,.018/max(limit,.00001));
-                    float2 border=min(uv,1-uv);
-                    float safe=smoothstep(0,.035,min(border.x,border.y));
+                    offset*=min(1,.08/max(limit,.00001));
+                    float2 border=lerp(uv,1-uv,step(0,offset));
+                    float2 margin=border/max(abs(offset)*1.5,.00001);
+                    float safe=smoothstep(0,1,saturate(min(margin.x,margin.y)));
                     uv+=offset*safe;
                 }
                 half4 result=(SAMPLE_TEXTURE2D(_MainTex,sampler_MainTex,uv)+_TextureSampleAdd)*v.color;

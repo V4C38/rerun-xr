@@ -77,7 +77,7 @@ namespace RerunXR.Presentation
         public bool TimelineRevealComplete=>panelMotion!=null&&panelMotion.Visibility==WorkspaceVisibility.Shown;
         float openingStableSeconds;
         public bool OpeningComplete=>openingStableSeconds>=.2f&&!motion.TutorialPanelsHeld;
-        bool OpeningSurfacesReady=>motion.PanelsReady&&TimelineRevealComplete&&PanelWindowController.Windows.Where(w=>!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&!w.Closed&&!w.Minimized).All(w=>w.Target.GetComponent<MotionSystem>()?.Visibility!=WorkspaceVisibility.Opening);
+        bool OpeningSurfacesReady=>motion.PanelsReady&&(!motion.TimelineRequired||TimelineRevealComplete)&&PanelWindowController.Windows.Where(w=>!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&!w.Closed&&!w.Minimized).All(w=>w.Target.GetComponent<MotionSystem>()?.Visibility!=WorkspaceVisibility.Opening);
         public bool Loading => Session?.LocalBuffering==true || (Session != null && Session.SubscribedViews.Count > 0 && Session.Timeline.Current.mode != "playing" && !(Session.IsLocal ? Session.LocalPresentationCoversCursor : Session.Scene.MatchesCursor(Session.Timeline.Current.timeline, Session.Timeline.Current.t))) || dirty || (Session != null && Session.PresentationSceneRevision != appliedSceneRevision) || VideoPending;
         long appliedSceneRevision;
         long meshSceneRevision=-1;
@@ -263,7 +263,7 @@ namespace RerunXR.Presentation
         }
         void Update()
         {
-            motion.TutorialPanelsHeld=Onboarding?.HoldTutorialPanels??false;
+            motion.TutorialPanelsHeld=Onboarding?.HoldTutorialPanels??false;motion.TimelineRequired=Onboarding?.TimelineEligible??true;
             UpdateLocalReplay();
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
@@ -419,14 +419,14 @@ namespace RerunXR.Presentation
                             }
                         }
                         if (!first) {
-                        if(activeExample?.SpatialFit is Bounds completeBounds)bounds=completeBounds;
+                        var presentationCenter=activeExample?.SpatialFit?.center??bounds.center;
                         sourceBounds = bounds; haveSourceBounds = true;
                         var extent = Mathf.Max(.01f,FitExtent(bounds));
                         // Calibration/markers can precede the map. Expand the initial fit when
                         // substantial spatial data arrives, without resetting ordinary updates.
-                        if (!hasFittedGeometry || (activeExample?.SpatialFit==null&&!motion.manipulating && extent > fittedExtent * 1.5f)) {
+                        if (!hasFittedGeometry || (!motion.manipulating && extent > fittedExtent * 1.5f)) {
                             workspaceBounds = bounds; haveWorkspaceBounds = true;
-                            points.recordingCenter = bounds.center;
+                            points.recordingCenter = presentationCenter;
                             sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
                             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
                             motion.SetInitialScale(Mathf.Min(1, .6f / extent)*InitialExampleScale);
@@ -471,7 +471,7 @@ namespace RerunXR.Presentation
                 if(NetworkRecovery)panelMotion.requested=true;
                 else if (Ready && fitted)
                 {
-                    panelMotion.requested = motion.PanelsReady&&!motion.TutorialPanelsHeld;
+                    panelMotion.requested = motion.PanelsReady&&!motion.TutorialPanelsHeld&&motion.TimelineRequired;
                     panelMotion.ConfigureChoreography(MotionRole.Timeline, 0, PanelMotion.ActivePanelCount(motion));
                 }
                 else panelMotion.requested=false;
@@ -811,7 +811,7 @@ namespace RerunXR.Presentation
         public void FitScene()
         {
             if (!haveSourceBounds) return;
-            workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = sourceBounds.center;
+            workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = activeExample?.SpatialFit?.center??sourceBounds.center;
             var extent = Mathf.Max(.01f, FitExtent(sourceBounds));
             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
             motion.SetInitialScale(Mathf.Min(1,.6f/extent)*InitialExampleScale);

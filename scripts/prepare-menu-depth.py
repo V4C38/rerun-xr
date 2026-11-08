@@ -26,8 +26,8 @@ OUTPUT = RESOURCES / 'RerunXR/MenuDepth'
 CODE_REVISION = 'a561b849ebae10a6f5ef49e26c83cbbcd36c71bf'
 MODEL_REVISION = '03876f8651c73a60fe4c2c48294e09fcb6838fcf'
 WEIGHT_SHA256 = '715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378'
-SOURCES = [('MenuHero', 'RerunXR/Brand/MenuHero', '.jpg', .020),
-           *[(name, 'RerunXR/Examples/' + name, '.png', .008)
+SOURCES = [('MenuHero', 'RerunXR/Brand/MenuHero', '.jpg', .150),
+           *[(name, 'RerunXR/Examples/' + name, '.png', .080)
              for name in ('go2-moving', 'arkit-scenes', 'dicom-mri', 'urdf')]]
 
 

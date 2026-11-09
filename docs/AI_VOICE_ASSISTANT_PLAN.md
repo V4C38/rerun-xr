@@ -668,3 +668,25 @@ commit; no secrets, compiler outputs, or disposable frames enter Git.
   and [vision/motion guidance](https://developer.apple.com/videos/play/wwdc2023/10078/).
   These inform interaction design; Siri's private animation algorithm is not an
   implementation dependency.
+
+
+## Accepted narrator review refinements — November 9
+
+These refinements supersede earlier voice/label/movement details where they differ.
+
+- Use a calm, soft female voice for both authored and dynamic speech. Compare
+  actual local-model output before selecting the final profile; male Onyx is
+  rejected. Keep local speech and verify real Android API compatibility.
+- Persistent descriptive labels such as Unitree Go2 and Camera remain visible
+  without automatic narration or focus takeover. Instructional highlights and
+  explicit assistant responses retain their intended narration.
+- Preserve the approved text-reading sweep and its timing. Other travel should
+  move less: keep a legal current position after cues, suppress minor target
+  jitter and incidental changes, and glide slowly into genuinely new focus.
+  Explicit user focus and urgent visibility/UI safety still take precedence.
+- Keep the orb's shell persistent while its interior moves independently with
+  slow counter-rotating currents, gentle breathing and restrained speech pulses.
+  Reduced Motion freezes this decorative animation.
+- Voice starts the primary text reveal from the actual PCM playback receipt;
+  orb arrival never delays it. Text uses a restrained blended character reveal
+  and a smooth exit. A compact review still demonstrates the complete tutorial.

@@ -102,11 +102,16 @@ For a milestone or large change, follow this order:
 
 # Review media for user-review builds
 
-- Put the current walkthrough, selected screenshots and review metadata directly
-  in `/Volumes/M2_EXT_1/Development/Review Data`. Do not create review subfolders.
+- Keep walkthroughs and other review videos directly in
+  `/Volumes/M2_EXT_1/Development/Review Data`, with `index.html` at the top level.
+  Put voice auditions in `voice/`, selected images in `screenshots/`, and review
+  metadata, logs and supporting evidence in `metadata/`. Preserve the existing
+  `soundscape/` collection. This organization follows the user's latest review
+  preference and supersedes the previous flat-folder rule.
   On each completed review, replace the usual `walkthrough.mp4` and remove obsolete
-  review files and folders after checking they are unused. Internal test builds
-  do not require new review media.
+  review files after checking they are unused. Keep index/media links and hash
+  binding compatible with the organized layout. Internal test builds do not
+  require new review media.
 - When the user requests video without an APK, run `scripts/dev run -- python3
   scripts/create-review.py --video-only --keep-staging`. Do not build an APK.
   Bind the inspected runtime and video hashes; APK checks apply only to APK reviews.

@@ -11,11 +11,11 @@ def main():
  if importlib.util.find_spec('websockets') is None:
   return subprocess.call([str(Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])/'Caches/python/rgbd-verification/bin/python'),__file__,*sys.argv[1:]])
  dev=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT']);builds=Path(os.environ['RERUN_XR_BUILDS']);output=dev/'Review Data';stage=builds/'playthrough-capture';project=Path('clients/unity').resolve()
- review=json.loads((output/'review.json').read_text());commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
+ media=load('playthrough_identity','scripts/create-review.py');review=json.loads(media.review_meta_path(output,'review.json').read_text());commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
  if not args.draft:assert not subprocess.check_output(['git','status','--porcelain'],text=True).strip(),'Commit changes before binding or recording'
- helper=load('playthrough_snapshot','scripts/verify-image-owners.py');media=load('playthrough_identity','scripts/create-review.py');identity=media.runtime_identity(project)
+ helper=load('playthrough_snapshot','scripts/verify-image-owners.py');identity=media.runtime_identity(project)
  if args.bind_commit:
-  metadata=json.loads((output/'playthrough.json').read_text());assert identity==json.loads((output/'playthrough-runtime.json').read_text()),'Runtime differs from the inspected recording'
+  metadata=json.loads(media.review_meta_path(output,'playthrough.json').read_text());assert identity==json.loads(media.review_meta_path(output,'playthrough-runtime.json').read_text()),'Runtime differs from the inspected recording'
   assert metadata['video_sha256']==hashlib.sha256((output/'playthrough.mp4').read_bytes()).hexdigest(),'Inspected video changed'
   commit_time=int(subprocess.check_output(['git','show','-s','--format=%ct','HEAD'],text=True));before_commit=commit_time>=int((output/'playthrough.mp4').stat().st_mtime)
   if not metadata.get('commit_bound'):assert before_commit,'Inspect the recording before the final commit'
@@ -27,10 +27,10 @@ def main():
     path=project/relative
     if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'}:assert qualified.get(str(path))==value,f'APK runtime differs: {relative}'
    metadata.update(apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True)
-  metadata.update(commit=commit,commit_bound=True);(output/'playthrough.json').write_text(json.dumps(metadata,indent=2)+'\n');print(json.dumps(metadata,indent=2));return 0
+  metadata.update(commit=commit,commit_bound=True);media.write_review_json(output,'playthrough.json',metadata);print(json.dumps(metadata,indent=2));return 0
  if not args.draft:
   assert review.get('commit_bound') and review['commit']==commit,'Bind the main review to the final commit first'
-  assert identity==json.loads((output/('captured-runtime.json' if review.get('video_only') else 'qualified-runtime.json')).read_text())
+  assert identity==json.loads(media.review_meta_path(output,'captured-runtime.json' if review.get('video_only') else 'qualified-runtime.json').read_text())
  stage.mkdir();inventory=helper.snapshot(project,stage/'source-backup')
  config=json.loads((Path.home()/'.config/rerun-xr/workspace.json').read_text());editor=dev/'Applications/Unity'/config['unity_version']/'Unity.app/Contents/MacOS/Unity'
  try:
@@ -47,8 +47,8 @@ def main():
  subprocess.run(['ffmpeg','-v','error','-i',str(video),'-f','null','-'],check=True)
  video.replace(output/'playthrough.mp4');video=output/'playthrough.mp4'
  metadata=dict(commit=None if args.draft else commit,capture_base_commit=commit,commit_bound=not args.draft,duration_seconds=duration,capture='Unity production rendering with paced scripted gestures and smooth camera motion; not physical-headset footage',video_sha256=hashlib.sha256(video.read_bytes()).hexdigest(),apk_sha256=None if args.draft else review['apk_sha256'],chapters=capture['chapters'],tutorial_completed=True,arkit_scene_rendered=True)
- (output/'playthrough-runtime.json').write_text(json.dumps(identity,indent=2)+'\n')
- (output/'playthrough.json').write_text(json.dumps(metadata,indent=2)+'\n')
+ media.write_review_json(output,'playthrough-runtime.json',identity)
+ media.write_review_json(output,'playthrough.json',metadata)
  index=output/'index.html';index.write_text(re.split(r'<h2>Short tutorial and ARKit playthrough',index.read_text(),maxsplit=1)[0]+'<h2>Short tutorial and ARKit playthrough</h2><video controls src="playthrough.mp4" style="width:100%"></video>')
  print(json.dumps(metadata,indent=2))
 if __name__=='__main__':sys.exit(main())

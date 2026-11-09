@@ -25,6 +25,32 @@ def digest(path: Path) -> str:
 def source_path(args, entry):
     return args.datasets / ('m2' if entry['id'] == 'go2-moving' else 'public-examples/' + VERSION) / (entry['source'] + '.rrd')
 
+def prepare_semantic_companion(args, entry, package):
+    """Always bind semantic preparation to the final immutable playback manifest.
+
+    Companions stay external; APK catalogues carry their identities for the
+    paired query host. No source RRD or Python/SQLite runtime is added to Unity.
+    """
+    if getattr(args, 'semantic_mode', 'auto') == 'off':
+        return None
+    sys.path.insert(0, str(args.repository))
+    from assistant.semantic import prepare_semantics, SemanticStore
+    from assistant.semantic.jobs import enqueue_semantic_job, semantic_cache_path
+    from assistant.semantic.trajectories import prepare_known_trajectory
+    identity = digest(package / 'manifest.json')
+    trajectory_paths = prepare_known_trajectory(package, source_path(args, entry), args.preparer, args.cache)
+    output = semantic_cache_path(package, trajectory_paths)
+    if not output.exists():
+        prepare_semantics(package, output, source_path=source_path(args, entry), allow_preview=True, trajectory_paths=trajectory_paths)
+    job_id = enqueue_semantic_job(package, source_path(args, entry))
+    with SemanticStore(output, package) as store:
+        return dict(semantic_manifest_sha256=digest(output / 'manifest.json'),
+                    semantic_status=store.manifest['semantic_status'],
+                    semantic_profile=store.manifest['profile'],
+                    semantic_transport='paired_host',
+                    semantic_job_id=job_id,
+                    semantic_source_verified=store.manifest['source_verified'])
+
 def fetch(args):
     manifest = json.load(urllib.request.urlopen(f'https://app.rerun.io/version/{VERSION}/examples_manifest.json', timeout=30))
     catalog = {entry['name']: entry for entry in manifest}
@@ -62,6 +88,7 @@ def prepare(args):
                 raise ValueError('Existing output lacks its original-source reference gate: ' + str(output))
             if entry['id'] == 'dicom-mri':
                 attach_mri_tensor(args)
+            prepare_semantic_companion(args, entry, output)
             continue
         profile = args.repository / 'profiles' / ({'dicom-mri': 'pico-mri-example.json', 'arkit-scenes': 'pico-arkit-example.json'}.get(entry['id'], 'pico-replay-v1.json'))
         command = [str(args.preparer), 'export', '--file', str(source_path(args, entry)), '--profile', str(profile), '--output', str(output), '--cache', str(args.cache), '--scratch', str(args.output / (entry['id'] + '-scratch')), '--timeline', entry['timeline'], '--memory-mib', '2048', '--allow-diagnostics', '--verify-reference']
@@ -73,6 +100,7 @@ def prepare(args):
         subprocess.run(command, check=True)
         if entry['id'] == 'dicom-mri':
             attach_mri_tensor(args)
+        prepare_semantic_companion(args, entry, output)
 
 def checked_files(package: Path):
     manifest = json.loads((package / 'manifest.json').read_text())
@@ -200,6 +228,9 @@ def bundle(args):
     for entry in EXAMPLES:
         package = args.output / entry.get('package', entry['id'])
         manifest, files = checked_files(package)
+        # Fit and authored ARKit presentation can change the playback manifest;
+        # prepare after those changes rather than publishing a stale binding.
+        semantic = prepare_semantic_companion(args, entry, package)
         if manifest['source_sha256'] != entry['sha256']:
             raise ValueError('Prepared example came from a different original: ' + entry['id'])
         if entry['id'] == 'dicom-mri' and 'large_volume_f16' not in manifest['required_features']:
@@ -249,7 +280,7 @@ def bundle(args):
             raise ValueError('Required actual example thumbnail is missing: ' + str(thumbnail))
         total += target.stat().st_size
         fit=json.loads((package/'presentation/spatial-fit.json').read_text()) if (package/'presentation/spatial-fit.json').exists() else None
-        result.append(dict(spatial_fit=fit,id=entry['id'], title=entry['title'], description=entry['description'], thumbnail_resource='RerunXR/Examples/' + entry['id'], archive_file=target.name, archive_bytes=target.stat().st_size, archive_sha256=digest(target), unpacked_bytes=unpacked, manifest_sha256=digest(package / 'manifest.json'), duration_seconds=duration, preview=not manifest['complete'], source_sha256=entry['sha256']))
+        result.append(dict(spatial_fit=fit,id=entry['id'], title=entry['title'], description=entry['description'], thumbnail_resource='RerunXR/Examples/' + entry['id'], archive_file=target.name, archive_bytes=target.stat().st_size, archive_sha256=digest(target), unpacked_bytes=unpacked, manifest_sha256=digest(package / 'manifest.json'), duration_seconds=duration, preview=not manifest['complete'], source_sha256=entry['sha256'], **(semantic or {})))
         print(entry['id'], target.stat().st_size, 'archive bytes;', unpacked, 'unpacked bytes', flush=True)
     base = args.base_apk.stat().st_size
     # Leave measurable headroom for the small UI/assets change; the final APK guard is authoritative.
@@ -313,6 +344,7 @@ def main():
     root = Path(os.environ.get('RERUN_XR_BUILDS', '/Volumes/M2_EXT_1/Development/Builds'))
     parser.add_argument('--output', type=Path, default=root / 'standalone/ui-usability-20261024')
     parser.add_argument('--datasets', type=Path, default=Path(os.environ.get('RERUN_XR_DATASETS', '/Volumes/M2_EXT_1/Development/Datasets')))
+    parser.add_argument('--semantic-mode', choices=('auto', 'off'), default='auto', help='Prepare source-bound semantic companions during prepare/bundle; off is an explicit diagnostic bypass')
     parser.add_argument('--cache', type=Path, default=root / 'standalone/host-verification-cache')
     parser.add_argument('--preparer', type=Path, default=Path(os.environ.get('CARGO_TARGET_DIR', str(root / 'cargo'))) / 'debug/rerun-xr-prepare')
     parser.add_argument('--only', choices=[entry['id'] for entry in EXAMPLES])

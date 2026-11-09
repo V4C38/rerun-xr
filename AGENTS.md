@@ -131,3 +131,10 @@ For a milestone or large change, follow this order:
 - Inspect the selected screenshots and the encoded video before handing them
   over. Remove disposable raw capture frames after the review video is verified,
   while preserving the review package and its build provenance.
+
+# Emulator approval
+
+- Do not start or run the PICO/Android emulator without the user's explicit
+  approval. General implementation or verification requests do not grant that
+  approval. Use host tests, compilation and Unity software rendering when emulator
+  approval has not been given, and report device runtime qualification separately.

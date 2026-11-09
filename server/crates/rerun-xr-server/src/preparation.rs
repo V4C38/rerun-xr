@@ -565,6 +565,18 @@ impl PreparationSource {
         paths: Vec<(u32, String)>,
         operation: impl FnOnce(&mut rerun_xr_ingest::StoreHub, &str) -> Result<T>,
     ) -> Result<T> {
+        self.with_component_snapshot_options(timeline, window, paths, false, operation)
+            .await
+    }
+
+    async fn with_component_snapshot_options<T>(
+        &mut self,
+        timeline: &str,
+        window: [i64; 2],
+        paths: Vec<(u32, String)>,
+        spatial: bool,
+        operation: impl FnOnce(&mut rerun_xr_ingest::StoreHub, &str) -> Result<T>,
+    ) -> Result<T> {
         use rerun_xr_ingest::paging::{
             plan::{PageEntity, PagePlan},
             snapshot::PageCache,
@@ -612,7 +624,7 @@ impl PreparationSource {
                 .iter()
                 .map(|(_, path)| PageEntity {
                     path: path.clone(),
-                    spatial: false,
+                    spatial,
                     range: Some(window),
                     sample_times: vec![],
                 })
@@ -828,6 +840,34 @@ impl PreparationSource {
         self.owner
             .source()
             .map(|source| source.source_sha256.clone())
+    }
+    /// Original source placements across a bounded window; no render-rate clock scope.
+    pub async fn pose_trajectory(
+        &mut self,
+        timeline: &str,
+        window: [i64; 2],
+        path: &str,
+        maximum_gap: i64,
+    ) -> Result<Value> {
+        let entity = self.recording["entities"]
+            .as_array()
+            .context("Missing pose source inventory")?
+            .iter()
+            .find(|e| e["path"] == path)
+            .context("Unknown pose source entity")?;
+        let index = u32::try_from(
+            entity["entity_idx"]
+                .as_u64()
+                .context("Invalid pose entity identity")?,
+        )?;
+        self.with_component_snapshot_options(
+            timeline,
+            window,
+            vec![(index, path.to_owned())],
+            true,
+            |hub, store| hub.pose_trajectory(store, timeline, path, window, maximum_gap),
+        )
+        .await
     }
     pub fn recording(&self) -> &Value {
         &self.recording

@@ -9,7 +9,11 @@ import hashlib
 def source_identity():
     roots=[Path('clients/unity/Assets/RerunXRUnityClient'),Path('clients/unity/Packages/com.rerunxr.client/Runtime'),Path('clients/dotnet/RerunXRClient.Tests')]
     paths=[path for root in roots for path in root.rglob('*') if path.is_file() and not any(part in {'bin','obj'} for part in path.parts) and ('Resources' in path.parts or 'Settings' in path.parts or path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc','.asmdef'} or path.name.endswith(('.cs.meta','.shader.meta','.compute.meta','.java.txt')))]
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py')]
+    speech = Path('clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib')
+    paths += [path for path in speech.rglob('*') if path.is_file()]
+    speech_runtime = Path('clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar')
+    if speech_runtime.is_file(): paths.append(speech_runtime)
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -35,6 +39,9 @@ def main():
         if not python.is_file():raise RuntimeError('Android verification requires the installed websocket-enabled verification Python')
         print('Using installed verification Python for Android source guards',flush=True)
         return subprocess.call([str(python),__file__,*sys.argv[1:]])
+    if args.android:
+        # Materialize the verified native runtime before hashing final APK inputs.
+        subprocess.run([sys.executable,'scripts/prepare-local-speech.py'],check=True)
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
     initial_source=source_identity()
@@ -88,8 +95,9 @@ def main():
             apk=output/'android/audio/rerun-xr-replay.apk'
             subprocess.run([sys.executable,'scripts/verify-audio-package.py','--apk',str(apk),'--build-log',str(log)],check=True)
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
+            subprocess.run([sys.executable,'scripts/verify-speech-package.py','--apk',str(apk),'--output',str(output/'speech-package.json')],check=True)
             with (output/'bundled-apk.json').open('w') as receipt:
-                subprocess.run([sys.executable,'scripts/prepare-bundled-examples.py','verify-apk','--apk',str(apk)],check=True,stdout=receipt)
+                subprocess.run([sys.executable,'scripts/prepare-bundled-examples.py','verify-apk','--apk',str(apk),'--output',str(root/'Builds/standalone/ui-usability-20261024')],check=True,stdout=receipt)
             import zipfile
             with zipfile.ZipFile(apk) as package:
                 metadata=package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')

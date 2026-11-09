@@ -27,7 +27,12 @@ def digest(path):
 def runtime_identity(project):
     roots = [project / 'Assets/RerunXRUnityClient' / name for name in ('Runtime', 'Resources', 'Shaders')]
     roots.append(project / 'Packages/com.rerunxr.client/Runtime')
-    return {str(p.relative_to(project)): digest(p) for root in roots for p in root.rglob('*') if p.is_file()}
+    roots.append(project / 'Assets/Plugins/Android/RerunXRSpeech.androidlib')
+    files = [p for root in roots for p in root.rglob('*') if p.is_file()]
+    speech_runtime = project / 'Assets/Plugins/Android/rerunxr-sherpa.aar'
+    if speech_runtime.is_file():
+        files.append(speech_runtime)
+    return {str(p.relative_to(project)): digest(p) for p in sorted(set(files))}
 
 
 def remove_old_review(output, screenshots, video_only):
@@ -91,7 +96,7 @@ def main():
         assert runtime_identity(project)==expected, 'Runtime differs from the inspected walkthrough'
         if not review.get('video_only'):assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
         assert digest(output/'walkthrough.mp4')==review['video_sha256'], 'Walkthrough changed after capture'
-        paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']
+        paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']+['clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib','clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar.meta']
         assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
         review['commit']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
         commit_time=int(subprocess.check_output(['git','show','-s','--format=%ct','HEAD'],text=True))

@@ -1,0 +1,11 @@
+# Optional host worker; keep outside the headset/APK and generic broker runtime.
+# Python 3.12 with the official legacy Keras distribution for pinned SynthSeg v1.
+tensorflow==2.16.2
+tf-keras==2.16.0
+numpy==1.26.4
+nibabel==5.3.2
+scipy==1.13.1
+h5py==3.12.1
+matplotlib==3.9.4
+scikit-image==0.25.2
+fast-simplification==0.1.12

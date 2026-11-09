@@ -12,6 +12,9 @@ namespace RerunXR.Presentation
         sealed class Slot {public AudioVoiceController Controller;public AudioSource Source;public AudioClip Clip;public bool Audible,UserMuted;public float UserGain=1;public long TargetTicks;}
         readonly Dictionary<PresentationKey,Slot> voices=new Dictionary<PresentationKey,Slot>();
         readonly Dictionary<ulong,PcmTile> tiles=new Dictionary<ulong,PcmTile>();
+        public float ExternalGain{get;private set;}=1;
+        /// <summary>Assistant capture/narration gain, separate from user gain, mute, and device-playback policy.</summary>
+        public void SetExternalGain(float gain){if(float.IsNaN(gain)||float.IsInfinity(gain))throw new ArgumentException("Invalid audio gain");gain=Mathf.Clamp01(gain);if(ExternalGain==gain)return;ExternalGain=gain;foreach(var slot in voices.Values)slot.Source.volume=slot.Audible?gain:0;}
         bool devicePlayback=true;public bool DevicePlayback{get=>devicePlayback;set{if(devicePlayback==value)return;devicePlayback=value;foreach(var slot in voices.Values){if(value&&slot.Audible){RestartClip(slot);slot.Source.Play();}else slot.Source.Stop();}}}
         public int PlayingVoiceCount=>voices.Values.Count(v=>v.Audible);public int StreamingClipCount=>voices.Values.Count(v=>v.Clip!=null);
         public int VoiceCount=>voices.Count;public int DecodedTileCount=>tiles.Count;public long TileBytes=>tiles.Values.Sum(v=>v.ResidentBytes);
@@ -39,7 +42,7 @@ namespace RerunXR.Presentation
         }
         static void Stop(Slot slot){slot.Source.volume=0;slot.Source.Stop();slot.Audible=false;}
         static void RestartClip(Slot slot){slot.Source.Stop();slot.Source.clip=null;if(slot.Clip!=null)UnityEngine.Object.Destroy(slot.Clip);slot.Controller.Voice.ResetOnNextFill();slot.Clip=AudioClip.Create("Recorded PCM stream",48000,2,48000,true,slot.Controller.Voice.Fill);slot.Source.clip=slot.Clip;}
-        public void Target(AudioTarget target,long receivedTicks){if(voices.TryGetValue(target.Key,out var slot)&&slot.Controller.ApplyTarget(target,receivedTicks)){slot.TargetTicks=receivedTicks;var source=slot.Controller.Source;bool audible=target.PlayingOneX&&source!=null&&target.Time>=source.StartNs&&target.Time<source.EndNs&&!slot.UserMuted&&slot.UserGain>0;if(!audible)Stop(slot);else{if(!slot.Audible){RestartClip(slot);slot.Audible=true;if(DevicePlayback)slot.Source.Play();}slot.Source.volume=1;}}}
+        public void Target(AudioTarget target,long receivedTicks){if(voices.TryGetValue(target.Key,out var slot)&&slot.Controller.ApplyTarget(target,receivedTicks)){slot.TargetTicks=receivedTicks;var source=slot.Controller.Source;bool audible=target.PlayingOneX&&source!=null&&target.Time>=source.StartNs&&target.Time<source.EndNs&&!slot.UserMuted&&slot.UserGain>0;if(!audible)Stop(slot);else{if(!slot.Audible){RestartClip(slot);slot.Audible=true;if(DevicePlayback)slot.Source.Play();}slot.Source.volume=ExternalGain;}}}
         public void SetGain(PresentationKey key,float gain,bool mute){if(voices.TryGetValue(key,out var slot)){slot.Controller.SetGain(gain,mute,Stopwatch.GetTimestamp());slot.UserGain=gain;slot.UserMuted=mute;Stop(slot);}}
         public void SuspendForSeek(){foreach(var slot in voices.Values){slot.Controller.SuspendForSeek();Stop(slot);}}
         public void MuteImmediately(){foreach(var slot in voices.Values){slot.Controller.MuteImmediately();Stop(slot);}}

@@ -1,6 +1,8 @@
 //! Desktop preparation only. This binary never starts the host or creates a socket.
 mod bar_export;
 mod plot_export;
+mod pose_export;
+mod semantic_job;
 mod table_export;
 mod text_export;
 use anyhow::{Context, Result, ensure};
@@ -36,6 +38,7 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Export(Box<Export>),
+    PoseTrajectory(Box<PoseExport>),
     Inspect {
         #[arg(long)]
         package: PathBuf,
@@ -46,6 +49,27 @@ enum Command {
         #[arg(long)]
         deep: bool,
     },
+}
+#[derive(clap::Args)]
+struct PoseExport {
+    #[arg(long)]
+    file: PathBuf,
+    #[arg(long)]
+    package: PathBuf,
+    #[arg(long)]
+    output: PathBuf,
+    #[arg(long)]
+    cache: PathBuf,
+    #[arg(long)]
+    entity: String,
+    #[arg(long)]
+    timeline: String,
+    #[arg(long)]
+    maximum_gap_ticks: i64,
+    #[arg(long, default_value_t = 512)]
+    memory_mib: u64,
+    #[arg(long, default_value_t = 64)]
+    chunk_mib: u64,
 }
 #[derive(clap::Args)]
 struct Export {
@@ -669,10 +693,17 @@ async fn export(args: Export) -> Result<()> {
         }
     }
     fs::rename(&root, &args.output)?;
+    let semantic_job = semantic_job::enqueue(
+        &args.output,
+        &args.file,
+        &identity,
+        &package.manifest.source_sha256,
+        &package.manifest.store_id,
+    )?;
     println!(
         "{}",
         serde_json::to_string_pretty(
-            &json!({"package":args.output,"identity":identity,"complete":false,"hardware_verified":false,"reference_targets":reference_targets,"seconds":started.elapsed().as_secs_f64(),"normalized_plots":query_summary,"normalized_text":text_summary,"normalized_bars":bar_summary,"peak_source_bytes":source_peak.max(source.peak_source_bytes().unwrap_or(0))})
+            &json!({"package":args.output,"identity":identity,"semantic_status":"pending_worker","semantic_job":semantic_job,"complete":false,"hardware_verified":false,"reference_targets":reference_targets,"seconds":started.elapsed().as_secs_f64(),"normalized_plots":query_summary,"normalized_text":text_summary,"normalized_bars":bar_summary,"peak_source_bytes":source_peak.max(source.peak_source_bytes().unwrap_or(0))})
         )?
     );
     Ok(())
@@ -682,6 +713,7 @@ async fn export(args: Export) -> Result<()> {
 async fn main() -> Result<()> {
     match Args::parse().command {
         Command::Export(args) => export(*args).await,
+        Command::PoseTrajectory(args) => pose_export::export(*args).await,
         Command::Inspect { package } => {
             let reader = open_package(&package)?;
             println!(

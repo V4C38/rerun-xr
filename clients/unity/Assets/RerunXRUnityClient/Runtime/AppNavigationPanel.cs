@@ -112,7 +112,7 @@ namespace RerunXR.Presentation
             position=surface.Filter.Filter(position,Time.realtimeSinceStartupAsDouble,theme.handFilterMinCutoff,theme.handFilterBeta,theme.handFilterDerivativeCutoff);
             surface.Position=position;surface.Rotation=Quaternion.LookRotation(-normal,up);surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;
         }
-        void Activate(){if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
+        void Activate(){NarratorCoordinator.Active?.UserInteraction();if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
         bool Hit(Surface surface,Ray ray,out float distance)
         {
             distance=0;return surface!=null&&surface.Visible&&surface.Reveal.Interactive&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));

@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="io.rerun.xr.assistant">
+  <uses-permission android:name="android.permission.RECORD_AUDIO" />
+  <uses-feature android:name="android.hardware.microphone" android:required="false" />
+  <application>
+    <service android:name="io.rerun.xr.assistant.LocalSpeechService" android:exported="false" android:process=":assistant" />
+  </application>
+</manifest>

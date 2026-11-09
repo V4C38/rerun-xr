@@ -40,6 +40,7 @@ mod panel_query;
 #[cfg(feature = "ros")]
 pub mod pose_fixture;
 pub mod pose_options;
+pub mod pose_trajectory;
 #[cfg(feature = "ros")]
 mod posed_solids;
 #[cfg(feature = "ros")]

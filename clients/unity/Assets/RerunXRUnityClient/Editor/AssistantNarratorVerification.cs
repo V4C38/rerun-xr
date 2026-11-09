@@ -1,0 +1,75 @@
+#if UNITY_EDITOR
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client.Assistant;
+using RerunXR.Presentation;
+using TMPro;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace RerunXR.Spikes.Editor
+{
+    /// <summary>Production renderer qualification. Speech envelope and chart inputs are explicitly software fixtures.</summary>
+    public static class AssistantNarratorVerification
+    {
+        const BindingFlags Fields=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+        static void Need(bool condition,string message){if(!condition)throw new InvalidOperationException("Assistant presentation: "+message);}
+        static void VerifyNarrationReceipts(NarratorCoordinator narrator,JObject report)
+        {
+            // Explicit software receipt fixture. No native voice, PCM, or headset claim.
+            var previous=SynchronizationContext.Current;SynchronizationContext.SetSynchronizationContext(null);
+            try{
+                var stamp=narrator.Coordinator.Stamp;var cue=new NarrationCue("fixture:exact-voice","English receipt fixture",NarrationSource.AgentResponse);var pending=narrator.SpeakCueAsync(stamp,cue,CancellationToken.None);
+                Need(!pending.IsCompleted,"synthesis acceptance completed narration task");Need(narrator.Coordinator.TrySpeechPlaybackStarted(stamp,cue.Id),"playback receipt fixture rejected");Need(!pending.IsCompleted,"playback start completed narration task");Need(narrator.Coordinator.TryFinishSpeech(stamp,cue.Id),"completion receipt fixture rejected");Need(SpinWait.SpinUntil(()=>pending.IsCompleted,1000)&&pending.GetAwaiter().GetResult(),"exact completed cue did not resolve narration task");
+                using var canceled=new CancellationTokenSource();stamp=narrator.Coordinator.Stamp;var old=narrator.SpeakCueAsync(stamp,new NarrationCue("fixture:old-voice","Canceled receipt fixture",NarrationSource.AgentResponse),canceled.Token);canceled.Cancel();Need(SpinWait.SpinUntil(()=>old.IsCompleted,1000)&&old.IsCanceled,"caller cancellation did not cancel narration task");
+                narrator.UserInteraction();var newerStamp=narrator.Coordinator.Stamp;var newer=narrator.SpeakCueAsync(newerStamp,new NarrationCue("fixture:new-voice","Newer receipt fixture",NarrationSource.AgentResponse),CancellationToken.None);narrator.SendMessage("Update");Need(narrator.Coordinator.State.ActiveSpeech?.Id=="fixture:new-voice","stale cancellation canceled newer cue");
+                var rejected=narrator.SpeakCueAsync(newerStamp,new NarrationCue("fixture:busy-voice","No queue fixture",NarrationSource.AgentResponse),CancellationToken.None);Need(rejected.IsCompleted&&!rejected.GetAwaiter().GetResult(),"busy narration queued another cue");narrator.UserInteraction();Need(SpinWait.SpinUntil(()=>newer.IsCompleted,1000)&&newer.IsCanceled,"intent supersession did not cancel narration task");report["exact_narration_completion_software_fixture"]=true;
+            }finally{SynchronizationContext.SetSynchronizationContext(previous);}
+        }
+        public static void Run()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene,NewSceneMode.Single);
+            string output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"assistant-presentation");Directory.CreateDirectory(output);
+            var cameraObject=new GameObject("Assistant qualification camera",typeof(Camera));cameraObject.tag="MainCamera";var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=(1<<29)|(1<<NarrativeBackdropFeature.Layer);camera.fieldOfView=60;camera.aspect=1.6f;camera.nearClipPlane=.01f;camera.farClipPlane=10;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.04f,.05f,.065f);
+            var root=new GameObject("Assistant production presentation");var theme=ScriptableObject.CreateInstance<RerunTheme>();var owner=root.AddComponent<WorkspacePresenter>();owner.enabled=false;owner.theme=theme;owner.view=camera;
+            var narrator=root.AddComponent<NarratorCoordinator>();typeof(WorkspacePresenter).GetProperty("AssistantNarrator").SetValue(owner,narrator);narrator.Initialize(owner);
+            var target=new RenderTexture(1440,900,24);target.Create();var pixels=new Texture2D(1440,900,TextureFormat.RGB24,false);camera.targetTexture=target;
+            var report=new JObject{["scope"]="actual Unity production render; simulated audio envelope, availability/receipt policy and chart fixtures; no speech synthesis, headset or scientific-anatomy claim",["captures"]=new JArray()};
+            void Advance(float envelope=0){for(int i=0;i<60;i++)narrator.AdvanceVisuals(.02f,envelope);}
+            void Capture(string name){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;foreach(var narrative in root.GetComponentsInChildren<NarrativeScreen>(true))NarrativeBackdropFeature.SetLayer(narrative.transform);foreach(var brush in root.GetComponentsInChildren<NarrativeBrushVolume>(true)){brush.SendMessage("OnEnable",SendMessageOptions.DontRequireReceiver);brush.RefreshVisibility();}Canvas.ForceUpdateCanvases();camera.Render();var before=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,target.width,target.height),0,0);pixels.Apply();RenderTexture.active=before;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());((JArray)report["captures"]).Add(name);}
+            try
+            {
+                Need(SpeechLanguagePolicy.Resolve("海马体在这里。","en")=="zh","Mandarin reply selected English voice");Need(SpeechLanguagePolicy.Resolve("海马体 hippocampus","zh")=="zh","mixed anatomy label lost Mandarin preference");Need(SpeechLanguagePolicy.Resolve("The robot is highlighted.","zh")=="en","English reply selected Mandarin voice");narrator.Coordinator.OpenSource(1,null);Advance();Need(narrator.PlacementClear,"idle orb has no legal position");Need(Mathf.Abs(narrator.SphereScale-1)<.001f,"idle scale");Capture("idle");
+                var ray=new Ray(camera.transform.position,(narrator.SpherePosition-camera.transform.position).normalized);Need(narrator.Pointer(ray,false,false),"orb does not acquire its visible ray");Advance();Need(Mathf.Abs(narrator.SphereScale-1.15f)<.001f,"hover must be115percent");Capture("hover");narrator.ClearPointer();
+                narrator.Coordinator.BeginListening();Advance();Need(Mathf.Abs(narrator.SphereScale-1.35f)<.001f,"selected must be135percent");Capture("selected-software-state");narrator.Coordinator.Cancel();
+                var cue=new NarrationCue("qualification:audio","Software playback envelope fixture",NarrationSource.AgentResponse);
+                Need(narrator.Coordinator.TryStartSpeech(narrator.Coordinator.Stamp,cue),"speech preparation receipt rejected");Need(narrator.Coordinator.TrySpeechPlaybackStarted(narrator.Coordinator.Stamp,cue.Id),"playback fixture receipt rejected");Advance(.65f);var orb=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");Need(orb.sharedMaterial.GetFloat("_Envelope")>.6f,"speaking envelope was not applied");Capture("speaking-software-envelope");
+                typeof(WorkspacePresenter).GetProperty("ReducedMotion").SetValue(owner,true);Advance(.65f);Need(orb.sharedMaterial.GetFloat("_Envelope")==0&&orb.sharedMaterial.GetFloat("_Motion")==0,"Reduced Motion still animates orb");Capture("reduced-motion");
+                var background=GameObject.CreatePrimitive(PrimitiveType.Cube);background.name="Permitted background occluder fixture";background.transform.SetParent(root.transform,false);background.transform.position=narrator.SpherePosition*.5f;background.transform.localScale=Vector3.one*.15f;var backgroundMaterial=new Material(Shader.Find("Universal Render Pipeline/Unlit"));backgroundMaterial.SetColor("_BaseColor",Color.red);background.GetComponent<MeshRenderer>().sharedMaterial=backgroundMaterial;
+                try{Capture("background-overlap");var projected=camera.WorldToViewportPoint(narrator.SpherePosition);var center=pixels.GetPixel(Mathf.Clamp((int)(projected.x*target.width),0,target.width-1),Mathf.Clamp((int)(projected.y*target.height),0,target.height-1));Need(center.g+center.b>.2f,"nearer permitted background geometry hid the orb");report["background_overlap_visible"]=true;}
+                finally{UnityEngine.Object.DestroyImmediate(background);UnityEngine.Object.DestroyImmediate(backgroundMaterial);}
+                typeof(WorkspacePresenter).GetProperty("ReducedMotion").SetValue(owner,false);narrator.Coordinator.Cancel();
+                narrator.ShowStatus("海马体是大脑的一部分。 你好，欢迎查看记录。",30);Advance();var caption=root.GetComponentsInChildren<TMP_Text>().Single(t=>t.name=="Assistant caption text");caption.ForceMeshUpdate();Need(caption.textInfo.characterInfo.Count(c=>c.character>127&&c.isVisible)>=15,"Chinese caption lacks visible glyphs");Capture("chinese-caption");
+                var screenObject=new GameObject("Purple narration proof",typeof(RectTransform));screenObject.transform.SetParent(root.transform,false);var screen=screenObject.AddComponent<NarrativeScreen>();screen.Initialize(camera,theme);var spoken=new List<string>();Action<NarrativeScreen,long,string> onPrimary=(s,r,text)=>{if(s==screen)spoken.Add(text);};NarrativeScreen.PrimaryPresented+=onPrimary;
+                try{screen.Show("Would you like to take a quick tour?","BUTTON MUST NOT BE SPOKEN",()=>{},body:"SECONDARY COPY MUST NOT BE SPOKEN");typeof(NarrativeScreen).GetField("copyAge",Fields).SetValue(screen,1.2f);screen.SendMessage("LateUpdate");var motion=screen.GetComponent<MotionSystem>();for(int i=0;i<100;i++)motion.EvaluateAt(i*.02);Need(spoken.SequenceEqual(new[]{"Would you like to take a quick tour?"}),"screen narrated buttons or secondary text");Advance();Capture("purple-line-only");Need(NarrativeBrushVolume.RefractionVisible,"narrative renderer lifecycle was not registered");Need(pixels.GetPixels32().Count(c=>c.r>100&&c.b>140&&c.b>c.g+20)>40,"purple primary text produced no visible pixels");var localSpeech=(LocalSpeechClient)typeof(NarratorCoordinator).GetField("speech",Fields).GetValue(narrator);
+                    try{typeof(LocalSpeechClient).GetProperty("Ready").SetValue(localSpeech,true);narrator.SendMessage("Update");Need(!screen.NarrationComplete,"unplayed screen synthesis was declared complete");narrator.UserInteraction();Need(screen.NarrationComplete,"interrupted screen narration permanently blocked introduction");narrator.Coordinator.BeginListening();Need(!screen.NarrationComplete,"introduction advanced during user question");narrator.Coordinator.Cancel();Need(screen.NarrationComplete,"introduction did not resume after user question");report["interrupted_screen_policy_software_fixture"]=true;VerifyNarrationReceipts(narrator,report);}
+                    finally{typeof(LocalSpeechClient).GetProperty("Ready").SetValue(localSpeech,false);}
+                    screen.Show("Let us explore the recording.","Continue",()=>{});typeof(NarrativeScreen).GetField("copyAge",Fields).SetValue(screen,1.2f);screen.SendMessage("LateUpdate");Need(spoken.Count==2&&spoken[1]=="Let us explore the recording.","replacement screen did not publish exact new primary copy");}
+                finally{NarrativeScreen.PrimaryPresented-=onPrimary;screen.HideImmediately();}
+                var subjectPoint=new Vector3(-.18f,.1f,1.2f);var focus=new AssistantFocus("qualification:subject","Subject fixture",AssistantTargetKind.Entity,new AssistantVector3(subjectPoint.x,subjectPoint.y,subjectPoint.z));narrator.SetAnchor(focus.Id,()=>subjectPoint);narrator.SetProtectedSubject(focus.Id,()=>new Bounds(subjectPoint,Vector3.one*.1f));narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,focus,out _);Advance();Need(narrator.PlacementClear,"highlight orb overlaps protected subject");Need(Vector3.Distance(narrator.SpherePosition,subjectPoint)<.45f,"orb did not move beside highlighted subject");Capture("highlight-focus-fixture");
+                var occluder=new GameObject("Full viewport UI exclusion",typeof(RectTransform)).GetComponent<RectTransform>();occluder.position=Vector3.forward;occluder.sizeDelta=new Vector2(5,5);var placement=new NarratorPlacement();placement.Resolve(camera,null,new[]{occluder},.045f,false,.02f);Need(!placement.LastPlacementClear,"blocked viewport illegally allowed UI overlap");UnityEngine.Object.DestroyImmediate(occluder.gameObject);
+                var plotObject=new GameObject("Trusted chart renderer fixture",typeof(RectTransform),typeof(Canvas));plotObject.transform.SetParent(root.transform,false);plotObject.transform.localScale=Vector3.one*.001f;plotObject.transform.position=new Vector3(0,0,1.2f);plotObject.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;var chrome=plotObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Plot,"QUALIFICATION FIXTURE — not recording data",new Vector2(640,420));var chart=new GameObject("Evidence series fixture",typeof(RectTransform),typeof(CanvasRenderer),typeof(AssistantEvidencePlot)).GetComponent<AssistantEvidencePlot>();chart.transform.SetParent(plotObject.transform,false);chart.rectTransform.sizeDelta=new Vector2(510,250);chart.color=theme.selection;chart.SetSamples(new[]{new Vector2(0,0),new Vector2(1,1),new Vector2(2,.2f),new Vector2(3,.4f)},new[]{true,false,true,false});Need(chart.RangeLabel.Contains("3"),"source range label missing");Canvas.ForceUpdateCanvases();var mesh=chart.canvasRenderer.GetMesh();Need(mesh!=null&&mesh.vertexCount==16,"chart failed to preserve explicit gap");foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=28;ReviewPanelCapture.Save(plotObject.transform,new Vector2(640,420),Path.Combine(output,"trusted-chart-renderer-fixture.png"));((JArray)report["captures"]).Add("trusted-chart-renderer-fixture");
+                report["result"]="passed";report["purple_line_only"]=true;report["blocked_viewport_hides_orb"]=true;report["chinese_visible_glyphs"]=true;report["chart_fixture_gap_preserved"]=true;File.WriteAllText(Path.Combine(output,"verification.json"),report.ToString());Debug.Log("RERUN_XR_ASSISTANT_PRESENTATION_PASS "+output);
+            }
+            finally{camera.targetTexture=null;target.Release();UnityEngine.Object.DestroyImmediate(pixels);UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(theme);}
+        }
+    }
+}
+#endif

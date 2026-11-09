@@ -148,6 +148,7 @@ namespace RerunXR.Presentation
             images.CameraAvailable=CameraAvailable;images.CameraRequested += LookThroughCamera;images.FocusRequested += FocusEntity;
             images.SelectionRequested += key => SetSelection(key);
             InitializeConnectivity();
+            InitializeAssistantNarrator();
             if (!string.IsNullOrWhiteSpace(token)&&pairedConnection==null&&Onboarding?.Running!=true) Connect();
         }
         public void Connect() => StartTransportRecovery(false);
@@ -276,10 +277,10 @@ namespace RerunXR.Presentation
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
             UpdateTeleop();
-            if (Onboarding?.Restricted!=true&&Keyboard.current?.spaceKey.wasPressedThisFrame == true) Toggle();
+            if (Onboarding?.Restricted!=true&&Keyboard.current?.spaceKey.wasPressedThisFrame == true) { AssistantNarrator?.UserInteraction(); Toggle(); }
 
-            if (Onboarding?.Restricted!=true&&Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) Scrub(-1);
-            if (Onboarding?.Restricted!=true&&Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) Scrub(1);
+            if (Onboarding?.Restricted!=true&&Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) { AssistantNarrator?.UserInteraction(); Scrub(-1); }
+            if (Onboarding?.Restricted!=true&&Keyboard.current?.rightArrowKey.wasPressedThisFrame == true) { AssistantNarrator?.UserInteraction(); Scrub(1); }
             ObserveTimelineLoop();
             FlushTimeRequest();
             UpdateReplayPreparation();
@@ -470,7 +471,7 @@ namespace RerunXR.Presentation
                 plot.GetComponent<CanvasGroup>().alpha = plotMotion.Opacity;
                 plot.GetComponent<Canvas>().enabled &= plotMotion.Visibility != WorkspaceVisibility.Hidden;
             }
-            UpdateRecordedTextPanels();
+            UpdateAssistantPlotPresentation();UpdateRecordedTextPanels();
             UpdateTensorPanels(); UpdateGraphPanels(); UpdateTablePanels(); UpdateCategoryPanels(); UpdateAudioPanels(); UpdateMaps();
             UpdateLoadGovernor(); UpdateNetworkDelivery();
             if (WorkspacePanels != null) WorkspacePanels.gameObject.SetActive((Ready||NetworkRecovery)&&(motion.Visibility != WorkspaceVisibility.Hidden||NetworkRecovery));

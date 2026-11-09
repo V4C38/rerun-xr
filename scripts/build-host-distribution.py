@@ -21,6 +21,8 @@ def files(root:Path):
    if p.is_file()and not p.is_symlink():yield p
 
 QUALIFICATION_INPUTS=(
+ 'pyproject.toml','assistant/__init__.py','assistant/broker.py','assistant/errors.py',
+ 'assistant/queries.py','assistant/semantic/bundle.py',
  'server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs',
  'scripts/verify-host-distribution.py','scripts/verify-host-install.py','scripts/verify-host-recording.py',
  'scripts/verify-host-public-source.py','scripts/prepare-host-binstall.py','scripts/prepare-isolated-homebrew.py',
@@ -36,9 +38,10 @@ def validate_source_inputs(root:Path):
 def source_inputs(root:Path):
  # Include every standalone installer/source-proof input and the actual CI recipe.
  validate_source_inputs(root)
- for directory in ['server','packaging/host-license-sources','scripts','tests/fixtures']:
+ for directory in ['server','assistant','packaging/host-license-sources','scripts','tests/fixtures']:
   if(root/directory).is_dir():yield from files(root/directory)
- for name in ['README.md','THIRD_PARTY_NOTICES.md','docs/HOST_DISTRIBUTION.md',
+ for name in ['README.md','pyproject.toml','THIRD_PARTY_NOTICES.md','docs/HOST_DISTRIBUTION.md',
+              'docs/AI_VOICE_ASSISTANT_PLAN.md','docs/SEMANTIC_PREPARATION.md',
               'packaging/host-install-tools.json','packaging/host-public-source.json',
               'tests/test_host_distribution.py','.github/workflows/host-distribution.yml']:
   if(root/name).is_file():yield root/name
@@ -60,7 +63,8 @@ def main()->None:
  binary=target/('debug'if args.profile=='dev'else'release')/'rerun-xr-server';assert binary.is_file();native_hash=digest(binary);worker=binary.with_name('rerun-xr-audio-worker');assert worker.is_file();worker_hash=digest(worker);assert subprocess.check_output([str(worker),'--version'],text=True).strip()==f'rerun-xr-audio-worker {version} SDK da3164fcb09437b5b32375460a8626cd3f960ddd'
  metadata=out/'cargo-metadata.json';run(['cargo','metadata','--manifest-path',str(manifest),'--locked','--format-version','1','--filter-platform',triple],cwd=root,env=env,output=metadata)
  legal=root/'server/py/legal';run([sys.executable,str(root/'scripts/build-host-notices.py'),'--metadata',str(metadata),'--lock',str(root/'server/Cargo.lock'),'--output',str(legal),'--supplement',str(root/'packaging/host-license-sources')],cwd=root,env=env)
- snapshot={str(p.relative_to(root)):digest(p)for p in files(root/'server')}
+ snapshot={str(p.relative_to(root)):digest(p)for directory in ['server','assistant'] for p in files(root/directory)}
+ snapshot['pyproject.toml']=digest(root/'pyproject.toml')
  source_hash=hashlib.sha256(json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()).hexdigest()
  stage=Path(tempfile.mkdtemp(prefix='.host-stage-',dir=out));shutil.copytree(legal,stage/'legal')
  for name in ['THIRD_PARTY_NOTICES.md']:

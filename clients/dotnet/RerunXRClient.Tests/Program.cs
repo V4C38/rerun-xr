@@ -2,6 +2,8 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+await AssistantChecks.Run();
+if(args.Length==1&&args[0]=="assistant-only")return;
 DerivedPosePlotChecks.Run();
 ScaleDetentChecks.Run();
 PlaybackLoopChecks.Run();

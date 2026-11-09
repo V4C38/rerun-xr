@@ -4950,6 +4950,7 @@ dependencies = [
  "re_sdk",
  "re_sdk_types",
  "re_video",
+ "reqwest",
  "rerun_xr_adapters",
  "rerun_xr_audio",
  "rerun_xr_connectivity",

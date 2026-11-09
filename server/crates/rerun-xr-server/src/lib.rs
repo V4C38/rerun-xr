@@ -1,4 +1,5 @@
 mod adapters_session;
+mod assistant_gateway;
 mod audio_coordinator;
 mod audio_session;
 mod audio_socket;
@@ -394,8 +395,10 @@ async fn run() -> Result<()> {
     let status_live = live.clone();
     let network_lease: Arc<dyn Send + Sync> = Arc::new((_network_memory, _network_replay_memory));
     let geo_tiles = geo_tiles::configure(&geo_args, paged.clone(), live.clone())?;
+    let assistant_router = assistant_gateway::configured()?;
     let server = rerun_xr_connectivity::server::Server::start(network_config, |binding| {
         binding.gate.retain_network_lease(network_lease.clone());
+        let assistant = assistant_router(binding.gate.clone(), binding.token.expose().into());
         Router::new()
             .route("/ws", get(upgrade))
             .route("/rerun-xr", get(upgrade))
@@ -409,6 +412,7 @@ async fn run() -> Result<()> {
                 auto_layout,
                 live,
             })
+            .merge(assistant)
     })
     .await?;
     if let Some(host) = server.gate.host() {
@@ -953,7 +957,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             .map_err(|_| anyhow::anyhow!("Store lock poisoned"))?
             .catalog()
     };
-    send(&mut socket, json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":if app.live.is_some() {"live"} else {"snapshot"},"state":"ready","reason":null})).collect::<Vec<_>>()})).await?;
+    send(&mut socket, json!({"type":"recordings","recordings":catalog.iter().filter(|r| r.recording).map(|r| json!({"store_id":r.store_id,"name":r.store_id,"source":if app.live.is_some() {"live"} else {"snapshot"},"state":"ready","reason":null,"semantic_preparation":{"state":"preparation_required","code":"semantic_preparation_required","action":"Run rerun-xr-prepare export, then configure assistant.broker --semantic-jobs with allowed input roots"}})).collect::<Vec<_>>()})).await?;
     if let Some(store) = catalog
         .iter()
         .find(|r| r.recording)

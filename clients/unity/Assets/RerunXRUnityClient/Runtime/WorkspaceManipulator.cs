@@ -64,7 +64,7 @@ namespace RerunXR.Presentation
             // Panel grabs must use the same OpenXR aim pose as the visible pointer.
             // Grip positions remain separate for workspace translation and scaling.
             var rayL=ControllerRay(left,l,ql);var rayR=ControllerRay(right,r,qr);
-            if(actions && right.TryGetFeatureValue(CommonUsages.primary2DAxis,out var stick) && Mathf.Abs(stick.x)>.7f)presenter.Scrub(stick.x>0?1:-1);
+            if(actions && right.TryGetFeatureValue(CommonUsages.primary2DAxis,out var stick) && Mathf.Abs(stick.x)>.7f){presenter.AssistantNarrator?.UserInteraction();presenter.Scrub(stick.x>0?1:-1);}
             SubsystemManager.GetSubsystems(hands);var subsystem=hands.Find(h=>h.running);
             var fromHandL=false;var fromHandR=false;
             if(subsystem!=null)
@@ -102,7 +102,7 @@ namespace RerunXR.Presentation
                 PanelGrabAnchor panel=null;float distance=0;bool useLeft=false;
                 if(trackedL && !fromHandL && gripL && PanelMotion.TryTitleHit(rayL,out panel,out distance))useLeft=true;
                 else if(trackedR && !fromHandR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
-                if(panel!=null){Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
+                if(panel!=null){presenter.AssistantNarrator?.UserInteraction();Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
             var hitL=trackedL && (fromHandL?HandGrabCandidate(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && (fromHandR?HandGrabCandidate(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
             Hovered=motion.requested && !Captured && (hitL||hitR);
@@ -116,7 +116,7 @@ namespace RerunXR.Presentation
             if(presenter?.Onboarding?.AllowsWorkspace==false){Release();return;}
             if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
             var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one)GrabStarted?.Invoke();if(both&&!two)ScaleStarted?.Invoke();
+            if(!one){presenter?.AssistantNarrator?.UserInteraction();GrabStarted?.Invoke();}if(both&&!two)ScaleStarted?.Invoke();
             if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){if(mapBase!=null)mapBase.ScaleGatePreview=0;scaleUnlocked=false;detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
             motion.targetPosition=rootStart+center-anchor;
             if(both && pairStart.magnitude>.005f)

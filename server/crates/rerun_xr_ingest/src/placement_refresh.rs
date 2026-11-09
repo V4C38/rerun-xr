@@ -8,6 +8,9 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug)]
 pub struct SpatialPlacement {
     pub path: String,
+    pub root_frame: String,
+    pub source_frame: String,
+    pub dependency_paths: Vec<String>,
     pub sources: Vec<crate::transform_clock::TransformSourceClock>,
     pub root_from_geometry: Option<[f64; 12]>,
     pub reason: Option<String>,
@@ -79,12 +82,18 @@ impl StoreHub {
                 match result {
                     Ok(matrix) => SpatialPlacement {
                         path: path.clone(),
+                        root_frame: format!("{root:?}"),
+                        source_frame: format!("{source:?}"),
+                        dependency_paths: dependencies.iter().map(ToString::to_string).collect(),
                         sources: sources.clone(),
                         root_from_geometry: Some(matrix),
                         reason: None,
                     },
                     Err(error) => SpatialPlacement {
                         path: path.clone(),
+                        root_frame: format!("{root:?}"),
+                        source_frame: format!("{source:?}"),
+                        dependency_paths: dependencies.iter().map(ToString::to_string).collect(),
                         sources: sources.clone(),
                         root_from_geometry: None,
                         reason: Some(error.to_string()),

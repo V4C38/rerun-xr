@@ -927,3 +927,49 @@ credential serialization and must not be logged. No external URL shortener is us
 
 Legacy full credential QR URIs remain accepted. Computer/PIN pairing is unchanged.
 A newer compact QR requires a supporting client; older clients can still pair by PIN.
+
+## Optional assistant HTTP service
+
+The paired TLS listener also accepts `POST /v1/assistant/responses` and
+`POST /v1/assistant/query`. Both require `Authorization: Bearer <paired-token>`;
+legacy loopback hosts accept their existing run token. The server validates the
+paired credential before substituting its private loopback-worker credential.
+Provider API keys and worker credentials never enter the client. These routes do
+not change the WebSocket replay protocol or grant physical robot control.
+
+Without host `RERUN_XR_ASSISTANT_TOKEN` configuration, authenticated requests return
+503 `assistant_not_configured`. The optional worker runs on fixed loopback with
+port `RERUN_XR_ASSISTANT_PORT` (9890 default). Redirects/proxies are disabled. Two
+active forwards and 2 MiB request/response limits bound admission; worker calls
+have a 65-second timeout. Invalid credentials return401, full admission429, and
+unavailable/malformed workers502. Missing OpenAI configuration is an explicit503;
+registered recording queries do not require an OpenAI key.
+
+The model route accepts only `model,input,tools,context`. Context includes exact
+nonnegative integer `source_generation,intent_revision,turn_id,focus_revision`.
+The application injects these fields and validates them after every asynchronous
+operation. The reply preserves context and full provider output, including tool
+call IDs and opaque reasoning items. Model requests cannot override the host
+instructions, change the provider URL, or enable hosted execution tools.
+
+The query route accepts `context,recording_id,operation,arguments`. Hosts register
+source-bound semantic/playback package pairs explicitly. Closed operations are
+`recordings,catalog,coverage,search,inspect,measurement_streams,query_measurements,
+analyze`. Source results include `binding:{source_sha256,replay_manifest_sha256,
+store_id}` and `semantic_revision`; clients compare these against their active
+recording before using evidence. A matching name or source hash does not by
+itself authorize an unregistered recording. Unsupported data/operations are
+explicit failures, not empty observations. Exact source timestamps are decimal
+strings. Command delivery remains distinct from renderer presentation and actual
+narrator audio playback.
+
+`POST /v1/assistant/speech` provisions the local speech pack over the same paired
+TLS gateway. It does not accept model tools or recording paths. The fixed worker
+pack is explicitly configured by `--speech-pack`; its manifest and all inventoried
+files are hash-verified before serving. The manifest operation returns its exact
+base64 bytes and SHA-256. The chunk operation accepts an exact inventoried `path`,
+integer `offset`, and integer `limit` of 1–262144; it returns exact bytes as base64
+with the path, offset and total length. The headset validates the pinned manifest,
+exact lengths and complete file hashes before atomic installation. Speech inference
+remains local, and installed packs work offline. Existing 2 MiB admission and paired
+credential substitution apply; this route requires no OpenAI key.

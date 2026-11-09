@@ -264,8 +264,24 @@ namespace RerunXR.Presentation
         /// <summary>Last production panel route, for input diagnostics.</summary>
         public int LastTargetKind { get; private set; }
         public Ray LastRay { get; private set; }
+        public double LastRayTime { get; private set; }=double.NegativeInfinity;
         public bool LastHeld { get; private set; }
         public int LastSource { get; private set; }
+        /// <summary>Actual SDK-provided hand aim; independent of gaze-and-pinch panel routing.
+        /// No inferred bare-finger pointing gesture is substituted when the SDK aim is invalid.</summary>
+        public bool TryAssistantPointingRay(out Ray ray)
+        {
+            ray=default;if(presenter?.view==null)return false;bool found=false;
+            foreach(var device in UnityEngine.InputSystem.InputSystem.devices){
+                if((device.layout!="PicoAimHand"&&device.layout!="MetaAimHand")||!(device is TrackedDevice tracked)||tracked.isTracked.ReadValue()<.5f||(tracked.trackingState.ReadValue()&3)!=3)continue;
+                var flags=device.TryGetChildControl<UnityEngine.InputSystem.Controls.IntegerControl>("aimFlags");if(flags==null||(flags.ReadValue()&3)!=3)continue;
+                var position=tracked.devicePosition.ReadValue();var rotation=tracked.deviceRotation.ReadValue();var direction=rotation*Vector3.forward;
+                if(float.IsNaN(position.x)||float.IsNaN(position.y)||float.IsNaN(position.z)||float.IsInfinity(position.x)||float.IsInfinity(position.y)||float.IsInfinity(position.z)||direction.sqrMagnitude<.5f||float.IsNaN(direction.sqrMagnitude))continue;
+                var origin=presenter.view.transform.parent;ray=new Ray(ToWorld(position),origin!=null?origin.TransformDirection(direction).normalized:direction.normalized);found=true;
+                if(device.usages.Contains(activeLeft?UnityEngine.InputSystem.CommonUsages.LeftHand:UnityEngine.InputSystem.CommonUsages.RightHand))return true;
+            }
+            return found;
+        }
         public void SubmitRay(Ray ray, bool held, int source = 4)
         {
             if (presenter!=null) Submit(presenter.Timeline,ray,held,source);
@@ -273,7 +289,7 @@ namespace RerunXR.Presentation
         public float NearestUiDistance(Ray ray)
         {
             var wrist=GetComponent<WristTimeline>()?.Panel;
-            float result=float.PositiveInfinity;var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&overview.RaycastDistance(ray,out var overviewDistance))result=overviewDistance;
+            float result=float.PositiveInfinity;if(presenter.AssistantNarrator?.Raycast(ray,out var narratorDistance)==true)result=narratorDistance;var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&overview.RaycastDistance(ray,out var overviewDistance))result=overviewDistance;
             if(presenter.Onboarding?.ExtraRaycast(ray,out var tutorialDistance)==true)result=tutorialDistance;
             if(wrist!=null&&wrist.RaycastDistance(ray,out var wristDistance))result=wristDistance;
             void Hit(bool found,float distance){if(found&&distance>=0&&distance<result)result=distance;}
@@ -303,7 +319,9 @@ namespace RerunXR.Presentation
         }
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
-            LastRay=ray;LastHeld=held;LastSource=source;
+            LastRay=ray;LastRayTime=Time.realtimeSinceStartupAsDouble;LastHeld=held;LastSource=source;
+            var narrator=presenter.AssistantNarrator;
+            if(narrator!=null){bool hit=narrator.Raycast(ray,out var sphereDistance);if(narrator.Captured||!requireInputRelease&&!previousHeld&&hit&&sphereDistance<=NearestUiDistance(ray)+.0001f){narrator.Pointer(ray,held&&!previousHeld,held);LastTargetKind=27;previousHeld=held;previousSource=source;return;}narrator.ClearPointer();if(held&&!previousHeld&&!requireInputRelease)narrator.UserInteraction();}
             var recovery=presenter.NavigationMenu;
             if(recovery?.Interactive==true&&(recovery.Captured||recovery.RaycastDistance(ray,out _))){
                 bool press=held&&!previousHeld&&!requireInputRelease;if(!held)requireInputRelease=false;
@@ -316,7 +334,7 @@ namespace RerunXR.Presentation
             if(wristPanel!=null&&(wristPanel.Captured||!((panel?.Captured)??false)&&wristPanel.RaycastDistance(ray,out var wristHit)&&wristHit<=NearestUiDistance(ray)+.0001f))panel=wristPanel;
             if(panel!=wristPanel)wristPanel?.Release();else presenter.Timeline?.Release();
 
-            if(!held&&presenter.WorkspacePanels!=null){float scroll=source==4&&Mouse.current!=null?Mouse.current.scroll.ReadValue().y:0;if(source==1){var scrollDevice=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);if(scrollDevice.TryGetFeatureValue(CommonUsages.primary2DAxis,out var axis)&&Mathf.Abs(axis.y)>.6f)scroll=axis.y;}if(Mathf.Abs(scroll)>.01f&&Time.unscaledTime>=nextEntityScroll&&(presenter.WorkspacePanels.ScrollAt(ray,scroll>0?-1:1)||presenter.TextPanels.Any(p=>p.ScrollAt(ray,scroll>0?-1:1))||(GetComponent<WorkspaceOverview>()?.ScrollAt(ray,scroll>0?-1:1)??false)))nextEntityScroll=Time.unscaledTime+.12f;}
+            if(!held&&presenter.WorkspacePanels!=null){float scroll=source==4&&Mouse.current!=null?Mouse.current.scroll.ReadValue().y:0;if(source==1){var scrollDevice=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);if(scrollDevice.TryGetFeatureValue(CommonUsages.primary2DAxis,out var axis)&&Mathf.Abs(axis.y)>.6f)scroll=axis.y;}if(Mathf.Abs(scroll)>.01f&&Time.unscaledTime>=nextEntityScroll&&(presenter.WorkspacePanels.ScrollAt(ray,scroll>0?-1:1)||presenter.TextPanels.Any(p=>p.ScrollAt(ray,scroll>0?-1:1))||(GetComponent<WorkspaceOverview>()?.ScrollAt(ray,scroll>0?-1:1)??false))){presenter.AssistantNarrator?.UserInteraction();nextEntityScroll=Time.unscaledTime+.12f;}}
             ControlHover.UpdateAll(ray,held,NearestUiDistance(ray));
             LastRay=ray;LastHeld=held;LastSource=source;PanelWindowController.UpdateHover(ray,NearestUiDistance(ray));
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}

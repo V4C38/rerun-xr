@@ -10,6 +10,7 @@ namespace RerunXR.Presentation
         public static event Action<FeatureAnnotation> LabelPresented;
         public static event Action<FeatureAnnotation> Retired;
         public string Title {get;private set;}
+        public bool NarrateOnPresentation {get;set;}=true;
         public Func<bool> VisibilityConstraint {get;set;}
         public Camera View=>head;
         public bool IsPresented=>requested&&canvas!=null&&canvas.enabled&&group.alpha>=.99f&&shape.enabled&&leader.enabled&&age>=HighlightAnimation.EntranceSeconds;

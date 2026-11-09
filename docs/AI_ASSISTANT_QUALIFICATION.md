@@ -174,3 +174,31 @@ The regenerated33-clip manifest is
 host diagnostics and before-fix recordings are preserved; no recognition aliases
 or thresholds were relaxed. New encoded-review verification and final Android
 packaging remain pending at this checkpoint.
+
+### Calmer travel, living interior and persistent-label silence
+
+User review rejected the Onyx voice and requested a different TTS model; Onyx is
+therefore a temporary implementation profile, not an accepted final voice. The
+Android build was intentionally stopped and its source snapshot restored before
+these additional changes. No emulator was started.
+
+Nonreading travel now uses0.18m/s and0.45m/s² limits, a4cm deadband, brief incidental
+retarget dwell, nearest-side placement and retention of a still-valid position
+after a cue. New explicit focus and urgent UI/view safety take precedence. The
+reading controller and reading decorative motion remain unchanged. Actual Unity
+checks at30/72/90Hz verify the new limits, jitter/transient suppression, explicit
+focus, sticky idle and urgent escape as well as the retained reading behavior.
+
+Persistent recorded-subject and model-feature labels (robot, camera, etc.) are
+silent and do not steal narrator focus. Action guidance and explicit assistant
+responses retain narration. The real annotation-presented regression verifies
+that persistent labels produce neither speech nor a focus change.
+
+The interior now has independent slow counter-rotating currents, visible roll,
+soft breathing and restrained shimmer. A fixed-body real render comparison
+changes29,934 pixels after six seconds; Reduced Motion leaves the corresponding
+image static. The three-pass/4,512-triangle budget and bounds are preserved.
+Actual narrator qualification passed after these changes; a new final recording
+and Android qualification remain pending while replacement TTS models are
+being auditioned. Evidence: `calm-narrator.log` and
+`assistant-presentation/verification.json` under the existing build directory.

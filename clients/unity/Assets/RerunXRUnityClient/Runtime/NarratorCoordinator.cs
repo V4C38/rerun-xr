@@ -146,7 +146,7 @@ namespace RerunXR.Presentation
             return !speech.CanSpeak(text,ResolveSpeechLanguage(text))||Coordinator.TryStartSpeech(updated,new NarrationCue(id,text,NarrationSource.HighlightLabel,ResolveSpeechLanguage(text),id));
         }
         void LabelPresented(FeatureAnnotation label)
-        {if(owner!=null&&label.View==owner.view)TryNarrateLabel("annotation:"+label.GetInstanceID(),label.Title,()=>label.NarrationAnchor);}
+        {if(label.NarrateOnPresentation&&owner!=null&&label.View==owner.view)TryNarrateLabel("annotation:"+label.GetInstanceID(),label.Title,()=>label.NarrationAnchor);}
         void LabelRetired(FeatureAnnotation label)
         {
             string id="annotation:"+label.GetInstanceID();anchors.Remove(id);
@@ -218,7 +218,7 @@ namespace RerunXR.Presentation
             Bounds? inspected=null;if(focus!=null&&subjects.TryGetValue(focus.Id,out var boundsResolver)){try{inspected=boundsResolver();}catch(MissingReferenceException){subjects.Remove(focus.Id);}}
             if(!inspected.HasValue&&target.HasValue&&focus?.Kind!=AssistantTargetKind.Ui)inspected=new Bounds(target.Value,Vector3.one*.08f);
             var state=Coordinator.Phase;bool selected=state==AssistantPhase.Listening||state==AssistantPhase.Thinking||state==AssistantPhase.Presenting||state==AssistantPhase.PreparingSpeech||state==AssistantPhase.Speaking;
-            orb.Advance(owner.view,target,inspected,protectedUi,deltaTime,speechEnvelope,owner.ReducedMotion,selected,Hovered,Captured,reading);
+            orb.Advance(owner.view,target,inspected,protectedUi,deltaTime,speechEnvelope,owner.ReducedMotion,selected,Hovered,Captured,reading,focus?.Kind==AssistantTargetKind.Idle?null:focus?.Id);
         }
         void OnApplicationPause(bool paused){if(paused)Suspend();}
         void OnApplicationFocus(bool focus){if(!focus)Suspend();}

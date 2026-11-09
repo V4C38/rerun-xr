@@ -35,6 +35,7 @@ namespace RerunXR.Spikes.Editor
                     Need(Vector3.Distance(last,new Vector3(.32f,-.19f,1.25f))<.025f,"exact preferred target was not reached");
                     report[fps+"Hz"]=new JObject{["max_navigation_speed"]=maxSpeed,["max_returned_pose_acceleration"]=maxAcceleration,["freeze_retarget_head_turn"]=true};
                 }
+                report["calm_nonreading"]=VerifyCalm(camera,radius);
                 camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
                 var blocker=new GameObject("Motion qualification UI",typeof(RectTransform)).GetComponent<RectTransform>();
                 try
@@ -66,6 +67,43 @@ namespace RerunXR.Spikes.Editor
                 return report;
             }
             finally{camera.transform.SetPositionAndRotation(savedPosition,savedRotation);}
+        }
+        static JObject VerifyCalm(Camera camera,float radius)
+        {
+            camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);var report=new JObject();
+            var blocker=new GameObject("Calm motion UI change fixture",typeof(RectTransform)).GetComponent<RectTransform>();blocker.position=new Vector3(-.7f,.45f,1.25f);blocker.sizeDelta=new Vector2(.1f,.1f);
+            try
+            {
+                foreach(int fps in new[]{30,72,90})
+                {
+                    float dt=1f/fps;var placement=new NarratorPlacement();var initial=placement.Resolve(camera,null,Array.Empty<RectTransform>(),radius,false,0);var last=initial;var previousVelocity=Vector3.zero;float maximumSpeed=0,maximumAcceleration=0;var source=new Vector3(-.3f,.1f,1.25f);var settled=Vector3.zero;
+                    for(int frame=0;frame<fps*10;frame++)
+                    {
+                        var jitter=frame>=fps*6?Vector3.right*(.018f*Mathf.Sin(frame*dt*7)):Vector3.zero;
+                        var point=placement.Resolve(camera,source+jitter,Array.Empty<RectTransform>(),radius,false,dt,null,false,frame==0);var velocity=(point-last)/dt;
+                        maximumSpeed=Mathf.Max(maximumSpeed,velocity.magnitude);maximumAcceleration=Mathf.Max(maximumAcceleration,(velocity-previousVelocity).magnitude/dt);
+                        Need(velocity.magnitude<=NarratorPlacement.CalmMaximumSpeed+.001f,"nonreading travel exceeds calm speed at "+fps+"Hz");Need((velocity-previousVelocity).magnitude/dt<=NarratorPlacement.CalmMaximumAcceleration+.025f,"nonreading retarget exceeds calm acceleration at "+fps+"Hz");
+                        Need(placement.LastPlacementClear&&!placement.Relocated,"calm nonreading travel left its safe footprint");if(frame==fps*6)settled=point;last=point;previousVelocity=velocity;
+                    }
+                    Need(Vector3.Distance(last,settled)<.008f,"small subject jitter restarted a settled flight");
+                    var beforeTransient=last;
+                    for(int frame=0;frame<fps/5;frame++)last=placement.Resolve(camera,source+Vector3.left*.12f,Array.Empty<RectTransform>(),radius,false,dt);
+                    for(int frame=0;frame<fps/5;frame++)last=placement.Resolve(camera,source,Array.Empty<RectTransform>(),radius,false,dt);
+                    Need(Vector3.Distance(last,beforeTransient)<.008f,"brief incidental retarget bypassed the dwell");
+                    var newFocus=source+Vector3.right*.3f;var beforeExplicit=last;last=placement.Resolve(camera,newFocus,Array.Empty<RectTransform>(),radius,false,dt,null,false,true);
+                    Need(Vector3.Distance(last,beforeExplicit)>.000001f&&placement.LocalVelocity.magnitude>.0001f,"a new explicit focus waited for the incidental dwell");
+                    for(int frame=0;frame<fps*6;frame++)last=placement.Resolve(camera,newFocus,Array.Empty<RectTransform>(),radius,false,dt);
+                    var beforeIdle=last;
+                    for(int frame=0;frame<fps*5;frame++){blocker.gameObject.SetActive(frame%17<8);last=placement.Resolve(camera,null,new[]{blocker},radius,false,dt);}
+                    Need(Vector3.Distance(last,beforeIdle)<.008f&&Vector3.Distance(last,initial)>.15f,"cue completion or unrelated UI changes summoned an idle return flight");
+                    report[fps+"Hz"]=new JObject{["max_speed"]=maximumSpeed,["max_acceleration"]=maximumAcceleration,["jitter_and_transient_retarget_held"]=true,["explicit_focus_immediate"]=true,["sticky_idle_after_cue"]=true};
+                }
+                blocker.gameObject.SetActive(false);var urgent=new NarratorPlacement();var idle=urgent.Resolve(camera,null,Array.Empty<RectTransform>(),radius,false,0);blocker.position=idle;blocker.sizeDelta=new Vector2(.15f,.15f);blocker.gameObject.SetActive(true);
+                urgent.Resolve(camera,null,new[]{blocker},radius,false,1f/90);Need(urgent.LocalVelocity.magnitude>.0001f,"new unsafe UI overlap waited for the calm dwell");
+                for(int frame=0;frame<90*4;frame++)urgent.Resolve(camera,null,new[]{blocker},radius,false,1f/90);
+                Need(urgent.LastPlacementClear&&!urgent.Relocated,"urgent UI escape failed to reach a clear visible location");report["new_ui_overlap_bypasses_dwell"]=true;return report;
+            }
+            finally{UnityEngine.Object.DestroyImmediate(blocker.gameObject);}
         }
     }
 }

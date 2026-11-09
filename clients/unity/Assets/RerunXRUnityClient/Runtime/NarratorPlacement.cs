@@ -15,6 +15,8 @@ namespace RerunXR.Presentation
         const int Width=17,Height=13,NodeCount=Width*Height;
         public const float ProjectionDepth=1.25f;
         const float Depth=ProjectionDepth;
+        public const float CalmMaximumSpeed=.18f,CalmMaximumAcceleration=.45f;
+        const float CalmDeadband=.04f,CalmRetargetDwell=.5f;
         readonly Vector3[] grid=new Vector3[NodeCount];
         readonly bool[] legal=new bool[NodeCount],closed=new bool[NodeCount];
         readonly float[] costs=new float[NodeCount];
@@ -22,13 +24,14 @@ namespace RerunXR.Presentation
         readonly List<Vector3> route=new List<Vector3>(NodeCount);
         Vector3 localPosition,velocity,routeGoal;
         bool initialized,wasFrozen;Vector3 heldPosition;int previousCandidate=-1;float replanAge;
+        bool calmInitialized,hadCalmSubject;Vector3 calmGoal,calmAnchor,pendingGoal;float pendingAge;
         public bool LastPlacementClear{get;private set;}
         public bool AtResolvedTarget{get;private set;}
         public float SafetyScale{get;private set;}=1;
         public bool Relocated=>false;
         public Vector3 LocalVelocity=>velocity;
-        public void Reset(){initialized=false;velocity=Vector3.zero;previousCandidate=-1;route.Clear();}
-        public Vector3 Resolve(Camera camera,Vector3? subject,IReadOnlyList<RectTransform> protectedUi,float footprintRadius,bool frozen,float dt,Bounds? inspectedSubject=null,bool preferExactSubject=false)
+        public void Reset(){initialized=calmInitialized=hadCalmSubject=wasFrozen=false;velocity=Vector3.zero;previousCandidate=-1;pendingAge=0;route.Clear();}
+        public Vector3 Resolve(Camera camera,Vector3? subject,IReadOnlyList<RectTransform> protectedUi,float footprintRadius,bool frozen,float dt,Bounds? inspectedSubject=null,bool preferExactSubject=false,bool immediateRetarget=false)
         {
             var head=camera.transform;var idle=new Vector3(.42f,-.13f,Depth);
             if(!initialized){localPosition=Visible(camera,head.TransformPoint(idle),footprintRadius)?idle:new Vector3(0,0,Depth);initialized=true;}
@@ -36,15 +39,16 @@ namespace RerunXR.Presentation
             CollectExclusions(camera,protectedUi,inspectedSubject);
             var position=head.TransformPoint(localPosition);
             if(frozen&&!wasFrozen)heldPosition=localPosition;wasFrozen=frozen;
-            candidates.Clear();
-            if(subject.HasValue){var anchor=head.InverseTransformPoint(subject.Value);if(anchor.z>.25f){anchor*=Depth/anchor.z;if(preferExactSubject)candidates.Add(anchor);foreach(var offset in subjectOffsets)candidates.Add(anchor+new Vector3(offset.x,offset.y,0));}}
+            candidates.Clear();Vector3? sourceAnchor=null;
+            if(subject.HasValue){var anchor=head.InverseTransformPoint(subject.Value);if(anchor.z>.25f){anchor*=Depth/anchor.z;sourceAnchor=anchor;if(preferExactSubject)candidates.Add(anchor);foreach(var offset in subjectOffsets)candidates.Add(anchor+new Vector3(offset.x,offset.y,0));}}
             int anchorCount=candidates.Count;
             candidates.Add(idle);candidates.Add(new Vector3(-.42f,-.13f,Depth));
             foreach(var offset in sideOffsets)candidates.Add(new Vector3(offset.x,offset.y,Depth));
             int chosen=-1;float best=float.PositiveInfinity;SafetyScale=1;
             for(int i=0;i<candidates.Count;i++){
                 var world=head.TransformPoint(candidates[i]);if(!Visible(camera,world,footprintRadius)||!Clear(camera,world,footprintRadius))continue;
-                float score=(preferExactSubject&&i==0?-10:0)+(candidates[i]-localPosition).sqrMagnitude*.1f+i*.025f+(i==previousCandidate?-.015f:0)+(anchorCount>0&&i>=anchorCount?2:0);
+                float score=preferExactSubject?(i==0?-10:0)+(candidates[i]-localPosition).sqrMagnitude*.1f+i*.025f+(i==previousCandidate?-.015f:0)+(anchorCount>0&&i>=anchorCount?2:0):
+                    (candidates[i]-localPosition).sqrMagnitude+i*.0005f+(anchorCount>0&&i>=anchorCount?1:0);
                 if(score<best){best=score;chosen=i;}
             }
             if(chosen<0){
@@ -53,29 +57,59 @@ namespace RerunXR.Presentation
                     var world=camera.ViewportToWorldPoint(new Vector3(x/18f,y/14f,Depth));if(!Visible(camera,world,footprintRadius))continue;
                     var candidate=head.InverseTransformPoint(world);bool clear=Clear(camera,world,footprintRadius);
                     float edge=Mathf.Min(Mathf.Min(x/18f,1-x/18f),Mathf.Min(y/14f,1-y/14f));
-                    float score=(clear?0:100+Overlap(camera,world,footprintRadius)*100)+edge+(candidate-localPosition).sqrMagnitude*.05f;
+                    float score=(clear?0:100+Overlap(camera,world,footprintRadius)*100)+(preferExactSubject?edge+(candidate-localPosition).sqrMagnitude*.05f:edge*.02f+(candidate-localPosition).sqrMagnitude);
                     if(score<best){best=score;chosen=candidates.Count;candidates.Add(candidate);}
                 }
             }
             var goal=frozen&&Visible(camera,head.TransformPoint(heldPosition),footprintRadius)&&Clear(camera,head.TransformPoint(heldPosition),footprintRadius)?heldPosition:chosen>=0?candidates[chosen]:idle;previousCandidate=chosen;
+            bool urgent=!Visible(camera,position,footprintRadius)||!Clear(camera,position,footprintRadius);
+            if(preferExactSubject){calmInitialized=hadCalmSubject=false;pendingAge=0;}
+            else goal=CalmGoal(camera,goal,sourceAnchor,footprintRadius,frozen,immediateRetarget,urgent,dt);
             bool directlyClear=SegmentClear(camera,localPosition,goal,footprintRadius);
             if(directlyClear)route.Clear();
             else if(replanAge>=.25f&&(route.Count==0||Vector3.Distance(routeGoal,goal)>.03f||!SegmentClear(camera,localPosition,route[0],footprintRadius))||route.Count==0&&Vector3.Distance(routeGoal,goal)>.03f){BuildRoute(camera,goal,footprintRadius);routeGoal=goal;replanAge=0;}
             while(route.Count>0&&Vector3.Distance(localPosition,route[0])<.014f)route.RemoveAt(0);
             var waypoint=route.Count>0?route[0]:goal;
-            // Critically damped arrival; velocity and acceleration remain bounded across retargeting.
+            // Reading retains its existing controller. Other travel has a slower, softer arrival;
+            // newly unsafe view/UI geometry bypasses dwell and uses the established safety response.
+            float maximumSpeed=preferExactSubject||urgent?.65f:CalmMaximumSpeed;
+            float maximumAcceleration=preferExactSubject||urgent?2.5f:CalmMaximumAcceleration;
+            float attraction=preferExactSubject||urgent?64:16,damping=preferExactSubject||urgent?16:8;
             float remaining=dt;
             while(remaining>0){float step=Mathf.Min(.01f,remaining);remaining-=step;
-                var acceleration=Vector3.ClampMagnitude((waypoint-localPosition)*64-velocity*16,2.5f);
+                var acceleration=Vector3.ClampMagnitude((waypoint-localPosition)*attraction-velocity*damping,maximumAcceleration);
                 bool currentClear=Clear(camera,head.TransformPoint(localPosition),footprintRadius);
                 float speed=velocity.magnitude;
-                var stop=localPosition+(speed>.0001f?velocity/speed:Vector3.zero)*(speed*speed/5+speed*.04f+.008f);
-                if(!Visible(camera,head.TransformPoint(stop),footprintRadius)||currentClear&&!SegmentClear(camera,localPosition,stop,footprintRadius))acceleration=-velocity.normalized*2.5f;
-                var nextVelocity=Vector3.ClampMagnitude(velocity+acceleration*step,.65f);
+                var stop=localPosition+(speed>.0001f?velocity/speed:Vector3.zero)*(speed*speed/(2*maximumAcceleration)+speed*.04f+.008f);
+                if(!Visible(camera,head.TransformPoint(stop),footprintRadius)||currentClear&&!SegmentClear(camera,localPosition,stop,footprintRadius)||!preferExactSubject&&!urgent&&speed>maximumSpeed)acceleration=-velocity.normalized*maximumAcceleration;
+                // Do not snap a fast reading/safety velocity to the calm cap when the mode changes.
+                var nextVelocity=Vector3.ClampMagnitude(velocity+acceleration*step,Mathf.Max(maximumSpeed,speed));
                 localPosition+=nextVelocity*step;velocity=nextVelocity;
             }
             position=head.TransformPoint(localPosition);
             LastPlacementClear=Visible(camera,position,footprintRadius)&&Clear(camera,position,footprintRadius);AtResolvedTarget=Vector3.Distance(localPosition,goal)<.085f;return position;
+        }
+        Vector3 CalmGoal(Camera camera,Vector3 proposed,Vector3? anchor,float radius,bool frozen,bool immediate,bool unsafeNow,float dt)
+        {
+            bool Legal(Vector3 point)=>Visible(camera,camera.transform.TransformPoint(point),radius)&&Clear(camera,camera.transform.TransformPoint(point),radius);
+            void Accept(Vector3 point){calmGoal=point;calmAnchor=anchor??point;calmInitialized=true;pendingAge=0;pendingGoal=point;}
+            if(frozen&&Legal(heldPosition)){Accept(heldPosition);hadCalmSubject=anchor.HasValue;return calmGoal;}
+            if(!anchor.HasValue)
+            {
+                // Finishing/retiring a cue does not summon a return flight to a preferred idle slot.
+                if(!calmInitialized||hadCalmSubject||!Legal(calmGoal)&&Legal(localPosition))Accept(localPosition);
+                hadCalmSubject=false;
+                if(!Legal(localPosition)&&Legal(proposed))Accept(proposed);
+                return calmGoal;
+            }
+            hadCalmSubject=true;
+            if(!calmInitialized||immediate||unsafeNow||!Legal(calmGoal)){Accept(proposed);return calmGoal;}
+            // Keep a valid subject-side location while the subject and layout merely jitter around it.
+            if(Vector3.Distance(anchor.Value,calmAnchor)<=CalmDeadband||Vector3.Distance(proposed,calmGoal)<=CalmDeadband){pendingAge=0;return calmGoal;}
+            if(pendingAge==0||Vector3.Distance(proposed,pendingGoal)>.18f){pendingGoal=proposed;pendingAge=dt;}
+            else{pendingGoal=proposed;pendingAge+=dt;}
+            if(pendingAge>=CalmRetargetDwell)Accept(proposed);
+            return calmGoal;
         }
         float Overlap(Camera camera,Vector3 point,float radius)
         {

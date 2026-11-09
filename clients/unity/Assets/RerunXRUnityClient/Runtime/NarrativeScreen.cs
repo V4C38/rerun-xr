@@ -11,9 +11,40 @@ namespace RerunXR.Presentation
         public static event Action<NarrativeScreen,long,string> PrimaryPresented;
         public static event Action<NarrativeScreen> Retired;
         public long NarrationRevision {get;private set;}
-        bool primaryAnnounced;
+        bool primaryAnnounced;int readingLane;
         public bool NarrationComplete=>NarratorCoordinator.Active==null||NarratorCoordinator.Active.ScreenComplete(this,NarrationRevision);
-        public Vector3 NarrationAnchor=>copy!=null?copy.transform.TransformPoint(new Vector3(470,0,0)):transform.position;
+        public string AuthoredLineId{get;private set;}
+        public Vector3 NarrationAnchor=>TryReadingPosition(0,out var point)?point:transform.position;
+        public bool TryReadingPosition(float progress,out Vector3 world)
+        {
+            world=transform.position;if(copy==null||!Visible||string.IsNullOrWhiteSpace(copy.text))return false;
+            copy.ForceMeshUpdate();var glyphs=copy.textBounds;var frame=copy.rectTransform;
+            float worldUnit=Mathf.Max(.000001f,frame.TransformVector(Vector3.up).magnitude);
+            float reserve=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*1.35f+.03f;
+            float top=Mathf.Max(glyphs.max.y,frame.rect.yMax)+reserve/worldUnit;
+            float bottom=Mathf.Min(glyphs.min.y,frame.rect.yMin)-reserve/worldUnit;
+            float left=Mathf.Max(frame.rect.xMin,glyphs.min.x),right=Mathf.Min(frame.rect.xMax,glyphs.max.x);
+            Vector3 Point(int lane,float t)
+            {
+                if(lane<2)return frame.TransformPoint(new Vector3(Mathf.Lerp(left,right,Mathf.Clamp01(t)),lane==0?top:bottom,0));
+                return frame.TransformPoint(new Vector3(lane==2?frame.rect.xMin-reserve/worldUnit:frame.rect.xMax+reserve/worldUnit,glyphs.center.y,0));
+            }
+            bool Fits(Vector3 point)
+            {
+                var local=head.transform.InverseTransformPoint(point);if(local.z<=.25f)return false;
+                point=head.transform.TransformPoint(local*(NarratorPlacement.ProjectionDepth/local.z));
+                float radius=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*1.35f;
+                for(int eyeIndex=0;eyeIndex<(head.stereoEnabled?2:1);eyeIndex++){
+                    var eye=!head.stereoEnabled?Camera.MonoOrStereoscopicEye.Mono:eyeIndex==0?Camera.MonoOrStereoscopicEye.Left:Camera.MonoOrStereoscopicEye.Right;
+                    var center=head.WorldToViewportPoint(point,eye);var corner=head.WorldToViewportPoint(point+(head.transform.right+head.transform.up)*radius,eye);
+                    float x=Mathf.Abs(corner.x-center.x),y=Mathf.Abs(corner.y-center.y);
+                    if(center.z<.6f||center.x-x<.06f||center.x+x>.94f||center.y-y<.08f||center.y+y>.92f)return false;
+                }return true;
+            }
+            // Keep the chosen lane stable; when the view tilts, use a fitting edge instead of an unreachable above-text target.
+            if(!Fits(Point(readingLane,0))||!Fits(Point(readingLane,1)))for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0))&&Fits(Point(lane,1))){readingLane=lane;break;}
+            world=Point(readingLane,progress);return true;
+        }
         public void CollectNarrationProtectedUi(List<RectTransform> result){if(!Visible)return;if(copy!=null)result.Add(copy.rectTransform);if(bodyCopy!=null&&!string.IsNullOrEmpty(bodyCopy.text))result.Add(bodyCopy.rectTransform);if(primary!=null&&primary.gameObject.activeInHierarchy)result.Add(primary.rectTransform);if(secondary!=null&&secondary.gameObject.activeInHierarchy)result.Add(secondary.rectTransform);}
         NarrativeAudio atmosphere;Camera head;RerunTheme theme;MotionSystem motion;Canvas canvas;CanvasGroup group;
         RawImage textBackdrop,actionBackdrop,illustration;float illustrationOpacity;bool illustrationRequested;TMP_Text copy,outgoing,bodyCopy,outgoingBody;RoundedPanelGraphic primary,secondary;Text primaryText,secondaryText;
@@ -36,8 +67,10 @@ namespace RerunXR.Presentation
         }
         TMP_Text StoryText(){var node=new GameObject("Narrative copy",typeof(RectTransform),typeof(CanvasRenderer),typeof(TextMeshProUGUI));node.transform.SetParent(transform,false);var text=node.GetComponent<TextMeshProUGUI>();text.font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/Inter-Medium-SDF");text.fontSize=46;text.alignment=TextAlignmentOptions.Center;text.color=theme.tutorialAccent;text.raycastTarget=false;text.richText=false;text.textWrappingMode=TextWrappingModes.Normal;return text;}
         static void Place(Graphic graphic,Rect rect){graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;}
+        public void ShowAuthored(string lineId,string action,Action onAction,string alternate=null,Action onAlternate=null,bool withHero=false,string body=null,string illustrationResource=null)
+        {var line=AuthoredNarrationCatalogue.Current.Get(lineId);Show(line.Text,action,onAction,alternate,onAlternate,withHero,body,illustrationResource);AuthoredLineId=lineId;}
         public void Show(string text,string action,Action onAction,string alternate=null,Action onAlternate=null,bool withHero=false,string body=null,string illustrationResource=null){
-            Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;
+            AuthoredLineId=null;readingLane=0;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;
             atmosphere.Requested=true;UiSound.Play(true);outgoing.text=Visible?copy.text:"";outgoing.rectTransform.anchoredPosition=copy.rectTransform.anchoredPosition;outgoing.rectTransform.sizeDelta=copy.rectTransform.sizeDelta;outgoingBody.rectTransform.anchoredPosition=bodyCopy.rectTransform.anchoredPosition;outgoingBody.rectTransform.sizeDelta=bodyCopy.rectTransform.sizeDelta;copy.text=text;outgoingBody.text=Visible?bodyCopy.text:"";bodyCopy.text=body??"";bodyLayout=!string.IsNullOrEmpty(body);copyAge=0;illustrationRequested=!string.IsNullOrEmpty(illustrationResource);if(illustrationRequested){illustration.texture=Resources.Load<Texture2D>(illustrationResource);if(illustration.texture==null)throw new InvalidOperationException("Missing example illustration: "+illustrationResource);float ratio=illustration.texture.width/(float)illustration.texture.height;illustration.rectTransform.sizeDelta=ratio>480f/280?new Vector2(480,480/ratio):new Vector2(280*ratio,280);}heroLayout=withHero||illustrationRequested;primaryAction=onAction;secondaryAction=onAlternate;primaryText.text=action??"";secondaryText.text=alternate??"";
             var area=new Rect(-390,heroLayout?80:-40,780,180);NarrativeBackdrop.Place(textBackdrop,new Rect(area.center-new Vector2(470,95),new Vector2(940,190)));Place(copy,area);var bodyArea=new Rect(-390,heroLayout?40:-145,780,100);Place(bodyCopy,bodyArea);var first=PrimaryRect;if(TwoActions)first.x=12;NarrativeBackdrop.Place(actionBackdrop,new Rect(new Vector2(TwoActions?0:first.center.x,first.center.y)-new Vector2(TwoActions?320:220,60),new Vector2(TwoActions?640:440,120)));actionBackdrop.gameObject.SetActive(onAction!=null||onAlternate!=null);Place(primary,first);Place(primaryText,new Rect(first.x+12,first.y+2,first.width-24,first.height-4));Place(secondary,SecondaryRect);Place(secondaryText,new Rect(SecondaryRect.x+12,SecondaryRect.y+2,196,52));
             primary.gameObject.SetActive(onAction!=null);primaryText.gameObject.SetActive(onAction!=null);secondary.gameObject.SetActive(onAlternate!=null);secondaryText.gameObject.SetActive(onAlternate!=null);requested=true;motion.requested=true;canvas.enabled=true;

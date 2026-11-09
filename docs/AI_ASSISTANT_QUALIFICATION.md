@@ -72,3 +72,43 @@ the user's explicit approval is required before starting one.
 Prepared example replays remain partial previews. MRI regions are unreviewed
 model estimates; simplified surfaces are display approximations. A stop does not
 prove that a robot is stuck, and authored URDF animation is not measured motion.
+
+## Persistent narrator follow-up
+
+The follow-up replaces the textured sphere with a 78 mm glass/core/wisp object
+(three draw calls, 4,384 triangles). A dedicated final render pass preserves its
+visibility above menu and narrative UI without an extra scene copy. Actual opaque
+UI pixel tests, not just hierarchy flags, verify this behavior. Motion checks at
+30/72/90 Hz measure returned navigation poses, retargeting, bounded braking,
+head turns, protected-UI detours and crowded-view continuity. Hero reading lanes
+are also checked at 0/10/20-degree downward view angles.
+
+The user selected **Michael**, a calm/deeper American male voice. Authored and
+dynamic English speech use the same Kokoro v1.0 speaker16 at natural speed and
+pitch; Mandarin uses male Yunxi50. The qualified local runtime is sherpa-onnx
+1.13.8 with its supported US-English G2P frontend. The newer2.0.1 frontend rejected
+or omitted words outside its lexicon; it is retained for rollback rather than
+used for the new voice profile. Notices include the corresponding eSpeak/source
+licenses; the runtime is not described as Apache-only.
+
+All33 authored clips are shipped as small lossless assets, so primary screens
+speak before native-model setup. Their shared catalogue, imported PCM hashes,
+real DSP cursor, completion/cancellation and captured envelope are verified.
+The capture driver waits for narration and records a real speech stem, primary
+cue receipts, and the same visible orb identity on every frame. Post-encode
+qualification runs pinned ASR on the actual speech stem and encoded mixed audio;
+it never adds a separate voiceover.
+
+Follow-up evidence under the same build directory includes
+`narrator-qualification.json`, `narrator-final-ui.log`,
+`authored-narration/unity-playback-verification.json`, `speech-api/`,
+`host-male-g2p/verification.json`, and `python-package/narrator-qualification.json`.
+The current review folder retains `narration.json`, `narration-stem.f32`, and
+`narration-verification.json` alongside the encoded walkthrough.
+
+The host speech audit at `local-speech-male-g2p-us/verification.json` retains its
+strict diagnostic result honestly: all24 synthesized samples are finite and
+unclipped and8/9 keyword roundtrips match exactly; the remaining recognition is
+“HIP A CAMPUS” for “hippocampus.” This is a recognized spelling/segmentation limit,
+not evidence that a strict exact-word test passed. Physical-headset and live
+OpenAI acceptance remain pending as described above.

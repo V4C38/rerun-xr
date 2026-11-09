@@ -7,20 +7,22 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--checks', default='narrator,anatomy,go2-path,arkit-path')
+    parser.add_argument('--checks', default='narrator,authored,anatomy,go2-path,arkit-path')
     parser.add_argument('--examples-root', type=Path)
     parser.add_argument('--surface-root', type=Path)
     parser.add_argument('--path-assets-root', type=Path)
     args = parser.parse_args()
     selected = args.checks.split(',')
-    if set(selected) - {'narrator', 'anatomy', 'go2-path', 'arkit-path'}:
+    if set(selected) - {'narrator', 'authored', 'anatomy', 'go2-path', 'arkit-path'}:
         parser.error('Unknown assistant presentation check')
     repository = Path(__file__).resolve().parents[1]
     os.chdir(repository)
+    subprocess.run([sys.executable, str(repository/'scripts/prepare-authored-narration.py'), '--verify'],check=True)
     configuration = json.loads((Path.home()/'.config/rerun-xr/workspace.json').read_text())
     development = Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     builds = Path(os.environ['RERUN_XR_BUILDS'])
@@ -38,7 +40,7 @@ def main():
         environment = dict(os.environ)
         environment.pop('RERUN_XR_TOKEN', None)
         environment.pop('RERUN_XR_CONNECT_CODE', None)
-        method = {'narrator': 'AssistantNarratorVerification', 'anatomy': 'AssistantAnatomyVerification',
+        method = {'narrator': 'AssistantNarratorVerification', 'authored': 'AuthoredNarrationVerification', 'anatomy': 'AssistantAnatomyVerification',
                   'go2-path': 'AssistantTrajectoryVerification', 'arkit-path': 'AssistantTrajectoryVerification'}[name]
         if name == 'anatomy':
             environment.update(RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'), RERUN_XR_ANATOMY_ROOT=str(surfaces))

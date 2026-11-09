@@ -15,19 +15,19 @@ import shutil
 
 ASR_REPO='csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20'
 ASR_REVISION='98590b7ed6443e77b714204da2757d75e1a642f4'
-TTS_REPO='csukuangfj/kokoro-int8-multi-lang-v1_1'
-TTS_REVISION='1355334be009ccce397060ee639a874137a128fa'
+TTS_REPO='csukuangfj/kokoro-int8-multi-lang-v1_0'
+TTS_REVISION='57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2'
 
 def checksum(path):
     with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def prepare_models(repository,cache):
-    manifest_path=repository/'assistant/speech/manifest.en-zh-v1.json'
+    manifest_path=repository/'assistant/speech/manifest.en-zh-v3-male-g2p.json'
     manifest=json.loads(manifest_path.read_text())
     cache.mkdir(parents=True,exist_ok=True)
     for entry in manifest['files']:
         relative=entry['path']; source=cache/relative
-        if relative=='lexicon-project.txt':
+        if relative=='lexicon-project.txt' or relative.startswith('licenses/'):
             source.parent.mkdir(parents=True,exist_ok=True)
             shutil.copyfile(repository/'assistant/speech'/relative,source)
         if not source.exists():
@@ -49,8 +49,8 @@ def prepare_models(repository,cache):
     shutil.copyfile(manifest_path,cache/'manifest.json')
     print(f'Prepared {len(manifest["files"])} pinned speech assets; manifest SHA256 {checksum(manifest_path)}')
 
-VERSION = '2.0.1'
-SHA256 = '07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575'
+VERSION = '1.13.8'
+SHA256 = 'b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471'
 URL = f'https://github.com/k2-fsa/sherpa-onnx/releases/download/v{VERSION}/sherpa-onnx-static-link-onnxruntime-{VERSION}.aar'
 
 
@@ -59,7 +59,7 @@ def main():
     parser.add_argument('--cache', type=Path, default=Path(os.environ.get('RERUN_XR_SPEECH_CACHE', '/Volumes/M2_EXT_1/Development/Caches/speech/sherpa-onnx')) / VERSION)
     parser.add_argument('--repository', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--models',action='store_true',help='Prepare the paired host English/Mandarin voice pack')
-    parser.add_argument('--model-cache',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v1'))
+    parser.add_argument('--model-cache',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v3-male-g2p'))
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     source = args.cache / f'sherpa-onnx-static-link-onnxruntime-{VERSION}.aar'

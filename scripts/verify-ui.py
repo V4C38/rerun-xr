@@ -13,7 +13,7 @@ def source_identity():
     paths += [path for path in speech.rglob('*') if path.is_file()]
     speech_runtime = Path('clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar')
     if speech_runtime.is_file(): paths.append(speech_runtime)
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py')]
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -42,6 +42,7 @@ def main():
     if args.android:
         # Materialize the verified native runtime before hashing final APK inputs.
         subprocess.run([sys.executable,'scripts/prepare-local-speech.py'],check=True)
+    subprocess.run([sys.executable,'scripts/prepare-authored-narration.py','--verify'],check=True)
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
     initial_source=source_identity()

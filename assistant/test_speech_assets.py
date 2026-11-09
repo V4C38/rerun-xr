@@ -28,6 +28,19 @@ class SpeechAssetsTests(unittest.TestCase):
     def write_manifest(self):
         (self.root / 'manifest.json').write_text(json.dumps(self.manifest))
 
+    def test_current_g2p_and_rollback_runtime_manifests(self):
+        for version in ('1.13.8', '2.0.1'):
+            with self.subTest(version=version):
+                self.manifest['runtime_version'] = version
+                self.write_manifest()
+                self.assertEqual(set(SpeechPack(self.root).files), {'voice.onnx'})
+        for version in ('unknown', None, ['1.13.8']):
+            with self.subTest(version=version):
+                self.manifest['runtime_version'] = version
+                self.write_manifest()
+                with self.assertRaises(ValueError):
+                    SpeechPack(self.root)
+
     def test_pinned_manifest_and_bounded_exact_chunks(self):
         pack = SpeechPack(self.root)
         metadata = pack.query({'operation': 'manifest'})

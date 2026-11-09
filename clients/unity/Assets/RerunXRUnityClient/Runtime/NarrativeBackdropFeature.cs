@@ -11,12 +11,37 @@ namespace RerunXR.Presentation
     public sealed class NarrativeBackdropFeature:ScriptableRendererFeature
     {
         public const int Layer=30;
+        public const int OrbLayer=29;
         public static int Copied,Drawn;
+        public static int OrbDrawn;
         static readonly List<Transform> nodes=new List<Transform>();
         public static void SetLayer(Transform root){root.GetComponentsInChildren(true,nodes);foreach(var node in nodes)node.gameObject.layer=Layer;}
-        BackdropPass pass;
-        public override void Create(){pass=new BackdropPass();}
-        public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData data){if(NarrativeBrushVolume.RefractionVisible&&(data.cameraData.camera.cullingMask&(1<<Layer))!=0)renderer.EnqueuePass(pass);}
+        BackdropPass pass;OrbPass orbPass;
+        public override void Create(){pass=new BackdropPass();orbPass=new OrbPass();}
+        public override void AddRenderPasses(ScriptableRenderer renderer,ref RenderingData data)
+        {
+            int mask=data.cameraData.camera.cullingMask;
+            if(NarrativeBrushVolume.RefractionVisible&&(mask&(1<<Layer))!=0)renderer.EnqueuePass(pass);
+            if(NarratorCoordinator.Active?.SphereRenderingReady==true&&(mask&(1<<OrbLayer))!=0)renderer.EnqueuePass(orbPass);
+        }
+        // Independent of refraction: no camera-color copy, mip chain, sampling or full-screen work for the orb.
+        sealed class OrbPass:ScriptableRenderPass
+        {
+            static readonly List<ShaderTagId> tags=new List<ShaderTagId>{new ShaderTagId("NarratorOrb")};
+            sealed class DrawData{public RendererListHandle Renderers;}
+            public OrbPass(){renderPassEvent=(RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents+1);}
+            public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
+            {
+                var resources=frame.Get<UniversalResourceData>();var camera=frame.Get<UniversalCameraData>();var rendering=frame.Get<UniversalRenderingData>();var lights=frame.Get<UniversalLightData>();
+                var drawing=RenderingUtils.CreateDrawingSettings(tags,rendering,camera,lights,SortingCriteria.CommonTransparent);
+                var renderers=graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,new FilteringSettings(RenderQueueRange.transparent,1<<OrbLayer)));
+                using(var builder=graph.AddRasterRenderPass<DrawData>("Persistent narrator above narrative and menu UI",out var data))
+                {
+                    data.Renderers=renderers;builder.UseRendererList(renderers);builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((DrawData d,RasterGraphContext context)=>{OrbDrawn++;context.cmd.DrawRendererList(d.Renderers);});
+                }
+            }
+        }
         sealed class BackdropPass:ScriptableRenderPass
         {
             static readonly int Scene=Shader.PropertyToID("_NarrativeSceneColor"),Size=Shader.PropertyToID("_NarrativeSceneColor_TexelSize");

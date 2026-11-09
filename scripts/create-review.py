@@ -37,11 +37,13 @@ def runtime_identity(project):
 
 def remove_old_review(output, screenshots, video_only):
     """Replace review media in place, leaving active files and unrelated content alone."""
-    keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json"}
+    keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json","narration.json","narration-stem.f32","narration-verification.json"}
     keep.add("captured-runtime.json" if video_only else "qualified-runtime.json")
     short_runtime=output/'playthrough-runtime.json'
     if short_runtime.exists() and json.loads(short_runtime.read_text())==runtime_identity(Path('clients/unity').resolve()):
         keep.update({'playthrough.mp4','playthrough.json','playthrough-runtime.json','playthrough-capture.json','playthrough-capture.log'})
+    preview_runtime=output/'narrator-preview-runtime.json'
+    if preview_runtime.exists() and json.loads(preview_runtime.read_text())==runtime_identity(Path('clients/unity').resolve()):keep.update({'narrator-preview.mp4','narrator-preview.json','narrator-preview-runtime.json'})
     keep.update(screenshots)
     stale=[p for p in output.iterdir() if p.name not in keep and (
         p.is_file() and p.suffix in {".png",".jpg",".mp4",".json",".html",".log"}
@@ -64,10 +66,13 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--associate-apk',action='store_true',help='Attach the qualified APK to existing unchanged video-only media without re-recording')
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
+    parser.add_argument('--short',action='store_true',help='Capture startup, narrated tutorial excerpts and main menu; requires --video-only')
     parser.add_argument('--video-only',action='store_true',help='Create the normal Unity walkthrough without building or associating an APK')
     parser.add_argument('--reuse-capture',action='store_true',help='Finalize the unchanged, already captured runtime after a media packaging retry')
     parser.add_argument('--keep-staging',action='store_true',help='Keep raw frames until the encoded video is visually inspected')
     args = parser.parse_args()
+    if args.short and not args.video_only:parser.error("--short requires --video-only; it does not build an APK")
+    subprocess.run([sys.executable,'scripts/prepare-authored-narration.py','--verify'],check=True)
     development = Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     builds = Path(os.environ['RERUN_XR_BUILDS'])
     if importlib.util.find_spec('websockets') is None:
@@ -96,6 +101,9 @@ def main():
         assert runtime_identity(project)==expected, 'Runtime differs from the inspected walkthrough'
         if not review.get('video_only'):assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
         assert digest(output/'walkthrough.mp4')==review['video_sha256'], 'Walkthrough changed after capture'
+        narration=json.loads((output/'narration-verification.json').read_text())
+        assert narration['result']=='passed' and narration['video_sha256']==review['video_sha256'], 'Narration qualification differs from the inspected video'
+        assert digest(output/'narration-stem.f32')==narration['speech_stem_sha256'], 'Narration PCM evidence changed'
         paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']+['clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib','clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar.meta']
         assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
         review['commit']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
@@ -134,6 +142,8 @@ def main():
     if not args.reuse_capture:
         inventory = helper.snapshot(project, stage / 'source-backup')
         environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage))
+        if args.short:environment['RERUN_XR_SHORT_REVIEW']='1'
+        else:environment.pop('RERUN_XR_SHORT_REVIEW',None)
         try:
             subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
                             '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
@@ -146,19 +156,23 @@ def main():
     else:
         assert json.loads((output/'source-restoration.json').read_text())['original_files_preserved'], 'Previous capture source restoration failed'
     capture = json.loads((stage / 'capture.json').read_text())
-    assert capture['result'] == 'passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
+    assert capture['result'] == 'passed' and (capture.get('tutorial_shown') if args.short else capture['tutorial_completed']) and capture['normal_menu_completed'], capture
     frames = capture['frames']
     assert sum(f['step']=='Boot' for f in frames)>=100, 'Startup animation frames missing'
     assert all(abs(f['seconds']-i/30)<1e-6 for i,f in enumerate(frames)), 'Capture skipped a simulation frame'
-    assert any(f.get('point_draws',0)>0 and f.get('menu_stage')==10 for f in frames), 'Normal replay has no LiDAR draw submission'
-    menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
-    assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
-    assert len(frames) >= 100 and len(capture['chapters']) >= 7, 'Walkthrough sections are incomplete'
-    example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
-    titles={entry['id']:entry['title'] for entry in example_index['recordings']}
-    for intro_stage,identity in [(9,'go2-moving'),(12,'arkit-scenes'),(14,'urdf'),(16,'dicom-mri')]:
-        introductions=[frame for frame in frames if frame.get('menu_stage')==intro_stage and frame.get('step')=='Robot']
-        assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
+    if args.short:
+        assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Short preview must include startup, tutorial excerpt and normal menu'
+        assert any(f.get('menu_page')=='home' and f.get('menu_stage')==0 for f in frames), 'Short preview main menu is missing'
+    else:
+        assert any(f.get('point_draws',0)>0 and f.get('menu_stage')==10 for f in frames), 'Normal replay has no LiDAR draw submission'
+        menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
+        assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
+        assert len(frames) >= 100 and len(capture['chapters']) >= 7, 'Walkthrough sections are incomplete'
+        example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
+        titles={entry['id']:entry['title'] for entry in example_index['recordings']}
+        for intro_stage,identity in [(9,'go2-moving'),(12,'arkit-scenes'),(14,'urdf'),(16,'dicom-mri')]:
+            introductions=[frame for frame in frames if frame.get('menu_stage')==intro_stage and frame.get('step')=='Robot']
+            assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
     total=len(frames)/30.0
     chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
     video=output/'walkthrough.pending.mp4'
@@ -168,7 +182,11 @@ def main():
     assert any(stream.get('codec_name') == 'h264' for stream in probe['streams'])
     stream=next(s for s in probe['streams'] if s.get('codec_type')=='video')
     assert int(stream['nb_frames'])==len(frames), 'Encoded frame count differs from rendered frames'
+    narration_python=development/'Caches/python/local-speech-g2p-verification/bin/python'
+    if not narration_python.is_file():raise RuntimeError('Pinned local speech verification Python is required for walkthrough narration qualification')
+    subprocess.run([str(narration_python),'scripts/verify-walkthrough-narration.py','--capture',str(stage),'--video',str(video),'--output',str(stage/'narration-verification.json')],check=True)
     video.replace(output/'walkthrough.mp4');video=output/'walkthrough.mp4'
+    for name in ('narration.json','narration-stem.f32','narration-verification.json'):shutil.copy2(stage/name,output/name)
     if args.video_only:
         review=dict(video_only=True,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         (output/'captured-runtime.json').write_text(json.dumps(original_runtime,indent=2)+'\n');(output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
@@ -194,6 +212,8 @@ def main():
         (output/'index.html').write_text(f'<!doctype html><meta charset="utf-8"><title>Rerun XR walkthrough</title><body style="max-width:1200px;margin:30px auto;background:#171717;color:#eee;font:16px system-ui"><h1>Rerun XR walkthrough</h1><p>Real application rendering with scripted interactions; not physical-headset footage.</p><video controls src="walkthrough.mp4" style="width:100%"></video><ul>{chapters_html}</ul><p>Video-only review; no APK built.</p><p>Source: <code>{review['commit'][:8]}</code></p><section style="display:grid;grid-template-columns:1fr 1fr">{images}</section></body>')
         print(json.dumps(review,indent=2),flush=True)
         remove_old_review(output,[name for name,_ in selected],True)
+        if args.short:
+            shutil.copy2(video,output/'narrator-preview.mp4');shutil.copy2(output/'review.json',output/'narrator-preview.json');shutil.copy2(output/'captured-runtime.json',output/'narrator-preview-runtime.json')
         if args.keep_staging:return 0
         raise RuntimeError('Raw frames retained for visual inspection; use --keep-staging')
     audit = builds / 'ui-audit'

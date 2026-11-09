@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
         public double UncertaintySeconds{get;}
         internal LocalSpeechTranscriptTiming(string[] tokens,double[] starts,double captured,double uncertainty){Tokens=tokens;TokenStarts=starts;CaptureStartedAt=captured;UncertaintySeconds=uncertainty;}
     }
-    /// <summary>Real local speech transport. Editor/non-Android never substitutes fake speech.</summary>
+    /// <summary>One real PCM playback owner for verified authored recordings and native local synthesis.</summary>
     public sealed class LocalSpeechClient : IDisposable
     {
         public bool Ready { get; private set; }
@@ -25,6 +25,18 @@ namespace RerunXR.Presentation
         public string PartialTranscript { get; private set; } = "";
         public LocalSpeechTranscriptTiming LastTranscriptTiming{get;private set;}
         public float Envelope { get; private set; }
+        public float PlaybackProgress=>PlaybackFramesTotal>0?Mathf.Clamp01((float)PlaybackFrames/PlaybackFramesTotal):0;
+        public int PlaybackFrames { get; private set; }
+        public int PlaybackFramesTotal { get; private set; }
+        public int PlaybackSampleRate { get; private set; }
+        public string PlaybackText=>currentSegment??"";
+        public string PlaybackOrigin { get; private set; }="";
+        public string PlaybackAssetId { get; private set; }="";
+        public string PlaybackPcmSha256 { get; private set; }="";
+        public string LastCompletedAssetId { get; private set; }="";
+        public long PlaybackStartReceipt { get; private set; }
+        public long PlaybackCompletionReceipt { get; private set; }
+        public bool CanSpeak(string text,string speechLanguage)=>!disposed&&!string.IsNullOrWhiteSpace(text)&&(AuthoredNarrationCatalogue.Current.Contains(text,speechLanguage)||Ready);
         public event Action<string> Transcript;
         public event Action PlaybackStarted;
         public event Action PlaybackPaused;
@@ -37,7 +49,7 @@ namespace RerunXR.Presentation
         AudioClip ownedClip;
         long generation;
         bool generating, playing, disposed,playbackReported;
-        double playbackDeadline;
+        double playbackDeadline,playbackDspStart;
         string language="en",cacheRoot,currentSegment;
         Task<DecodedSpeech> decoding;
         long decodingGeneration;
@@ -53,15 +65,20 @@ namespace RerunXR.Presentation
         public void Configure(string root,string expectedManifestSha256)
         {
             if(disposed)throw new ObjectDisposedException(nameof(LocalSpeechClient));
-            Cancel();Ready=false;
+            bool preserveAuthored=playing&&PlaybackOrigin=="authored";
+            if(!preserveAuthored)Cancel();Ready=false;
 #if UNITY_ANDROID && !UNITY_EDITOR
             try {
+                EnsureBridge();
                 using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
-                bridge?.Call("dispose");bridge?.Dispose();bridge=new AndroidJavaObject("io.rerun.xr.assistant.SpeechBridge",activity);
-                using(var cache=activity.Call<AndroidJavaObject>("getCacheDir"))cacheRoot=Path.Combine(cache.Call<string>("getCanonicalPath"),"assistant-speech");
                 if(string.IsNullOrEmpty(root)){using var files=activity.Call<AndroidJavaObject>("getFilesDir");root=Path.Combine(files.Call<string>("getCanonicalPath"),"Speech");}
-                bridge.Call("configure",root,expectedManifestSha256);Status="Preparing local voice";
-            } catch(Exception error){Error("Local voice unavailable: "+error.GetType().Name);}
+                bridge.Call("configure",root,expectedManifestSha256);
+                if(preserveAuthored){
+                    try{if(!bridge.Call<bool>("requestAudioFocus",generation)){Error("Speech audio is unavailable while another app has focus");return;}}
+                    catch(Exception){Error("Speech audio focus is unavailable");return;}
+                }
+                Status="Preparing local voice";
+            } catch(Exception error){Status="Local voice unavailable: "+error.GetType().Name;if(!preserveAuthored)Error(Status);}
 #else
             Status="Local voice requires Android and a verified speech pack";
 #endif
@@ -84,9 +101,16 @@ namespace RerunXR.Presentation
         }
         public bool Speak(string text,string speechLanguage)
         {
-            if(!Ready||string.IsNullOrWhiteSpace(text))return false;
+            if(disposed||string.IsNullOrWhiteSpace(text))return false;
             if(speechLanguage!="en"&&speechLanguage!="zh")throw new ArgumentException("Unsupported speech language");
-            Cancel();speechLanguage=SpeechLanguagePolicy.Resolve(text,speechLanguage);language=speechLanguage;
+            AuthoredNarrationCatalogue.Recording authored;
+            try{if(AuthoredNarrationCatalogue.Current.TryGet(text,speechLanguage,out authored)){
+                Cancel();currentSegment=authored.Line.Text;language=authored.Line.Language;
+                PlaybackOrigin="authored";PlaybackAssetId=authored.Line.Id;PlaybackPcmSha256=authored.PcmSha256;
+                return PlayClip(authored.Clip);
+            }}catch(Exception error){Error("Bundled narration is invalid: "+error.Message);return false;}
+            if(!Ready)return false;
+            Cancel();speechLanguage=SpeechLanguagePolicy.Resolve(text,speechLanguage);language=speechLanguage;PlaybackOrigin="local_model";
             // Bound native work per sentence. All text is spoken; long replies are split, never truncated.
             int start=0;
             int captionLimit=speechLanguage=="zh"||System.Linq.Enumerable.Any(text,c=>c>=0x4e00&&c<=0x9fff)?60:110;
@@ -111,22 +135,42 @@ namespace RerunXR.Presentation
             if(bridge!=null)for(int i=0;i<8;i++){var json=bridge.Call<string>("poll");if(string.IsNullOrEmpty(json))break;try{Receive(JObject.Parse(json));}catch(Exception){Error("Invalid local voice result");}}
 #endif
             if(decoding!=null&&decoding.IsCompleted){var work=decoding;decoding=null;if(work.IsFaulted){Error("Local voice audio could not be read");}else if(!work.IsCanceled&&decodingGeneration==generation){
-#if UNITY_ANDROID && !UNITY_EDITOR
-                if(bridge==null||!bridge.Call<bool>("requestAudioFocus",generation)){Error("Speech audio is unavailable while another app has focus");return;}
-#endif
-                var audio=work.Result;if(ownedClip!=null)UnityEngine.Object.Destroy(ownedClip);ownedClip=AudioClip.Create("Local narrator speech",audio.Samples.Length,1,audio.Rate,false);ownedClip.SetData(audio.Samples,0);output.clip=ownedClip;output.Play();playing=true;playbackReported=false;playbackDeadline=Time.realtimeSinceStartupAsDouble+2;generating=false;}}
-            if(playing&&!playbackReported&&output.isPlaying&&output.timeSamples>0){playbackReported=true;PlaybackStarted?.Invoke();PlaybackSegmentStarted?.Invoke(currentSegment);}
-            if(playing&&!playbackReported&&Time.realtimeSinceStartupAsDouble>playbackDeadline){Error("Speech playback did not start");return;}
-            if(playing&&playbackReported&&!output.isPlaying){playing=false;if(segments.Count>0)PlaybackPaused?.Invoke();output.clip=null;if(ownedClip!=null){UnityEngine.Object.Destroy(ownedClip);ownedClip=null;}NextSegment();}
+                var audio=work.Result;if(ownedClip!=null)UnityEngine.Object.Destroy(ownedClip);ownedClip=AudioClip.Create("Local narrator speech",audio.Samples.Length,1,audio.Rate,false);ownedClip.SetData(audio.Samples,0);PlayClip(ownedClip);}}
+            if(playing&&output.isPlaying)PlaybackFrames=Math.Max(PlaybackFrames,Math.Min(output.timeSamples,PlaybackFramesTotal));
+            if(playing&&!playbackReported&&output.isPlaying&&PlaybackFrames>0){playbackReported=true;playbackDspStart=AudioSettings.dspTime-PlaybackFrames/(double)output.clip.frequency;PlaybackStartReceipt++;PlaybackStarted?.Invoke();PlaybackSegmentStarted?.Invoke(currentSegment);}
+            if(playing&&!playbackReported&&PlaybackClock>playbackDeadline){Error("Speech playback did not start");return;}
+            if(playing&&playbackReported&&!output.isPlaying){
+                if(!output.isActiveAndEnabled||AudioListener.pause||AudioSettings.dspTime+0.01<playbackDspStart+PlaybackFramesTotal/(double)output.clip.frequency){Error("Speech playback stopped before completion");return;}
+                PlaybackFrames=PlaybackFramesTotal;playing=false;PlaybackCompletionReceipt++;LastCompletedAssetId=PlaybackAssetId;
+                if(segments.Count>0)PlaybackPaused?.Invoke();output.clip=null;if(ownedClip!=null){UnityEngine.Object.Destroy(ownedClip);ownedClip=null;}NextSegment();}
             float level=0;if(output.isPlaying){output.GetOutputData(envelope,0);foreach(var sample in envelope)level+=sample*sample;level=Mathf.Clamp01(Mathf.Sqrt(level/envelope.Length)*5);}
             Envelope=Mathf.Lerp(Envelope,level,1-Mathf.Exp(-Mathf.Max(0,dt)*20));
         }
+        // Capture mode advances the real Unity audio renderer explicitly; use its DSP clock for start timeout.
+        static double PlaybackClock=>PresentationTime.Capturing?AudioSettings.dspTime:Time.realtimeSinceStartupAsDouble;
+        bool PlayClip(AudioClip clip)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try{EnsureBridge();if(!bridge.Call<bool>("requestAudioFocus",generation)){Error("Speech audio is unavailable while another app has focus");return false;}}
+            catch(Exception){Error("Speech audio focus is unavailable");return false;}
+#endif
+            output.clip=clip;PlaybackFrames=0;PlaybackFramesTotal=clip.samples;PlaybackSampleRate=clip.frequency;output.Play();playing=true;playbackReported=false;playbackDeadline=PlaybackClock+2;generating=false;return true;
+        }
+#if UNITY_ANDROID && !UNITY_EDITOR
+        void EnsureBridge()
+        {
+            if(bridge!=null)return;
+            using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
+            bridge=new AndroidJavaObject("io.rerun.xr.assistant.SpeechBridge",activity);
+            using var cache=activity.Call<AndroidJavaObject>("getCacheDir");cacheRoot=Path.Combine(cache.Call<string>("getCanonicalPath"),"assistant-speech");
+        }
+#endif
         void Receive(JObject value)
         {
             string kind=(string)value["type"];long id=(long?)value["generation"]??-1;
             if(kind=="ready"){Ready=true;Status="Local voice ready";return;}
-            if(kind=="unavailable"||kind=="configuration_error"){Ready=false;Error((string)value["message"]??"Local voice unavailable");return;}
-            if(kind=="error"){if(id==-1||id==generation)Error((string)value["message"]??"Local voice failed");return;}
+            if(kind=="unavailable"||kind=="configuration_error"){Ready=false;Status=(string)value["message"]??"Local voice unavailable";if(PlaybackOrigin!="authored"||!playing)Error(Status);return;}
+            if(kind=="error"){if(id==generation||id==-1&&!(playing&&PlaybackOrigin=="authored"))Error((string)value["message"]??"Local voice failed");return;}
             if(id!=generation){if(kind=="audio")DeleteOwnedOutput((string)value["path"]);return;}
             if(kind=="partial"){PartialTranscript=(string)value["message"]??"";return;}
             if(kind=="transcript"){Listening=false;PartialTranscript=(string)value["text"]??"";LastTranscriptTiming=ReadTiming(value);if(string.IsNullOrWhiteSpace(PartialTranscript)){Error("No speech was heard");return;}Transcript?.Invoke(PartialTranscript);return;}
@@ -166,7 +210,7 @@ namespace RerunXR.Presentation
         }
         public void Cancel()
         {
-            generation++;segments.Clear();generating=playing=Listening=playbackReported=false;PartialTranscript="";LastTranscriptTiming=null;calibrated=false;Envelope=0;output.Stop();output.clip=null;ReleaseAudioFocus();
+            generation++;segments.Clear();generating=playing=Listening=playbackReported=false;PlaybackFrames=PlaybackFramesTotal=PlaybackSampleRate=0;PlaybackOrigin=PlaybackAssetId=PlaybackPcmSha256="";currentSegment=null;PartialTranscript="";LastTranscriptTiming=null;calibrated=false;Envelope=0;output.Stop();output.clip=null;ReleaseAudioFocus();
             var obsolete=decoding;decoding=null;if(obsolete!=null)_=obsolete.ContinueWith(task=>{_ = task.Exception;},TaskContinuationOptions.OnlyOnFaulted);
             if(ownedClip!=null){UnityEngine.Object.Destroy(ownedClip);ownedClip=null;}
 #if UNITY_ANDROID && !UNITY_EDITOR

@@ -101,11 +101,11 @@ presentation require their separate qualification gates.
 Prepare the pinned runtime and pack once with
 `python3 scripts/prepare-local-speech.py --models`. Start the broker with
 `--speech-pack /absolute/prepared/pack` (the default preparation destination is
-`/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v1`). Preparation downloads
+`/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v3-male-g2p`). Preparation downloads
 model assets; recognition and synthesis run locally after installation.
 
 The APK carries the pinned manifest identity and Android runtime, rather than
-358 MiB of model weights. The headset installs the pack from its paired host into
+about 334 MiB of model weights. The headset installs the pack from its paired host into
 private storage, verifies every file's exact length and SHA-256, and publishes
 verified files atomically. The installed pack can then be used offline. Until the
 first installation, the sphere shows voice availability and setup status.

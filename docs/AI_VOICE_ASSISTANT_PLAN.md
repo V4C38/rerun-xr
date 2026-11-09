@@ -347,9 +347,10 @@ head viewpoint. All assistant-owned changes have an undo record.
 
 ## 9. The persistent narrator sphere
 
-The sphere is a small procedural multicolor presence using the introduction's
-Rerun brushstroke palette and a fluid, softly luminous surface. It is persistent
-while the app is usable; it does not require repeated appearance/disappearance.
+The sphere is a 78 mm glass-like shell with a luminous three-dimensional core
+and curved internal/external wisps in the blue, green and gold palette. One
+persistent instance stays visible from the first logo frame through every
+screen, source change and error; it never fades out to relocate.
 
 A single application-owned focus arbiter coordinates sphere movement, current
 highlight emphasis, labels, and narration. Priority is explicit user interaction,
@@ -378,16 +379,19 @@ focus, background overlap, and displacement from the current position. Backgroun
 geometry overlap is permitted when necessary. Do not sacrifice readable controls
 to keep a geometrically perfect route.
 
-Use world-stable placement with gentle lazy following, hysteresis, and bounded
-motion. Check the travel corridor as well as the destination. Near the safe-view
+Use view-relative placement with gentle following, hysteresis and bounded
+acceleration/deceleration. Project world subjects into that space; check a swept
+travel corridor and use a bounded route around text as well as a clear destination. Near the safe-view
 boundary, prioritize keeping the sphere visible; do not make it drift behind the
 head. An offscreen or occluded subject uses a visible proxy beside an annotation
 and a directional/leader cue rather than moving the sphere out of view or inside
-the object. Keep the sphere stationary while the user targets or selects it.
+the object. When the view is completely occupied, use the least-obstructive
+peripheral position rather than disappearing. Hover/capture holds its travel
+target with bounded braking; decorative movement remains within the hit area.
 
 ### Visual states
 
-- Idle: quiet internal color movement and a stable position.
+- Idle: quiet internal wisps and small continuous vertical/lateral hover.
 - Hover: smoothly grow to 115% of base scale.
 - Selected/active interaction: smoothly grow to 135% of base scale.
 - Listening: react to actual microphone activity; capture remains explicit.
@@ -402,6 +406,14 @@ and selected scale feedback remain usable. Provide restrained spatial voice
 localization without making speech inaudible when the sphere moves.
 
 ## 10. Narration and speech lifecycle
+
+Authored primary screen lines share one catalogue for display and generated TTS
+clips. Small verified PCM assets ship in the app, so these screens speak on a
+fresh install and in Unity walkthroughs without a model download. Dynamic speech
+still uses the installed local models. The same playback owner supplies actual
+audio, envelope, progress and completion receipts. While reading, the orb settles
+next to the purple text and gently sweeps along its edge; controls and body copy
+are never read. Capture automation waits for real narration completion.
 
 Use sherpa-onnx with a bilingual streaming Zipformer baseline for local recognition,
 and Kokoro v1.1 Chinese/English as the local TTS baseline. Package actual runtime,
@@ -597,7 +609,8 @@ against playback-only baselines at the configured refresh rate.
 Test crowded layouts, both-eye visibility, rapid head turns, offscreen/inside-
 volume subjects, travel corridors, animated bounds, user targeting, background-
 overlap fallback, and Reduced Motion. The sphere must not obstruct active UI or
-move away while being selected.
+move away while being selected. In completely occupied views, continuity and
+visibility take priority; overlap is explicitly reported rather than hiding.
 
 ### Repository qualification and handoff
 
@@ -649,7 +662,7 @@ commit; no secrets, compiler outputs, or disposable frames enter Git.
   and [prompt engineering](https://developers.openai.com/api/docs/guides/prompt-engineering).
 - [sherpa-onnx Android](https://k2-fsa.github.io/sherpa/onnx/android/prebuilt-apk.html),
   [bilingual recognition models](https://k2-fsa.github.io/sherpa/onnx/pretrained_models/online-transducer/index.html),
-  and [Kokoro Chinese/English](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_1.html).
+  and [Kokoro Chinese/English](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html).
 - [Apple spatial Siri](https://support.apple.com/en-gb/guide/apple-vision-pro/tanf53b300e4/27/visionos/27),
   [spatial layout](https://developer.apple.com/design/human-interface-guidelines/spatial-layout/),
   and [vision/motion guidance](https://developer.apple.com/videos/play/wwdc2023/10078/).

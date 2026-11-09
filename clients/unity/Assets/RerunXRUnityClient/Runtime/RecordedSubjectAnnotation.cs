@@ -11,7 +11,7 @@ namespace RerunXR.Presentation
         public void Show(WorkspacePresenter presenter,bool alreadyLooked,Vector3? labelOrigin=null){
             owner=presenter;source=owner.Session?.Recording;looked=alreadyLooked;
             var node=new GameObject("Recorded subject highlight");node.transform.SetParent(transform,false);annotation=node.AddComponent<FeatureAnnotation>();
-            annotation.Initialize(owner.view,owner.theme,owner.ActiveExampleId=="arkit-scenes"?"iPad Camera":"Unitree Go2 robot",null,()=>point,owner.ActiveExampleId=="arkit-scenes"?.015f:.0075f,()=>owner.view.transform.right*.08f+Vector3.up*.08f);annotation.Show();annotation.gameObject.SetActive(false);
+            annotation.Initialize(owner.view,owner.theme,AuthoredNarrationCatalogue.Current.Get(owner.ActiveExampleId=="arkit-scenes"?"label.ipad-subject":"label.go2-subject").Text,null,()=>point,owner.ActiveExampleId=="arkit-scenes"?.015f:.0075f,()=>owner.view.transform.right*.08f+Vector3.up*.08f);annotation.Show();annotation.gameObject.SetActive(false);
         }
         Matrix4x4 WorkspacePose=>Matrix4x4.TRS(owner.motion.PresentedPosition,owner.motion.PresentedRotation,Vector3.one*Mathf.Max(.000001f,owner.motion.PresentedScale));
         void LateUpdate(){

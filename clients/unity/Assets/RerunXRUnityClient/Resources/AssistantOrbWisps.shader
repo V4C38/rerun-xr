@@ -1,0 +1,26 @@
+Shader "RerunXR/AssistantOrbWisps" {
+ Properties { _Envelope("Voice envelope",Range(0,1))=0 _Activity("Activity",Range(0,1))=0 _Visibility("Visibility",Range(0,1))=1 _Motion("Motion",Range(0,1))=1 _Phase("Deterministic presentation phase",Float)=0 }
+ SubShader { Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent+26" }
+ Pass { Name "NarratorOrb" Tags { "LightMode"="NarratorOrb" } ZWrite Off ZTest Always Cull Off Blend SrcAlpha OneMinusSrcAlpha
+ HLSLPROGRAM
+ #pragma vertex Vert
+ #pragma fragment Frag
+ #pragma multi_compile_instancing
+ #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+ CBUFFER_START(UnityPerMaterial)
+ float _Envelope,_Activity,_Visibility,_Motion,_Phase;
+ CBUFFER_END
+ struct A {float3 p:POSITION;float3 n:NORMAL;float2 uv:TEXCOORD0;half4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
+ struct V {float4 p:SV_POSITION;float2 uv:TEXCOORD0;half3 color:COLOR;UNITY_VERTEX_OUTPUT_STEREO};
+ V Vert(A a) {V v;UNITY_SETUP_INSTANCE_ID(a);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(v);
+ float time=_Phase*_Motion;float bias=a.color.g*5+a.color.r*2;float3 p=a.p+a.n*sin(a.uv.x*7+time*1.4+bias)*(.006+_Envelope*.012)*_Motion;
+ float angle=time*.3,s=sin(angle),c=cos(angle);p=float3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
+ v.p=TransformObjectToHClip(p);v.uv=a.uv;v.color=a.color.rgb;return v;}
+ half4 Frag(V i):SV_Target {UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
+ float across=i.uv.y*2-1;float edge=pow(saturate(1-across*across),1.4);float ends=smoothstep(0,.15,i.uv.x)*smoothstep(0,.18,1-i.uv.x);
+ float shimmer=.92+.08*sin(i.uv.x*11-_Phase*.7*_Motion);
+ float3 color=i.color*shimmer+float3(.025,.04,.035)*edge+_Envelope*.05+_Activity*.025;
+ return half4(color,edge*ends*(.48+_Envelope*.14)*_Visibility);}
+ ENDHLSL
+ }}
+}

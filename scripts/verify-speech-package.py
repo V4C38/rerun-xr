@@ -10,7 +10,7 @@ import struct
 import subprocess
 import zipfile
 
-EXPECTED_MANIFEST_SHA256 = '5f5c05b2c37642d137555cddf54ad69d953631bc63e121b3edcaf60ce4d6a27d'
+EXPECTED_MANIFEST_SHA256 = 'd3132e36b1bdea23e93381a75019942682c9a7b8d1ee66eb8d539795d0a13781'
 SERVICE = 'io.rerun.xr.assistant.LocalSpeechService'
 JNI_PATH = 'lib/arm64-v8a/libsherpa-onnx-jni.so'
 REQUIRED_CLASSES = {
@@ -151,6 +151,26 @@ def compiled_resource_pins(archive):
     return found
 
 
+def compiled_runtime_notices(archive):
+    markers = [b'SpeechRuntimeNotice', b'GNU GENERAL PUBLIC LICENSE', b'MIT License',
+               b'ed530aa113046142eb5115cf2fc9157854d0ffe1', b'f3ff95afc03640bc1399e113e83361192a2fafb4']
+    found=[]
+    for entry in archive.infolist():
+        if not entry.filename.startswith('assets/bin/Data/') or '/Managed/' in entry.filename or entry.is_dir():continue
+        with archive.open(entry) as stream:
+            header=stream.read(48)
+            if not serialized_unity_file(header,entry.file_size):continue
+            present=set();tail=header
+            while True:
+                block=stream.read(1024*1024);sample=tail+block
+                present.update(marker for marker in markers if marker in sample)
+                if not block:break
+                tail=sample[-512:]
+            if len(present)==len(markers):found.append(entry.filename)
+    require(found,'Compiled speech runtime GPL/MIT notices and corresponding-source references are missing')
+    return {'compiled_unity_entries':found,'espeak_license':'GPLv3-or-later','piper_license':'MIT'}
+
+
 def aapt2_path(explicit):
     if explicit:return explicit
     sdk=os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
@@ -185,6 +205,7 @@ def inspect(apk,aapt2):
             return {'onnx_or_model_weight_entries':0,'separate_paired_host_provisioning':True}
         check('model_weights_excluded',no_weights)
         check('compiled_speech_pack_pin',lambda:{'manifest_sha256':EXPECTED_MANIFEST_SHA256,'compiled_unity_entries':compiled_resource_pins(archive)})
+        check('compiled_runtime_licenses',lambda:compiled_runtime_notices(archive))
     def merged():
         dump=subprocess.check_output([str(aapt2),'dump','xmltree','--file','AndroidManifest.xml',str(apk)],text=True,stderr=subprocess.PIPE,timeout=30)
         return inspect_manifest(dump)

@@ -19,7 +19,7 @@ class SpeechPack:
         if len(self.raw) > 1024 * 1024:
             raise ValueError('Speech manifest exceeds limit')
         manifest = json.loads(self.raw)
-        if not isinstance(manifest, dict) or manifest.get('format') != 'rerun-xr-speech-pack/1' or manifest.get('runtime_version') != '2.0.1':
+        if not isinstance(manifest, dict) or manifest.get('format') != 'rerun-xr-speech-pack/1' or manifest.get('runtime_version') not in ('2.0.1', '1.13.8'):
             raise ValueError('Unsupported speech manifest')
         files = manifest.get('files')
         if not isinstance(files, list) or not 1 <= len(files) <= 1024:

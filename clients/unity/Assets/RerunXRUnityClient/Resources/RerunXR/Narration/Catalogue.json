@@ -1,0 +1,203 @@
+{
+  "format": "rerun-xr-authored-catalogue/1",
+  "lines": [
+    {
+      "id": "tour.welcome",
+      "text": "Would you like to take a quick tour?",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "tour.introduction",
+      "text": "Rerun XR brings physical AI data to life.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "tour.explore",
+      "text": "You can now explore freely.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.go2-moving.title",
+      "text": "This is a Unitree Go2 robot.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.go2-moving.transition",
+      "text": "This is what it sees …",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.arkit-scenes.title",
+      "text": "This is an iPad Pro with LiDAR.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.arkit-scenes.transition",
+      "text": "This is what it captured …",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.urdf.title",
+      "text": "This is the SO-ARM100 robot arm.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.urdf.transition",
+      "text": "This is how it moves …",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.dicom-mri.title",
+      "text": "This is an MRI scanner.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.dicom-mri.transition",
+      "text": "Let’s explore the scan layer by layer …",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.local.title",
+      "text": "Explore your recording.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.local.transition",
+      "text": "Let’s explore the recording …",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "label.lidar",
+      "text": "LiDAR",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.camera",
+      "text": "Camera",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.shoulder",
+      "text": "Shoulder",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.elbow",
+      "text": "Elbow",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.gripper",
+      "text": "Gripper",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.scanner-bore",
+      "text": "Scanner bore",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.patient-table",
+      "text": "Patient table",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.go2-subject",
+      "text": "Unitree Go2 robot",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "label.ipad-subject",
+      "text": "iPad Camera",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.welcome",
+      "text": "Take a quick tour",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.library",
+      "text": "Open your first replay",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.go2",
+      "text": "Open Unitree Go2",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.move",
+      "text": "This is the 3D data we'll explore. Grab it.",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.scale",
+      "text": "Scale the 3D data",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.play",
+      "text": "Press play",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.camera",
+      "text": "Recorded camera view",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.entities",
+      "text": "Explore recorded entities",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.costmap",
+      "text": "Hide the global costmap",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.wrist",
+      "text": "Open the main menu",
+      "language": "en",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.finish",
+      "text": "Close the menu to explore.",
+      "language": "en",
+      "kind": "label"
+    }
+  ]
+}

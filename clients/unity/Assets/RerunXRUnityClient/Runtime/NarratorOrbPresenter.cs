@@ -13,11 +13,15 @@ namespace RerunXR.Presentation
         readonly NarratorOrbVisual visual;
         readonly NarratorPlacement placement=new NarratorPlacement();
         double fixtureSeconds;
+        float scaleVelocity,interiorPhase,activity,visualEnvelope;
+        public float InteriorActivity=>activity;
+        public float InteriorPhase=>interiorPhase;
         string previousFocusIdentity;
         public AudioSource AudioOutput{get;}
         public Vector3 Position=>visual.Root.position;
         public float Scale{get;private set;}=1;
-        public float VisualRadius=>MaximumVisualRadius*Scale*placement.SafetyScale;
+        public float EntranceScale{get;set;}=1;
+        public float VisualRadius=>MaximumVisualRadius*Scale*placement.SafetyScale*EntranceScale;
         public float ClearanceRadius=>(MaximumVisualRadius+DecorativeMotionRadius)*Scale*placement.SafetyScale;
         public bool RenderingReady=>visual.RenderingReady;
         public int TriangleCount=>visual.TriangleCount;
@@ -29,21 +33,34 @@ namespace RerunXR.Presentation
         }
         public void Advance(Camera camera,Vector3? target,Bounds? inspected,IReadOnlyList<RectTransform> protectedUi,float deltaTime,float envelope,bool reducedMotion,bool selected,bool hovered,bool captured,bool preferExactSubject=false,string focusIdentity=null)
         {
-            if(camera==null)return;float dt=Mathf.Max(0,deltaTime),desiredScale=selected?1.35f:hovered?1.15f:1;
-            Scale=reducedMotion?desiredScale:Mathf.Lerp(Scale,desiredScale,1-Mathf.Exp(-dt*16));
+            if(camera==null)return;float dt=Mathf.Max(0,deltaTime);
+            fixtureSeconds+=dt;double clock=Application.isPlaying?PresentationTime.Seconds:fixtureSeconds;
+            float phase=reducedMotion?0:(float)(clock%(Math.PI*200));envelope=Mathf.Clamp01(envelope);
+            activity=Mathf.Lerp(activity,selected?1:hovered?.35f:0,1-Mathf.Exp(-dt/.32f));
+            visualEnvelope=Mathf.Lerp(visualEnvelope,envelope,1-Mathf.Exp(-dt/.085f));
+            // Integrate speed rather than multiplying absolute time, so activity never resets the currents' phase.
+            if(!reducedMotion)interiorPhase+=Mathf.Min(dt,.1f)*(1+activity*2.6f+visualEnvelope*.7f);
+            float desiredScale=(selected?1.35f:1)+(hovered?.08f:0);
+            if(!reducedMotion)desiredScale+=.015f*activity*Mathf.Sin(interiorPhase*1.4f);
+            if(!reducedMotion)desiredScale+=.08f*envelope*(.65f+.35f*Mathf.Sin(phase*8));
+            if(reducedMotion){Scale=desiredScale;scaleVelocity=0;}
+            else for(float remaining=Mathf.Min(dt,.08f);remaining>0;){
+                float step=Mathf.Min(remaining,1f/120);remaining-=step;
+                // A lightly underdamped spring gives transitions a small, soft overshoot.
+                scaleVelocity+=((desiredScale-Scale)*64-scaleVelocity*11.2f)*step;
+                Scale=Mathf.Clamp(Scale+scaleVelocity*step,.95f,1.55f);
+            }
             // The reservation encloses every wisp and the complete nod/hover envelope, including selected scale.
             float reservedRadius=(MaximumVisualRadius+DecorativeMotionRadius)*Scale;
             bool immediateRetarget=target.HasValue&&focusIdentity!=previousFocusIdentity;previousFocusIdentity=focusIdentity;
             var position=placement.Resolve(camera,target,protectedUi,reservedRadius,hovered||captured,dt,inspected,preferExactSubject,immediateRetarget);
-            fixtureSeconds+=dt;double clock=Application.isPlaying?PresentationTime.Seconds:fixtureSeconds;
-            float phase=reducedMotion?0:(float)(clock%(Math.PI*200));envelope=Mathf.Clamp01(envelope);
             if(!reducedMotion)
                 position+=(preferExactSubject?
                     camera.transform.up*(.003f*Mathf.Sin(phase*2.1f)+envelope*.008f*Mathf.Sin(phase*18))+camera.transform.right*(.0015f*Mathf.Sin(phase*1.3f)):
                     camera.transform.up*(.0012f*Mathf.Sin(phase*.7f)+envelope*.0025f*Mathf.Sin(phase*5))+camera.transform.right*(.0006f*Mathf.Sin(phase*.5f)))*(Scale*placement.SafetyScale);
             visual.Root.position=position;
-            visual.SetWorldDiameter(ShellDiameter*Scale*placement.SafetyScale);
-            visual.Advance(phase,reducedMotion?0:envelope,reducedMotion?0:1,selected?1:hovered?.35f:0);
+            visual.SetWorldDiameter(ShellDiameter*Scale*placement.SafetyScale*Mathf.Clamp01(EntranceScale));
+            visual.Advance(phase,reducedMotion?0:visualEnvelope,reducedMotion?0:1,activity,reducedMotion?0:interiorPhase);
         }
         public bool Raycast(Ray ray,out float distance)
         {

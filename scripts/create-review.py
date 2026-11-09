@@ -344,7 +344,7 @@ def main():
     assert any(stream.get('codec_name') == 'h264' for stream in probe['streams'])
     stream=next(s for s in probe['streams'] if s.get('codec_type')=='video')
     assert int(stream['nb_frames'])==len(frames), 'Encoded frame count differs from rendered frames'
-    narration_python=development/'Caches/python/local-speech-g2p-verification/bin/python'
+    narration_python=development/'Caches/python/rgbd-verification/bin/python'
     if not narration_python.is_file():raise RuntimeError('Pinned local speech verification Python is required for walkthrough narration qualification')
     subprocess.run([str(narration_python),'scripts/verify-walkthrough-narration.py','--capture',str(stage),'--video',str(video),'--output',str(stage/'narration-verification.json')],check=True)
     video.replace(output/names['video']);video=output/names['video']

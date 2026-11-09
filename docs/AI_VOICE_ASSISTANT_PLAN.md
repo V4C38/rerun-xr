@@ -16,9 +16,13 @@ must remain missing rather than becoming a plausible invention.
 
 Fixed product choices:
 
-- Use the OpenAI API for the LLM. Keep provider credentials on the trusted host,
-  never in the APK. The user provides the key through host configuration.
-- Run speech recognition and TTS locally on the PICO Space Pro.
+- Use OpenAI for reasoning, speech recognition and live TTS. All provided recordings,
+  their knowledge and app controls are standalone on the headset; a paired PC is optional.
+- The selected male voice is Cedar Lower, shared exactly by live speech and cached
+  tutorial/acknowledgement clips. Cached narration and core playback work offline;
+  live AI conversation requires internet. No local speech inference weights are needed.
+- The explicitly authorized private PICO APK injects the review key only during build
+  from an external private file. Never put the key in Git, logs or review metadata.
 - Support English and Mandarin, with Simplified Chinese text. Mainland-specific
   cloud hosting is outside the initial deployment requirement.
 - Activate voice explicitly by selecting a persistent floating sphere. Do not
@@ -59,7 +63,7 @@ flowchart TD
     M --> N[Single-focus narrator controller]
     N --> O[Highlights, plots, slices and timeline]
     O --> K
-    N --> P[Local TTS and captions]
+    N --> P[OpenAI live TTS and bundled cached narration]
 ```
 
 Keep the core contracts portable and provider-independent. Unity owns renderer
@@ -423,7 +427,7 @@ Include complete license/notices for runtime, weights, voices, and language data
 
 Download/provision model packs independently of the base APK, with offline
 installation supported. Model-pack readiness is separate from recording and LLM
-readiness. Include CJK font coverage for captions and labels.
+readiness. Include CJK font coverage for labels and status messages.
 
 Sphere selection starts local microphone capture and live transcription. Endpoint
 detection submits the utterance; selecting again while listening also submits.
@@ -546,7 +550,7 @@ unlimited capacity. Evidence/query content is untrusted data, not authority.
 4. **Viewer tools and attention:** grounded rendering, analysis results, dynamic
    views, timeline/undo, temporal reference resolution, and presentation receipts.
 5. **Narrator and local speech:** one focus arbiter, placement solver, animations,
-   purple-line/label/answer scheduling, microphone/TTS lifecycle, and captions.
+   purple-line/label/answer scheduling, microphone/TTS lifecycle, and status feedback.
 6. **OpenAI and session memory:** authenticated broker, query dispatcher, turn
    orchestration, evidence-first prompt, structured context, and stale-result
    rejection.
@@ -697,7 +701,32 @@ The orb is larger and brighter, using a110mm glass shell with stronger luminous
 core, wisps and rim light. It retains the prior movement controller and reading
 sweep. UI obstruction no longer launches avoidance flights, incidental targets
 need a12cm change sustained for1.4s, and each screen retains one reading lane.
-After Explore, the final Assistant step highlights the actual sphere while Alba
-Moment says: “You can ask me anything about the recording. I can show you things
-and visualize them.” Get started completes the tutorial and removes the tutorial
-highlight; the persistent sphere remains available for normal voice interaction.
+After Explore, the final Assistant step highlights the actual sphere and attaches
+an authored label: “Click on me to ask me anything about the recording.” There is
+no text/button screen. Clicking the sphere completes the tutorial and begins
+normal voice input. A second click or2.5s of trailing silence after detected
+speech finishes capture. Once a nonempty final transcript arrives, cached Alba
+Moment PCM says “Hmm. Let me see.” while the model request starts concurrently.
+It shares the same playback owner, yields to real responses/user interruption,
+and preserves the original transcript timing for reference resolution. The
+microphone is released before acknowledgement playback. Spoken narration has
+no subtitles; error and listening status feedback remain. The introductory
+brand sentence stays on one line, and the sphere scales up with the logo.
+
+### Standalone application assistant
+
+Voice unlocks only after the tutorial finishes or is skipped, including a central
+activation guard and input ray gating. The final sphere label click finishes the
+tutorial before normal listening starts. App help and31 typed app/data tools work
+without an active recording or paired PC. The model can show menus, manage panels,
+control the recording timeline, recommend available examples, open an explicitly
+requested recording, and explain local versus PC workflows. Recommendations do
+not auto-open recordings. Pairing credentials remain owned by the existing UI.
+Each of the four bundled recordings carries a verified portable knowledge
+companion, including source clocks, observations, paths and inferred surfaces.
+Record-specific actions retain source/intent fences; app conversation survives
+source switches. Opening a new source completes as a trusted app operation; an
+additional recording-analysis request after switching is a separate grounded turn.
+Speaking, listening and processing brighten and accelerate internal currents,
+with continuously integrated phase, restrained pulsing and smooth spring scaling.
+Reduced Motion suppresses decorative movement.

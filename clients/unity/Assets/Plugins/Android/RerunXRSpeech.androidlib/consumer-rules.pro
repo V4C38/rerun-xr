@@ -1,3 +1,1 @@
 -keep class io.rerun.xr.assistant.** { *; }
--keep class com.k2fsa.sherpa.onnx.** { *; }
--keep class ai.onnxruntime.** { *; }

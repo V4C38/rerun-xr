@@ -1,7 +1,8 @@
 # Assistant host components
 
-The model adapter uses Python's standard library and keeps provider credentials on
-the host. Recording preparation and source access are separate concerns from model
+The paired-host model adapter uses Python's standard library and keeps provider credentials on
+the host. Explicitly authorized private PICO APKs can instead call OpenAI directly as described below.
+Recording preparation and source access are separate concerns from model
 inference. Install the worker separately from the native host; it then runs from
 any directory without a repository checkout.
 
@@ -19,7 +20,7 @@ python3.12 -m venv /external/assistant-runtime
 The base worker requires Python 3.11+ and has no third-party runtime dependencies.
 The native host archives/wheel continue to install native commands; install this
 companion wheel for assistant service. Host source archives include its package and
-root `pyproject.toml`. The wheel contains source and pinned speech manifest/lexicon,
+root `pyproject.toml`. The wheel contains source and preparation metadata,
 and excludes model weights, recordings, credentials and test fixtures. Optional MRI
 processing uses the `mri` extra in a separate Python 3.12 environment; weights remain
 explicitly provisioned external artifacts. `rerun-xr-semantic` provides preparation
@@ -30,7 +31,7 @@ installation.
 
 Set `OPENAI_API_KEY` and `RERUN_XR_ASSISTANT_TOKEN` in the host environment. The latter
 must contain at least 32 characters and is a separate client credential. Never
-commit either value or embed the provider key in the APK.
+commit either value. The paired-host configuration does not embed the provider key in the APK.
 
 ```sh
 python3 -m assistant.broker --port 9890
@@ -40,8 +41,24 @@ The adapter listens on loopback. The native host exposes the same endpoints over
 its existing paired TLS listener when `RERUN_XR_ASSISTANT_TOKEN` is configured.
 Give both processes the same worker token; the native host substitutes that token
 after validating the client's existing paired credential. `RERUN_XR_ASSISTANT_PORT`
-selects the loopback worker port (9890 by default). The headset uses its paired
-host URL/certificate and never receives the worker token or OpenAI key.
+selects the loopback worker port (9890 by default). This mode uses the paired
+host URL/certificate and does not deliver the worker token or OpenAI key to the headset.
+
+For the user's explicitly authorized private PICO APKs, the Android build reads
+`~/.config/rerun-xr/pico-assistant/openai-api-key` when present. A scoped build step
+temporarily injects the ignored resource `Assets/Resources/RerunXRPrivate/OpenAI.json`,
+packages it, and deletes the resource and its metadata on success or failure. The
+outer build snapshot/restore also removes this exact transient file before backups
+and after interrupted builds. Never include its contents or a credential hash in
+Git, logs or review provenance. `RERUN_XR_PRIVATE_OPENAI_KEY_FILE` selects another
+private file; `RERUN_XR_PRIVATE_OPENAI=0` explicitly produces an APK without it.
+These APKs contain a recoverable credential and are intended only for the authorized
+private headset, not public distribution. The direct client sends requests only to
+`https://api.openai.com/v1/responses`, with the same bounded tools and canonical
+`system-prompt.txt` instructions as the host adapter. Run
+`python3 scripts/prepare-assistant-policy.py --verify` to check the portable policy export.
+The four bundled recordings include local source-bound knowledge and require no paired host;
+PC pairing remains optional for streaming, imports and desktop preparation.
 
 `POST /v1/assistant/responses` requires a bearer client token. The JSON body accepts
 `model`, `input`, `tools`, and `context`. Models are limited to [`gpt-6.1-sol`](https://developers.openai.com/api/docs/models/gpt-6.1-sol) and
@@ -96,25 +113,23 @@ These tests use a recording transport, not OpenAI. Live API access, headset
 connectivity, source query authorization, local speech quality, and renderer
 presentation require their separate qualification gates.
 
-## Local voice pack delivery
+## Standalone cloud speech
 
-Prepare the pinned runtime and pack once with
-`python3 scripts/prepare-local-speech.py --models`. Start the broker with
-`--speech-pack /absolute/prepared/pack` (the default preparation destination is
-`/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v5-chatterbox-alba`). Preparation downloads
-model assets; recognition and synthesis run locally after installation.
+The headset includes all four recordings and their verified portable knowledge
+companions. Pairing a PC is optional; menus, examples and recording playback work
+offline. Dynamic AI conversation requires internet access to OpenAI.
 
-The APK carries the pinned manifest identity and Android runtime, rather than
-about 334 MiB of model weights. The headset installs the pack from its paired host into
-private storage, verifies every file's exact length and SHA-256, and publishes
-verified files atomically. The installed pack can then be used offline. Until the
-first installation, the sphere shows voice availability and setup status.
+Speech recognition uses `gpt-transcribe`; live synthesis uses `gpt-4o-mini-tts`
+with the selected Cedar Lower settings in the app's `OpenAIVoice.json`. Authored
+tutorial lines and the immediate acknowledgement use the identical voice settings
+and are bundled as small PCM files for offline, immediate playback. No Sherpa,
+Chatterbox, Kokoro, ONNX speech weights or paired voice-pack installation is needed.
 
-`POST /v1/assistant/speech` uses the existing paired authentication and TLS pinning;
-it is not exposed as a model tool. `{"operation":"manifest"}` returns the exact
-`manifest_base64` and its `sha256`. `{"operation":"chunk","path":"inventory/member","offset":0,"limit":262144}` returns
-`path`, `offset`, `total_bytes` and `bytes_base64`; the limit is 1–262144 raw bytes.
-Only exact inventoried members can be requested. The worker verifies the complete
-pack at startup. The client verifies final file hashes before activation, including
-when a same-size host file changes during installation. Downloads never place a
-complete model in the Unity managed heap. No provider key is needed for delivery.
+`python3 scripts/prepare-authored-narration.py --generate /external/stage` generates
+and verifies narration using the private host credential loader. The review key
+is never source-controlled. Android captures audio locally; only managed cloud
+transport sees the API credential. Recording capture ends on a second click or
+2.5 seconds of silence after speech, and releases the microphone before uploading.
+
+Historical speech manifests/licenses remain as provenance for previous builds;
+they are not current runtime dependencies.

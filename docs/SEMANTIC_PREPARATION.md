@@ -33,11 +33,52 @@ mismatches fail closed. Adjacent `*.status.json` records report processing,
 availability with explicit capability coverage, or typed failure. Registration
 discovery updates while the broker serves requests.
 
+After publication, the same job exports a source-bound portable JSON companion
+beside the immutable semantic directory (`<directory>.local.json`). Its status
+entry includes the recording ID, original/replay/semantic identities, checksum
+and byte count. This derived file does not change either manifest. It preserves
+original payloads, exact integer clocks, evidence references, source-qualified
+trajectories and available mask surfaces. The current portable format has a
+16 MiB limit; oversized recordings report `local_knowledge: unavailable` and
+need partitioning rather than silently dropping evidence.
+
 `prepare-bundled-examples.py` also invokes this same preparation stage after final
 package attachments and fit transforms. Its catalogue includes semantic identity,
 profile, paired-host transport and source verification. `--semantic-mode off` is
 an explicit diagnostic bypass. A future upload service must enqueue through this
 same post-publication stage.
+
+## Standalone bundled knowledge
+
+All four bundled examples have local query companions installed with the app.
+The headset uses `AssistantLocalQueryClient` through the same
+`IAssistantQueryClient` contract as the optional paired host. It verifies the
+companion checksum and exact active source/replay/StoreID/semantic binding before
+answering recording queries. It does not run Python, SQLite, segmentation or an
+LLM on the headset. Cloud reasoning and live speech still require internet;
+questions about these four recordings do not require a paired computer.
+
+`scripts/prepare-assistant-knowledge.py` materializes the flat Unity Resources
+registry and companions from the exact external inputs pinned in
+`assistant/semantic/bundled-local-inputs.json`. `verify-ui.py` invokes it before
+hashing build inputs. Identical bytes are reused. Generated recording data and
+its Unity metas are ignored build inputs; source recordings and source-specific
+observations must not be committed to Git. The tracked recipe contains hashes
+and cache-relative locations, not observation data.
+
+For another verified companion, use the explicit export command:
+
+```sh
+python3 -m assistant.semantic mobile --bundle /trusted/semantic \
+  --package /trusted/replay-package --output /trusted/recording.local.json
+```
+
+Installing arbitrary new companions remains an application packaging step;
+exporting a file alone does not install it on the headset. The local reader
+supports search, inspection, original measurement paging, scalar/threshold/XY
+analysis, inferred anatomy and source-frame trajectories. It retains partial
+playback coverage and unreviewed inference qualifiers. It cannot turn preview
+geometry into a complete original-source replay.
 
 Direct `rerun-xr-server open original.rrd` remains a playback source, without an
 immutable replay/semantic package. Assistant `preparation_status` returns
@@ -159,7 +200,14 @@ requests cannot register collaborators, name Python modules/handlers, supply
 unknown arguments, or replace production registrations.
 
 Run the stdlib tests with `python3 -m unittest assistant.semantic.test_semantic
-assistant.semantic.test_jobs assistant.semantic.test_registries assistant.test_queries assistant.test_broker`.
+assistant.semantic.test_jobs assistant.semantic.test_mobile assistant.semantic.test_registries assistant.test_queries assistant.test_broker`.
+`scripts/verify-local-assistant-knowledge.py` independently derives local-query
+oracles from the verified SQLite source stores. The managed
+`assistant-local-knowledge` test mode runs those cases through the production
+portable reader, including original-row pagination, source rejection and asset
+integrity. Explicit `assistant-standalone-live` acceptance uses the private local
+credential file and real OpenAI calls; it is separate from offline tests and
+never emits credentials, headers or raw provider errors.
 Run `assistant.semantic.test_mri` in the scientific environment; asymmetric
 phantoms verify axis/laterality preservation, affine roundtrips, grid rejection
 and actual mask-boundary surfaces. Native preparer tests verify immutable job

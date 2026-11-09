@@ -40,12 +40,12 @@ namespace RerunXR.Presentation
             var inherited=Root.parent!=null?Root.parent.lossyScale:Vector3.one;
             Root.localScale=new Vector3(diameter/Mathf.Max(.000001f,Mathf.Abs(inherited.x)),diameter/Mathf.Max(.000001f,Mathf.Abs(inherited.y)),diameter/Mathf.Max(.000001f,Mathf.Abs(inherited.z)));
         }
-        public void Advance(float phase,float envelope,float motion,float activity)
+        public void Advance(float phase,float envelope,float motion,float activity,float? interiorPhase=null)
         {
             for(int i=0;i<materials.Length;i++)
             {
                 // Deliberately persistent: state changes alter light and shape, never an opacity/visibility animation.
-                renderers[i].enabled=true;materials[i].SetFloat(Phase,phase);materials[i].SetFloat(Envelope,envelope);materials[i].SetFloat(Motion,motion);materials[i].SetFloat(Activity,activity);materials[i].SetFloat(Visibility,1);
+                renderers[i].enabled=true;materials[i].SetFloat(Phase,i==0?phase:interiorPhase??phase);materials[i].SetFloat(Envelope,envelope);materials[i].SetFloat(Motion,motion);materials[i].SetFloat(Activity,activity);materials[i].SetFloat(Visibility,1);
             }
         }
         public void Dispose()

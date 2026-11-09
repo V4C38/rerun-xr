@@ -15,7 +15,7 @@ static class AssistantChecks
     static async Task RejectAsync(Func<Task> action,string message){checks++;try{await action();}catch(Exception e)when(e is ArgumentException||e is InvalidOperationException||e is System.IO.InvalidDataException||e is OperationCanceledException||e is NotSupportedException){return;}throw new Exception("Assistant accepted "+message);}
     public static async Task Run()
     {
-        checks=0;ReducerAndSpeech();UnavailableTurn();Attention();Memory();Projection();ArtifactsAndPaths();SeekReferences();await Tools();await Gateway();await ModelLoop();await BehavioralFlow();await NarrationFlow();await MultiFocusNarration();await ClearLifecycle();
+        checks=0;ReducerAndSpeech();UnavailableTurn();Attention();Memory();Projection();ArtifactsAndPaths();SeekReferences();await Tools();await Gateway();await OpenAiModelChecks.Run();await ModelLoop();await BehavioralFlow();await NarrationFlow();await MultiFocusNarration();await ClearLifecycle();
         Console.WriteLine("ASSISTANT_CORE_PASS assertions="+checks+" reducer=immutable fences=source-intent-turn-focus speech=actual-playback attention=locked memory=acknowledged tools=closed broker=bound provider-state=preserved");
     }
     static void ReducerAndSpeech()

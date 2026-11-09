@@ -1,0 +1,10 @@
+{
+  "format": "rerun-xr-openai-voice/1",
+  "id": "openai-cedar-lower-v1",
+  "engine": "openai_tts",
+  "sample_rate": 24000,
+  "model": "gpt-4o-mini-tts",
+  "voice": "cedar",
+  "instructions": "Use your natural lower register: a soft, deep, grounded male speaking voice with warm resonance. Relaxed conversational delivery. Avoid vocal fry, growling, whispering, theatrical bass and exaggerated intonation.",
+  "speed": 1.0
+}

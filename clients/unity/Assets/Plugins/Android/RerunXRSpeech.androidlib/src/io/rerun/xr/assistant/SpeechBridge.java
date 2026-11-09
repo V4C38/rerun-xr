@@ -26,6 +26,7 @@ public final class SpeechBridge {
     private volatile Messenger service;
     private volatile boolean bound, disposed;
     private volatile String configurationId = UUID.randomUUID().toString(), pendingConfiguration;
+    private volatile long pendingListen=-1,pendingFinish=-1,captureGeneration=-1;
     private int reconnectAttempts;
     private volatile AudioFocusRequest audioFocus;
     private volatile long audioGeneration=-1;
@@ -44,16 +45,18 @@ public final class SpeechBridge {
             if (disposed) return;
             service = new Messenger(binder);
             if (pendingConfiguration != null) send(pendingConfiguration);
+            long waiting=pendingListen;pendingListen=-1;if(waiting>=0&&waiting==captureGeneration){command("listen",waiting,"","en");if(pendingFinish==waiting)command("finish",waiting,"","en");}pendingFinish=-1;
         }
         @Override public void onServiceDisconnected(ComponentName name) { unavailable("Local voice worker disconnected"); }
         @Override public void onBindingDied(ComponentName name) { unavailable("Local voice worker binding ended"); }
         @Override public void onNullBinding(ComponentName name) { unavailable("Local voice worker is unavailable"); }
     };
     public SpeechBridge(Activity owner) { activity = owner; }
+    public void configure(){configure("","");}
     public void configure(String root, String manifestHash) {
         try {
             configurationId = UUID.randomUUID().toString(); events.clear(); reconnectAttempts = 0;
-            pendingConfiguration = new JSONObject().put("op", "configure").put("configuration_id", configurationId).put("root", root).put("manifest_sha256", manifestHash).toString();
+            pendingListen=pendingFinish=captureGeneration=-1;pendingConfiguration = new JSONObject().put("op", "configure").put("configuration_id", configurationId).toString();
             main.post(() -> { if (disposed) return; if (!bound) bind(); else if (service != null) send(pendingConfiguration); });
         } catch (Exception error) { offer("configuration_error", "Local voice configuration is invalid"); }
     }
@@ -71,10 +74,9 @@ public final class SpeechBridge {
             bound = false; bind();
         }, 1000);
     }
-    public void listen(long generation) { command("listen", generation, "", "en"); }
-    public void finishListening(long generation) { command("finish", generation, "", "en"); }
-    public void speak(long generation, String text, String language) { command("speak", generation, text, language); }
-    public void cancel() { if (service != null) command("cancel", -1, "", "en"); }
+    public void listen(long generation) { captureGeneration=generation;main.post(()->{if(disposed||captureGeneration!=generation)return;if(service==null)pendingListen=generation;else command("listen",generation,"","en");}); }
+    public void finishListening(long generation) { main.post(()->{if(disposed||captureGeneration!=generation)return;if(service==null)pendingFinish=generation;else command("finish",generation,"","en");}); }
+    public void cancel() { pendingListen=pendingFinish=captureGeneration=-1;if (service != null) command("cancel", -1, "", "en"); }
     public String poll() { String value = events.poll(); return value == null ? "" : value; }
     public double monotonicSeconds() { return android.os.SystemClock.elapsedRealtimeNanos() / 1000000000.0; }
     public boolean requestAudioFocus(long generation) {

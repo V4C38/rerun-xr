@@ -45,7 +45,7 @@ def main():
     client_token, worker_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
     environment = dict(os.environ, RERUN_XR_TOKEN=client_token, RERUN_XR_ASSISTANT_TOKEN=worker_token,
                        RERUN_XR_ASSISTANT_PORT=str(worker_port))
-    environment.pop('OPENAI_API_KEY', None)
+    environment['OPENAI_API_KEY'] = ''  # Deliberate keyless fixture, including when a private default exists.
     worker_args = [sys.executable, '-B', '-m', 'assistant.broker', '--port', str(worker_port), '--speech-pack', str(args.speech_pack)]
     for recording in args.recording:
         worker_args += ['--recording', *recording]

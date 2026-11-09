@@ -80,33 +80,14 @@ class RecordedRecognizerPairSelection(unittest.TestCase):
         return dict(stem=audit.recognition(self.expected,stem),
                     encoded_mixed_track=audit.recognition(self.expected,mixed))
 
-    def test_complete_english_pair_can_qualify_after_primary_stem_misses_words(self):
-        baseline=self.pair('WITH LIDAR',self.expected)
-        english=self.pair(self.expected,self.expected)
-        selected,accepted=audit.select_recognition_pair(baseline,english)
-        self.assertEqual(selected,'whisper_tiny_en')
-        self.assertIs(accepted,english)
-        self.assertFalse(baseline['stem']['passed'])
-        self.assertEqual(english['stem']['required_matches'],2)
-
-    def test_complementary_incomplete_pairs_cannot_be_combined(self):
-        for baseline,english in ((self.pair('WITH LIDAR',self.expected),self.pair(self.expected,'THIS IS PRO')),
-                                 (self.pair(self.expected,'WITH LIDAR'),self.pair('THIS IS PRO',self.expected))):
-            with self.subTest(baseline=baseline,english=english):
-                self.assertEqual(audit.select_recognition_pair(baseline,english),(None,None))
-
-    def test_incomplete_ambient_and_generic_fallback_tracks_still_fail(self):
-        for transcript in ('WITH LIDAR','THIS IS PRO','AMBIENT MUSIC','THIS IS',''):
-            with self.subTest(transcript=transcript):
-                english=self.pair(transcript,self.expected)
-                self.assertFalse(english['stem']['passed'])
-                self.assertEqual(audit.select_recognition_pair(self.pair('',''),english),(None,None))
-
-    def test_primary_pair_remains_preferred_and_raw_failed_fallback_is_not_substituted(self):
+    def test_complete_pair_qualifies_both_tracks(self):
         baseline=self.pair(self.expected,self.expected)
-        selected,accepted=audit.select_recognition_pair(baseline,self.pair('',''))
-        self.assertEqual(selected,'zipformer')
-        self.assertIs(accepted,baseline)
+        selected,accepted=audit.select_recognition_pair(baseline)
+        self.assertEqual(selected,'gpt-transcribe');self.assertIs(accepted,baseline)
+
+    def test_missing_content_in_either_track_fails(self):
+        for pair in (self.pair('WITH LIDAR',self.expected),self.pair(self.expected,'AMBIENT MUSIC')):
+            self.assertEqual(audit.select_recognition_pair(pair),(None,None))
 
 
 if __name__ == '__main__':

@@ -3,7 +3,42 @@
 Implementation branch: `ai-assistant`. Setup and capability boundaries are in
 [AI_ASSISTANT_IMPLEMENTATION.md](AI_ASSISTANT_IMPLEMENTATION.md).
 
-## Completed software checks
+## Current cloud speech and standalone qualification
+
+The selected voice is **Cedar Lower**. All 36 authored lines match the live
+OpenAI profile; manifest, original text and PCM integrity checks passed. Earlier
+local speech findings below are historical and do not describe the current APK.
+Local inference models, ONNX runtime and provisioning have been removed.
+
+- Direct OpenAI reasoning with the production local knowledge provider passed
+  across all four examples: 10 provider calls, no fabricated evidence references.
+- Local knowledge parity passed 439 C# checks and 215 independent Python queries.
+  The installed worker converted the original Go2 recording and emitted its
+  portable knowledge companion; its 40 packaged source files match this checkout.
+- Actual production cloud speech passed two live API calls: Cedar Lower streamed
+  68,400 PCM frames with a matching content receipt, and transcription recovered
+  the selected sample. No microphone or audio device was used.
+- Cloud speech passed 24 transport/PCM assertions, 7 Java capture/VAD assertions,
+  Android SDK compilation and four Unity API compilations. The 2.5-second endpoint
+  and empty-input rejection were exercised without a physical microphone.
+- Final `verify-ui.py --android` passed all production UI groups, both tutorial
+  scales and skip, MRI interaction, all four original examples and APK packaging.
+  Source identity remained unchanged throughout. The Go2 tutorial asserts its
+  label is at least 7.5 cm forward of the highlighted card.
+- Portable replay/source switching passed again with the unchanged native host.
+- Private APK key presence and complete source/index exclusion passed.
+- All five assistant render checks passed: narrator, authored PCM, anatomy,
+  original Go2 path and original ARKit path. The app-control fixture passed.
+- Both final walkthroughs passed independent saved-audio verification and were
+  visually inspected before commit. Captures are real Unity rendering; batch
+  process output is muted without changing system volume.
+  No emulator was started. Physical headset microphone, eye tracking, network
+  playback and comfort remain device checks.
+
+Evidence: `cloud-speech-api`, `local-knowledge`, `direct-openai`, and
+`python-package/standalone-cloud-qualification.json` under the build directory.
+
+## Earlier software checks (historical local speech build)
 
 - Portable assistant: **334 assertions**, covering immutable state, source and
   user-intent fences, locked attention, acknowledged memory, typed tools,

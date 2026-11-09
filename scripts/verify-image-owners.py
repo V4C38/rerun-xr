@@ -75,7 +75,21 @@ class CanonicalOwners:
                 await asyncio.gather(*tasks, return_exceptions=True)
 
 
+def cleanup_private_review_credentials(project):
+    """Reserved build-only asset: never back it up or retain it after a build."""
+    folder = project / 'Assets/Resources/RerunXRPrivate'
+    if folder.is_symlink():
+        raise RuntimeError('Private review resource directory must not be a symlink')
+    for name in ('OpenAI.json', 'OpenAI.json.meta'):
+        (folder / name).unlink(missing_ok=True)
+    if folder.is_dir() and not any(folder.iterdir()):
+        folder.rmdir()
+    if not folder.exists():
+        folder.with_name(folder.name + '.meta').unlink(missing_ok=True)
+
+
 def snapshot(project, backup):
+    cleanup_private_review_credentials(project)
     inventory = set()
     for name in ("Assets", "Packages", "ProjectSettings"):
         source = project / name
@@ -86,6 +100,7 @@ def snapshot(project, backup):
 
 
 def restore(project, backup, inventory):
+    cleanup_private_review_credentials(project)
     restored, removed, concurrent = [], [], []
     source_extensions = {".cs", ".asmdef", ".shader", ".compute", ".hlsl", ".cginc"}
 

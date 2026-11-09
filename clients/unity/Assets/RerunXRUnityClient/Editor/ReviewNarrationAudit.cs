@@ -87,7 +87,7 @@ namespace RerunXR.Spikes.Editor
             if(state.ActiveSpeech==null)return;
             var speech=state.ActiveSpeech;
             if(!cues.TryGetValue(speech.Id,out var cue)){
-                cue=new Cue{cue_id=speech.Id,text=speech.Text,source=speech.Source.ToString(),announced_frame=frame};cues.Add(speech.Id,cue);
+                cue=new Cue{cue_id=speech.Id,text=speech.Text,source=speech.Source.ToString(),primary=speech.Id==owner.Onboarding?.AssistantNarrationCueId||speech.Id==owner.Onboarding?.RobotPlaybackNarrationCueId,announced_frame=frame};cues.Add(speech.Id,cue);
             }
             if(cue.text!=speech.Text)throw new InvalidOperationException("Playback text differs from the announced purple line");
             if(state.SpeechPlaying){CaptureProgress(cue);if(cue.started_frame<0){cue.started_frame=frame;cue.status="playing";}}

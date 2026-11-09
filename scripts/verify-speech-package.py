@@ -10,21 +10,9 @@ import struct
 import subprocess
 import zipfile
 
-EXPECTED_MANIFEST_SHA256 = 'fe7f6edc648996b49d1b9bdca40bbce1e7e22a84c24e4f6e30548fe8ec1e7619'
-SERVICE = 'io.rerun.xr.assistant.LocalSpeechService'
-JNI_PATH = 'lib/arm64-v8a/libsherpa-onnx-jni.so'
-REQUIRED_CLASSES = {
-    'io.rerun.xr.assistant.SpeechBridge',
-    SERVICE,
-    'com.k2fsa.sherpa.onnx.OnlineRecognizer',
-    'com.k2fsa.sherpa.onnx.OfflineTts',
-    'io.rerun.xr.assistant.ChatterboxEngine',
-    'io.rerun.xr.assistant.ChatterboxTokenizer',
-    'ai.onnxruntime.OrtEnvironment',
-    'ai.onnxruntime.OrtSession',
-    'ai.onnxruntime.OnnxTensor',
-    'kotlin.jvm.functions.Function1',
-}
+SERVICE='io.rerun.xr.assistant.LocalSpeechService'
+REQUIRED_CLASSES={'io.rerun.xr.assistant.SpeechBridge',SERVICE}
+FORBIDDEN_CLASSES={'com.k2fsa.sherpa.onnx.OnlineRecognizer','com.k2fsa.sherpa.onnx.OfflineTts','io.rerun.xr.assistant.ChatterboxEngine','ai.onnxruntime.OrtEnvironment'}
 
 
 def require(condition, message):
@@ -135,48 +123,22 @@ def serialized_unity_file(header, size):
     return file_size==size and 0<metadata<size and 20<=data_off<size
 
 
-def compiled_resource_pins(archive):
-    pattern=re.compile(rb'"manifest_sha256"\s*:\s*"'+EXPECTED_MANIFEST_SHA256.encode()+rb'"')
+def compiled_voice_profile(archive):
+    expected=(Path(__file__).resolve().parents[1]/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/OpenAIVoice.json').read_bytes()
     found=[]
     for entry in archive.infolist():
         if not entry.filename.startswith('assets/bin/Data/') or '/Managed/' in entry.filename or entry.is_dir():continue
         with archive.open(entry) as stream:
             header=stream.read(48)
             if not serialized_unity_file(header,entry.file_size):continue
-            tail=header;matched=False;named=False
-            while True:
-                block=stream.read(1024*1024)
-                sample=tail+block
-                matched=matched or pattern.search(sample) is not None
-                named=named or b'SpeechPack' in sample
-                if not block:break
-                tail=sample[-512:]
-            if matched and named:found.append(entry.filename)
-    require(found,'Pinned SpeechPack JSON is missing from compiled Unity serialized resources')
-    return found
-
-
-def compiled_runtime_notices(archive):
-    markers = [b'SpeechRuntimeNotice', b'GNU GENERAL PUBLIC LICENSE', b'MIT License',
-               b'Alba MacKenna', b'CC-BY4.0', b'ChatterboxTurbo350M', b'ONNXRuntimeAndroid1.24.3',
-               b'a1805f0e3610f0d5985f4abb51979620a012899e810019960310944bbcba509d',
-               b'ed530aa113046142eb5115cf2fc9157854d0ffe1', b'f3ff95afc03640bc1399e113e83361192a2fafb4']
-    found=[]
-    for entry in archive.infolist():
-        if not entry.filename.startswith('assets/bin/Data/') or '/Managed/' in entry.filename or entry.is_dir():continue
-        with archive.open(entry) as stream:
-            header=stream.read(48)
-            if not serialized_unity_file(header,entry.file_size):continue
-            present=set();tail=header
+            tail=header
             while True:
                 block=stream.read(1024*1024);sample=tail+block
-                present.update(marker for marker in markers if marker in sample)
+                if expected in sample:found.append(entry.filename);break
                 if not block:break
-                tail=sample[-512:]
-            if len(present)==len(markers):found.append(entry.filename)
-    require(found,'Compiled speech runtime/model/reference notices and corresponding-source references are missing')
-    return {'compiled_unity_entries':found,'espeak_license':'GPLv3-or-later','piper_license':'MIT',
-            'chatterbox_license':'MIT','onnxruntime_license':'MIT','alba_reference_license':'CC-BY-4.0'}
+                tail=sample[-max(512,len(expected)):]
+    require(found,'Selected OpenAI voice profile is missing from compiled Unity resources')
+    return {'voice':'cedar','profile_entries':found}
 
 
 def aapt2_path(explicit):
@@ -197,25 +159,27 @@ def inspect(apk,aapt2):
             result['checks'][name]={'result':'failed','error':str(error)};result['errors'].append(name+': '+str(error))
     with zipfile.ZipFile(apk) as archive:
         names=archive.namelist()
-        check('arm64_sherpa_jni',lambda:elf_arm64(archive.read(JNI_PATH)))
-        check('arm64_onnxruntime',lambda:elf_arm64(archive.read('lib/arm64-v8a/libonnxruntime.so')))
-        check('arm64_onnxruntime_java_jni',lambda:elf_arm64(archive.read('lib/arm64-v8a/libonnxruntime4j_jni.so')))
+        def no_local_runtime():
+            forbidden=[name for name in names if name.endswith('.so') and any(part in name.lower() for part in ('sherpa','onnxruntime'))]
+            require(not forbidden,'Obsolete local speech inference libraries remain')
+            return {'local_speech_inference_libraries':0}
+        check('local_inference_removed',no_local_runtime)
         def classes():
             found=set();defined=0;dex_files=[]
             for entry in archive.infolist():
                 if not re.fullmatch(r'classes(?:[2-9]|[1-9][0-9]+)?\.dex',entry.filename):continue
                 require(entry.file_size<=128*1024*1024,'DEX exceeds inspection bound')
-                present,count=dex_definitions(archive.read(entry),REQUIRED_CLASSES);found.update(present);defined+=count;dex_files.append(entry.filename)
+                present,count=dex_definitions(archive.read(entry),REQUIRED_CLASSES|FORBIDDEN_CLASSES);found.update(present);defined+=count;dex_files.append(entry.filename)
+            require(not found.intersection(FORBIDDEN_CLASSES),'Obsolete local inference classes remain')
             require(REQUIRED_CLASSES<=found,'Actual DEX class definitions missing: '+', '.join(sorted(REQUIRED_CLASSES-found)))
             return {'dex_files':dex_files,'total_class_definitions':defined,'required_class_definitions':sorted(found)}
         check('reflection_classes_retained',classes)
         def no_weights():
             forbidden=[name for name in names if name.lower().endswith(('.onnx','.ort','.safetensors','.gguf')) or '/speech/' in name.lower() or Path(name).name=='voices.bin']
-            require(not forbidden,'Model weights must be provisioned separately: '+', '.join(forbidden[:12]))
-            return {'onnx_or_model_weight_entries':0,'separate_paired_host_provisioning':True}
+            require(not forbidden,'Local speech model weights must be absent: '+', '.join(forbidden[:12]))
+            return {'onnx_or_model_weight_entries':0,'cloud_speech_no_model_provisioning':True}
         check('model_weights_excluded',no_weights)
-        check('compiled_speech_pack_pin',lambda:{'manifest_sha256':EXPECTED_MANIFEST_SHA256,'compiled_unity_entries':compiled_resource_pins(archive)})
-        check('compiled_runtime_licenses',lambda:compiled_runtime_notices(archive))
+        check('compiled_openai_voice_profile',lambda:compiled_voice_profile(archive))
     def merged():
         dump=subprocess.check_output([str(aapt2),'dump','xmltree','--file','AndroidManifest.xml',str(apk)],text=True,stderr=subprocess.PIPE,timeout=30)
         return inspect_manifest(dump)

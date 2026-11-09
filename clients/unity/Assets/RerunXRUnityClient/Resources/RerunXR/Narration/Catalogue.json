@@ -141,13 +141,13 @@
     },
     {
       "id": "guidance.library",
-      "text": "Open your first replay",
+      "text": "Open your first recorded replay.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.go2",
-      "text": "Open Unitree Go2",
+      "text": "Open the Unitree Go2 recording.",
       "language": "en",
       "kind": "label"
     },
@@ -159,50 +159,61 @@
     },
     {
       "id": "guidance.scale",
-      "text": "Scale the 3D data",
+      "text": "Try scaling the 3D data.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.play",
-      "text": "Press play",
+      "text": "Press play to start.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.camera",
-      "text": "Recorded camera view",
+      "text": "This is the recorded camera view.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.entities",
-      "text": "Explore recorded entities",
+      "text": "Explore the recording’s different entities.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.costmap",
-      "text": "Hide the global costmap",
+      "text": "Try hiding the global costmap.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.wrist",
-      "text": "Open the main menu",
+      "text": "Open the main menu here.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "guidance.finish",
-      "text": "Close the menu to explore.",
+      "text": "Close the menu and explore freely.",
       "language": "en",
       "kind": "label"
     },
     {
       "id": "tour.assistant",
-      "text": "You can ask me anything about the recording. I can show you things and visualize them.",
+      "text": "Click on me to ask me anything about the recording.",
       "language": "en"
+    },
+    {
+      "id": "interaction.acknowledge",
+      "text": "Hmm. Let me see.",
+      "language": "en"
+    },
+    {
+      "id": "guidance.robot-playback",
+      "text": "Now you can see the robot move through the environment.",
+      "language": "en",
+      "kind": "label"
     }
   ]
 }

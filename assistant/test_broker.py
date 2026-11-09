@@ -7,9 +7,11 @@ import time
 import unittest
 import json
 import threading
+import io
+from unittest.mock import patch
 import urllib.error
 import urllib.request
-from assistant.broker import Broker, BrokerError, validate_request, serve
+from assistant.broker import Broker, BrokerError, validate_request, serve, openai_response
 
 
 class BrokerTests(unittest.TestCase):
@@ -28,7 +30,7 @@ class BrokerTests(unittest.TestCase):
             listener.bind(('127.0.0.1', 0))
             port = listener.getsockname()[1]
         environment = dict(os.environ, RERUN_XR_ASSISTANT_TOKEN='x' * 32)
-        environment.pop('OPENAI_API_KEY', None)
+        environment['OPENAI_API_KEY'] = ''  # Explicit missing-key fixture; never load a developer's private key.
         process = subprocess.Popen([sys.executable, '-B', '-m', 'assistant.broker', '--port', str(port)],
                                    env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         try:
@@ -117,6 +119,19 @@ class BrokerTests(unittest.TestCase):
         with self.assertRaises(BrokerError) as found:
             Broker('x' * 32, '').respond('Bearer ' + 'x' * 32, self.request)
         self.assertEqual(found.exception.code, 'model_not_configured')
+
+    def test_provider_access_errors_are_typed_and_redacted(self):
+        for status, upstream_code, expected in [(401, None, 'provider_authentication_failed'),
+                (403, None, 'provider_permission_denied'), (404, None, 'provider_model_not_available'),
+                (429, 'insufficient_quota', 'provider_quota_exceeded')]:
+            raw = json.dumps({'error': {'message': 'fixture-secret must never be returned', 'code': upstream_code}}).encode()
+            error = urllib.error.HTTPError('https://api.openai.com/v1/responses', status, 'provider error', {}, io.BytesIO(raw))
+            with self.subTest(status=status), patch('assistant.broker.urllib.request.urlopen', side_effect=error):
+                with self.assertRaises(BrokerError) as found:
+                    openai_response({}, 'fixture-secret')
+                self.assertEqual(found.exception.code, expected)
+                self.assertEqual(found.exception.provider_status, status)
+                self.assertNotIn('fixture-secret', str(found.exception))
 
     def test_rate_limit_bounds_calls(self):
         for _ in range(30):

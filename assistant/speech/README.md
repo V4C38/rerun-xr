@@ -1,32 +1,47 @@
-# Local English and Mandarin speech pack
+# Speech runtime
 
-Prepare the real Android runtime and the separately delivered voice pack:
+Live transcription and synthesis use OpenAI directly from the standalone headset.
+Android's private speech service only captures 16 kHz microphone audio, detects
+speech and ends capture after 2.5 seconds of trailing silence or a second click.
+It releases the microphone before the managed client uploads the WAV. Empty
+captures never reach the provider. The current transcription response has no
+word timestamps; reference resolution retains the activation gaze/point lock.
 
-```sh
-python3 scripts/prepare-local-speech.py --models
-```
+The selected voice is **Cedar Lower**: `gpt-4o-mini-tts`, `cedar`, speed 1.0,
+with the exact lower-register instructions in `Resources/RerunXR/OpenAIVoice.json`.
+Live synthesis streams 24 kHz PCM through the same single playback owner as cached
+narration. Cancellation rejects late data. No local model weights, ONNX runtime,
+voice provisioning or paired computer is required.
 
-The default shared pack is `/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v4-onyx-g2p`.
-Start the assistant broker with `--speech-pack` pointing to that directory. The paired host delivers only manifest-inventoried files over the existing authenticated TLS connection; the headset validates every file before publishing its private installation. It then uses the pack offline. Model weights are delivered separately to keep the APK compact; this profile contains about 334 MiB of weights, pronunciation data and verification fixtures before compression.
+## Authored narration
 
-The source-controlled manifest and `Resources/RerunXR/SpeechPack.json` pin one exact pack identity. Do not edit either independently. The preparer verifies lengths and SHA256 hashes, and preserves the upstream license/readme files. The project pronunciation dictionary remains packaged for lexicon-based frontend paths. English uses the verified local American English G2P frontend; unsupported Chinese pronunciations fail explicitly instead of silently disappearing.
-
-Sources:
-
-- Android inference runtime: [sherpa-onnx 1.13.8](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v1.13.8), with Apache 2.0 sherpa code, GPLv3-or-later eSpeak NG and MIT piper-phonemize; see the retained source and license notices.
-- Bilingual streaming ASR: [official model repository](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-bilingual-zh-en-2023-02-20/tree/98590b7ed6443e77b714204da2757d75e1a642f4), Apache 2.0 metadata, immutable revision.
-- English/Mandarin TTS: [official Kokoro v1.0 int8 model repository](https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/tree/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2), Apache 2.0; [official speaker mapping](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html).
-
-The current profile uses the supported male voices `am_onyx` (English, speaker 17) and `zm_yunxi` (Mandarin, speaker 50) at natural speed 1.0. The bundled authored clips use the same English model and voice, with no pitch shifting. The immutable prior `en-zh-v1` pack remains available for rollback and is not overwritten by preparation.
-
-English uses the explicit `en-us` eSpeak NG phonemizer, which supports previously unseen words and supplies phonemes to the unchanged Onyx neural voice. Chinese remains lexicon-driven. In this upstream1.13.8 frontend, a nonempty English voice selects full English G2P rather than the English lexicon branch; the project dictionary is not claimed to override that path. The pinned 1.13.8 runtime includes eSpeak GPL components; the pack and APK include full license texts and corresponding-source references in `licenses/SpeechRuntimeNotice.txt` / `Resources/RerunXR/SpeechRuntimeNotice.txt`. Version 2.0.1 removed eSpeak and silently skipped unknown words, so this profile deliberately uses 1.13.8. The pack includes only the 14 English data files verified by the real host fallback test and omits unused Jieba data. Narrator speech stops before microphone capture; recording audio is muted during listening and ducked during actual speech playback without changing the user's volume/mute preference. No cloud STT or TTS fallback exists.
-
-Host software qualification:
+All 36 authored lines are bundled PCM assets, generated with the live profile.
+Their original displayed text, profile and PCM hashes are verified:
 
 ```sh
-uv venv --python 3.12 /Volumes/M2_EXT_1/Development/Caches/python/local-speech-g2p-verification
-uv pip install --python /Volumes/M2_EXT_1/Development/Caches/python/local-speech-g2p-verification/bin/python sherpa-onnx==1.13.8 soundfile numpy
-/Volumes/M2_EXT_1/Development/Caches/python/local-speech-g2p-verification/bin/python scripts/verify-local-speech.py
+python3 scripts/prepare-authored-narration.py --verify
+python3 scripts/prepare-authored-narration.py --generate /external/staging
+python3 scripts/prepare-authored-narration.py --import-staged /external/staging
 ```
 
-This runs actual models on host CPU. Android Java compilation and JVM reflection checks validate API shapes but do not establish Android JNI execution, PICO microphone/audio routing, latency, recognition accuracy or long-session stability. Those need physical-headset qualification. Word-time reference refinement uses the actual microphone frame clock when available; otherwise it retains the activation-locked referent. A model or numerical audio failure remains visible in captions.
+Generation reads the private external credential file; it never writes credentials
+to audio metadata. Authored lines play offline. Live answers require internet.
+The small historical local-model manifests/licenses remain as provenance and
+compatibility fixtures; they are not the current playback backend.
+
+## Private review builds
+
+The user-authorized private test APK receives the external credential only during
+packaging. The transient Unity resource is removed afterward, including recovery
+of interrupted packaging. Never commit the key or APK. Use
+`scripts/verify-private-review-key.py` to check source exclusion and the intended
+private APK presence without printing the value or a credential hash.
+
+## Verification
+
+Cloud speech checks cover bounded PCM streaming, cancellation, deadlines, sanitized
+errors, empty capture and the exact 2.5-second endpoint. Authored checks consume real
+Unity DSP PCM; walkthrough verification independently transcribes the saved audio
+and encoded mixed track. These are software checks, not physical-headset evidence.
+Keep host output muted during every capture/check; muting output preserves recorded
+DSP samples. Headset microphone routing and conversational latency require a device.

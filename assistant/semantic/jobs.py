@@ -175,6 +175,14 @@ class SemanticJobs:
                       "recording_id": recording_id, "source_sha256": verified.source_sha,
                       "replay_manifest_sha256": verified.identity, "store_id": verified.store_id,
                       "semantic_manifest_sha256": store.identity, "capabilities": store.coverage()["capabilities"]}
+        # A portable companion is derived after the immutable semantic manifest,
+        # so it can retain that exact revision without creating a hash cycle.
+        from .mobile import export_recording
+        mobile = output.with_name(output.name + '.local.json')
+        try:
+            status['local_knowledge'] = {'status': 'available', **export_recording(output, package, mobile, recording_id=recording_id), 'path': str(mobile)}
+        except SemanticError as error:
+            status['local_knowledge'] = {'status': 'unavailable', 'code': error.code}
         self._status(path, status)
         return status
 

@@ -1,27 +1,12 @@
 #!/usr/bin/env python3
-"""Prepare or --verify small real authored voice clips; --verify requires no inference packages/models."""
-import argparse
-import hashlib
-import json
-import math
+"""Verify or publish authored OpenAI Cedar PCM; credentials never enter source assets."""
+import argparse,hashlib,json,math,struct,uuid,wave,shutil,sys
 from pathlib import Path
-import re
-import struct
-import sys
-import uuid
-import wave
-import shutil
-
 ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Narration'
-PACK_MANIFEST=ROOT/'assistant/speech/manifest.en-zh-v5-chatterbox-alba.json'
-VOICE_PROFILE=ROOT/'assistant/speech/chatterbox-alba/voice.json'
-PACK_SHA=hashlib.sha256(PACK_MANIFEST.read_bytes()).hexdigest()
-RUNTIME='onnxruntime/1.24.4'
-NORMALIZATION_POLICY='rerun-xr-english-terminal-period/1'
-NORMALIZATION_VECTORS=ROOT/'assistant/speech/synthesis-normalization-vectors.json'
-DEFAULT_PACK=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v5-chatterbox-alba')
-
+VOICE_PROFILE=ASSETS.parent/'OpenAIVoice.json'
+NORMALIZATION_POLICY='rerun-xr-openai-text/1'
+RUNTIME='openai-speech-api'
 def sha(data):return hashlib.sha256(data).hexdigest()
 def read_wave(path):
     with wave.open(str(path),'rb') as f:
@@ -60,107 +45,80 @@ AudioImporter:
 '''.replace('GUID',guid)
     else:content='fileFormatVersion: 2\nguid: '+guid+'\n'
     if not target.exists() or path.suffix=='.wav':target.write_text(content)
-def normalized(text):
-    digits=['zero','one','two','three','four','five','six','seven','eight','nine']
-    return re.sub('[0-9]',lambda m:' '+digits[int(m[0])]+' ',text.replace('’',"'").replace('‘',"'")).strip()
-def normalize_terminal(text,language):
-    if text is None or language!='en':return text
-    core=text.rstrip(' \t\r\n')
-    while core.endswith(('.', '…')):core=core[:-1].rstrip(' \t\r\n')
-    return core if not core or core.endswith(('?', '!')) else core+'.'
-def voice_identity():
-    profile=json.loads(VOICE_PROFILE.read_text())
-    return {key:profile[key] for key in ['id','engine','voice','speaker','language','sample_rate','speed','sampling','repetition_penalty','max_new_tokens','generator_runtime','conditioning_metadata_sha256']}
+def normalized(text):return text
+def normalize_terminal(text,language):return text
+def voice_identity():return json.loads(VOICE_PROFILE.read_text())
 def verify(catalogue,manifest):
-    if manifest.get('synthesis_normalization_policy')!=NORMALIZATION_POLICY or manifest.get('normalization_vectors_sha256')!=sha(NORMALIZATION_VECTORS.read_bytes()):raise ValueError('Synthesis normalization policy differs')
+    profile=voice_identity()
     if catalogue.get('format')!='rerun-xr-authored-catalogue/1' or manifest.get('format')!='rerun-xr-authored-audio/1':raise ValueError('Authored format differs')
-    identity=voice_identity()
-    if manifest.get('voice_identity')!=identity or manifest.get('speaker')!=identity['speaker'] or manifest.get('speed')!=identity['speed']:raise ValueError('Authored voice settings differ')
-    if manifest.get('catalogue_sha256')!=sha((ASSETS/'Catalogue.json').read_bytes()):raise ValueError('Authored catalogue changed; regenerate clips')
-    if manifest.get('voice_pack_sha256')!=PACK_SHA or manifest.get('runtime_version')!=RUNTIME:raise ValueError('Authored voice identity differs')
-    if manifest.get('voice_profile_sha256')!=sha(VOICE_PROFILE.read_bytes()):raise ValueError('Authored voice profile changed')
+    if manifest.get('synthesis_normalization_policy')!=NORMALIZATION_POLICY:raise ValueError('Authored speech policy differs')
+    if manifest.get('catalogue_sha256')!=sha((ASSETS/'Catalogue.json').read_bytes()):raise ValueError('Catalogue changed')
+    if manifest.get('voice_identity')!=profile or manifest.get('voice_profile_sha256')!=sha(VOICE_PROFILE.read_bytes()) or manifest.get('runtime_version')!=RUNTIME:raise ValueError('Voice profile differs')
     generator=manifest.get('generator',{})
-    if generator.get('engine')!=identity['engine'] or generator.get('onnxruntime')!='1.24.4' or generator.get('tokenizers')!='0.22.2' or generator.get('threads') not in (2,4) or generator.get('sampling')!='greedy' or generator.get('repetition_penalty')!=1.2 or generator.get('max_new_tokens')!=512:raise ValueError('Authored generation provenance differs')
+    if any(generator.get(k)!=profile[k] for k in ('engine','model','voice','speed','instructions')):raise ValueError('Generator differs from live voice')
     expected={r['id']:r for r in catalogue['lines']};clips={r['id']:r for r in manifest['clips']}
-    if len(expected)!=len(catalogue['lines']) or len(clips)!=len(manifest['clips']) or expected.keys()!=clips.keys():raise ValueError('Authored narration coverage is incomplete or duplicated')
-    if {p.stem for p in (ASSETS/'Clips').glob('*.wav')}!=expected.keys():raise ValueError('Authored PCM resource coverage differs')
+    if len(expected)!=len(catalogue['lines']) or len(clips)!=len(manifest['clips']) or expected.keys()!=clips.keys():raise ValueError('Incomplete or duplicate narration')
+    if {p.stem for p in (ASSETS/'Clips').glob('*.wav')}!=expected.keys():raise ValueError('PCM inventory differs')
     total=0
-    for id,row in expected.items():
-        clip=clips[id]
-        if clip['text_sha256']!=sha(row['text'].encode()) or clip['language']!=row['language']:raise ValueError('Authored text identity differs: '+id)
-        if clip['resource']!='RerunXR/Narration/Clips/'+id or clip['spoken_text']!=normalized(row['text']) or clip['spoken_text_sha256']!=sha(normalized(row['text']).encode()):raise ValueError('Authored spoken resource identity differs: '+id)
-        synthesis=normalize_terminal(normalized(row['text']),row['language'])
-        if clip.get('synthesis_text')!=synthesis or clip.get('synthesis_text_sha256')!=sha(synthesis.encode()):raise ValueError('Synthesis normalization provenance differs: '+id)
-        path=ASSETS/'Clips'/(id+'.wav');actual=read_wave(path)
-        if any(actual[k]!=clip[k] for k in ['sample_rate','channels','frames','pcm_sha256','wav_sha256']):raise ValueError('Authored audio identity differs: '+id)
+    for ident,row in expected.items():
+        clip=clips[ident]
+        if clip['language']!=row['language'] or clip['text_sha256']!=sha(row['text'].encode()):raise ValueError('Text binding differs: '+ident)
+        for name in ('spoken_text','synthesis_text'):
+            if clip.get(name)!=row['text'] or clip.get(name+'_sha256')!=sha(row['text'].encode()):raise ValueError('Actual API input differs: '+ident)
+        if clip['resource']!='RerunXR/Narration/Clips/'+ident:raise ValueError('Resource differs')
+        path=ASSETS/'Clips'/(ident+'.wav');actual=read_wave(path)
+        if any(actual[k]!=clip[k] for k in ('sample_rate','channels','frames','pcm_sha256','wav_sha256')):raise ValueError('PCM differs: '+ident)
         meta=Path(str(path)+'.meta').read_text()
-        if any(x not in meta for x in ['compressionFormat: 0','forceToMono: 0','sampleRateSetting: 0']):raise ValueError('Authored PCM importer policy differs: '+id)
+        if any(t not in meta for t in ('compressionFormat: 0','forceToMono: 0','sampleRateSetting: 0')):raise ValueError('Importer differs')
         total+=path.stat().st_size
-    if total>16*1024*1024:raise ValueError('Authored voice assets exceed16MiB budget')
-    return {'result':'passed','lines':len(expected),'wav_bytes':total,'catalogue_sha256':manifest['catalogue_sha256'],'manifest_sha256':sha((ASSETS/'Manifest.json').read_bytes()),'voice_pack_sha256':PACK_SHA}
-def make_manifest(catalogue,clips,generator):
-    return {'format':'rerun-xr-authored-audio/1','synthesis_normalization_policy':NORMALIZATION_POLICY,
-        'normalization_vectors_sha256':sha(NORMALIZATION_VECTORS.read_bytes()),
-        'catalogue_sha256':sha((ASSETS/'Catalogue.json').read_bytes()),'voice_pack_sha256':PACK_SHA,
-        'voice_profile_sha256':sha(VOICE_PROFILE.read_bytes()),'voice_identity':voice_identity(),
-        'runtime_version':RUNTIME,'speaker':voice_identity()['speaker'],'speed':voice_identity()['speed'],
-        'generator':generator,'clips':clips}
-
-def publish(catalogue,clips,generator):
-    manifest=make_manifest(catalogue,clips,generator)
-    manifest_path=ASSETS/'Manifest.json';manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n');metadata(manifest_path)
-    notice=ASSETS/'NOTICE.txt';notice.write_text('Real application narration generated locally by Chatterbox Turbo350M, officialONNXq8, selected AlbaMoment conditioning. Generator ONNXRuntime1.24.4; Android live engine ONNXRuntime1.24.3. No pitch transform. Voice pack SHA256 '+PACK_SHA+'.\nAttribution: Alba MacKenna, A Moment By, via Kyutai TTS voices, CC-BY4.0. Reference trimmed to9.984s and resampled48kHz to24kHz. Source: https://huggingface.co/kyutai/tts-voices/blob/323332d33f997de8394f24a193e1a76df720e01a/alba-mackenna/a-moment-by.wav . License: https://creativecommons.org/licenses/by/4.0/ . Fixed conditioning and speech were derived locally; these clips are app playback assets, not an added video voiceover. See SpeechRuntimeNotice.txt for model/runtime licenses.\n\n'+(ROOT/'assistant/speech/licenses/LICENSE.chatterbox').read_text());metadata(notice)
-    resource=ASSETS.parent/'SpeechPack.json';resource.write_text(json.dumps({'manifest_sha256':PACK_SHA,'voice_profile_sha256':sha(VOICE_PROFILE.read_bytes()),'authored_runtime_version':RUNTIME,'authored_voice':voice_identity()},indent=2)+'\n')
-    (ASSETS.parent/'SpeechRuntimeNotice.txt').write_bytes((ROOT/'assistant/speech/licenses/SpeechRuntimeNotice.v5-chatterbox.txt').read_bytes())
+    if total>16*1024*1024:raise ValueError('Authored audio exceeds budget')
+    return dict(result='passed',lines=len(expected),wav_bytes=total,manifest_sha256=sha((ASSETS/'Manifest.json').read_bytes()),voice_profile_sha256=sha(VOICE_PROFILE.read_bytes()))
+def publish(stage):
+    catalogue=json.loads((ASSETS/'Catalogue.json').read_text());generated=json.loads((stage/'complete.json').read_text());profile=voice_identity()
+    if json.loads((stage/'Catalogue.json').read_text())!=catalogue:raise ValueError('Staged catalogue differs')
+    if any(generated['settings'].get(k)!=profile[k] for k in ('model','voice','speed','instructions')):raise ValueError('Staged voice differs')
+    source={r['id']:r for r in catalogue['lines']};rows=generated['clips']
+    if len(rows)!=len(source) or {r['id'] for r in rows}!=set(source):raise ValueError('Staged coverage differs')
+    clips=[]
+    for row in rows:
+        ident=row['id'];text=source[ident]['text'];path=stage/(ident+'.wav');actual=read_wave(path)
+        if row['text']!=text or any(row[k]!=actual[k] for k in ('pcm_sha256','wav_sha256','frames')):raise ValueError('Staged input/audio differs')
+        clips.append(dict(id=ident,language=source[ident]['language'],text_sha256=sha(text.encode()),spoken_text=text,spoken_text_sha256=sha(text.encode()),synthesis_text=text,synthesis_text_sha256=sha(text.encode()),resource='RerunXR/Narration/Clips/'+ident,**actual))
+    for row in clips:
+        target=ASSETS/'Clips'/(row['id']+'.wav');shutil.copyfile(stage/target.name,target);metadata(target)
+    generator={k:profile[k] for k in ('engine','model','voice','speed','instructions')}
+    manifest=dict(format='rerun-xr-authored-audio/1',synthesis_normalization_policy=NORMALIZATION_POLICY,catalogue_sha256=sha((ASSETS/'Catalogue.json').read_bytes()),voice_identity=profile,voice_profile_sha256=sha(VOICE_PROFILE.read_bytes()),runtime_version=RUNTIME,generator=generator,clips=clips)
+    (ASSETS/'Manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n')
+    (ASSETS/'NOTICE.txt').write_text('AI-generated speech by OpenAI '+profile['model']+', voice '+profile['voice']+'. Authored and live speech share the exact voice instructions and speed. No local model weights are required.\n')
     return verify(catalogue,manifest)
-
+def generate_stage(stage):
+    import io,urllib.request,urllib.error,concurrent.futures
+    sys.path.insert(0,str(ROOT))
+    from assistant.credentials import load_api_key
+    key=load_api_key()
+    if not key:raise ValueError('OpenAI credential is not configured')
+    profile=voice_identity();catalogue=json.loads((ASSETS/'Catalogue.json').read_text());stage.mkdir(parents=True,exist_ok=True)
+    settings={k:profile[k] for k in ('model','voice','speed','instructions')};settings['response_format']='wav'
+    def generate(row):
+        request=urllib.request.Request('https://api.openai.com/v1/audio/speech',data=json.dumps(dict(settings,input=row['text'])).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+        try:
+            with urllib.request.urlopen(request,timeout=90) as response:raw=response.read(4*1024*1024+1)
+        except urllib.error.HTTPError as error:raise ValueError('OpenAI speech failed with HTTP '+str(error.code)) from None
+        except Exception:raise ValueError('OpenAI speech request failed') from None
+        if len(raw)>4*1024*1024:raise ValueError('OpenAI audio exceeds bounds')
+        with wave.open(io.BytesIO(raw)) as source:
+            if (source.getnchannels(),source.getsampwidth(),source.getframerate())!=(1,2,24000):raise ValueError('Unexpected OpenAI audio format')
+            pcm=source.readframes(24000*30+1)
+        if not 2400*2<=len(pcm)<=24000*30*2:raise ValueError('OpenAI audio duration exceeds bounds')
+        path=stage/(row['id']+'.wav')
+        with wave.open(str(path),'wb') as output:output.setnchannels(1);output.setsampwidth(2);output.setframerate(24000);output.writeframes(pcm)
+        return dict(id=row['id'],text=row['text'],language=row['language'],**read_wave(path))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:clips=list(pool.map(generate,catalogue['lines']))
+    (stage/'Catalogue.json').write_bytes((ASSETS/'Catalogue.json').read_bytes());(stage/'complete.json').write_text(json.dumps(dict(settings=settings,clips=clips),ensure_ascii=False,indent=2)+'\n')
+    return publish(stage)
 def main():
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--verify',action='store_true');p.add_argument('--pack',type=Path,default=DEFAULT_PACK)
-    p.add_argument('--force',action='store_true');p.add_argument('--output',type=Path)
-    p.add_argument('--threads',type=int,choices=[2,4],default=4)
-    p.add_argument('--import-staged',type=Path,help='Publish a complete, hash-verified real generation without running models again')
-    a=p.parse_args();catalogue=json.loads((ASSETS/'Catalogue.json').read_text());manifest_path=ASSETS/'Manifest.json'
-    if a.import_staged:
-        staged=json.loads((a.import_staged/'Generation.complete.json').read_text())
-        if staged.get('completed')!=len(catalogue['lines']) or staged.get('total')!=len(catalogue['lines']) or staged.get('voice_pack_sha256')!=PACK_SHA or staged.get('voice_profile_sha256')!=sha(VOICE_PROFILE.read_bytes()):raise ValueError('Staged voice identity or coverage differs')
-        if (a.import_staged/'Catalogue.json').read_bytes()!=(ASSETS/'Catalogue.json').read_bytes():raise ValueError('Staged source copy differs')
-        expected={row['id'] for row in catalogue['lines']}
-        if {row['id'] for row in staged['clips']}!=expected:raise ValueError('Staged clip coverage differs')
-        for row in staged['clips']:
-            source=a.import_staged/'Clips'/(row['id']+'.wav');actual=read_wave(source)
-            if any(actual[key]!=row[key] for key in ['sample_rate','channels','frames','pcm_sha256','wav_sha256']):raise ValueError('Staged audio identity differs: '+row['id'])
-        for row in staged['clips']:
-            source=a.import_staged/'Clips'/(row['id']+'.wav');destination=ASSETS/'Clips'/source.name;shutil.copyfile(source,destination);metadata(destination)
-        result=publish(catalogue,staged['clips'],staged['generator'])
-    else:
-        existing=json.loads(manifest_path.read_text()) if manifest_path.is_file() else None
-        result=None
-        if not a.force and existing:
-            try:result=verify(catalogue,existing)
-            except (ValueError,KeyError,FileNotFoundError):
-                if a.verify:raise
-        if result is None:
-            if a.verify:raise ValueError('Authored narration assets are missing or stale')
-            sys.path.insert(0,str(ROOT))
-            from assistant.chatterbox_tts import ChatterboxTts
-            import soundfile as sf
-            if sha((a.pack/'manifest.json').read_bytes())!=PACK_SHA:raise ValueError('Pinned voice pack identity differs')
-            pack=json.loads((a.pack/'manifest.json').read_text())
-            for row in pack['files']:
-                path=a.pack/row['path']
-                with path.open('rb') as stream:actual=hashlib.file_digest(stream,'sha256').hexdigest()
-                if path.stat().st_size!=row['bytes'] or actual!=row['sha256']:raise ValueError('Pinned model asset differs: '+row['path'])
-            engine=ChatterboxTts(a.pack,pack['tts']['chatterbox'],a.threads);clips=[]
-            for row in catalogue['lines']:
-                if row['language']!='en':raise ValueError('Authored source needs a verified language-specific voice profile')
-                text=normalized(row['text']);synthesis=normalize_terminal(text,row['language']);audio=engine.generate(synthesis)
-                file=ASSETS/'Clips'/(row['id']+'.wav');sf.write(file,audio.samples,audio.sample_rate,subtype='PCM_16');metadata(file)
-                clips.append(dict(id=row['id'],language=row['language'],text_sha256=sha(row['text'].encode()),spoken_text=text,spoken_text_sha256=sha(text.encode()),synthesis_text=synthesis,synthesis_text_sha256=sha(synthesis.encode()),resource='RerunXR/Narration/Clips/'+row['id'],**read_wave(file)));print(row['id'],flush=True)
-            generator={'engine':'chatterbox_turbo_onnx','onnxruntime':'1.24.4','tokenizers':'0.22.2','threads':a.threads,'sampling':'greedy','repetition_penalty':1.2,'max_new_tokens':512,'decoder_noise':'upstream unseeded RandomNormalLike; savedPCMhashauthoritative'}
-            result=publish(catalogue,clips,generator)
-    if a.output:a.output.parent.mkdir(parents=True,exist_ok=True);a.output.write_text(json.dumps(result,indent=2)+'\n')
-    print(json.dumps(result,indent=2));return 0
-if __name__=='__main__':
-    try:raise SystemExit(main())
-    except (ValueError,KeyError,FileNotFoundError) as e:print(str(e),file=sys.stderr);raise SystemExit(1)
+    p=argparse.ArgumentParser(description=__doc__);p.add_argument('--verify',action='store_true');p.add_argument('--import-staged',type=Path);p.add_argument('--output',type=Path);p.add_argument('--generate',type=Path,metavar='EXTERNAL_STAGE');args=p.parse_args()
+    result=generate_stage(args.generate) if args.generate else publish(args.import_staged) if args.import_staged else verify(json.loads((ASSETS/'Catalogue.json').read_text()),json.loads((ASSETS/'Manifest.json').read_text()))
+    if args.output:args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(result,indent=2)+'\n')
+    print(json.dumps(result,indent=2))
+if __name__=='__main__':main()

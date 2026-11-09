@@ -6,12 +6,3 @@ android {
     defaultConfig { minSdk 29; targetSdk 35; consumerProguardFiles 'consumer-rules.pro' }
     sourceSets { main { manifest.srcFile 'AndroidManifest.xml'; java.srcDirs = ['src'] } }
 }
-
-dependencies {
-    implementation 'org.jetbrains.kotlin:kotlin-stdlib:2.2.10'
-    // Sherpa's AAR statically links its private ORT. These separately named JNI libraries
-    // provide the public Java tensor/session API for the selected Chatterbox export.
-    // prepare-local-speech.py pins/installs the real AAR as a Unity Android plugin.
-    // This extracted API jar is compile-only so the classes are packaged exactly once.
-    compileOnly files('libs/onnxruntime-api.jar')
-}

@@ -55,6 +55,13 @@ namespace RerunXR.Spikes.Editor
             var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);input.SubmitRay(ray,false);
         }
         static bool Target(WorkspacePresenter p){if(narration?.NarrationComplete()!=true||!p.Onboarding.SampleIntroductionOnly&&p.Onboarding.HighlightSeconds<.25f)return false;var key=menuStage+":"+p.Onboarding.Step;if(clickedTarget==key||!p.Onboarding.TryCurrentTarget(out var frame,out var bounds))return false;clickedTarget=key;Click(p,frame,bounds);return true;}
+        static bool AssistantTarget(WorkspacePresenter p){
+            if(!p.Onboarding.AssistantIntroductionComplete||narration?.NarrationComplete()!=true)return false;
+            var narrator=p.AssistantNarrator;var ray=new Ray(p.view.transform.position,(narrator.SpherePosition-p.view.transform.position).normalized);
+            if(!narrator.Raycast(ray,out _))throw new InvalidOperationException("Final tutorial target is not the actual persistent sphere");
+            var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(ray,false);input.SubmitRay(ray,true);input.SubmitRay(ray,false);
+            if(p.Onboarding.Step!=TutorialStep.Done)throw new InvalidOperationException("Actual sphere activation did not finish the tutorial");return true;
+        }
         static bool Control(WorkspacePresenter p,string name,bool press=true)
         {
             if(!p.ConnectionWizard.Interactive||!p.ConnectionWizard.TryControlRect(name,out var bounds))return false;
@@ -148,7 +155,7 @@ namespace RerunXR.Spikes.Editor
                     case TutorialStep.Wrist:if(age>(Natural?3:1.8f))Target(p);break;
                     case TutorialStep.Finish:if(age>(Natural?3:1.8f)&&p.ConnectionWizard.Interactive)Target(p);break;
                     case TutorialStep.Explore:if(age>(Natural?3:2)&&tour.Narration.Interactive)Target(p);break;
-                    case TutorialStep.Assistant:if(age>(Natural?3:2)&&tour.Narration.Interactive&&tour.HighlightSeconds>.75f)Target(p);break;
+                    case TutorialStep.Assistant:if(age>(Natural?3:2)&&tour.HighlightSeconds>.75f)AssistantTarget(p);break;
                     case TutorialStep.Done:
                         if(tour.Closing||tour.Narration.Visible)break;
                         if(!p.Ready)throw new InvalidOperationException("Tutorial ended before the replay was ready: "+p.ConnectionWizard.Message);
@@ -205,7 +212,7 @@ namespace RerunXR.Spikes.Editor
         {
             SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
             if(narration!=null){try{if(error==null)error=narration.CompletionError(index);narration.Save();}catch(Exception auditError){if(error==null)error=auditError;}finally{narration.Dispose();}}
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=17,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

@@ -37,12 +37,12 @@ namespace RerunXR.Spikes.Editor
                     Time.captureDeltaTime=1f/30;PresentationTime.Capturing=true;PresentationTime.CaptureSeconds=0;
                     var node=new GameObject("Production authored speech player qualification");node.AddComponent<AudioListener>();var source=node.AddComponent<AudioSource>();speech=new LocalSpeechClient(source);source.spatialBlend=0;
                     foreach(var line in AuthoredNarrationCatalogue.Current.Lines){Need(speech.CanSpeak(line.Text,line.Language),"authored availability "+line.Id);Need(AuthoredNarrationCatalogue.Current.TryGet(line.Text,line.Language,out var clip)&&clip.Clip.samples>0,"imported PCM "+line.Id);inventory++;}
-                    Need(inventory==33,"complete shipped inventory");Need(!speech.Ready,"no native model readiness in Editor");Need(!speech.CanSpeak("A dynamically generated answer absent from the catalogue.","en"),"missing model is explicit for dynamic text");
+                    Need(inventory==36,"complete shipped inventory");Need(!speech.Ready,"no cloud credentials configured in this offline fixture");Need(!speech.CanSpeak("A dynamically generated answer absent from the catalogue.","en"),"unconfigured cloud speech is explicit for dynamic text");
                     speech.PlaybackStarted+=()=>{started++;receipts.Add(new JObject{["event"]="actual_pcm_started",["asset"]=speech.PlaybackAssetId,["frames"]=speech.PlaybackFrames,["total"]=speech.PlaybackFramesTotal,["origin"]=speech.PlaybackOrigin});};
                     speech.Completed+=()=>{completed++;Need(speech.PlaybackFrames==speech.PlaybackFramesTotal,"full PCM consumed");receipts.Add(new JObject{["event"]="actual_pcm_completed",["asset"]=speech.LastCompletedAssetId,["frames"]=speech.PlaybackFrames,["total"]=speech.PlaybackFramesTotal});};
                     speech.Failed+=reason=>throw new InvalidOperationException(reason);
                     captured=new BinaryWriter(File.Create(Path.Combine(Output,"actual-unity-dsp.f32")));audioStarted=AudioRenderer.Start();Need(audioStarted,"actual Unity AudioRenderer starts");
-                    Need(speech.Speak(AuthoredNarrationCatalogue.Current.Get("tour.welcome").Text,"zh"),"authored playback works before native setup and uses displayed English copy");
+                    Need(speech.Speak(AuthoredNarrationCatalogue.Current.Get("tour.welcome").Text,"zh"),"authored playback works without cloud setup and uses displayed English copy");
                     Need(started==0&&speech.PlaybackStartReceipt==0,"Play acceptance is not a playback receipt");
                     var driver=node.AddComponent<AuthoredNarrationFrameDriver>();driver.Tick=Tick;initialized=true;return;
                 }

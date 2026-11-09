@@ -18,6 +18,10 @@ def main():
     prepare.add_argument("--anatomy", help="Source-bound actual MRI anatomy.json from the scientific worker")
     prepare.add_argument("--trajectory", action="append", default=[], help="Trusted native original-frame trajectory artifact")
     prepare.add_argument("--allow-preview", action="store_true")
+    mobile = sub.add_parser("mobile", help="Export a verified portable recording knowledge companion")
+    mobile.add_argument("--bundle", required=True)
+    mobile.add_argument("--package", required=True)
+    mobile.add_argument("--output", required=True)
     convert = sub.add_parser("mri-input")
     convert.add_argument("--package", required=True)
     convert.add_argument("--output", required=True)
@@ -48,6 +52,9 @@ def main():
         if args.command == "prepare":
             result = prepare_semantics(args.package, args.output, args.profile, args.source,
                                        allow_preview=args.allow_preview, urdf_path=args.urdf, anatomy_path=args.anatomy, trajectory_paths=args.trajectory)
+        elif args.command == "mobile":
+            from .mobile import export_recording
+            result = export_recording(args.bundle, args.package, args.output)
         elif args.command.startswith("mri-"):
             from .mri import export_mri_nifti, run_synthseg_v1, export_region_surfaces, render_review_slices
             if args.command == "mri-input":

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify real walkthrough cue receipts, narrator DSP and ASR of the encoded mixed track.
 
-Run with the pinned local-speech-verification Python environment. This never
+Run with the shared RGBD verification Python and a private OpenAI credential. This never
 generates, substitutes or adds audio to the walkthrough.
 """
 import argparse
@@ -18,15 +18,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 NARRATION = ROOT / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Narration'
-DEFAULT_PACK = Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v5-chatterbox-alba')
-DEFAULT_ENGLISH_ASR = Path('/Volumes/M2_EXT_1/Development/Caches/speech/verification/whisper-tiny.en-d026532')
-ENGLISH_ASR_REPOSITORY = 'csukuangfj/sherpa-onnx-whisper-tiny.en'
-ENGLISH_ASR_REVISION = 'd026532c022fa99fd789d6b32446a1df7b6bfc43'
-ENGLISH_ASR_FILES = (
-    ('tiny.en-encoder.int8.onnx', 12937772, '0ce578b827c94a961aacb8fa14b02f096504b337e5c94be37c36238cbe3e8bc6'),
-    ('tiny.en-decoder.int8.onnx', 89853865, '06c0e6ff6348d427e51839219d1c886c18cfdf411e629e33f5e1679bff9c1527'),
-    ('tiny.en-tokens.txt', 835554, '306cd27f03c1a714eca7108e03d66b7dc042abe8c258b44c199a7ed9838dd930'),
-)
 # ASR need not reproduce proper nouns or letter/number spellings. Concrete
 # content words remain mandatory, including the sole verb in short transitions.
 STOP = set("a an the this that is it its what how with to of in on and or by for you your can now let lets s would like take quick we ll us two one zero three four five six seven eight nine rerun xr ai mri unitree go so".split())
@@ -88,7 +79,7 @@ def recognition(expected, observed):
 
 def select_recognition_pair(primary, english=None):
     """One recognizer must independently qualify both complete audio windows."""
-    for name, pair in (('zipformer', primary), ('whisper_tiny_en', english)):
+    for name, pair in (('gpt-transcribe', primary),):
         if pair is not None and all(pair[track]['passed'] for track in ('stem', 'encoded_mixed_track')):
             return name, pair
     return None, None
@@ -159,61 +150,28 @@ def resample(audio, rate):
     return np.interp(np.arange(count) * rate / 16000, np.arange(len(audio)), audio).astype(np.float32)
 
 
-def recognizer_for(pack):
-    import sherpa_onnx
-    require(sherpa_onnx.__version__ == '1.13.8', 'ASR inference runtime must be pinned sherpa-onnx1.13.8')
-    manifest_path = pack / 'manifest.json'
-    require(digest(manifest_path) == digest(ROOT / 'assistant/speech/manifest.en-zh-v5-chatterbox-alba.json'), 'ASR pack manifest identity differs')
-    manifest = json.loads(manifest_path.read_text())
-    expected = {row['path']: row for row in manifest['files']}
-    for name in manifest['asr'].values():
-        row, path = expected[name], pack / name
-        require(path.stat().st_size == row['bytes'] and digest(path) == row['sha256'], 'Pinned ASR file differs: ' + name)
-    paths = {key: str(pack / value) for key, value in manifest['asr'].items()}
-    engine = sherpa_onnx.OnlineRecognizer.from_transducer(**paths, num_threads=2, sample_rate=16000,
-                model_type='zipformer', provider='cpu', decoding_method='modified_beam_search', max_active_paths=4)
-    return engine, dict(runtime=sherpa_onnx.__version__, manifest_sha256=digest(manifest_path),
-                        decoder='modified_beam_search', max_active_paths=4,
-                        left_context_seconds=1, tail_seconds=.8,
-                        matching='At least two concrete content words when available; one for short transitions. Selected proper nouns/acronyms and generic function words are excluded; fuzzy token ratio >=0.8 tolerates inflection.',
-                        phonetic_brand_aliases=[dict(observed=observed, canonical=canonical,
-                            only_when_expected=True) for _, canonical, observed in PHONETIC_BRANDS])
+def recognizer_for():
+    sys.path.insert(0,str(ROOT))
+    from assistant.credentials import load_api_key
+    key=load_api_key()
+    require(key,'OpenAI credential is required for recorded speech verification')
+    return key,dict(provider='OpenAI',model='gpt-transcribe',expected_text_conditioning=False,
+        matching='The same recognizer must pass both original DSP and encoded mixed-track windows. Original content-word thresholds and explicit phonetic aliases remain unchanged.')
 
 
-def transcribe(engine, audio):
-    stream = engine.create_stream()
-    def feed(samples):
-        stream.accept_waveform(16000, samples)
-        while engine.is_ready(stream):
-            engine.decode_stream(stream)
-    feed(np.zeros(16000, dtype=np.float32))
-    for offset in range(0, len(audio), 1600):
-        feed(audio[offset:offset + 1600])
-    feed(np.zeros(12800, dtype=np.float32))
-    stream.input_finished()
-    while engine.is_ready(stream):
-        engine.decode_stream(stream)
-    return engine.get_result(stream)
-
-
-def english_recognizer_for(cache):
-    import sherpa_onnx
-    require(sherpa_onnx.__version__ == '1.13.8', 'English ASR runtime must be pinned sherpa-onnx1.13.8')
-    for name, size, sha256 in ENGLISH_ASR_FILES:
-        path = cache / name
-        require(path.is_file() and path.stat().st_size == size and digest(path) == sha256,
-                'Pinned English ASR asset is missing or differs: ' + name)
-    return sherpa_onnx.OfflineRecognizer.from_whisper(
-        encoder=str(cache / ENGLISH_ASR_FILES[0][0]), decoder=str(cache / ENGLISH_ASR_FILES[1][0]),
-        tokens=str(cache / ENGLISH_ASR_FILES[2][0]), language='en', task='transcribe',
-        num_threads=2, decoding_method='greedy_search', provider='cpu')
-
-
-def transcribe_english(engine, audio):
-    stream = engine.create_stream()
-    stream.accept_waveform(16000, audio)
-    engine.decode_stream(stream)
-    return stream.result.text
+def transcribe(key,audio):
+    import io,wave,uuid,urllib.request,urllib.error
+    pcm=(np.clip(audio,-1,1)*32767).astype('<i2').tobytes();buffer=io.BytesIO()
+    with wave.open(buffer,'wb') as file:file.setnchannels(1);file.setsampwidth(2);file.setframerate(16000);file.writeframes(pcm)
+    boundary='xr-'+uuid.uuid4().hex;head=('--'+boundary+'\r\nContent-Disposition: form-data; name="model"\r\n\r\ngpt-transcribe\r\n--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\nContent-Type: audio/wav\r\n\r\n').encode()
+    body=head+buffer.getvalue()+('\r\n--'+boundary+'--\r\n').encode()
+    request=urllib.request.Request('https://api.openai.com/v1/audio/transcriptions',data=body,headers={'Authorization':'Bearer '+key,'Content-Type':'multipart/form-data; boundary='+boundary})
+    try:
+        with urllib.request.urlopen(request,timeout=90) as response:data=response.read(1024*1024+1)
+    except urllib.error.HTTPError as error:raise ValueError('Audio transcription failed: HTTP '+str(error.code)) from None
+    except Exception:raise ValueError('Audio transcription request failed') from None
+    require(len(data)<=1024*1024,'Transcription exceeds bounds');value=json.loads(data)
+    require(isinstance(value.get('text'),str),'Transcription text missing');return value['text']
 
 
 def verify(args, report):
@@ -238,13 +196,7 @@ def verify(args, report):
     mixed = np.frombuffer(mixed, dtype='<f4')
     require(np.isfinite(mixed).all() and abs(len(mixed) / 16000 - len(capture['frames']) / 30) < .2,
             'Encoded mixed audio is absent or differs from the video capture timeline')
-    engine, policy = recognizer_for(args.pack)
-    english_engine = None
-    policy['english_fallback'] = dict(repository=ENGLISH_ASR_REPOSITORY, revision=ENGLISH_ASR_REVISION,
-        files=[dict(path=name, bytes=size, sha256=sha256) for name, size, sha256 in ENGLISH_ASR_FILES],
-        runtime='sherpa-onnx/1.13.8', decoder='greedy_search', provider='cpu', num_threads=2,
-        language='en', task='transcribe', expected_text_conditioning=False, identity_verified=False,
-        rule='Only after the primary pair fails; the same pinned English recognizer must pass BOTH full original DSP and mixed windows using the unchanged content-word threshold and aliases. Never combine tracks from different recognizers.')
+    engine, policy = recognizer_for()
     report.update(capture_sha256=digest(capture_path), narration_sha256=digest(audit_path),
                   video_sha256=digest(args.video), speech_stem_sha256=digest(stem_path),
                   authored_manifest_sha256=digest(NARRATION / 'Manifest.json'),
@@ -261,25 +213,17 @@ def verify(args, report):
         baseline = dict(stem=recognition(expected, transcribe(engine, voice)),
                         encoded_mixed_track=recognition(expected, transcribe(engine, mixed[first:last])))
         selected, accepted = select_recognition_pair(baseline)
-        results = dict(zipformer=baseline)
+        results = dict(openai_transcribe=baseline)
         row = dict(cue_id=cue['cue_id'], asset_id=cue['asset_id'], text=cue['text'],
                    start_seconds=cue['started_frame'] / 30, completion_seconds=cue['completed_frame'] / 30,
                    frames_consumed=cue['frames_consumed'], sample_rate=cue['sample_rate'],
                    recognizer_selected=selected, recognizer_results=results,
                    stem=baseline['stem'], encoded_mixed_track=baseline['encoded_mixed_track'])
         report['cues'].append(row)
-        if selected is None:
-            if english_engine is None:
-                english_engine = english_recognizer_for(args.english_asr_cache)
-                policy['english_fallback']['identity_verified'] = True
-            english = dict(stem=recognition(expected, transcribe_english(english_engine, voice)),
-                           encoded_mixed_track=recognition(expected, transcribe_english(english_engine, mixed[first:last])))
-            results['whisper_tiny_en'] = english
-            selected, accepted = select_recognition_pair(baseline, english)
         pair = accepted if accepted is not None else baseline
         row.update(recognizer_selected=selected, stem=pair['stem'], encoded_mixed_track=pair['encoded_mixed_track'])
         print(json.dumps(row, ensure_ascii=False), flush=True)
-        require(selected is not None, 'Real recorded speech is not recognizable in both tracks with one pinned recognizer: ' + cue['asset_id'])
+        require(selected is not None, 'Real recorded speech is not recognizable in both tracks with one recognizer: ' + cue['asset_id'])
     report['result'] = 'passed'
 
 
@@ -288,11 +232,8 @@ def main():
     parser.add_argument('--capture', required=True, type=Path)
     parser.add_argument('--video', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
-    parser.add_argument('--pack', type=Path, default=DEFAULT_PACK)
-    parser.add_argument('--english-asr-cache', type=Path, default=DEFAULT_ENGLISH_ASR,
-                        help='Existing exact pinned English Whisper cache; no models are downloaded')
     args = parser.parse_args()
-    report = dict(result='failed', verifier_sha256=digest(Path(__file__)), scope='Real Unity narration receipts/DSP plus pinned host ASR of the encoded mixed track; no physical-headset claim')
+    report = dict(result='failed', verifier_sha256=digest(Path(__file__)), scope='Real Unity narration receipts/DSP plus OpenAI transcription of the encoded mixed track; no physical-headset claim')
     try:
         verify(args, report)
     except Exception as error:

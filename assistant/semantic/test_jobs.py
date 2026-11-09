@@ -42,6 +42,12 @@ class JobsTests(unittest.TestCase):
         result = self.worker.scan_once()
         self.assertEqual(result[0]["status"], "available")
         self.assertEqual(result[0]["semantic_status"], "partial")
+        local = result[0]['local_knowledge']
+        self.assertEqual(local['status'], 'available')
+        self.assertEqual(digest(Path(local['path'])), local['sha256'])
+        portable = parse_json(Path(local['path']).read_bytes())
+        self.assertEqual(portable['binding']['replay_manifest_sha256'], self.identity)
+        self.assertEqual(portable['semantic_revision'], result[0]['semantic_manifest_sha256'])
         self.assertEqual(self.worker.scan_once(), [])
         request = {"context": dict(source_generation=1, intent_revision=1, turn_id=1, focus_revision=1),
                    "operation": "recordings", "arguments": {}}

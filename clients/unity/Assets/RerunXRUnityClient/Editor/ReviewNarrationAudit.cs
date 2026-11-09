@@ -48,6 +48,7 @@ namespace RerunXR.Spikes.Editor
             if(sphereId==0)throw new InvalidOperationException("Persistent narrator has no visual identity");
             stem=new BinaryWriter(File.Create(Path.Combine(folder,"narration-stem.f32")));
             tap=narrator.VoiceAudioSource.gameObject.AddComponent<ReviewNarrationAudioTap>();
+            if(tap==null)throw new InvalidOperationException("Narrator DSP observer could not attach");
             narrator.Coordinator.Changed+=StateChanged;
             NarrativeScreen.PrimaryPresented+=PrimaryPresented;
             NarrativeScreen.Retired+=Retired;
@@ -135,7 +136,7 @@ namespace RerunXR.Spikes.Editor
         public void Dispose()
         {
             if(disposed)return;disposed=true;narrator.Coordinator.Changed-=StateChanged;NarrativeScreen.PrimaryPresented-=PrimaryPresented;NarrativeScreen.Retired-=Retired;
-            DrainAudio();stem.Dispose();if(tap!=null)UnityEngine.Object.Destroy(tap);
+            stem.Dispose();if(tap!=null)UnityEngine.Object.Destroy(tap);
         }
     }
 }

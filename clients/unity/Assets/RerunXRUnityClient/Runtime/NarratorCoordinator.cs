@@ -48,7 +48,7 @@ namespace RerunXR.Presentation
         readonly Dictionary<string,Func<Bounds>> subjects=new Dictionary<string,Func<Bounds>>();
         WorkspacePresenter owner;NarratorOrbPresenter orb;NarratorCaptionPresenter captions;LocalSpeechClient speech;
         RerunXRSession sourceOwner;long observedSource=-1,sourceSerial;
-        string observedStore,activeCue,completedScreen;AssistantStamp speechStamp;
+        string observedStore,activeCue,completedScreen,lastVisualFocusId;AssistantStamp speechStamp;
         NarrativeScreen currentScreen;long currentScreenRevision;string pendingScreenText;
         CancellationTokenSource packLifetime=new CancellationTokenSource();
         bool packInstalling;
@@ -127,7 +127,7 @@ namespace RerunXR.Presentation
         void ScreenPresented(NarrativeScreen screen,long revision,string primary)
         {
             nextUiCollection=0;
-            if(owner==null||screen.View!=owner.view)return;
+            if(owner==null||screen.View!=owner.view||string.IsNullOrWhiteSpace(primary))return;
             if(activeCue!=null&&activeCue.StartsWith("screen:",StringComparison.Ordinal)&&activeCue!=ScreenCue(screen,revision)){Coordinator.UserInteraction();speech.Cancel();activeCue=null;}
             currentScreen=screen;currentScreenRevision=revision;pendingScreenText=primary;
             var id=ScreenCue(screen,revision);SetAnchor(id,()=>screen.NarrationAnchor);speechDirty=true;
@@ -188,13 +188,13 @@ namespace RerunXR.Presentation
             speech.Pump(PresentationTime.DeltaTime);
             UpdateRecordingGain(Coordinator.State);
             if(speech.Listening&&!string.IsNullOrWhiteSpace(speech.PartialTranscript))ShowTranscript(speech.PartialTranscript);
-            if(pendingScreenText!=null&&currentScreen!=null&&currentScreen.Visible&&(Coordinator.Phase==AssistantPhase.Idle||Coordinator.Phase==AssistantPhase.Error)&&Coordinator.State.ActiveSpeech==null){
+            if(!string.IsNullOrWhiteSpace(pendingScreenText)&&currentScreen!=null&&currentScreen.Visible&&(Coordinator.Phase==AssistantPhase.Idle||Coordinator.Phase==AssistantPhase.Error)&&Coordinator.State.ActiveSpeech==null){
                 string id=ScreenCue(currentScreen,currentScreenRevision);var point=currentScreen.NarrationAnchor;
                 if(Coordinator.CurrentFocus?.Id!=id){SetAnchor(id,()=>currentScreen!=null?currentScreen.NarrationAnchor:point);Coordinator.TrySetFocus(Coordinator.Stamp,new AssistantFocus(id,pendingScreenText,AssistantTargetKind.Ui,new AssistantVector3(point.x,point.y,point.z)),out _);}
                 // Establish the reading position before starting PCM. User interaction can cancel this pending cue at any time.
                 var projected=owner.view.WorldToViewportPoint(point);bool onScreen=projected.z>.6f&&projected.x>.04f&&projected.x<.96f&&projected.y>.06f&&projected.y<.94f;
                 var readingAnchor=owner.view.ViewportToWorldPoint(new Vector3(projected.x,projected.y,NarratorPlacement.ProjectionDepth));
-                if(Coordinator.CurrentFocus?.Id==id&&onScreen&&Vector3.Distance(orb.Position,readingAnchor)<.085f&&speech.CanSpeak(pendingScreenText,ResolveSpeechLanguage(pendingScreenText))&&Coordinator.TryStartSpeech(Coordinator.Stamp,new NarrationCue(id,pendingScreenText,NarrationSource.PurpleScreenLine,ResolveSpeechLanguage(pendingScreenText),id)))pendingScreenText=null;
+                if(Coordinator.CurrentFocus?.Id==id&&onScreen&&lastVisualFocusId==id&&orb.AtResolvedTarget&&speech.CanSpeak(pendingScreenText,ResolveSpeechLanguage(pendingScreenText))&&Coordinator.TryStartSpeech(Coordinator.Stamp,new NarrationCue(id,pendingScreenText,NarrationSource.PurpleScreenLine,ResolveSpeechLanguage(pendingScreenText),id)))pendingScreenText=null;
             }
             if(speechDirty){speechDirty=false;var state=Coordinator.State;var cue=state.ActiveSpeech;
                 if(activeCue!=cue?.Id||!speechStamp.Equals(state.Stamp)){speech.Cancel();activeCue=cue?.Id;speechStamp=state.Stamp;
@@ -219,7 +219,7 @@ namespace RerunXR.Presentation
             Bounds? inspected=null;if(focus!=null&&subjects.TryGetValue(focus.Id,out var boundsResolver)){try{inspected=boundsResolver();}catch(MissingReferenceException){subjects.Remove(focus.Id);}}
             if(!inspected.HasValue&&target.HasValue&&focus?.Kind!=AssistantTargetKind.Ui)inspected=new Bounds(target.Value,Vector3.one*.08f);
             var state=Coordinator.Phase;bool selected=state==AssistantPhase.Listening||state==AssistantPhase.Thinking||state==AssistantPhase.Presenting||state==AssistantPhase.PreparingSpeech||state==AssistantPhase.Speaking;
-            orb.Advance(owner.view,target,inspected,protectedUi,deltaTime,speechEnvelope,owner.ReducedMotion,selected,Hovered,Captured,reading);
+            orb.Advance(owner.view,target,inspected,protectedUi,deltaTime,speechEnvelope,owner.ReducedMotion,selected,Hovered,Captured,reading);lastVisualFocusId=focus?.Id;
         }
         void OnApplicationPause(bool paused){if(paused)Suspend();}
         void OnApplicationFocus(bool focus){if(!focus)Suspend();}

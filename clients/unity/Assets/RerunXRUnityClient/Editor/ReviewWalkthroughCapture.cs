@@ -200,7 +200,7 @@ namespace RerunXR.Spikes.Editor
         static void Finish(Exception error)
         {
             SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
-            if(narration!=null){if(error==null)error=narration.CompletionError(index);narration.Save();narration.Dispose();}
+            if(narration!=null){try{if(error==null)error=narration.CompletionError(index);narration.Save();}catch(Exception auditError){if(error==null)error=auditError;}finally{narration.Dispose();}}
             File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=!Short&&menuStage>=0,tutorial_shown=menuStage>=0,short_preview=Short,normal_menu_completed=Short?menuStage>=0:Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);

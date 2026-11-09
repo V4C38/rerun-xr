@@ -23,6 +23,7 @@ namespace RerunXR.Presentation
         Vector3 localPosition,velocity,routeGoal;
         bool initialized,wasFrozen;Vector3 heldPosition;int previousCandidate=-1;float replanAge;
         public bool LastPlacementClear{get;private set;}
+        public bool AtResolvedTarget{get;private set;}
         public float SafetyScale{get;private set;}=1;
         public bool Relocated=>false;
         public Vector3 LocalVelocity=>velocity;
@@ -74,7 +75,7 @@ namespace RerunXR.Presentation
                 localPosition+=nextVelocity*step;velocity=nextVelocity;
             }
             position=head.TransformPoint(localPosition);
-            LastPlacementClear=Visible(camera,position,footprintRadius)&&Clear(camera,position,footprintRadius);return position;
+            LastPlacementClear=Visible(camera,position,footprintRadius)&&Clear(camera,position,footprintRadius);AtResolvedTarget=Vector3.Distance(localPosition,goal)<.085f;return position;
         }
         float Overlap(Camera camera,Vector3 point,float radius)
         {

@@ -21,6 +21,7 @@ namespace RerunXR.Presentation
         public bool RenderingReady=>visual.RenderingReady;
         public int TriangleCount=>visual.TriangleCount;
         public bool PlacementClear=>placement.LastPlacementClear;
+        public bool AtResolvedTarget=>placement.AtResolvedTarget;
         public NarratorOrbPresenter(Transform parent)
         {
             visual=new NarratorOrbVisual(parent);AudioOutput=visual.Root.gameObject.AddComponent<AudioSource>();

@@ -14,13 +14,13 @@ Shader "RerunXR/AssistantOrbWisps" {
  struct V {float4 p:SV_POSITION;float2 uv:TEXCOORD0;half3 color:COLOR;UNITY_VERTEX_OUTPUT_STEREO};
  V Vert(A a) {V v;UNITY_SETUP_INSTANCE_ID(a);UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(v);
  float time=_Phase*_Motion;float bias=a.color.g*5+a.color.r*2;float3 p=a.p+a.n*sin(a.uv.x*7+time*1.4+bias)*(.006+_Envelope*.012)*_Motion;
- float angle=time*.3,s=sin(angle),c=cos(angle);p=float3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
+ float angle=time*.12,s=sin(angle),c=cos(angle);p=float3(c*p.x+s*p.z,p.y,-s*p.x+c*p.z);
  v.p=TransformObjectToHClip(p);v.uv=a.uv;v.color=a.color.rgb;return v;}
  half4 Frag(V i):SV_Target {UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
- float across=i.uv.y*2-1;float edge=pow(saturate(1-across*across),1.4);float ends=smoothstep(0,.15,i.uv.x)*smoothstep(0,.18,1-i.uv.x);
+ float across=i.uv.y*2-1;float edge=pow(saturate(1-across*across),.85);float ends=smoothstep(0,.12,i.uv.x)*smoothstep(0,.14,1-i.uv.x);
  float shimmer=.92+.08*sin(i.uv.x*11-_Phase*.7*_Motion);
- float3 color=i.color*shimmer+float3(.025,.04,.035)*edge+_Envelope*.05+_Activity*.025;
- return half4(color,edge*ends*(.48+_Envelope*.14)*_Visibility);}
+ float crossing=pow(saturate(1-abs(i.uv.x*2-1)),3);float3 color=i.color*shimmer+float3(.04,.10,.11)*crossing+_Envelope*.04+_Activity*.025;
+ return half4(color,edge*ends*(.55+crossing*.13+_Envelope*.10)*_Visibility);}
  ENDHLSL
  }}
 }

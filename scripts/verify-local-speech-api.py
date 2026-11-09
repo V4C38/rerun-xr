@@ -55,7 +55,7 @@ def main():
 
         guard = ROOT / 'assistant/speech/verification/SpeechPackCheck.java'
         run([jdk / 'javac', '-cp', str(classes)+':'+str(json_jar), '-d', classes, guard], args.output / 'guard-java.log')
-        source_pack=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v3-male-g2p')
+        source_pack=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v4-onyx-g2p')
         pack=json.loads((source_pack/'manifest.json').read_text());fixture=temporary/'pack';fixture.mkdir()
         selected=[row for row in pack['files'] if '/espeak-ng-data/' in row['path'] or row['path']=='lexicon-project.txt']
         for row in selected:

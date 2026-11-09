@@ -11,19 +11,19 @@ namespace RerunXR.Presentation
         public static event Action<NarrativeScreen,long,string> PrimaryPresented;
         public static event Action<NarrativeScreen> Retired;
         public long NarrationRevision {get;private set;}
-        bool primaryAnnounced;int readingLane;
+        bool primaryAnnounced,revealStarted;int readingLane;float revealAge,hideAge=1;
         public bool NarrationComplete=>NarratorCoordinator.Active==null||NarratorCoordinator.Active.ScreenComplete(this,NarrationRevision);
         public string AuthoredLineId{get;private set;}
         public Vector3 NarrationAnchor=>TryReadingPosition(0,out var point)?point:transform.position;
         public bool TryReadingPosition(float progress,out Vector3 world)
         {
             world=transform.position;if(copy==null||!Visible||string.IsNullOrWhiteSpace(copy.text))return false;
-            copy.ForceMeshUpdate();var glyphs=copy.textBounds;var frame=copy.rectTransform;
+            if(copy.havePropertiesChanged)copy.ForceMeshUpdate();var glyphs=copy.textBounds;var frame=copy.rectTransform;
             float worldUnit=Mathf.Max(.000001f,frame.TransformVector(Vector3.up).magnitude);
             float reserve=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*1.35f+.03f;
-            float top=Mathf.Max(glyphs.max.y,frame.rect.yMax)+reserve/worldUnit;
-            float bottom=Mathf.Min(glyphs.min.y,frame.rect.yMin)-reserve/worldUnit;
-            float left=Mathf.Max(frame.rect.xMin,glyphs.min.x),right=Mathf.Min(frame.rect.xMax,glyphs.max.x);
+            float top=glyphs.max.y+reserve/worldUnit;
+            float bottom=glyphs.min.y-reserve/worldUnit;
+            float half=Mathf.Min(glyphs.extents.x,.16f/worldUnit);float left=glyphs.center.x-half,right=glyphs.center.x+half;
             Vector3 Point(int lane,float t)
             {
                 if(lane<2)return frame.TransformPoint(new Vector3(Mathf.Lerp(left,right,Mathf.Clamp01(t)),lane==0?top:bottom,0));
@@ -45,8 +45,8 @@ namespace RerunXR.Presentation
             if(!Fits(Point(readingLane,0))||!Fits(Point(readingLane,1)))for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0))&&Fits(Point(lane,1))){readingLane=lane;break;}
             world=Point(readingLane,progress);return true;
         }
-        public void CollectNarrationProtectedUi(List<RectTransform> result){if(!Visible)return;if(copy!=null)result.Add(copy.rectTransform);if(bodyCopy!=null&&!string.IsNullOrEmpty(bodyCopy.text))result.Add(bodyCopy.rectTransform);if(primary!=null&&primary.gameObject.activeInHierarchy)result.Add(primary.rectTransform);if(secondary!=null&&secondary.gameObject.activeInHierarchy)result.Add(secondary.rectTransform);}
-        NarrativeAudio atmosphere;Camera head;RerunTheme theme;MotionSystem motion;Canvas canvas;CanvasGroup group;
+        public void CollectNarrationProtectedUi(List<RectTransform> result){if(!Visible)return;if(copy!=null){if(copy.havePropertiesChanged)copy.ForceMeshUpdate();var bounds=copy.textBounds;copyProtection.localPosition=bounds.center;copyProtection.sizeDelta=new Vector2(bounds.size.x+12,bounds.size.y+12);result.Add(copyProtection);}if(bodyCopy!=null&&!string.IsNullOrEmpty(bodyCopy.text))result.Add(bodyCopy.rectTransform);if(primary!=null&&primary.gameObject.activeInHierarchy)result.Add(primary.rectTransform);if(secondary!=null&&secondary.gameObject.activeInHierarchy)result.Add(secondary.rectTransform);}
+        RectTransform copyProtection;NarrativeAudio atmosphere;Camera head;RerunTheme theme;MotionSystem motion;Canvas canvas;CanvasGroup group;
         RawImage textBackdrop,actionBackdrop,illustration;float illustrationOpacity;bool illustrationRequested;TMP_Text copy,outgoing,bodyCopy,outgoingBody;RoundedPanelGraphic primary,secondary;Text primaryText,secondaryText;
         Action primaryAction,secondaryAction;Vector3 velocity;float copyAge;bool requested,heroLayout,bodyLayout;
         public Vector3 HeroPosition=>transform.TransformPoint(new Vector3(0,-220,45));
@@ -61,7 +61,7 @@ namespace RerunXR.Presentation
         public void Initialize(Camera camera,RerunTheme colors){
             head=camera;theme=colors;atmosphere=gameObject.AddComponent<NarrativeAudio>();GetComponent<RectTransform>().sizeDelta=new Vector2(1000,1500);canvas=gameObject.AddComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.overrideSorting=true;canvas.sortingOrder=1800;group=gameObject.AddComponent<CanvasGroup>();
             textBackdrop=NarrativeBackdrop.Create(transform,new Rect());actionBackdrop=NarrativeBackdrop.Create(transform,new Rect());var image=new GameObject("Example illustration",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));image.transform.SetParent(transform,false);illustration=image.GetComponent<RawImage>();illustration.raycastTarget=false;illustration.rectTransform.sizeDelta=new Vector2(480,280);illustration.rectTransform.anchoredPosition=new Vector2(0,-210);illustration.color=Color.clear;
-            copy=StoryText();outgoing=StoryText();bodyCopy=StoryText();outgoingBody=StoryText();bodyCopy.fontSize=outgoingBody.fontSize=24;bodyCopy.color=outgoingBody.color=colors.text;
+            copy=StoryText();copyProtection=new GameObject("Narration glyph protection",typeof(RectTransform)).GetComponent<RectTransform>();copyProtection.SetParent(copy.transform,false);outgoing=StoryText();bodyCopy=StoryText();outgoingBody=StoryText();bodyCopy.fontSize=outgoingBody.fontSize=24;bodyCopy.color=outgoingBody.color=colors.text;
             primary=UiButton.Create(transform,"Narrative primary action",PrimaryRect,"",theme,out primaryText);secondary=UiButton.Create(transform,"Narrative secondary action",SecondaryRect,"",theme,out secondaryText);
             motion=gameObject.AddComponent<MotionSystem>();motion.theme=theme;motion.ConfigureChoreography(MotionRole.Workspace);motion.SetReducedMotion(true);var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;var position=head.transform.position+direction*1.25f-Vector3.up*.03f;motion.SnapPose(position,Quaternion.LookRotation(direction),.001f);motion.HideImmediately();group.alpha=0;canvas.enabled=false;
         }
@@ -70,19 +70,49 @@ namespace RerunXR.Presentation
         public void ShowAuthored(string lineId,string action,Action onAction,string alternate=null,Action onAlternate=null,bool withHero=false,string body=null,string illustrationResource=null)
         {var line=AuthoredNarrationCatalogue.Current.Get(lineId);Show(line.Text,action,onAction,alternate,onAlternate,withHero,body,illustrationResource);AuthoredLineId=lineId;}
         public void Show(string text,string action,Action onAction,string alternate=null,Action onAlternate=null,bool withHero=false,string body=null,string illustrationResource=null){
-            AuthoredLineId=null;readingLane=0;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;
+            AuthoredLineId=null;readingLane=0;revealStarted=false;revealAge=0;hideAge=0;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;
             atmosphere.Requested=true;UiSound.Play(true);outgoing.text=Visible?copy.text:"";outgoing.rectTransform.anchoredPosition=copy.rectTransform.anchoredPosition;outgoing.rectTransform.sizeDelta=copy.rectTransform.sizeDelta;outgoingBody.rectTransform.anchoredPosition=bodyCopy.rectTransform.anchoredPosition;outgoingBody.rectTransform.sizeDelta=bodyCopy.rectTransform.sizeDelta;copy.text=text;outgoingBody.text=Visible?bodyCopy.text:"";bodyCopy.text=body??"";bodyLayout=!string.IsNullOrEmpty(body);copyAge=0;illustrationRequested=!string.IsNullOrEmpty(illustrationResource);if(illustrationRequested){illustration.texture=Resources.Load<Texture2D>(illustrationResource);if(illustration.texture==null)throw new InvalidOperationException("Missing example illustration: "+illustrationResource);float ratio=illustration.texture.width/(float)illustration.texture.height;illustration.rectTransform.sizeDelta=ratio>480f/280?new Vector2(480,480/ratio):new Vector2(280*ratio,280);}heroLayout=withHero||illustrationRequested;primaryAction=onAction;secondaryAction=onAlternate;primaryText.text=action??"";secondaryText.text=alternate??"";
-            var area=new Rect(-390,heroLayout?80:-40,780,180);NarrativeBackdrop.Place(textBackdrop,new Rect(area.center-new Vector2(470,95),new Vector2(940,190)));Place(copy,area);var bodyArea=new Rect(-390,heroLayout?40:-145,780,100);Place(bodyCopy,bodyArea);var first=PrimaryRect;if(TwoActions)first.x=12;NarrativeBackdrop.Place(actionBackdrop,new Rect(new Vector2(TwoActions?0:first.center.x,first.center.y)-new Vector2(TwoActions?320:220,60),new Vector2(TwoActions?640:440,120)));actionBackdrop.gameObject.SetActive(onAction!=null||onAlternate!=null);Place(primary,first);Place(primaryText,new Rect(first.x+12,first.y+2,first.width-24,first.height-4));Place(secondary,SecondaryRect);Place(secondaryText,new Rect(SecondaryRect.x+12,SecondaryRect.y+2,196,52));
+            var area=new Rect(-390,heroLayout?80:-40,780,180);NarrativeBackdrop.Place(textBackdrop,new Rect(area.center-new Vector2(470,95),new Vector2(940,190)));Place(copy,area);if(heroLayout)copy.rectTransform.anchoredPosition=new Vector2(0,310);textBackdrop.rectTransform.anchoredPosition=copy.rectTransform.anchoredPosition;copy.color=new Color(theme.tutorialAccent.r,theme.tutorialAccent.g,theme.tutorialAccent.b,0);var bodyArea=new Rect(-390,heroLayout?40:-145,780,100);Place(bodyCopy,bodyArea);var first=PrimaryRect;if(TwoActions)first.x=12;NarrativeBackdrop.Place(actionBackdrop,new Rect(new Vector2(TwoActions?0:first.center.x,first.center.y)-new Vector2(TwoActions?320:220,60),new Vector2(TwoActions?640:440,120)));actionBackdrop.gameObject.SetActive(onAction!=null||onAlternate!=null);Place(primary,first);Place(primaryText,new Rect(first.x+12,first.y+2,first.width-24,first.height-4));Place(secondary,SecondaryRect);Place(secondaryText,new Rect(SecondaryRect.x+12,SecondaryRect.y+2,196,52));
             primary.gameObject.SetActive(onAction!=null);primaryText.gameObject.SetActive(onAction!=null);secondary.gameObject.SetActive(onAlternate!=null);secondaryText.gameObject.SetActive(onAlternate!=null);requested=true;motion.requested=true;canvas.enabled=true;
         }
-        public void Hide(){Retired?.Invoke(this);illustrationRequested=false;atmosphere.Requested=false;requested=false;motion.requested=false;}
-        public void HideImmediately(){Retired?.Invoke(this);illustrationRequested=false;illustrationOpacity=0;illustration.color=Color.clear;atmosphere.Requested=false;requested=false;motion.HideImmediately();group.alpha=0;canvas.enabled=false;foreach(var brush in GetComponentsInChildren<NarrativeBrushVolume>(true))brush.RefreshVisibility();}
+        public void Hide(){hideAge=0;Retired?.Invoke(this);illustrationRequested=false;atmosphere.Requested=false;requested=false;motion.requested=false;}
+        public void HideImmediately(){hideAge=1;Retired?.Invoke(this);illustrationRequested=false;illustrationOpacity=0;illustration.color=Color.clear;atmosphere.Requested=false;requested=false;motion.HideImmediately();group.alpha=0;canvas.enabled=false;foreach(var brush in GetComponentsInChildren<NarrativeBrushVolume>(true))brush.RefreshVisibility();}
         public bool TryPrimary(out Transform frame,out Rect bounds){frame=transform;bounds=PrimaryRect;if(TwoActions)bounds.x=12;return requested&&primaryAction!=null;}
         public bool TrySecondary(out Transform frame,out Rect bounds){frame=transform;bounds=SecondaryRect;return requested&&secondaryAction!=null;}
         public bool Raycast(Ray ray,out float distance){distance=float.PositiveInfinity;if(!Interactive)return false;if(TryPrimary(out var frame,out var bounds)&&OnboardingController.Hit(frame,bounds,ray,out var d))distance=d;if(TrySecondary(out frame,out bounds)&&OnboardingController.Hit(frame,bounds,ray,out d))distance=Mathf.Min(distance,d);return !float.IsPositiveInfinity(distance);}
         public bool Pointer(Ray ray,bool pressed){if(!Interactive)return false;bool first=TryPrimary(out var f,out var b)&&OnboardingController.Hit(f,b,ray,out _),second=TrySecondary(out f,out b)&&OnboardingController.Hit(f,b,ray,out _);primary.color=first?theme.hover:theme.title;secondary.color=second?theme.hover:theme.title;if(pressed&&(first||second))UiSound.Play();if(pressed){if(first)primaryAction?.Invoke();else if(second)secondaryAction?.Invoke();}return first||second;}
-        static void RevealCharacters(TMP_Text text,float age){text.ForceMeshUpdate();int count=text.textInfo.characterCount;for(int i=0;i<count;i++){var character=text.textInfo.characterInfo[i];if(!character.isVisible)continue;float alpha=Mathf.SmoothStep(0,1,(age-.05f-i*.3f/Mathf.Max(1,count))/.25f);var colors=text.textInfo.meshInfo[character.materialReferenceIndex].colors32;for(int j=0;j<4;j++)colors[character.vertexIndex+j].a=(byte)(255*alpha);}text.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);}
+        /// <summary>The first actual PCM playback receipt starts the same visual reveal.</summary>
+        public void BeginNarrationReveal(long revision){if(requested&&revision==NarrationRevision&&!revealStarted){revealStarted=true;revealAge=0;}}
+        public bool RevealStarted=>revealStarted;
+        static void RevealCharacters(TMP_Text text,float age,float disappear)
+        {
+            text.ForceMeshUpdate();int count=text.textInfo.characterCount;
+            for(int i=0;i<count;i++){
+                var character=text.textInfo.characterInfo[i];if(!character.isVisible)continue;
+                float stagger=i*.24f/Mathf.Max(1,count);
+                float alpha=Mathf.SmoothStep(0,1,(age-stagger)/.24f)*(1-Mathf.SmoothStep(0,1,(disappear-stagger*.35f)/.22f));
+                var colors=text.textInfo.meshInfo[character.materialReferenceIndex].colors32;
+                for(int j=0;j<4;j++)colors[character.vertexIndex+j].a=(byte)(255*alpha);
+            }
+            text.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
+        }
         void OnDisable(){Retired?.Invoke(this);}
-        void LateUpdate(){if(head==null)return;if(requested&&!primaryAnnounced&&copyAge>=1.1f){primaryAnnounced=true;if(!string.IsNullOrWhiteSpace(copy.text))PrimaryPresented?.Invoke(this,NarrationRevision,copy.text);}float dt=PresentationTime.DeltaTime;illustrationOpacity=Mathf.MoveTowards(illustrationOpacity,illustrationRequested?1:0,dt/.6f);illustration.color=new Color(1,1,1,illustrationOpacity);copyAge+=dt;var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;if(direction.sqrMagnitude<.01f)direction=Vector3.forward;var target=head.transform.position+direction*1.25f-Vector3.up*.03f;var position=Vector3.SmoothDamp(motion.targetPosition,target,ref velocity,.8f);var rotation=Quaternion.Slerp(motion.targetRotation,Quaternion.LookRotation(direction),1-Mathf.Exp(-dt/.8f));motion.SetFullPose(position,rotation,.001f);group.alpha=requested?1:motion.Opacity;var c=theme.tutorialAccent;c.a=Mathf.SmoothStep(0,1,(copyAge-.5f)/.6f);copy.color=c;RevealCharacters(copy,copyAge);if(heroLayout){var textPosition=copy.rectTransform.anchoredPosition;textPosition.y=Mathf.Lerp(40,310,Mathf.SmoothStep(0,1,(copyAge-.6f)/.7f));copy.rectTransform.anchoredPosition=textPosition;textBackdrop.rectTransform.anchoredPosition=textPosition;}var bodyColor=theme.text;bodyColor.a=c.a;bodyCopy.color=bodyColor;c.a=1-Mathf.Clamp01(copyAge/.4f);outgoing.color=c;bodyColor.a=c.a;outgoingBody.color=bodyColor;canvas.enabled=Visible;NarrativeBackdropFeature.SetLayer(transform);MenuOverlay.Apply(transform);}
+        void LateUpdate()
+        {
+            if(head==null)return;
+            if(requested&&!primaryAnnounced){primaryAnnounced=true;if(!string.IsNullOrWhiteSpace(copy.text))PrimaryPresented?.Invoke(this,NarrationRevision,copy.text);}
+            if(requested&&!revealStarted&&NarratorCoordinator.Active==null)BeginNarrationReveal(NarrationRevision);
+            float dt=PresentationTime.DeltaTime;copyAge+=dt;if(revealStarted)revealAge+=dt;if(!requested)hideAge+=dt;
+            illustrationOpacity=Mathf.MoveTowards(illustrationOpacity,illustrationRequested?1:0,dt/.6f);illustration.color=new Color(1,1,1,illustrationOpacity);
+            var direction=Vector3.ProjectOnPlane(head.transform.forward,Vector3.up).normalized;if(direction.sqrMagnitude<.01f)direction=Vector3.forward;
+            var target=head.transform.position+direction*1.25f-Vector3.up*.03f;
+            var position=Vector3.SmoothDamp(motion.targetPosition,target,ref velocity,.8f);
+            var rotation=Quaternion.Slerp(motion.targetRotation,Quaternion.LookRotation(direction),1-Mathf.Exp(-dt/.8f));motion.SetFullPose(position,rotation,.001f);
+            group.alpha=requested?1:1-Mathf.SmoothStep(0,1,hideAge/.34f);
+            var c=theme.tutorialAccent;c.a=revealStarted?1:0;copy.color=c;RevealCharacters(copy,revealStarted?revealAge:-1,requested?-1:hideAge);
+            var bodyColor=theme.text;bodyColor.a=revealStarted?Mathf.SmoothStep(0,1,revealAge/.35f):0;bodyCopy.color=bodyColor;
+            c.a=1-Mathf.SmoothStep(0,1,copyAge/.28f);outgoing.color=c;bodyColor.a=c.a;outgoingBody.color=bodyColor;
+            canvas.enabled=Visible;NarrativeBackdropFeature.SetLayer(transform);MenuOverlay.Apply(transform);
+        }
     }
 }

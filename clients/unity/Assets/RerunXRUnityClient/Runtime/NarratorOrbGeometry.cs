@@ -20,34 +20,41 @@ namespace RerunXR.Presentation
         public static Mesh Wisps()
         {
             const int count=6,segments=30,widthSegments=4;var vertices=new List<Vector3>(count*(segments+1)*(widthSegments+1));var normals=new List<Vector3>(vertices.Capacity);var uv=new List<Vector2>(vertices.Capacity);var colors=new List<Color>(vertices.Capacity);var indices=new List<int>(count*segments*widthSegments*6);
-            Color[] palette={new Color(.12f,.55f,1),new Color(.24f,.91f,.74f),new Color(1,.75f,.30f),new Color(.15f,.65f,1),new Color(.46f,.94f,.73f),new Color(1,.82f,.46f)};
+            Color[] palette={new Color(.15f,.55f,.95f),new Color(.25f,.83f,.70f),new Color(.94f,.76f,.40f),new Color(.19f,.67f,.91f),new Color(.39f,.88f,.73f),new Color(.95f,.83f,.52f)};
             for(int ribbon=0;ribbon<count;ribbon++)
             {
-                var tilt=Quaternion.Euler(23+ribbon*31,17+ribbon*47,ribbon%2==0?48:-42);int start=vertices.Count;
+                var tilt=Quaternion.Euler(ribbon%2==0?16:-22,15+ribbon*53,-24+ribbon*9);int start=vertices.Count;
                 Vector3 Center(float t)
                 {
-                    // Short, asymmetrical strokes, with changing depth/radius instead of closed orbital rings.
-                    float angle=t*Mathf.PI*(.85f+ribbon*.05f)+ribbon*1.45f+.5f;
-                    float radius=(ribbon<3?.20f:.34f)+(ribbon<3?.13f:.16f)*Mathf.Sin(Mathf.PI*t)+
-                        (ribbon<3?.025f:.018f)*Mathf.Sin(t*Mathf.PI*2+ribbon*.7f);
-                    float depth=(ribbon<3?.13f:.105f)*Mathf.Sin(angle*.95f+ribbon)+(ribbon<3?.04f:.025f)*Mathf.Sin(t*Mathf.PI*2);
-                    return tilt*new Vector3(Mathf.Cos(angle)*radius,depth,Mathf.Sin(angle)*radius);
+                    // Open, folded curtains cross the luminous interior; no strand orbits outside the globe.
+                    float s=t*2-1,bell=Mathf.Sin(Mathf.PI*t),bias=ribbon*.47f;
+                    return tilt*new Vector3(.085f*Mathf.Sin(s*Mathf.PI*1.2f+bias)*bell,s*.36f,.10f*Mathf.Sin(s*Mathf.PI*.9f+bias)*bell);
                 }
                 for(int j=0;j<=segments;j++)
                 {
-                    float t=(float)j/segments;var center=Center(t);var normal=center.normalized;var tangent=(Center(Mathf.Min(1,t+.001f))-Center(Mathf.Max(0,t-.001f))).normalized;
-                    float halfWidth=ribbon<3?.11f+ribbon*.02f:.05f+(ribbon-3)*.01f;
-                    var side=Vector3.Cross(tangent,normal).normalized*(halfWidth*Mathf.Pow(Mathf.Max(0,Mathf.Sin(Mathf.PI*t)),.65f));
+                    float t=(float)j/segments,s=t*2-1;var center=Center(t);var normal=center.sqrMagnitude>.000001f?center.normalized:tilt*Vector3.forward;
+                    var tangent=(Center(Mathf.Min(1,t+.001f))-Center(Mathf.Max(0,t-.001f))).normalized;
+                    float halfWidth=(.04f+.17f*Mathf.Pow(Mathf.Abs(s),.6f))*Mathf.Sqrt(Mathf.Max(0,Mathf.Sin(Mathf.PI*t)));
+                    var side=Vector3.Cross(tangent,tilt*Vector3.forward).normalized*halfWidth;
                     for(int edge=0;edge<=widthSegments;edge++)
                     {
                         float v=(float)edge/widthSegments,signed=v*2-1;
-                        float fold=.025f*(1-signed*signed)*Mathf.Sin(t*Mathf.PI*1.6f+ribbon);
-                        vertices.Add(center+side*signed+normal*fold);normals.Add(normal);uv.Add(new Vector2(t,v));colors.Add(palette[ribbon]);
+                        float fold=.045f*(1-signed*signed)*Mathf.Sin(s*Mathf.PI*1.4f+ribbon*.9f);
+                        vertices.Add(Vector3.ClampMagnitude(center+side*signed+(tilt*Vector3.forward)*fold,.445f));normals.Add(normal);uv.Add(new Vector2(t,v));colors.Add(palette[ribbon]);
                         if(j<segments&&edge<widthSegments){int a=start+j*(widthSegments+1)+edge,b=a+widthSegments+1;indices.Add(a);indices.Add(b);indices.Add(a+1);indices.Add(a+1);indices.Add(b);indices.Add(b+1);}
                     }
                 }
             }
-            var mesh=new Mesh{name="Assistant six curved wisps"};mesh.SetVertices(vertices);mesh.SetNormals(normals);mesh.SetUVs(0,uv);mesh.SetColors(colors);mesh.SetTriangles(indices,0);mesh.bounds=new Bounds(Vector3.zero,Vector3.one*1.206f);return mesh;
+            var mesh=new Mesh{name="Assistant six interior flowing curtains"};mesh.SetVertices(vertices);mesh.SetNormals(normals);mesh.SetUVs(0,uv);mesh.SetColors(colors);mesh.SetTriangles(indices,0);mesh.bounds=new Bounds(Vector3.zero,Vector3.one*.98f);return mesh;
+        }
+        public static Mesh GlowLayers()
+        {
+            var outer=Sphere("Diffuse interior light",12,24,.35f);var inner=Sphere("Soft luminous crossing",12,24,.125f);
+            var outside=new Color[outer.vertexCount];var inside=new Color[inner.vertexCount];
+            for(int i=0;i<outside.Length;i++)outside[i]=new Color(1,1,1,0);for(int i=0;i<inside.Length;i++)inside[i]=Color.white;
+            outer.colors=outside;inner.colors=inside;
+            var mesh=new Mesh{name="Assistant layered interior glow"};mesh.CombineMeshes(new[]{new CombineInstance{mesh=outer,transform=Matrix4x4.identity},new CombineInstance{mesh=inner,transform=Matrix4x4.identity}},true,false);mesh.bounds=new Bounds(Vector3.zero,Vector3.one*.80f);
+            if(Application.isPlaying){Object.Destroy(outer);Object.Destroy(inner);}else{Object.DestroyImmediate(outer);Object.DestroyImmediate(inner);}return mesh;
         }
     }
 }

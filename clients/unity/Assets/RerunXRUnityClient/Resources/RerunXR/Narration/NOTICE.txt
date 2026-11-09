@@ -1,4 +1,4 @@
-Authored narration generated locally with sherpa-onnx1.13.8, Kokoro v1.0 int8, English male am_michael speaker16. Source model: https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/tree/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2 . Model and inference runtime: Apache License2.0. Voice pack SHA256 d3132e36b1bdea23e93381a75019942682c9a7b8d1ee66eb8d539795d0a13781. These are real app playback assets, not a post-produced voiceover.
+Authored narration generated locally with sherpa-onnx1.13.8, Kokoro v1.0 int8, English male am_onyx speaker17. Source model: https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/tree/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2 . Model: Apache License2.0. Inference runtime includes GPLv3-or-later eSpeak and MIT piper-phonemize; see SpeechRuntimeNotice.txt. Voice pack SHA256 7de4af0c38dc220b5ca1f551e9591f249f8369d7af9c9582e8439b39cb814bce. These are real app playback assets, not a post-produced voiceover.
 
 
                                  Apache License

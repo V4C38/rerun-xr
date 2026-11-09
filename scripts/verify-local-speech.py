@@ -9,7 +9,7 @@ import soundfile as sf
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--pack',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v3-male-g2p'))
+    parser.add_argument('--pack',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v4-onyx-g2p'))
     parser.add_argument('--output',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Builds/ai-assistant/local-speech'))
     args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
     assert sherpa_onnx.__version__=='1.13.8','Unqualified runtime version'

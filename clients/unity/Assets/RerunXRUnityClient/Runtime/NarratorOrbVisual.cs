@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
             if(shell==null||core==null||ribbons==null)throw new InvalidOperationException("Assistant narrator shaders are missing");
             var node=new GameObject("Assistant narrator");node.transform.SetParent(parent,false);Root=node.transform;
             meshes[0]=NarratorOrbGeometry.Sphere("Assistant glass shell",24,40,.5f);
-            meshes[1]=NarratorOrbGeometry.Sphere("Assistant luminous core",16,32,.285f);
+            meshes[1]=NarratorOrbGeometry.GlowLayers();
             meshes[2]=NarratorOrbGeometry.Wisps();
             Shader[] shaders={shell,core,ribbons};
             for(int i=0;i<3;i++)

@@ -10,7 +10,7 @@ import struct
 import subprocess
 import zipfile
 
-EXPECTED_MANIFEST_SHA256 = 'd3132e36b1bdea23e93381a75019942682c9a7b8d1ee66eb8d539795d0a13781'
+EXPECTED_MANIFEST_SHA256 = '7de4af0c38dc220b5ca1f551e9591f249f8369d7af9c9582e8439b39cb814bce'
 SERVICE = 'io.rerun.xr.assistant.LocalSpeechService'
 JNI_PATH = 'lib/arm64-v8a/libsherpa-onnx-jni.so'
 REQUIRED_CLASSES = {

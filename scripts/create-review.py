@@ -18,6 +18,23 @@ import shutil
 import subprocess
 import sys
 
+REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','LocateRobot','Move','Scale','Camera','Play','RobotPlayback','Entities','Costmap','Wrist','Finish','Explore','Done')
+
+
+def validate_tutorial_capture(capture, short):
+    """Require the complete demonstrated tour, including in compact previews."""
+    assert capture['result']=='passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
+    tutorial_frames=[frame for frame in capture['frames'] if frame.get('menu_stage',-1)<0]
+    observed={frame['step'] for frame in tutorial_frames}
+    missing=set(REQUIRED_TUTORIAL_STEPS)-observed
+    assert not missing, f'Complete tutorial steps missing: {sorted(missing)}'
+    assert set(capture.get('tutorial_steps',()))>=set(REQUIRED_TUTORIAL_STEPS), 'Tutorial completion metadata is incomplete'
+    if short:
+        assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Compact preview must include startup, the complete tutorial and normal home menu'
+        assert [chapter['title'] for chapter in capture['chapters'][:3]]==['Startup / launch screen','Complete tutorial','Main menu outside tutorial'], 'Compact preview chapters are missing or out of order'
+        home=[frame for frame in capture['frames'] if frame.get('menu_page')=='home' and frame.get('menu_stage')==0 and frame['step']=='Done']
+        assert len(home)>=90, 'Compact preview must finish with at least three seconds of the normal home menu'
+
 
 def digest(path):
     with path.open('rb') as stream:
@@ -66,7 +83,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--associate-apk',action='store_true',help='Attach the qualified APK to existing unchanged video-only media without re-recording')
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
-    parser.add_argument('--short',action='store_true',help='Capture startup, narrated tutorial excerpts and main menu; requires --video-only')
+    parser.add_argument('--short',action='store_true',help='Capture startup, the complete narrated tutorial and a brief normal home menu, omitting extended post-tour browsing; requires --video-only')
     parser.add_argument('--video-only',action='store_true',help='Create the normal Unity walkthrough without building or associating an APK')
     parser.add_argument('--reuse-capture',action='store_true',help='Finalize the unchanged, already captured runtime after a media packaging retry')
     parser.add_argument('--keep-staging',action='store_true',help='Keep raw frames until the encoded video is visually inspected')
@@ -156,14 +173,11 @@ def main():
     else:
         assert json.loads((output/'source-restoration.json').read_text())['original_files_preserved'], 'Previous capture source restoration failed'
     capture = json.loads((stage / 'capture.json').read_text())
-    assert capture['result'] == 'passed' and (capture.get('tutorial_shown') if args.short else capture['tutorial_completed']) and capture['normal_menu_completed'], capture
+    validate_tutorial_capture(capture,args.short)
     frames = capture['frames']
     assert sum(f['step']=='Boot' for f in frames)>=100, 'Startup animation frames missing'
     assert all(abs(f['seconds']-i/30)<1e-6 for i,f in enumerate(frames)), 'Capture skipped a simulation frame'
-    if args.short:
-        assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Short preview must include startup, tutorial excerpt and normal menu'
-        assert any(f.get('menu_page')=='home' and f.get('menu_stage')==0 for f in frames), 'Short preview main menu is missing'
-    else:
+    if not args.short:
         assert any(f.get('point_draws',0)>0 and f.get('menu_stage')==10 for f in frames), 'Normal replay has no LiDAR draw submission'
         menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
         assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
@@ -188,7 +202,7 @@ def main():
     video.replace(output/'walkthrough.mp4');video=output/'walkthrough.mp4'
     for name in ('narration.json','narration-stem.f32','narration-verification.json'):shutil.copy2(stage/name,output/name)
     if args.video_only:
-        review=dict(video_only=True,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
+        review=dict(video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         (output/'captured-runtime.json').write_text(json.dumps(original_runtime,indent=2)+'\n');(output/'review.json').write_text(json.dumps(review,indent=2)+'\n')
         from PIL import Image
         selected=[]
@@ -209,7 +223,9 @@ def main():
         for name in ['capture.log','capture.json']:shutil.copy2(stage/name,output/name)
         chapters_html=''.join(f'<li>{item["seconds"]:.1f}s — {html.escape(item["title"])}</li>' for item in chapters)
         images=''.join(f'<figure><a href="{name}"><img src="{name}" style="width:100%"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name,caption in selected)
-        (output/'index.html').write_text(f'<!doctype html><meta charset="utf-8"><title>Rerun XR walkthrough</title><body style="max-width:1200px;margin:30px auto;background:#171717;color:#eee;font:16px system-ui"><h1>Rerun XR walkthrough</h1><p>Real application rendering with scripted interactions; not physical-headset footage.</p><video controls src="walkthrough.mp4" style="width:100%"></video><ul>{chapters_html}</ul><p>Video-only review; no APK built.</p><p>Source: <code>{review['commit'][:8]}</code></p><section style="display:grid;grid-template-columns:1fr 1fr">{images}</section></body>')
+        review_title='Rerun XR complete tutorial preview' if args.short else 'Rerun XR walkthrough'
+        review_scope='Startup, the complete narrated tutorial, and the normal home menu.' if args.short else 'Startup, the complete tutorial, normal menu navigation, and bundled examples.'
+        (output/'index.html').write_text(f'<!doctype html><meta charset="utf-8"><title>{review_title}</title><body style="max-width:1200px;margin:30px auto;background:#171717;color:#eee;font:16px system-ui"><h1>{review_title}</h1><p>{review_scope} Real application rendering with scripted interactions; not physical-headset footage.</p><video controls src="walkthrough.mp4" style="width:100%"></video><ul>{chapters_html}</ul><p>Video-only review; no APK built.</p><p>Source: <code>{review['commit'][:8]}</code></p><section style="display:grid;grid-template-columns:1fr 1fr">{images}</section></body>')
         print(json.dumps(review,indent=2),flush=True)
         remove_old_review(output,[name for name,_ in selected],True)
         if args.short:

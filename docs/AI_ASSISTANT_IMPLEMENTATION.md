@@ -9,7 +9,7 @@ what is implemented and how to run and verify it.
 The persistent 78 mm glass/core/wisp sphere stays visible from the logo onward
 and accepts explicit voice activation. English and Mandarin
 recognition and synthesis run in the Android app's private local worker using
-pinned Sherpa ONNX models. English uses the selected calm male Michael voice (`am_michael`, speaker 16);
+pinned Sherpa ONNX models. English uses the selected calm male Onyx voice (`am_onyx`, speaker 17);
 Mandarin uses male Yunxi (`zm_yunxi`, speaker 50). Authored and dynamic speech use
 the same pinned Kokoro v1.0 profiles at natural speed and pitch.
 Captions support Simplified Chinese. The sphere follows
@@ -19,6 +19,9 @@ use verified bundled TTS clips immediately on fresh installs and in Unity
 walkthroughs; display copy and audio share one catalogue. The narrator moves
 continuously beside its focus and sweeps alongside the primary text during
 actual playback. Crowded views use a peripheral fallback, never an opacity fade.
+Its glass shell, combined interior glow layers and six flowing internal curtains
+use three draw calls and 4,512 triangles. The animated interior stays inside the
+glass; placement and raycasts retain the conservative 47 mm visual radius.
 
 A five-second attention history records actual gaze, pointing and selections.
 Activation preserves the preceding content reference; subsequent eye movement
@@ -99,9 +102,9 @@ pronunciation additions, inference tests and detailed setup are in
 Authored clip preparation is `python3 scripts/prepare-authored-narration.py`.
 Use `--verify` to check shipped assets without inference dependencies. Regeneration
 uses the pinned local speech G2P verification environment and current
-`en-zh-v3-male-g2p` pack. The supported1.13.8 runtime uses US-English phonemization
+`en-zh-v4-onyx-g2p` pack. The supported1.13.8 runtime uses US-English phonemization
 for unfamiliar words and retains explicit Chinese pronunciation validation.
-Dependency/source notices accompany the runtime and generated narration. The current voice profile uses the supported male `am_michael` voice (English, speaker 16) and `zm_yunxi` (Mandarin, speaker 50) from Kokoro v1.0 int8. Authored English clips and dynamic local TTS share the same Michael preset at natural speed 1.0; no pitch shifting is applied.
+Dependency/source notices accompany the runtime and generated narration. The current voice profile uses the supported male `am_onyx` voice (English, speaker 17) and `zm_yunxi` (Mandarin, speaker 50) from Kokoro v1.0 int8. Authored English clips and dynamic local TTS share the same Onyx preset at natural speed 1.0; no pitch shifting is applied.
 
 ## Ownership and extension boundaries
 

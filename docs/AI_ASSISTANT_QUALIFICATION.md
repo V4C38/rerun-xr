@@ -112,3 +112,43 @@ unclipped and8/9 keyword roundtrips match exactly; the remaining recognition is
 “HIP A CAMPUS” for “hippocampus.” This is a recognized spelling/segmentation limit,
 not evidence that a strict exact-word test passed. Physical-headset and live
 OpenAI acceptance remain pending as described above.
+
+### Short narrated preview checkpoint
+
+The short Unity preview is available at
+`/Volumes/M2_EXT_1/Development/Review Data/narrator-preview.mp4`.
+It covers startup, the invitation/introduction/Go2 hero text and the normal main
+menu; it deliberately skips the remainder of the tour and is not full-tour or
+physical-headset qualification. Its encoded video SHA-256 is
+`cc0164ee079888d2c1d5d44d1f2c617b2f16620587c57c229cd1b093406e6dce`.
+
+The real speech stem and encoded mixed audio both passed pinned ASR for all
+three primary cues. The orb was observed continuously across all 1,057 frames.
+Encoded frame samples were inspected. Evidence is retained under
+`Builds/ai-assistant/narrator-short-review/`; disposable raw frames were removed.
+The post-preview narrator/authored Unity regressions and all four actual Unity
+API compilation targets passed. Final Android packaging and the full narrated
+review remain pending at this checkpoint. No emulator was started.
+
+Work is saved on `ai-assistant` in substantial WIP commits `0cc7f9d` and
+`0a364a3`, with final milestone qualification tracked separately.
+
+### Updated tutorial and narrator requirements (implementation checkpoint)
+
+The next compact preview must demonstrate the complete tutorial, including all
+18 meaningful stages, before the normal home menu. The previous35-second preview
+above is historical evidence of the Michael checkpoint, not acceptance of these
+new requirements.
+
+The updated implementation uses the deeper natural Onyx17 preset consistently
+for bundled and dynamic English speech. The immutable v4 pack SHA-256 is
+`7de4af0c38dc220b5ca1f551e9591f249f8369d7af9c9582e8439b39cb814bce`;
+the33-clip authored manifest is
+`91c8d66d4586703f0439f314b04b684dea80e18d5663a902ecd84510aaf5132a`.
+Text reveal begins from the real playback-start receipt instead of waiting for
+orb arrival. Primary glyphs blend in with a restrained stagger and fade out on
+retirement. Hero text keeps a fixed final position and the orb's reading sweep
+is limited to0.32m over the measured text bounds. Its softer nested core and
+six folded interior curtains use4,512 triangles and the same three render passes.
+Actual integrated renders, full-tutorial media and final Android qualification
+are pending at this implementation checkpoint.

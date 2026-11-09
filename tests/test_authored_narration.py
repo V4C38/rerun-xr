@@ -29,13 +29,13 @@ class AuthoredNarrationTests(unittest.TestCase):
                 self.assertIn('example.' + example + '.' + kind, {r['id'] for r in self.catalogue['lines']})
 
     def test_male_profile_matches_dynamic_and_bundled_voice(self):
-        pack_path = ROOT / 'assistant/speech/manifest.en-zh-v3-male-g2p.json'
+        pack_path = ROOT / 'assistant/speech/manifest.en-zh-v4-onyx-g2p.json'
         pack = json.loads(pack_path.read_text())
         expected = authored.sha(pack_path.read_bytes())
         runtime = json.loads((ROOT / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/SpeechPack.json').read_text())
         self.assertEqual(runtime['manifest_sha256'], expected)
         self.assertEqual(self.manifest['voice_pack_sha256'], expected)
-        self.assertEqual((pack['tts']['en_voice'], pack['tts']['en_speaker']), ('am_michael', 16))
+        self.assertEqual((pack['tts']['en_voice'], pack['tts']['en_speaker']), ('am_onyx', 17))
         self.assertEqual((pack['tts']['zh_voice'], pack['tts']['zh_speaker']), ('zm_yunxi', 50))
         self.assertEqual(self.manifest['speaker'], pack['tts']['en_speaker'])
         self.assertEqual(self.manifest['speed'], pack['tts']['speed'])

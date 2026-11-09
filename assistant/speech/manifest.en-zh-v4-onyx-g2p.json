@@ -1,0 +1,223 @@
+{
+  "format": "rerun-xr-speech-pack/1",
+  "runtime_version": "1.13.8",
+  "files": [
+    {
+      "path": "asr/encoder-epoch-99-avg-1.int8.onnx",
+      "bytes": 181895032,
+      "sha256": "8fa764187a261844f859d7143ebaa563af5d10adfece4c18a8f414c88cba2a9b"
+    },
+    {
+      "path": "asr/decoder-epoch-99-avg-1.int8.onnx",
+      "bytes": 13091040,
+      "sha256": "1a70c593d71e53f023f5f55b0b4cfff5055abb786ee3992e5f63dc2e273cc4fa"
+    },
+    {
+      "path": "asr/joiner-epoch-99-avg-1.int8.onnx",
+      "bytes": 3228404,
+      "sha256": "1ed689c5ed19dbaa725d9d191bb4822b5f4855a39e1ffd28cbc1f340d25b2ee0"
+    },
+    {
+      "path": "asr/tokens.txt",
+      "bytes": 56317,
+      "sha256": "a8e0e4ec53810e433789b54a5c0134a7eaa2ffca595a6334d54c00da858841d3"
+    },
+    {
+      "path": "asr/README.md",
+      "bytes": 296,
+      "sha256": "b6f9458f4208ae821beaaf11dc983486916a4089a2f3677b40f9ff06ec4e6440"
+    },
+    {
+      "path": "asr/test_wavs/0.wav",
+      "bytes": 321744,
+      "sha256": "7d93384ca14702cc584a7a33fe2fed92e89e708549161cb12ea38c916882103b"
+    },
+    {
+      "path": "asr/test_wavs/1.wav",
+      "bytes": 163244,
+      "sha256": "8bfb42c963e623ebab31b81ff4404867d07d3102507c87ac14577c4c61663b8c"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/model.int8.onnx",
+      "bytes": 114202993,
+      "sha256": "75635ea3b85a32d00094dcdd61a258aba87c160f7c264c304a7b3ae9d734195e"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/voices.bin",
+      "bytes": 28200960,
+      "sha256": "1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/tokens.txt",
+      "bytes": 687,
+      "sha256": "6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/lexicon-us-en.txt",
+      "bytes": 5956885,
+      "sha256": "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/lexicon-zh.txt",
+      "bytes": 2365182,
+      "sha256": "902bc2d20ac7c449c5ecbbbb23c89d12119c03ed5b8ed27f114f0260c9e35229"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/date-zh.fst",
+      "bytes": 59154,
+      "sha256": "eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/number-zh.fst",
+      "bytes": 64482,
+      "sha256": "743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/phone-zh.fst",
+      "bytes": 88630,
+      "sha256": "1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/LICENSE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/README.md",
+      "bytes": 730,
+      "sha256": "87359cd32dfdff6dfeb16633b5a116aee3b9ac69dec3302378270a2cab9885b1"
+    },
+    {
+      "path": "lexicon-project.txt",
+      "bytes": 249,
+      "sha256": "47872f1ee12b612add3bbf4aa41144bed67496b4d6d818c7f5b3e7af6a469bcc"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/en_dict",
+      "bytes": 166944,
+      "sha256": "71bd330ba8a2e3e8076e631508208ef49449d6147c17b7bd2b4b1e1468292e35"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/phondata",
+      "bytes": 550424,
+      "sha256": "4e0288957874029a8c3c9f41a8f517ad4bf18127046decbdd4b9d1d6807ce3a3"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/phondata-manifest",
+      "bytes": 21821,
+      "sha256": "7b387af0702c7cf0b61f0bead68feded0bd8e1620729b0b252e76acbc30d3813"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/phonindex",
+      "bytes": 39074,
+      "sha256": "3ca7b8fa3b42624e4b0f152707e7a39245fce569aa99ea47c055d9e622fcf0c4"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/phontab",
+      "bytes": 55796,
+      "sha256": "886f3fa402cb0ba73d483aa8ad000af47a6b7cc06293c75a97913fba68a530f6"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/intonations",
+      "bytes": 2040,
+      "sha256": "3f8af65fd3eda9759a10f021d61361c120871f463515229c925995c7f90918cc"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en",
+      "bytes": 140,
+      "sha256": "4605d5330801de3641c6e366d15f129ea1f5ffbce8722642aba01ace07ab9c83"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-029",
+      "bytes": 335,
+      "sha256": "faeb8cb201056775f733acbd908c66555fe57bf01cb063920f178f389cbf85d3"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-GB-scotland",
+      "bytes": 295,
+      "sha256": "1ce4282c1f4385dbaf0035e799b2ab1ee9e9a3ab4829100594a3047727b52353"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-GB-x-gbclan",
+      "bytes": 238,
+      "sha256": "2040e176f1f7f27bdce81c32d7e2b1662449d54d264afd3c0ed871b8e42b6e46"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-GB-x-gbcwmd",
+      "bytes": 188,
+      "sha256": "927a5ab891c65b30b4426b151d1623a01024f6b773a38497ba1c90cd77a95747"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-GB-x-rp",
+      "bytes": 249,
+      "sha256": "d0625af7f58561b1b8cf96fd7f93eee6553bcb3eadb9020ae0757bf96e5115e5"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-US",
+      "bytes": 257,
+      "sha256": "41534c2a22df5dd4f1052ff9e1a33a3ea7bff5a26b5c02bdad5ba8ddb7524704"
+    },
+    {
+      "path": "kokoro-int8-multi-lang-v1_0/espeak-ng-data/lang/gmw/en-US-nyc",
+      "bytes": 271,
+      "sha256": "e8ee9168376d1f7d9e7dcda7c4644c36c529a8bea816e6380895364db46ea2e3"
+    },
+    {
+      "path": "licenses/COPYING.espeak-ng",
+      "bytes": 35147,
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    {
+      "path": "licenses/LICENSE.piper-phonemize",
+      "bytes": 1071,
+      "sha256": "13746d509d74e55ea2265fbef204bb7cdbf84a8315b0207e988326cb54387028"
+    },
+    {
+      "path": "licenses/SpeechRuntimeNotice.txt",
+      "bytes": 48912,
+      "sha256": "961024c2d31fa366e0a755abb5c79b322c3d9f21806b90becbd0672abac8fff0"
+    }
+  ],
+  "asr": {
+    "encoder": "asr/encoder-epoch-99-avg-1.int8.onnx",
+    "decoder": "asr/decoder-epoch-99-avg-1.int8.onnx",
+    "joiner": "asr/joiner-epoch-99-avg-1.int8.onnx",
+    "tokens": "asr/tokens.txt"
+  },
+  "tts": {
+    "model": "kokoro-int8-multi-lang-v1_0/model.int8.onnx",
+    "voices": "kokoro-int8-multi-lang-v1_0/voices.bin",
+    "tokens": "kokoro-int8-multi-lang-v1_0/tokens.txt",
+    "lexicons": [
+      "lexicon-project.txt",
+      "kokoro-int8-multi-lang-v1_0/lexicon-us-en.txt",
+      "kokoro-int8-multi-lang-v1_0/lexicon-zh.txt"
+    ],
+    "rule_fsts": [
+      "kokoro-int8-multi-lang-v1_0/date-zh.fst",
+      "kokoro-int8-multi-lang-v1_0/number-zh.fst",
+      "kokoro-int8-multi-lang-v1_0/phone-zh.fst"
+    ],
+    "en_speaker": 17,
+    "zh_speaker": 50,
+    "en_voice": "am_onyx",
+    "zh_voice": "zm_yunxi",
+    "speed": 1.0,
+    "data_dir": "kokoro-int8-multi-lang-v1_0/espeak-ng-data",
+    "english_g2p": "espeak-ng",
+    "lang": "en-us"
+  },
+  "profile": "en-zh-v4-onyx-g2p",
+  "tts_source": {
+    "repository": "csukuangfj/kokoro-int8-multi-lang-v1_0",
+    "revision": "57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2",
+    "speaker_mapping": "https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_0.html"
+  },
+  "runtime_source": {
+    "repository": "k2-fsa/sherpa-onnx",
+    "revision": "v1.13.8",
+    "aar_sha256": "b22c3fc1b6a45666d28892bb2f7694beeb77a8362d7ebd77c1a5431ec9435471",
+    "espeak_revision": "ed530aa113046142eb5115cf2fc9157854d0ffe1",
+    "piper_phonemize_revision": "f3ff95afc03640bc1399e113e83361192a2fafb4"
+  }
+}

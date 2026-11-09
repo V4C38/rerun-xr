@@ -7,7 +7,7 @@ Corresponding eSpeak source: https://github.com/csukuangfj/espeak-ng/archive/ed5
 piper-phonemize source: https://github.com/csukuangfj/piper-phonemize/tree/f3ff95afc03640bc1399e113e83361192a2fafb4
 Corresponding piper source: https://github.com/csukuangfj/piper-phonemize/archive/f3ff95afc03640bc1399e113e83361192a2fafb4.zip
 English eSpeak data files: https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/tree/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2/espeak-ng-data
-The supplied verified English data enables American English pronunciation of previously unseen words locally. Michael is the unchanged neural voice; eSpeak supplies phonemes rather than audible narration.
+The supplied verified English data enables American English pronunciation of previously unseen words locally. Onyx is the selected natural neural voice; eSpeak supplies phonemes rather than audible narration.
 
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007

@@ -23,6 +23,8 @@ namespace RerunXR.Spikes.Editor
         const int Width=1440,Height=1080;
         static readonly List<object> frames=new List<object>();
         static readonly List<object> chapters=new List<object>();
+        static readonly HashSet<TutorialStep> tutorialSteps=new HashSet<TutorialStep>();
+        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.LocateRobot,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.Costmap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Done};
         static PreferenceVerificationScope preferences;static Process encoder;static BinaryWriter audio;static bool audioStarted;
         static ReviewNarrationAudit narration;
         static RenderTexture target;static Texture2D pixels;
@@ -33,8 +35,8 @@ namespace RerunXR.Spikes.Editor
         static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"arkit-scenes","urdf","dicom-mri"};
         static TutorialStep observed=(TutorialStep)(-1);
         static bool Short=>Environment.GetEnvironmentVariable("RERUN_XR_SHORT_REVIEW")=="1";
-        static bool shortSkipped;
-        static bool Natural=>Environment.GetEnvironmentVariable("RERUN_XR_NATURAL_PLAYTHROUGH")=="1";
+        static bool tutorialCompleted,shortHomeCompleted;
+        static bool Natural=>!Short&&Environment.GetEnvironmentVariable("RERUN_XR_NATURAL_PLAYTHROUGH")=="1";
         static string Folder=>Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_CAPTURE");
         static ReviewWalkthroughCapture(){if(SessionState.GetBool(Key,false))preferences=new PreferenceVerificationScope();EditorApplication.update+=Bootstrap;}
         public static void Run()
@@ -101,7 +103,8 @@ namespace RerunXR.Spikes.Editor
                 }
                 var tour=p.Onboarding;
                 narration.BeginFrame(index);
-                if(tour.Step!=observed){observed=tour.Step;stepFacing=p.view.transform.rotation;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter("Tutorial flow");}
+                if(tour.Step!=observed){observed=tour.Step;stepFacing=p.view.transform.rotation;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter(Short?"Complete tutorial":"Tutorial flow");}
+                if(menuStage<0)tutorialSteps.Add(observed);
                 float age=(float)(now-entered);
                 if(Natural)p.view.transform.position=new Vector3(.018f*Mathf.Sin((float)now*.33f),1.3f+.006f*Mathf.Sin((float)now*.41f),-2+.012f*Mathf.Sin((float)now*.27f));
                 if(dragging){float gestureAge=(float)(now-dragStartedAt);var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.SmoothStep(0,1,gestureAge/(Natural?1.3f:.8f)));bool held=gestureAge<(Natural?1.3f:.8f);p.GetComponent<TimelinePointerInput>().SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}
@@ -126,8 +129,6 @@ namespace RerunXR.Spikes.Editor
                 Record(p,now);
                 if(menuStage>=0){NormalMenu(p,now);return;}
                 if(!narration.NarrationComplete())return;
-                if(Short&&observed==TutorialStep.Robot&&age>5&&!shortSkipped){shortSkipped=true;tour.Skip();return;}
-                if(Short&&observed==TutorialStep.Done&&!tour.Closing&&!tour.Narration.Visible){Chapter("Main menu outside tutorial");menuStage=0;entered=now;p.view.transform.rotation=Quaternion.identity;p.ShowMainMenu();return;}
                 switch(observed){
                     case TutorialStep.Welcome:if(age>(Natural?3:2)&&tour.Narration.Interactive&&tour.HighlightSeconds>.5f)Target(p);break;
                     case TutorialStep.Introduction:if(tour.StepSeconds>5)Target(p);break;
@@ -150,13 +151,15 @@ namespace RerunXR.Spikes.Editor
                     case TutorialStep.Done:
                         if(tour.Closing||tour.Narration.Visible)break;
                         if(!p.Ready)throw new InvalidOperationException("Tutorial ended before the replay was ready: "+p.ConnectionWizard.Message);
+                        if(!requiredTutorialSteps.All(tutorialSteps.Contains))throw new InvalidOperationException("Walkthrough skipped tutorial steps: "+string.Join(", ",requiredTutorialSteps.Where(step=>!tutorialSteps.Contains(step))));
+                        tutorialCompleted=true;
                         Chapter("Main menu outside tutorial");menuStage=0;entered=now;if(!Natural)p.view.transform.rotation=Quaternion.identity;p.ShowMainMenu();break;
                 }
             }catch(Exception error){Finish(error);}
         }
         static void NormalMenu(WorkspacePresenter p,double now)
         {
-            if(Short){if(now-entered>=6&&p.ConnectionWizard.Page=="home")Finish(null);return;}
+            if(Short){if(now-entered>=3&&p.ConnectionWizard.Page=="home"&&p.ConnectionWizard.Interactive&&narration.NarrationComplete()){shortHomeCompleted=true;Finish(null);}return;}
             if(Natural){NaturalMenu(p,now);return;}
             if(now-entered<1.6)return;bool advance=false;
             switch(menuStage){
@@ -201,7 +204,7 @@ namespace RerunXR.Spikes.Editor
         {
             SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
             if(narration!=null){try{if(error==null)error=narration.CompletionError(index);narration.Save();}catch(Exception auditError){if(error==null)error=auditError;}finally{narration.Dispose();}}
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=!Short&&menuStage>=0,tutorial_shown=menuStage>=0,short_preview=Short,normal_menu_completed=Short?menuStage>=0:Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

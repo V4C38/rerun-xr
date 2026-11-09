@@ -22,7 +22,7 @@ def checksum(path):
     with path.open('rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def prepare_models(repository,cache):
-    manifest_path=repository/'assistant/speech/manifest.en-zh-v3-male-g2p.json'
+    manifest_path=repository/'assistant/speech/manifest.en-zh-v4-onyx-g2p.json'
     manifest=json.loads(manifest_path.read_text())
     cache.mkdir(parents=True,exist_ok=True)
     for entry in manifest['files']:
@@ -59,7 +59,7 @@ def main():
     parser.add_argument('--cache', type=Path, default=Path(os.environ.get('RERUN_XR_SPEECH_CACHE', '/Volumes/M2_EXT_1/Development/Caches/speech/sherpa-onnx')) / VERSION)
     parser.add_argument('--repository', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--models',action='store_true',help='Prepare the paired host English/Mandarin voice pack')
-    parser.add_argument('--model-cache',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v3-male-g2p'))
+    parser.add_argument('--model-cache',type=Path,default=Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v4-onyx-g2p'))
     args = parser.parse_args()
     args.cache.mkdir(parents=True, exist_ok=True)
     source = args.cache / f'sherpa-onnx-static-link-onnxruntime-{VERSION}.aar'

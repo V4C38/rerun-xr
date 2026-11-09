@@ -1,0 +1,26 @@
+{
+  "policy": "rerun-xr-english-terminal-period/1",
+  "vectors": [
+    {"language":"en","input":"This is what it sees …","expected":"This is what it sees."},
+    {"language":"en","input":"This is what it sees...","expected":"This is what it sees."},
+    {"language":"en","input":"Press play","expected":"Press play."},
+    {"language":"en","input":"LiDAR","expected":"LiDAR."},
+    {"language":"en","input":"Already complete.","expected":"Already complete."},
+    {"language":"en","input":"What is this?","expected":"What is this?"},
+    {"language":"en","input":"Look here!","expected":"Look here!"},
+    {"language":"en","input":"Really?...","expected":"Really?"},
+    {"language":"en","input":"Look! …","expected":"Look!"},
+    {"language":"en","input":"The value is 3.14","expected":"The value is 3.14."},
+    {"language":"en","input":"The value is 3.14...","expected":"The value is 3.14."},
+    {"language":"en","input":"Wait… then continue","expected":"Wait… then continue."},
+    {"language":"en","input":"One, two; then three: go","expected":"One, two; then three: go."},
+    {"language":"en","input":"  Press play … \t\n","expected":"  Press play."},
+    {"language":"en","input":"","expected":""},
+    {"language":"en","input":" \t\r\n","expected":""},
+    {"language":"en","input":"…","expected":""},
+    {"language":"zh","input":"查看机器人…","expected":"查看机器人…"},
+    {"language":"zh","input":"数值是3.14","expected":"数值是3.14"},
+    {"language":"zh","input":"这是什么？","expected":"这是什么？"},
+    {"language":"zh","input":"你好！","expected":"你好！"}
+  ]
+}

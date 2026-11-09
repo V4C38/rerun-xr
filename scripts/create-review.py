@@ -55,6 +55,8 @@ def runtime_identity(project):
 def remove_old_review(output, screenshots, video_only):
     """Replace review media in place, leaving active files and unrelated content alone."""
     keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json","narration.json","narration-stem.f32","narration-verification.json"}
+    # Retain the explicitly shared before-fix draft as comparison evidence for this review.
+    keep.update({"tutorial-preview-draft.mp4","tutorial-preview-draft.json","tutorial-preview-draft-runtime.json"})
     keep.add("captured-runtime.json" if video_only else "qualified-runtime.json")
     short_runtime=output/'playthrough-runtime.json'
     if short_runtime.exists() and json.loads(short_runtime.read_text())==runtime_identity(Path('clients/unity').resolve()):

@@ -152,3 +152,25 @@ is limited to0.32m over the measured text bounds. Its softer nested core and
 six folded interior curtains use4,512 triangles and the same three render passes.
 Actual integrated renders, full-tutorial media and final Android qualification
 are pending at this implementation checkpoint.
+
+### Pronunciation correction checkpoint
+
+The complete70.3-second Onyx draft demonstrates all tutorial stages and the normal
+home menu; its sphere remains in view across2,109 frames. Standard, small-scale
+and skip onboarding checks, portable334-assertion assistant checks and replay
+regressions passed. Independent Whisper also identified the original short
+ellipsis transition as ambiguous, so that draft remains labelled as a draft.
+
+The same-word terminal-period policy corrects the transition in both independent
+English and bilingual ASR. It applies only to English synthesis punctuation;
+display copy stays unchanged and Mandarin is untouched. Python/Java/C# agree on
+21 shared vectors. Clip metadata records exact spoken source, synthesis text,
+hashes and policy, which the runtime validates. Eight integrity tests and the
+51 AAR API checks, six pack guards and Java compilation passed.
+
+The regenerated33-clip manifest is
+`22145789c05b9bcf2a086636d2712d1ee70100650b8868b584a21885c8ac6f55`
+(2,718,372 WAV bytes). The v4 model-pack pin remains unchanged. The old strict
+host diagnostics and before-fix recordings are preserved; no recognition aliases
+or thresholds were relaxed. New encoded-review verification and final Android
+packaging remain pending at this checkpoint.

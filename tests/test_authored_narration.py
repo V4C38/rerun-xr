@@ -40,6 +40,34 @@ class AuthoredNarrationTests(unittest.TestCase):
         self.assertEqual(self.manifest['speaker'], pack['tts']['en_speaker'])
         self.assertEqual(self.manifest['speed'], pack['tts']['speed'])
 
+    def test_shared_terminal_normalization_vectors(self):
+        fixture = json.loads(authored.NORMALIZATION_VECTORS.read_text())
+        self.assertEqual(fixture['policy'], authored.NORMALIZATION_POLICY)
+        for row in fixture['vectors']:
+            with self.subTest(row=row):
+                self.assertEqual(authored.normalize_terminal(row['input'], row['language']), row['expected'])
+
+    def test_csharp_production_normalization_vectors(self):
+        from csharp_harness import execute
+        fixture = json.loads(authored.NORMALIZATION_VECTORS.read_text())
+        source = (ROOT / 'clients/unity/Assets/RerunXRUnityClient/Runtime/SpeechSynthesisText.cs').read_text()
+        statements = []
+        for index, row in enumerate(fixture['vectors']):
+            literal = lambda text: json.dumps(text, ensure_ascii=True)
+            statements.append('if(RerunXR.Presentation.SpeechSynthesisText.Terminal(' + literal(row['input']) + ',' + literal(row['language']) + ')!=' + literal(row['expected']) + ')throw new System.Exception("normalization vector ' + str(index) + '");')
+        execute(source + '\nclass Program {static void Main(){' + ''.join(statements) + 'System.Console.WriteLine("PASS21 C# synthesis normalization vectors");}}')
+
+    def test_synthesis_words_and_policy_cannot_be_changed_by_hash_alone(self):
+        modified = copy.deepcopy(self.manifest)
+        modified['clips'][0]['synthesis_text'] = 'Different words.'
+        modified['clips'][0]['synthesis_text_sha256'] = authored.sha(b'Different words.')
+        with self.assertRaisesRegex(ValueError, 'normalization provenance'):
+            authored.verify(self.catalogue, modified)
+        modified = copy.deepcopy(self.manifest)
+        modified['synthesis_normalization_policy'] = 'unverified'
+        with self.assertRaisesRegex(ValueError, 'normalization policy'):
+            authored.verify(self.catalogue, modified)
+
     def test_missing_line_and_wrong_copy_are_rejected(self):
         incomplete = copy.deepcopy(self.manifest)
         incomplete['clips'].pop()

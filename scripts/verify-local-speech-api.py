@@ -64,12 +64,17 @@ def main():
         guard_report=run([jdk/'java','-cp',str(classes)+':'+str(json_jar),'io.rerun.xr.assistant.SpeechPackCheck',fixture],args.output/'pack-guard-report.tsv')
         assert 'PASS\t6\t' in guard_report
 
+        normalizer=ROOT/'assistant/speech/verification/SpeechTextNormalizationCheck.java'
+        run([jdk/'javac','-cp',str(classes)+':'+str(json_jar),'-d',classes,normalizer],args.output/'normalization-java.log')
+        normalization_report=run([jdk/'java','-cp',str(classes)+':'+str(json_jar),'io.rerun.xr.assistant.SpeechTextNormalizationCheck',ROOT/'assistant/speech/synthesis-normalization-vectors.json'],args.output/'normalization-vectors.tsv')
+        assert 'PASS\t21\t' in normalization_report
+
         readelf = next((android / 'NDK/toolchains/llvm/prebuilt').glob('*/bin/llvm-readelf'))
         dependencies = run([readelf, '-d', library], args.output / 'native-dependencies.txt')
         import re
         needed = re.findall(r'Shared library: \[(.*?)\]', dependencies)
         assert needed and set(needed) <= {'libandroid.so', 'liblog.so', 'libm.so', 'libdl.so', 'libc.so'}, needed
-        result = {'result': 'passed', 'runtime_version': prepare.VERSION, 'checks': 51, 'pack_guard_checks':6, 'aar_sha256': prepare.SHA256,
+        result = {'result': 'passed', 'runtime_version': prepare.VERSION, 'checks': 51, 'pack_guard_checks':6, 'normalization_vectors':21, 'aar_sha256': prepare.SHA256,
                   'scope': 'actual AAR Kotlin reflection and production Java compilation; no native Android execution',
                   'class_jar_sha256': hashlib.sha256(jar.read_bytes()).hexdigest(), 'native_dependencies': needed,
                   'disposable_compiler_outputs_removed': True}

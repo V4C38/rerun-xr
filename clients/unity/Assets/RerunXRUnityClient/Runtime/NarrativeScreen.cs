@@ -26,6 +26,7 @@ namespace RerunXR.Presentation
             float half=Mathf.Min(glyphs.extents.x,.16f/worldUnit);float left=glyphs.center.x-half,right=glyphs.center.x+half;
             Vector3 Point(int lane,float t)
             {
+                if(lane==4){var projected=head.WorldToViewportPoint(frame.TransformPoint(new Vector3(Mathf.Lerp(left,right,Mathf.Clamp01(t)),glyphs.center.y,0)));return head.ViewportToWorldPoint(new Vector3(Mathf.Clamp(projected.x,.18f,.82f),Mathf.Clamp(projected.y,.18f,.80f),NarratorPlacement.ProjectionDepth));}
                 if(lane<2)return frame.TransformPoint(new Vector3(Mathf.Lerp(left,right,Mathf.Clamp01(t)),lane==0?top:bottom,0));
                 return frame.TransformPoint(new Vector3(lane==2?frame.rect.xMin-reserve/worldUnit:frame.rect.xMax+reserve/worldUnit,glyphs.center.y,0));
             }
@@ -42,7 +43,7 @@ namespace RerunXR.Presentation
                 }return true;
             }
             // Keep the chosen lane stable; when the view tilts, use a fitting edge instead of an unreachable above-text target.
-            if(!Fits(Point(readingLane,0))||!Fits(Point(readingLane,1)))for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0))&&Fits(Point(lane,1))){readingLane=lane;break;}
+            if(readingLane==4||!Fits(Point(readingLane,0))||!Fits(Point(readingLane,1))){readingLane=4;for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0))&&Fits(Point(lane,1))){readingLane=lane;break;}}
             world=Point(readingLane,progress);return true;
         }
         public void CollectNarrationProtectedUi(List<RectTransform> result){if(!Visible)return;if(copy!=null){if(copy.havePropertiesChanged)copy.ForceMeshUpdate();var bounds=copy.textBounds;copyProtection.localPosition=bounds.center;copyProtection.sizeDelta=new Vector2(bounds.size.x+12,bounds.size.y+12);result.Add(copyProtection);}if(bodyCopy!=null&&!string.IsNullOrEmpty(bodyCopy.text))result.Add(bodyCopy.rectTransform);if(primary!=null&&primary.gameObject.activeInHierarchy)result.Add(primary.rectTransform);if(secondary!=null&&secondary.gameObject.activeInHierarchy)result.Add(secondary.rectTransform);}

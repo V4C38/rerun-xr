@@ -15,6 +15,8 @@ ROOT=Path(__file__).resolve().parents[1]
 ASSETS=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Narration'
 PACK_SHA='7de4af0c38dc220b5ca1f551e9591f249f8369d7af9c9582e8439b39cb814bce'
 RUNTIME='1.13.8'
+NORMALIZATION_POLICY='rerun-xr-english-terminal-period/1'
+NORMALIZATION_VECTORS=ROOT/'assistant/speech/synthesis-normalization-vectors.json'
 PRONUNCIATIONS=ROOT/'assistant/speech/authored-pronunciations.txt'
 
 def sha(data):return hashlib.sha256(data).hexdigest()
@@ -58,7 +60,13 @@ AudioImporter:
 def normalized(text):
     digits=['zero','one','two','three','four','five','six','seven','eight','nine']
     return re.sub('[0-9]',lambda m:' '+digits[int(m[0])]+' ',text.replace('’',"'").replace('‘',"'")).strip()
+def normalize_terminal(text,language):
+    if text is None or language!='en':return text
+    core=text.rstrip(' \t\r\n')
+    while core.endswith(('.', '…')):core=core[:-1].rstrip(' \t\r\n')
+    return core if not core or core.endswith(('?', '!')) else core+'.'
 def verify(catalogue,manifest):
+    if manifest.get('synthesis_normalization_policy')!=NORMALIZATION_POLICY or manifest.get('normalization_vectors_sha256')!=sha(NORMALIZATION_VECTORS.read_bytes()):raise ValueError('Synthesis normalization policy differs')
     if catalogue.get('format')!='rerun-xr-authored-catalogue/1' or manifest.get('format')!='rerun-xr-authored-audio/1':raise ValueError('Authored format differs')
     if manifest.get('speaker')!=17 or manifest.get('speed')!=1.0:raise ValueError('Authored voice settings differ')
     if manifest.get('catalogue_sha256')!=sha((ASSETS/'Catalogue.json').read_bytes()):raise ValueError('Authored catalogue changed; regenerate clips')
@@ -72,6 +80,8 @@ def verify(catalogue,manifest):
         clip=clips[id]
         if clip['text_sha256']!=sha(row['text'].encode()) or clip['language']!=row['language']:raise ValueError('Authored text identity differs: '+id)
         if clip['resource']!='RerunXR/Narration/Clips/'+id or clip['spoken_text']!=normalized(row['text']) or clip['spoken_text_sha256']!=sha(normalized(row['text']).encode()):raise ValueError('Authored spoken resource identity differs: '+id)
+        synthesis=normalize_terminal(normalized(row['text']),row['language'])
+        if clip.get('synthesis_text')!=synthesis or clip.get('synthesis_text_sha256')!=sha(synthesis.encode()):raise ValueError('Synthesis normalization provenance differs: '+id)
         path=ASSETS/'Clips'/(id+'.wav');actual=read_wave(path)
         if any(actual[k]!=clip[k] for k in ['sample_rate','channels','frames','pcm_sha256','wav_sha256']):raise ValueError('Authored audio identity differs: '+id)
         meta=Path(str(path)+'.meta').read_text()
@@ -116,11 +126,11 @@ def main():
         text=normalized(row['text'])
         for word in re.findall(r"[^\W\d_]+(?:'[^\W\d_]+)*",text.lower()):
             if word not in pronunciations:raise ValueError('Authored pronunciation is absent: '+word)
-        audio=tts.generate(text,sid=voice['en_speaker'],speed=1.0);samples=np.asarray(audio.samples)
+        synthesis=normalize_terminal(text,row['language']);audio=tts.generate(synthesis,sid=voice['en_speaker'],speed=1.0);samples=np.asarray(audio.samples)
         if not np.isfinite(samples).all():raise ValueError('Generated audio contains nonfinite samples')
         file=ASSETS/'Clips'/(row['id']+'.wav');sf.write(file,samples,audio.sample_rate,subtype='PCM_16');metadata(file)
-        clips.append(dict(id=row['id'],language=row['language'],text_sha256=sha(row['text'].encode()),spoken_text=text,spoken_text_sha256=sha(text.encode()),resource='RerunXR/Narration/Clips/'+row['id'],**read_wave(file)));print(row['id'],flush=True)
-    manifest={'format':'rerun-xr-authored-audio/1','catalogue_sha256':sha((ASSETS/'Catalogue.json').read_bytes()),'voice_pack_sha256':PACK_SHA,'pronunciations_sha256':sha(PRONUNCIATIONS.read_bytes()),'runtime_version':RUNTIME,'speaker':voice['en_speaker'],'speed':1.0,'clips':clips}
+        clips.append(dict(id=row['id'],language=row['language'],text_sha256=sha(row['text'].encode()),spoken_text=text,spoken_text_sha256=sha(text.encode()),synthesis_text=synthesis,synthesis_text_sha256=sha(synthesis.encode()),resource='RerunXR/Narration/Clips/'+row['id'],**read_wave(file)));print(row['id'],flush=True)
+    manifest={'format':'rerun-xr-authored-audio/1','synthesis_normalization_policy':NORMALIZATION_POLICY,'normalization_vectors_sha256':sha(NORMALIZATION_VECTORS.read_bytes()),'catalogue_sha256':sha((ASSETS/'Catalogue.json').read_bytes()),'voice_pack_sha256':PACK_SHA,'pronunciations_sha256':sha(PRONUNCIATIONS.read_bytes()),'runtime_version':RUNTIME,'speaker':voice['en_speaker'],'speed':1.0,'clips':clips}
     manifest_path.write_text(json.dumps(manifest,ensure_ascii=False,indent=2)+'\n');metadata(manifest_path)
     notice=ASSETS/'NOTICE.txt';notice.write_text('Authored narration generated locally with sherpa-onnx1.13.8, Kokoro v1.0 int8, English male am_onyx speaker17. Source model: https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/tree/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2 . Model: Apache License2.0. Inference runtime includes GPLv3-or-later eSpeak and MIT piper-phonemize; see SpeechRuntimeNotice.txt. Voice pack SHA256 '+PACK_SHA+'. These are real app playback assets, not a post-produced voiceover.\n\n'+(a.pack/'kokoro-int8-multi-lang-v1_0/LICENSE').read_text());metadata(notice)
     result=verify(catalogue,manifest)

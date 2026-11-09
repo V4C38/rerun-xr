@@ -25,11 +25,25 @@ namespace RerunXR.Presentation {
   }
   float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;Vector2 labelViewport;
   float AngularWidth(Vector3 point,float degrees)=>2*Mathf.Max(.05f,Vector3.Distance(owner.view.transform.position,point))*Mathf.Tan(degrees*Mathf.Deg2Rad*.5f);
+  void UpdateAssistantHighlight(){
+   outlineRoot.SetActive(false);calloutRoot.SetActive(false);silhouette.Visible=false;
+   var narrator=owner.AssistantNarrator;
+   bool ready=TryTarget(out var frame,out _,out _)&&HighlightReady(frame)&&narrator!=null&&narrator.SphereRenderingReady;
+   circleOutline.enabled=ready;if(!ready)return;
+   // This outline observes the actual rendered body; it never becomes an anchor for its motion.
+   outlineFrame=frame;highlightAge+=PresentationTime.DeltaTime;
+   var center=narrator.SpherePosition;var camera=owner.view.transform;
+   float radius=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*narrator.SphereScale+.012f;
+   int count=Mathf.Max(2,Mathf.CeilToInt(96*Mathf.Clamp01(highlightAge/theme.tutorialOutlineSeconds)));
+   circleOutline.positionCount=count;circleOutline.widthCurve=AnimationCurve.Constant(0,1,1);circleOutline.widthMultiplier=AngularWidth(center,theme.tutorialStrokeDegrees);circleOutline.startColor=circleOutline.endColor=theme.tutorialAccent;
+   for(int i=0;i<count;i++){float angle=i*2*Mathf.PI/95;circleOutline.SetPosition(i,center+(camera.right*Mathf.Cos(angle)+camera.up*Mathf.Sin(angle))*radius);}
+  }
   bool HighlightReady(Transform frame){
    if(!frame.gameObject.activeInHierarchy)return false;
    if(Step==TutorialStep.Introduction)return elapsed>=3&&!introLeaving&&Narration.Interactive;
    if(Step==TutorialStep.Welcome)return Narration.Interactive&&!owner.ConnectionWizard.Visible;
    if(Step==TutorialStep.Explore)return Narration.Interactive;
+   if(Step==TutorialStep.Assistant)return Narration.Interactive&&owner.AssistantNarrator?.SphereRenderingReady==true;
    if(Step==TutorialStep.Robot)return elapsed>=2.7f&&Narration.Interactive;
    if(Step==TutorialStep.LocateRobot||Step==TutorialStep.RobotPlayback)return owner.motion.PanelsReady&&owner.motion.PoseAtRest&&!owner.ConnectionWizard.Visible;
    if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return owner.motion.PanelsReady&&(highlightAge>0||owner.motion.PoseAtRest&&!owner.motion.manipulating)&&!owner.ConnectionWizard.Visible;

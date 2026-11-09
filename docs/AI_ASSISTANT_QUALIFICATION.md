@@ -224,13 +224,35 @@ authored generation used ONNX Runtime1.24.4. These are recorded separately.
 It demonstrates the complete tutorial, paced camera movement, current calmer
 orb/interior, and no external Menu button. Its actual DSP and encoded audio both
 passed the five primary-line checks; all2,344 frames retain the same visible orb.
-The separate extended `walkthrough.mp4` is being refreshed. Both names and their
+The separate extended `walkthrough.mp4` also passed its13 primary narration pairs.
+One bilingual recognizer false negative was independently checked with pinned
+English Whisper: the same English recognizer recovered the complete content in
+both original DSP and encoded mixed-track windows. The original failed result
+and both transcripts are retained; matching thresholds are unchanged. Both names and their
 independent proof/identity chains are now part of the normal generation workflow.
 Voice files, screenshots and supporting evidence use the organized review layout.
 
 This is not a live-latency qualification. The original ONNX CPU audition was too
-slow for conversational use; actual native parity/cancellation and optimized
-inference investigation remain in progress. A CPU-only native GGML experiment
-improves language-token generation but leaves a slow vocoder, so it is not
-silently substituted for the selected model. Final Android packaging, complete
+slow for conversational use. Actual host Java ONNX Runtime1.24.3 inference now
+matches all74 generated speech codes from the Python reference, including start
+and stop. It produces74,400 finite samples (3.1s at24kHz), and cancellation
+terminates native inference in0.1144s without emitting audio. First generation,
+including lazy loading, takes21.8997s (7.06 times audio duration), with877MiB peak
+RSS excluding Unity, ASR and the Mandarin backend. This is host evidence, not
+Android/PICO execution, and it does not establish responsive conversation.
+Evidence: `speech-api-chatterbox/native-inference.json` and `verification.json`.
+
+A CPU-only native GGML experiment improves language-token generation but leaves
+a slow vocoder, so it is not silently substituted for the selected model. The
+installed assistant-worker wheel also passed actual HTTP pack delivery from an
+unrelated working directory: pinned manifest, all53 assets, bounded chunks and
+authentication/path/range rejection. This serves the Alba pack above; it must be
+refreshed after any voice-profile change. Evidence:
+`python-package/chatterbox-qualification.json`. Final Android packaging, complete
 review association and physical-headset/live-provider acceptance remain pending.
+
+The current preview restores the selected Alba Moment profile and all33 original
+clips, plus one newly generated final assistant-introduction line. The previous movement controller and approved reading sweep are restored;
+only normal travel speed/acceleration and target hysteresis are adjusted modestly.
+The rejected world-space following rewrite and alternate Alba Casual voice are
+not active. This is a video-only revision; no new APK qualification is claimed.

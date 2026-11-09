@@ -49,7 +49,8 @@ class ReviewLayoutFixtures(unittest.TestCase):
             value.update(apk=str(package),apk_sha256=review.digest(package),runtime_code_matches_qualified_apk=True)
         (metadata/names['review']).write_text(json.dumps(value))
         proof=dict(result='passed',video_sha256=value['video_sha256'],speech_stem_sha256=review.digest(metadata/names['narration-stem.f32']),
-                   capture_sha256=review.digest(metadata/names['capture.json']),narration_sha256=review.digest(metadata/names['narration.json']))
+                   capture_sha256=review.digest(metadata/names['capture.json']),narration_sha256=review.digest(metadata/names['narration.json']),
+                   verifier_sha256=review.digest(Path(__file__).with_name('verify-walkthrough-narration.py')))
         (metadata/names['narration-verification.json']).write_text(json.dumps(proof))
         return metadata
 
@@ -93,6 +94,10 @@ class ReviewLayoutFixtures(unittest.TestCase):
                      natural_motion=True,external_menu_hidden_for_capture=True,tutorial_steps=steps,frames=frames,
                      chapters=[dict(title=name) for name in ('Startup / launch screen','Complete tutorial','Main menu outside tutorial')])
         review.validate_tutorial_capture(capture,True)
+        self.assertEqual(steps[-2:],['Assistant','Done'])
+        capture['frames']=[frame for frame in frames if frame['step']!='Assistant']
+        with self.assertRaisesRegex(AssertionError,'Assistant'):review.validate_tutorial_capture(capture,True)
+        capture['frames']=frames
         frames[0]['external_menu_visible']=True
         with self.assertRaisesRegex(AssertionError,'External Menu'):review.validate_tutorial_capture(capture,True)
         frames[0]['external_menu_visible']=False

@@ -347,7 +347,7 @@ head viewpoint. All assistant-owned changes have an undo record.
 
 ## 9. The persistent narrator sphere
 
-The sphere is a 78 mm glass-like shell with a luminous three-dimensional core
+The sphere is a 110 mm glass-like shell with a luminous three-dimensional core
 and curved internal/external wisps in the blue, green and gold palette. One
 persistent instance stays visible from the first logo frame through every
 screen, source change and error; it never fades out to relocate.
@@ -690,3 +690,14 @@ These refinements supersede earlier voice/label/movement details where they diff
 - Voice starts the primary text reveal from the actual PCM playback receipt;
   orb arrival never delays it. Text uses a restrained blended character reveal
   and a smooth exit. A compact review still demonstrates the complete tutorial.
+
+### Latest tutorial preview refinement
+
+The orb is larger and brighter, using a110mm glass shell with stronger luminous
+core, wisps and rim light. It retains the prior movement controller and reading
+sweep. UI obstruction no longer launches avoidance flights, incidental targets
+need a12cm change sustained for1.4s, and each screen retains one reading lane.
+After Explore, the final Assistant step highlights the actual sphere while Alba
+Moment says: “You can ask me anything about the recording. I can show you things
+and visualize them.” Get started completes the tutorial and removes the tutorial
+highlight; the persistent sphere remains available for normal voice interaction.

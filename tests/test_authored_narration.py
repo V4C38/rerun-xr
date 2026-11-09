@@ -22,7 +22,7 @@ class AuthoredNarrationTests(unittest.TestCase):
     def test_complete_real_pcm_inventory(self):
         result = authored.verify(self.catalogue, self.manifest)
         self.assertEqual(result['result'], 'passed')
-        self.assertEqual(result['lines'], 33)
+        self.assertEqual(result['lines'], 34)
         self.assertLess(result['wav_bytes'], 16 * 1024 * 1024)
         for example in ['go2-moving', 'arkit-scenes', 'urdf', 'dicom-mri', 'local']:
             for kind in ['title', 'transition']:

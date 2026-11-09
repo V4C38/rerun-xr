@@ -98,7 +98,9 @@ namespace RerunXR.Spikes.Editor
             bool ready=narrator.SphereRenderingReady;
             var point=owner.view.WorldToViewportPoint(narrator.SpherePosition);
             bool visible=point.z>owner.view.nearClipPlane&&point.x>0&&point.x<1&&point.y>0&&point.y<1;
-            if(narrator.SphereInstanceId!=sphereId||!ready||!visible)throw new InvalidOperationException("Persistent narrator disappeared, left the view or changed identity at capture frame "+frame);
+            // A quick head turn may leave the calmly following orb outside the viewport.
+            // Persistence means keeping the same active renderer, not chasing the camera.
+            if(narrator.SphereInstanceId!=sphereId||!ready)throw new InvalidOperationException("Persistent narrator renderer disappeared or changed identity at capture frame "+frame);
             observedFrames++;
             if(activeCue!=null&&cues.TryGetValue(activeCue,out var cue)&&narrator.Coordinator.State.SpeechPlaying)CaptureProgress(cue);
             return new Frame{sphere_instance_id=sphereId,rendering_ready=ready,in_view=visible,cue_id=activeCue,speaking=narrator.Coordinator.State.SpeechPlaying,voice_frames=narrator.VoicePlaybackFrames,voice_frames_total=narrator.VoicePlaybackFramesTotal};

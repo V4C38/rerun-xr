@@ -24,7 +24,7 @@ namespace RerunXR.Spikes.Editor
         static readonly List<object> frames=new List<object>();
         static readonly List<object> chapters=new List<object>();
         static readonly HashSet<TutorialStep> tutorialSteps=new HashSet<TutorialStep>();
-        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.LocateRobot,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.Costmap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Done};
+        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.LocateRobot,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.Costmap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
         static PreferenceVerificationScope preferences;static Process encoder;static BinaryWriter audio;static bool audioStarted;
         static ReviewNarrationAudit narration;
         static RenderTexture target;static Texture2D pixels;
@@ -148,6 +148,7 @@ namespace RerunXR.Spikes.Editor
                     case TutorialStep.Wrist:if(age>(Natural?3:1.8f))Target(p);break;
                     case TutorialStep.Finish:if(age>(Natural?3:1.8f)&&p.ConnectionWizard.Interactive)Target(p);break;
                     case TutorialStep.Explore:if(age>(Natural?3:2)&&tour.Narration.Interactive)Target(p);break;
+                    case TutorialStep.Assistant:if(age>(Natural?3:2)&&tour.Narration.Interactive&&tour.HighlightSeconds>.75f)Target(p);break;
                     case TutorialStep.Done:
                         if(tour.Closing||tour.Narration.Visible)break;
                         if(!p.Ready)throw new InvalidOperationException("Tutorial ended before the replay was ready: "+p.ConnectionWizard.Message);

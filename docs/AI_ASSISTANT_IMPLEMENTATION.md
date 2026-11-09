@@ -6,7 +6,7 @@ what is implemented and how to run and verify it.
 
 ## Runtime
 
-The persistent 78 mm glass/core/wisp sphere stays visible from the logo onward
+The persistent 110 mm glass/core/wisp sphere stays visible from the logo onward
 and accepts explicit voice activation. English and Mandarin
 recognition and synthesis run in the Android app's private local worker using
 pinned Sherpa ONNX models. The requested final voice is calm, soft and female.
@@ -149,3 +149,14 @@ as tested. Android JNI execution, PICO microphone/audio routing, gaze timing,
 latency, memory pressure and long-session stability require physical-headset
 qualification. Unity renders and host-model inference are software evidence.
 Do not launch an emulator without the user's explicit approval.
+
+### Latest tutorial preview refinement
+
+The orb is larger and brighter, using a110mm glass shell with stronger luminous
+core, wisps and rim light. It retains the prior movement controller and reading
+sweep. UI obstruction no longer launches avoidance flights, incidental targets
+need a12cm change sustained for1.4s, and each screen retains one reading lane.
+After Explore, the final Assistant step highlights the actual sphere while Alba
+Moment says: “You can ask me anything about the recording. I can show you things
+and visualize them.” Get started completes the tutorial and removes the tutorial
+highlight; the persistent sphere remains available for normal voice interaction.

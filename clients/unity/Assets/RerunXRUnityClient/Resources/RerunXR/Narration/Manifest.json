@@ -2,7 +2,7 @@
   "format": "rerun-xr-authored-audio/1",
   "synthesis_normalization_policy": "rerun-xr-english-terminal-period/1",
   "normalization_vectors_sha256": "938e2979b827ce80a9d6b0fbd4c4c08dad032ae3ecbbadb0dbadeef9d8b4bc2e",
-  "catalogue_sha256": "f1be74bc16cf2e3b3c13ba7718b604c019caa4d9a08134a911455d86b86f7c11",
+  "catalogue_sha256": "9bd1847dd74716c97e3bda730b9aaa733d88365af5b49e24e217a7a9b4334af1",
   "voice_pack_sha256": "fe7f6edc648996b49d1b9bdca40bbce1e7e22a84c24e4f6e30548fe8ec1e7619",
   "voice_profile_sha256": "88f8968ccbab70fd19a6c4249cefb063198491a8cfda601ffe0582ea820e346a",
   "voice_identity": {
@@ -593,6 +593,23 @@
       "pcm_sha256": "d391679b8876d96aee288d7549f16148f7d287da88f3f0ca06e218fe63c33954",
       "wav_sha256": "d07506f6b6b3c8b5c124ee852b6e123625ea949337e76d89053f67a44ae59815",
       "rms": 0.062204611895978014
+    },
+    {
+      "id": "tour.assistant",
+      "language": "en",
+      "text_sha256": "48a17ee386bf436ec6efc53f6dc23f876cb7ad70cccd1614cd126892118d0295",
+      "spoken_text": "You can ask me anything about the recording. I can show you things and visualize them.",
+      "spoken_text_sha256": "48a17ee386bf436ec6efc53f6dc23f876cb7ad70cccd1614cd126892118d0295",
+      "synthesis_text": "You can ask me anything about the recording. I can show you things and visualize them.",
+      "synthesis_text_sha256": "48a17ee386bf436ec6efc53f6dc23f876cb7ad70cccd1614cd126892118d0295",
+      "resource": "RerunXR/Narration/Clips/tour.assistant",
+      "sample_rate": 24000,
+      "channels": 1,
+      "frames": 109920,
+      "seconds": 4.58,
+      "pcm_sha256": "4d22621386a8a97466e085d941dc7bfb103504ef5d5a5cffbeea859c2ed01d5d",
+      "wav_sha256": "d65962526dec1e332158b8ae3b2816e205fbb7408ea07a331d242aa25cdbab81",
+      "rms": 0.060817938423531046
     }
   ]
 }

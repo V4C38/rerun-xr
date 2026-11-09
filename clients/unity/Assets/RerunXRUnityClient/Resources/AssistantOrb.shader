@@ -21,7 +21,7 @@ Shader "RerunXR/AssistantOrb" {
  float second=pow(saturate(dot(reflect(normalize(float3(.6,-.2,-.7)),n),v)),48);
  float3 glass=lerp(float3(.26,.65,.86),float3(.67,.94,.87),saturate(n.y*.5+.5));
  float3 color=glass*(.28+rim*.65)+float3(.68,.87,1)*glint+float3(1,.79,.40)*second*.45;
- return half4(color,saturate(.035+rim*.48+glint*.32+second*.10+_Activity*.025)*_Visibility);}
+ return half4(color*1.55,saturate(.055+rim*.62+glint*.40+second*.14+_Activity*.025)*_Visibility);}
  ENDHLSL
  }}
 }

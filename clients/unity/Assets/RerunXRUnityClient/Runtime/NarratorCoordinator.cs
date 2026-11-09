@@ -214,7 +214,9 @@ namespace RerunXR.Presentation
             Vector3? target=null;var focus=Coordinator.CurrentFocus;if(focus!=null&&anchors.TryGetValue(focus.Id,out var resolver)){try{target=resolver();}catch(MissingReferenceException){anchors.Remove(focus.Id);}}
             else if(focus?.Position!=null&&focus.PositionSpace==AssistantPositionSpace.World){var p=focus.Position.Value;target=new Vector3((float)p.X,(float)p.Y,(float)p.Z);}
             bool reading=currentScreen!=null&&currentScreen.Visible&&focus?.Id==ScreenCue(currentScreen,currentScreenRevision);
-            if(reading&&currentScreen.TryReadingPosition(!owner.ReducedMotion?(Coordinator.State.SpeechPlaying?VoicePlaybackProgress:completedScreen==ScreenCue(currentScreen,currentScreenRevision)?1:0):0,out var readingPoint))target=readingPoint;
+            bool introducingAssistant=reading&&owner.Onboarding?.Step==TutorialStep.Assistant&&owner.Onboarding.Narration==currentScreen;
+            if(introducingAssistant){target=null;reading=false;}
+            else if(reading&&currentScreen.TryReadingPosition(!owner.ReducedMotion?(Coordinator.State.SpeechPlaying?VoicePlaybackProgress:completedScreen==ScreenCue(currentScreen,currentScreenRevision)?1:0):0,out var readingPoint))target=readingPoint;
             Bounds? inspected=null;if(focus!=null&&subjects.TryGetValue(focus.Id,out var boundsResolver)){try{inspected=boundsResolver();}catch(MissingReferenceException){subjects.Remove(focus.Id);}}
             if(!inspected.HasValue&&target.HasValue&&focus?.Kind!=AssistantTargetKind.Ui)inspected=new Bounds(target.Value,Vector3.one*.08f);
             var state=Coordinator.Phase;bool selected=state==AssistantPhase.Listening||state==AssistantPhase.Thinking||state==AssistantPhase.Presenting||state==AssistantPhase.PreparingSpeech||state==AssistantPhase.Speaking;

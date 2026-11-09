@@ -198,6 +198,11 @@
       "text": "Close the menu to explore.",
       "language": "en",
       "kind": "label"
+    },
+    {
+      "id": "tour.assistant",
+      "text": "You can ask me anything about the recording. I can show you things and visualize them.",
+      "language": "en"
     }
   ]
 }

@@ -9,6 +9,19 @@ audit = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(audit)
 
 
+class PersistentOrbEvidence(unittest.TestCase):
+    def test_head_turn_can_leave_active_persistent_orb_outside_view(self):
+        for visible in (True,False):
+            audit.validate_orb_frame(dict(sphere_instance_id=42,rendering_ready=True,in_view=visible),42,7)
+
+    def test_hidden_replaced_or_unobserved_renderer_is_rejected(self):
+        for orb in (dict(sphere_instance_id=43,rendering_ready=True,in_view=True),
+                    dict(sphere_instance_id=42,rendering_ready=False,in_view=False),
+                    dict(sphere_instance_id=42,rendering_ready=True)):
+            with self.subTest(orb=orb), self.assertRaises(ValueError):
+                audit.validate_orb_frame(orb,42,7)
+
+
 class RecordedBrandNormalization(unittest.TestCase):
     expected = 'This is an iPad Pro with LiDAR.'
 
@@ -58,6 +71,42 @@ class RecordedBrandNormalization(unittest.TestCase):
         self.assertEqual(result['phonetic_brand_aliases'], [])
         self.assertEqual(result['observed_normalized'], actual)
         self.assertFalse(result['passed'])
+
+
+class RecordedRecognizerPairSelection(unittest.TestCase):
+    expected = 'This is an iPad Pro with LiDAR.'
+
+    def pair(self, stem, mixed):
+        return dict(stem=audit.recognition(self.expected,stem),
+                    encoded_mixed_track=audit.recognition(self.expected,mixed))
+
+    def test_complete_english_pair_can_qualify_after_primary_stem_misses_words(self):
+        baseline=self.pair('WITH LIDAR',self.expected)
+        english=self.pair(self.expected,self.expected)
+        selected,accepted=audit.select_recognition_pair(baseline,english)
+        self.assertEqual(selected,'whisper_tiny_en')
+        self.assertIs(accepted,english)
+        self.assertFalse(baseline['stem']['passed'])
+        self.assertEqual(english['stem']['required_matches'],2)
+
+    def test_complementary_incomplete_pairs_cannot_be_combined(self):
+        for baseline,english in ((self.pair('WITH LIDAR',self.expected),self.pair(self.expected,'THIS IS PRO')),
+                                 (self.pair(self.expected,'WITH LIDAR'),self.pair('THIS IS PRO',self.expected))):
+            with self.subTest(baseline=baseline,english=english):
+                self.assertEqual(audit.select_recognition_pair(baseline,english),(None,None))
+
+    def test_incomplete_ambient_and_generic_fallback_tracks_still_fail(self):
+        for transcript in ('WITH LIDAR','THIS IS PRO','AMBIENT MUSIC','THIS IS',''):
+            with self.subTest(transcript=transcript):
+                english=self.pair(transcript,self.expected)
+                self.assertFalse(english['stem']['passed'])
+                self.assertEqual(audit.select_recognition_pair(self.pair('',''),english),(None,None))
+
+    def test_primary_pair_remains_preferred_and_raw_failed_fallback_is_not_substituted(self):
+        baseline=self.pair(self.expected,self.expected)
+        selected,accepted=audit.select_recognition_pair(baseline,self.pair('',''))
+        self.assertEqual(selected,'zipformer')
+        self.assertIs(accepted,baseline)
 
 
 if __name__ == '__main__':

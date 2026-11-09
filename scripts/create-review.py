@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import sys
 
-REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','LocateRobot','Move','Scale','Camera','Play','RobotPlayback','Entities','Costmap','Wrist','Finish','Explore','Done')
+REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','LocateRobot','Move','Scale','Camera','Play','RobotPlayback','Entities','Costmap','Wrist','Finish','Explore','Assistant','Done')
 
 
 def validate_tutorial_capture(capture, short):
@@ -169,6 +169,7 @@ def load_review_for_binding(output, project, short=False):
         assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
     assert digest(output/names['video'])==review['video_sha256'], 'Walkthrough changed after capture'
     narration=json.loads(review_meta_path(output,names['narration-verification.json']).read_text())
+    assert narration.get('verifier_sha256')==digest(Path(__file__).with_name('verify-walkthrough-narration.py')), 'Narration verifier changed; re-verify retained capture before binding or reuse'
     assert narration['result']=='passed' and narration['video_sha256']==review['video_sha256'], 'Narration qualification differs from the inspected video'
     assert digest(review_meta_path(output,names['narration-stem.f32']))==narration['speech_stem_sha256'], 'Narration PCM evidence changed'
     for key,name in (('capture_sha256','capture.json'),('narration_sha256','narration.json')):

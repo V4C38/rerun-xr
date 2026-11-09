@@ -7,8 +7,8 @@ namespace RerunXR.Presentation
     /// <summary>Persistent narrator body and audio emitter. Placement owns travel; the visual owns its bounded geometry.</summary>
     public sealed class NarratorOrbPresenter : IDisposable
     {
-        public const float ShellDiameter=.078f;
-        public const float MaximumVisualRadius=.047f;
+        public const float ShellDiameter=.11f;
+        public const float MaximumVisualRadius=.0665f;
         public const float DecorativeMotionRadius=.0125f;
         readonly NarratorOrbVisual visual;
         readonly NarratorPlacement placement=new NarratorPlacement();

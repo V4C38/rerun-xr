@@ -27,6 +27,7 @@ Shader "RerunXR/AssistantOrbCore" {
  float3 crossing=float3(.08,.70,.85)+float3(.17,.17,.17)*center;
  float3 color=lerp(mist,crossing,i.layer)+_Envelope*float3(.03,.06,.05)+_Activity*.025;
  float opacity=lerp((.055+.19*pow(facing,1.4))*(.8+.2*flow),.94*pow(facing,.7),i.layer);
+ color=color*1.7+float3(.06,.14,.17)*center;
  return half4(color,opacity*_Visibility);}
  ENDHLSL
  }}

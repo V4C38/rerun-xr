@@ -15,8 +15,8 @@ namespace RerunXR.Presentation
         const int Width=17,Height=13,NodeCount=Width*Height;
         public const float ProjectionDepth=1.25f;
         const float Depth=ProjectionDepth;
-        public const float CalmMaximumSpeed=.18f,CalmMaximumAcceleration=.45f;
-        const float CalmDeadband=.04f,CalmRetargetDwell=.5f;
+        public const float CalmMaximumSpeed=.16f,CalmMaximumAcceleration=.35f;
+        const float CalmDeadband=.12f,CalmRetargetDwell=1.4f;
         readonly Vector3[] grid=new Vector3[NodeCount];
         readonly bool[] legal=new bool[NodeCount],closed=new bool[NodeCount];
         readonly float[] costs=new float[NodeCount];
@@ -33,10 +33,11 @@ namespace RerunXR.Presentation
         public void Reset(){initialized=calmInitialized=hadCalmSubject=wasFrozen=false;velocity=Vector3.zero;previousCandidate=-1;pendingAge=0;route.Clear();}
         public Vector3 Resolve(Camera camera,Vector3? subject,IReadOnlyList<RectTransform> protectedUi,float footprintRadius,bool frozen,float dt,Bounds? inspectedSubject=null,bool preferExactSubject=false,bool immediateRetarget=false)
         {
-            var head=camera.transform;var idle=new Vector3(.42f,-.13f,Depth);
+            var head=camera.transform;var idle=new Vector3(-.42f,-.13f,Depth);
             if(!initialized){localPosition=Visible(camera,head.TransformPoint(idle),footprintRadius)?idle:new Vector3(0,0,Depth);initialized=true;}
             dt=Mathf.Clamp(dt,0,.08f);replanAge+=dt;
-            CollectExclusions(camera,protectedUi,inspectedSubject);
+            // UI overlap is permitted; do not launch avoidance flights as panels animate.
+            CollectExclusions(camera,Array.Empty<RectTransform>(),null);
             var position=head.TransformPoint(localPosition);
             if(frozen&&!wasFrozen)heldPosition=localPosition;wasFrozen=frozen;
             candidates.Clear();Vector3? sourceAnchor=null;
@@ -72,8 +73,8 @@ namespace RerunXR.Presentation
             var waypoint=route.Count>0?route[0]:goal;
             // Reading retains its existing controller. Other travel has a slower, softer arrival;
             // newly unsafe view/UI geometry bypasses dwell and uses the established safety response.
-            float maximumSpeed=preferExactSubject||urgent?.65f:CalmMaximumSpeed;
-            float maximumAcceleration=preferExactSubject||urgent?2.5f:CalmMaximumAcceleration;
+            float maximumSpeed=preferExactSubject?.65f:urgent?.4f:CalmMaximumSpeed;
+            float maximumAcceleration=preferExactSubject?2.5f:urgent?1.2f:CalmMaximumAcceleration;
             float attraction=preferExactSubject||urgent?64:16,damping=preferExactSubject||urgent?16:8;
             float remaining=dt;
             while(remaining>0){float step=Mathf.Min(.01f,remaining);remaining-=step;

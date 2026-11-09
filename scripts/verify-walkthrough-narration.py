@@ -18,7 +18,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 NARRATION = ROOT / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Narration'
-DEFAULT_PACK = Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v4-onyx-g2p')
+DEFAULT_PACK = Path('/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v5-chatterbox-alba')
 # ASR need not reproduce proper nouns or letter/number spellings. Concrete
 # content words remain mandatory, including the sole verb in short transitions.
 STOP = set("a an the this that is it its what how with to of in on and or by for you your can now let lets s would like take quick we ll us two one zero three four five six seven eight nine rerun xr ai mri unitree go so".split())
@@ -142,7 +142,7 @@ def recognizer_for(pack):
     import sherpa_onnx
     require(sherpa_onnx.__version__ == '1.13.8', 'ASR inference runtime must be pinned sherpa-onnx1.13.8')
     manifest_path = pack / 'manifest.json'
-    require(digest(manifest_path) == digest(ROOT / 'assistant/speech/manifest.en-zh-v4-onyx-g2p.json'), 'ASR pack manifest identity differs')
+    require(digest(manifest_path) == digest(ROOT / 'assistant/speech/manifest.en-zh-v5-chatterbox-alba.json'), 'ASR pack manifest identity differs')
     manifest = json.loads(manifest_path.read_text())
     expected = {row['path']: row for row in manifest['files']}
     for name in manifest['asr'].values():

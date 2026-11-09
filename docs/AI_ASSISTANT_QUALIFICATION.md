@@ -202,3 +202,35 @@ Actual narrator qualification passed after these changes; a new final recording
 and Android qualification remain pending while replacement TTS models are
 being auditioned. Evidence: `calm-narrator.log` and
 `assistant-presentation/verification.json` under the existing build directory.
+
+### Selected Chatterbox Alba Moment implementation checkpoint
+
+The user selected Chatterbox Turbo with Alba MacKenna's licensed “A Moment By”
+reference. English authored and dynamic synthesis now share the pinned q8 model,
+fixed conditioning and greedy/repetition policy. Source profile, reference and
+conditioning hashes are validated; attribution and licenses accompany the
+runtime and generated clips. Mandarin retains a separate local female backend.
+
+All33 authored clips are regenerated as real24kHz PCM (2,753,772 WAV bytes).
+The authored manifest SHA is
+`bfd27938f798953c2fe10bdc9cb3cad018ff1aeb971b30a741d9554474aea222`;
+installed-model pack SHA is
+`fe7f6edc648996b49d1b9bdca40bbce1e7e22a84c24e4f6e30548fe8ec1e7619`.
+The pack is external to the APK, and its bounded inventory supports2GiB total.
+Android uses pinned ONNX Runtime1.24.3 alongside the separate Sherpa runtime;
+authored generation used ONNX Runtime1.24.4. These are recorded separately.
+
+`tutorial-walkthrough.mp4` was captured from real Unity rendering and inspected.
+It demonstrates the complete tutorial, paced camera movement, current calmer
+orb/interior, and no external Menu button. Its actual DSP and encoded audio both
+passed the five primary-line checks; all2,344 frames retain the same visible orb.
+The separate extended `walkthrough.mp4` is being refreshed. Both names and their
+independent proof/identity chains are now part of the normal generation workflow.
+Voice files, screenshots and supporting evidence use the organized review layout.
+
+This is not a live-latency qualification. The original ONNX CPU audition was too
+slow for conversational use; actual native parity/cancellation and optimized
+inference investigation remain in progress. A CPU-only native GGML experiment
+improves language-token generation but leaves a slow vocoder, so it is not
+silently substituted for the selected model. Final Android packaging, complete
+review association and physical-headset/live-provider acceptance remain pending.

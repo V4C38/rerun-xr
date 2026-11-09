@@ -12,6 +12,21 @@ from assistant.errors import BrokerError
 
 class SpeechPack:
     MAX_CHUNK = 256 * 1024
+    MAX_ASSET_BYTES = 1024 * 1024 * 1024
+    MAX_PACK_BYTES = 2 * 1024 * 1024 * 1024
+
+    @classmethod
+    def inventory_bytes(cls, files):
+        """Reject excessive inventories before opening any large model file."""
+        total = 0
+        for item in files:
+            size = item.get('bytes') if isinstance(item, dict) else None
+            if type(size) is not int or not 0 < size <= cls.MAX_ASSET_BYTES:
+                raise ValueError('Invalid speech asset size')
+            total += size
+            if total > cls.MAX_PACK_BYTES:
+                raise ValueError('Excessive speech inventory')
+        return total
 
     def __init__(self, root):
         self.root = Path(root).resolve(strict=True)
@@ -24,8 +39,8 @@ class SpeechPack:
         files = manifest.get('files')
         if not isinstance(files, list) or not 1 <= len(files) <= 1024:
             raise ValueError('Invalid speech inventory')
+        self.inventory_bytes(files)
         self.files = {}
-        total = 0
         for item in files:
             if not isinstance(item, dict):
                 raise ValueError('Invalid speech inventory entry')
@@ -35,10 +50,9 @@ class SpeechPack:
             parts = relative.split('/')
             if any(part in ('', '.', '..') for part in parts) or PurePosixPath(relative).is_absolute():
                 raise ValueError('Unsafe speech asset')
-            if type(size) is not int or not 0 < size <= 512 * 1024 * 1024 or not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{64}', sha):
+            if type(size) is not int or not 0 < size <= self.MAX_ASSET_BYTES or not isinstance(sha, str) or not re.fullmatch('[0-9a-f]{64}', sha):
                 raise ValueError('Invalid speech asset identity')
-            total += size
-            if total > 1024 * 1024 * 1024 or relative in self.files:
+            if relative in self.files:
                 raise ValueError('Excessive or duplicate speech inventory')
             path = (self.root / relative).resolve(strict=True)
             if not path.is_relative_to(self.root) or not path.is_file() or path.stat().st_size != size:

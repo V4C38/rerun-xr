@@ -35,7 +35,9 @@ namespace RerunXR.Presentation
             if(catalogue==null||manifest==null)throw new InvalidDataException("Bundled authored narration assets are missing");
             var source=JObject.Parse(catalogue.text);var audio=JObject.Parse(manifest.text);ManifestSha256=Hash(manifest.bytes);
             var voice=Resources.Load<TextAsset>("RerunXR/SpeechPack");
-            if(voice==null||(string)audio["voice_pack_sha256"]!=(string)JObject.Parse(voice.text)["manifest_sha256"]||(string)audio["runtime_version"]!="1.13.8"||(int?)audio["speaker"]!=17||(double?)audio["speed"]!=1)throw new InvalidDataException("Authored voice identity differs");
+            if(voice==null)throw new InvalidDataException("Authored voice binding is missing");
+            var binding=JObject.Parse(voice.text);var expectedVoice=binding["authored_voice"] as JObject;
+            if(expectedVoice==null||(string)audio["voice_pack_sha256"]!=(string)binding["manifest_sha256"]||(string)audio["voice_profile_sha256"]!=(string)binding["voice_profile_sha256"]||(string)audio["runtime_version"]!=(string)binding["authored_runtime_version"]||!JToken.DeepEquals(audio["voice_identity"],expectedVoice)||(int?)audio["speaker"]!=(int?)expectedVoice["speaker"]||(double?)audio["speed"]!=(double?)expectedVoice["speed"])throw new InvalidDataException("Authored voice identity differs");
             if((string)source["format"]!="rerun-xr-authored-catalogue/1"||(string)audio["format"]!="rerun-xr-authored-audio/1"||(string)audio["catalogue_sha256"]!=Hash(catalogue.bytes))throw new InvalidDataException("Authored narration catalogue identity differs");
             if((string)audio["synthesis_normalization_policy"]!=SpeechSynthesisText.Policy)throw new InvalidDataException("Authored synthesis normalization policy differs");
             foreach(var row in (JArray)source["lines"]){var line=new Line((JObject)row);if(string.IsNullOrWhiteSpace(line.Id)||string.IsNullOrWhiteSpace(line.Text)||line.Language!="en"&&line.Language!="zh"||lines.ContainsKey(line.Id))throw new InvalidDataException("Invalid authored narration line");lines.Add(line.Id,line);byText.Add(line.Language+"\0"+line.Text,line.Id);}

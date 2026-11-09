@@ -36,7 +36,7 @@ namespace RerunXR.Spikes.Editor
         static TutorialStep observed=(TutorialStep)(-1);
         static bool Short=>Environment.GetEnvironmentVariable("RERUN_XR_SHORT_REVIEW")=="1";
         static bool tutorialCompleted,shortHomeCompleted;
-        static bool Natural=>!Short&&Environment.GetEnvironmentVariable("RERUN_XR_NATURAL_PLAYTHROUGH")=="1";
+        static bool Natural=>Short||Environment.GetEnvironmentVariable("RERUN_XR_NATURAL_PLAYTHROUGH")=="1";
         static string Folder=>Environment.GetEnvironmentVariable("RERUN_XR_REVIEW_CAPTURE");
         static ReviewWalkthroughCapture(){if(SessionState.GetBool(Key,false))preferences=new PreferenceVerificationScope();EditorApplication.update+=Bootstrap;}
         public static void Run()
@@ -74,15 +74,15 @@ namespace RerunXR.Spikes.Editor
         static void Record(WorkspacePresenter p,double now)
         {
             var camera=p.view;var previous=camera.targetTexture;var active=RenderTexture.active;
-            // The editor recovery HUD is not a wrist control and should not appear in the paced recording.
-            var navigation=Natural?p.NavigationMenu.TutorialSurface?.GetComponent<Canvas>():null;bool navigationEnabled=navigation!=null&&navigation.enabled;
+            // Hide only the editor recovery HUD in the compact capture, without changing navigation state.
+            var navigation=Short?p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>():null;bool navigationEnabled=navigation!=null&&navigation.enabled;
             var wristOutline=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial target outline"):null;bool outlineEnabled=wristOutline!=null&&wristOutline.gameObject.activeSelf;
             var wristLeader=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial annotation")?.GetComponent<LineRenderer>():null;bool leaderEnabled=wristLeader!=null&&wristLeader.enabled;
             try{if(navigation!=null)navigation.enabled=false;if(wristOutline!=null)wristOutline.gameObject.SetActive(false);if(wristLeader!=null)wristLeader.enabled=false;Canvas.ForceUpdateCanvases();camera.targetTexture=target;p.RenderForReview();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Width,Height),0,0);pixels.Apply();
                 var bytes=pixels.GetRawTextureData<byte>().ToArray();encoder.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
                 var name=index.ToString("D6")+".jpg";
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
-                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
+                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
                 if(audioStarted){int count=AudioRenderer.GetSampleCountForCaptureFrame();using(var samples=new NativeArray<float>(count*2,Allocator.Temp)){if(!AudioRenderer.Render(samples))throw new InvalidOperationException("Unity offline DSP failed at capture frame "+index);foreach(float sample in samples)audio.Write(sample);}}
                 narration.DrainAudio();
                 index++;PresentationTime.CaptureSeconds=index/30.0;
@@ -204,7 +204,7 @@ namespace RerunXR.Spikes.Editor
         {
             SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
             if(narration!=null){try{if(error==null)error=narration.CompletionError(index);narration.Save();}catch(Exception auditError){if(error==null)error=auditError;}finally{narration.Dispose();}}
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=17,error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

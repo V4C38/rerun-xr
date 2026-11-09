@@ -10,7 +10,7 @@ import struct
 import subprocess
 import zipfile
 
-EXPECTED_MANIFEST_SHA256 = '7de4af0c38dc220b5ca1f551e9591f249f8369d7af9c9582e8439b39cb814bce'
+EXPECTED_MANIFEST_SHA256 = 'fe7f6edc648996b49d1b9bdca40bbce1e7e22a84c24e4f6e30548fe8ec1e7619'
 SERVICE = 'io.rerun.xr.assistant.LocalSpeechService'
 JNI_PATH = 'lib/arm64-v8a/libsherpa-onnx-jni.so'
 REQUIRED_CLASSES = {
@@ -18,6 +18,11 @@ REQUIRED_CLASSES = {
     SERVICE,
     'com.k2fsa.sherpa.onnx.OnlineRecognizer',
     'com.k2fsa.sherpa.onnx.OfflineTts',
+    'io.rerun.xr.assistant.ChatterboxEngine',
+    'io.rerun.xr.assistant.ChatterboxTokenizer',
+    'ai.onnxruntime.OrtEnvironment',
+    'ai.onnxruntime.OrtSession',
+    'ai.onnxruntime.OnnxTensor',
     'kotlin.jvm.functions.Function1',
 }
 
@@ -153,6 +158,8 @@ def compiled_resource_pins(archive):
 
 def compiled_runtime_notices(archive):
     markers = [b'SpeechRuntimeNotice', b'GNU GENERAL PUBLIC LICENSE', b'MIT License',
+               b'Alba MacKenna', b'CC-BY4.0', b'ChatterboxTurbo350M', b'ONNXRuntimeAndroid1.24.3',
+               b'a1805f0e3610f0d5985f4abb51979620a012899e810019960310944bbcba509d',
                b'ed530aa113046142eb5115cf2fc9157854d0ffe1', b'f3ff95afc03640bc1399e113e83361192a2fafb4']
     found=[]
     for entry in archive.infolist():
@@ -167,8 +174,9 @@ def compiled_runtime_notices(archive):
                 if not block:break
                 tail=sample[-512:]
             if len(present)==len(markers):found.append(entry.filename)
-    require(found,'Compiled speech runtime GPL/MIT notices and corresponding-source references are missing')
-    return {'compiled_unity_entries':found,'espeak_license':'GPLv3-or-later','piper_license':'MIT'}
+    require(found,'Compiled speech runtime/model/reference notices and corresponding-source references are missing')
+    return {'compiled_unity_entries':found,'espeak_license':'GPLv3-or-later','piper_license':'MIT',
+            'chatterbox_license':'MIT','onnxruntime_license':'MIT','alba_reference_license':'CC-BY-4.0'}
 
 
 def aapt2_path(explicit):
@@ -190,6 +198,8 @@ def inspect(apk,aapt2):
     with zipfile.ZipFile(apk) as archive:
         names=archive.namelist()
         check('arm64_sherpa_jni',lambda:elf_arm64(archive.read(JNI_PATH)))
+        check('arm64_onnxruntime',lambda:elf_arm64(archive.read('lib/arm64-v8a/libonnxruntime.so')))
+        check('arm64_onnxruntime_java_jni',lambda:elf_arm64(archive.read('lib/arm64-v8a/libonnxruntime4j_jni.so')))
         def classes():
             found=set();defined=0;dex_files=[]
             for entry in archive.infolist():

@@ -13,6 +13,8 @@ namespace RerunXR.Presentation
     /// <summary>Stream a pinned paired-host pack to app-private storage; never load model bytes on Unity's heap.</summary>
     public static class LocalSpeechPackInstaller
     {
+        public const long MaximumAssetBytes=1024L*1024*1024;
+        public const long MaximumPackBytes=2L*1024*1024*1024;
         public static string InstalledRoot()
         {
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -30,7 +32,7 @@ namespace RerunXR.Presentation
             var value=JObject.Parse(Encoding.UTF8.GetString(manifest));
             if((string)value["format"]!="rerun-xr-speech-pack/1"||!(value["files"] is JArray inventory)||inventory.Count==0||inventory.Count>1024)throw new InvalidDataException("Unsupported voice inventory");
             long total=0,done=0;
-            foreach(var row in inventory){long bytes=(long)row["bytes"];total=checked(total+bytes);if(bytes<=0||bytes>512L*1024*1024||total>1024L*1024*1024)throw new InvalidDataException("Voice inventory exceeds bound");}
+            foreach(var row in inventory){long bytes=(long)row["bytes"];total=checked(total+bytes);if(bytes<=0||bytes>MaximumAssetBytes||total>MaximumPackBytes)throw new InvalidDataException("Voice inventory exceeds bound");}
             foreach(var row in inventory){cancellation.ThrowIfCancellationRequested();string relative=(string)row["path"],sha=(string)row["sha256"];long bytes=(long)row["bytes"];
                 if(string.IsNullOrEmpty(relative)||relative.Length>512||relative.Contains("\\")||relative.Contains(":")||Path.IsPathRooted(relative))throw new InvalidDataException("Unsafe voice asset");foreach(var part in relative.Split('/'))if(part.Length==0||part=="."||part=="..")throw new InvalidDataException("Unsafe voice asset segment");
                 string destination=Path.Combine(root,relative);Directory.CreateDirectory(Path.GetDirectoryName(destination));

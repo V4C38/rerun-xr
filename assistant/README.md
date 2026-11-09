@@ -101,7 +101,7 @@ presentation require their separate qualification gates.
 Prepare the pinned runtime and pack once with
 `python3 scripts/prepare-local-speech.py --models`. Start the broker with
 `--speech-pack /absolute/prepared/pack` (the default preparation destination is
-`/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v4-onyx-g2p`). Preparation downloads
+`/Volumes/M2_EXT_1/Development/Caches/speech/packs/en-zh-v5-chatterbox-alba`). Preparation downloads
 model assets; recognition and synthesis run locally after installation.
 
 The APK carries the pinned manifest identity and Android runtime, rather than

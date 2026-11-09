@@ -41,6 +41,20 @@ class SpeechAssetsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     SpeechPack(self.root)
 
+    def test_large_selected_model_budget_and_early_excess_rejection(self):
+        gib = 1024 ** 3
+        self.assertEqual(SpeechPack.inventory_bytes([{'bytes': gib}, {'bytes': gib}]), 2 * gib)
+        self.assertGreater(SpeechPack.inventory_bytes([{'bytes': 800 * 1024 ** 2}, {'bytes': 400 * 1024 ** 2}]), gib)
+        for rows in ([{'bytes': gib + 1}], [{'bytes': gib}, {'bytes': gib}, {'bytes': 1}], [{'bytes': True}], [{'bytes': 0}]):
+            with self.subTest(rows=rows), self.assertRaises(ValueError):
+                SpeechPack.inventory_bytes(rows)
+        # No model files exist: an excessive manifest must fail before filesystem
+        # lookup/hash work, while an admissible one still requires real assets.
+        self.manifest['files'] = [{'path': 'missing', 'bytes': gib + 1, 'sha256': '0' * 64}]
+        self.write_manifest()
+        with self.assertRaisesRegex(ValueError, 'asset size'):
+            SpeechPack(self.root)
+
     def test_pinned_manifest_and_bounded_exact_chunks(self):
         pack = SpeechPack(self.root)
         metadata = pack.query({'operation': 'manifest'})

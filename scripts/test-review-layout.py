@@ -26,29 +26,91 @@ class ReviewLayoutFixtures(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def fixture(self, organized=True, apk=False):
+    def fixture(self, organized=True, apk=False, short=False):
+        names=review.review_names(short)
         metadata=self.output/'metadata' if organized else self.output
         metadata.mkdir(exist_ok=True)
         images=self.output/'screenshots' if organized else self.output
         images.mkdir(exist_ok=True)
         (images/'01-launch.png').write_bytes(b'synthetic screenshot identity fixture')
-        (self.output/'walkthrough.mp4').write_bytes(b'synthetic video identity fixture, not playable footage')
-        (metadata/'capture.json').write_text('{"fixture":"capture metadata only"}\n')
-        (metadata/'narration.json').write_text('{"fixture":"narration metadata only"}\n')
-        (metadata/'narration-stem.f32').write_bytes(b'synthetic PCM identity fixture, not speech')
+        (self.output/names['video']).write_bytes(('synthetic '+names['video']+' identity fixture, not playable footage').encode())
+        (metadata/names['capture.json']).write_text('{"fixture":"capture metadata only"}\n')
+        (metadata/names['narration.json']).write_text('{"fixture":"narration metadata only"}\n')
+        (metadata/names['narration-stem.f32']).write_bytes(b'synthetic PCM identity fixture, not speech')
         identity=review.runtime_identity(self.project)
         for name in ('captured-runtime.json','qualified-runtime.json'):
             (metadata/name).write_text(json.dumps(identity))
-        value=dict(video_only=not apk,commit_bound=False,video_sha256=review.digest(self.output/'walkthrough.mp4'),
+        (metadata/names['runtime']).write_text(json.dumps(identity))
+        value=dict(video_only=not apk,commit_bound=False,video_sha256=review.digest(self.output/names['video']),
                    screenshots=[dict(file='01-launch.png',caption='Synthetic screenshot fixture')])
+        if short:value['capture_profile']='paced-complete-tutorial/1'
         if apk:
             package=self.root/'fixture.apk';package.write_bytes(b'synthetic APK identity fixture')
             value.update(apk=str(package),apk_sha256=review.digest(package),runtime_code_matches_qualified_apk=True)
-        (metadata/'review.json').write_text(json.dumps(value))
-        proof=dict(result='passed',video_sha256=value['video_sha256'],speech_stem_sha256=review.digest(metadata/'narration-stem.f32'),
-                   capture_sha256=review.digest(metadata/'capture.json'),narration_sha256=review.digest(metadata/'narration.json'))
-        (metadata/'narration-verification.json').write_text(json.dumps(proof))
+        (metadata/names['review']).write_text(json.dumps(value))
+        proof=dict(result='passed',video_sha256=value['video_sha256'],speech_stem_sha256=review.digest(metadata/names['narration-stem.f32']),
+                   capture_sha256=review.digest(metadata/names['capture.json']),narration_sha256=review.digest(metadata/names['narration.json']))
+        (metadata/names['narration-verification.json']).write_text(json.dumps(proof))
         return metadata
+
+    def test_tutorial_names_and_proof_do_not_replace_extended_media(self):
+        metadata=self.fixture()
+        before={path.relative_to(self.output):review.digest(path) for path in self.output.rglob('*') if path.is_file()}
+        self.fixture(short=True)
+        self.assertEqual(before,{path:review.digest(self.output/path) for path in before})
+        tutorial=review.load_review_for_binding(self.output,self.project,True)
+        extended=json.loads((metadata/'review.json').read_text())
+        extended['tutorial_video_sha256']=tutorial['video_sha256']
+        (metadata/'review.json').write_text(json.dumps(extended))
+        review.load_review_for_binding(self.output,self.project)
+        for path in (self.output/'tutorial-walkthrough.mp4',metadata/'tutorial-walkthrough-narration-stem.f32'):
+            original=path.read_bytes();path.write_bytes(original+b' changed')
+            with self.assertRaises(AssertionError):review.load_review_for_binding(self.output,self.project)
+            path.write_bytes(original)
+        review.write_review_index(self.output)
+        markup=(self.output/'index.html').read_text()
+        self.assertIn('src="tutorial-walkthrough.mp4"',markup)
+        self.assertIn('src="walkthrough.mp4"',markup)
+        self.assertIn('Complete tutorial',markup)
+        self.assertIn('Extended walkthrough',markup)
+
+    def test_pair_reuses_only_an_unchanged_verified_tutorial(self):
+        self.fixture(short=True)
+        with mock.patch.object(review.subprocess,'run') as command:
+            review.ensure_tutorial_review(self.output,self.project)
+            command.assert_not_called()
+        (self.output/'tutorial-walkthrough.mp4').write_bytes(b'changed capture')
+        with mock.patch.object(review.subprocess,'run',side_effect=lambda *args,**kwargs:self.fixture(short=True)) as command:
+            review.ensure_tutorial_review(self.output,self.project)
+            self.assertIn('--short',command.call_args.args[0])
+            self.assertIn('--keep-staging',command.call_args.args[0])
+
+    def test_compact_capture_requires_all_stages_natural_motion_and_hidden_external_button(self):
+        steps=list(review.REQUIRED_TUTORIAL_STEPS)
+        frames=[dict(step=step,menu_stage=-1,external_menu_visible=False) for step in steps]
+        frames.extend(dict(step='Done',menu_stage=0,menu_page='home',external_menu_visible=False) for _ in range(90))
+        capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,short_preview=True,
+                     natural_motion=True,external_menu_hidden_for_capture=True,tutorial_steps=steps,frames=frames,
+                     chapters=[dict(title=name) for name in ('Startup / launch screen','Complete tutorial','Main menu outside tutorial')])
+        review.validate_tutorial_capture(capture,True)
+        frames[0]['external_menu_visible']=True
+        with self.assertRaisesRegex(AssertionError,'External Menu'):review.validate_tutorial_capture(capture,True)
+        frames[0]['external_menu_visible']=False
+        capture['natural_motion']=False
+        with self.assertRaisesRegex(AssertionError,'paced motion'):review.validate_tutorial_capture(capture,True)
+
+    def test_apk_association_includes_native_backend_and_authored_pcm_sources(self):
+        paths=('Assets/Plugins/Android/RerunXRSpeech.androidlib/src/Voice.java',
+               'Assets/Plugins/Android/rerunxr-onnxruntime.aar',
+               'Assets/RerunXRUnityClient/Resources/Narration/voice.wav')
+        identity={path:'fixture-hash' for path in paths}
+        qualified={str(self.project/path):value for path,value in identity.items()}
+        review.assert_qualified_runtime(self.project,identity,qualified)
+        for path in paths:
+            with self.subTest(path=path):
+                changed=dict(qualified);changed[str(self.project/path)]='different-qualified-hash'
+                with self.assertRaisesRegex(AssertionError,'APK runtime differs'):
+                    review.assert_qualified_runtime(self.project,identity,changed)
 
     def test_organized_binding_gate_is_read_only_and_normalizes_moved_screenshots(self):
         self.fixture()

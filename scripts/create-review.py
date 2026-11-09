@@ -26,6 +26,7 @@ REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees',
 def validate_tutorial_capture(capture, short):
     """Require the complete demonstrated tour, including in compact previews."""
     assert capture['result']=='passed' and capture['tutorial_completed'] and capture['normal_menu_completed'], capture
+    assert capture.get('short_preview',False)==short, 'Capture staging belongs to a different review mode'
     tutorial_frames=[frame for frame in capture['frames'] if frame.get('menu_stage',-1)<0]
     observed={frame['step'] for frame in tutorial_frames}
     missing=set(REQUIRED_TUTORIAL_STEPS)-observed
@@ -33,6 +34,8 @@ def validate_tutorial_capture(capture, short):
     assert set(capture.get('tutorial_steps',()))>=set(REQUIRED_TUTORIAL_STEPS), 'Tutorial completion metadata is incomplete'
     if short:
         assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Compact preview must include startup, the complete tutorial and normal home menu'
+        assert capture.get('natural_motion') and capture.get('external_menu_hidden_for_capture'), 'Tutorial preview must use paced motion and hide the editor recovery button'
+        assert all(frame.get('external_menu_visible') is False for frame in capture['frames']), 'External Menu button appeared in tutorial capture'
         assert [chapter['title'] for chapter in capture['chapters'][:3]]==['Startup / launch screen','Complete tutorial','Main menu outside tutorial'], 'Compact preview chapters are missing or out of order'
         home=[frame for frame in capture['frames'] if frame.get('menu_page')=='home' and frame.get('menu_stage')==0 and frame['step']=='Done']
         assert len(home)>=90, 'Compact preview must finish with at least three seconds of the normal home menu'
@@ -48,10 +51,18 @@ def runtime_identity(project):
     roots.append(project / 'Packages/com.rerunxr.client/Runtime')
     roots.append(project / 'Assets/Plugins/Android/RerunXRSpeech.androidlib')
     files = [p for root in roots for p in root.rglob('*') if p.is_file()]
-    speech_runtime = project / 'Assets/Plugins/Android/rerunxr-sherpa.aar'
-    if speech_runtime.is_file():
-        files.append(speech_runtime)
+    for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
+        speech_runtime = project / 'Assets/Plugins/Android' / name
+        if speech_runtime.is_file():
+            files.append(speech_runtime)
     return {str(p.relative_to(project)): digest(p) for p in sorted(set(files))}
+
+
+def assert_qualified_runtime(project, identity, qualified):
+    for relative,value in identity.items():
+        path=project/relative
+        if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'} or 'Resources' in path.parts or relative.startswith('Assets/Plugins/Android/'):
+            assert qualified.get(str(path))==value, f'APK runtime differs: {relative}'
 
 
 def review_meta_path(output, name, *, write=False):
@@ -67,6 +78,31 @@ def review_meta_path(output, name, *, write=False):
 
 def write_review_json(output, name, value):
     review_meta_path(output,name,write=True).write_text(json.dumps(value,indent=2)+'\n')
+
+
+def review_names(short=False):
+    prefix='tutorial-walkthrough-' if short else ''
+    return dict(video='tutorial-walkthrough.mp4' if short else 'walkthrough.mp4',
+                review='tutorial-walkthrough.json' if short else 'review.json',
+                runtime='tutorial-walkthrough-runtime.json' if short else 'captured-runtime.json',
+                **{name:prefix+name for name in ('capture.json','capture.log','source-restoration.json','narration.json','narration-stem.f32','narration-verification.json')})
+
+
+def write_review_index(output):
+    cards=[];images=[];seen=set()
+    for short,title in ((True,'Complete tutorial'),(False,'Extended walkthrough')):
+        names=review_names(short);metadata=review_meta_path(output,names['review'])
+        if not metadata.is_file() or not (output/names['video']).is_file():continue
+        item=normalize_review_screenshots(output,json.loads(metadata.read_text()))
+        chapters=''.join(f'<li>{chapter["seconds"]:.1f}s — {html.escape(chapter["title"])}</li>' for chapter in item.get('chapters',[]))
+        identity=html.escape(item.get('commit') or item.get('capture_base_commit') or 'unbound')
+        package=f'<p>Qualified APK: <code>{html.escape(item["apk"])}</code></p>' if item.get('apk') else '<p>Video-only review; no APK built.</p>'
+        cards.append(f'<article><h2>{title}</h2><video controls preload="metadata" src="{names["video"]}"></video><ul>{chapters}</ul><p>Source: <code>{identity}</code> · Video SHA256: <code>{item["video_sha256"]}</code></p>{package}</article>')
+        for image in item.get('screenshots',[]):
+            if image['file'] in seen:continue
+            seen.add(image['file']);path=html.escape(image['file'],quote=True)
+            images.append(f'<figure><a href="{path}"><img src="{path}"></a><figcaption>{html.escape(image["caption"])}</figcaption></figure>')
+    (output/'index.html').write_text('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rerun XR — Review Data</title><style>body{max-width:1200px;margin:30px auto;padding:0 24px;background:#171717;color:#eee;font:16px system-ui}video,img{width:100%;border-radius:8px}video{max-height:75vh;background:black}code{overflow-wrap:anywhere}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}figure{margin:0}a{color:#b58cff}</style><h1>Rerun XR — Review Data</h1><p>Real Unity application rendering with scripted interactions and captured application audio; not physical-headset footage. Each recording retains its own source and narration proof.</p>'+''.join(cards)+voice_auditions_html(output)+'<section>'+''.join(images)+'</section></html>')
 
 
 def screenshot_path(output, name):
@@ -120,28 +156,40 @@ def review_layout(output):
                 voice_auditions=voice_auditions(output))
 
 
-def load_review_for_binding(output, project):
+def load_review_for_binding(output, project, short=False):
     """Read-only provenance gate, shared by binding and fixture qualification."""
-    review=json.loads(review_meta_path(output,'review.json').read_text())
+    names=review_names(short)
+    review=json.loads(review_meta_path(output,names['review']).read_text())
+    if short:assert review.get('capture_profile')=='paced-complete-tutorial/1', 'Tutorial must use the current paced complete capture profile'
     assert review.get('video_only') or review.get('runtime_code_matches_qualified_apk') is True, 'APK qualification is required for APK review builds'
-    name='captured-runtime.json' if review.get('video_only') else 'qualified-runtime.json'
+    name=names['runtime'] if short or review.get('video_only') else 'qualified-runtime.json'
     expected=json.loads(review_meta_path(output,name).read_text())
     assert runtime_identity(project)==expected, 'Runtime differs from the inspected walkthrough'
     if not review.get('video_only'):
         assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
-    assert digest(output/'walkthrough.mp4')==review['video_sha256'], 'Walkthrough changed after capture'
-    narration=json.loads(review_meta_path(output,'narration-verification.json').read_text())
+    assert digest(output/names['video'])==review['video_sha256'], 'Walkthrough changed after capture'
+    narration=json.loads(review_meta_path(output,names['narration-verification.json']).read_text())
     assert narration['result']=='passed' and narration['video_sha256']==review['video_sha256'], 'Narration qualification differs from the inspected video'
-    assert digest(review_meta_path(output,'narration-stem.f32'))==narration['speech_stem_sha256'], 'Narration PCM evidence changed'
+    assert digest(review_meta_path(output,names['narration-stem.f32']))==narration['speech_stem_sha256'], 'Narration PCM evidence changed'
     for key,name in (('capture_sha256','capture.json'),('narration_sha256','narration.json')):
         if key in narration:
-            assert digest(review_meta_path(output,name))==narration[key], 'Narration proof differs: '+name
+            assert digest(review_meta_path(output,names[name]))==narration[key], 'Narration proof differs: '+name
+    if not short and review.get('tutorial_video_sha256'):
+        tutorial=load_review_for_binding(output,project,True)
+        assert tutorial['video_sha256']==review['tutorial_video_sha256'], 'Paired tutorial differs from the extended review'
     return normalize_review_screenshots(output,review)
+
+
+def ensure_tutorial_review(output, project):
+    try:return load_review_for_binding(output,project,True)
+    except (AssertionError,FileNotFoundError,KeyError,json.JSONDecodeError):
+        subprocess.run([sys.executable,__file__,'--output',str(output),'--video-only','--short','--keep-staging'],check=True)
+        return load_review_for_binding(output,project,True)
 
 
 def review_cleanup_candidates(output, screenshots, video_only):
     """Keep organized evidence/audio directories; prune obsolete generated review images."""
-    keep={"walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json","narration.json","narration-stem.f32","narration-verification.json"}
+    keep={"walkthrough.mp4","tutorial-walkthrough.mp4","index.html","review.json","capture.json","capture.log", "source-restoration.json","cleanup.json","installation.json","narration.json","narration-stem.f32","narration-verification.json"}
     # Retain the explicitly shared before-fix draft as comparison evidence for this review.
     keep.update({"tutorial-preview-draft.mp4","tutorial-preview-draft.json","tutorial-preview-draft-runtime.json"})
     keep.update({"voice-auditions.json","supertonic3-F1-preview.wav","supertonic3-F3-preview.wav"})
@@ -153,6 +201,9 @@ def review_cleanup_candidates(output, screenshots, video_only):
     if preview_runtime.exists() and json.loads(preview_runtime.read_text())==runtime_identity(Path('clients/unity').resolve()):keep.update({'narrator-preview.mp4','narrator-preview.json','narrator-preview-runtime.json'})
     keep.update({'metadata','screenshots','voice','soundscape'})
     selected={Path(name).name for name in screenshots}
+    for name in ('review.json','tutorial-walkthrough.json'):
+        metadata=review_meta_path(output,name)
+        if metadata.is_file():selected.update(Path(image['file']).name for image in json.loads(metadata.read_text()).get('screenshots',[]))
     keep.update(selected)
     stale=[p for p in output.iterdir() if p.name not in keep and (
         p.is_file() and p.suffix in {".png",".jpg",".mp4",".json",".html",".log"}
@@ -185,8 +236,8 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--associate-apk',action='store_true',help='Attach the qualified APK to existing unchanged video-only media without re-recording')
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
-    parser.add_argument('--short',action='store_true',help='Capture startup, the complete narrated tutorial and a brief normal home menu, omitting extended post-tour browsing; requires --video-only')
-    parser.add_argument('--video-only',action='store_true',help='Create the normal Unity walkthrough without building or associating an APK')
+    parser.add_argument('--short',action='store_true',help='Create tutorial-walkthrough.mp4: paced complete tutorial and normal home menu, without the external Menu button; preserves extended walkthrough; requires --video-only')
+    parser.add_argument('--video-only',action='store_true',help='Create both tutorial-walkthrough.mp4 and extended walkthrough.mp4 without associating an APK; --short creates only the tutorial member first')
     parser.add_argument('--reuse-capture',action='store_true',help='Finalize the unchanged, already captured runtime after a media packaging retry')
     parser.add_argument('--keep-staging',action='store_true',help='Keep raw frames until the encoded video is visually inspected')
     args = parser.parse_args()
@@ -198,38 +249,40 @@ def main():
         return subprocess.call([str(development / 'Caches/python/rgbd-verification/bin/python'), __file__, *sys.argv[1:]])
     output = (args.output or development / 'Review Data').resolve()
     output.mkdir(parents=True, exist_ok=True)
+    names=review_names(args.short)
     if args.associate_apk:
-        review=normalize_review_screenshots(output,json.loads(review_meta_path(output,'review.json').read_text()));project=Path('clients/unity').resolve()
-        captured=json.loads(review_meta_path(output,'captured-runtime.json').read_text());assert runtime_identity(project)==captured,'Runtime differs from the recorded video'
-        assert digest(output/'walkthrough.mp4')==review['video_sha256'],'Recorded video changed'
+        project=Path('clients/unity').resolve();review=load_review_for_binding(output,project,args.short)
+        captured=json.loads(review_meta_path(output,names['runtime']).read_text());assert runtime_identity(project)==captured,'Runtime differs from the recorded video'
         audit=builds/'ui-audit';apk=audit/'android/audio/rerun-xr-replay.apk';qualification=json.loads((audit/'bundled-apk.json').read_text())
         assert qualification['result']=='passed' and digest(apk)==qualification['apk_sha256'],'APK qualification changed'
         qualified={str(Path(name).resolve()):value for name,value in json.loads((audit/'source-identity.json').read_text())['files'].items()}
-        for relative,value in captured.items():
-            path=project/relative
-            if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'}:assert qualified.get(str(path))==value,f'APK runtime differs: {relative}'
+        assert_qualified_runtime(project,captured,qualified)
         review.update(video_only=False,apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True)
-        write_review_json(output,'qualified-runtime.json',captured);write_review_json(output,'review.json',review)
-        index=(output/'index.html').read_text().replace('Video-only review; no APK built.',f'Qualified APK: <code>{html.escape(str(apk))}</code>')
-        (output/'index.html').write_text(index);print(json.dumps({'apk':str(apk),'existing_video_preserved':True,'runtime_matches':True},indent=2));return 0
+        if not args.short:write_review_json(output,'qualified-runtime.json',captured)
+        write_review_json(output,names['review'],review);write_review_index(output)
+        print(json.dumps({'apk':str(apk),'existing_video_preserved':True,'runtime_matches':True},indent=2));return 0
     if args.bind_commit:
         project=Path('clients/unity').resolve()
-        review=load_review_for_binding(output,project)
+        review=load_review_for_binding(output,project,args.short)
         paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']+['clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib','clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar.meta']
         assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
         review['commit']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
         commit_time=int(subprocess.check_output(['git','show','-s','--format=%ct','HEAD'],text=True))
-        assert commit_time>=int((output/'walkthrough.mp4').stat().st_mtime), 'Walkthrough must be created before the final commit'
-        review['capture_before_commit']=True
-        review['commit_bound']=True
-        review['bound_at']=datetime.now(timezone.utc).isoformat()
-        write_review_json(output,'review.json',review)
-        index=(output/'index.html').read_text()
-        index=re.sub(r'Source: <code[^>]*>[^<]*</code>',f"Source: <code>{review['commit'][:8]}</code>",index,count=1)
-        (output/'index.html').write_text(index)
-        print(json.dumps({'commit':review['commit'],'existing_video_preserved':True,'captured_runtime_unchanged':True},indent=2))
+        members=[(args.short,review)]
+        if not args.short and review.get('tutorial_video_sha256'):members.append((True,load_review_for_binding(output,project,True)))
+        for short,member in members:
+            member_names=review_names(short)
+            assert commit_time>=int((output/member_names['video']).stat().st_mtime), 'Walkthrough must be created before the final commit'
+            member.update(commit=review['commit'],capture_before_commit=True,commit_bound=True,bound_at=datetime.now(timezone.utc).isoformat())
+        for short,member in members:write_review_json(output,review_names(short)['review'],member)
+        write_review_index(output)
+        print(json.dumps({'commit':review['commit'],'existing_videos_preserved':[review_names(short)['video'] for short,_ in members],'captured_runtime_unchanged':True},indent=2))
         return 0
-    stage = builds / 'review-capture'
+    project=Path('clients/unity').resolve()
+    tutorial=None
+    if not args.short:
+        tutorial=ensure_tutorial_review(output,project)
+    stage = builds / ('tutorial-review-capture' if args.short else 'review-capture')
     if stage.exists() and not args.reuse_capture:
         raise RuntimeError(f'Capture staging already exists; inspect its owner before reusing: {stage}')
     stage.mkdir(exist_ok=args.reuse_capture)
@@ -241,18 +294,17 @@ def main():
         qualification = json.loads((audit / 'bundled-apk.json').read_text())
         assert qualification['result'] == 'passed' and digest(apk) == qualification['apk_sha256']
         qualified = {str(Path(name).resolve()): value for name, value in json.loads((audit / 'source-identity.json').read_text())['files'].items()}
-        for relative, value in original_runtime.items():
-            path = project / relative
-            if path.suffix in {'.cs', '.shader', '.compute', '.hlsl', '.cginc'}:
-                assert qualified.get(str(path)) == value, f'Runtime code differs from the qualified APK: {relative}'
+        assert_qualified_runtime(project,original_runtime,qualified)
     configuration = json.loads((Path.home() / '.config/rerun-xr/workspace.json').read_text())
     editor = development / 'Applications/Unity' / configuration['unity_version'] / 'Unity.app/Contents/MacOS/Unity'
     spec = importlib.util.spec_from_file_location('review_source_snapshot', 'scripts/verify-image-owners.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     if not args.reuse_capture:
+        (stage/'runtime-identity.json').write_text(json.dumps(original_runtime,indent=2)+'\n')
         inventory = helper.snapshot(project, stage / 'source-backup')
         environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage))
+        environment.pop('RERUN_XR_NATURAL_PLAYTHROUGH',None)
         if args.short:environment['RERUN_XR_SHORT_REVIEW']='1'
         else:environment.pop('RERUN_XR_SHORT_REVIEW',None)
         try:
@@ -261,11 +313,12 @@ def main():
                             '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=7500)
         finally:
             restoration = helper.restore(project, stage / 'source-backup', inventory)
-            write_review_json(output,'source-restoration.json',restoration)
+            write_review_json(output,names['source-restoration.json'],restoration)
             if not restoration['original_files_preserved'] or runtime_identity(project) != original_runtime:
                 raise RuntimeError('Review capture changed application sources; inspect the retained staging evidence')
     else:
-        assert json.loads(review_meta_path(output,'source-restoration.json').read_text())['original_files_preserved'], 'Previous capture source restoration failed'
+        assert json.loads((stage/'runtime-identity.json').read_text())==original_runtime, 'Runtime differs from the retained capture staging'
+        assert json.loads(review_meta_path(output,names['source-restoration.json']).read_text())['original_files_preserved'], 'Previous capture source restoration failed'
     capture = json.loads((stage / 'capture.json').read_text())
     validate_tutorial_capture(capture,args.short)
     frames = capture['frames']
@@ -283,7 +336,7 @@ def main():
             assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
     total=len(frames)/30.0
     chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
-    video=output/'walkthrough.pending.mp4'
+    video=output/Path(names['video']).with_suffix('.pending.mp4')
     subprocess.run(['ffmpeg','-hide_banner','-loglevel','warning','-y','-i',str(stage/'rendered.mp4'),'-f','f32le','-ar',str(capture.get('audio_sample_rate',48000)),'-ac','2','-i',str(stage/'audio.f32'),'-c:v','copy','-c:a','aac','-b:a','160k','-t',str(total),'-movflags','+faststart',str(video)],check=True)
     probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_format', '-show_streams', '-of', 'json', str(video)]))
     assert abs(float(probe['format']['duration']) - total) < .5
@@ -293,15 +346,18 @@ def main():
     narration_python=development/'Caches/python/local-speech-g2p-verification/bin/python'
     if not narration_python.is_file():raise RuntimeError('Pinned local speech verification Python is required for walkthrough narration qualification')
     subprocess.run([str(narration_python),'scripts/verify-walkthrough-narration.py','--capture',str(stage),'--video',str(video),'--output',str(stage/'narration-verification.json')],check=True)
-    video.replace(output/'walkthrough.mp4');video=output/'walkthrough.mp4'
-    for name in ('narration.json','narration-stem.f32','narration-verification.json'):shutil.copy2(stage/name,review_meta_path(output,name,write=True))
+    video.replace(output/names['video']);video=output/names['video']
+    for name in ('narration.json','narration-stem.f32','narration-verification.json'):shutil.copy2(stage/name,review_meta_path(output,names[name],write=True))
     if args.video_only:
         review=dict(video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         review.update(review_layout(output))
-        write_review_json(output,'captured-runtime.json',original_runtime);write_review_json(output,'review.json',review)
+        review.update(video_file=names['video'],runtime_metadata=names['runtime'],capture_profile='paced-complete-tutorial/1' if args.short else 'extended-review/1')
+        if tutorial is not None:review['tutorial_video_sha256']=tutorial['video_sha256']
+        write_review_json(output,names['runtime'],original_runtime);write_review_json(output,names['review'],review)
         from PIL import Image
         selected=[]
         for name,step in [('01-launch.png','Boot'),('02-invitation.png','Welcome'),('03-go2-sensors.png','Robot'),('04-3d-data.png','Scale')]:
+            if args.short:name='tutorial-'+name
             candidates=[frame for frame in frames if frame['step']==step and frame.get('menu_stage',-1)<0 and (stage/'frames'/frame['file']).exists()]
             if candidates:
                 frame=candidates[min(len(candidates)-1,int(len(candidates)*.7))]
@@ -311,20 +367,15 @@ def main():
         if data_frames:
             with Image.open(stage/'frames'/data_frames[-1]['file']) as im:im.save(screenshot_path(output,'08-replay-data.png'))
             selected.append(('08-replay-data.png','Replay data without tutorial highlighting'))
-        for name,source in [('05-readme.png','go2-readme.png'),('06-graph.png','go2-graph.png'),('07-entities.png','recorded-entities.png')]:
-            shutil.copy2(audit/'onboarding'/source,screenshot_path(output,name));selected.append((name,name[3:-4]))
+        if not args.short:
+            for name,source in [('05-readme.png','go2-readme.png'),('06-graph.png','go2-graph.png'),('07-entities.png','recorded-entities.png')]:
+                shutil.copy2(audit/'onboarding'/source,screenshot_path(output,name));selected.append((name,name[3:-4]))
         review['screenshots']=[dict(file=screenshot_reference(name),caption=caption) for name,caption in selected]
-        write_review_json(output,'review.json',review)
-        for name in ['capture.log','capture.json']:shutil.copy2(stage/name,review_meta_path(output,name,write=True))
-        chapters_html=''.join(f'<li>{item["seconds"]:.1f}s — {html.escape(item["title"])}</li>' for item in chapters)
-        images=''.join(f'<figure><a href="{screenshot_reference(name)}"><img src="{screenshot_reference(name)}" style="width:100%"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name,caption in selected)
-        review_title='Rerun XR complete tutorial preview' if args.short else 'Rerun XR walkthrough'
-        review_scope='Startup, the complete narrated tutorial, and the normal home menu.' if args.short else 'Startup, the complete tutorial, normal menu navigation, and bundled examples.'
-        (output/'index.html').write_text(f'<!doctype html><meta charset="utf-8"><title>{review_title}</title><body style="max-width:1200px;margin:30px auto;background:#171717;color:#eee;font:16px system-ui"><h1>{review_title}</h1><p>{review_scope} Real application rendering with scripted interactions; not physical-headset footage.</p><video controls src="walkthrough.mp4" style="width:100%"></video><ul>{chapters_html}</ul><p>Video-only review; no APK built.</p><p>Source: <code>{review['commit'][:8]}</code></p>{voice_auditions_html(output)}<section style="display:grid;grid-template-columns:1fr 1fr">{images}</section></body>')
+        write_review_json(output,names['review'],review)
+        for name in ['capture.log','capture.json']:shutil.copy2(stage/name,review_meta_path(output,names[name],write=True))
+        write_review_index(output)
         print(json.dumps(review,indent=2),flush=True)
         remove_old_review(output,[name for name,_ in selected],True)
-        if args.short:
-            shutil.copy2(video,output/'narrator-preview.mp4');shutil.copy2(review_meta_path(output,'review.json'),review_meta_path(output,'narrator-preview.json',write=True));shutil.copy2(review_meta_path(output,'captured-runtime.json'),review_meta_path(output,'narrator-preview-runtime.json',write=True))
         if args.keep_staging:return 0
         raise RuntimeError('Raw frames retained for visual inspection; use --keep-staging')
     audit = builds / 'ui-audit'
@@ -363,6 +414,7 @@ def main():
                   chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, _, caption in selected],
                   video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Deferred until explicitly requested')
     review.update(review_layout(output))
+    review.update(video_file=names['video'],runtime_metadata='qualified-runtime.json',tutorial_video_sha256=tutorial['video_sha256'])
     write_review_json(output,'review.json',review)
     links = ''.join(f'<figure><a href="{screenshot_reference(name)}"><img src="{screenshot_reference(name)}" alt="{html.escape(caption)}"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name, _, caption in selected)
     chapter_list = ''.join(f'<li><button onclick="const v=document.querySelector(\'video\');v.currentTime={item["seconds"]};v.play()">{int(item["seconds"]) // 60:02d}:{int(item["seconds"]) % 60:02d} — {html.escape(item["title"])}</button></li>' for item in chapters)
@@ -372,6 +424,7 @@ def main():
 <video controls preload="metadata" src="walkthrough.mp4"></video><ul>{chapter_list}</ul>{voice_auditions_html(output)}<section>{links}</section>
 <p><a href="{html.escape(os.path.relpath(apk, output))}">Qualified APK — install when requested</a></p>
 <p>Build: <code>{qualification['apk_sha256'][:16]}</code> · Source: <code>{review['commit'][:8]}</code> · HMD installation deferred.</p></html>''')
+    write_review_index(output)
     remove_old_review(output,[name for name,_,_ in selected],False)
     shutil.copy2(stage / 'capture.log', review_meta_path(output,'capture.log',write=True))
     shutil.copy2(stage / 'capture.json', review_meta_path(output,'capture.json',write=True))

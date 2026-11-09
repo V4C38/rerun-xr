@@ -11,8 +11,9 @@ def source_identity():
     paths=[path for root in roots for path in root.rglob('*') if path.is_file() and not any(part in {'bin','obj'} for part in path.parts) and ('Resources' in path.parts or 'Settings' in path.parts or path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc','.asmdef'} or path.name.endswith(('.cs.meta','.shader.meta','.compute.meta','.java.txt')))]
     speech = Path('clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib')
     paths += [path for path in speech.rglob('*') if path.is_file()]
-    speech_runtime = Path('clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar')
-    if speech_runtime.is_file(): paths.append(speech_runtime)
+    for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
+        speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
+        if speech_runtime.is_file(): paths.append(speech_runtime)
     paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 

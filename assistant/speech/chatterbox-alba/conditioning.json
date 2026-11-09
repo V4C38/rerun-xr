@@ -1,0 +1,73 @@
+{
+  "format": "rerun-xr-chatterbox-conditioning/1",
+  "model_repository": "ResembleAI/chatterbox-turbo-ONNX",
+  "model_revision": "d21799bd0354adb85e348b8a0442a8405110a2cf",
+  "encoder_graph_sha256": "5b6f15870a43cf97892df86fc550a0ef4763522d527cde72b2a4316f80a34de4",
+  "encoder_weights_sha256": "d59861fb55e806fbeee731da9d4f8ff819fb5735de5d15e262d902594ee4dbb6",
+  "reference_sha256": "a1805f0e3610f0d5985f4abb51979620a012899e810019960310944bbcba509d",
+  "reference_source": "https://huggingface.co/kyutai/tts-voices/blob/323332d33f997de8394f24a193e1a76df720e01a/alba-mackenna/a-moment-by.wav",
+  "reference_attribution": "Alba MacKenna, A Moment By, via Kyutai TTS voices",
+  "reference_license": "CC-BY-4.0",
+  "reference_span_seconds": [
+    0,
+    9.984
+  ],
+  "reference_input_sample_rate": 48000,
+  "input_to_encoder_sha256": "aa4fdfb6c392e40f1d03bae446685fdf62fdbe3f5c8ed41d4a86f8c085867150",
+  "preprocessing": {
+    "sample_rate": 24000,
+    "gain": 1.0,
+    "resampler": "scipy.signal.resample_poly",
+    "scipy_version": "1.17.1",
+    "window": [
+      "kaiser",
+      5.0
+    ]
+  },
+  "onnxruntime_version": "1.24.4",
+  "threads": 2,
+  "tensors": {
+    "cond_emb": {
+      "path": "chatterbox-alba/cond_emb.f32",
+      "dtype": "float32",
+      "shape": [
+        1,
+        151,
+        1024
+      ],
+      "bytes": 618496,
+      "sha256": "6871b6effd959661de911d9a75b8dce1a145460573dca517c0a3d1225d34d0b6"
+    },
+    "prompt_token": {
+      "path": "chatterbox-alba/prompt_token.i64",
+      "dtype": "int64",
+      "shape": [
+        1,
+        250
+      ],
+      "bytes": 2000,
+      "sha256": "093b7bf65a5037981edf79f033bba2fcfa4f9d85be636d0026432535ecfa8b85"
+    },
+    "speaker_embeddings": {
+      "path": "chatterbox-alba/speaker_embeddings.f32",
+      "dtype": "float32",
+      "shape": [
+        1,
+        192
+      ],
+      "bytes": 768,
+      "sha256": "530bb0023e826efec7d29c20c9f634a5524ee8b32b5578abfed62fda6fb7541c"
+    },
+    "speaker_features": {
+      "path": "chatterbox-alba/speaker_features.f32",
+      "dtype": "float32",
+      "shape": [
+        1,
+        499,
+        80
+      ],
+      "bytes": 159680,
+      "sha256": "8e606ebc77f1c4aaa449cdf4642a8e145860529cae273754ba2fa9321d3c2900"
+    }
+  }
+}

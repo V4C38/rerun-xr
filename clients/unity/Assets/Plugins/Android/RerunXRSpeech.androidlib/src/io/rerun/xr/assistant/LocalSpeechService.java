@@ -15,6 +15,9 @@ import android.os.Message;
 import android.os.Messenger;
 import android.os.SystemClock;
 import java.io.File;
+import java.io.FileOutputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -25,7 +28,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Real sherpa-onnx inference. Missing libraries/assets fail visibly; no cloud speech fallback. */
+/** Local ASR/Kokoro and Chatterbox ONNX inference. Missing libraries/assets fail visibly. */
 public final class LocalSpeechService extends Service {
     private final AtomicLong generation = new AtomicLong(-1);
     private final ThreadPoolExecutor worker = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new ArrayBlockingQueue<>(2));
@@ -35,6 +38,7 @@ public final class LocalSpeechService extends Service {
     private volatile String configurationId="";
     private final ThreadLocal<String> requestConfiguration=new ThreadLocal<>();
     private Object recognizer, tts;
+    private volatile ChatterboxEngine englishTts;
     private SpeechPack pack;
     private final Messenger receiver = new Messenger(new Handler(Looper.getMainLooper()) {
         @Override public void handleMessage(Message message) {
@@ -65,11 +69,12 @@ public final class LocalSpeechService extends Service {
     @Override public boolean onUnbind(Intent intent) { cancel(); stopSelf(); return false; }
     @Override public void onDestroy() {
         cancel(); worker.getQueue().clear();
-        worker.execute(() -> { release(recognizer); release(tts); recognizer = tts = null; });
+        worker.execute(() -> { release(recognizer); release(tts); recognizer = tts = null; if (englishTts != null) englishTts.close(); englishTts = null; });
         worker.shutdown(); super.onDestroy();
     }
     private void cancel() {
         generation.set(-1); finishCapture = true;
+        ChatterboxEngine english = englishTts; if (english != null) english.cancel();
         AudioRecord current = recorder; if (current != null) try { current.stop(); } catch (RuntimeException ignored) { }
     }
     private void configure(JSONObject command) throws Exception {
@@ -79,7 +84,7 @@ public final class LocalSpeechService extends Service {
         SpeechPack candidate = new SpeechPack(root, command.getString("manifest_sha256"));
         File oldDirectory = new File(getCacheDir(), "assistant-speech");
         File[] oldFiles = oldDirectory.listFiles(); if (oldFiles != null) for (File old : oldFiles) if (old.getName().matches("utterance-[0-9]+\\.wav")) old.delete();
-        release(recognizer); release(tts); recognizer = tts = null; pack = null;
+        release(recognizer); release(tts); recognizer = tts = null; if (englishTts != null) englishTts.close(); englishTts = null; pack = null;
         Object asrConfig = create("OnlineRecognizerConfig"); Object feature = create("FeatureConfig"); call(feature, "setSampleRate", 16000); call(asrConfig, "setFeatConfig", feature);
         Object models = create("OnlineModelConfig"); Object transducer = create("OnlineTransducerModelConfig"); JSONObject a = candidate.config.getJSONObject("asr");
         call(transducer, "setEncoder", candidate.path(a.getString("encoder"))); call(transducer, "setDecoder", candidate.path(a.getString("decoder"))); call(transducer, "setJoiner", candidate.path(a.getString("joiner")));
@@ -89,8 +94,13 @@ public final class LocalSpeechService extends Service {
         call(kokoro, "setModel", candidate.path(v.getString("model"))); call(kokoro, "setVoices", candidate.path(v.getString("voices"))); call(kokoro, "setTokens", candidate.path(v.getString("tokens"))); call(kokoro, "setDataDir", candidate.directory(v.getString("data_dir"))); call(kokoro, "setLexicon", candidate.paths(v.getJSONArray("lexicons"))); call(kokoro, "setLang", v.getString("lang"));
         call(voiceModels, "setKokoro", kokoro); call(voiceModels, "setNumThreads", 2); call(voiceModels, "setProvider", "cpu"); call(voiceConfig, "setModel", voiceModels);
         if (v.has("rule_fsts")) call(voiceConfig, "setRuleFsts", candidate.paths(v.getJSONArray("rule_fsts")));
-        try { recognizer = create("OnlineRecognizer", null, asrConfig); tts = create("OfflineTts", null, voiceConfig); pack = candidate; report("ready", -1, "Local English/Mandarin speech ready"); }
-        catch (Exception error) { release(recognizer); release(tts); recognizer = tts = null; throw error; }
+        try {
+            recognizer = create("OnlineRecognizer", null, asrConfig); tts = create("OfflineTts", null, voiceConfig);
+            String backend = v.optString("english_backend", "kokoro");
+            if (backend.equals("chatterbox_turbo_onnx")) englishTts = new ChatterboxEngine(candidate);
+            else if (!backend.equals("kokoro")) throw new IllegalArgumentException("Unsupported local English speech backend");
+            pack = candidate; report("ready", -1, "Local English/Mandarin speech ready");
+        } catch (Exception error) { release(recognizer); release(tts); recognizer = tts = null; if (englishTts != null) englishTts.close(); englishTts = null; throw error; }
     }
     private void listen(long id) throws Exception {
         if (checkSelfPermission("android.permission.RECORD_AUDIO") != PackageManager.PERMISSION_GRANTED) throw new SecurityException("Microphone permission is required");
@@ -128,13 +138,20 @@ public final class LocalSpeechService extends Service {
         if (text.trim().isEmpty() || text.length() > 512 || !(language.equals("en") || language.equals("zh"))) throw new IllegalArgumentException("Invalid local speech text/language");
         String[] digits = language.equals("zh") ? new String[]{"零","一","二","三","四","五","六","七","八","九"} : new String[]{"zero","one","two","three","four","five","six","seven","eight","nine"};
         StringBuilder normalized = new StringBuilder(); for (int i = 0; i < text.length(); i++) { char c = text.charAt(i); if (c >= '0' && c <= '9') normalized.append(' ').append(digits[c - '0']).append(' '); else if (c == '.' && i > 0 && i + 1 < text.length() && Character.isDigit(text.charAt(i - 1)) && Character.isDigit(text.charAt(i + 1))) normalized.append(language.equals("zh") ? "点" : " point "); else normalized.append(c); } text = SpeechTextNormalization.terminal(normalized.toString(),language);
-        pack.requirePronunciations(text); if (generation.get() != id) return;
-        int speaker = pack.config.getJSONObject("tts").getInt(language.equals("zh") ? "zh_speaker" : "en_speaker");
-        Class<?> function = Class.forName("kotlin.jvm.functions.Function1");
-        Object callback = Proxy.newProxyInstance(function.getClassLoader(), new Class<?>[]{function}, (proxy, method, args) -> { if (method.getName().equals("invoke")) return generation.get() == id ? 1 : 0; if (method.getName().equals("toString")) return "LocalSpeechCancellation"; if (method.getName().equals("hashCode")) return 0; return false; });
-        Object audio = call(tts, "generateWithCallback", text, speaker, 1.0f, callback);
         if (generation.get() != id) return;
-        float[] values = (float[]) call(audio, "getSamples"); int rate = (int) call(audio, "getSampleRate");
+        float[] values; int rate;
+        ChatterboxEngine english = englishTts;
+        if (language.equals("en") && english != null) {
+            values = english.generate(text, () -> generation.get() == id); rate = ChatterboxEngine.SAMPLE_RATE;
+        } else {
+            pack.requirePronunciations(text);
+            int speaker = pack.config.getJSONObject("tts").getInt(language.equals("zh") ? "zh_speaker" : "en_speaker");
+            Class<?> function = Class.forName("kotlin.jvm.functions.Function1");
+            Object callback = Proxy.newProxyInstance(function.getClassLoader(), new Class<?>[]{function}, (proxy, method, args) -> { if (method.getName().equals("invoke")) return generation.get() == id ? 1 : 0; if (method.getName().equals("toString")) return "LocalSpeechCancellation"; if (method.getName().equals("hashCode")) return 0; return false; });
+            Object audio = call(tts, "generateWithCallback", text, speaker, 1.0f, callback);
+            values = (float[]) call(audio, "getSamples"); rate = (int) call(audio, "getSampleRate");
+        }
+        if (generation.get() != id) return;
         if (rate < 8000 || rate > 96000 || values.length == 0 || values.length > rate * 45) throw new IllegalStateException("Generated speech exceeds output bounds");
         // Never save/play a numerical failure or rail-pinned quantized output.
         double energy = 0; int clipped = 0;
@@ -143,9 +160,21 @@ public final class LocalSpeechService extends Service {
         if (rms < .00001 || rms > .8 || clipped > values.length / 50) throw new IllegalStateException("Local speech audio quality check failed");
         File directory = new File(getCacheDir(), "assistant-speech"); if (!directory.exists() && !directory.mkdirs()) throw new IllegalStateException("Speech cache unavailable");
         File output = new File(directory, "utterance-" + id + ".wav");
-        if (!(boolean) call(audio, "save", output.getPath())) throw new IllegalStateException("Speech output failed");
+        saveWave(output, values, rate);
         if (generation.get() != id) { output.delete(); return; }
         emit(event("audio", id).put("path", output.getPath()).put("sample_rate", rate).put("samples", values.length));
+    }
+    private static void saveWave(File output, float[] samples, int rate) throws Exception {
+        ByteBuffer header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN);
+        header.putInt(0x46464952).putInt(36 + samples.length * 2).putInt(0x45564157).putInt(0x20746d66).putInt(16).putShort((short)1).putShort((short)1).putInt(rate).putInt(rate * 2).putShort((short)2).putShort((short)16).putInt(0x61746164).putInt(samples.length * 2);
+        try (FileOutputStream stream = new FileOutputStream(output)) {
+            stream.write(header.array()); ByteBuffer block = ByteBuffer.allocate(8192).order(ByteOrder.LITTLE_ENDIAN);
+            for (float sample : samples) {
+                block.putShort((short)Math.max(-32768, Math.min(32767, (int)Math.floor(sample * 32768.0))));
+                if (!block.hasRemaining()) { stream.write(block.array()); block.clear(); }
+            }
+            if (block.position() > 0) stream.write(block.array(), 0, block.position());
+        }
     }
     private static Object create(String name, Object... args) throws Exception {
         Class<?> type = Class.forName("com.k2fsa.sherpa.onnx." + name);

@@ -31,8 +31,8 @@ final class SpeechPack {
         for (int i = 0; i < inventory.length(); i++) {
             JSONObject entry = inventory.getJSONObject(i); String relative = entry.getString("path");
             File file = checkedPath(relative); long length = entry.getLong("bytes");
-            if (!files.add(relative) || length <= 0 || length > 512L * 1024 * 1024 || !file.isFile() || file.length() != length || !hash(file).equals(entry.getString("sha256"))) throw new IllegalArgumentException("Speech file identity mismatch: " + relative);
-            total += length; if (total > 1024L * 1024 * 1024) throw new IllegalArgumentException("Speech pack exceeds 1 GiB");
+            if (!files.add(relative) || length <= 0 || length > 1024L * 1024 * 1024 || !file.isFile() || file.length() != length || !hash(file).equals(entry.getString("sha256"))) throw new IllegalArgumentException("Speech file identity mismatch: " + relative);
+            total += length; if (total > 2L * 1024 * 1024 * 1024) throw new IllegalArgumentException("Speech pack exceeds 2 GiB");
         }
         JSONObject voice = config.getJSONObject("tts");
         englishG2pEnabled = "espeak-ng".equals(voice.optString("english_g2p")) && !voice.optString("data_dir").isEmpty();

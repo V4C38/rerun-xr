@@ -78,7 +78,7 @@ The subsequent interaction, camera-depth, cancellation and CI changes are record
 ## English and Simplified Chinese
 
 Settings ends with a language action cycling **Headset language → English →
-简体中文**. The choice is saved on the device. Headset language selects Simplified
+简体中文**. English is the default on fresh installs. The choice is saved on the device. Headset language selects Simplified
 Chinese for Chinese system locales and English for other locales; the Android
 system configuration is rechecked when the application regains focus. This choice
 also selects authored Mandarin narration and the assistant response language.

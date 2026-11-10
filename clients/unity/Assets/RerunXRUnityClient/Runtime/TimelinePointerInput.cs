@@ -25,7 +25,8 @@ namespace RerunXR.Presentation
         bool eyePermissionRequested,eyePermissionPending,loggedEyeReady;double eyeStarted;int eyeFrame=-1;bool eyeValid;Ray eyeCached;
         public bool GazeAvailable=>eyeValid;
         public bool EyeTrackingInitializing=>Time.realtimeSinceStartupAsDouble-eyeStarted<2||eyePermissionPending;
-        public string InputStatus {get;private set;}="Checking tracking";
+        string inputStatus="Checking tracking";
+        public string InputStatus {get=>UiLocalization.Text(inputStatus);private set=>inputStatus=UiLocalization.Original(value);}
         bool activeLeft,stableWasLeft;XRHandJointID dragJoint=XRHandJointID.IndexTip;
         LineRenderer aimLine;
         GameObject aimCursor;
@@ -68,7 +69,7 @@ namespace RerunXR.Presentation
 #if UNITY_ANDROID && !UNITY_EDITOR
             const string permission="com.picovr.permission.EYE_TRACKING";
             if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission))
-            {InputStatus="Touch controls · eye permission required";if(!eyePermissionRequested){eyePermissionRequested=true;eyePermissionPending=true;var callbacks=new UnityEngine.Android.PermissionCallbacks();callbacks.PermissionGranted+=_=>eyePermissionPending=false;callbacks.PermissionDenied+=_=>eyePermissionPending=false;callbacks.PermissionDeniedAndDontAskAgain+=_=>eyePermissionPending=false;UnityEngine.Android.Permission.RequestUserPermission(permission,callbacks);}return false;}
+            {InputStatus=UiLocalization.Text("Touch controls · eye permission required");if(!eyePermissionRequested){eyePermissionRequested=true;eyePermissionPending=true;var callbacks=new UnityEngine.Android.PermissionCallbacks();callbacks.PermissionGranted+=_=>eyePermissionPending=false;callbacks.PermissionDenied+=_=>eyePermissionPending=false;callbacks.PermissionDeniedAndDontAskAgain+=_=>eyePermissionPending=false;UnityEngine.Android.Permission.RequestUserPermission(permission,callbacks);}return false;}
 #endif
             var devices=new List<UnityEngine.XR.InputDevice>();
             InputDevices.GetDevicesWithCharacteristics(InputDeviceCharacteristics.EyeTracking,devices);
@@ -84,13 +85,13 @@ namespace RerunXR.Presentation
                     var direction=presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformDirection(rotation*Vector3.forward):rotation*Vector3.forward;
                     if(float.IsNaN(position.sqrMagnitude)||float.IsInfinity(position.sqrMagnitude)||Quaternion.Dot(rotation,rotation)<.8f||Quaternion.Dot(rotation,rotation)>1.2f||float.IsNaN(direction.sqrMagnitude)||float.IsInfinity(direction.sqrMagnitude)||Vector3.Distance(ToWorld(position),presenter.view.transform.position)>.25f||direction.sqrMagnitude<.9f||Vector3.Angle(direction,presenter.view.transform.forward)>75){continue;}
                     var now=Time.realtimeSinceStartupAsDouble;
-                    if(!gazeAccepted){gazeCandidate=direction;gazeCandidateSince=now;gazeAccepted=true;InputStatus="Stabilizing eyes";continue;}
+                    if(!gazeAccepted){gazeCandidate=direction;gazeCandidateSince=now;gazeAccepted=true;InputStatus=UiLocalization.Text("Stabilizing eyes");continue;}
                     gazeCandidate=direction;if(now-gazeCandidateSince<.08)continue;
                     direction=gazeFilter.Filter(direction,now,2,.15f,1).normalized;
                     InputStatus="Eyes + pinch";ray=new Ray(ToWorld(position),direction);return true;
                 }
             }
-            InputStatus="Touch controls · eyes unavailable";return false;
+            InputStatus=UiLocalization.Text("Touch controls · eyes unavailable");return false;
         }
         void SubmitHand(TimelinePanel panel,Ray ray,bool held,int source,bool allowGaze=true)
         {

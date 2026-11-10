@@ -19,7 +19,8 @@ namespace RerunXR.Presentation
     {
         public bool Ready{get;private set;}public bool Listening{get;private set;}public bool Transcribing{get;private set;}
         public bool Busy=>generating||playing||Listening||Transcribing||segments.Count!=0;
-        public string Status{get;private set;}="Voice is not configured in this build";
+        string status="Voice is not configured in this build";
+        public string Status{get=>UiLocalization.Text(status);private set=>status=UiLocalization.Original(value);}
         public string PartialTranscript{get;private set;}="";
         public LocalSpeechTranscriptTiming LastTranscriptTiming{get;private set;}
         public float Envelope{get;private set;}
@@ -49,19 +50,19 @@ namespace RerunXR.Presentation
             cloud?.Dispose();cloud=null;Ready=false;
             try{
                 var settings=Resources.Load<TextAsset>("RerunXR/OpenAIVoice");var privateConfiguration=Resources.Load<TextAsset>("RerunXRPrivate/OpenAI");
-                if(settings==null||privateConfiguration==null){Status="Voice is not configured in this build";return;}
+                if(settings==null||privateConfiguration==null){Status=UiLocalization.Text("Voice is not configured in this build");return;}
                 cloud=OpenAiSpeechClient.FromPrivateConfiguration(privateConfiguration.text,OpenAiVoiceSettings.Parse(settings.text));
 #if UNITY_ANDROID && !UNITY_EDITOR
                 EnsureBridge();bridge.Call("configure");
 #endif
-                Ready=true;Status="Voice ready";
-            }catch(Exception){cloud?.Dispose();cloud=null;Status="Voice configuration is unavailable";}
+                Ready=true;Status=UiLocalization.Text("Voice ready");
+            }catch(Exception){cloud?.Dispose();cloud=null;Status=UiLocalization.Text("Voice configuration is unavailable");}
         }
         public void StartListening()
         {
-            if(!Ready){Error(Status);return;}Cancel();operation=new CancellationTokenSource();Listening=true;PartialTranscript="";Status="Listening";
+            if(!Ready){Error(Status);return;}Cancel();operation=new CancellationTokenSource();Listening=true;PartialTranscript="";Status=UiLocalization.Text("Listening");
 #if UNITY_ANDROID && !UNITY_EDITOR
-            try{EnsureBridge();bridge.Call("listen",generation);}catch(Exception){Error("The microphone is unavailable");}
+            try{EnsureBridge();bridge.Call("listen",generation);}catch(Exception){Error(UiLocalization.Text("The microphone is unavailable"));}
 #else
             Error("Voice capture requires the headset microphone");
 #endif
@@ -80,7 +81,7 @@ namespace RerunXR.Presentation
             try{if(AuthoredNarrationCatalogue.Current.TryGet(text,language,out var authored)){
                 Cancel();currentSegment=authored.Line.Text;PlaybackOrigin="authored";PlaybackAssetId=authored.Line.Id;PlaybackPcmSha256=authored.PcmSha256;
                 return PlayClip(authored.Clip,authored.Clip.samples);
-            }}catch(Exception){Error("Bundled narration is unavailable");return false;}
+            }}catch(Exception){Error(UiLocalization.Text("Bundled narration is unavailable"));return false;}
             if(cloud==null)return false;Cancel();PlaybackOrigin="openai";
             if(text.Length>16384){Error("Speech reply exceeds the voice limit");return false;}
             int start=0;
@@ -103,7 +104,7 @@ namespace RerunXR.Presentation
             if(bridge!=null)for(int i=0;i<8;i++){var value=bridge.Call<string>("poll");if(string.IsNullOrEmpty(value))break;try{Receive(JObject.Parse(value));}catch(Exception){Error("Invalid microphone result");}}
 #endif
             if(transcription!=null&&transcription.IsCompleted){var work=transcription;transcription=null;Transcribing=false;
-                if(work.IsFaulted)Error(ProviderMessage(work.Exception));else if(work.IsCanceled)Error("Speech recognition was canceled");else if(string.IsNullOrWhiteSpace(work.Result))Error("No speech was heard. Click the sphere to try again.");else{PartialTranscript=work.Result;LastTranscriptTiming=null;Transcript?.Invoke(work.Result);}}
+                if(work.IsFaulted)Error(ProviderMessage(work.Exception));else if(work.IsCanceled)Error("Speech recognition was canceled");else if(string.IsNullOrWhiteSpace(work.Result))Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));else{PartialTranscript=work.Result;LastTranscriptTiming=null;Transcript?.Invoke(work.Result);}}
             if(stream!=null)PumpStream();else PumpAuthored();
             float level=0;if(output.isPlaying){output.GetOutputData(envelope,0);foreach(float sample in envelope)level+=sample*sample;level=Mathf.Clamp01(Mathf.Sqrt(level/envelope.Length)*5);}
             Envelope=Mathf.Lerp(Envelope,level,1-Mathf.Exp(-Mathf.Max(0,dt)*20));
@@ -175,15 +176,15 @@ namespace RerunXR.Presentation
         {
             string type=(string)value["type"];long id=(long?)value["generation"]??-1;
             if(type=="ready")return;
-            if(type=="unavailable"||type=="configuration_error"){Status="The microphone is unavailable";if(Listening)Error(Status);return;}
+            if(type=="unavailable"||type=="configuration_error"){Status=UiLocalization.Text("The microphone is unavailable");if(Listening)Error(Status);return;}
             if(id!=generation){if(type=="recording")DeleteCapture((string)value["path"]);return;}
-            if(type=="error"){Error("The microphone is unavailable");return;}
-            if(type=="input_empty"){Listening=false;CaptureStopped?.Invoke();Error("No speech was heard. Click the sphere to try again.");return;}
+            if(type=="error"){Error(UiLocalization.Text("The microphone is unavailable"));return;}
+            if(type=="input_empty"){Listening=false;CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
             if(type=="recording"){
                 if(!Listening||Transcribing)return;
                 string path=CheckedCapture((string)value["path"]);Listening=false;
-                if((bool?)value["has_speech"]!=true||(long?)value["speech_frames"]<1600){DeleteCapture(path);CaptureStopped?.Invoke();Error("No speech was heard. Click the sphere to try again.");return;}
-                Transcribing=true;Status="Understanding your question";long expected=generation;CaptureStopped?.Invoke();if(expected!=generation||disposed){DeleteCapture(path);return;}
+                if((bool?)value["has_speech"]!=true||(long?)value["speech_frames"]<1600){DeleteCapture(path);CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
+                Transcribing=true;Status=UiLocalization.Text("Understanding your question");long expected=generation;CaptureStopped?.Invoke();if(expected!=generation||disposed){DeleteCapture(path);return;}
                 transcription=TranscribeCapture(cloud,path,operation.Token);
             }
         }
@@ -201,8 +202,8 @@ namespace RerunXR.Presentation
         static string ProviderMessage(Exception error)
         {
             if(error is AggregateException aggregate)error=aggregate.Flatten().InnerException;
-            if(error is AssistantProviderException provider){if(provider.Code=="authentication_failed")return "Voice access was rejected. Update the private app configuration.";if(provider.Code=="rate_limited")return "The voice service is busy. Please try again shortly.";if(provider.Code=="input_empty")return "No speech was heard. Click the sphere to try again.";}
-            return "Cannot reach the voice service. Check your internet connection.";
+            if(error is AssistantProviderException provider){if(provider.Code=="authentication_failed")return UiLocalization.Text("Voice access was rejected. Update the private app configuration.");if(provider.Code=="rate_limited")return UiLocalization.Text("The voice service is busy. Please try again shortly.");if(provider.Code=="input_empty")return UiLocalization.Text("No speech was heard. Click the sphere to try again.");}
+            return UiLocalization.Text("Cannot reach the voice service. Check your internet connection.");
         }
         static void ObserveFailure(Task task){if(task!=null)_=task.ContinueWith(value=>{_ = value.Exception;},TaskContinuationOptions.OnlyOnFaulted);}
         public void Cancel()
@@ -218,7 +219,7 @@ namespace RerunXR.Presentation
             bridge?.Call("releaseAudioFocus");
 #endif
         }
-        void Error(string reason){Cancel();Status=reason;Failed?.Invoke(reason);}
+        void Error(string reason){Cancel();Status=reason;Failed?.Invoke(Status);}
         public void Dispose(){if(disposed)return;Cancel();disposed=true;cloud?.Dispose();cloud=null;
 #if UNITY_ANDROID && !UNITY_EDITOR
             bridge?.Call("dispose");bridge?.Dispose();bridge=null;

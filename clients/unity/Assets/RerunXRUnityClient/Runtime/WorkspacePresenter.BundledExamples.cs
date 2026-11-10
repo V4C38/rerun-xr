@@ -66,8 +66,8 @@ namespace RerunXR.Presentation
         BundledRecordingInfo activeExample;long sourcePresentationRequest;
         void ResetExamplePresentation(BundledRecordingInfo example){activeExample=example;if(Manipulator!=null)Manipulator.TrueSizeScale=example!=null&&(example.Id=="urdf"||example.Id=="arkit-scenes"||example.Id=="go2-moving")?(float?)1:null;}
         public string ActiveExampleId=>activeExample?.Id;
-        public string ActiveExampleTitle=>activeExample?.Title;
-        public string ActiveExampleDescription=>activeExample?.Description;
+        public string ActiveExampleTitle=>UiLocalization.Text(activeExample?.Title);
+        public string ActiveExampleDescription=>UiLocalization.Text(activeExample?.Description);
         float FitExtent(Bounds bounds)=>Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
         public float InitialExampleScale=>activeExample?.Id=="urdf"?1.5f:1;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
@@ -87,7 +87,7 @@ namespace RerunXR.Presentation
                 if(ExampleFileHash(Path.Combine(root,"manifest.json"))!=entry.ManifestIdentity)throw new InvalidDataException("Bundled example cache identity differs from its pinned manifest");
             }
             finally{exampleExtraction.Release();}
-            ConnectionWizard?.ReportOpeningProgress(.4f,"Checking recording");
+            ConnectionWizard?.ReportOpeningProgress(.4f,UiLocalization.Text("Checking recording"));
             if(request!=sourcePresentationRequest)throw new OperationCanceledException(cancellation);await OpenLocalPackageAsync(root,cancellation,entry.Preview,entry);
             }catch{if(introduction&&request==sourcePresentationRequest)Onboarding?.CancelSampleIntroduction();throw;}
         }
@@ -105,14 +105,14 @@ namespace RerunXR.Presentation
                 {
                     request.downloadHandler=new DownloadHandlerFile(archive);
                     var transfer=request.SendWebRequest();
-                    try{while(!transfer.isDone){cancellation.ThrowIfCancellationRequested();ConnectionWizard?.ReportOpeningProgress(.1f*request.downloadProgress,"Reading recording");await Task.Yield();}}
+                    try{while(!transfer.isDone){cancellation.ThrowIfCancellationRequested();ConnectionWizard?.ReportOpeningProgress(.1f*request.downloadProgress,UiLocalization.Text("Reading recording"));await Task.Yield();}}
                     catch{request.Abort();throw;}
                     if(request.result!=UnityWebRequest.Result.Success)throw new IOException("Could not read bundled "+entry.Title+" archive");
                 }
                 await Task.Run(()=>
                 {
                     BundledReplayArchive.Extract(archive,content,entry.ArchiveBytes,entry.ArchiveSha256,
-                        entry.UnpackedBytes,entry.ManifestIdentity,cancellation,value=>{if(!cancellation.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.1f+.3f*(float)value,"Unpacking recording");});
+                        entry.UnpackedBytes,entry.ManifestIdentity,cancellation,value=>{if(!cancellation.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.1f+.3f*(float)value,UiLocalization.Text("Unpacking recording"));});
                     cancellation.ThrowIfCancellationRequested();Directory.Move(content,destination);
                 },cancellation);
             }

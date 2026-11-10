@@ -30,6 +30,15 @@ namespace RerunXR.Spikes.Editor {
     var stop=(Rect)typeof(TeleopPad).GetField("EmergencyStop",BindingFlags.Static|BindingFlags.NonPublic).GetValue(null);teleop.SetAvailable(false,"Disconnected");teleop.Pointer(At(teleop.Panel,stop.center),true,true);if(stops!=2)throw new Exception("Teleop emergency stop unavailable while disconnected");
    }
   }
+  static void CheckCaptionFit(Transform root){
+   Canvas.ForceUpdateCanvases();
+   foreach(var caption in root.GetComponentsInChildren<UiButtonCaption>()){
+    caption.Refresh();var label=caption.GetComponent<Text>();if(label==null||string.IsNullOrEmpty(label.text))continue;
+    var bounds=label.rectTransform.rect;var settings=label.GetGenerationSettings(new Vector2(bounds.width,0));
+    float height=label.cachedTextGeneratorForLayout.GetPreferredHeight(label.text,settings)/label.pixelsPerUnit;
+    if(height>bounds.height+2)throw new Exception("Caption clipped: "+label.text+" requires "+height+" in "+bounds.height);
+   }
+  }
   public static void Run(){
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
    var output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit");Directory.CreateDirectory(output);
@@ -38,19 +47,21 @@ namespace RerunXR.Spikes.Editor {
    try{
     var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<29;camera.orthographic=true;camera.orthographicSize=.36f;camera.aspect=1400f/1200;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.targetTexture=target;target.Create();
     var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(credentials,cancellation)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
-    BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+(id=="mri"?"dicom-mri":id=="arkit"?"arkit-scenes":id=="go2"?"go2-moving":id));return value;}
+    BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("DurationSeconds").SetValue(value,30d);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+(id=="mri"?"dicom-mri":id=="arkit"?"arkit-scenes":id=="go2"?"go2-moving":id));return value;}
     var examples=new[]{Example("mri","MRI volume"),Example("urdf","URDF robot"),Example("go2","Go2 movement"),Example("arkit","ARKitScenes")};
     wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
     var show=typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic);var report=new JArray();
     foreach(var page in new[]{"home","connect","pin-hosts","manual","scan","local-library","opening","settings","recent-hosts","panels","resource-cache","recordings","compare","recovery"}){
      HideWindowControls();if(page=="recovery")wizard.ShowRecovery(RerunXR.Client.RecoveryPhase.RetryRequired,"Connection interrupted. Retry or return Home.");else if(page=="opening"){
       show.Invoke(wizard,new object[]{"local-library"});var fields=BindingFlags.Instance|BindingFlags.NonPublic;typeof(ConnectWizard).GetField("openingLocal",fields).SetValue(wizard,true);typeof(ConnectWizard).GetField("openingTitle",fields).SetValue(wizard,"Unitree Go2");typeof(ConnectWizard).GetField("openingThumbnail",fields).SetValue(wizard,Resources.Load<Texture2D>("RerunXR/Examples/go2-moving"));show.Invoke(wizard,new object[]{"local-library"});wizard.ReportOpeningProgress(.43f,"Checking recording");typeof(ConnectWizard).GetMethod("UpdateOpening",fields).Invoke(wizard,null);wizard.ReportOpeningProgress(.2f,"Checking recording");if(wizard.OpeningFraction!=.43f)throw new Exception("Opening progress regressed");var bar=root.GetComponentsInChildren<RectTransform>().First(t=>t.name=="Opening progress");if(!wizard.TryControlRect("local-cancel",out var cancel)||Math.Abs(bar.rect.width-cancel.width)>.1f)throw new Exception("Progress bar and Cancel have different widths");typeof(ConnectWizard).GetField("openingLocal",fields).SetValue(wizard,false);
-     }else show.Invoke(wizard,new object[]{page});MenuOverlay.Apply(root.transform);if(page=="home"&&root.GetComponentsInChildren<UnityEngine.UI.RawImage>().First(g=>g.name=="Hero readability").material.shader.name!="RerunXR/MenuHeroVeil")throw new Exception("Menu overlay replaced the hero gradient");Canvas.ForceUpdateCanvases();
+     }else show.Invoke(wizard,new object[]{page});foreach(var caption in root.GetComponentsInChildren<UiButtonCaption>())caption.Refresh();CheckCaptionFit(root.transform);MenuOverlay.Apply(root.transform);if(page=="home"&&root.GetComponentsInChildren<UnityEngine.UI.RawImage>().First(g=>g.name=="Hero readability").material.shader.name!="RerunXR/MenuHeroVeil")throw new Exception("Menu overlay replaced the hero gradient");Canvas.ForceUpdateCanvases();
      foreach(var window in PanelWindowController.Windows.ToArray())if(window!=null){var widgets=(GameObject)typeof(PanelWindowController).GetField("widgets",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(window);if(widgets!=null){widgets.SetActive(window.isActiveAndEnabled);Layer(widgets.transform,window.isActiveAndEnabled?29:0);}if(window.isActiveAndEnabled)window.SendMessage("LateUpdate",SendMessageOptions.DontRequireReceiver);}
      Layer(root.transform,29);Canvas.ForceUpdateCanvases();camera.Render();var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,page+".png"),pixels.EncodeToPNG());
      var texts=root.GetComponentsInChildren<Text>().Where(t=>t.gameObject.activeInHierarchy&&!string.IsNullOrWhiteSpace(t.text)).ToArray();
      report.Add(new JObject{["page"]=page,["text_count"]=texts.Length,["labels"]=new JArray(texts.Select(t=>t.text))});
-     if(page=="home"&&!texts.Any(t=>t.text=="Connect to Rerun XR Desktop"))throw new Exception("Home connection label missing");
+     if(page=="settings"&&(!wizard.TryControlRect("language",out var language)||language.yMin>=-200))throw new Exception("Language control is not at the bottom of Settings");
+     if(page=="home"&&!texts.Any(t=>t.text.Contains(UiLocalization.Format("{0} seconds",30))))throw new Exception("Localized recording duration missing");
+     if(page=="home"&&!texts.Any(t=>t.text==UiLocalization.Text("Connect to Rerun XR Desktop")))throw new Exception("Home connection label missing");
      if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-arkit",out var arkit)||!wizard.TryControlRect("example-open-go2",out var go2)||arkit.y<=go2.y))throw new Exception("ARKitScenes and Go2 must share page one in that order");
      if(page=="local-library"&&wizard.TryControlRect("browse-examples",out _))throw new Exception("Removed example catalogue route remains");
      if(page=="scan"&&wizard.TryControlRect("scan-hosts",out _))throw new Exception("Redundant scan route remains");

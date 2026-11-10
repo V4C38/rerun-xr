@@ -115,20 +115,20 @@ namespace RerunXR.Presentation
         public static Rect Inset(Rect rect,float amount)=>new Rect(rect.x+amount,rect.y+amount,rect.width-2*amount,rect.height-2*amount);
         public static RoundedPanelGraphic Surface(Transform parent,string name,Rect rect,Color color,float radius=0)
         {
-            var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RoundedPanelGraphic));go.transform.SetParent(parent,false);
+            var go=new GameObject(UiLocalization.Original(name),typeof(RectTransform),typeof(CanvasRenderer),typeof(RoundedPanelGraphic));go.transform.SetParent(parent,false);
             var graphic=go.GetComponent<RoundedPanelGraphic>();graphic.Radius=radius;graphic.material=UiSurfaceMaterial.Shared;graphic.color=color;graphic.raycastTarget=false;graphic.rectTransform.anchoredPosition=rect.center;graphic.rectTransform.sizeDelta=rect.size;return graphic;
         }
         public static Text Label(Transform parent,string value,Rect rect,RerunTheme theme,float size,bool mono=false)
         {
             var go=new GameObject("Rerun label",typeof(RectTransform),typeof(Text));go.transform.SetParent(parent,false);
-            var text=go.GetComponent<Text>();text.font=mono?theme.MonoFont:theme.BodyFont;text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
-            if(value=="<"||value==">"||(value=="Previous"||value=="Prev")||value=="Next"||value=="Page up"||value=="Page down")
+            var text=go.GetComponent<Text>();text.font=UiLocalization.FontFor(mono?theme.MonoFont:theme.EnglishBodyFont,value);text.fontSize=theme.Size(size);text.text=value;text.color=theme.text;text.raycastTarget=false;text.supportRichText=false;text.alignment=TextAnchor.MiddleLeft;
+            if(value=="<"||value==">"||(value==UiLocalization.Text("Previous")||value==UiLocalization.Text("Prev"))||value==UiLocalization.Text("Next")||value==UiLocalization.Text("Page up")||value==UiLocalization.Text("Page down"))
             {
                 var arrow=new GameObject("Navigation icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(NavigationArrowGraphic));arrow.transform.SetParent(go.transform,false);
-                var graphic=arrow.GetComponent<NavigationArrowGraphic>();graphic.Direction=value=="<"||(value=="Previous"||value=="Prev")?Vector2.left:value=="Page up"?Vector2.up:value=="Page down"?Vector2.down:Vector2.right;graphic.color=theme.text;graphic.raycastTarget=false;graphic.rectTransform.sizeDelta=new Vector2(20,20);graphic.rectTransform.anchoredPosition=value=="<"||value==">"?Vector2.zero:new Vector2(-rect.width*.5f-2,0);
+                var graphic=arrow.GetComponent<NavigationArrowGraphic>();graphic.Direction=value=="<"||(value==UiLocalization.Text("Previous")||value==UiLocalization.Text("Prev"))?Vector2.left:value==UiLocalization.Text("Page up")?Vector2.up:value==UiLocalization.Text("Page down")?Vector2.down:Vector2.right;graphic.color=theme.text;graphic.raycastTarget=false;graphic.rectTransform.sizeDelta=new Vector2(20,20);graphic.rectTransform.anchoredPosition=value=="<"||value==">"?Vector2.zero:new Vector2(-rect.width*.5f-2,0);
                 if(value=="<"||value==">")text.text="";else{rect.x+=28;rect.width-=28;}
             }
-            text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;return text;
+            text.horizontalOverflow=HorizontalWrapMode.Wrap;text.verticalOverflow=VerticalWrapMode.Truncate;text.rectTransform.anchoredPosition=rect.center;text.rectTransform.sizeDelta=rect.size;UiLocalization.BindFont(text,mono?theme.MonoFont:theme.EnglishBodyFont);return text;
         }
         public static Image Icon(Transform parent,PanelIcon icon,Rect rect,Color color)
         {

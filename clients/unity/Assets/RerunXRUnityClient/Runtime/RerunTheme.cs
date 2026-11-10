@@ -39,7 +39,8 @@ namespace RerunXR.Presentation
         public float wristDiameter=.026f,wristOpenDelay=.28f,wristCloseDelay=.08f,wristHoverDistance=.015f;
         public float wristContactDistance=.004f,wristPressDepth=.001f,wristFacingThreshold=.1f;
         Font bodyFont,monoFont;
-        public Font BodyFont => bodyFont!=null?bodyFont:(bodyFont=Resources.Load<Font>("RerunXR/Fonts/Inter-Medium"));
+        public Font EnglishBodyFont => bodyFont!=null?bodyFont:(bodyFont=Resources.Load<Font>("RerunXR/Fonts/Inter-Medium"));
+        public Font BodyFont => UiLocalization.FontFor(EnglishBodyFont,null);
         public Font MonoFont => monoFont!=null?monoFont:(monoFont=Resources.Load<Font>("RerunXR/Fonts/JetBrainsMono-Regular"));
         public int Size(float value)=>Mathf.RoundToInt(value);
         public Sprite Icon(PanelIcon icon)=>RerunPanelIcons.Get(icon);

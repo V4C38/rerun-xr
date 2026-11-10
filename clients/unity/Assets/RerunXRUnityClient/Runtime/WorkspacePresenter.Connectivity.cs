@@ -29,7 +29,7 @@ namespace RerunXR.Presentation
             if(!string.IsNullOrWhiteSpace(code))
             {
                 EnsureConnectionWizard();
-                try{var credentials=ConnectionCredentials.Parse(code);ConnectionWizard.ConnectCode(credentials);}catch(ArgumentException){Status="The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.";ConnectionWizard.Reopen();}
+                try{var credentials=ConnectionCredentials.Parse(code);ConnectionWizard.ConnectCode(credentials);}catch(ArgumentException){Status=UiLocalization.Text("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.");ConnectionWizard.Reopen();}
             }
             else if(string.IsNullOrWhiteSpace(token))EnsureConnectionWizard();
         }
@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
         {
             if(value==null||!value.StartsWith("rerun-xr://",StringComparison.Ordinal))return;
             if(Onboarding?.Running==true){Onboarding.QueueConnection(()=>HandleConnectionLink(value));return;}ShowConnectionWizard();
-            try{ConnectionWizard.ConnectCode(ConnectionCredentials.Parse(value));}catch(ArgumentException){ConnectionWizard.ReportFailure("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.");}
+            try{ConnectionWizard.ConnectCode(ConnectionCredentials.Parse(value));}catch(ArgumentException){ConnectionWizard.ReportFailure(UiLocalization.Text("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN."));}
         }
         void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;if(NavigationMenu!=null)Destroy(NavigationMenu.gameObject);}
         void EnsureNavigationMenu()

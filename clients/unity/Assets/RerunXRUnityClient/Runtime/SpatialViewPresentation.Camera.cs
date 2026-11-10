@@ -27,7 +27,7 @@ namespace RerunXR.Presentation
             if(lookCanvas==null){
                 var root=new GameObject("Look through camera",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);
                 lookCanvas=root.GetComponent<Canvas>();lookCanvas.renderMode=RenderMode.WorldSpace;lookGroup=root.GetComponent<CanvasGroup>();
-                lookChrome=root.AddComponent<RerunPanelChrome>();lookChrome.Initialize(owner.theme,PanelIcon.Spatial,"Look through camera",new Vector2(640,480));lookChrome.Metadata.text="Close camera";
+                lookChrome=root.AddComponent<RerunPanelChrome>();lookChrome.Initialize(owner.theme,PanelIcon.Spatial,UiLocalization.Text("Look through camera"),new Vector2(640,480));lookChrome.Metadata.text=UiLocalization.Text("Close camera");
                 var pixels=new GameObject("Calibrated scene",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));pixels.transform.SetParent(root.transform,false);lookPixels=pixels.GetComponent<RawImage>();lookPixels.raycastTarget=false;
                 lookTarget=new RenderTexture(Width,Height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.Linear){name="Calibrated camera view",antiAliasing=1,useMipMap=false,autoGenerateMips=false};lookTarget.Create();lookPixels.texture=lookTarget;
                 var cameraObject=new GameObject("Calibrated source camera",typeof(Camera));cameraObject.transform.SetParent(transform,false);lookCamera=cameraObject.GetComponent<Camera>();lookCamera.enabled=false;lookCamera.cullingMask=1<<OffscreenLayer;lookCamera.clearFlags=CameraClearFlags.SolidColor;lookCamera.backgroundColor=owner.theme.dataWell.linear;lookCamera.allowHDR=false;lookCamera.allowMSAA=false;

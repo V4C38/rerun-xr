@@ -27,7 +27,7 @@ namespace RerunXR.Presentation
             var renderer = node.AddComponent<AssistantRegionRenderer>();
             renderer.Initialize(this, regionRef, volumeEntity, volume.Entity.view_id, sourceVertices, triangles, color, shader);
             var annotation = node.AddComponent<FeatureAnnotation>();
-            annotation.Initialize(view, theme, BoundedCaption(label, regionRef), "Estimated region · simplified shape",
+            annotation.Initialize(view, theme, BoundedCaption(label, regionRef), UiLocalization.Text("Estimated region · simplified shape"),
                 () => renderer.WorldBounds.center, .035f,
                 () => AssistantLabelOrigin(annotation, renderer.WorldBounds.center, new Vector2(310,142)) - renderer.WorldBounds.center);
             annotation.VisibilityConstraint=()=>TryAssistantRegionMatrix(volumeEntity,volume.Entity.view_id,out _);
@@ -92,7 +92,7 @@ namespace RerunXR.Presentation
         {
             owner = presenter; entity = source; viewId = view; RegionRef = regionRef;
             vertices = sourceVertices.ToArray(); triangles = sourceTriangles.ToArray();
-            mesh = new Mesh { name = "Source-bound inferred anatomy" };
+            mesh = new Mesh { name = UiLocalization.Text("Source-bound inferred anatomy") };
             mesh.vertices = vertices; mesh.triangles = triangles;
             mesh.colors = Enumerable.Repeat(Color.white, vertices.Length).ToArray(); mesh.RecalculateBounds();
             material = new Material(shader) { renderQueue = 3010 }; color.a = .32f; material.SetColor("_Color", color); baseColor=color;

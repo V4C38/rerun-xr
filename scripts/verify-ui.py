@@ -14,7 +14,7 @@ def source_identity():
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
         if speech_runtime.is_file(): paths.append(speech_runtime)
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -24,11 +24,13 @@ def main():
     parser.add_argument('--android',action='store_true')
     parser.add_argument('--existing-apk',action='store_true',help='Inspect the unchanged APK from pre-review-build.json after running software checks')
     parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
-    parser.add_argument('--checks',default='renders,windows,menu-depth,usability,onboarding',help='Comma-separated check groups')
+    parser.add_argument('--locales',default='en,zh-Hans',help='Comma-separated UI locales to verify')
+    parser.add_argument('--checks',default='localization,renders,windows,menu-depth,usability,onboarding',help='Comma-separated check groups')
     args=parser.parse_args()
+    if not set(args.locales.split(',')) <= {'en','zh-Hans'}:parser.error('Supported UI locales: en,zh-Hans')
     args.android=args.android or args.package_only
     if args.existing_apk and not args.android:parser.error("--existing-apk requires --android")
-    unknown=set(args.checks.split(","))-{"renders","windows","menu-depth","usability","onboarding"}
+    unknown=set(args.checks.split(","))-{"localization","renders","windows","menu-depth","usability","onboarding"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     import json
@@ -47,24 +49,29 @@ def main():
     subprocess.run([sys.executable,'scripts/prepare-assistant-knowledge.py'],check=True)
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
+    if not args.package_only:
+        subprocess.run([str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-executeMethod','RerunXR.Spikes.Editor.UiLocalizationVerification.Prepare','-logFile',str(output/'localization-prepare.log')],check=True,timeout=180)
     initial_source=source_identity()
     if not args.package_only:
         unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
         subprocess.run([sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
         subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
-        for name,entry in [('renders','UiAuditVerification'),('windows','PanelWindowVerification'),('menu-depth','MenuDepthVerification'),('usability','UsabilityLayoutVerification')]:
-            if name not in args.checks.split(','):continue
-            command=[str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(output/(name+'.log'))]
-            result=subprocess.run(command,timeout=900)
-            if result.returncode:
-                print((output/(name+'.log')).read_text()[-12000:])
-                return result.returncode
-        if 'onboarding' in args.checks.split(','):
-            for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
-                log=output/(name+'.log')
-                result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],timeout=360)
+        for locale in args.locales.split(','):
+            locale_output=output/locale;locale_output.mkdir(parents=True,exist_ok=True)
+            locale_environment=dict(os.environ,RERUN_XR_UI_LANGUAGE=locale,RERUN_XR_BUILDS=str(output/locale))
+            for name,entry in [('localization','UiLocalizationVerification'),('renders','UiAuditVerification'),('windows','PanelWindowVerification'),('menu-depth','MenuDepthVerification'),('usability','UsabilityLayoutVerification')]:
+                if name not in args.checks.split(','):continue
+                command=[str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(locale_output/(name+'.log'))]
+                result=subprocess.run(command,env=locale_environment,timeout=900)
                 if result.returncode:
-                    print(log.read_text()[-12000:]);return result.returncode
+                    print((locale_output/(name+'.log')).read_text()[-12000:])
+                    return result.returncode
+            if 'onboarding' in args.checks.split(','):
+                for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
+                    log=locale_output/(name+'.log')
+                    result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],env=locale_environment,timeout=360)
+                    if result.returncode:
+                        print(log.read_text()[-12000:]);return result.returncode
         if args.android:
             examples=root/'Builds/standalone/ui-usability-20261024'
             environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))

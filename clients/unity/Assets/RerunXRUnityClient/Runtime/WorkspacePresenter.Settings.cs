@@ -8,7 +8,7 @@ namespace RerunXR.Presentation
         bool restoreSavedPlaybackSpeed;
         public string SettingsContext
         {
-            get{var name=(string)Session?.Recording?["application_id"];if(string.IsNullOrEmpty(name))return "Open a recording to save its workspace settings.";return "Application: "+(name.Length>80?name.Substring(0,80)+"…":name);}
+            get{var name=(string)Session?.Recording?["application_id"];if(string.IsNullOrEmpty(name))return UiLocalization.Text("Open a recording to save its workspace settings.");return UiLocalization.Text("Application: ")+(name.Length>80?name.Substring(0,80)+"…":name);}
         }
         string PreferenceApplication()
         {
@@ -19,12 +19,12 @@ namespace RerunXR.Presentation
         void RemoveLegacyEndpoint()
         {
             try{if(PlayerPrefs.HasKey("rerunxr.endpoint")){PlayerPrefs.DeleteKey("rerunxr.endpoint");PlayerPrefs.Save();}}
-            catch(PlayerPrefsException){Status="Old endpoint history could not be cleared on this device.";}
+            catch(PlayerPrefsException){Status=UiLocalization.Text("Old endpoint history could not be cleared on this device.");}
         }
         void SaveDeviceBoolean(string key,bool value)
         {
             try{PlayerPrefs.SetInt(key,value?1:0);PlayerPrefs.Save();}
-            catch(PlayerPrefsException){Status="The setting applies now but could not be saved on this device.";}
+            catch(PlayerPrefsException){Status=UiLocalization.Text("The setting applies now but could not be saved on this device.");}
         }
         void ConfigureApplicationSettings()
         {
@@ -54,7 +54,7 @@ namespace RerunXR.Presentation
         }
         public void ResetCurrentApplicationSettings()
         {
-            if(Session?.Recording==null||presentationPreferences==null){Status="Open a recording before resetting its settings.";return;}
+            if(Session?.Recording==null||presentationPreferences==null){Status=UiLocalization.Text("Open a recording before resetting its settings.");return;}
             EndSettingsGrabs();
             UnityWorkspacePreferences.Current.ResetApplication(PanelMotion.PersistenceScope);ApplySettingsReset();
         }
@@ -67,7 +67,7 @@ namespace RerunXR.Presentation
             if(motion!=null&&fittedExtent>0&&!float.IsNaN(fittedExtent)&&!float.IsInfinity(fittedExtent))motion.SetInitialScale(Mathf.Min(theme.grabMaxScale,.6f/fittedExtent));
             restoreSavedPlaybackSpeed=false;
             if(Ready&&Session?.ActiveTimeline!=null&&!Session.Links.Current.HasValue&&!Session.ActiveTimeline.IsNavigation&&Session.Timeline.Current.mode!="follow_live")ExecuteReplayControl((session,cancellation)=>session.SetSpeedAsync(1.0,cancellation));
-            Status="Saved application settings reset. The workspace stays in its current room position.";
+            Status=UiLocalization.Text("Saved application settings reset. The workspace stays in its current room position.");
         }
     }
 }

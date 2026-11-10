@@ -99,6 +99,7 @@ namespace RerunXR.Presentation
         bool subscriptionRequested = true;
         void Start()
         {
+            Status=UiLocalization.Text(Status);
             // Legacy endpoints may contain userinfo/query credentials. Recent history stores HTTPS origins only.
             RemoveLegacyEndpoint();
             token = Environment.GetEnvironmentVariable("RERUN_XR_TOKEN") ?? token;
@@ -546,12 +547,12 @@ namespace RerunXR.Presentation
             get {var sourceId=(string)Session?.Recording?["source_id"]??"live";return Session!=null&&Session.LiveSources.Sources.TryGetValue(sourceId,out var source)?source:null;}
         }
         string LiveSourceError=>ActiveLiveSource?.Phase==LiveSourcePhase.Failed||ActiveLiveSource?.Phase==LiveSourcePhase.ResyncRequired
-            ?(ActiveLiveSource.Reason??(ActiveLiveSource.Phase==LiveSourcePhase.ResyncRequired?"Source needs resync":"Source failed")):null;
+            ?(ActiveLiveSource.Reason??(ActiveLiveSource.Phase==LiveSourcePhase.ResyncRequired?UiLocalization.Text("Source needs resync"):UiLocalization.Text("Source failed"))):null;
         public string LiveStatusText
         {
             get {
                 var source=ActiveLiveSource;if(source==null)return ReplayStatusText;
-                var status=source.Phase switch {LiveSourcePhase.Connecting=>"Source connecting",LiveSourcePhase.Streaming=>Session.Timeline.Current.mode=="follow_live"?"Live":"Source streaming",LiveSourcePhase.Reconnecting=>"Source reconnecting",LiveSourcePhase.Closed=>"Source closed",LiveSourcePhase.Failed=>"Source failed",_=>"Source needs resync"};
+                var status=source.Phase switch {LiveSourcePhase.Connecting=>UiLocalization.Text("Source connecting"),LiveSourcePhase.Streaming=>Session.Timeline.Current.mode=="follow_live"?UiLocalization.Text("Live"):UiLocalization.Text("Source streaming"),LiveSourcePhase.Reconnecting=>UiLocalization.Text("Source reconnecting"),LiveSourcePhase.Closed=>UiLocalization.Text("Source closed"),LiveSourcePhase.Failed=>UiLocalization.Text("Source failed"),_=>UiLocalization.Text("Source needs resync")};
                 return status+((bool?)Session.Recording?["history_truncated"]==true?" · history truncated":source.UpstreamHistoryComplete==null?" · prior history unknown":"");
             }
         }
@@ -642,7 +643,7 @@ namespace RerunXR.Presentation
                     root.GetComponent<Canvas>().renderMode = RenderMode.WorldSpace;
                     plot = root.AddComponent<SeriesPanelRenderer>();
                     var viewId = entity.view_id;
-                    plot.Initialize(viewId, (string)entity.Parameters["name"]=="/plots/odom"?"Odometry X/Y (m)":(string)entity.Parameters["name"]=="/plots/cmd_vel"?"Commanded motion":(string)entity.Parameters["name"] ?? "Recorded scalars", (string)entity.Parameters["units"] ?? "", theme, start, end, (lo, hi) => RequestPlotWindow(viewId,lo,hi));
+                    plot.Initialize(viewId, (string)entity.Parameters["name"]=="/plots/odom"?"Odometry X/Y (m)":(string)entity.Parameters["name"]=="/plots/cmd_vel"?UiLocalization.Text("Commanded motion"):(string)entity.Parameters["name"] ?? UiLocalization.Text("Recorded scalars"), (string)entity.Parameters["units"] ?? "", theme, start, end, (lo, hi) => RequestPlotWindow(viewId,lo,hi));
                     PanelMotion.SetViewPersistenceKey(plot.transform,entity.view_id,"plot",null,"plot."+(string)Session.Recording?["store_id"]+"."+entity.view_id);
                     plot.SelectionRequested += key => SetSelection(key);
                     plot.FollowChanged+=follow=>{plotFollowWindows.Remove(viewId);plotRefreshDue.Remove(viewId);};
@@ -753,7 +754,7 @@ namespace RerunXR.Presentation
         public void RestoreViews() => WorkspacePanels?.RestoreViews();
         public void ChangeSelectedClassRate(int direction)
         {
-            if(Session?.IsLocal==true){Status="This recording uses fixed prepared quality";return;}
+            if(Session?.IsLocal==true){Status=UiLocalization.Text("This recording uses fixed prepared quality");return;}
             var name = SelectedRateClass();
             if (name == null || !Session.Scene.ClassRates.TryGetValue(name,out var cap)) return;
             if(!RerunXRSession.TryClassRateMaximum(name,out var maximum))return;
@@ -765,11 +766,11 @@ namespace RerunXR.Presentation
             if (Session == null || WorkspacePanels == null || selectionDetailsRevision == Session.PresentationSceneRevision) return;
             selectionDetailsRevision = Session.PresentationSceneRevision;
             var rep = SelectedEntity.HasValue ? GeoForSource(SelectedEntity.Value)??Session.Scene.Representations.FirstOrDefault(e => e.entity_idx == SelectedEntity.Value.EntityIndex) : null;
-            if (rep == null) {RefreshSplatControls(false);WorkspacePanels.SetSelectionDetails("Select a source to inspect delivery",0,false);return;}
+            if (rep == null) {RefreshSplatControls(false);WorkspacePanels.SetSelectionDetails(UiLocalization.Text("Select a source to inspect delivery"),0,false);return;}
             RefreshSplatControls(true);
             var name = SelectedRateClass(); var cap=0;
             var enabled = Session.SupportsDynamicQuality && name != null && RerunXRSession.TryClassRateMaximum(name,out _) && Session.Scene.ClassRates.TryGetValue(name,out cap);
-            var label = name == "points" ? "Spatial class (points/lines/instances)" : name == null ? "Recorded series" : name+" class";
+            var label = name == "points" ? "Spatial class (points/lines/instances)" : name == null ? UiLocalization.Text("Recorded series") : name+" class";
             WorkspacePanels.SetSelectionDetails($"{rep.Parameters["entity_path"]}  ·  {rep.rate.delivered_hz:0.#}/{rep.rate.source_hz:0.#} Hz\n{rep.density.delivered}/{rep.density.source} {rep.density.unit}  ·  {label}"+(enabled?$" cap {cap} Hz (all sources)":""),cap,enabled,Session.IsLocal);
         }
         public void SetDominantHand(bool right) => SetDominantHand(right, true);
@@ -868,7 +869,7 @@ namespace RerunXR.Presentation
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
         void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
         void OnApplicationFocus(bool focused){if(Application.isEditor)return;localFocusLost=!focused;UpdateLocalSuspension();}
-        void OnApplicationPause(bool paused){localApplicationPaused=paused;UpdateLocalSuspension();if(Session?.IsLocal==true)return;if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,"App resumed. Reconnect this verified host explicitly.");ConnectionWizard.Place(view.transform);}}
+        void OnApplicationPause(bool paused){localApplicationPaused=paused;UpdateLocalSuspension();if(Session?.IsLocal==true)return;if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,UiLocalization.Text("App resumed. Reconnect this verified host explicitly."));ConnectionWizard.Place(view.transform);}}
         [BeforeRenderOrder(220)]
         void AdvancePanelTarget()
         {
@@ -886,15 +887,15 @@ namespace RerunXR.Presentation
             {
                 GUILayout.Label("Server WebSocket URL"); endpoint = GUILayout.TextField(endpoint);
                 GUILayout.Label("Session token"); token = GUILayout.PasswordField(token, '*');
-                if (GUILayout.Button("Connect")) Connect();
+                if (GUILayout.Button(UiLocalization.Text("Connect"))) Connect();
                 if (Session != null && Session.Recordings.Count > 1)
                     foreach (var recording in Session.Recordings)
                         if (GUILayout.Button("Open " + (string)recording["name"])) SelectRecording((string)recording["store_id"]);
             }
             GUILayout.Label(LiveStatusText);
             GUILayout.Label(NetworkStatusText);if(Session?.NetworkNegotiated==true&&GUILayout.Button(NetworkButtonText))CycleNetworkBudget();
-            GUILayout.BeginHorizontal(); if (GUILayout.Button("Previous")) Scrub(-1); if (GUILayout.Button("Next")) Scrub(1);
-            if (GUILayout.Button(motion.requested ? "Hide workspace" : "Show workspace")) Toggle(); GUILayout.EndHorizontal();
+            GUILayout.BeginHorizontal(); if (GUILayout.Button(UiLocalization.Text("Previous"))) Scrub(-1); if (GUILayout.Button(UiLocalization.Text("Next"))) Scrub(1);
+            if (GUILayout.Button(motion.requested ? UiLocalization.Text("Hide workspace") : UiLocalization.Text("Show workspace"))) Toggle(); GUILayout.EndHorizontal();
             GUILayout.EndArea();
         }
         public void SelectRecording(string store)

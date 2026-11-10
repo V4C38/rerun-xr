@@ -69,7 +69,7 @@ namespace RerunXR.Presentation
             var hover=fill.gameObject.AddComponent<RadialHoverFeedback>();hover.Initialize(theme,theme.panel);hover.UseOverlay(wrist?4200:5000);
             if(wrist)fill.rectTransform.sizeDelta=new Vector2(90,90);
             if(wrist){var gear=new GameObject("Gear",typeof(RectTransform),typeof(CanvasRenderer),typeof(WristGearGraphic));gear.transform.SetParent(obj.transform,false);gear.GetComponent<RectTransform>().sizeDelta=new Vector2(48,48);gear.GetComponent<WristGearGraphic>().color=Color.white;}
-            else {var label=RerunPanelChrome.Label(obj.transform,"Menu",new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;}
+            else {var label=RerunPanelChrome.Label(obj.transform,UiLocalization.Text("Menu"),new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;}
             if(wrist)WristOverlay.Apply(obj.transform);
             canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill,Reveal=PanelReveal.Ensure(obj)};
         }

@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
 #endif
 
             }
-            catch (Exception error) { Status = "Recording library: " + error.Message; }
+            catch (Exception error) { Status = UiLocalization.Text("Recording library: ") + error.Message; }
         }
         public async Task OpenInstalledRecordingAsync(InstalledRecording recording, CancellationToken cancellation)
         {

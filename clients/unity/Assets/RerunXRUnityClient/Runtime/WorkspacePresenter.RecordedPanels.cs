@@ -28,7 +28,7 @@ namespace RerunXR.Presentation
                 if(textPanels.TryGetValue(entity.view_id,out var previous)&&previous.LogMode!=logs){Destroy(previous.gameObject);textPanels.Remove(entity.view_id);logCursors.Remove(entity.view_id);}
                 if(!textPanels.TryGetValue(entity.view_id,out var panel)) {
                     var root=new GameObject("Recorded text panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;root.transform.localScale=Vector3.one*.000625f*theme.xrScale;
-                    panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??"Recorded text",logs,theme,labels.font,Session.TextLogRequestSequence(entity.view_id));
+                    panel=root.AddComponent<RecordedTextPanelRenderer>();panel.Initialize(entity.view_id,(string)entity.Parameters["name"]??(string)entity.Parameters["entity_path"]??UiLocalization.Text("Recorded text"),logs,theme,labels.font,Session.TextLogRequestSequence(entity.view_id));
                     panel.SelectionRequested+=key=>SetSelection(key);var viewId=entity.view_id;
                     panel.PageRequested+=(request,severity,search,token,before)=>RequestRecordedTextPage(viewId,request,severity,search,token,before);
                     textPanels.Add(viewId,panel);PanelMotion.SetViewPersistenceKey(panel.transform,viewId,"text",null,"text."+(string)Session.Recording?["store_id"]+"."+viewId);
@@ -38,7 +38,7 @@ namespace RerunXR.Presentation
                 var documents=group.Where(part=>part.kind=="text_document").ToArray();
                 if(documents.Length>1){panel.ApplyDocuments(documents.Select(part=>new DocumentSource(part.entity_idx,(string)part.Parameters["entity_path"]??"/",part.Parameters["document"]==null||part.Parameters["document"].Type==JTokenType.Null?null:RecordedDocument.Read(part.Parameters["document"]))));}
                 else if(documents.Length==1){var document=documents[0].Parameters["document"];if(document==null||document.Type==JTokenType.Null)panel.ClearDocument();else panel.Apply(RecordedDocument.Read(document));}
-                else if(entity.kind=="panel_diagnostic")panel.ShowDiagnostic((string)entity.Parameters["reason"]??"Source unavailable");
+                else if(entity.kind=="panel_diagnostic")panel.ShowDiagnostic((string)entity.Parameters["reason"]??UiLocalization.Text("Source unavailable"));
             }
         }
         async void RequestRecordedTextPage(uint viewId,ulong request,string severity,string search,RecordedLogRow token,bool before)

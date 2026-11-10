@@ -97,7 +97,9 @@ namespace RerunXR.Presentation
             }
             text.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
         }
-        void OnDisable(){Retired?.Invoke(this);}
+        void OnEnable(){UiLocalization.Changed+=RefreshLanguage;}
+        void RefreshLanguage(){if(AuthoredLineId==null||!requested)return;copy.text=AuthoredNarrationCatalogue.Current.Get(AuthoredLineId).Text;Retired?.Invoke(this);NarrationRevision++;primaryAnnounced=false;revealStarted=false;revealAge=0;}
+        void OnDisable(){UiLocalization.Changed-=RefreshLanguage;Retired?.Invoke(this);}
         void LateUpdate()
         {
             if(head==null)return;

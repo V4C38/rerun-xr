@@ -155,6 +155,7 @@ class ConnectionDialogCompletionTests(unittest.TestCase):
         ])
         wizard = method(RUNTIME / "Connectivity/ConnectWizard.cs", "async void FoundCode(")
         source = HARNESS.replace("/*PRESENTER*/", presenter).replace("/*WIZARD*/", wizard)
+        source += "\nstatic class UiLocalization { public static string Text(string value)=>value; }\n"
         from csharp_harness import execute
         execute(source)
 

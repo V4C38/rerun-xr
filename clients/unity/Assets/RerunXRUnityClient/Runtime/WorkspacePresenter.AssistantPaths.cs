@@ -25,7 +25,7 @@ namespace RerunXR.Presentation
             assistantWorldPath = node.AddComponent<AssistantPathRenderer>();
             assistantWorldPath.Initialize(this, viewIdNumber, sourcePoints, breaks, shader);
             var annotation = node.AddComponent<FeatureAnnotation>();
-            annotation.Initialize(view, theme, BoundedCaption(label, "Recorded path"), "Recorded positions · missing data left open",
+            annotation.Initialize(view, theme, BoundedCaption(label, UiLocalization.Text("Recorded path")), UiLocalization.Text("Recorded positions · missing data left open"),
                 () => assistantWorldPath != null ? assistantWorldPath.EndPoint : Vector3.zero, .025f,
                 () => AssistantLabelOrigin(annotation, assistantWorldPath.EndPoint, new Vector2(310,142)) - assistantWorldPath.EndPoint);
             annotation.VisibilityConstraint=()=>TryAssistantPathMatrix(viewIdNumber,out _);
@@ -77,7 +77,7 @@ namespace RerunXR.Presentation
                 sides.Add(new Vector2(-1,1));sides.Add(new Vector2(1,1));sides.Add(new Vector2(-1,-1));sides.Add(new Vector2(1,-1));
                 indices.Add(n);indices.Add(n+1);indices.Add(n+2);indices.Add(n+2);indices.Add(n+1);indices.Add(n+3);
             }
-            mesh = new Mesh { name="Original recorded trajectory" }; mesh.SetVertices(vertices); mesh.SetNormals(other); mesh.SetUVs(0,sides); mesh.SetTriangles(indices,0);mesh.RecalculateBounds();
+            mesh = new Mesh { name=UiLocalization.Text("Original recorded trajectory") }; mesh.SetVertices(vertices); mesh.SetNormals(other); mesh.SetUVs(0,sides); mesh.SetTriangles(indices,0);mesh.RecalculateBounds();
             material=new Material(shader);baseColor=material.GetColor("_Color");if(owner.TryAssistantPathMatrix(sourceView,out var matrix))EndPoint=matrix.MultiplyPoint3x4(lastSourcePoint);
             cameraReceipt=gameObject.AddComponent<AssistantCameraReceipt>();
             cameraReceipt.Initialize(owner.view,()=>isActiveAndEnabled&&owner.TryAssistantPathMatrix(sourceView,out _)&&owner.AssistantBoundsInView(WorldBounds),()=>lastDrawCamera==owner.view?LastDrawFrame:-100);

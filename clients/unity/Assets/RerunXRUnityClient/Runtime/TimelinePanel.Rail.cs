@@ -5,10 +5,10 @@ namespace RerunXR.Presentation {
   void InitializeRail(Rect bounds){
    railBounds=bounds;float y=bounds.center.y;
    Surface("Rail",new Rect(bounds.x,y-3,bounds.width,6),theme.stroke);
-   fill=Surface("Delivered position",new Rect(bounds.x,y-3,0,6),theme.selection);
-   thumb=Surface("Authoritative cursor",new Rect(bounds.x-1,y-20,2,40),theme.cursor);
-   requestedThumb=Surface("Requested cursor",new Rect(0,y-22,3,44),theme.warning);requestedThumb.gameObject.SetActive(false);
-   presentedThumb=Surface("Presented cursor",new Rect(0,y-18,3,36),theme.selection);presentedThumb.gameObject.SetActive(false);
+   fill=Surface(UiLocalization.Text("Delivered position"),new Rect(bounds.x,y-3,0,6),theme.selection);
+   thumb=Surface(UiLocalization.Text("Authoritative cursor"),new Rect(bounds.x-1,y-20,2,40),theme.cursor);
+   requestedThumb=Surface(UiLocalization.Text("Requested cursor"),new Rect(0,y-22,3,44),theme.warning);requestedThumb.gameObject.SetActive(false);
+   presentedThumb=Surface(UiLocalization.Text("Presented cursor"),new Rect(0,y-18,3,36),theme.selection);presentedThumb.gameObject.SetActive(false);
   }
   void RefreshRail(){
    var definition=owner.Session?.ActiveTimeline;float fraction=Captured&&active==Control.Rail?lastRailFraction:definition==null?0:Mathf.Clamp01((float)owner.NavigationBounds.Fraction(owner.Session.Timeline.Current.t));

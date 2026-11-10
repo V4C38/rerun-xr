@@ -10,7 +10,7 @@ namespace RerunXR.Presentation
             input=GetComponent<TimelinePointerInput>();var go=new GameObject("Tracking notification",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));plate=go.transform;canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;fade=go.GetComponent<CanvasGroup>();
             var theme=input.presenter.theme;go.GetComponent<RectTransform>().sizeDelta=new Vector2(300,65);plate.localScale=Vector3.one*.001f;
             RerunPanelChrome.Surface(plate,"Notification",new Rect(-150,-32.5f,300,65),new Color(.125f,.125f,.133f,.94f),32.5f);
-            var text=RerunPanelChrome.Label(plate,"Eye tracking unavailable",new Rect(-87,-24,220,48),theme,17);text.color=Color.white;
+            var text=RerunPanelChrome.Label(plate,UiLocalization.Text("Eye tracking unavailable"),new Rect(-87,-24,220,48),theme,17);text.color=Color.white;
             var glyph=new GameObject("Crossed eye",typeof(RectTransform),typeof(CanvasRenderer),typeof(CrossedEyeGraphic));glyph.transform.SetParent(plate,false);glyph.GetComponent<RectTransform>().anchoredPosition=new Vector2(-116,0);glyph.GetComponent<RectTransform>().sizeDelta=Vector2.one*28;glyph.GetComponent<CrossedEyeGraphic>().color=Color.white;canvas.overrideSorting=true;canvas.sortingOrder=1000;material=new Material(Resources.Load<Shader>("XRHands/NotificationOverlay"));foreach(var graphic in go.GetComponentsInChildren<Graphic>()){graphic.material=material;graphic.raycastTarget=false;}canvas.enabled=false;
         }
         void LateUpdate()

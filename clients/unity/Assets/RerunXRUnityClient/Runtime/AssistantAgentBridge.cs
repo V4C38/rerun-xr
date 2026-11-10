@@ -96,7 +96,7 @@ namespace RerunXR.Presentation
                 if(!coordinator.TryUpdateRecordingFacts(coordinator.Stamp,bound))return;var stamp=coordinator.Stamp;
                 var catalog=await localQueries.QueryAsync(stamp,local.RecordingId,"catalog",new JObject(),bound,cancellation) as JObject;
                 if(!coordinator.IsCurrent(stamp)||catalog==null)return;BindCatalog(catalog,bound,local.RecordingId);
-            }catch(OperationCanceledException){}catch{narrator.ShowStatus("This recording’s local knowledge could not load. App help is still available.");}
+            }catch(OperationCanceledException){}catch{narrator.ShowStatus(UiLocalization.Text("This recording’s local knowledge could not load. App help is still available."));}
             finally{configuring=false;}
         }
         async void ConfigureForSource(ConnectionCredentials credentials,AssistantRecordingFacts facts)
@@ -126,13 +126,13 @@ namespace RerunXR.Presentation
                 }
             }
             catch(OperationCanceledException){}
-            catch(Exception){narrator.ShowStatus(Say("Cannot reach your paired computer. Check its connection.","无法连接配对电脑。请检查连接。"));}
+            catch(Exception){narrator.ShowStatus(Say(UiLocalization.Text("Cannot reach your paired computer. Check its connection."),"无法连接配对电脑。请检查连接。"));}
             finally{candidate?.Dispose();configuring=false;}
         }
         async void TranscriptReady(string transcript,AssistantStamp stamp)
         {
             if(!coordinator.IsCurrent(stamp))return;
-            if(!Ready){if(!coordinator.TrySetPhase(stamp,AssistantPhase.Idle))return;narrator.ShowStatus(Say("AI is unavailable. Check internet access and the private app configuration.","AI 暂时不可用。请检查网络和私有应用配置。"));return;}
+            if(!Ready){if(!coordinator.TrySetPhase(stamp,AssistantPhase.Idle))return;narrator.ShowStatus(Say(UiLocalization.Text("AI is unavailable. Check internet access and the private app configuration."),"AI 暂时不可用。请检查网络和私有应用配置。"));return;}
             app.BeginTurn(transcript);
             attention.ResolveWordReference(stamp);
             seeks.BeginTurn(coordinator.State,transcript,owner.Session?.ActiveTimeline);
@@ -152,17 +152,17 @@ namespace RerunXR.Presentation
             catch(OperationCanceledException)
             {
                 var current=coordinator.Stamp;
-                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&!sourceLifetime.IsCancellationRequested&&coordinator.State.ModelPending){coordinator.TryFail(current,"Assistant request timed out");narrator.ShowStatus(Say("That took too long. Please try again.","等待时间过长，请重试。"));}
+                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&!sourceLifetime.IsCancellationRequested&&coordinator.State.ModelPending){coordinator.TryFail(current,"Assistant request timed out");narrator.ShowStatus(Say(UiLocalization.Text("That took too long. Please try again."),"等待时间过长，请重试。"));}
             }
             catch(AssistantProviderException failure)
             {
                 var current=coordinator.Stamp;
-                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&coordinator.State.ModelPending&&coordinator.State.LastError==null){coordinator.TryFail(current,"Assistant provider request failed");narrator.ShowStatus(failure.Code=="authentication_failed"?Say("The private OpenAI key was rejected. Update the private APK.","私有 OpenAI 密钥未通过验证。请更新私有安装包。"):failure.Code=="rate_limited"?Say("The AI service is busy or its usage limit was reached. Please try again shortly.","AI 服务繁忙或已达到使用限额，请稍后重试。"):Say("Cannot reach the AI service. Check the headset’s internet connection.","无法连接 AI 服务。请检查头显的网络连接。"));}
+                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&coordinator.State.ModelPending&&coordinator.State.LastError==null){coordinator.TryFail(current,"Assistant provider request failed");narrator.ShowStatus(failure.Code=="authentication_failed"?Say("The private OpenAI key was rejected. Update the private APK.","私有 OpenAI 密钥未通过验证。请更新私有安装包。"):failure.Code=="rate_limited"?Say(UiLocalization.Text("The AI service is busy or its usage limit was reached. Please try again shortly."),"AI 服务繁忙或已达到使用限额，请稍后重试。"):Say(UiLocalization.Text("Cannot reach the AI service. Check the headset’s internet connection."),"无法连接 AI 服务。请检查头显的网络连接。"));}
             }
             catch(Exception)
             {
                 var current=coordinator.Stamp;
-                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&coordinator.State.ModelPending&&coordinator.State.LastError==null){coordinator.TryFail(current,"Assistant request failed");narrator.ShowStatus(Say("Check the connection to your paired computer and try again.","请检查配对电脑的连接，然后重试。"));narrator.SpeakAgentResponse(current,Say("I couldn’t complete that request. Please try again.","未能完成这个请求，请重试。"),narrator.Language);}
+                if(current.SourceGeneration==stamp.SourceGeneration&&current.IntentRevision==stamp.IntentRevision&&current.TurnId==stamp.TurnId&&coordinator.State.ModelPending&&coordinator.State.LastError==null){coordinator.TryFail(current,"Assistant request failed");narrator.ShowStatus(Say("Check the connection to your paired computer and try again.","请检查配对电脑的连接，然后重试。"));narrator.SpeakAgentResponse(current,Say(UiLocalization.Text("I couldn’t complete that request. Please try again."),"未能完成这个请求，请重试。"),narrator.Language);}
             }
         }
         void OnDestroy()

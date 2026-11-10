@@ -144,7 +144,7 @@ namespace RerunXR.Presentation
             properties.SetFloat("_Radius",radius);properties.SetFloat("_Thickness",theme.baseThickness);properties.SetFloat("_GridSpacing",theme.baseGridSpacing);properties.SetFloat("_GridWidth",theme.baseGridWidth);properties.SetFloat("_EdgeWidth",theme.baseEdgeWidth);
             properties.SetFloat("_Opacity",anchor.Opacity*theme.baseOpacity);properties.SetFloat("_Hovered",hovered||pointerHovered?theme.baseHoverTint:0);properties.SetFloat("_Grabbed",grabbed?theme.baseGrabTint:0);
             properties.SetFloat("_Loading",Loading && !workspace.reducedMotion?theme.loadingEdgeAmplitude:0);properties.SetFloat("_Phase",(float)(Time.realtimeSinceStartupAsDouble*theme.loadingEdgeSpeed));surface.SetPropertyBlock(properties);
-            var message=!string.IsNullOrEmpty(Error)?Error:Loading?"Loading recording…":status;
+            var message=!string.IsNullOrEmpty(Error)?Error:Loading?UiLocalization.Text("Loading recording…"):status;
             if(message!=null && message.Length>100)message=message.Substring(0,97)+"…";
             label.text=message??"";label.color=!string.IsNullOrEmpty(Error)?theme.error:theme.text;dot.color=!string.IsNullOrEmpty(Error)?theme.error:Loading?theme.warning:theme.success;
             statusMotion.TransitionSpeed=workspace.MenuSuspended||statusMotion.MenuSuspended?2:statusMotion.Visibility==WorkspaceVisibility.Shown?1:statusMotion.TransitionSpeed;statusMotion.MenuSuspended=workspace.MenuSuspended;

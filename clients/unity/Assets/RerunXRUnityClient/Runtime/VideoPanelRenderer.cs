@@ -69,7 +69,7 @@ namespace RerunXR.Presentation
                 if(!panels.TryGetValue(entity.Key,out var panel))
                 {
                     var root=new GameObject("Video panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);var canvas=root.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;canvas.enabled=false;root.GetComponent<RectTransform>().sizeDelta=new Vector2(640,480);
-                    var chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"Video",new Vector2(640,480));
+                    var chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,UiLocalization.Text("Video"),new Vector2(640,480));
                     var pixels=new GameObject("YUV pixels",typeof(RectTransform),typeof(CanvasRenderer),typeof(AffineVideoGraphic));pixels.transform.SetParent(root.transform,false);var image=pixels.GetComponent<RawImage>();image.raycastTarget=false;image.uvRect=new Rect(0,1,1,-1);
                     panel=new Panel{Canvas=canvas,Group=root.GetComponent<CanvasGroup>(),Chrome=chrome,Pixels=image};panel.Layers=root.AddComponent<ImageLayerPresenter>();panel.Layers.InitializeExternal(image,theme);panels.Add(entity.Key,panel);
                 }
@@ -123,7 +123,7 @@ namespace RerunXR.Presentation
             {
                 panel.Pixels.texture=source.Y;panel.Pixels.material=source.Material;panel.Pixels.SetMaterialDirty();var delta=(decimal)source.Config.TargetPts-frame.Pts;
                 var lag=source.Config.Timescale>0?$"{delta/source.Config.Timescale:0.000}s":$"{delta:0} source ticks";
-                panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?"Look through camera":$"video · PTS {frame.Pts} · {(matrix==2?"709":"601")} {(range!=0?"full":"limited")}{(source.Known?"":" inferred")} · lag {lag}";
+                panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?UiLocalization.Text("Look through camera"):$"video · PTS {frame.Pts} · {(matrix==2?"709":"601")} {(range!=0?"full":"limited")}{(source.Known?"":" inferred")} · lag {lag}";
             }
         }
         void LateUpdate()

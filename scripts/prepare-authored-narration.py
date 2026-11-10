@@ -100,6 +100,15 @@ def generate_stage(stage):
     profile=voice_identity();catalogue=json.loads((ASSETS/'Catalogue.json').read_text());stage.mkdir(parents=True,exist_ok=True)
     settings={k:profile[k] for k in ('model','voice','speed','instructions')};settings['response_format']='wav'
     def generate(row):
+        # Reuse unchanged, hash-qualified PCM; adding a locale does not regenerate English.
+        existing_manifest=json.loads((ASSETS/'Manifest.json').read_text())
+        existing=next((entry for entry in existing_manifest['clips'] if entry['id']==row['id'] and entry['text_sha256']==sha(row['text'].encode())),None)
+        previous=ASSETS/'Clips'/(row['id']+'.wav')
+        if existing and existing_manifest.get('voice_identity')==profile and previous.is_file():
+            actual=read_wave(previous)
+            if all(actual[k]==existing[k] for k in ('pcm_sha256','wav_sha256','frames')):
+                target=stage/previous.name;shutil.copyfile(previous,target)
+                return dict(id=row['id'],text=row['text'],language=row['language'],**actual)
         request=urllib.request.Request('https://api.openai.com/v1/audio/speech',data=json.dumps(dict(settings,input=row['text'])).encode(),headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
         try:
             with urllib.request.urlopen(request,timeout=90) as response:raw=response.read(4*1024*1024+1)

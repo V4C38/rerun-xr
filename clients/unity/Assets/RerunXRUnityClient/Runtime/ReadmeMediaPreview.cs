@@ -16,7 +16,7 @@ namespace RerunXR.Presentation
         }
         public static string Excerpt(string text)
         {
-            var lines=(text??"").Replace("\r","").Split('\n');var title=lines.FirstOrDefault(line=>line.TrimStart().StartsWith("#"))??lines.FirstOrDefault(line=>!string.IsNullOrWhiteSpace(line))??"Recording";
+            var lines=(text??"").Replace("\r","").Split('\n');var title=lines.FirstOrDefault(line=>line.TrimStart().StartsWith("#"))??lines.FirstOrDefault(line=>!string.IsNullOrWhiteSpace(line))??UiLocalization.Text("Recording");
             var description=string.Join(" ",lines.SkipWhile(line=>line!=title).Skip(1).SkipWhile(string.IsNullOrWhiteSpace).TakeWhile(line=>!string.IsNullOrWhiteSpace(line)).Where(line=>!line.TrimStart().StartsWith("![")));
             description=string.Join(" ",Regex.Split(description,@"(?<=[.!?])\s+").Take(2));if(description.Length>160)description=description.Substring(0,160).TrimEnd()+"…";
             if(title.Length>38)title=title.Substring(0,35)+"…";if(!title.TrimStart().StartsWith("#"))title="# "+title;return title+"\n"+description;

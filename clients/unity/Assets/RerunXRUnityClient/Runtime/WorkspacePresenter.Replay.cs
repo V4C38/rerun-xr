@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
         {
             var replay=Session?.ReplayState;
             if(replay==null){replayPreparationShown=false;return;}
-            if(replay.Ready){if(replayPreparationShown&&!Ready)Status="Replay ready · loading visible data…";replayPreparationShown=false;return;}
+            if(replay.Ready){if(replayPreparationShown&&!Ready)Status=UiLocalization.Text("Replay ready · loading visible data…");replayPreparationShown=false;return;}
             if(panelMotion==null||view==null)return;
             if(!replayPreparationShown) {
                 var forward=Vector3.ProjectOnPlane(view.transform.forward,Vector3.up).normalized;

@@ -71,7 +71,7 @@ namespace RerunXR.Presentation
         {
             widgets=new GameObject("Window controls",typeof(RectTransform),typeof(Canvas));controlsReveal=PanelReveal.Ensure(widgets);windowCanvas=widgets.GetComponent<Canvas>();windowCanvas.renderMode=RenderMode.WorldSpace;
             back=RerunPanelChrome.Surface(widgets.transform,"Back",new Rect(),theme.title,theme.radiusChip);
-            backLabel=RerunPanelChrome.Label(back.transform,"‹ Back",new Rect(-70,-25,140,50),theme,RerunTheme.DefaultBodyTextSize);backLabel.alignment=TextAnchor.MiddleCenter;
+            backLabel=RerunPanelChrome.Label(back.transform,UiLocalization.Text("‹ Back"),new Rect(-70,-25,140,50),theme,RerunTheme.DefaultBodyTextSize);backLabel.alignment=TextAnchor.MiddleCenter;
             drag=RerunPanelChrome.Surface(widgets.transform,"Move panel",new Rect(),theme.textSubdued,5);
             left=RerunPanelChrome.Surface(widgets.transform,"Resize left corner",new Rect(),theme.title,12);
             right=RerunPanelChrome.Surface(widgets.transform,"Resize right corner",new Rect(),theme.title,12);

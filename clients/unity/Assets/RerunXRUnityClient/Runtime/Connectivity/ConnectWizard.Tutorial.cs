@@ -13,9 +13,9 @@ namespace RerunXR.Presentation.Connectivity
         public void PrepareTutorialLibrary(){TutorialExamples=true;localLibraryPage=0;ShowLocalLibrary();}
         public void EndTutorialLibrary(){TutorialExamples=false;}
         void DrawTourWelcome(){
-            chromeRoot.GetComponent<RerunPanelChrome>().Title.text="Welcome to Rerun";SetMessage("Would you like to take a tour?");message.rectTransform.anchoredPosition=new Vector2(0,-15);HeroImage();
-            CreateButton("tour-continue","Continue",new Rect(-330,-144,322,64),()=>continueTour?.Invoke());
-            CreateButton("tour-skip","Skip",new Rect(8,-144,322,64),()=>skipTour?.Invoke());
+            chromeRoot.GetComponent<RerunPanelChrome>().Title.text=UiLocalization.Text("Welcome to Rerun");SetMessage(UiLocalization.Text("Would you like to take a tour?"));message.rectTransform.anchoredPosition=new Vector2(0,-15);HeroImage();
+            CreateButton("tour-continue",UiLocalization.Text("Continue"),new Rect(-330,-144,322,64),()=>continueTour?.Invoke());
+            CreateButton("tour-skip",UiLocalization.Text("Skip"),new Rect(8,-144,322,64),()=>skipTour?.Invoke());
         }
     }
 }

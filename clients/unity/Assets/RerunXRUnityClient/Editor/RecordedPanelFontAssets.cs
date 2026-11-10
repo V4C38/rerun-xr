@@ -20,7 +20,7 @@ namespace RerunXR.Presentation.Editor
         {
             LabelFontAssets.Ensure();ValidateSources();
             var primary=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(LabelFontAssets.FontPath);
-            var cjk=Create("NotoSansCJKsc-Regular.otf",CjkPath,"Noto Sans CJK SDF",GlyphRenderMode.SDFAA,48,6,"TextMeshPro/Mobile/Distance Field","中文日本語한글");
+            var cjk=Create("NotoSansCJKsc-Regular.otf",CjkPath,"Noto Sans CJK SDF",GlyphRenderMode.SDFAA,48,6,"TextMeshPro/Mobile/Distance Field","中文日本語한글"+string.Concat(JObject.Parse(File.ReadAllText(Root+"Localization/zh-Hans.json")).Properties().Select(entry=>((string)entry.Value).Replace("\n","").Replace("\r","").Replace("\t",""))));
             var emoji=Create("NotoColorEmoji.ttf",EmojiPath,"Noto Color Emoji",GlyphRenderMode.COLOR,109,0,"TextMeshPro/Sprite","😀🚀⚠");
             var mono=Create("JetBrainsMono-Regular.ttf",Root+"Fonts/JetBrainsMono-SDF.asset","JetBrains Mono SDF",GlyphRenderMode.SDFAA,48,6,"TextMeshPro/Mobile/Distance Field","0123456789.-+ Pa m/s s tick");mono.fallbackFontAssetTable=new List<TMP_FontAsset>{cjk,emoji};EditorUtility.SetDirty(mono);
             primary.fallbackFontAssetTable=new List<TMP_FontAsset>{cjk,emoji};

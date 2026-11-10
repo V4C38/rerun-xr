@@ -29,13 +29,13 @@ namespace RerunXR.Presentation {
  }
  /// <summary>Fit changing captions without allowing text to paint over an adjacent icon.</summary>
  public sealed class UiButtonCaption:MonoBehaviour {
-  Text label;int maximum;string previous;float width=-1;
+  Text label;Font previousFont;int maximum;string previous;float width=-1,height=-1;
   public void Initialize(Text value){label=value;maximum=value.fontSize;Refresh();}
   void LateUpdate(){Refresh();}
   public void Refresh(){
-   if(label==null||previous==label.text&&Mathf.Approximately(width,label.rectTransform.rect.width))return;
-   previous=label.text;width=label.rectTransform.rect.width;label.resizeTextForBestFit=false;label.horizontalOverflow=HorizontalWrapMode.Wrap;
-   for(int size=maximum;size>=12;size--){label.fontSize=size;var settings=label.GetGenerationSettings(Vector2.zero);if(label.cachedTextGeneratorForLayout.GetPreferredWidth(label.text,settings)/label.pixelsPerUnit<=width)break;}
+   if(label==null||previous==label.text&&previousFont==label.font&&Mathf.Approximately(width,label.rectTransform.rect.width)&&Mathf.Approximately(height,label.rectTransform.rect.height))return;
+   previous=label.text;width=label.rectTransform.rect.width;height=label.rectTransform.rect.height;label.resizeTextForBestFit=false;label.horizontalOverflow=HorizontalWrapMode.Wrap;
+   for(int size=maximum;size>=Mathf.Min(maximum,RerunTheme.DefaultBodyTextSize);size--){label.fontSize=size;label.font=UiLocalization.FontFor(label.font,label.text);var settings=label.GetGenerationSettings(new Vector2(width,0));if(label.cachedTextGeneratorForLayout.GetPreferredHeight(label.text,settings)/label.pixelsPerUnit<=label.rectTransform.rect.height)break;}previousFont=label.font;
   }
  }
 }

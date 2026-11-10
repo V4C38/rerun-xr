@@ -277,7 +277,7 @@ namespace RerunXR.Presentation
                 if(entity.blob_ids.Length>0&&!snapshots.ContainsKey((entity.Key,entity.blob_ids[0])))snapshots[(entity.Key,entity.blob_ids[0])]=entity;
                 // Retain complete pixels while a new paused target stages; source clears remove the panel.
 
-                panel.Caption.text=((bool?)entity.Parameters["transcoded"]==true?"transcoded · ":"")+$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
+                panel.Caption.text=((bool?)entity.Parameters["transcoded"]==true?UiLocalization.Text("transcoded · "):"")+$"{entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
                 panel.Chrome.Title.text=(string)entity.Parameters["entity_path"];
             }
             Revision = revision;RefreshChrome();
@@ -450,10 +450,10 @@ namespace RerunXR.Presentation
                 PanelMotion.SetViewPersistenceKey(panel.Root.transform,panel.Entity.view_id,"image",(string)panel.Entity.Parameters["entity_path"],"image:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
                 var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&!ComposedViews.Contains(panel.Entity.view_id)&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
-                panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?"Look through camera":"";
+                panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?UiLocalization.Text("Look through camera"):"";
                 panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id)&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false;panel.Group.alpha=animated.Opacity;
                 if(!ComposedViews.Contains(panel.Entity.view_id))panel.Layers.Present(panel.PresentedEntity,panel.PresentedComposition,this,panel.Chrome.ContentRect);else panel.Layers.ResetPresentation();
-                if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?"transcoded · ":"")+(panel.PresentedComposition.OverlayOnly?"2D overlays":ReferenceEquals(panel.PresentedEntity,panel.Entity)?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
+                if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?UiLocalization.Text("transcoded · "):"")+(panel.PresentedComposition.OverlayOnly?UiLocalization.Text("2D overlays"):ReferenceEquals(panel.PresentedEntity,panel.Entity)?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
                 if(r!=null)DrawPlane(panel,r);else{panel.RasterPlanes.Hide();panel.PlaneRenderer=null;panel.PlaneTexture=null;}
             }
         }

@@ -53,14 +53,14 @@ namespace RerunXR.Presentation
             Teleop=gameObject.AddComponent<TeleopPad>();Teleop.Initialize(theme,motion,view,view.transform.parent);
             Teleop.TwistRequested+=(linear,angular)=>{if(ReleaseChangedTeleopSource())return;try{teleopCommands?.Twist(linear,angular);}catch(Exception error){Teleop.SetResult(false,error.Message);}};
             Teleop.StopRequested+=()=>teleopCommands?.Stop();
-            WorkspacePanels.VisibilityChanged+=()=>{goalGeneration++;GoalDeliveryAcknowledged=false;goalHit=null;ClearGoalFeedback();Teleop?.SetGoal(false,"Select a goal, then send explicitly");StopTeleop();};
-            PickResolved+=hit=>{ClearGoalFeedback();goalGeneration++;goalHit=hit;goalSelectedAt=UnityEngine.Time.realtimeSinceStartupAsDouble;Teleop.SetGoal(Session?.Writeback.Supports("click")==true,Session?.Writeback.Supports("click")==true?"Send selected goal to DimOS":"Goal navigation needs host calibration");};
-            Teleop.GoalRequested+=()=>{var hit=goalHit;if(hit!=null&&UnityEngine.Time.realtimeSinceStartupAsDouble-goalSelectedAt<=3)WritebackPick(hit);else Teleop.SetGoal(false,"Goal expired · select again");};
+            WorkspacePanels.VisibilityChanged+=()=>{goalGeneration++;GoalDeliveryAcknowledged=false;goalHit=null;ClearGoalFeedback();Teleop?.SetGoal(false,UiLocalization.Text("Select a goal, then send explicitly"));StopTeleop();};
+            PickResolved+=hit=>{ClearGoalFeedback();goalGeneration++;goalHit=hit;goalSelectedAt=UnityEngine.Time.realtimeSinceStartupAsDouble;Teleop.SetGoal(Session?.Writeback.Supports("click")==true,Session?.Writeback.Supports("click")==true?UiLocalization.Text("Send selected goal to DimOS"):UiLocalization.Text("Goal navigation needs host calibration"));};
+            Teleop.GoalRequested+=()=>{var hit=goalHit;if(hit!=null&&UnityEngine.Time.realtimeSinceStartupAsDouble-goalSelectedAt<=3)WritebackPick(hit);else Teleop.SetGoal(false,UiLocalization.Text("Goal expired · select again"));};
         }
         void ConfigureTeleop(RerunXRSession session)
         {
             goalGeneration++;Teleop?.Release();Teleop?.SetAvailable(false,"Connecting",false);GoalDeliveryAcknowledged=false;goalHit=null;ClearGoalFeedback();
-            session.LocalNavigationRequested+=()=>{if(Session==session){goalGeneration++;CancelPickInput();Teleop?.Release();GoalDeliveryAcknowledged=false;goalHit=null;ClearGoalFeedback();Teleop?.SetGoal(false,"Select a goal, then send explicitly");}};
+            session.LocalNavigationRequested+=()=>{if(Session==session){goalGeneration++;CancelPickInput();Teleop?.Release();GoalDeliveryAcknowledged=false;goalHit=null;ClearGoalFeedback();Teleop?.SetGoal(false,UiLocalization.Text("Select a goal, then send explicitly"));}};
             teleopCommands=new TeleopCommands(async(command,cancellation)=>{
                 if(command.Stop)await session.Writeback.StopAsync(cancellation);
                 else await session.Writeback.TwistAsync(command.Linear,command.Angular,cancellation);
@@ -81,7 +81,7 @@ namespace RerunXR.Presentation
             if(Teleop==null||teleopCommands==null||Session==null||lifetime==null)return;
             ReleaseChangedTeleopSource();
             UpdateGoalFeedback();
-            if(goalHit!=null&&UnityEngine.Time.realtimeSinceStartupAsDouble-goalSelectedAt>3){goalHit=null;Teleop.SetGoal(false,"Goal expired · select again");}
+            if(goalHit!=null&&UnityEngine.Time.realtimeSinceStartupAsDouble-goalSelectedAt>3){goalHit=null;Teleop.SetGoal(false,UiLocalization.Text("Goal expired · select again"));}
             var available=Session.Writeback.Supports("twist");var reason=Session.Writeback.Reason;
             teleopCommands.SetConnected(available);
             if(available!=teleopAvailable||reason!=teleopReason){teleopAvailable=available;teleopReason=reason;Teleop.SetAvailable(available,reason,Session.Writeback.Configured);}

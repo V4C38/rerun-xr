@@ -15,7 +15,7 @@ namespace RerunXR.Presentation
         public MapBaseRenderer mapBase;
         public WristTogglePresentation wrist;
         public bool dominantRight=true;
-        public string GestureHint=>two&&!scaleUnlocked&&pairStart.magnitude<=.05f?"Spread hands to scale":null;
+        public string GestureHint=>two&&!scaleUnlocked&&pairStart.magnitude<=.05f?UiLocalization.Text("Spread hands to scale"):null;
         public bool Hovered {get;private set;}
         public bool Scaling=>two;
         public bool Grabbed=>motion!=null && motion.manipulating;

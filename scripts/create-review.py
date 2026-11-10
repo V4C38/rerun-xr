@@ -97,7 +97,7 @@ def write_review_index(output):
         chapters=''.join(f'<li>{chapter["seconds"]:.1f}s — {html.escape(chapter["title"])}</li>' for chapter in item.get('chapters',[]))
         identity=html.escape(item.get('commit') or item.get('capture_base_commit') or 'unbound')
         package=f'<p>Qualified APK: <code>{html.escape(item["apk"])}</code></p>' if item.get('apk') else '<p>Video-only review; no APK built.</p>'
-        cards.append(f'<article><h2>{title}</h2><video controls preload="metadata" src="{names["video"]}"></video><ul>{chapters}</ul><p>Source: <code>{identity}</code> · Video SHA256: <code>{item["video_sha256"]}</code></p>{package}</article>')
+        cards.append(f'<article><h2>{title}</h2><video controls preload="metadata" src="{names["video"]}"></video><ul>{chapters}</ul><p>Source: <code>{identity}</code> · Video SHA256: <code>{item["video_sha256"]}</code></p>{package}<p>Language: {html.escape(item.get("language","en"))}</p></article>')
         for image in item.get('screenshots',[]):
             if image['file'] in seen:continue
             seen.add(image['file']);path=html.escape(image['file'],quote=True)
@@ -181,10 +181,13 @@ def load_review_for_binding(output, project, short=False):
     return normalize_review_screenshots(output,review)
 
 
-def ensure_tutorial_review(output, project):
-    try:return load_review_for_binding(output,project,True)
+def ensure_tutorial_review(output, project, language='en'):
+    try:
+        review=load_review_for_binding(output,project,True)
+        assert review.get('language','en')==language, 'Tutorial language differs from requested review'
+        return review
     except (AssertionError,FileNotFoundError,KeyError,json.JSONDecodeError):
-        subprocess.run([sys.executable,__file__,'--output',str(output),'--video-only','--short','--keep-staging'],check=True)
+        subprocess.run([sys.executable,__file__,'--output',str(output),'--video-only','--short','--keep-staging','--language',language],check=True)
         return load_review_for_binding(output,project,True)
 
 
@@ -235,6 +238,7 @@ def remove_old_review(output, screenshots, video_only):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--language',choices=['en','zh-Hans'],default='en',help='Language for UI, authored narration and assistant replies')
     parser.add_argument('--associate-apk',action='store_true',help='Attach the qualified APK to existing unchanged video-only media without re-recording')
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
     parser.add_argument('--short',action='store_true',help='Create tutorial-walkthrough.mp4: paced complete tutorial and normal home menu, without the external Menu button; preserves extended walkthrough; requires --video-only')
@@ -282,7 +286,7 @@ def main():
     project=Path('clients/unity').resolve()
     tutorial=None
     if not args.short:
-        tutorial=ensure_tutorial_review(output,project)
+        tutorial=ensure_tutorial_review(output,project,args.language)
     stage = builds / ('tutorial-review-capture' if args.short else 'review-capture')
     if stage.exists() and not args.reuse_capture:
         raise RuntimeError(f'Capture staging already exists; inspect its owner before reusing: {stage}')
@@ -304,7 +308,7 @@ def main():
     if not args.reuse_capture:
         (stage/'runtime-identity.json').write_text(json.dumps(original_runtime,indent=2)+'\n')
         inventory = helper.snapshot(project, stage / 'source-backup')
-        environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage))
+        environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage), RERUN_XR_UI_LANGUAGE=args.language)
         environment.pop('RERUN_XR_NATURAL_PLAYTHROUGH',None)
         if args.short:environment['RERUN_XR_SHORT_REVIEW']='1'
         else:environment.pop('RERUN_XR_SHORT_REVIEW',None)
@@ -331,7 +335,8 @@ def main():
         assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
         assert len(frames) >= 100 and len(capture['chapters']) >= 7, 'Walkthrough sections are incomplete'
         example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
-        titles={entry['id']:entry['title'] for entry in example_index['recordings']}
+        translations=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Localization/zh-Hans.json').read_text()) if args.language=='zh-Hans' else {}
+        titles={entry['id']:translations.get(entry['title'],entry['title']) for entry in example_index['recordings']}
         for intro_stage,identity in [(9,'go2-moving'),(12,'arkit-scenes'),(14,'urdf'),(16,'dicom-mri')]:
             introductions=[frame for frame in frames if frame.get('menu_stage')==intro_stage and frame.get('step')=='Robot']
             assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
@@ -350,7 +355,7 @@ def main():
     video.replace(output/names['video']);video=output/names['video']
     for name in ('narration.json','narration-stem.f32','narration-verification.json'):shutil.copy2(stage/name,review_meta_path(output,names[name],write=True))
     if args.video_only:
-        review=dict(video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
+        review=dict(language=args.language,video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         review.update(review_layout(output))
         review.update(video_file=names['video'],runtime_metadata=names['runtime'],capture_profile='paced-complete-tutorial/1' if args.short else 'extended-review/1')
         if tutorial is not None:review['tutorial_video_sha256']=tutorial['video_sha256']
@@ -409,7 +414,7 @@ def main():
     qualification = json.loads((audit / 'bundled-apk.json').read_text())
     assert digest(apk) == qualification['apk_sha256']
     write_review_json(output,'qualified-runtime.json',original_runtime)
-    review = dict(created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),capture='Unity production rendering with scripted interactions; not physical-headset footage',
+    review = dict(language=args.language,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),capture='Unity production rendering with scripted interactions; not physical-headset footage',
                   commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), apk=str(apk),
                   apk_sha256=qualification['apk_sha256'], duration_seconds=round(total, 2), frame_count=len(frames),
                   chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, _, caption in selected],

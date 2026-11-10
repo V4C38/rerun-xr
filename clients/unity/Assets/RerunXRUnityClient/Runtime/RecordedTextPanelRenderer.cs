@@ -44,10 +44,10 @@ namespace RerunXR.Presentation
                 text.rectTransform.anchoredPosition=new Vector2(0,145-i*(logMode?24:32));text.rectTransform.sizeDelta=new Vector2(688,logMode?24:32);texts.Add(text);
             }
             for(int i=0;i<4;i++)controls.Add(RerunPanelChrome.Surface(transform,"Recorded text control",FooterButtonRect(i),theme.title,theme.radiusChip));
-            footerCaptions.Add(RerunPanelChrome.Label(transform,"Previous",FooterButtonRect(0),theme,18));
-            footerCaptions.Add(RerunPanelChrome.Label(transform,"Next",FooterButtonRect(1),theme,18));
-            thirdControl=RerunPanelChrome.Label(transform,logMode?"Severity":"Page up",FooterButtonRect(2),theme,18);
-            footerCaptions.Add(RerunPanelChrome.Label(transform,logMode?"Search":"Page down",FooterButtonRect(3),theme,18));
+            footerCaptions.Add(RerunPanelChrome.Label(transform,UiLocalization.Text("Previous"),FooterButtonRect(0),theme,18));
+            footerCaptions.Add(RerunPanelChrome.Label(transform,UiLocalization.Text("Next"),FooterButtonRect(1),theme,18));
+            thirdControl=RerunPanelChrome.Label(transform,logMode?UiLocalization.Text("Severity"):UiLocalization.Text("Page up"),FooterButtonRect(2),theme,18);
+            footerCaptions.Add(RerunPanelChrome.Label(transform,logMode?UiLocalization.Text("Search"):UiLocalization.Text("Page down"),FooterButtonRect(3),theme,18));
             if(logMode){
                 var go=new GameObject("Recorded log search",typeof(RectTransform),typeof(CanvasRenderer),typeof(Image),typeof(TMP_InputField));go.transform.SetParent(transform,false);go.GetComponent<Image>().color=theme.dataWell;
                 var rt=go.GetComponent<RectTransform>();rt.anchoredPosition=SearchRect.center;rt.sizeDelta=SearchRect.size;searchField=go.GetComponent<TMP_InputField>();
@@ -62,17 +62,17 @@ namespace RerunXR.Presentation
         public void FinishRequest(ulong request,bool retry)
         {if(request!=PendingRequest)return;RequestInFlight=false;RetryCanceledRequest=retry;}
         void SetDocumentMode(bool readme){IsReadme=readme;rows=new RecycledRows(readme?7:10);if(!readme)GetComponent<ReadmeMediaPreview>()?.SetDocument("");}
-        public void ShowDiagnostic(string text){SetDocumentMode(false);documents=null;documentText=text;document=DocumentLines.Build(text,false);rows.SetCount(document.Length);Redraw();chrome.Metadata.text="Source diagnostic";}
-        public void ClearDocument(){SetDocumentMode(false);documents=null;documentText=null;document=Array.Empty<string>();rows.SetCount(0);Redraw();chrome.Metadata.text="No document at cursor";}
+        public void ShowDiagnostic(string text){SetDocumentMode(false);documents=null;documentText=text;document=DocumentLines.Build(text,false);rows.SetCount(document.Length);Redraw();chrome.Metadata.text=UiLocalization.Text("Source diagnostic");}
+        public void ClearDocument(){SetDocumentMode(false);documents=null;documentText=null;document=Array.Empty<string>();rows.SetCount(0);Redraw();chrome.Metadata.text=UiLocalization.Text("No document at cursor");}
         string WrapDocument(string value)
         {
             var result=new System.Text.StringBuilder();
             foreach(var line in value.Split('\n')){int column=0;foreach(var word in line.Split(' ')){if(column+word.Length>(IsReadme?40:54)&&column>0){result.Append('\n');column=0;}if(column>0){result.Append(' ');column++;}result.Append(word);column+=word.Length;}result.Append('\n');}return result.ToString();
         }
         public void Apply(RecordedDocument value){if(logs)return;bool readme=(value.EntityPath??"").IndexOf("readme",StringComparison.OrdinalIgnoreCase)>=0;if(documentText==value.Text&&documentType==value.MediaType&&IsReadme==readme)return;SetDocumentMode(readme);documents=null;documentText=value.Text;documentType=value.MediaType;GetComponent<ReadmeMediaPreview>()?.SetDocument("");
-            document=DocumentLines.Build(WrapDocument(IsReadme?value.Text:value.Text),value.MediaType=="text/markdown");rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.EntityPath+(value.Truncated?" · truncated":"");}
-        public void ApplyDocuments(IEnumerable<DocumentSource> sources){if(logs)return;var value=new DocumentCollection(sources);if(documents!=null&&documentText==value.Text&&documents.SourceIds.Length==value.SourceIds.Length){bool same=true;for(int i=0;i<value.SourceIds.Length;i++)same&=documents.SourceIds[i]==value.SourceIds[i]&&documents.Rows[i]==value.Rows[i];if(same)return;}if(IsReadme)SetDocumentMode(false);documents=value;documentText=value.Text;documentType="recorded multi-source documents";document=value.Rows;rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.SourceCount+" source documents"+(value.TruncatedSources>0?" · "+value.TruncatedSources+" truncated":"");}
-        void BackToLogs(){detailMode=false;rows.SetCount(page?.Rows.Length??0);rows.Scroll(-int.MaxValue);thirdControl.text="Severity";Redraw();}
+            document=DocumentLines.Build(WrapDocument(IsReadme?value.Text:value.Text),value.MediaType=="text/markdown");rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.EntityPath+(value.Truncated?UiLocalization.Text(" · truncated"):"");}
+        public void ApplyDocuments(IEnumerable<DocumentSource> sources){if(logs)return;var value=new DocumentCollection(sources);if(documents!=null&&documentText==value.Text&&documents.SourceIds.Length==value.SourceIds.Length){bool same=true;for(int i=0;i<value.SourceIds.Length;i++)same&=documents.SourceIds[i]==value.SourceIds[i]&&documents.Rows[i]==value.Rows[i];if(same)return;}if(IsReadme)SetDocumentMode(false);documents=value;documentText=value.Text;documentType="recorded multi-source documents";document=value.Rows;rows.SetCount(document.Length);Redraw();chrome.Metadata.text=value.SourceCount+UiLocalization.Text(" source documents")+(value.TruncatedSources>0?" · "+value.TruncatedSources+UiLocalization.Text(" truncated"):"");}
+        void BackToLogs(){detailMode=false;rows.SetCount(page?.Rows.Length??0);rows.Scroll(-int.MaxValue);thirdControl.text=UiLocalization.Text("Severity");Redraw();}
         void Redraw(){
             chrome.GetComponent<PanelWindowController>().SetBackAction(detailMode?(Action)BackToLogs:null);
             foreach(var control in controls)control.gameObject.SetActive(!IsReadme);foreach(var label in footerCaptions)label.gameObject.SetActive(!IsReadme);thirdControl.gameObject.SetActive(!IsReadme);
@@ -83,7 +83,7 @@ namespace RerunXR.Presentation
                 else{text.richText=true;text.text=document[index];text.color=theme.text;text.fontSize=logs?theme.Size(theme.smallSize):22;text.rectTransform.anchoredPosition=new Vector2(0,145-slot*(logs?24:32));text.rectTransform.sizeDelta=new Vector2(688,logs?24:32);if(IsReadme){bool heading=document[index].Contains("<b>");text.fontSize=heading?33:27.5f;text.rectTransform.anchoredPosition=new Vector2(0,145-slot*46);text.rectTransform.sizeDelta=new Vector2(688,46);}}
             }
             if(detailMode)chrome.Metadata.text=detailRow.Level+" · "+detailRow.EntityPath+" · "+detailRow.Time;
-            else if(logs)chrome.Metadata.text=Severity+" · "+(page==null?"waiting":page.Rows.Length+" recorded rows")+(Search.Length==0?"":" · "+Search);
+            else if(logs)chrome.Metadata.text=Severity+" · "+(page==null?UiLocalization.Text("waiting"):page.Rows.Length+UiLocalization.Text(" recorded rows"))+(Search.Length==0?"":" · "+Search);
         }
         Color LevelColor(string value)=>value=="ERROR"||value=="CRITICAL"?new Color(1,.35f,.3f):value=="WARN"?new Color(1,.75f,.3f):value=="DEBUG"||value=="TRACE"?theme.textSubdued:theme.text;
         public bool RaycastDistance(Ray ray,out float distance){distance=0;return Interactive&&new Plane(transform.forward,transform.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&RerunPanelChrome.Bounds(chrome.PanelSize).Contains((Vector2)transform.InverseTransformPoint(ray.GetPoint(distance)));}
@@ -98,9 +98,9 @@ namespace RerunXR.Presentation
             if(control>=0){
                 if(control==0){if(rows.First>0){rows.Scroll(-rows.Capacity);Redraw();}else if(logs&&!detailMode&&page!=null&&page.HasBefore&&page.Rows.Length>0)Request(page.Rows[0],true);}
                 else if(control==1){if(rows.First+rows.Capacity<rows.Count){rows.Scroll(rows.Capacity);Redraw();}else if(logs&&!detailMode&&page!=null&&page.HasAfter&&page.Rows.Length>0)Request(page.Rows[page.Rows.Length-1],false);}
-                else if(control==2){if(detailMode){detailMode=false;rows.SetCount(page?.Rows.Length??0);rows.Scroll(-int.MaxValue);thirdControl.text="Severity";Redraw();}else if(logs){Severity=severities[(Array.IndexOf(severities,Severity)+1)%severities.Length];Request(null,false);}else{rows.Scroll(-rows.Capacity);Redraw();}}
+                else if(control==2){if(detailMode){detailMode=false;rows.SetCount(page?.Rows.Length??0);rows.Scroll(-int.MaxValue);thirdControl.text=UiLocalization.Text("Severity");Redraw();}else if(logs){Severity=severities[(Array.IndexOf(severities,Severity)+1)%severities.Length];Request(null,false);}else{rows.Scroll(-rows.Capacity);Redraw();}}
                 else if(logs)searchField.ActivateInputField();else{rows.Scroll(rows.Capacity);Redraw();}
-            }else if(logs&&SearchRect.Contains(local))searchField.ActivateInputField();else if(logs&&!detailMode&&page!=null){int slot=(int)((157-local.y)/(logs?24:32));if(slot>=0&&slot<rows.Capacity){int index=rows.SourceIndex(slot);if(index>=0){detailRow=page.Rows[index];SelectionRequested?.Invoke(new PresentationKey(ViewId,detailRow.EntityIndex));document=DocumentLines.Build(detailRow.Text,false);detailMode=true;rows.SetCount(document.Length);rows.Scroll(-int.MaxValue);thirdControl.text="Severity";Redraw();}}}
+            }else if(logs&&SearchRect.Contains(local))searchField.ActivateInputField();else if(logs&&!detailMode&&page!=null){int slot=(int)((157-local.y)/(logs?24:32));if(slot>=0&&slot<rows.Capacity){int index=rows.SourceIndex(slot);if(index>=0){detailRow=page.Rows[index];SelectionRequested?.Invoke(new PresentationKey(ViewId,detailRow.EntityIndex));document=DocumentLines.Build(detailRow.Text,false);detailMode=true;rows.SetCount(document.Length);rows.Scroll(-int.MaxValue);thirdControl.text=UiLocalization.Text("Severity");Redraw();}}}
             else if(!logs&&documents!=null){int slot=(int)((157-local.y)/(logs?24:32));if(slot>=0&&slot<rows.Capacity){int index=rows.SourceIndex(slot);if(index>=0)SelectionRequested?.Invoke(new PresentationKey(ViewId,documents.SourceIds[index]));}}
         }
         public void Release(){illustrated?.Release();Captured=false;chrome?.SetState(false,false);}

@@ -34,16 +34,16 @@ namespace RerunXR.Presentation
             var go=new GameObject("DimOS teleoperation",typeof(RectTransform),typeof(Canvas));
             go.transform.SetParent(transform,false);panel=go.GetComponent<RectTransform>();panel.sizeDelta=Full.size;
             canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
-            var chrome=go.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"DimOS teleop",panel.sizeDelta);
-            toggle=ControlHover.Button(RerunPanelChrome.Label(panel,"Collapse",Close,theme,16),theme);
-            var stop=ControlHover.Button(RerunPanelChrome.Label(panel,"STOP",EmergencyStop,theme,16),theme);stop.color=theme.error;
+            var chrome=go.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,UiLocalization.Text("DimOS teleop"),panel.sizeDelta);
+            toggle=ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("Collapse"),Close,theme,16),theme);
+            var stop=ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("STOP"),EmergencyStop,theme,16),theme);stop.color=theme.error;
             status=RerunPanelChrome.Label(panel,"",new Rect(-276,110,420,60),theme,16);
             ControlHover.Bind(RerunPanelChrome.Surface(panel,"Joystick",Stick,theme.title,100),theme);
             thumb=RerunPanelChrome.Surface(panel,"Joystick position",new Rect(-14,-24,28,28),theme.selection,14).rectTransform;
-            goal=ControlHover.Button(RerunPanelChrome.Label(panel,"Select a goal, then send explicitly",Goal,theme,16),theme);
+            goal=ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("Select a goal, then send explicitly"),Goal,theme,16),theme);
             var closed=new GameObject("Open DimOS teleoperation",typeof(RectTransform),typeof(Canvas));closed.transform.SetParent(transform,false);
             collapsed=closed.GetComponent<RectTransform>();collapsedCanvas=closed.GetComponent<Canvas>();collapsedCanvas.renderMode=RenderMode.WorldSpace;
-            closed.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Teleop · tap to open",new Vector2(440,70));
+            closed.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,UiLocalization.Text("Teleop · tap to open"),new Vector2(440,70));
             panelMotion=go.AddComponent<MotionSystem>();panelMotion.theme=theme;panelMotion.ConfigureChoreography(MotionRole.Wrist);
             collapsedMotion=closed.AddComponent<MotionSystem>();collapsedMotion.theme=theme;collapsedMotion.ConfigureChoreography(MotionRole.Wrist);
             panelFade=go.AddComponent<CanvasGroup>();collapsedFade=closed.AddComponent<CanvasGroup>();
@@ -53,11 +53,11 @@ namespace RerunXR.Presentation
         public void SetAvailable(bool value,string reason,bool isConfigured=true)
         {
             if(available&&!value)Release();available=value;configured=isConfigured;
-            if(status!=null)status.text=value?"Ready · hold to drive":reason??"Disconnected";
+            if(status!=null)status.text=value?UiLocalization.Text("Ready · hold to drive"):reason??"Disconnected";
         }
         public void SetResult(bool ok,string reason)
         {
-            if(status!=null)status.text=ok?"Command delivered":reason??"Command failed";
+            if(status!=null)status.text=ok?UiLocalization.Text("Command delivered"):reason??UiLocalization.Text("Command failed");
             if(!ok)Release();
         }
         public void Release()

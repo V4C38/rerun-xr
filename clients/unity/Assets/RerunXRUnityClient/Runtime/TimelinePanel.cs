@@ -80,20 +80,20 @@ namespace RerunXR.Presentation
             font = theme.BodyFont;
             if(CompactWrist){InitializeWrist();return;}
             GetComponent<RectTransform>().sizeDelta = PanelSize;
-            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,"REPLAY",PanelSize);
+            chrome=gameObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Play,UiLocalization.Text("REPLAY"),PanelSize);
             timeline = chrome.Title;
             networkButton=Surface("Network bitrate",NetworkRect,theme.title);networkText=Label("Network bitrate text","Net:120 Mbps",NetworkRect,18,TextAnchor.MiddleCenter);
-            connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text","Connect",ConnectRect,18,TextAnchor.MiddleCenter);
+            connectButton=Surface("Connect host",ConnectRect,theme.title);Label("Connect host text",UiLocalization.Text("Connect"),ConnectRect,18,TextAnchor.MiddleCenter);
             viewsButton = Surface("Show all views", ViewsRect, theme.title); RerunPanelChrome.Icon(transform,PanelIcon.Visible,new Rect(ViewsRect.center.x-14,ViewsRect.center.y-14,28,28),theme.text);
-            reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text","Reduced motion: off",ReducedRect,18,TextAnchor.MiddleCenter);
-            var captions=new[]{"Fit","All"};
+            reduced=Surface("Reduced motion",ReducedRect,theme.title);reducedText=Label("Reduced motion text",UiLocalization.Text("Reduced motion: off"),ReducedRect,18,TextAnchor.MiddleCenter);
+            var captions=new[]{UiLocalization.Text("Fit"),UiLocalization.Text("All")};
             for(int i=0;i<NavigationActions.Length;i++){var rect=NavigationRect(NavigationActions[i]);navigationRects.Add(NavigationActions[i],rect);navigationFills[NavigationActions[i]]=Surface("Timeline "+NavigationActions[i],rect,theme.title);Label("Timeline "+NavigationActions[i]+" text",captions[i],rect,18,TextAnchor.MiddleCenter);}
             time = Label("Time", "", TimeRect, 18, TextAnchor.MiddleRight);
             time.font=theme.MonoFont;
-            play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+12,PlayRect.center.y-12,24,24),theme.textStrong); playText = Label("Play text", "Play", new Rect(PlayRect.x+42,PlayRect.y,PlayRect.width-46,PlayRect.height), 18, TextAnchor.MiddleCenter);
+            play = Surface("Play pause", PlayRect, theme.title); playIcon=RerunPanelChrome.Icon(transform,PanelIcon.Play,new Rect(PlayRect.x+12,PlayRect.center.y-12,24,24),theme.textStrong); playText = Label("Play text", UiLocalization.Text("Play"), new Rect(PlayRect.x+42,PlayRect.y,PlayRect.width-46,PlayRect.height), 18, TextAnchor.MiddleCenter);
             loop=Surface("Loop recording",LoopRect,theme.title);InfinityGraphic.Add(transform,RerunPanelChrome.Inset(LoopRect,16),theme.text);
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 18, TextAnchor.MiddleCenter);
-            follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text","Live",FollowRect,18,TextAnchor.MiddleCenter);
+            follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text",UiLocalization.Text("Live"),FollowRect,18,TextAnchor.MiddleCenter);
             status = Label("Status", "", StatusRect, 18);
             InitializeRail(RailRect);
             var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
@@ -110,31 +110,31 @@ namespace RerunXR.Presentation
             if (owner == null) return;
             if(Layers==null&&layerHidden.Count>0){foreach(var item in layerHidden)if(item.Key!=null)item.Key.SetActive(item.Value);layerHidden.Clear();}
             if(CompactWrist){RefreshWrist();return;}
-            if(Layers is TensorPanelRenderer layer){timeline.text="MRI layers";time.text="Layer "+(layer.LayerIndex+1)+" / "+layer.LayerCount;status.text="Drag to explore the volume";foreach(var graphic in GetComponentsInChildren<Graphic>(true)){if(graphic.transform.parent==transform&&graphic.rectTransform.anchoredPosition.y>=20&&graphic.rectTransform.anchoredPosition.y<=80){if(!layerHidden.ContainsKey(graphic.gameObject))layerHidden.Add(graphic.gameObject,graphic.gameObject.activeSelf);graphic.gameObject.SetActive(false);}}densityGraph.gameObject.SetActive(false);requestedThumb.gameObject.SetActive(false);presentedThumb.gameObject.SetActive(false);float fraction=layer.LayerCount<=1?0:layer.LayerIndex/(float)(layer.LayerCount-1);SetRect(fill.rectTransform,new Rect(railBounds.x,railBounds.center.y-3,railBounds.width*fraction,6));SetRect(thumb.rectTransform,new Rect(railBounds.x+railBounds.width*fraction-1,railBounds.center.y-20,2,40));return;}
+            if(Layers is TensorPanelRenderer layer){timeline.text=UiLocalization.Text("MRI layers");time.text=UiLocalization.Text("Layer ")+(layer.LayerIndex+1)+" / "+layer.LayerCount;status.text=UiLocalization.Text("Drag to explore the volume");foreach(var graphic in GetComponentsInChildren<Graphic>(true)){if(graphic.transform.parent==transform&&graphic.rectTransform.anchoredPosition.y>=20&&graphic.rectTransform.anchoredPosition.y<=80){if(!layerHidden.ContainsKey(graphic.gameObject))layerHidden.Add(graphic.gameObject,graphic.gameObject.activeSelf);graphic.gameObject.SetActive(false);}}densityGraph.gameObject.SetActive(false);requestedThumb.gameObject.SetActive(false);presentedThumb.gameObject.SetActive(false);float fraction=layer.LayerCount<=1?0:layer.LayerIndex/(float)(layer.LayerCount-1);SetRect(fill.rectTransform,new Rect(railBounds.x,railBounds.center.y-3,railBounds.width*fraction,6));SetRect(thumb.rectTransform,new Rect(railBounds.x+railBounds.width*fraction-1,railBounds.center.y-20,2,40));return;}
             densityGraph.gameObject.SetActive(true);
             var definition = owner.Session?.ActiveTimeline;
-            timeline.text = definition == null ? "Timeline" : "Timeline · "+(definition.IsNavigation?definition.navigation.label:definition.name);
-            time.text = definition == null ? "" : definition.IsNavigation?"No recorded temporal samples":definition.time_type == "temporal"
+            timeline.text = definition == null ? UiLocalization.Text("Timeline") : UiLocalization.Text("Timeline · ")+(definition.IsNavigation?definition.navigation.label:definition.name);
+            time.text = definition == null ? "" : definition.IsNavigation?UiLocalization.Text("No recorded temporal samples"):definition.time_type == "temporal"
                 ? "+" + (((decimal)owner.Session.Timeline.Current.t-definition.range[0])/1_000_000_000m).ToString("0.000", CultureInfo.InvariantCulture) + " s"
                 : "tick " + owner.Session.Timeline.Current.t.ToString("N0", CultureInfo.InvariantCulture);
-            status.text=owner.Session==null?"":owner.Session.Scene.Representations.Select(e=>e.entity_idx).Distinct().Count()+" entities";
+            status.text=owner.Session==null?"":owner.Session.Scene.Representations.Select(e=>e.entity_idx).Distinct().Count()+UiLocalization.Text(" entities");
             if(owner.LoadStatusText.Length>0)status.text+=" · "+owner.LoadStatusText;
             networkText.text=owner.NetworkButtonText;networkButton.color=Tint(Control.Network);
             status.color=owner.LoadReduced?theme.warning:theme.text;
             var playbackRequested=owner.TimelinePlayingIntent;
-            playText.text = definition?.IsNavigation==true?"Static":playbackRequested ? "Pause" : "Play";
+            playText.text = definition?.IsNavigation==true?UiLocalization.Text("Static"):playbackRequested ? UiLocalization.Text("Pause") : UiLocalization.Text("Play");
             playIcon.sprite=theme.Icon(playbackRequested?PanelIcon.Pause:PanelIcon.Play);
-            reducedText.text=owner.ReducedMotion?"Reduced motion: on":"Reduced motion: off";
+            reducedText.text=owner.ReducedMotion?UiLocalization.Text("Reduced motion: on"):UiLocalization.Text("Reduced motion: off");
             reduced.color=owner.ReducedMotion?theme.selection:Tint(Control.Reduced);
             chrome.SetState(hover!=Control.None,Captured);
-            speedText.text = definition?.IsNavigation==true?"UI only":(owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
+            speedText.text = definition?.IsNavigation==true?UiLocalization.Text("UI only"):(owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
-            followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?"Live ✓":"Live";follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
+            followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?UiLocalization.Text("Live ✓"):UiLocalization.Text("Live");follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
             foreach(var item in navigationFills)item.Value.color=Tint(item.Key);
             loop.color=owner.TimelineLoopEnabled?theme.selection:Tint(Control.Loop);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             RefreshRail();var requested=owner.RequestedCursor;
-            if(requested.HasValue)status.text="Seeking… "+status.text;
+            if(requested.HasValue)status.text=UiLocalization.Text("Seeking… ")+status.text;
             if(definition!=null&&definition.time_type=="temporal")
             {
                 try{var date=System.DateTimeOffset.FromUnixTimeMilliseconds(owner.Session.Timeline.Current.t/1000000);time.text=date.ToLocalTime().ToString("HH:mm:ss",CultureInfo.InvariantCulture)+" · "+time.text;}
@@ -157,7 +157,7 @@ namespace RerunXR.Presentation
             var data=owner.Session.Densities[definition.name];
             var selected=densityHighlight.HasValue&&highlightTimeline==definition.name?densityHighlight.Value:owner.NavigationBounds;
             densityGraph.Configure(data,selected,new Rect(RailRect.x,RailRect.center.y-18,RailRect.width,36),theme,owner.NavigationBounds);
-            chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+" source rows"+(owner.HasAudioNavigation?" · derived audio extent":"");
+            chrome.Metadata.text=data.TotalCount.ToString("N0",CultureInfo.InvariantCulture)+UiLocalization.Text(" source rows")+(owner.HasAudioNavigation?UiLocalization.Text(" · derived audio extent"):"");
         }
         void RefreshActivity(TimelineDefinition definition)
         {

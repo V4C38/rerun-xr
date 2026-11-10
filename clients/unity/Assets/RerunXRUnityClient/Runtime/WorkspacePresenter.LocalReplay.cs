@@ -40,7 +40,7 @@ namespace RerunXR.Presentation
             RerunXRSession owner = null;
             try
             {
-                Status = "Checking local recording…";
+                Status = UiLocalization.Text("Checking local recording…");
                 var supported = LocalPackageFeatures();
                 var manifest = await Task.Run(() =>
                 {
@@ -51,9 +51,9 @@ namespace RerunXR.Presentation
                 if(example!=null&&manifest.Identity!=example.ManifestIdentity)throw new InvalidDataException("Example metadata does not match the selected recording");
                 if (!manifest.Complete && !allowDiagnostics) throw new InvalidDataException("This recording is an incomplete development export");
                 store = new LocalPackageStore(path, manifest);
-                await store.VerifyAsync(opening.Token,value=>{if(!opening.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.4f+.4f*(float)value,"Checking recording");});
+                await store.VerifyAsync(opening.Token,value=>{if(!opening.IsCancellationRequested)ConnectionWizard?.ReportOpeningProgress(.4f+.4f*(float)value,UiLocalization.Text("Checking recording"));});
                 opening.Token.ThrowIfCancellationRequested();
-                ConnectionWizard?.ReportOpeningProgress(.8f,"Preparing replay");
+                ConnectionWizard?.ReportOpeningProgress(.8f,UiLocalization.Text("Preparing replay"));
                 DerivedPosePlot posePlot=null;
                 var poseFile=store.Manifest.Files.Values.SingleOrDefault(file=>file.Path=="presentation/camera-position.json");
                 if(poseFile!=null){if(poseFile.Length>1024*1024)throw new InvalidDataException("Camera plot exceeds bound");posePlot=new DerivedPosePlot(JObject.Parse(System.Text.Encoding.UTF8.GetString(await store.ReadAsync(poseFile.Id,0,(int)poseFile.Length,opening.Token))));}
@@ -78,8 +78,8 @@ namespace RerunXR.Presentation
                 await localPreparationTask;
                 if (Session != owner) throw new OperationCanceledException(opening.Token);
                 UpdateLocalSuspension();
-                ConnectionWizard?.ReportOpeningProgress(.9f,"Preparing first frame");
-                Status = "Preparing local recording…";
+                ConnectionWizard?.ReportOpeningProgress(.9f,UiLocalization.Text("Preparing first frame"));
+                Status = UiLocalization.Text("Preparing local recording…");
                 dirty = true;
             }
             catch

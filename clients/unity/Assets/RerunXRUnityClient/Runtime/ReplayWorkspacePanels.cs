@@ -84,11 +84,11 @@ namespace RerunXR.Presentation
         public Rect SourceResetRect(int row){var rect=SourceRowRect(row);return new Rect(336,rect.y,40,rect.height);}
         public bool SplatControlsVisible=>splatControls;
         readonly List<CameraActionGraphic> cameraFocusIcons=new List<CameraActionGraphic>();
-        public void SetSplatControls(int count,int degree,bool visible){if(selectionDetails==null)return;bool changed=splatControls!=visible;splatControls=visible;foreach(var node in splatControlNodes)node.SetActive(visible);splatDensityLabel.text=$"Density: {count/1000f:0.#}k";splatDegreeLabel.text=$"SH degree: {degree}";if(changed)Relayout();}
+        public void SetSplatControls(int count,int degree,bool visible){if(selectionDetails==null)return;bool changed=splatControls!=visible;splatControls=visible;foreach(var node in splatControlNodes)node.SetActive(visible);splatDensityLabel.text=UiLocalization.Format("Density: {0:0.#}k",count/1000f);splatDegreeLabel.text=UiLocalization.Format("SH degree: {0}",degree);if(changed)Relayout();}
 
         public event Action<int> RateStepRequested;
         public string SelectionDetailsText=>selectionDetails==null?"":selectionDetails.text;
-        public void SetSelectionDetails(string text,int cap,bool enabled,bool fixedQuality=false){if(selectionDetails==null)return;selectionDetails.text=text??"Select a source";bool changed=rateEnabled!=enabled;capLabel.text=fixedQuality?"Fixed prepared quality":$"CLASS cap: {cap} Hz";rateEnabled=enabled;capLabel.gameObject.SetActive(enabled);capMinus.gameObject.SetActive(enabled);capPlus.gameObject.SetActive(enabled);capLabel.color=enabled?theme.text:theme.textSubdued;capMinus.color=capPlus.color=enabled?theme.panel:theme.title;if(changed)Relayout();}
+        public void SetSelectionDetails(string text,int cap,bool enabled,bool fixedQuality=false){if(selectionDetails==null)return;selectionDetails.text=text??UiLocalization.Text("Select a source");bool changed=rateEnabled!=enabled;capLabel.text=fixedQuality?UiLocalization.Text("Fixed prepared quality"):UiLocalization.Format("CLASS cap: {0} Hz",cap);rateEnabled=enabled;capLabel.gameObject.SetActive(enabled);capMinus.gameObject.SetActive(enabled);capPlus.gameObject.SetActive(enabled);capLabel.color=enabled?theme.text:theme.textSubdued;capMinus.color=capPlus.color=enabled?theme.panel:theme.title;if(changed)Relayout();}
         RerunTheme theme;
         string filter="",recordingId="";
         int offset,hoverRow=-1,hoverView=-1;
@@ -126,19 +126,19 @@ namespace RerunXR.Presentation
         public void Initialize(RerunTheme colors)
         {
             OnEnable();theme=colors;var root=new GameObject("Recorded entity browser",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);
-            tree=root.GetComponent<RectTransform>();root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Recorded entities",browserDimensions);
+            tree=root.GetComponent<RectTransform>();root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;chrome=root.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,UiLocalization.Text("Recorded entities"),browserDimensions);
             var window=root.GetComponent<PanelWindowController>();window.CanClose=false;window.ResizeContent=ResizeBrowser;
-            Caption("Windows",()=>new Rect(Left,browserDimensions.y/2-124,InnerWidth-160,60),20);
+            Caption(UiLocalization.Text("Windows"),()=>new Rect(Left,browserDimensions.y/2-124,InnerWidth-160,60),20);
             previousViewFill=ButtonSlot("Previous windows","<",()=>CurrentPreviousViews,out previousViews);nextViewFill=ButtonSlot("Next windows",">",()=>CurrentNextViews,out nextViews);
             var divider=RerunPanelChrome.Surface(tree,"Windows subsection divider",new Rect(Left,browserDimensions.y/2-272,InnerWidth,1),theme.stroke);Slot(divider,()=>new Rect(Left,browserDimensions.y/2-272,InnerWidth,1));
             emptyList=Caption("",()=>new Rect(Left,ListBottom+20,InnerWidth,Mathf.Max(60,RowTop-ListBottom-40)),22);emptyList.alignment=TextAnchor.MiddleCenter;
             Slot(RerunPanelChrome.Surface(tree,"Selection details card",At(24,80),theme.title,theme.radiusWell),()=>At(24,80));
-            selectedCamera=ButtonSlot("Look through camera","Camera",()=>CurrentCamera,out var cameraLabel);ControlHover.Bind(selectedCamera,theme);
-            selectionDetails=Caption("Select a source for delivered / source values",()=>At(24,80));
-            capLabel=Caption("CLASS cap",()=>new Rect(Left,-browserDimensions.y/2+216,InnerWidth-144,60),16);
+            selectedCamera=ButtonSlot(UiLocalization.Text("Look through camera"),UiLocalization.Text("Camera"),()=>CurrentCamera,out var cameraLabel);ControlHover.Bind(selectedCamera,theme);
+            selectionDetails=Caption(UiLocalization.Text("Select a source for delivered / source values"),()=>At(24,80));
+            capLabel=Caption(UiLocalization.Text("CLASS cap"),()=>new Rect(Left,-browserDimensions.y/2+216,InnerWidth-144,60),16);
             capMinus=ButtonSlot("Decrease class cap","−",()=>new Rect(browserDimensions.x/2-160,-browserDimensions.y/2+216,60,60),out _);
             capPlus=ButtonSlot("Increase class cap","+",()=>new Rect(browserDimensions.x/2-92,-browserDimensions.y/2+216,60,60),out _);
-            splatDensityLabel=Caption("Density",()=>new Rect(Left,-browserDimensions.y/2+284,154,60),16);splatDegreeLabel=Caption("SH degree",()=>new Rect(0,-browserDimensions.y/2+284,136,60),16);
+            splatDensityLabel=Caption(UiLocalization.Text("Density"),()=>new Rect(Left,-browserDimensions.y/2+284,154,60),16);splatDegreeLabel=Caption(UiLocalization.Text("SH degree"),()=>new Rect(0,-browserDimensions.y/2+284,136,60),16);
             // These source quality controls occupy their own footer row.
             splatDensityMinus=ButtonSlot("Decrease splat density","−",()=>new Rect(-210,-browserDimensions.y/2+284,60,60),out _);
             splatDensityPlus=ButtonSlot("Increase splat density","+",()=>new Rect(-142,-browserDimensions.y/2+284,60,60),out _);
@@ -271,8 +271,8 @@ namespace RerunXR.Presentation
                 visibilityIcons[i].sprite=theme.Icon(SourceVisible(row.Id)?PanelIcon.Visible:PanelIcon.Hidden);visibilityIcons[i].color=SourceVisible(row.Id)?theme.text:theme.textSubdued;
                 rowFills[i].color=selected.HasValue&&selected.Value.EntityIndex==row.Id?theme.selection:i==hoverRow?theme.hover:theme.title;
             }
-            foreach(var button in viewButtons)if(button.Fill.gameObject.activeSelf){button.Icon.sprite=theme.Icon(WindowShown(button.Id)?PanelIcon.Visible:PanelIcon.Hidden);button.Fill.color=hoverView==knownViews.IndexOf(button.Id)?theme.hover:theme.title;bool minimized=ViewWindow(button.Id)?.Minimized??false;button.Icon.color=minimized?theme.warning:theme.text;button.Label.text=ShortName(viewNames[button.Id])+(minimized?" (minimized)":"");}
-            emptyList.gameObject.SetActive(filtered.Count==0);emptyList.text=filter.Length==0?"No recorded entities at this time.":"No entries match this filter.";detail.text=hoverRow>=0&&offset+hoverRow<filtered.Count?filtered[offset+hoverRow].Reason:budgetNotice;
+            foreach(var button in viewButtons)if(button.Fill.gameObject.activeSelf){button.Icon.sprite=theme.Icon(WindowShown(button.Id)?PanelIcon.Visible:PanelIcon.Hidden);button.Fill.color=hoverView==knownViews.IndexOf(button.Id)?theme.hover:theme.title;bool minimized=ViewWindow(button.Id)?.Minimized??false;button.Icon.color=minimized?theme.warning:theme.text;button.Label.text=ShortName(viewNames[button.Id])+(minimized?UiLocalization.Text(" (minimized)"):"");}
+            emptyList.gameObject.SetActive(filtered.Count==0);emptyList.text=filter.Length==0?UiLocalization.Text("No recorded entities at this time."):UiLocalization.Text("No entries match this filter.");detail.text=hoverRow>=0&&offset+hoverRow<filtered.Count?filtered[offset+hoverRow].Reason:budgetNotice;
         }
         bool Hit(Transform surface,Rect bounds,bool visible,Ray ray,out float distance){distance=0;return visible&&surface.GetComponent<Canvas>().enabled&&PanelWindowController.AllowsContent(surface)&&new Plane(surface.forward,surface.position).Raycast(ray,out distance)&&distance>=0&&distance<=5&&bounds.Contains((Vector2)surface.InverseTransformPoint(ray.GetPoint(distance)));}
         bool TreeHit(Ray ray,out float distance)=>Hit(tree,CurrentBounds,BrowserVisible&&tree.GetComponent<CanvasGroup>().alpha>.8f,ray,out distance);

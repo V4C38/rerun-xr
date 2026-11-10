@@ -32,7 +32,7 @@ namespace RerunXR.Presentation
         {this.owner=owner;this.narrator=narrator;this.memory=memory;this.sources=sources;this.artifacts=artifacts;this.seeks=seeks;owner.AssistantHighlightGroupRemoved+=SourceGroupRemoved;}
         void SourceGroupRemoved(){if(sourceGroupMemoryId!=null)memory.InvalidateCurrentGroup(sourceGroupMemoryId);sourceGroupMemoryId=null;}
         public void Dispose(){if(owner!=null)owner.AssistantHighlightGroupRemoved-=SourceGroupRemoved;}
-        public string RegionLabel(string reference)=>regionLabels.TryGetValue(reference,out var label)?label:"Inferred anatomy";
+        public string RegionLabel(string reference)=>regionLabels.TryGetValue(reference,out var label)?label:UiLocalization.Text("Inferred anatomy");
         public void Reset()
         {pendingGroups.Clear();regionLabels.Clear();regionViews.Clear();displayedRegions.Clear();plotArtifactRef=plotViewId=pathArtifactRef=pathViewId=null;owner.ClearAssistantDataPlots();owner.ClearAssistantHighlightGroup();owner.ClearAssistantRegions();owner.ClearAssistantWorldPaths();}
         public JToken DecorateResult(AssistantToolContext context,string name,JObject arguments,JToken result)
@@ -77,7 +77,7 @@ namespace RerunXR.Presentation
             {
                 bool plot=request.Reference==plotArtifactRef;string view=plot?plotViewId:pathViewId;
                 if(plot?!owner.AssistantDataPlotPresented(view):!owner.AssistantWorldPathPresented(view))throw new NotSupportedException("Derived view is not currently presented");
-                var focus=new AssistantFocus(request.Reference,plot?"Recording plot":"Recorded path",plot?AssistantTargetKind.Ui:AssistantTargetKind.Entity,evidenceId:request.Reference);
+                var focus=new AssistantFocus(request.Reference,plot?UiLocalization.Text("Recording plot"):UiLocalization.Text("Recorded path"),plot?AssistantTargetKind.Ui:AssistantTargetKind.Entity,evidenceId:request.Reference);
                 if(!context.TryFocus(focus)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
                 shown=await owner.AssistantWaitForFrame(()=>plot?owner.AssistantDataPlotPresented(view):owner.AssistantWorldPathPresented(view),()=>context.IsCurrent,cancellation);
             }
@@ -110,7 +110,7 @@ namespace RerunXR.Presentation
                 foreach(var value in positions){if(value is not JArray p||p.Count!=3)throw new NotSupportedException("Invalid region vertex");vertices.Add(new Vector3((float)(double)p[0],(float)(double)p[1],(float)(double)p[2]));}
                 foreach(var value in faces){if(value is not JArray face||face.Count!=3||face.Any(index=>index.Type!=JTokenType.Integer))throw new NotSupportedException("Invalid region face");foreach(var index in face)triangles.Add((int)index);}
                 int number=displayedRegions.Count+1;string[] names={"blue","orange","green","red","purple","teal"};Color[] colors={new Color32(80,160,255,255),new Color32(255,173,75,255),new Color32(97,210,140,255),new Color32(255,105,120,255),new Color32(185,145,255,255),new Color32(75,205,205,255)};
-                string label=regionLabels.TryGetValue(regionRef,out var knownLabel)?knownLabel:"Inferred anatomy";
+                string label=regionLabels.TryGetValue(regionRef,out var knownLabel)?knownLabel:UiLocalization.Text("Inferred anatomy");
                 var focus=new AssistantFocus(regionRef,label,AssistantTargetKind.Region,evidenceId:request.Reference);
                 if(!context.TryFocus(focus)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
                 bool admitted=owner.ShowAssistantRegion(regionRef,source.Entity,vertices,triangles,colors[number-1],out var viewId,number.ToString(CultureInfo.InvariantCulture)+". "+label);
@@ -160,9 +160,9 @@ namespace RerunXR.Presentation
             else if(request.Kind==AssistantPresentationKind.ShowPlot)
             {
                 if(request.Reference==null||!artifacts.TryGet(request.Reference,out var data)||context.Snapshot.Recording==null)throw new NotSupportedException("No suitable registered plot artifact");var projection=AssistantPlotProjection.Create(data,context.Snapshot.Recording);
-                var focus=new AssistantFocus(request.Reference,"Recording plot",AssistantTargetKind.Ui,evidenceId:request.Reference);
+                var focus=new AssistantFocus(request.Reference,UiLocalization.Text("Recording plot"),AssistantTargetKind.Ui,evidenceId:request.Reference);
                 if(!context.TryFocus(focus)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
-                bool admitted=owner.ShowAssistantDataPlot("Recording evidence",projection.XLabel,projection.YLabel,projection.Points.Select(p=>new Vector2((float)p.X,(float)p.Y)).ToArray(),projection.Points.Select(p=>p.BreakBefore).ToArray(),out var viewId);
+                bool admitted=owner.ShowAssistantDataPlot(UiLocalization.Text("Recording evidence"),projection.XLabel,projection.YLabel,projection.Points.Select(p=>new Vector2((float)p.X,(float)p.Y)).ToArray(),projection.Points.Select(p=>p.BreakBefore).ToArray(),out var viewId);
                 try
                 {
                     if(admitted){narrator.SetAnchor(focus.Id,()=>owner.TryAssistantDataPlotBounds(viewId,out var bounds)?bounds.center:owner.view.transform.position+owner.view.transform.forward);shown=await owner.AssistantWaitForFrame(()=>owner.AssistantDataPlotPresented(viewId),()=>context.IsCurrent,cancellation);}
@@ -177,10 +177,10 @@ namespace RerunXR.Presentation
                 evidence=new JObject{["render_mode"]="xray_overlay",["coordinate_space"]="recording_root",["source_units"]=pathData["units"],["interpretation_limit"]="Recorded positions shown through scene geometry; this display does not establish collision or obstruction."};
                 var entity=owner.Session.Scene.Representations.FirstOrDefault(value=>value.view_id==hero);if(entity==null)throw new NotSupportedException("Original path view is not available");var viewContext=ViewContext.Read(entity.Parameters);
                 if(!projection.MatchesView(hero,viewContext.Origin,viewContext.ViewFromRoot))throw new NotSupportedException("Original path does not match the active recording root/view");
-                var positions=projection.Points.Select(value=>new Vector3((float)value.X,(float)value.Y,(float)value.Z)).ToArray();var focus=new AssistantFocus(request.Reference,"Recorded path",AssistantTargetKind.Entity,evidenceId:request.Reference);
+                var positions=projection.Points.Select(value=>new Vector3((float)value.X,(float)value.Y,(float)value.Z)).ToArray();var focus=new AssistantFocus(request.Reference,UiLocalization.Text("Recorded path"),AssistantTargetKind.Entity,evidenceId:request.Reference);
                 if(!context.TryFocus(focus)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
                 narrator.SetAnchor(focus.Id,()=>owner.points.SceneMatrixFor(projection.SourceViewId).MultiplyPoint3x4(positions[positions.Length-1]));
-                bool admitted=owner.ShowAssistantWorldPath(positions,projection.Breaks,"Recorded path",out var viewId);
+                bool admitted=owner.ShowAssistantWorldPath(positions,projection.Breaks,UiLocalization.Text("Recorded path"),out var viewId);
                 try{if(admitted)shown=await owner.AssistantWaitForFrame(()=>owner.AssistantWorldPathPresented(viewId),()=>context.IsCurrent,cancellation);if(shown){pathArtifactRef=request.Reference;pathViewId=viewId;}}
                 finally{if(!shown&&viewId!=null)owner.ClearAssistantWorldPaths(viewId);}
             }

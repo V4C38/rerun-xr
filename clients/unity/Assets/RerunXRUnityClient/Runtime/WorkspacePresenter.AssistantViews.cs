@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
                 var node = new GameObject("Assistant source highlight"); node.transform.SetParent(transform, false);
                 var annotation = node.AddComponent<FeatureAnnotation>();
                 var lastPosition = bounds.center;
-                annotation.Initialize(view, theme, (i+1).ToString(CultureInfo.InvariantCulture)+". "+BoundedCaption(titles[i], "Recording object"),
+                annotation.Initialize(view, theme, (i+1).ToString(CultureInfo.InvariantCulture)+". "+BoundedCaption(titles[i], UiLocalization.Text("Recording object")),
                     null, () => { if (TryAssistantSourceBounds(entity,out var current)) lastPosition=current.center; return lastPosition; },
                     Mathf.Clamp(bounds.extents.magnitude,.025f,.18f),
                     () => AssistantLabelOrigin(annotation, lastPosition, new Vector2(310,64)) - lastPosition);
@@ -100,8 +100,8 @@ namespace RerunXR.Presentation
             root.transform.position = camera.position + camera.forward * 1.15f + camera.right * .35f;
             root.transform.rotation = camera.rotation;
             var chrome = root.AddComponent<RerunPanelChrome>();
-            chrome.Initialize(theme, PanelIcon.Plot, BoundedCaption(title, "Recording observations"), new Vector2(640, 420));
-            chrome.Metadata.text = "SOURCE DATA";
+            chrome.Initialize(theme, PanelIcon.Plot, BoundedCaption(title, UiLocalization.Text("Recording observations")), new Vector2(640, 420));
+            chrome.Metadata.text = UiLocalization.Text("SOURCE DATA");
             var plotArea = new Rect(-250, -110, 510, 250);
             var graphic = new GameObject("Evidence series", typeof(RectTransform), typeof(CanvasRenderer), typeof(AssistantEvidencePlot)).GetComponent<AssistantEvidencePlot>();
             graphic.transform.SetParent(root.transform, false);
@@ -110,8 +110,8 @@ namespace RerunXR.Presentation
             graphic.color = theme.selection;
             graphic.raycastTarget = false;
             graphic.SetSamples(samples, breaks);
-            RerunPanelChrome.Label(root.transform, BoundedCaption(xLabel, "Source X"), new Rect(-240,-175,480,30), theme, 17);
-            RerunPanelChrome.Label(root.transform, BoundedCaption(yLabel, "Source Y"), new Rect(-280,145,550,26), theme, 17);
+            RerunPanelChrome.Label(root.transform, BoundedCaption(xLabel, UiLocalization.Text("Source X")), new Rect(-240,-175,480,30), theme, 17);
+            RerunPanelChrome.Label(root.transform, BoundedCaption(yLabel, UiLocalization.Text("Source Y")), new Rect(-280,145,550,26), theme, 17);
             RerunPanelChrome.Label(root.transform, graphic.RangeLabel, new Rect(-280,-145,550,26), theme, 14, true);
             assistantPlot = root;
             viewId = assistantPlotViewId = "assistant-plot-" + root.GetInstanceID().ToString(CultureInfo.InvariantCulture);

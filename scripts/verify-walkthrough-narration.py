@@ -6,6 +6,7 @@ generates, substitutes or adds audio to the walkthrough.
 """
 import argparse
 import difflib
+from functools import lru_cache
 import hashlib
 import json
 from pathlib import Path
@@ -61,8 +62,53 @@ def normalize_observed(expected, observed):
     return normalized, aliases
 
 
+@lru_cache(maxsize=512)
+def simplified_chinese(text):
+    """Canonicalize ASR script with the macOS review host's ICU transliterator.
+
+    This changes character forms only, without supplying expected words to ASR.
+    Preserve the raw transcript separately in every recognition receipt.
+    """
+    if sys.platform != 'darwin':
+        return text
+    import ctypes
+    cf = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+    cf.CFStringCreateWithCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_uint32]
+    cf.CFStringCreateWithCString.restype = ctypes.c_void_p
+    cf.CFStringCreateMutableCopy.argtypes = [ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p]
+    cf.CFStringCreateMutableCopy.restype = ctypes.c_void_p
+    cf.CFStringTransform.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_bool]
+    cf.CFStringTransform.restype = ctypes.c_bool
+    cf.CFStringGetCString.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_long, ctypes.c_uint32]
+    cf.CFStringGetCString.restype = ctypes.c_bool
+    cf.CFRelease.argtypes = [ctypes.c_void_p]
+    source = cf.CFStringCreateWithCString(None, text.encode(), 0x08000100)
+    value = cf.CFStringCreateMutableCopy(None, 0, source)
+    transform = cf.CFStringCreateWithCString(None, b'Traditional-Simplified', 0x08000100)
+    try:
+        require(cf.CFStringTransform(value, None, transform, False), 'Chinese script normalization failed')
+        buffer = ctypes.create_string_buffer(len(text.encode()) * 4 + 1)
+        require(cf.CFStringGetCString(value, buffer, len(buffer), 0x08000100), 'Chinese script normalization exceeds buffer')
+        return buffer.value.decode()
+    finally:
+        for pointer in (source, value, transform):
+            cf.CFRelease(pointer)
+
+
 def recognition(expected, observed):
     normalized, aliases = normalize_observed(expected, observed)
+    if re.search(r'[\u3400-\u9fff]', expected):
+        normalized = simplified_chinese(normalized)
+        # Mandarin has no word spaces. Compare concrete adjacent characters rather
+        # than allowing Latin-only matching to accept or reject an entire cue.
+        def pairs(value):
+            runs=re.findall(r'[\u3400-\u9fff]+',unicodedata.normalize('NFKC',value))
+            common={'这是','就是','这个','我们','可以','一台','现在','让我们','您的'}
+            return {run[i:i+2] for run in runs for i in range(len(run)-1)}-common
+        wanted,found=pairs(expected),pairs(normalized)
+        require(wanted,'Mandarin narration has no auditable content')
+        matched=sorted(wanted&found);required=max(min(2,len(wanted)),(len(wanted)+1)//2)
+        return dict(passed=len(matched)>=required,expected_content_words=sorted(wanted),matched_content_words=matched,required_matches=required,actual_transcript=observed,observed_normalized=normalized,phonetic_brand_aliases=aliases,matching='Mandarin adjacent-character coverage')
     wanted, found = content_words(expected), content_words(normalized)
     require(wanted, 'Authored narration has no auditable content words')
     matched = sorted(word for word in wanted if any(

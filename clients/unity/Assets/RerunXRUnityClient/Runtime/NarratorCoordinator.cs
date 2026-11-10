@@ -22,7 +22,7 @@ namespace RerunXR.Presentation
         public event Action<string> Failed;
         public Func<UtteranceReference> CaptureReference { get; set; }
         public string Language { get; set; }="en";
-        public string SpeechStatus=>speech?.Status??"Voice unavailable";
+        public string SpeechStatus=>speech?.Status??UiLocalization.Text("Voice unavailable");
         public bool SpeechReady=>speech?.Ready==true;
         public bool VoiceActivationAllowed=>owner?.Onboarding==null||owner.Onboarding.SampleIntroductionOnly||!owner.Onboarding.Running&&!owner.Onboarding.Closing;
         public bool SphereInteractionAllowed=>VoiceActivationAllowed||owner?.Onboarding?.Step==TutorialStep.Assistant&&!owner.Onboarding.Paused&&!owner.Onboarding.Closing;
@@ -60,10 +60,10 @@ namespace RerunXR.Presentation
         int ownerThreadId;
         public void Initialize(WorkspacePresenter presenter)
         {
-            if(initialized)return;initialized=true;owner=presenter;Active=this;ownerThreadId=Thread.CurrentThread.ManagedThreadId;
+            if(initialized)return;initialized=true;owner=presenter;Active=this;ownerThreadId=Thread.CurrentThread.ManagedThreadId;Language=UiLocalization.SpeechLanguage;UiLocalization.Changed+=LanguageChanged;
             orb=new NarratorOrbPresenter(transform);captions=new NarratorCaptionPresenter(transform);speech=new LocalSpeechClient(orb.AudioOutput);
             speech.Transcript+=text=>{
-                Language=SpeechLanguagePolicy.Resolve(text,Language);receivedTranscriptTiming=speech.LastTranscriptTiming;ShowTranscript(text);
+                Language=UiLocalization.SpeechLanguage;receivedTranscriptTiming=speech.LastTranscriptTiming;ShowTranscript(text);
                 var stamp=Coordinator.Stamp;if(!Coordinator.TryTranscriptReady(stamp))return;
                 // Cached PCM begins immediately; inference starts concurrently and may replace it.
                 // Keep this conversational acknowledgement outside factual answer/action receipts.
@@ -80,7 +80,7 @@ namespace RerunXR.Presentation
             speech.Completed+=()=>{if(acknowledging){acknowledging=false;ClearCaption();UpdateRecordingGain(Coordinator.State);return;}var cue=activeCue;if(cue!=null){completedScreen=cue;Coordinator.TryFinishSpeech(speechStamp,cue);activeCue=null;ClearCaption();}};
             speech.Failed+=reason=>{if(acknowledging){acknowledging=false;ClearCaption();UpdateRecordingGain(Coordinator.State);return;}var cue=activeCue;activeCue=null;if(cue!=null)completedScreen=cue;Coordinator.TryFail(Coordinator.Stamp,reason);ReportFailure(reason);};
             Coordinator.Changed+=state=>{speechDirty=true;if(state.ActiveSpeech==null&&activeCue!=null)ClearCaption();if(!lastUiStamp.Equals(state.Stamp)||lastUiPhase!=state.Phase){nextUiCollection=0;lastUiStamp=state.Stamp;lastUiPhase=state.Phase;}UpdateRecordingGain(state);};
-            speech.CaptureStopped+=()=>{UpdateRecordingGain(Coordinator.State);if(speech.Transcribing&&Coordinator.State.Listening)ShowStatus(Language=="zh"?"正在识别… 点击可取消。":"Transcribing… Tap to cancel.",30);};
+            speech.CaptureStopped+=()=>{UpdateRecordingGain(Coordinator.State);if(speech.Transcribing&&Coordinator.State.Listening)ShowStatus(Language=="zh"?"正在识别… 点击可取消。":UiLocalization.Text("Transcribing… Tap to cancel."),30);};
             NarrativeScreen.PrimaryPresented+=ScreenPresented;NarrativeScreen.Retired+=ScreenRetired;
             FeatureAnnotation.LabelPresented+=LabelPresented;FeatureAnnotation.Retired+=LabelRetired;
             foreach(var screen in GetComponentsInChildren<NarrativeScreen>(true))if(screen.Visible)ScreenPresented(screen,screen.NarrationRevision,screen.Text);
@@ -157,7 +157,7 @@ namespace RerunXR.Presentation
         }
         public void ActivateVoice()
         {
-            if(!VoiceActivationAllowed){ShowStatus(Language=="zh"?"完成或跳过教程后，就可以向我提问。":"Finish or skip the tour, then you can ask me questions.");return;}
+            if(!VoiceActivationAllowed){ShowStatus(Language=="zh"?"完成或跳过教程后，就可以向我提问。":UiLocalization.Text("Finish or skip the tour, then you can ask me questions."));return;}
             if(Coordinator.Phase==AssistantPhase.Listening){
                 if(permissionPending||speech.Transcribing){permissionPending=false;Coordinator.Cancel();speech.Cancel();ClearCaption();}
                 else speech.FinishListening();
@@ -171,12 +171,12 @@ namespace RerunXR.Presentation
             if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(microphone)){
                 permissionPending=true;var callbacks=new UnityEngine.Android.PermissionCallbacks();
                 callbacks.PermissionGranted+=_=>{permissionPending=false;if(Coordinator.IsCurrent(stamp)&&isActiveAndEnabled){if(VoiceActivationAllowed)speech.StartListening();else{Coordinator.Cancel();speech.Cancel();}}};
-                callbacks.PermissionDenied+=_=>{permissionPending=false;if(Coordinator.IsCurrent(stamp)){Coordinator.Cancel();ReportFailure("Microphone permission is required");}};
-                callbacks.PermissionDeniedAndDontAskAgain+=_=>{permissionPending=false;if(Coordinator.IsCurrent(stamp)){Coordinator.Cancel();ReportFailure("Enable microphone access in headset settings to use voice");}};
+                callbacks.PermissionDenied+=_=>{permissionPending=false;if(Coordinator.IsCurrent(stamp)){Coordinator.Cancel();ReportFailure(UiLocalization.Text("Microphone permission is required"));}};
+                callbacks.PermissionDeniedAndDontAskAgain+=_=>{permissionPending=false;if(Coordinator.IsCurrent(stamp)){Coordinator.Cancel();ReportFailure(UiLocalization.Text("Enable microphone access in headset settings to use voice"));}};
                 UnityEngine.Android.Permission.RequestUserPermission(microphone,callbacks);return;
             }
 #endif
-            if(!permissionPending){ShowStatus(Language=="zh"?"正在聆听… 再点一次即可完成。":"Listening… Tap again to finish.",30);speech.StartListening();}
+            if(!permissionPending){ShowStatus(Language=="zh"?"正在聆听… 再点一次即可完成。":UiLocalization.Text("Listening… Tap again to finish."),30);speech.StartListening();}
         }
         public bool Raycast(Ray ray,out float distance){distance=float.PositiveInfinity;return SphereInteractionAllowed&&isActiveAndEnabled&&orb!=null&&orb.Raycast(ray,out distance);}
         public bool Pointer(Ray ray,bool pressed,bool held)
@@ -243,9 +243,10 @@ namespace RerunXR.Presentation
         void OnApplicationFocus(bool focus){if(!focus)Suspend();}
         void Suspend(){if(!initialized)return;permissionPending=false;Coordinator.Cancel();speech.Cancel();ClearPointer();ClearCaption();}
         void OnDisable(){Suspend();}
+        void LanguageChanged(){Language=UiLocalization.SpeechLanguage;UserInteraction();}
         void OnDestroy()
         {
-            NarrativeScreen.PrimaryPresented-=ScreenPresented;NarrativeScreen.Retired-=ScreenRetired;FeatureAnnotation.LabelPresented-=LabelPresented;FeatureAnnotation.Retired-=LabelRetired;
+            UiLocalization.Changed-=LanguageChanged;NarrativeScreen.PrimaryPresented-=ScreenPresented;NarrativeScreen.Retired-=ScreenRetired;FeatureAnnotation.LabelPresented-=LabelPresented;FeatureAnnotation.Retired-=LabelRetired;
             speech?.Dispose();orb?.Dispose();captions?.Dispose();if(Active==this)Active=null;
         }
     }

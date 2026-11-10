@@ -74,3 +74,42 @@ in [UI_FOLLOWUP.md](UI_FOLLOWUP.md). The current gate also includes continuous M
 drag, original-example playback/plots, and the managed pause-boundary regression.
 
 The subsequent interaction, camera-depth, cancellation and CI changes are recorded in [UI polish](UI_POLISH.md). Portable unit suites run through `python3 scripts/run-unit-tests.py`, matching the automatic GitHub workflow.
+
+## English and Simplified Chinese
+
+Settings ends with a language action cycling **Headset language → English →
+简体中文**. The choice is saved on the device. Headset language selects Simplified
+Chinese for Chinese system locales and English for other locales; the Android
+system configuration is rechecked when the application regains focus. This choice
+also selects authored Mandarin narration and the assistant response language.
+The same Cedar voice settings apply to English and Mandarin. Every English
+narration line has a separately generated, hash-qualified Mandarin recording.
+
+English source strings are explicit localization keys in the paired catalogs under
+`Resources/RerunXR/Localization`. Translate complete templates with matching format
+arguments. Recording data, protocol choices, source paths and technical identifiers
+remain source-owned. Only explicit app-copy call sites use localization; live label
+refresh tracks string reference identity so a recording containing the same words
+as a UI caption is not rewritten. Never localize renderer kernel names or transport
+values such as tensor filter identifiers.
+
+`verify-ui.py` defaults to both `en` and `zh-Hans`; `--locales` selects a subset for
+an affected-suite retry. Locale evidence lives below `Builds/ui-audit/<locale>`.
+The localization check validates key and placeholder coverage, Chinese glyphs and
+paired narration. Render checks also measure button captions against their actual
+font and available height. Both languages retain the shared layout and control
+bounds. Review captures accept `create-review.py --language zh-Hans` to select
+Chinese UI and real Mandarin narration in the production Unity recording.
+The macOS narration verifier uses the system ICU transliterator to compare
+Traditional Chinese ASR output with Simplified Chinese captions. It retains the
+raw transcripts and requires the same content coverage in both audio tracks;
+the recognizer receives no expected narration text.
+
+TextMeshPro overlay handling must preserve each `TMP_SubMeshUI` fallback material's
+SDF shader and atlas, including CJK and emoji. Replacing a fallback material with
+the generic wrist UI material produces solid glyph rectangles even when font
+coverage and layout assertions pass. The localization check now exercises a mixed
+Latin/Chinese overlay and saves `mixed-script-overlay.png`; review inspection must
+also check actual narration frames in the encoded video.
+Keep TMP-managed fallback materials cached; do not copy/reassign them on every
+text reveal frame. Their parent-owned overlay material supplies the font styling.

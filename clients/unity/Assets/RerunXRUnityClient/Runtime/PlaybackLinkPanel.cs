@@ -32,22 +32,22 @@ namespace RerunXR.Presentation
             theme=value;owner=workspace;
             var go=new GameObject("Playback link",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));go.transform.SetParent(transform,false);
             panel=go.GetComponent<RectTransform>();panel.sizeDelta=Bounds.size;canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;fade=go.GetComponent<CanvasGroup>();
-            go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,"Linked playback",Bounds.size);linkWindow=go.GetComponent<PanelWindowController>();
-            ControlHover.Button(RerunPanelChrome.Label(panel,"Collapse",Close,theme,16),theme);
-            status=RerunPanelChrome.Label(panel,"Not linked",new Rect(-336,218,540,60),theme,16);
-            groupLabel=RerunPanelChrome.Label(panel,"",Group,theme,16);ControlHover.Button(RerunPanelChrome.Label(panel,"Edit",Edit,theme,16),theme);modeLabel=ControlHover.Button(RerunPanelChrome.Label(panel,"",Mode,theme,16),theme);
-            ControlHover.Button(RerunPanelChrome.Label(panel,"Join",Join,theme,16),theme);ControlHover.Button(RerunPanelChrome.Label(panel,"Leave",Leave,theme,16),theme);
-            limits=RerunPanelChrome.Label(panel,"Desktop input: cursor only; non-1x/follow: sampled≤10Hz",new Rect(-336,-100,672,70),theme,16);
+            go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Entities,UiLocalization.Text("Linked playback"),Bounds.size);linkWindow=go.GetComponent<PanelWindowController>();
+            ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("Collapse"),Close,theme,16),theme);
+            status=RerunPanelChrome.Label(panel,UiLocalization.Text("Not linked"),new Rect(-336,218,540,60),theme,16);
+            groupLabel=RerunPanelChrome.Label(panel,"",Group,theme,16);ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("Edit"),Edit,theme,16),theme);modeLabel=ControlHover.Button(RerunPanelChrome.Label(panel,"",Mode,theme,16),theme);
+            ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("Join"),Join,theme,16),theme);ControlHover.Button(RerunPanelChrome.Label(panel,UiLocalization.Text("Leave"),Leave,theme,16),theme);
+            limits=RerunPanelChrome.Label(panel,UiLocalization.Text("Desktop input: cursor only; non-1x/follow: sampled≤10Hz"),new Rect(-336,-100,672,70),theme,16);
             keyboard=new GameObject("Group keyboard",typeof(RectTransform)).transform;keyboard.SetParent(panel,false);
             RerunPanelChrome.Surface(keyboard,"Keyboard well",new Rect(-348,-328,696,616),theme.dataWell,6);
             keyboardEntry=RerunPanelChrome.Label(keyboard,"",new Rect(-336,220,672,60),theme,16);
-            for(var i=0;i<Keys.Length;i++){keyRects[i]=new Rect(-336+(i%10)*68,140-(i/10)*68,60,60);var label=ControlHover.Button(RerunPanelChrome.Label(keyboard,Keys[i]==' '?"Space":Keys[i].ToString(),keyRects[i],theme,16),theme);label.alignment=TextAnchor.MiddleCenter;}
-            ControlHover.Button(RerunPanelChrome.Label(keyboard,"Delete",Delete,theme,16),theme);ControlHover.Button(RerunPanelChrome.Label(keyboard,"Done",Done,theme,16),theme);keyboard.gameObject.SetActive(false);
+            for(var i=0;i<Keys.Length;i++){keyRects[i]=new Rect(-336+(i%10)*68,140-(i/10)*68,60,60);var label=ControlHover.Button(RerunPanelChrome.Label(keyboard,Keys[i]==' '?UiLocalization.Text("Space"):Keys[i].ToString(),keyRects[i],theme,16),theme);label.alignment=TextAnchor.MiddleCenter;}
+            ControlHover.Button(RerunPanelChrome.Label(keyboard,UiLocalization.Text("Delete"),Delete,theme,16),theme);ControlHover.Button(RerunPanelChrome.Label(keyboard,UiLocalization.Text("Done"),Done,theme,16),theme);keyboard.gameObject.SetActive(false);
             var closed=new GameObject("Playback link toggle",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));closed.transform.SetParent(transform,false);chip=closed.GetComponent<RectTransform>();chip.sizeDelta=Chip.size;chipCanvas=closed.GetComponent<Canvas>();chipCanvas.renderMode=RenderMode.WorldSpace;chipFade=closed.GetComponent<CanvasGroup>();
-            ControlHover.Bind(RerunPanelChrome.Surface(chip,"Link toggle",Chip,theme.panel,theme.radiusPanel),theme);RerunPanelChrome.Label(chip,"Link · tap to open",new Rect(-90,-20,180,40),theme,16);
+            ControlHover.Bind(RerunPanelChrome.Surface(chip,"Link toggle",Chip,theme.panel,theme.radiusPanel),theme);RerunPanelChrome.Label(chip,UiLocalization.Text("Link · tap to open"),new Rect(-90,-20,180,40),theme,16);
             Refresh();canvas.enabled=chipCanvas.enabled=false;
         }
-        void Refresh(){if(groupLabel!=null)groupLabel.text="Group: "+groups[group]+"  · tap to cycle";if(modeLabel!=null)modeLabel.text=desktop?(desktopAuthority?"Desktop → XR · cursor only":"XR → desktop · mapped recording"):"XR peers · shared clock + mode + speed";}
+        void Refresh(){if(groupLabel!=null)groupLabel.text=UiLocalization.Text("Group: ")+groups[group]+UiLocalization.Text("  · tap to cycle");if(modeLabel!=null)modeLabel.text=desktop?(desktopAuthority?UiLocalization.Text("Desktop → XR · cursor only"):UiLocalization.Text("XR → desktop · mapped recording")):UiLocalization.Text("XR peers · shared clock + mode + speed");}
         public void SetStatus(bool enabled,string text){available=enabled;if(status!=null)status.text=text;}
         public void SetGroup(string value){var found=Array.IndexOf(groups,value);if(found>=0)group=found;else groups[group]=value;Refresh();}
         public void Release(){}

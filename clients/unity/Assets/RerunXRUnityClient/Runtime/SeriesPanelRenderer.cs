@@ -71,8 +71,8 @@ namespace RerunXR.Presentation
             timeLabel.font=monoFont;timeLabel.color=theme.textSubdued;
             Surface("X axis",new Rect(Left,Bottom,Right-Left,1),theme.stroke);
             Surface("Y axis",new Rect(Left,Bottom,1,Top-Bottom),theme.stroke);
-            followButton=ActionButton("Track replay time",FollowButtonRect,"Track time",ActionIconGraphic.Glyph.TrackTime);ControlHover.Bind(followButton,theme);
-            ControlHover.Bind(ActionButton("Show all recorded time",AllButtonRect,"All",ActionIconGraphic.Glyph.FitAll),theme);
+            followButton=ActionButton(UiLocalization.Text("Track replay time"),FollowButtonRect,UiLocalization.Text("Track time"),ActionIconGraphic.Glyph.TrackTime);ControlHover.Bind(followButton,theme);
+            ControlHover.Bind(ActionButton(UiLocalization.Text("Show all recorded time"),AllButtonRect,UiLocalization.Text("All"),ActionIconGraphic.Glyph.FitAll),theme);
             cursor=Surface("Replay cursor",new Rect(Left,Bottom,1,Top-Bottom),theme.text).rectTransform;
         }
         public void SetSeriesName(uint id, string value) { names[id]=value; }
@@ -98,7 +98,7 @@ namespace RerunXR.Presentation
                 ranges[unit]=range;
             }
             boundsLabel.gameObject.SetActive(false);lowerBoundsLabel.gameObject.SetActive(false);
-            timeLabel.text=temporal ? "0 s  →  "+(((decimal)Window.End-Window.Start)/1_000_000_000m).ToString("0.###",CultureInfo.InvariantCulture)+" s  (visible window)"
+            timeLabel.text=temporal ? "0 s  →  "+(((decimal)Window.End-Window.Start)/1_000_000_000m).ToString("0.###",CultureInfo.InvariantCulture)+UiLocalization.Text(" s  (visible window)")
                 : Window.Start.ToString(CultureInfo.InvariantCulture)+" → "+Window.End.ToString(CultureInfo.InvariantCulture)+" ticks";
             // Unlike units use independent axes; no ratio between metres, radians,
             // pressure, temperatures or other recorded quantities is implied.
@@ -115,7 +115,7 @@ namespace RerunXR.Presentation
             var legend=new System.Text.StringBuilder();int drawn=0;legendItems.Clear();var legendKeys=new HashSet<string>();
             foreach(var source in tile.Series) {
                 channelStyles.TryGetValue(source.SeriesIndex,out var style);
-                var caption=style?.Name??(names.TryGetValue(source.SeriesIndex,out var sourceName)?ShortName(sourceName):source.SeriesIndex.ToString());var sourceUnit=UnitFor(source,style);var path=style?.EntityPath??(names.TryGetValue(source.SeriesIndex,out var recordedPath)?recordedPath:"");caption=path=="/plots/cmd_vel/linear_x"?"Forward command":path=="/plots/cmd_vel/angular_z"?"Yaw command":path=="/plots/odom/x"?"X":path=="/plots/odom/y"?"Y":caption;
+                var caption=style?.Name??(names.TryGetValue(source.SeriesIndex,out var sourceName)?ShortName(sourceName):source.SeriesIndex.ToString());var sourceUnit=UnitFor(source,style);var path=style?.EntityPath??(names.TryGetValue(source.SeriesIndex,out var recordedPath)?recordedPath:"");caption=path=="/plots/cmd_vel/linear_x"?UiLocalization.Text("Forward command"):path=="/plots/cmd_vel/angular_z"?UiLocalization.Text("Yaw command"):path=="/plots/odom/x"?"X":path=="/plots/odom/y"?"Y":caption;
                 var legendKey=style==null?source.SeriesIndex.ToString():style.EntityIndex+":"+style.Column+":"+style.Points+":"+sourceUnit+":"+caption;
                 if(legendKeys.Add(legendKey))legendItems.Add(caption+(sourceUnit.Length==0?"":" ["+sourceUnit+"]")+(style!=null&&!style.Visible?" (hidden)":""));
                 if(style!=null&&!style.Visible)continue;

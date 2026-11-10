@@ -44,7 +44,7 @@ namespace RerunXR.Presentation
             foreach(var value in (JArray)audio["clips"]){var row=(JObject)value;string id=(string)row["id"];if(!lines.TryGetValue(id,out var line)||clips.ContainsKey(id)||(string)row["text_sha256"]!=Hash(Encoding.UTF8.GetBytes(line.Text))||(string)row["language"]!=line.Language)throw new InvalidDataException("Authored narration coverage or text identity differs");string spoken=line.Text,synthesis=line.Text;if((string)row["spoken_text"]!=spoken||(string)row["spoken_text_sha256"]!=Hash(Encoding.UTF8.GetBytes(spoken))||(string)row["synthesis_text"]!=synthesis||(string)row["synthesis_text_sha256"]!=Hash(Encoding.UTF8.GetBytes(synthesis)))throw new InvalidDataException("Authored synthesis normalization differs: "+id);clips.Add(id,row);}
             if(clips.Count!=lines.Count)throw new InvalidDataException("Authored narration coverage is incomplete");
         }
-        public Line Get(string id)=>lines.TryGetValue(id,out var line)?line:throw new KeyNotFoundException("Authored narration line is absent: "+id);
+        public Line Get(string id){if(UiLocalization.SpeechLanguage=="zh"&&!id.EndsWith(".zh",StringComparison.Ordinal))id+=".zh";return lines.TryGetValue(id,out var line)?line:throw new KeyNotFoundException("Authored narration line is absent: "+id);}
         public bool TryFind(string text,string language,out Line line)
         {
             if(byText.TryGetValue(language+"\0"+text,out var id)){line=lines[id];return true;}

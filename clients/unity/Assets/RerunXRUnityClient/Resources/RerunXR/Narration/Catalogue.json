@@ -214,6 +214,220 @@
       "text": "Now you can see the robot move through the environment.",
       "language": "en",
       "kind": "label"
+    },
+    {
+      "id": "tour.welcome.zh",
+      "text": "要开始快速导览吗？",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "tour.introduction.zh",
+      "text": "Rerun XR 让物理 AI 数据生动呈现。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "tour.explore.zh",
+      "text": "现在您可以自由探索了。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.go2-moving.title.zh",
+      "text": "这是一台宇树 Go2 机器人。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.go2-moving.transition.zh",
+      "text": "这就是它看到的世界…",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.arkit-scenes.title.zh",
+      "text": "这是一台配备激光雷达的 iPad Pro。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.arkit-scenes.transition.zh",
+      "text": "这就是它采集到的画面…",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.urdf.title.zh",
+      "text": "这是 SO-ARM100 机械臂。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.urdf.transition.zh",
+      "text": "这就是它的运动方式…",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.dicom-mri.title.zh",
+      "text": "这是一台磁共振扫描仪。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.dicom-mri.transition.zh",
+      "text": "让我们逐层探索扫描内容…",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.local.title.zh",
+      "text": "探索您的录制。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.local.transition.zh",
+      "text": "让我们一起探索录制内容…",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "label.lidar.zh",
+      "text": "激光雷达",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.camera.zh",
+      "text": "摄像头",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.shoulder.zh",
+      "text": "肩关节",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.elbow.zh",
+      "text": "肘关节",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.gripper.zh",
+      "text": "夹爪",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.scanner-bore.zh",
+      "text": "扫描孔",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.patient-table.zh",
+      "text": "检查床",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.go2-subject.zh",
+      "text": "宇树 Go2 机器人",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "label.ipad-subject.zh",
+      "text": "iPad 摄像头",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.welcome.zh",
+      "text": "开始快速导览",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.library.zh",
+      "text": "打开您的第一个录制回放。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.go2.zh",
+      "text": "打开宇树 Go2 的录制。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.move.zh",
+      "text": "这就是我们要探索的三维数据。请抓住它。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.scale.zh",
+      "text": "试着缩放三维数据。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.play.zh",
+      "text": "按下播放按钮开始。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.camera.zh",
+      "text": "这是录制的摄像头画面。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.entities.zh",
+      "text": "探索录制中的不同实体。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.costmap.zh",
+      "text": "试着隐藏全局代价地图。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.wrist.zh",
+      "text": "在这里打开主菜单。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "guidance.finish.zh",
+      "text": "关闭菜单，自由探索。",
+      "language": "zh",
+      "kind": "label"
+    },
+    {
+      "id": "tour.assistant.zh",
+      "text": "点击我，就可以询问有关录制的任何问题。",
+      "language": "zh"
+    },
+    {
+      "id": "interaction.acknowledge.zh",
+      "text": "嗯，让我看看。",
+      "language": "zh"
+    },
+    {
+      "id": "guidance.robot-playback.zh",
+      "text": "现在您可以看到机器人在环境中移动了。",
+      "language": "zh",
+      "kind": "label"
     }
   ]
 }

@@ -17,7 +17,7 @@ namespace RerunXR.Presentation
         public void Initialize(NarrativeScreen narration,RerunTheme colors){screen=narration;theme=colors;material=new Material(Resources.Load<Shader>("TutorialRobot"));}
         public void Show(ExampleIntroduction value)
         {
-            HideImmediately();profile=value;model=new GameObject(value.Id+" introduction model").transform;model.SetParent(transform,false);
+            value=ExampleIntroduction.For(value.Id=="local"?null:value.Id);HideImmediately();profile=value;model=new GameObject(value.Id+" introduction model").transform;model.SetParent(transform,false);
             if(value.HeroResource!=null){var mesh=ExampleModelResource.LoadMesh(value.HeroResource);meshes.Add(mesh);var node=new GameObject("Recorded model",typeof(MeshFilter),typeof(MeshRenderer));node.transform.SetParent(model,false);node.GetComponent<MeshFilter>().sharedMesh=mesh;AddRenderer(node.GetComponent<Renderer>());}
             else if(value.Id=="arkit-scenes"){
                 Part(PrimitiveType.Cube,new Vector3(0,.16f,0),new Vector3(.22f,.32f,.018f),new Color(.32f,.34f,.38f));

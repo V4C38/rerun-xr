@@ -15,8 +15,9 @@ namespace RerunXR.Presentation
         readonly List<XRDisplaySubsystem> loadDisplays=new List<XRDisplaySubsystem>();
         long loadSceneRevision=-1,loadEpoch;Task loadSendTask;double nextLoadPoll;ulong lastLoadFrame;string loadDiagnostic;
         public bool LoadReduced=>loadGovernor.Reduced;
-        public string LoadTelemetryStatus{get;private set;}="Waiting for measured frame timing";
-        public string LoadStatusText=>loadDiagnostic??(loadGovernor.Pending?"Load: adjusting rates":loadGovernor.Reduced?"Load: rates reduced":"");
+        string loadTelemetryStatus="Waiting for measured frame timing";
+        public string LoadTelemetryStatus{get=>UiLocalization.Text(loadTelemetryStatus);private set=>loadTelemetryStatus=value;}
+        public string LoadStatusText=>UiLocalization.Text(loadDiagnostic??(loadGovernor.Pending?"Load: adjusting rates":loadGovernor.Reduced?"Load: rates reduced":""));
         void ResetLoadGovernor(){loadEpoch++;loadGovernor.Reset();loadSceneRevision=-1;nextLoadPoll=0;lastLoadFrame=0;loadDiagnostic=null;LoadTelemetryStatus="Waiting for measured frame timing";}
         void SynchronizeLoadGovernor()
         {

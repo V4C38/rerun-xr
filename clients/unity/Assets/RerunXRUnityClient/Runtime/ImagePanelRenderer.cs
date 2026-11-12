@@ -28,6 +28,7 @@ namespace RerunXR.Presentation
             public byte[] Decoded;
             public RenderTexture Texture;
             public bool IsOpaque=true;
+            public bool OpacityKnown;
             public int Rows;
             public bool Complete => Rows == Tile.Height;
         }
@@ -370,7 +371,7 @@ namespace RerunXR.Presentation
                             try
                             {
                                 if (!texture.Create()) throw new InvalidOperationException("Could not allocate image texture");
-                                r = new Resource {Tile=tile,Texture=texture,Decoded=job?.Output};
+                                r = new Resource {Tile=tile,Texture=texture,Decoded=job?.Output,OpacityKnown=job!=null,IsOpaque=job?.IsOpaque??true};
                                 resources.Add(id,r); lru.AddLast(id); pixels += tile.Pixels;
                                 if(Playing&&!priorityIds.Contains(id))ClaimPendingImage(id);
                             }
@@ -389,7 +390,7 @@ namespace RerunXR.Presentation
                             var count = rows*rowBytes;
                             if (r.Decoded != null) NativeArray<byte>.Copy(r.Decoded,r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
                             else NativeArray<byte>.Copy(r.Tile.Frame,ImageTile.PixelsOffset+r.Rows*rowBytes,staging.GetRawTextureData<byte>(),0,count);
-                            if(r.IsOpaque){var data=staging.GetRawTextureData<byte>();for(int alpha=3;alpha<count;alpha+=4)if(data[alpha]!=255){r.IsOpaque=false;break;}}
+                            if(!r.OpacityKnown&&r.IsOpaque){var data=staging.GetRawTextureData<byte>();for(int alpha=3;alpha<count;alpha+=4)if(data[alpha]!=255){r.IsOpaque=false;break;}}
                             staging.Apply(false,false);
                             Graphics.CopyTexture(staging,0,0,0,0,r.Tile.Width,rows,r.Texture,0,0,0,r.Rows);
                             r.Rows += rows; uploadBytes -= count; LastUploadBytes += count;ReplayTrace.Record(ReplayStage.Upload,resource:id,value:count);

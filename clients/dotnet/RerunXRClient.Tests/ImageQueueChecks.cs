@@ -45,6 +45,16 @@ static class ImageQueueChecks
             proceed.Set();Check(idle.Wait(TimeSpan.FromSeconds(10)),"Source decoder did not retire");
             Check(queue.ReservedBytes==0&&queue.ActiveCount==0,"Source close retained decoder reservations");
         }
+        using(var queue=new ImageDecodeQueue(t=>Enumerable.Repeat((byte)255,t.Pixels*4).ToArray()))
+        {
+            queue.Enqueue(1,tile);Until(()=>queue.Get(1)?.State==ImageDecodeQueue.Phase.Uploading);
+            Check(queue.Get(1)!.IsOpaque,"Worker failed opaque alpha classification");
+        }
+        using(var queue=new ImageDecodeQueue(t=>new byte[t.Pixels*4]))
+        {
+            queue.Enqueue(1,tile);Until(()=>queue.Get(1)?.State==ImageDecodeQueue.Phase.Uploading);
+            Check(!queue.Get(1)!.IsOpaque,"Worker lost transparent alpha");
+        }
         calls=0;
         using (var queue=new ImageDecodeQueue(t=> { Interlocked.Increment(ref calls); throw new Exception("malformed PNG"); }))
         {

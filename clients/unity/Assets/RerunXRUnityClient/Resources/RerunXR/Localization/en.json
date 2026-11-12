@@ -559,5 +559,7 @@
   "{0}\n{1} · {2} · cursor {3} · component query {4}": "{0}\n{1} · {2} · cursor {3} · component query {4}",
   "Compare on the trusted host status page:\n{0}\nApprove only if both codes match. Certificate SHA-256:\n{1}": "Compare on the trusted host status page:\n{0}\nApprove only if both codes match. Certificate SHA-256:\n{1}",
   " Scan again to retry.": " Scan again to retry.",
-  "{0} seconds": "{0} seconds"
+  "{0} seconds": "{0} seconds",
+  "Load: rendering detail reduced": "Load: rendering detail reduced",
+  "Measured headset rendering quality": "Measured headset rendering quality"
 }

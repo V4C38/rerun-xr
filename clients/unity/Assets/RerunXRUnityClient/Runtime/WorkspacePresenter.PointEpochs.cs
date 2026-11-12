@@ -36,7 +36,7 @@ namespace RerunXR.Presentation
         }
         void ReleasePointPresentation()
         {
-            points.ClearPresentationEpochs();
+            points.ClearPresentationEpochs();points.ResetQuality();
             pointSeekPending = false;
             pointSceneRevision = -1;
             Session?.ReleasePresentationResources("points");

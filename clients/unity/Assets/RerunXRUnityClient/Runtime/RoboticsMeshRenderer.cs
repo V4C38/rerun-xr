@@ -90,8 +90,14 @@ namespace RerunXR.Presentation
                 InstancePoseResources.Bind(draw.Properties,points.PoseResources,pose);
                 var bounds=DrawBounds(draw,resource.Tile,pose,scene);
                 var parameters=new RenderParams(motion.Opacity>=.999f&&resource.Tile.AlbedoFactor[3]==255&&(resource.Tile.TextureBlobId==0||images?.Get(resource.Tile.TextureBlobId)?.Tile.Format==ImageTile.Jpeg)?opaqueMaterial:material){layer=points.DrawLayer,camera=points.RenderCamera,matProps=draw.Properties,worldBounds=bounds,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
-                Graphics.RenderPrimitives(parameters,MeshTopology.Triangles,resource.Tile.Indices,Math.Max(1,pose?.Wire.Count??0));LastRenderedDraws++;
+                DrawIndexed(parameters,resource,Math.Max(1,pose?.Wire.Count??0));LastRenderedDraws++;
             }
+        }
+        /// <summary>Use the original index stream so shared vertices can hit the GPU post-transform cache.</summary>
+        public static void DrawIndexed(RenderParams parameters,GpuResidency.MeshResource resource,int instances=1)
+        {
+            parameters.matProps.SetInteger("_MeshIndexed",1);
+            Graphics.RenderPrimitivesIndexed(parameters,MeshTopology.Triangles,resource.Buffer,resource.Tile.Indices,resource.Tile.IndicesOffset/4,instances);
         }
         public IEnumerable<PickDraw> PickDraws(uint viewId)
         {
@@ -159,7 +165,7 @@ namespace RerunXR.Presentation
         /// <summary>Per-placement bindings, shared immutable geometry; basis correction excludes node reflections.</summary>
         public static void BindDraw(MaterialPropertyBlock properties,GpuResidency.MeshResource resource,Texture texture,Matrix4x4 scene,float opacity,bool presentationMirrored)
         {
-            properties.SetInteger("_PoseEnabled",0);properties.SetInteger("_PoseCount",0);properties.SetBuffer("_Poses",resource.Buffer);properties.SetBuffer("_Mesh",resource.Buffer);properties.SetMatrix("_Scene",scene);properties.SetFloat("_Opacity",opacity);
+            properties.SetInteger("_MeshIndexed",0);properties.SetInteger("_PoseEnabled",0);properties.SetInteger("_PoseCount",0);properties.SetBuffer("_Poses",resource.Buffer);properties.SetBuffer("_Mesh",resource.Buffer);properties.SetMatrix("_Scene",scene);properties.SetFloat("_Opacity",opacity);
             properties.SetInteger("_MeshFrontMode",presentationMirrored?2:1);BindMaterial(properties,resource.Tile,texture);
         }
         /// <summary>Production mesh bindings; true integer setters match uint shader uniforms.</summary>

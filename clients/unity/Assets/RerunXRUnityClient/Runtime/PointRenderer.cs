@@ -6,6 +6,7 @@ using System.Linq;
 using RerunXR.Client;
 using UnityEngine;
 using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.XR;
 
 namespace RerunXR.Presentation
@@ -178,7 +179,44 @@ namespace RerunXR.Presentation
             min=Vector3.one*float.PositiveInfinity;max=Vector3.one*float.NegativeInfinity;var any=false;
             foreach(var group in CurrentGroups())if((!key.HasValue||group.Key.Equals(key.Value))&&Bounds(group,out var lo,out var hi)){min=Vector3.Min(min,lo);max=Vector3.Max(max,hi);any=true;}return any;
         }
-        void LateUpdate() { if(!PresentationTime.Capturing)RenderPass(); }
+        readonly List<XRDisplaySubsystem> qualityDisplays=new List<XRDisplaySubsystem>();
+        readonly FrameTiming[] qualityTimings=new FrameTiming[1];
+        RenderBudgetPolicy qualityPolicy;
+        double nextQualitySample;
+        ulong lastQualityFrame;
+        double qualityIntervalSum;int qualityIntervalFrames;float qualityResolutionCeiling=.9f;
+        public double FrameIntervalMilliseconds {get;private set;}
+        public float RenderResolutionScale=>GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline?pipeline.renderScale:1;
+        public double CpuWorkMilliseconds {get;private set;}
+        public double GpuWorkMilliseconds {get;private set;}
+        public float DisplayRefreshHz {get;private set;}
+        public bool HasHeadsetTiming=>qualityPolicy?.HasTiming==true;
+        public bool QualityReduced=>qualityPolicy!=null;
+        public void ResetQuality(){qualityPolicy?.Reset();if(qualityPolicy!=null)maxVisiblePoints=qualityPolicy.Points;nextQualitySample=0;lastQualityFrame=0;qualityIntervalSum=0;qualityIntervalFrames=0;FrameIntervalMilliseconds=0;}
+        void UpdateHeadsetQuality()
+        {
+            if(!XRSettings.isDeviceActive)return;
+            if(qualityPolicy==null){if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset initialPipeline)qualityResolutionCeiling=Mathf.Min(.9f,initialPipeline.renderScale);qualityPolicy=new RenderBudgetPolicy(maxVisiblePoints);maxVisiblePoints=qualityPolicy.Points;targetPixelsPerPoint=Math.Max(targetPixelsPerPoint,3);}
+            qualityIntervalSum+=Time.unscaledDeltaTime*1000;qualityIntervalFrames++;
+            FrameTimingManager.CaptureFrameTimings();
+            double now=Time.unscaledTimeAsDouble;if(now<nextQualitySample)return;nextQualitySample=now+.5;
+            SubsystemManager.GetSubsystems(qualityDisplays);float gpu=0,refresh=0;
+            foreach(var display in qualityDisplays)if(display.running){display.TryGetAppGPUTimeLastFrame(out gpu);display.TryGetDisplayRefreshRate(out refresh);if((int)SystemInfo.foveatedRenderingCaps!=0&&display.foveatedRenderingLevel<.33f)display.foveatedRenderingLevel=.33f;break;}
+            double cpuMs=0,gpuMs=gpu*1000;
+            if(FrameTimingManager.GetLatestTimings(1,qualityTimings)>0){var frame=qualityTimings[0];
+                if(frame.frameStartTimestamp!=0&&frame.frameStartTimestamp!=lastQualityFrame){
+                    lastQualityFrame=frame.frameStartTimestamp;
+                    cpuMs=Math.Max(frame.cpuMainThreadFrameTime-frame.cpuMainThreadPresentWaitTime,frame.cpuRenderThreadFrameTime);
+                    if(gpuMs<=0)gpuMs=frame.gpuFrameTime;
+                }}
+            CpuWorkMilliseconds=cpuMs;GpuWorkMilliseconds=gpuMs;DisplayRefreshHz=refresh;
+            FrameIntervalMilliseconds=qualityIntervalFrames>0?qualityIntervalSum/qualityIntervalFrames:0;
+            qualityPolicy.Observe(now,cpuMs,gpuMs,refresh,Application.isFocused&&motion.ContentReady&&motion.requested&&motion.Visibility==WorkspaceVisibility.Shown,FrameIntervalMilliseconds);
+            qualityIntervalSum=0;qualityIntervalFrames=0;
+            if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline)pipeline.renderScale=Mathf.Min(qualityResolutionCeiling,qualityPolicy.ResolutionScale);
+            maxVisiblePoints=qualityPolicy.Points;
+        }
+        void LateUpdate() { UpdateHeadsetQuality();if(!PresentationTime.Capturing)RenderPass(); }
         public void RenderPass()
         {
             if(!motion.requested||!motion.ContentReady||!motion.Interactive||motion.manipulating)highlights.ClearHover();

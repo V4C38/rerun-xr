@@ -126,6 +126,8 @@ namespace RerunXR.Spikes.Editor
             EnableFeature<OpenXRExtensions>(xr);
             EnableFeature<PassthroughFeature>(xr);
             EnableFeature<DisplayRefreshRateFeature>(xr);
+            EnableFeature<UnityEngine.XR.OpenXR.Features.FoveatedRenderingFeature>(xr);
+            xr.foveatedRenderingApi=OpenXRSettings.BackendFovationApi.SRPFoveation;
             EnableFeature<UnityEngine.XR.OpenXR.Features.CompositionLayers.OpenXRCompositionLayersFeature>(xr);
             EnableFeature<ByteDance.PICO.OpenXR.Interactions.PICO4UltraControllerProfile>(xr);
             var handFeature = xr.GetFeatures<OpenXRFeature>().SingleOrDefault(feature =>
@@ -139,7 +141,10 @@ namespace RerunXR.Spikes.Editor
             pico.isEyeTrackingCalibration = true;
             EnableFeature<UnityEngine.XR.OpenXR.Features.Interactions.EyeGazeInteraction>(xr);
             pico.highFrequencyHand = true;
+            // Unity SRP owns fixed foveation; keep the separate PICO legacy hook disabled.
             pico.foveationEnable = false;
+            // Keep the application above 60 Hz with a stable native 72 Hz frame budget.
+            pico.displayFrequency = SystemDisplayFrequency.RefreshRate72;
             EditorUtility.SetDirty(pico);
             var picoSettings = Asset<PXR_Settings>("PICOFullSpaceSettings");
             picoSettings.appMode = PXR_Settings.AppMode.XR;

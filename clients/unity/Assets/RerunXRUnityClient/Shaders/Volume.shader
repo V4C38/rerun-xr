@@ -12,11 +12,13 @@ Shader "RerunXR/Volume"
             #pragma vertex Vert
             #pragma fragment Frag
             #pragma multi_compile_instancing
+            #pragma multi_compile_local _ VOLUME_FAST_TRANSFER
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "PinnedColormaps.hlsl"
             TEXTURE3D(_Density); SAMPLER(sampler_Density);
+            TEXTURE2D(_VolumeTransfer);SAMPLER(sampler_VolumeTransfer);
             float4x4 _WorldFromVolume, _VolumeFromWorld;
             float4 _Dimensions, _Range, _VolumeHeightPlane;
             float _VisibleHeightFraction;
@@ -107,7 +109,11 @@ Shader "RerunXR/Volume"
                     float density=_Gamma==1?normalized:pow(normalized,_Gamma);
                     if(density>0)
                     {
+                        #if defined(VOLUME_FAST_TRANSFER)
+                        float4 color=SAMPLE_TEXTURE2D_LOD(_VolumeTransfer,sampler_VolumeTransfer,float2((saturate(density)*4095+.5)/4096,(_Colormap+.5)/10.0),0);
+                        #else
                         float4 color=colormap_linear(_Colormap,density);
+                        #endif
                         float alpha=1-exp(-_OpticalDensity*color.a*density*stepSize);
                         accumulated+=transmittance*alpha*color.rgb;
                         transmittance*=1-alpha;

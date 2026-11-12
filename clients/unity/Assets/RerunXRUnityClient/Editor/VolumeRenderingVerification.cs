@@ -16,7 +16,8 @@ namespace RerunXR.Presentation.Editor
     public static class VolumeRenderingVerification
     {
         public static void Run(){try{RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
-        public static void Verify(ComputeShader upload)
+        public static void RunFast(){try{RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();Verify(AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute"),true);Debug.Log("RERUN_XR_FAST_VOLUME_PASS continuous palette lookup, analytic categorical bins, original scalar texture");EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
+        public static void Verify(ComputeShader upload,bool fastTransfer=false)
         {
             var cameraRoot=new GameObject("Volume pixel oracle camera",typeof(Camera));var camera=cameraRoot.GetComponent<Camera>();
             camera.transform.position=new Vector3(.5f,.5f,-2);camera.orthographic=true;camera.orthographicSize=.6f;camera.aspect=1;camera.nearClipPlane=.01f;camera.farClipPlane=10;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.cullingMask=1<<29;
@@ -26,6 +27,8 @@ namespace RerunXR.Presentation.Editor
             var residency=new VolumeResidency(upload){BudgetBytes=8L*1024*1024};
             var priorDepthLeases=VolumeDepthRequirement.CameraCount;
             VolumeResidency.Resource current=null!;var bindings=new MaterialPropertyBlock();float currentOpacity=1,currentHeight=1;bool currentManipulating=false;
+            using var transfer=fastTransfer?new VolumeTransferLookup():null;
+            if(transfer!=null)bindings.SetTexture("_VolumeTransfer",transfer.Texture);
             try
             {
                 var tile=new VolumeTile(Frame());residency.Retain(new[]{tile.Header.BlobId});
@@ -95,6 +98,11 @@ namespace RerunXR.Presentation.Editor
                 Draw(Matrix4x4.identity);Check(.5f,.5f,Color.red,"opaque-depth-termination");
                 var adaptiveObject=new GameObject("Adaptive volume oracle");var adaptive=adaptiveObject.AddComponent<VolumeRenderer>();adaptive.RenderCamera=camera;if(!VolumeRenderer.Active.Contains(adaptive))VolumeRenderer.Active.Add(adaptive);typeof(VolumeRenderer).GetProperty("ResolutionScale").GetSetMethod(true).Invoke(adaptive,new object[]{.5f});
                 try{VolumeRenderer.Bind(bindings,current,Matrix4x4.identity,1,false);bindings.SetFloat("_VolumeRenderResolution",.5f);adaptive.LowResolutionDraws.Add(new VolumeRenderer.LowDraw{Mesh=cube,Material=material,Properties=bindings,Camera=camera,Layer=29});camera.Render();AsyncGPUReadback.WaitAllRequests();var prior=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=prior;Debug.Log("ADAPTIVE_TRACE added="+AdaptiveVolumeFeature.Added+" recorded="+AdaptiveVolumeFeature.Recorded+" composite="+AdaptiveVolumeFeature.Composited+" drawn="+AdaptiveVolumeFeature.Drawn+" active="+VolumeRenderer.Active.Count+" compatibility="+GraphicsSettings.GetRenderPipelineSettings<UnityEngine.Rendering.Universal.RenderGraphSettings>().enableRenderCompatibilityMode);Check(.5f,.5f,Color.red,"adaptive-depth-composite");Debug.Log("RERUN_XR_ADAPTIVE_VOLUME_PASS reduced target, scalar retention, opaque depth composite");
+                    for(int frame=0;frame<80;frame++){
+                        int before=AdaptiveVolumeFeature.Drawn;camera.Render();
+                        Require(AdaptiveVolumeFeature.Drawn-before==1,"Pooled volume pass accumulated draws at repeated render "+frame+": "+(AdaptiveVolumeFeature.Drawn-before));
+                    }
+                    Debug.Log("RERUN_XR_VOLUME_BOUNDED_PASS_DATA_PASS renders=80 draws_per_render=1");
                     VolumeRenderer.BindHeightClip(bindings,Matrix4x4.identity,1f/3);camera.Render();AsyncGPUReadback.WaitAllRequests();var oldTarget=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=oldTarget;
                     Require(capture.GetPixel(64,90).g<.001f&&capture.GetPixel(64,90).r>.99f,"Adaptive volume did not clip its upper portion");
                     Require(capture.GetPixel(64,30).g>.01f,"Adaptive volume lost its retained bottom portion");}finally{VolumeRenderer.Active.Remove(adaptive);UnityEngine.Object.DestroyImmediate(adaptiveObject);}
@@ -114,6 +122,7 @@ namespace RerunXR.Presentation.Editor
             }
             void Draw(Matrix4x4 matrix)
             {
+                if(fastTransfer&&current.Tile.Colormap<10)material.EnableKeyword("VOLUME_FAST_TRANSFER");else material.DisableKeyword("VOLUME_FAST_TRANSFER");
                 VolumeRenderer.Bind(bindings,current,matrix,currentOpacity,currentManipulating);VolumeRenderer.BindHeightClip(bindings,matrix,currentHeight);
                 var render=new RenderParams(material){camera=camera,layer=29,matProps=bindings,worldBounds=new Bounds(Vector3.one*.5f,Vector3.one*2),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);camera.Render();
                 var previous=RenderTexture.active;try{RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();}finally{RenderTexture.active=previous;}

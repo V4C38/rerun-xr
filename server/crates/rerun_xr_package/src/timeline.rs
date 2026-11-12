@@ -247,7 +247,9 @@ impl<'a> TimelineWriter<'a> {
             // An oversized transaction is represented by a checkpoint, never an oversized JSON record.
             let bytes = crate::canonical_json_bytes(&delta)?;
             checkpoint |=
-                self.chain_count == MAX_CHAIN || self.chain_bytes + bytes.len() > MAX_JSON;
+                // Bound random-access work at high playback multipliers. The wire
+                // reader still accepts the v1 maximum of 256 for existing packages.
+                self.chain_count == 8 || self.chain_bytes + bytes.len() > MAX_JSON;
             delta_bytes = Some(bytes);
         }
         if self.current.is_some() {

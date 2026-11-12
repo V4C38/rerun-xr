@@ -15,6 +15,7 @@ namespace RerunXR.Presentation
         readonly InstanceRenderer instances;
         readonly ImagePanelRenderer images;
         PreparedLocalFrame prepared;
+        public bool IsStaging(PreparedLocalFrame candidate)=>ReferenceEquals(prepared,candidate);
         BlobCache preparedCache;
         Dictionary<string,List<ulong>> preparedTypes;
         public void Reset(RerunXRSession session){prepared=null;preparedCache=null;preparedTypes=null;session.ReleasePresentationResources("local-stage");}

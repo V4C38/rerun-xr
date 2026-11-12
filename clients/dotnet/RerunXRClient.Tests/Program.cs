@@ -6,6 +6,8 @@ if(args.Length==1&&args[0]=="assistant-speech-only"){await CloudSpeechChecks.Run
 if(args.Length==2&&args[0]=="assistant-direct-live"){await OpenAiLiveCheck.Run(args[1]);return;}
 if(args.Length==3&&args[0]=="assistant-local-knowledge"){await AssistantLocalQueryChecks.Run(args[1],args[2]);return;}
 if(args.Length==3&&args[0]=="assistant-standalone-live"){await AssistantStandaloneLiveCheck.Run(args[1],args[2]);return;}
+RenderBudgetChecks.Run();
+if(args.Length==1&&args[0]=="render-budget-only")return;
 await AssistantChecks.Run();
 await AssistantAppChecks.Run();
 if(args.Length==1&&args[0]=="assistant-only")return;

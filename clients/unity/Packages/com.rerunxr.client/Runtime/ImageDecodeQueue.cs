@@ -45,6 +45,7 @@ namespace RerunXR.Client
             public string? Error;
             public volatile Phase State;
             public double DecodeMilliseconds;
+            public bool IsOpaque;
             internal readonly long Generation;
             internal readonly int Bytes;
             internal Job(ulong id, ImageTile tile, long generation) { Id=id; Tile=tile; Generation=generation; Bytes=tile.Pixels*4; }
@@ -132,7 +133,12 @@ namespace RerunXR.Client
                 }
                 byte[]? output=null; string? error=null;
                 var timer=Stopwatch.StartNew();
-                try { output=decode(job.Tile!); if (output.Length != job.Bytes) throw new InvalidOperationException("Invalid decoder output length"); }
+                try {
+                    output=decode(job.Tile!); if (output.Length != job.Bytes) throw new InvalidOperationException("Invalid decoder output length");
+                    // Classify alpha on the decoder worker, never scan a full camera frame on the render thread.
+                    job.IsOpaque=true;
+                    for(int alpha=3;alpha<output.Length;alpha+=4)if(output[alpha]!=255){job.IsOpaque=false;break;}
+                }
                 catch(Exception exception) { error=exception.Message; output=null; }
                 lock(gate)
                 {

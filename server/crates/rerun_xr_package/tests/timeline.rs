@@ -41,7 +41,7 @@ fn checkpoint_limits_sparse_gaps_and_reverse_seeks() -> Result<()> {
             .iter()
             .map(|page| page.count)
             .sum::<u32>()
-            >= 3
+            >= 67
     );
     for i in [599, 0, 257, 256, 258, 1, 598, 257, 0, 599] {
         let state = reconstruct(&reader, &directory, i64::MIN + i * 10 + 3)?;

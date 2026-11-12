@@ -70,7 +70,17 @@ void Points(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Gro
         if((flags&4u)!=0u)radius=asfloat(_Geometry.Load(_Base+48+_Count*12+index*4));else if((flags&2u)!=0u)radius=-radius;
         float3 center=mul(_GeometryToWorld,float4(p,1)).xyz;
         radius=radius<0?-radius*_WorldUnitsPerPixel*(_Orthographic!=0u?1:max(0,dot(center-_CameraPosition,_CameraForward))):radius*_RadiusScale;
-        if((rgba>>24u)!=0u)result=Disc(center,radius,index);
+        if((rgba>>24u)!=0u){
+            result=Disc(center,radius,index);
+            if(result.valid!=0u){
+                float3 planeHit=_RayOrigin+_RayDirection*result.distance;
+                float height=sqrt(max(0,radius*radius-dot(planeHit-center,planeHit-center)));
+                result.distance-=height/dot(_RayDirection,_CameraForward);
+                float3 surfaceHit=_RayOrigin+_RayDirection*result.distance;
+                if(result.distance<0||!InView(surfaceHit))result=Miss();
+                else result.root=mul(_WorldToRoot,float4(surfaceHit,1)).xyz;
+            }
+        }
     }
     StoreGroup(result,local,gid.x);
 }

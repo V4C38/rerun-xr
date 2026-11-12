@@ -24,7 +24,7 @@ Shader "RerunXR/Points"
             float _Highlight;
             float4 _HighlightColor;
             struct Input { uint vertex : SV_VertexID; uint instanceID : SV_InstanceID; };
-            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; float2 surface : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -50,11 +50,14 @@ Shader "RerunXR/Points"
                 if (radius < 0)
                 {
                     o.position = TransformWorldToHClip(world);
+                    // Convert pixels to a view-space radius for the same curved depth surface.
+                    o.surface=float2(TransformWorldToView(world).z,(-radius)*2*abs(o.position.w)/max(1e-6,abs(UNITY_MATRIX_P._m11)*_ScaledScreenParams.y));
                     o.position.xy += o.uv * (-radius) * 2 / _ScaledScreenParams.xy * o.position.w;
                 }
                 else
                 {
-                    world += (right * o.uv.x + up * o.uv.y) * radius * RerunRadiusScale(scene);
+                    o.surface=float2(TransformWorldToView(world).z,radius*RerunRadiusScale(scene));
+                    world += (right * o.uv.x + up * o.uv.y) * o.surface.y;
                     o.position = TransformWorldToHClip(world);
                 }
                 uint rgba = _Arena.Load(b + 48 + _Arena.Load(b + 36) * 8 + pointIndex * 4);
@@ -62,16 +65,27 @@ Shader "RerunXR/Points"
                 o.color.rgb = SRGBToLinear(o.color.rgb);
                 return o;
             }
-            float4 Frag(Output input) : SV_Target
+            struct Fragment { float4 color : SV_Target; float depth : SV_Depth; };
+            Fragment Frag(Output input)
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float r2 = dot(input.uv, input.uv); clip(1 - r2);
-                float3 shaded=input.color.rgb * (.65 + .35 * sqrt(saturate(1 - r2)));
+                float r2 = dot(input.uv, input.uv); clip(1 - r2);clip(input.color.a*_Opacity-0.000001);
+                float hemisphere=sqrt(saturate(1-r2));
+                // Shaded spheres must write their curved surface, not a coplanar disc.
+                // Preserve the projected footprint and evaluate depth on its view ray.
+                float z=input.surface.x+input.surface.y*hemisphere;
+                clip(-z-_ProjectionParams.y);
+                float4 projected=mul(UNITY_MATRIX_P,float4(0,0,z,1));
+                Fragment result;result.depth=projected.z/projected.w;
+                #if defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
+                result.depth=result.depth*.5+.5;
+                #endif
+                float3 shaded=input.color.rgb * (.65 + .35 * hemisphere);
                 // Same point pass and alpha: selection never grows geometry or reveals hidden points.
                 float radius=sqrt(r2);float inner=_Highlight>1.5?.76:.86;float feather=max(fwidth(radius),.002);
                 float rim=smoothstep(inner-feather,inner+feather,radius)*(_Highlight>0?1:0);
                 rim*=_Highlight>1.5?1:.75;
-                return float4(lerp(shaded,_HighlightColor.rgb,rim),input.color.a * _Opacity);
+                result.color=float4(lerp(shaded,_HighlightColor.rgb,rim),input.color.a * _Opacity);return result;
             }
             ENDHLSL
         }

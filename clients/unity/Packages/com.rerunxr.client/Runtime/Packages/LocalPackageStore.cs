@@ -48,17 +48,20 @@ namespace RerunXR.Client.Packages
             {
                 await ReserveAsync(length, linked.Token).ConfigureAwait(false);
                 charged = true;
-                return await Task.Run(async () =>
+                return await Task.Run(() =>
                 {
                     linked.Token.ThrowIfCancellationRequested();
-                    using var stream = new FileStream(Resolve(file.Path), FileMode.Open, FileAccess.Read, FileShare.Read, 65536, true);
+                    // Already on a bounded worker: direct random reads avoid a second
+                    // thread-pool hop and a fresh 64 KiB stream buffer per tiny delta.
+                    using var stream = new FileStream(Resolve(file.Path), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
                     if (stream.Length != file.Length) throw new InvalidDataException("Package changed after opening");
                     stream.Seek((long)offset, SeekOrigin.Begin);
                     var bytes = new byte[length];
                     int read = 0;
                     while (read < bytes.Length)
                     {
-                        int n = await stream.ReadAsync(bytes, read, bytes.Length - read, linked.Token).ConfigureAwait(false);
+                        linked.Token.ThrowIfCancellationRequested();
+                        int n = stream.Read(bytes, read, Math.Min(65536,bytes.Length - read));
                         if (n == 0) throw new EndOfStreamException("Truncated package file");
                         read += n;
                     }

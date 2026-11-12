@@ -13,7 +13,7 @@ namespace RerunXR.Presentation
     public sealed class VolumeRenderer : MonoBehaviour
     {
         public Material material=null!;
-        Material? ownedMaterial;
+        Material? ownedMaterial,fastMaterial;VolumeTransferLookup? transferLookup;
         public PointRenderer points=null!;
         public MotionSystem motion=null!;
         public VolumeResidency Residency { get; private set; }=null!;
@@ -31,8 +31,8 @@ namespace RerunXR.Presentation
         public int MaximumSteps=>adaptiveSteps;public float LastGpuSeconds {get;private set;}public float GpuBudgetSeconds {get;private set;}
         int lowDrawFrame=-1,qualityFrame=-1;
         readonly Dictionary<(PresentationKey,Camera),MaterialPropertyBlock> lowProperties=new();
-        int adaptiveSteps=128;float headroomSince;readonly List<UnityEngine.XR.XRDisplaySubsystem> timingDisplays=new();
-        void UpdateQuality(){if(qualityFrame==Time.frameCount)return;qualityFrame=Time.frameCount;if(!AdaptiveQuality){adaptiveSteps=128;ResolutionScale=1;return;}UnityEngine.SubsystemManager.GetSubsystems(timingDisplays);float gpu=0,rate=72;foreach(var display in timingDisplays)if(display.running){display.TryGetAppGPUTimeLastFrame(out gpu);if(!display.TryGetDisplayRefreshRate(out rate)||rate<=0)rate=72;break;}float budget=.8f/Mathf.Max(1,rate);LastGpuSeconds=gpu;GpuBudgetSeconds=budget;if(gpu>budget||Manipulating||motion.manipulating){if(adaptiveSteps==32&&gpu>budget)ResolutionScale=Mathf.Max(.5f,ResolutionScale-.25f);adaptiveSteps=Mathf.Max(32,adaptiveSteps-8);headroomSince=Time.unscaledTime;}else if((gpu<=0||gpu<budget*.8f)&&Time.unscaledTime-headroomSince>1){if(ResolutionScale<1){float next=Mathf.Min(1,ResolutionScale+.25f);if(gpu*next*next/(ResolutionScale*ResolutionScale)<budget*.8f)ResolutionScale=next;}else adaptiveSteps=Mathf.Min(128,adaptiveSteps+16);headroomSince=Time.unscaledTime;}}
+        bool headsetDefaultApplied;int adaptiveSteps=128;float headroomSince;readonly List<UnityEngine.XR.XRDisplaySubsystem> timingDisplays=new();
+        void UpdateQuality(){if(qualityFrame==Time.frameCount)return;qualityFrame=Time.frameCount;if(Visible.Count==0)return;if(!headsetDefaultApplied&&UnityEngine.XR.XRSettings.isDeviceActive){adaptiveSteps=64;ResolutionScale=.5f;headsetDefaultApplied=true;}if(!AdaptiveQuality){adaptiveSteps=128;ResolutionScale=1;return;}UnityEngine.SubsystemManager.GetSubsystems(timingDisplays);float gpu=0,rate=72;foreach(var display in timingDisplays)if(display.running){display.TryGetAppGPUTimeLastFrame(out gpu);if(!display.TryGetDisplayRefreshRate(out rate)||rate<=0)rate=72;break;}float budget=.8f/Mathf.Max(1,rate);LastGpuSeconds=gpu;GpuBudgetSeconds=budget;bool active=motion!=null&&motion.requested&&motion.ContentReady&&motion.Visibility==WorkspaceVisibility.Shown;bool overloaded=active&&(gpu>budget||gpu<=0&&points!=null&&points.FrameIntervalMilliseconds>1200/Mathf.Max(1,rate));if(overloaded||Manipulating||motion.manipulating){int minimum=UnityEngine.XR.XRSettings.isDeviceActive?16:32;if(adaptiveSteps==minimum&&overloaded)ResolutionScale=Mathf.Max(UnityEngine.XR.XRSettings.isDeviceActive?.25f:.5f,ResolutionScale-.125f);adaptiveSteps=Mathf.Max(minimum,adaptiveSteps-8);headroomSince=Time.unscaledTime;}else if((float.IsFinite(gpu)&&gpu>0&&gpu<budget*.8f)&&Time.unscaledTime-headroomSince>1){if(ResolutionScale<1){float next=Mathf.Min(1,ResolutionScale+.25f);if(gpu*next*next/(ResolutionScale*ResolutionScale)<budget*.8f)ResolutionScale=next;}else adaptiveSteps=Mathf.Min(128,adaptiveSteps+16);headroomSince=Time.unscaledTime;}}
         public event Action<string>? Diagnostic;
         public IEnumerable<string> Diagnostics=>reported.Values.Distinct();
         public sealed class Volume
@@ -145,6 +145,7 @@ namespace RerunXR.Presentation
         void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
+            if(!isActiveAndEnabled){LowResolutionDraws.Clear();return;}
             DrawnVolumes=0;UpdateQuality();if(!AdaptiveVolumeFeature.Available)ResolutionScale=1;
             var camera=RenderCamera!=null?RenderCamera:points.RenderCamera;
             if(lowDrawFrame!=Time.frameCount){lowDrawFrame=Time.frameCount;LowResolutionDraws.Clear();}else LowResolutionDraws.RemoveAll(draw=>draw.Camera==camera);
@@ -155,11 +156,18 @@ namespace RerunXR.Presentation
             {
                 if(!points.Allows(volume.Entity.view_id))continue;var resource=Residency.Get(volume.Blob);if(resource==null)continue;
                 var matrix=points.SceneMatrixFor(volume.Entity.view_id)*Matrix(volume.Parameters.world_from_volume);
+                var drawMaterial=material;
+                if(UnityEngine.XR.XRSettings.isDeviceActive&&resource.Tile.Colormap<10){
+                    transferLookup??=new VolumeTransferLookup();
+                    if(fastMaterial==null){fastMaterial=new Material(material);fastMaterial.EnableKeyword("VOLUME_FAST_TRANSFER");}
+                    drawMaterial=fastMaterial;
+                }
                 var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));BindHeightClip(properties,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);
-                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(ResolutionScale<.999f){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=material,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
+                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(ResolutionScale<.999f){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=drawMaterial,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
+                if(transferLookup!=null){properties.SetTexture("_VolumeTransfer",transferLookup.Texture);if(lowProperties.TryGetValue((volume.Entity.Key,camera),out var transferLow))transferLow.SetTexture("_VolumeTransfer",transferLookup.Texture);}
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));
-                var render=new RenderParams(material){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
+                var render=new RenderParams(drawMaterial){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 if(ResolutionScale>=.999f)Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);DrawnVolumes++;
             }
         }
@@ -197,12 +205,12 @@ namespace RerunXR.Presentation
         }
         public void ResetScene()
         {
-            LowResolutionDraws.Clear();requested.Clear();pending.Clear();failed.Clear();reported.Clear();Visible.Clear();Revision=-1;CompletedPresentations=0;DrawnVolumes=0;
+            LowResolutionDraws.Clear();headsetDefaultApplied=false;adaptiveSteps=128;ResolutionScale=1;qualityFrame=-1;requested.Clear();pending.Clear();failed.Clear();reported.Clear();Visible.Clear();Revision=-1;CompletedPresentations=0;DrawnVolumes=0;
             foreach(var key in properties.Keys.ToArray())ReleaseProperties(key);
             if(Residency!=null)Residency.Retain(Array.Empty<ulong>());
         }
         static void DestroyOwned(UnityEngine.Object resource){if(Application.isPlaying)Destroy(resource);else DestroyImmediate(resource);}
         void OnDisable(){LowResolutionDraws.Clear();Active.Remove(this);VolumeDepthRequirement.Release(this);}
-        void OnDestroy(){VolumeDepthRequirement.Release(this);ResetScene();propertyPool.Clear();if(cube!=null)DestroyOwned(cube);if(ownedMaterial!=null)DestroyOwned(ownedMaterial);}
+        void OnDestroy(){VolumeDepthRequirement.Release(this);ResetScene();propertyPool.Clear();if(cube!=null)DestroyOwned(cube);if(ownedMaterial!=null)DestroyOwned(ownedMaterial);if(fastMaterial!=null)DestroyOwned(fastMaterial);transferLookup?.Dispose();}
     }
 }

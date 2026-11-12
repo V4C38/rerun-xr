@@ -429,6 +429,21 @@ static class PackageChecks
                     Check(session.Scene.Cursor==selectedCursor,"Coalescing lost selected complete state");
                 }
                 await session.SetPlayingAsync(false,default);
+                foreach(double multiplier in new[]{3d,5d,10d})
+                {
+                    await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                    await session.SetSpeedAsync(multiplier,default);await session.SetPlayingAsync(true,default);
+                    await session.AdvanceLocalAsync(default);await session.AdvanceLocalAsync(default);
+                    if(session.PendingLocalFrame!=null&&session.FutureLocalFrame!=null){
+                        var replacement=session.FutureLocalFrame;
+                        clock.Ticks+=checked((long)((decimal)active.Bounds.End-active.Bounds.Start))+1;session.PumpLocalClock();
+                        Check(session.CoalesceOverdueLocalPresentation(beforeStaging:true)&&session.PendingLocalFrame==replacement,"High-speed replay uploaded an obsolete candidate");
+                        Check(session.Scene.Cursor==active.Bounds.Start&&session.LocalReplayDiagnostics.Value<int>("future_states")<=2,"High-speed coalescing changed front or grew queue");
+                        session.MarkLocalCandidateStaged(session.SceneRevision);session.MarkPresented(session.SceneRevision);
+                        Check(session.Scene.Cursor==replacement.Cursor,"High-speed replacement lost coherent state");
+                    }
+                    await session.SetPlayingAsync(false,default);
+                }
                 await session.SeekAsync(active.name,active.Bounds.End,default,false);session.MarkPresented(session.SceneRevision);
                 await session.SetSpeedAsync(2,default);
                 await session.SetPlayingAsync(true,default);

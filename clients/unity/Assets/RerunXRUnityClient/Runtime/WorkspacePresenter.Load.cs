@@ -17,7 +17,7 @@ namespace RerunXR.Presentation
         public bool LoadReduced=>loadGovernor.Reduced;
         string loadTelemetryStatus="Waiting for measured frame timing";
         public string LoadTelemetryStatus{get=>UiLocalization.Text(loadTelemetryStatus);private set=>loadTelemetryStatus=value;}
-        public string LoadStatusText=>UiLocalization.Text(loadDiagnostic??(loadGovernor.Pending?"Load: adjusting rates":loadGovernor.Reduced?"Load: rates reduced":""));
+        public string LoadStatusText=>UiLocalization.Text(loadDiagnostic??(loadGovernor.Pending?"Load: adjusting rates":loadGovernor.Reduced?"Load: rates reduced":points?.QualityReduced==true?"Load: rendering detail reduced":""));
         void ResetLoadGovernor(){loadEpoch++;loadGovernor.Reset();loadSceneRevision=-1;nextLoadPoll=0;lastLoadFrame=0;loadDiagnostic=null;LoadTelemetryStatus="Waiting for measured frame timing";}
         void SynchronizeLoadGovernor()
         {
@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
         }
         void UpdateLoadGovernor()
         {
-            if(Session?.IsLocal==true){LoadTelemetryStatus="Prepared fixed quality";return;}
+            if(Session?.IsLocal==true){LoadTelemetryStatus=points?.HasHeadsetTiming==true?"Measured headset rendering quality":"XR display timing unavailable";return;}
             SynchronizeLoadGovernor();
             if(!Ready||!fitted||Session==null||!motion.ContentReady||!motion.requested||motion.Visibility!=WorkspaceVisibility.Shown||motion.manipulating)return;
             if(Session.Timeline.Current.mode!="playing"&&Session.Timeline.Current.mode!="follow_live")return;

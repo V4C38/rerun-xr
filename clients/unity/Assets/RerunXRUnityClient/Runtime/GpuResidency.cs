@@ -196,7 +196,7 @@ namespace RerunXR.Presentation
                         if (victim == null) throw new InvalidOperationException("Visible meshes exceed GPU budget; lower max_triangles");
                         var entry = meshes[victim.Value]; meshBytes -= entry.Tile.Header.PayloadLength; entry.Buffer.Dispose(); meshes.Remove(victim.Value); meshLru.Remove(victim);
                     }
-                    var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4);
+                    var buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw | GraphicsBuffer.Target.Index, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4);
                     var resource = new MeshResource { Buffer = buffer, Tile = tile }; resource.Properties.SetBuffer("_Mesh", buffer);
                     meshes.Add(id, resource); meshBytes += size;
                 }

@@ -1,0 +1,9 @@
+#pragma kernel BuildTransfer
+#include "../Shaders/PinnedColormaps.hlsl"
+RWTexture2D<float4> _Transfer;
+[numthreads(64,1,1)]
+void BuildTransfer(uint3 id:SV_DispatchThreadID)
+{
+    if(id.x>=4096||id.y>=10)return;
+    _Transfer[id.xy]=colormap_linear(id.y,id.x/4095.0);
+}

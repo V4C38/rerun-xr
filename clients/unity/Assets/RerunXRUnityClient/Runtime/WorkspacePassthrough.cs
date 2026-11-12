@@ -18,13 +18,13 @@ namespace RerunXR.Presentation
         public static bool CaptureGradient;
         public static float StartupOpacity;
         float DesiredOpacity{get{var tour=OnboardingController.Active;return BlackBackground||CaptureGradient||tour!=null&&!tour.SampleIntroductionOnly&&(tour.Running||tour.Narration!=null&&tour.Narration.Visible)||State=="unsupported"||State=="extension-unavailable"?1:StartupOpacity;}}
-        GameObject sky;Material skyMaterial;
+        GameObject sky;Material skyMaterial;Renderer skyRenderer;WorkspacePresenter owner;float nextOwnerPoll;
         void EnsureSky(Camera camera)
         {
             if(sky!=null)return;
             sky=GameObject.CreatePrimitive(PrimitiveType.Sphere);sky.name="Workspace gradient sky";Destroy(sky.GetComponent<Collider>());sky.transform.SetParent(transform,false);sky.transform.localScale=Vector3.one*100;
-            skyMaterial=new Material(Resources.Load<Shader>("WorkspaceGradient"));sky.GetComponent<Renderer>().sharedMaterial=skyMaterial;
-            sky.GetComponent<Renderer>().shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            skyMaterial=new Material(Resources.Load<Shader>("WorkspaceGradient"));skyRenderer=sky.GetComponent<Renderer>();skyRenderer.sharedMaterial=skyMaterial;
+            skyRenderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
         }
         void OnDestroy(){StartupOpacity=0;if(skyMaterial!=null)Destroy(skyMaterial);if(sky!=null)Destroy(sky);}
 
@@ -34,7 +34,7 @@ namespace RerunXR.Presentation
             if(State=="opaque"&&DesiredOpacity<1&&PassthroughFeature.isExtensionEnable){PassthroughFeature.EnableVideoSeeThrough=true;State=PassthroughFeature.EnableVideoSeeThrough?"enabled":"enable-failed";}
             if(State=="enabled"&&DesiredOpacity>=1&&opacity>=.999f&&PassthroughFeature.isExtensionEnable){PassthroughFeature.EnableVideoSeeThrough=false;State="opaque";}
 #endif
-            var camera=Camera.main;if(camera!=null){camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.clear;EnsureSky(camera);sky.transform.position=camera.transform.position;float target=DesiredOpacity;opacity=Mathf.MoveTowards(opacity,target,PresentationTime.DeltaTime/.6f);sky.GetComponent<Renderer>().enabled=opacity>.0001f;skyMaterial.SetFloat("_Opacity",Mathf.SmoothStep(0,1,opacity));var theme=FindFirstObjectByType<WorkspacePresenter>()?.theme;if(theme!=null){skyMaterial.SetColor("_Bottom",theme.backgroundBottom);skyMaterial.SetColor("_Top",theme.backgroundTop);}}
+            var camera=Camera.main;if(camera!=null){camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.clear;EnsureSky(camera);sky.transform.position=camera.transform.position;float target=DesiredOpacity;opacity=Mathf.MoveTowards(opacity,target,PresentationTime.DeltaTime/.6f);skyRenderer.enabled=opacity>.0001f;skyMaterial.SetFloat("_Opacity",Mathf.SmoothStep(0,1,opacity));if(owner==null&&Time.realtimeSinceStartup>=nextOwnerPoll){owner=FindFirstObjectByType<WorkspacePresenter>();nextOwnerPoll=Time.realtimeSinceStartup+1;}var theme=owner?.theme;if(theme!=null){skyMaterial.SetColor("_Bottom",theme.backgroundBottom);skyMaterial.SetColor("_Top",theme.backgroundTop);}}
 #if UNITY_ANDROID && !UNITY_EDITOR && ENABLE_PICO_OPENXR_SDK
             if (Time.realtimeSinceStartup < nextCheck) return;
             nextCheck = Time.realtimeSinceStartup + 1;

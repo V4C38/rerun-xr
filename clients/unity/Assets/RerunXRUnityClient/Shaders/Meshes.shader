@@ -24,7 +24,7 @@ Shader "RerunXR/Meshes"
             #include "Poses.hlsl"
             ByteAddressBuffer _Mesh;
             float4x4 _Scene,_GeometryFromMesh;
-            uint _PoseEnabled;
+            uint _PoseEnabled,_MeshIndexed;
             float _Opacity;
             uint _MeshFlags, _MeshUvOffset, _MeshFaceMode, _MeshFrontMode;
             float4 _MeshFactor;
@@ -36,7 +36,7 @@ Shader "RerunXR/Meshes"
                 UNITY_SETUP_INSTANCE_ID(input);
                 Output o = (Output)0; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
                 uint count = _Mesh.Load(0);
-                uint index = _Mesh.Load(8 + count * 16 + input.vertex * 4);
+                uint index = _MeshIndexed!=0?input.vertex:_Mesh.Load(8 + count * 16 + input.vertex * 4);
                 float3 p = asfloat(_Mesh.Load3(8 + index * 12));
                 float4x4 scene=_Scene;
                 if(_PoseEnabled!=0){

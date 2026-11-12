@@ -559,5 +559,7 @@
   "{0}\n{1} · {2} · cursor {3} · component query {4}": "{0}\n{1} · {2} · 游标 {3} · 组件查询 {4}",
   "Compare on the trusted host status page:\n{0}\nApprove only if both codes match. Certificate SHA-256:\n{1}": "请在可信主机的状态页面上核对：\n{0}\n仅在两端代码一致时批准连接。证书 SHA-256：\n{1}",
   " Scan again to retry.": " 请重新扫描以重试。",
-  "{0} seconds": "{0} 秒"
+  "{0} seconds": "{0} 秒",
+  "Load: rendering detail reduced": "负载：已降低渲染细节",
+  "Measured headset rendering quality": "已测量头显渲染质量"
 }

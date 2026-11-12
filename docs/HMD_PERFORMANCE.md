@@ -77,22 +77,67 @@ supersede an obsolete candidate before GPU staging. The coherent displayed front
 is retained until its replacement is complete. Source clocks, exact paused seeks,
 finite-end behavior and the front-plus-two-future memory bound are preserved.
 Normal-speed replay retains the existing finish-useful-camera-work policy.
-XR admits at most 20 continuous scene reconstructions per wall-clock second;
-head motion continues at native refresh and source speed remains exact.
-Random access in newly prepared packages uses checkpoints after eight deltas,
-while readers retain support for existing v1 chains of up to 256.
+The presenter retains pending staging across ordinary front-frame/UI updates.
+Previously those updates repeatedly canceled useful decodes and partial uploads.
+A completed staged epoch is reused while awaiting its exact presentation time.
+At 3x and above, measured preparation latency supplies a bounded 33–200 ms
+lookahead. Candidates remain hidden until their source timestamps are due;
+slowing playback discards distant futures without moving the clock or front.
+Preparation remains bounded to two futures and one active reconstruction.
+Random access in newly prepared packages uses checkpoints after one delta,
+while readers retain support for existing v1 chains of up to 256. Bundling rejects
+longer chains. Existing recordings can be losslessly re-encoded with
+`rerun-xr-prepare recheckpoint --package SOURCE --output DESTINATION` (or the
+`rerun_xr_package` `recheckpoint` Cargo example). The tool preserves asset IDs,
+compares every original boundary and adjacent timestamp plus sensor-step indexes,
+and publishes its output only after verification. Source packages stay intact.
+The three moving bundled examples have been re-encoded; MRI stays unchanged.
+
+Eight reusable file handles avoid repeatedly opening and checking the same packs.
+Reads retain two-worker/byte admission, serialized shared-handle offsets,
+64 KiB cancellation boundaries and full blob validation. Existing background
+workers continue package work directly instead of repeatedly scheduling nested
+thread-pool jobs; presentation-context callers still dispatch to a worker.
 
 Encoded image alpha classification runs on the bounded decoder worker rather
 than scanning every uploaded camera frame on the Unity thread. Raw RGBA uploads
 retain incremental alpha checking. Transparent PNGs retain their original alpha.
 
-## Qualification in progress
+## Qualification
 
-The point-depth, picking, indexed-mesh and volume GPU regressions pass. The
-physical MRI candidate measured approximately 78 FPS after fixing pooled draw
-accumulation. A later Go2 run still missed deadlines and developed high-speed
-reconstruction lag; it is not a final qualified build. The denser checkpoints
-and bounded XR admission still require completed device qualification.
+The point-depth (12 checks), picking (56), point highlight (28), indexed mesh
+(four pixel-exact cases), volume palettes and 80-frame volume draw regressions
+pass. The physical MRI candidate measured approximately 78 FPS after fixing
+pooled draw accumulation. That is an intermediate APK measurement, not a result
+for the final 72 Hz build.
+
+The final Unity high-speed software run measured p95 presentation lag of 88.8 ms
+at 3x, 123.9 ms at 5x and 146.5 ms at 10x. The selected clock speeds were retained,
+no scene appeared before its source time, and each camera image decoded once.
+Earlier failing traces are retained alongside the passing evidence under
+`Builds/hmd-performance`; the final software receipt is
+`high-speed-qualified.json`. Workstation timings do not establish HMD FPS.
+
+Software qualification passed on the final runtime: English/Chinese UI renders,
+input, windows and onboarding; original-example switching and plot following;
+MRI drag/palette/axis GPU checks; 3x/5x/10x presentation; package contracts; and
+native-host loopbacks after rebuilding the preparation/server tools. The follow
+plot scenario now crosses its fixed ten-second window explicitly. Passed
+unchanged suites were retained, affected suites rerun, and the APK separately
+rebuilt/inspected with `verify-ui.py --package-only`. The aggregate receipt is
+`Builds/hmd-performance/software-qualification.json`.
+
+The inspected review videos and screenshot index are in `Development/Review Data`.
+The final APK is `Builds/ui-audit/android/audio/rerun-xr-replay.apk`, SHA256
+`e55905519917d401b0f0669d46c984ce8a1850a22f6571f1251cf88834b7b173`.
+Narration verification retries transient transport failures and resumes successful
+recognition only when all capture/audio/video/catalogue hashes match.
+
+Physical qualification of the final APK remains unavailable: the headset first
+blocked application launch at its play-boundary confirmation, then lost power
+and disconnected. The final APK includes subsequent replay fixes and therefore
+must replace the earlier candidate left on the headset. No final >60 FPS or
+human stereo-appearance qualification is claimed. No emulator was used.
 
 ## Verification
 

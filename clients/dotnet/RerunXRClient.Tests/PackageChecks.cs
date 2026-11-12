@@ -89,6 +89,10 @@ static class PackageChecks
             await store.VerifyAsync(default);
             var content = await store.ReadAsync(record.FileId, record.Offset, record.Length, default);
             Check(new PackageState(content).Time == long.MinValue && store.ReservedReadBytes == 0, "Local exact read/reservation");
+            var offsets=Enumerable.Range(0,64).Select(i=>i%Math.Max(1,content.Length-16)).ToArray();
+            var slices=await Task.WhenAll(offsets.Select(offset=>store.ReadAsync(record.FileId,record.Offset+(ulong)offset,Math.Min(16,content.Length-offset),default)));
+            for(int i=0;i<slices.Length;i++)Check(slices[i].SequenceEqual(content.Skip(offsets[i]).Take(slices[i].Length)),"Concurrent cached file offsets crossed reads");
+            Check(store.ReservedReadBytes==0,"Concurrent cached reads leaked admission");
             var timeline = await PackageTimelineReader.OpenAsync(store, (uint)fixture["timeline_directory_file"]!, default);
             foreach (long target in new[] { long.MinValue + 10, long.MinValue, long.MinValue + 1, long.MinValue + 5, long.MinValue })
             {
@@ -357,6 +361,34 @@ static class PackageChecks
                     Check(session.Timeline.Current.mode=="paused"&&session.Timeline.Current.t==paused&&!session.LocalPlayingIntent,"Pause during an unprepared underrun left the monotonic clock running");
                     Console.WriteLine("PASS: Pause stops the clock immediately at an unprepared overdue boundary");
                 }
+            }
+            if(!active.IsNavigation){
+                session.LocalPredictiveLookahead=true;
+                uint predictiveDirectory=manifest.Files.Values.Single(f=>f.Path=="timelines/"+manifest.Timelines.ToList().IndexOf(active.name).ToString("D4")+"/directory.json").Id;
+                var predictiveReader=await PackageTimelineReader.OpenAsync(store,predictiveDirectory,default);
+                long? firstChange=await predictiveReader.NextTransitionAsync(active.Bounds.Start,default);
+                foreach(double multiplier in new[]{3d,5d,10d}){
+                    await session.SeekAsync(active.name,active.Bounds.Start,default,false);session.MarkPresented(session.SceneRevision);
+                    await session.SetSpeedAsync(multiplier,default);await session.SetPlayingAsync(true,default);await session.AdvanceLocalAsync(default);
+                    var predicted=session.PendingLocalFrame!;
+                    Check(predicted.Cursor>session.Timeline.Current.t,"High-speed preparation did not lead the clock");
+                    session.MarkLocalCandidateStaged(session.SceneRevision);
+                    if(firstChange.HasValue&&firstChange.Value<predicted.Cursor){
+                        clock.Ticks+=(long)decimal.Ceiling(((decimal)firstChange.Value-active.Bounds.Start+1)*clock.Frequency/(active.time_type=="temporal"?1000000000m:30m)/(decimal)multiplier);
+                        session.PumpLocalClock();
+                        Check(session.LocalBuffering,"Predictive due-time test did not cross the old front boundary");
+                    }
+                    Check(!session.LocalCandidateDue,"Predicted frame became due before its timestamp");
+                    bool premature=false;try{session.CommitLocalPresentation(session.SceneRevision);}catch(InvalidOperationException){premature=true;}
+                    Check(premature,"Future scene was committed before its exact clock");
+                    await session.AdvanceLocalAsync(default);
+                    long exactBefore=session.Timeline.Current.t;long? frontBefore=session.Scene.Cursor;
+                    await session.SetSpeedAsync(1,default);
+                    Check(session.Timeline.Current.t==exactBefore&&session.Scene.Cursor==frontBefore&&session.PendingLocalFrame==null&&session.FutureLocalFrame==null,"Slowing playback retained a distant future frame or changed the clock/front");
+                    await session.SetPlayingAsync(false,default);
+                }
+                session.LocalPredictiveLookahead=false;
+                Console.WriteLine("PASS: 3/5/10x predictive preparation never presents early; slowdown preserves exact clock/front and cancels futures");
             }
             int lookaheadRuns=0;
             foreach(double speed in new[]{.5,1.0,2.0,3.0,5.0,10.0}){

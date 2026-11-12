@@ -249,7 +249,7 @@ impl<'a> TimelineWriter<'a> {
             checkpoint |=
                 // Bound random-access work at high playback multipliers. The wire
                 // reader still accepts the v1 maximum of 256 for existing packages.
-                self.chain_count == 8 || self.chain_bytes + bytes.len() > MAX_JSON;
+                self.chain_count == 1 || self.chain_bytes + bytes.len() > MAX_JSON;
             delta_bytes = Some(bytes);
         }
         if self.current.is_some() {
@@ -358,7 +358,11 @@ pub fn read_directory(reader: &PackageReader, file_id: u32) -> Result<TimelineDi
     Ok(directory)
 }
 
-fn page_records(reader: &PackageReader, page: &Page, kind: Kind) -> Result<Vec<StateRecord>> {
+pub(crate) fn page_records(
+    reader: &PackageReader,
+    page: &Page,
+    kind: Kind,
+) -> Result<Vec<StateRecord>> {
     let file = reader.file(page.file_id)?;
     ensure!(
         file.length <= (index::HEADER_BYTES + index::PAGE_BYTES) as u64,

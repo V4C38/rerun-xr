@@ -13,6 +13,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 
 import numpy as np
@@ -212,15 +213,30 @@ def transcribe(key,audio):
     boundary='xr-'+uuid.uuid4().hex;head=('--'+boundary+'\r\nContent-Disposition: form-data; name="model"\r\n\r\ngpt-transcribe\r\n--'+boundary+'\r\nContent-Disposition: form-data; name="file"; filename="speech.wav"\r\nContent-Type: audio/wav\r\n\r\n').encode()
     body=head+buffer.getvalue()+('\r\n--'+boundary+'--\r\n').encode()
     request=urllib.request.Request('https://api.openai.com/v1/audio/transcriptions',data=body,headers={'Authorization':'Bearer '+key,'Content-Type':'multipart/form-data; boundary='+boundary})
-    try:
-        with urllib.request.urlopen(request,timeout=90) as response:data=response.read(1024*1024+1)
-    except urllib.error.HTTPError as error:raise ValueError('Audio transcription failed: HTTP '+str(error.code)) from None
-    except Exception:raise ValueError('Audio transcription request failed') from None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(request,timeout=90) as response:data=response.read(1024*1024+1)
+            break
+        except urllib.error.HTTPError as error:
+            reason='HTTP '+str(error.code);retry=error.code in (408,429,500,502,503,504)
+        except (urllib.error.URLError,TimeoutError,OSError) as error:
+            reason=type(error).__name__;retry=True
+        if not retry or attempt==2:raise ValueError('Audio transcription request failed: '+reason) from None
+        print('Retrying transcription transport ('+reason+')',file=sys.stderr,flush=True)
+        time.sleep(2**attempt)
     require(len(data)<=1024*1024,'Transcription exceeds bounds');value=json.loads(data)
     require(isinstance(value.get('text'),str),'Transcription text missing');return value['text']
 
 
+def reusable_cues(previous,current):
+    bindings=('capture_sha256','narration_sha256','video_sha256','speech_stem_sha256','authored_manifest_sha256','recognition_policy')
+    if any(not current.get(key) or previous.get(key)!=current[key] for key in bindings):return {}
+    return {row['cue_id']:row for row in previous.get('cues',[]) if row.get('cue_id') and row.get('recognizer_selected') and row.get('stem',{}).get('passed') and row.get('encoded_mixed_track',{}).get('passed')}
+
+
 def verify(args, report):
+    try:previous=json.loads(args.output.read_text())
+    except (OSError,ValueError):previous={}
     capture_path, audit_path = args.capture / 'capture.json', args.capture / 'narration.json'
     capture, audit = json.loads(capture_path.read_text()), json.loads(audit_path.read_text())
     catalogue = json.loads((NARRATION / 'Catalogue.json').read_text())
@@ -251,13 +267,21 @@ def verify(args, report):
                   orb_in_view_frames=sum(frame['narrator']['in_view'] for frame in capture['frames']),
                   orb_out_of_view_frames=sum(not frame['narrator']['in_view'] for frame in capture['frames']),
                   primary_cues=len(primary), recognition_policy=policy, cues=[])
+    reusable=reusable_cues(previous,report)
     for cue in primary:
         expected = clips[cue['asset_id']]['spoken_text']
         voice = resample(stem_audio(audit, stem, cue), audit['sample_rate'])
         first = max(0, int((cue['started_frame'] / 30 - .1) * 16000))
         last = min(len(mixed), int((cue['completed_frame'] / 30 + .1) * 16000))
-        baseline = dict(stem=recognition(expected, transcribe(engine, voice)),
-                        encoded_mixed_track=recognition(expected, transcribe(engine, mixed[first:last])))
+        prior=reusable.get(cue['cue_id'])
+        if prior and (prior.get('asset_id'),prior.get('start_seconds'),prior.get('completion_seconds'),prior.get('frames_consumed'))==(cue['asset_id'],cue['started_frame']/30,cue['completed_frame']/30,cue['frames_consumed']):
+            # Re-run current matching rules against independently recognized transcripts
+            # only when every captured-media/catalogue binding is unchanged.
+            baseline=dict(stem=recognition(expected,prior['stem']['actual_transcript']),encoded_mixed_track=recognition(expected,prior['encoded_mixed_track']['actual_transcript']))
+            report['reused_cues']=report.get('reused_cues',0)+1
+        else:
+            baseline = dict(stem=recognition(expected, transcribe(engine, voice)),
+                            encoded_mixed_track=recognition(expected, transcribe(engine, mixed[first:last])))
         selected, accepted = select_recognition_pair(baseline)
         results = dict(openai_transcribe=baseline)
         row = dict(cue_id=cue['cue_id'], asset_id=cue['asset_id'], text=cue['text'],
@@ -266,6 +290,7 @@ def verify(args, report):
                    recognizer_selected=selected, recognizer_results=results,
                    stem=baseline['stem'], encoded_mixed_track=baseline['encoded_mixed_track'])
         report['cues'].append(row)
+        args.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
         pair = accepted if accepted is not None else baseline
         row.update(recognizer_selected=selected, stem=pair['stem'], encoded_mixed_track=pair['encoded_mixed_track'])
         print(json.dumps(row, ensure_ascii=False), flush=True)
@@ -279,6 +304,7 @@ def main():
     parser.add_argument('--video', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     args = parser.parse_args()
+    args.output.parent.mkdir(parents=True,exist_ok=True)
     report = dict(result='failed', verifier_sha256=digest(Path(__file__)), scope='Real Unity narration receipts/DSP plus OpenAI transcription of the encoded mixed track; no physical-headset claim')
     try:
         verify(args, report)

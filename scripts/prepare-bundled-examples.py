@@ -213,6 +213,28 @@ def attach_arkit_presentation(args):
     (package/'manifest.json').write_text(json.dumps(manifest,sort_keys=True,separators=(',',':')))
     print('Indexed',len(rows),'recorded ARKit camera translations')
 
+def assert_bounded_replay(package, manifest):
+    """Keep skipped-state reconstruction bounded in the shipped headset examples."""
+    files = {record['id']: record for record in manifest['files']}
+    for number, _ in enumerate(manifest['timelines']):
+        directory = json.loads((package / f'timelines/{number:04}/directory.json').read_text())
+        events = []
+        for name, kind in (('checkpoints', 3), ('transitions', 2)):
+            for page in directory[name]:
+                data = (package / files[page['file_id']]['path']).read_bytes()
+                header = struct.unpack('<4sHHIIQQ', data[:32])
+                if header[:5] != (b'RXPK', 1, kind, 32, 32) or header[6] or len(data) != 32 + header[5]*32:
+                    raise ValueError('Invalid replay state index')
+                events.extend((struct.unpack_from('<q', data, offset)[0], kind == 3) for offset in range(32, len(data), 32))
+                if len(events) > 1_000_000:
+                    raise ValueError('Replay index exceeds desktop admission')
+        chain = 0
+        for _, checkpoint in sorted(events):
+            chain = 0 if checkpoint else chain + 1
+            if chain > 1:
+                raise ValueError(f'{package}: re-encode with rerun-xr-prepare recheckpoint before bundling; reconstruction chain exceeds one delta')
+
+
 def bundle(args):
     subprocess.run([sys.executable,str(args.repository/"scripts/prepare-example-fit.py"),"--packages",str(args.output)],check=True)
     attach_arkit_presentation(args)
@@ -228,6 +250,7 @@ def bundle(args):
     for entry in EXAMPLES:
         package = args.output / entry.get('package', entry['id'])
         manifest, files = checked_files(package)
+        assert_bounded_replay(package, manifest)
         # Fit and authored ARKit presentation can change the playback manifest;
         # prepare after those changes rather than publishing a stale binding.
         semantic = prepare_semantic_companion(args, entry, package)
@@ -348,7 +371,9 @@ def main():
     parser.add_argument('--cache', type=Path, default=root / 'standalone/host-verification-cache')
     parser.add_argument('--preparer', type=Path, default=Path(os.environ.get('CARGO_TARGET_DIR', str(root / 'cargo'))) / 'debug/rerun-xr-prepare')
     parser.add_argument('--only', choices=[entry['id'] for entry in EXAMPLES])
-    parser.add_argument('--base-apk', type=Path, default=root / 'standalone/replay-navigation-final-20261024/startup-fix/audio/rerun-xr-replay.apk')
+    legacy_base=root / 'standalone/replay-navigation-final-20261024/startup-fix/audio/rerun-xr-replay.apk'
+    base_apk=legacy_base if legacy_base.is_file() else root / 'ui-audit/android/audio/rerun-xr-replay.apk'
+    parser.add_argument('--base-apk', type=Path, default=base_apk)
     parser.add_argument('--apk', type=Path)
     args = parser.parse_args()
     globals()[args.action.replace('-', '_')](args)

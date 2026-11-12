@@ -182,7 +182,7 @@ namespace RerunXR.Client.Replay
                     }
                     cache.Add(id, content);
                 }
-                await Task.Run(() =>
+                await PackageWork.Run(() =>
                 {
                     using var validation = new ReplayTrace.Scope(ReplayStage.Validation, request, request);
                     foreach (ulong id in ids)

@@ -72,7 +72,7 @@ namespace RerunXR.Presentation
                 localPackageStore = store; store = null;arkitPosePlot=posePlot;arkitBlueprint=null;arkitPoseFrame=null;
                 localSceneApply = new SceneApplySystem(this);
                 owner.LocalCandidateChanging+=()=>localSceneApply?.Reset(owner);
-                localPresentationFailed = false; stoppingRecovery = false;nextLocalPlaybackPreparation=0;
+                localPresentationFailed = false; stoppingRecovery = false;
                 // Borrowed store stays owned here until jobs and renderer input loans retire.
                 localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, timeSource: PresentationTime.Capturing?new CaptureReplayTimeSource():null, allowDiagnostics: allowDiagnostics);
                 await localPreparationTask;
@@ -111,16 +111,7 @@ namespace RerunXR.Presentation
             ResetRecordingPresentation();
         }
 
-        double nextLocalPlaybackPreparation;
-        bool LocalPlaybackPreparationDue => !UnityEngine.XR.XRSettings.isDeviceActive || PresentationTime.Capturing || Time.unscaledTimeAsDouble>=nextLocalPlaybackPreparation;
-        Task AdvanceLocalForPresentation(RerunXRSession session)
-        {
-            // Head motion still renders at native refresh. Bound scene reconstruction
-            // admissions in wall time, independently of the exact source clock/speed.
-            nextLocalPlaybackPreparation=Time.unscaledTimeAsDouble+1d/20;
-            return session.AdvanceLocalAsync(lifetime.Token);
-        }
-
+        bool LocalPresentationPending => Session?.IsLocal==true && Session.PendingLocalFrame!=null;
         void UpdateLocalReplay()
         {
             var session = Session;
@@ -143,14 +134,17 @@ namespace RerunXR.Presentation
             }
             try
             {
-                if(localPreparationTask==null && Ready && lifetime!=null && session.LocalPlayingIntent && LocalPlaybackPreparationDue)
-                    localPreparationTask=AdvanceLocalForPresentation(session);
+                if(localPreparationTask==null && Ready && lifetime!=null && session.LocalPlayingIntent)
+                    localPreparationTask=session.AdvanceLocalAsync(lifetime.Token);
                 var ahead=session.FutureLocalFrame;
                 images.PrepareAheadImages(ahead==null?Array.Empty<ulong>():ahead.Scene.Representations.SelectMany(e=>e.blob_ids.Concat(e.resource_blob_ids)).Distinct(),ahead?.Blobs);
                 var candidate = session.PendingLocalFrame;
                 if (candidate != null)
                 {
-                    if(!localSceneApply.IsStaging(candidate)&&session.CoalesceOverdueLocalPresentation(beforeStaging:true))return;
+                    // Start useful work on the replacement in this same owner update.
+                    // Returning here can keep replacing an unstaged candidate forever.
+                    if(!localSceneApply.IsStaging(candidate)&&session.CoalesceOverdueLocalPresentation(beforeStaging:true))
+                        candidate=session.PendingLocalFrame;
                     images.Playing = false; depths.Playing = false;
                     bool staged;
                     using(new ReplayTrace.Scope(ReplayStage.GpuStage,session.SourceGeneration,session.QueryGeneration))
@@ -173,13 +167,13 @@ namespace RerunXR.Presentation
                     }
                     // Reuse the now-free single lookahead slot in this owner update;
                     // waiting for the next Update adds a frame at every state boundary.
-                    if(localPreparationTask==null&&lifetime!=null&&session.LocalPlayingIntent&&LocalPlaybackPreparationDue)
-                        localPreparationTask=AdvanceLocalForPresentation(session);
+                    if(localPreparationTask==null&&lifetime!=null&&session.LocalPlayingIntent)
+                        localPreparationTask=session.AdvanceLocalAsync(lifetime.Token);
                 }
                 // Buffering freezes the clock; it must not block the lookahead that can
                 // clear that condition. Candidate staging still enforces renderer admission.
-                else if (localPreparationTask==null && Ready && (!Loading || session.LocalBuffering) && lifetime != null && LocalPlaybackPreparationDue)
-                    localPreparationTask = AdvanceLocalForPresentation(session);
+                else if (localPreparationTask==null && Ready && (!Loading || session.LocalBuffering) && lifetime != null)
+                    localPreparationTask = session.AdvanceLocalAsync(lifetime.Token);
             }
             catch (Exception error)
             {

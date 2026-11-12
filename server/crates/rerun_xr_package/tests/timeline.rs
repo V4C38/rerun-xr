@@ -41,8 +41,41 @@ fn checkpoint_limits_sparse_gaps_and_reverse_seeks() -> Result<()> {
             .iter()
             .map(|page| page.count)
             .sum::<u32>()
-            >= 67
+            >= 300
     );
+    let mut boundaries = std::collections::BTreeMap::new();
+    for (pages, kind, checkpoint) in [
+        (
+            &directory.checkpoints,
+            rerun_xr_package::index::Kind::Checkpoints,
+            true,
+        ),
+        (
+            &directory.transitions,
+            rerun_xr_package::index::Kind::Transitions,
+            false,
+        ),
+    ] {
+        for page in pages {
+            let bytes = reader.read(
+                page.file_id,
+                0,
+                reader.file(page.file_id)?.length.try_into()?,
+            )?;
+            for record in rerun_xr_package::index::decode(&bytes, kind)?.chunks_exact(32) {
+                let time = rerun_xr_package::index::StateRecord::read(record)?.time;
+                assert!(boundaries.insert(time, checkpoint).is_none());
+            }
+        }
+    }
+    let mut chain = 0;
+    for checkpoint in boundaries.values() {
+        chain = if *checkpoint { 0 } else { chain + 1 };
+        assert!(
+            chain <= 1,
+            "Headset random access must apply at most one delta"
+        );
+    }
     for i in [599, 0, 257, 256, 258, 1, 598, 257, 0, 599] {
         let state = reconstruct(&reader, &directory, i64::MIN + i * 10 + 3)?;
         assert_eq!(
@@ -114,6 +147,19 @@ fn checkpoint_limits_sparse_gaps_and_reverse_seeks() -> Result<()> {
     let state = reconstruct(&reader, &directory, i64::MIN + 10_000)?;
     assert_eq!(state.scene["entities"][0]["params"]["value"], 599);
     assert!(reconstruct(&reader, &directory, i64::MIN + 10_001).is_err());
+    let dense = temporary.path().join("dense");
+    let dense_identity = rerun_xr_package::recheckpoint::recheckpoint(&root, &dense)?;
+    let copy = PackageReader::open(
+        &dense,
+        Some(&dense_identity),
+        &BTreeSet::from(["scene_v1".to_owned()]),
+    )?;
+    copy.verify_files()?;
+    assert_eq!(reader.manifest.source_sha256, copy.manifest.source_sha256);
+    assert_eq!(
+        reader.read(reader.manifest.report_file, 0, 2)?,
+        copy.read(copy.manifest.report_file, 0, 2)?
+    );
     Ok(())
 }
 

@@ -15,10 +15,11 @@ namespace RerunXR.Presentation
         readonly InstanceRenderer instances;
         readonly ImagePanelRenderer images;
         PreparedLocalFrame prepared;
+        bool preparedReady;
         public bool IsStaging(PreparedLocalFrame candidate)=>ReferenceEquals(prepared,candidate);
         BlobCache preparedCache;
         Dictionary<string,List<ulong>> preparedTypes;
-        public void Reset(RerunXRSession session){prepared=null;preparedCache=null;preparedTypes=null;session.ReleasePresentationResources("local-stage");}
+        public void Reset(RerunXRSession session){prepared=null;preparedReady=false;preparedCache=null;preparedTypes=null;session.ReleasePresentationResources("local-stage");}
         static readonly HashSet<string> supported = new HashSet<string> {
             "points", "lines", "skeleton", "mesh", "instances", "labels", "image", "image_overlay_panel",
             "depth", "depth_panel", "volume", "tensor_panel", "series", "text_document", "text_log", "bars", "table", "unsupported"
@@ -35,6 +36,7 @@ namespace RerunXR.Presentation
         public bool Stage(RerunXRSession session, PreparedLocalFrame candidate, int uploadBytes)
         {
             if (uploadBytes < 0) throw new ArgumentOutOfRangeException(nameof(uploadBytes));
+            if(ReferenceEquals(prepared,candidate)&&preparedReady)return true;
             if(prepared!=candidate){
                 Reset(session);
                 var unavailable=candidate.Scene.Representations.FirstOrDefault(e=>!supported.Contains(e.kind));
@@ -99,7 +101,7 @@ namespace RerunXR.Presentation
             // Scalar IMG is a separate typed provider; sending it to RGBA decoding corrupts its values.
             ready &= images.Apply(Of("IMG ").Except(scalarIds), preparedCache, uploadBytes);
             RetainCpuInputs(session);
-            return ready;
+            preparedReady=ready;return ready;
         }
     }
 }

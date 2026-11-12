@@ -77,6 +77,16 @@ def summarize(samples):
                 limitation='Application frame intervals; compositor refresh and synthetic/reprojected frames are not app FPS. Loading remains included during playback.')
 
 
+def missing_benchmark_phases(phases, recording=None):
+    expected=set()
+    for name in ([recording] if recording else ['go2-moving','dicom-mri','arkit-scenes','urdf']):
+        expected.add('paused:'+name)
+        if name=='dicom-mri':expected.add('static:'+name+':1')
+        else:expected.update('playback:'+name+':'+str(rate) for rate in (1,3,5,10))
+    if recording is None:expected.add('soak:go2-moving:3')
+    return sorted(expected-set(phases))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--serial', required=True)
@@ -172,9 +182,12 @@ def main():
         report['result'] = 'diagnostic'
     report['identity'] = identity
     report['benchmark_completed'] = bool(samples and (samples[-1].get('state') or {}).get('performance_probe') == 'completed')
-    report['hardware_verified'] = bool(report['phases'])
+    report['hardware_observations'] = bool(report['phases'])
+    report['missing_phases'] = missing_benchmark_phases(report['phases'],args.recording) if args.automate and not args.isolate else []
+    if report['missing_phases'] and report['result']=='passed':report['result']='incomplete'
     if args.automate and not report['benchmark_completed'] and report['result'] == 'passed':
         report['result'] = 'incomplete'
+    report['hardware_verified'] = report['result']=='passed' and (not args.automate or report['benchmark_completed'])
     (args.output/'summary.json').write_text(json.dumps(report, indent=2)+'\n')
     print(json.dumps({key: value for key, value in report.items() if key != 'identity'}, indent=2))
     return 0 if report['result'] in {'passed','diagnostic'} and (not args.automate or report['benchmark_completed']) else 1

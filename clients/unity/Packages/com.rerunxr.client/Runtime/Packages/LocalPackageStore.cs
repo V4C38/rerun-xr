@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
@@ -14,9 +15,13 @@ namespace RerunXR.Client.Packages
         Task<byte[]> ReadAsync(uint fileId, ulong offset, int length, CancellationToken cancellation);
     }
 
-    /// <summary>Two file workers, independent streams, bounded charged read buffers. No network fallback.</summary>
+    /// <summary>Two file workers, eight bounded reusable handles, charged read buffers. No network fallback.</summary>
     public sealed class LocalPackageStore : IPackageStore
     {
+        sealed class ReadHandle { public FileStream Stream=null!; public int Users; public long Used; }
+        readonly object handleGate=new object();
+        readonly Dictionary<uint,ReadHandle> handles=new Dictionary<uint,ReadHandle>();
+        long handleUse;
         readonly string root;
         readonly SemaphoreSlim workers = new SemaphoreSlim(2, 2);
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
@@ -48,25 +53,26 @@ namespace RerunXR.Client.Packages
             {
                 await ReserveAsync(length, linked.Token).ConfigureAwait(false);
                 charged = true;
-                return await Task.Run(() =>
+                return await PackageWork.Run(() =>
                 {
                     linked.Token.ThrowIfCancellationRequested();
                     // Already on a bounded worker: direct random reads avoid a second
                     // thread-pool hop and a fresh 64 KiB stream buffer per tiny delta.
-                    using var stream = new FileStream(Resolve(file.Path), FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.RandomAccess);
-                    if (stream.Length != file.Length) throw new InvalidDataException("Package changed after opening");
-                    stream.Seek((long)offset, SeekOrigin.Begin);
-                    var bytes = new byte[length];
-                    int read = 0;
-                    while (read < bytes.Length)
-                    {
+                    var handle=AcquireHandle(fileId,file.Path);
+                    try { lock(handle.Stream) {
                         linked.Token.ThrowIfCancellationRequested();
-                        int n = stream.Read(bytes, read, Math.Min(65536,bytes.Length - read));
-                        if (n == 0) throw new EndOfStreamException("Truncated package file");
-                        read += n;
-                    }
-                    linked.Token.ThrowIfCancellationRequested();
-                    return bytes;
+                        var stream=handle.Stream;
+                        if (stream.Length != file.Length) throw new InvalidDataException("Package changed after opening");
+                        stream.Seek((long)offset, SeekOrigin.Begin);
+                        var bytes = new byte[length];int read = 0;
+                        while (read < bytes.Length) {
+                            linked.Token.ThrowIfCancellationRequested();
+                            int n = stream.Read(bytes, read, Math.Min(65536,bytes.Length-read));
+                            if (n == 0) throw new EndOfStreamException("Truncated package file");
+                            read += n;
+                        }
+                        linked.Token.ThrowIfCancellationRequested();return bytes;
+                    }} finally {ReleaseHandle(fileId,handle);}
                 }, linked.Token).ConfigureAwait(false);
             }
             finally
@@ -80,6 +86,28 @@ namespace RerunXR.Client.Packages
                 }
                 workers.Release();
             }
+        }
+
+        ReadHandle AcquireHandle(uint id,string path)
+        {
+            lock(handleGate) {
+                if(Volatile.Read(ref disposed)!=0)throw new ObjectDisposedException(nameof(LocalPackageStore));
+                if(!handles.TryGetValue(id,out var handle)) {
+                    if(handles.Count>=8) {
+                        var victim=handles.Where(pair=>pair.Value.Users==0).OrderBy(pair=>pair.Value.Used).First();
+                        victim.Value.Stream.Dispose();handles.Remove(victim.Key);
+                    }
+                    // Resolve and reject links before opening. Retaining this handle also
+                    // prevents a later path/symlink replacement from redirecting reads.
+                    handle=new ReadHandle{Stream=new FileStream(Resolve(path),FileMode.Open,FileAccess.Read,FileShare.Read,1,FileOptions.RandomAccess)};
+                    handles.Add(id,handle);
+                }
+                handle.Users++;handle.Used=++handleUse;return handle;
+            }
+        }
+        void ReleaseHandle(uint id,ReadHandle handle)
+        {
+            lock(handleGate) {handle.Users--;if(disposed!=0&&handle.Users==0){handle.Stream.Dispose();handles.Remove(id);}}
         }
 
         static TaskCompletionSource<bool> NewSignal() => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -114,7 +142,7 @@ namespace RerunXR.Client.Packages
             await workers.WaitAsync(linked.Token).ConfigureAwait(false);
             try
             {
-                await Task.Run(() =>
+                await PackageWork.Run(() =>
                 {
                     var buffer = new byte[65536];long verified=0;long expectedBytes=Manifest.Files.Values.Sum(f=>f.Length);
                     foreach (var file in Manifest.Files.Values)
@@ -155,6 +183,9 @@ namespace RerunXR.Client.Packages
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
             lifetime.Cancel();
+            lock(handleGate)foreach(var id in handles.Where(pair=>pair.Value.Users==0).Select(pair=>pair.Key).ToArray()) {
+                handles[id].Stream.Dispose();handles.Remove(id);
+            }
             // Existing jobs retain their semaphore/token until completion; never dispose underneath workers.
         }
     }

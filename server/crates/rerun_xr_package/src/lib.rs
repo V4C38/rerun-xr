@@ -3,6 +3,7 @@ pub mod blobs;
 pub mod components;
 pub mod index;
 pub mod json;
+pub mod recheckpoint;
 pub mod spool;
 pub mod state;
 pub mod text_case;
@@ -370,7 +371,13 @@ impl PackageWriter {
                             && rerun_xr_protocol::volumes::large_f16_payload(&bytes[24..], 1))),
             "Output file exceeds hard bound"
         );
-        let id = u32::try_from(self.files.len())?;
+        let id = self
+            .files
+            .iter()
+            .map(|file| file.id)
+            .max()
+            .map_or(Some(0), |id| id.checked_add(1))
+            .context("Package file ID exhausted")?;
         let target = self.root.join(path);
         fs::create_dir_all(target.parent().context("Missing output parent")?)?;
         let mut file = fs::OpenOptions::new()

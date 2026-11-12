@@ -228,7 +228,7 @@ namespace RerunXR.Presentation
         RerunXRSession ConfigureSourceSession()
         {
             VolumeGpuBytes=128L*1024*1024;
-            var session = new RerunXRSession();session.SceneAccepted += (timeline,cursor,revision) => {if(Session==session){seekRequests.ObserveAccepted(timeline,cursor,revision);pointAcceptance.Observe(timeline,cursor,revision);}};session.LocalBarChanged += view => {if(Session==session){categoryRevision=-1;dirty=true;}};session.LocalPlotChanged += view => { if(Session==session){dirty=true;PresentLocalPlot(view);} };session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
+            var session = new RerunXRSession{LocalPredictiveLookahead=!PresentationTime.Capturing};session.SceneAccepted += (timeline,cursor,revision) => {if(Session==session){seekRequests.ObserveAccepted(timeline,cursor,revision);pointAcceptance.Observe(timeline,cursor,revision);}};session.LocalBarChanged += view => {if(Session==session){categoryRevision=-1;dirty=true;}};session.LocalPlotChanged += view => { if(Session==session){dirty=true;PresentLocalPlot(view);} };session.ResourceCache=EnsurePersistentResources();session.MaxBitrateMbps=selectedNetworkLimit;networkDiagnostic=null;session.ClientDevice=Application.isEditor?"Unity Editor":Application.platform==RuntimePlatform.Android?"PICO headset":"Unity client";
             ConfigureSplats(session);
             ConfigurePicking(session);
             session.EnableVolumes=volumes!=null&&volumeUpload!=null&&VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16)>0;session.MaxVolumeEdge=Math.Max(1,Math.Min(16384,SystemInfo.maxTexture3DSize));session.VolumeStorageBytesPerVoxel=session.EnableVolumes?VolumeResidency.GetStorageBytesPerVoxel(VolumeTile.F16):4;session.MaxVolumeGpuBytes=(int)VolumeGpuBytes; session.BlobUnavailable += CancelUnavailableTensor; session.BlobUnavailable += images.CancelUnavailable; if(volumes!=null)session.BlobUnavailable+=volumes.CancelUnavailable; session.BlobUnavailable += depths.CancelUnavailable; session.BlobUnavailable += voxels.CancelUnavailable; session.BlobUnavailable += grids.CancelUnavailable; Session = session;ConfigureTeleop(session);ConfigureLinks(session); ConfigureRecordedTextPanels(session); ConfigureTables(session); ConfigureAudio(session); Ready = fitted = hasFittedGeometry = false;
@@ -296,7 +296,10 @@ namespace RerunXR.Presentation
                 else if (!motion.OpeningHeld && motion.Visibility == WorkspaceVisibility.Hidden && subscriptionRequested) SetSubscription(false);
             }
             FlushSubscription();
-            if (Session != null && Ready && Loading && (!Session.IsLocal || dirty || Session.PresentationSceneRevision != appliedSceneRevision))
+            // Local staging retains the complete front plus its pending replacement.
+            // Reapplying only the front here cancels pending image decodes/uploads
+            // and evicts staged GPU resources whenever a plot/control marks us dirty.
+            if (Session != null && Ready && Loading && !LocalPresentationPending && (!Session.IsLocal || dirty || Session.PresentationSceneRevision != appliedSceneRevision))
             {
                 WorkspacePanels?.Apply(PresentationBlueprint, Session.Recording, PresentationEntities());
                 RestoreRecoveryPanels(Session);

@@ -104,7 +104,7 @@ namespace RerunXR.Client.Packages
             if(target.Length>PackageManifest.MaximumFrameBytes&&!store.Manifest.AllowLargeF16Volumes)throw new InvalidDataException("Large F16 volume requires explicit package feature");
             ulong id = target.Id;
             var bytes = await store.ReadAsync(target.FileId, target.Offset, target.Length, cancellation).ConfigureAwait(false);
-            await Task.Run(() =>
+            await PackageWork.Run(() =>
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (PackageManifest.ComputeHash(bytes) != PackageManifest.Hex(target.Sha256)) throw new InvalidDataException("Blob SHA256 mismatch");

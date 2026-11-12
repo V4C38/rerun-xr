@@ -36,3 +36,10 @@ class HmdPerformanceTests(unittest.TestCase):
     def test_fast_display_does_not_hide_stale_playback(self):
         report=module.summarize([self.sample(1,[11.1]*90,timeline_time_type='temporal',playback_speed=3,cursor=str(10**18),presented_cursor=str(10**18-1500000000))])
         self.assertEqual(report['result'],'targets_unmet')
+
+    def test_missing_high_speed_phase_cannot_qualify(self):
+        self.assertIn('playback:go2-moving:10',module.missing_benchmark_phases(['paused:go2-moving','playback:go2-moving:1'],'go2-moving'))
+    def test_static_recording_requires_static_and_pause(self):
+        self.assertEqual(module.missing_benchmark_phases(['paused:dicom-mri','static:dicom-mri:1'],'dicom-mri'),[])
+    def test_full_run_requires_soak(self):
+        self.assertIn('soak:go2-moving:3',module.missing_benchmark_phases([]))

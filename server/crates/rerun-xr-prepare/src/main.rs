@@ -38,6 +38,13 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Export(Box<Export>),
+    /// Losslessly bound reconstruction work in an existing prepared recording.
+    Recheckpoint {
+        #[arg(long)]
+        package: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     PoseTrajectory(Box<PoseExport>),
     Inspect {
         #[arg(long)]
@@ -713,6 +720,13 @@ async fn export(args: Export) -> Result<()> {
 async fn main() -> Result<()> {
     match Args::parse().command {
         Command::Export(args) => export(*args).await,
+        Command::Recheckpoint { package, output } => {
+            println!(
+                "{}",
+                rerun_xr_package::recheckpoint::recheckpoint(&package, &output)?
+            );
+            Ok(())
+        }
         Command::PoseTrajectory(args) => pose_export::export(*args).await,
         Command::Inspect { package } => {
             let reader = open_package(&package)?;

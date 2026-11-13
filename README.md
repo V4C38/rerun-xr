@@ -28,4 +28,4 @@ The headset displays the recording as a movable spatial workspace. A companion h
 
 <p align="center"><sub>Unity runtime captures.</sub></p>
 
-[Setup and development](docs/DEVELOPMENT.md) · [Host connection](docs/CONNECTIVITY.md)
+[Setup and development](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Host connection](docs/CONNECTIVITY.md)

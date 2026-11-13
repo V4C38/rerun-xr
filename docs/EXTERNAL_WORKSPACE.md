@@ -1,8 +1,6 @@
-# External workspace
+# Optional workspace launcher
 
-Use `/Volumes/M2_EXT_1/Development/Repositories/pico-rerun-integration` as the checkout. The former `/Users/johannestscharn/Repositories/pico-robot-lab` is a compatibility symlink. Remote: `https://github.com/V4C38/pico-rerun-integration`.
-
-The expected volume UUID, mount, checkout, Unity version and PICO executable are stored locally in `~/.config/rerun-xr/workspace.json`. This machine-specific file is outside Git; [the example](../config/workspace.example.json) describes its fields. The UUID intentionally changes after formatting: update the configuration only after verifying the replacement disk.
+The optional launcher checks the configured volume UUID, mount, checkout, Unity version and PICO executable are stored locally in `~/.config/rerun-xr/workspace.json`. This machine-specific file is outside Git; [the example](../config/workspace.example.json) describes its fields. The UUID intentionally changes after formatting: update the configuration only after verifying the replacement disk.
 
 ## Launching
 

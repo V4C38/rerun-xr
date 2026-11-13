@@ -38,10 +38,9 @@ def validate_source_inputs(root:Path):
 def source_inputs(root:Path):
  # Include every standalone installer/source-proof input and the actual CI recipe.
  validate_source_inputs(root)
- for directory in ['server','assistant','packaging/host-license-sources','scripts','tests/fixtures']:
+ for directory in ['server','assistant','docs','packaging/host-license-sources','scripts','tests/fixtures']:
   if(root/directory).is_dir():yield from files(root/directory)
- for name in ['README.md','pyproject.toml','THIRD_PARTY_NOTICES.md','docs/HOST_DISTRIBUTION.md',
-              'docs/AI_VOICE_ASSISTANT_PLAN.md','docs/SEMANTIC_PREPARATION.md',
+ for name in ['README.md','pyproject.toml','THIRD_PARTY_NOTICES.md',
               'packaging/host-install-tools.json','packaging/host-public-source.json',
               'tests/test_host_distribution.py','.github/workflows/host-distribution.yml']:
   if(root/name).is_file():yield root/name

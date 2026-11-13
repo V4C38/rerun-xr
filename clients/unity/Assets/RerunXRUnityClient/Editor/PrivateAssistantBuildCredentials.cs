@@ -24,9 +24,11 @@ namespace RerunXR.Spikes.Editor
         public static PrivateAssistantBuildCredentials InjectForAndroidBuild()
         {
             CleanupGeneratedResource();
+            // Forget a previous private TextAsset before a public build collects resources.
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             string policyPath=Path.GetFullPath(Path.Combine(Application.dataPath,"../../../assistant/system-prompt.txt"));
             if(!File.Exists(policyPath)||File.ReadAllText(policyPath,Encoding.UTF8)!=AssistantModelPolicy.Instructions)throw new BuildFailedException("Assistant instructions differ from the canonical policy; run scripts/prepare-assistant-policy.py");
-            string enabled=Environment.GetEnvironmentVariable("RERUN_XR_PRIVATE_OPENAI")??"1";
+            string enabled=Environment.GetEnvironmentVariable("RERUN_XR_PRIVATE_OPENAI")??"0";
             if(enabled=="0")return new PrivateAssistantBuildCredentials(false);
             if(enabled!="1")throw new BuildFailedException("Invalid private assistant build mode");
             string keyPath=Environment.GetEnvironmentVariable("RERUN_XR_PRIVATE_OPENAI_KEY_FILE")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".config/rerun-xr/pico-assistant/openai-api-key");

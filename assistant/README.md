@@ -44,8 +44,8 @@ after validating the client's existing paired credential. `RERUN_XR_ASSISTANT_PO
 selects the loopback worker port (9890 by default). This mode uses the paired
 host URL/certificate and does not deliver the worker token or OpenAI key to the headset.
 
-For the user's explicitly authorized private PICO APKs, the Android build reads
-`~/.config/rerun-xr/pico-assistant/openai-api-key` when present. A scoped build step
+For the user's explicitly authorized private PICO APKs, set `RERUN_XR_PRIVATE_OPENAI=1` explicitly. Only then the Android build reads
+`~/.config/rerun-xr/pico-assistant/openai-api-key` when present. Ordinary builds do not read this file. A scoped build step
 temporarily injects the ignored resource `Assets/Resources/RerunXRPrivate/OpenAI.json`,
 packages it, and deletes the resource and its metadata on success or failure. The
 outer build snapshot/restore also removes this exact transient file before backups

@@ -1,0 +1,14 @@
+# Architecture
+
+Rerun XR has two replay paths. The Rust host ingests recordings or live SDK data, queries source rows, and delivers bounded scene/resource updates over authenticated WebSockets. Prepared recordings use indexed local packages on the headset. Both feed the portable .NET session and Unity presentation layer.
+
+- `server/crates`: ingestion, protocol, preparation, replay, connectivity and the native server.
+- `clients/unity/Packages/com.rerunxr.client`: portable session, transport, package readers and replay scheduling.
+- `clients/unity/Assets/RerunXRUnityClient`: Unity rendering, interaction and Android build integration.
+- `assistant`: optional host-side model broker, speech and semantic preparation.
+- `native`: image/video decoder integration.
+- `tests` and `scripts`: shared fixtures, regression checks and build tooling.
+
+[Protocol](../PROTOCOL.md) defines wire formats. [Development](DEVELOPMENT.md) covers builds and tests. [Host connection](CONNECTIVITY.md) covers pairing and transport. [Bundled examples](BUNDLED_EXAMPLES.md) records example provenance.
+
+Source timestamps, immutable resource identity and bounded residency apply across both replay paths. Presentation stages complete replacements while retaining the displayed front; controls and source changes revoke obsolete work. Provider-specific behavior and limits are described in the adjacent reference documents.

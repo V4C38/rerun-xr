@@ -3,7 +3,7 @@
 Binary recordings, converted files and per-file provenance live under
 `$RERUN_XR_DATASETS/m2` on the external SSD. [m2.json](m2.json) tracks checksums,
 origin, license status and streams. It does not designate any demo as accepted.
-The full [M2 checklist](../M2_CHECKLIST.md) remains the acceptance authority.
+See the source manifests below for recording provenance.
 
 `go2-ar-nyboesgade-1.rrd` was supplied by the user from
 `/Users/johannestscharn/Desktop/rerun.io/go2-ar-nyboesgade-1.rrd`. Its original

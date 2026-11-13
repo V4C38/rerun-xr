@@ -1,8 +1,4 @@
-# Grounded recording assistant implementation
-
-The implementation is on `ai-assistant`. The full product and research plan is
-[AI_VOICE_ASSISTANT_PLAN.md](AI_VOICE_ASSISTANT_PLAN.md). This document describes
-what is implemented and how to run and verify it.
+# Recording assistant
 
 ## Runtime
 

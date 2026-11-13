@@ -23,5 +23,5 @@ packages = ["assistant"]
 exclude = ["assistant/test_*.py", "assistant/semantic/test_*.py"]
 
 [tool.hatch.build.targets.sdist]
-include = ["assistant", "pyproject.toml", "docs/AI_VOICE_ASSISTANT_PLAN.md", "docs/SEMANTIC_PREPARATION.md"]
+include = ["assistant", "pyproject.toml", "assistant/README.md", "docs/SEMANTIC_PREPARATION.md"]
 exclude = ["**/__pycache__", "**/*.pyc"]

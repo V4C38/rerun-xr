@@ -103,6 +103,8 @@ def main():
                 result=subprocess.run([str(editor),'-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)],env=environment,timeout=1800)
                 if result.returncode:return result.returncode
             apk=output/'android/audio/rerun-xr-replay.apk'
+            if environment.get('RERUN_XR_PRIVATE_OPENAI','0') != '1':
+                subprocess.run([sys.executable,'scripts/verify-public-apk.py','--apk',str(apk)],check=True)
             subprocess.run([sys.executable,'scripts/verify-audio-package.py','--apk',str(apk),'--build-log',str(log)],check=True)
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
             subprocess.run([sys.executable,'scripts/verify-speech-package.py','--apk',str(apk),'--output',str(output/'speech-package.json')],check=True)

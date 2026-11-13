@@ -1,6 +1,6 @@
 # Rerun XR wire protocol — rerun-xr/1
 
-This is the implemented local replay subset of §5 of the [brief](docs/IMPLEMENTATION_BRIEF.md). The Rust and portable C# implementations and the shared binary golden fixture change with this document.
+This document specifies the implemented replay protocol. The Rust and portable C# implementations and the shared binary golden fixture change with this document.
 
 One WebSocket at `/ws` carries one UTF-8 JSON object per text frame, terminated by `\n`. Control requests are limited to 32 KiB. Binary integers and IEEE floats are little endian. JSON `u64` identities and `i64` times must use integer-aware parsers; JavaScript numbers cannot preserve them.
 

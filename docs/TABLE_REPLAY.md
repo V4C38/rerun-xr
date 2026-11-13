@@ -70,7 +70,7 @@ prior 82 GPU reads. Their shared source digest is
 The corrected signed Android APK passes the package guards and the offline
 emulator eight-control table check at
 `Builds/standalone/offline-tables-20261024/input-fix/emulator-local-final`.
-Later combined navigation/Go2 artifacts are recorded in [progress](PROGRESS.md).
+Later combined navigation/Go2 artifacts are recorded in progress.
 Strict full-feature export remains blocked
 by other unfinished providers; these retained development packages remain
 `complete:false`.

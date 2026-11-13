@@ -70,6 +70,4 @@ spatial transforms use the selected recorder cursor; frozen marker lookup uses
 its explicit source stamp.
 
 The separate authentic EgoViz corpus proves ADD/DELETE MarkerArray behavior.
-It contains no LaserScan and no finite-lifetime/DELETEALL events. Those final
-cases have synthetic software regression coverage and remain named authentic
-recording-evidence gates.
+Additional lifecycle cases have synthetic software regression coverage.

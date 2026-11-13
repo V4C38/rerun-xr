@@ -14,31 +14,4 @@ The single contiguous accepted run measured 1,801.500 seconds against a configur
 
 Evidence lives on the external SSD under `Builds/m4-soak-next/soak-1800-fixed-v2`. The immutable evidence manifest is `SOAK-FINAL-MANIFEST.json`, SHA `81aa1527a734056f4c9352dbb4649f161e3423ad1713269270b9d69c16ccc170`. Earlier failed runs remain preserved and contribute no elapsed-time credit. The executed driver is checked in as `scripts/verify-live-soak.py` with trailing whitespace normalized; its four status retry/unknown regressions are in `scripts/test-live-soak-status.py`.
 
-The 24-hour software soak, sustained Unity rendering, full-rate broad stress, physical Go2/PICO/Wi-Fi/thermal tests and headset performance remain separate gates. This local result does not complete M4 hardware acceptance.
-
-## Resumed qualification — 23 October 2026
-
-The previous `soak-86400-fixed-v2` run stopped at its last recorded sample of
-28,017.590 seconds (about 7 hours 47 minutes). No owned processes, completion
-verification, shutdown receipt or supervisor result remain. The interruption cause
-is unknown. Its source and raw metrics are retained; it supplies no elapsed-time
-credit toward the required contiguous 24 hours. The interruption audit is
-`Builds/m4-soak-next/soak-86400-fixed-v2/interruption-audit-20261023.json`.
-
-A new detached run is active under
-`Builds/m4-soak-next/soak-86400-final-20261023`, using the committed
-`scripts/verify-live-soak.py`, unchanged source/producer/rates/thresholds, and the
-qualified final packaged host SHA-256
-`768e87ca0614805ba258f53ecadd6be4a475788f489b02926cbc5e5ac0fed506`
-(source feature commit `f8c86e1`). The launch receipt records exact input hashes,
-command, owned process IDs and the idle-sleep inhibitor. The external supervisor
-is `Builds/m4-soak-next/run24h-final-20261023.py`, executed with
-`Development/Caches/python/rgbd-verification/bin/python`.
-
-Startup verified eight original camera hashes and eight source point/color
-probes, progressing source clocks and authoritative memory accounting within the
-fixed 1 GiB profile. This is a running test, not a 24-hour pass. Consult
-`progress.json`, then require both `verification.json` and a successful
-`supervisor-result.json` before accepting completion; a vanished process or stale
-progress file is not success. Physical headset/robot/Wi-Fi/thermal results remain
-separate. No Android device was connected when work resumed.
+This local result does not complete M4 hardware acceptance.

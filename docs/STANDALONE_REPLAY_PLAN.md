@@ -1,5 +1,7 @@
 # Dual-mode immersive replay: implementation specification
 
+This document retains design and implementation history. Use [release qualification](RELEASE_QUALIFICATION.md) for current release work; historical planning statements are not an outstanding-task list.
+
 October 25 implementation update: bounded front-plus-two preparation and monotonic
 playback coalescing supersede the historical boundary-freezing implementation
 notes below. Exact seeks/steps and original package data are preserved. The

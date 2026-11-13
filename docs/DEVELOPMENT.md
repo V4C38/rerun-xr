@@ -1,25 +1,23 @@
 # Development and verification notes
 
+Current release status: [release qualification](RELEASE_QUALIFICATION.md). Device qualification is user-owned; historical measurements below are evidence for their recorded builds.
+
 These are the implementation notes preserved from the previous README. For current UI and unit-test verification, see [UI polish](UI_POLISH.md).
 
 Rerun XR is a Unity Full Space OpenXR client for PICO Space Pro with a Rust host, `RerunXRServer`. The original [implementation brief](../docs/IMPLEMENTATION_BRIEF.md) defines the architecture and M0–M7 milestones.
 
-**Active work: complete the contiguous 24-hour software soak.** The expanded host passes all five local installation routes and archived native macOS ARM64, Linux x86-64 and Linux ARM64 CI qualification. Standalone [source importing](../docs/SOURCE_IMPORT.md) and [source-bound goal feedback](../docs/GOAL_FEEDBACK.md) pass their software source, wire, Unity and signed-package gates. [Calibrated look-through cameras](../docs/CAMERA_LOOK_THROUGH.md), spatial parity, compressed transport and client connection recovery pass their software gates. Go2,
+Standalone [source importing](../docs/SOURCE_IMPORT.md) and [source-bound goal feedback](../docs/GOAL_FEEDBACK.md) pass their software source, wire, Unity and signed-package gates. [Calibrated look-through cameras](../docs/CAMERA_LOOK_THROUGH.md), spatial parity, compressed transport and client connection recovery pass their software gates. Go2,
 M3 presentation, calibrated RGB-D, video, native grid/voxel, affine geometry, images, recorded layouts, MRI volumes, tensor slices, Gaussian splats, graph views, bounded replay, dataframe tables, state timelines, bar charts and geographic maps pass their
-software gates. See [Geo source provenance](../docs/recordings/geo.json) and [Geo protocol](../docs/PROTOCOL-GEO.md).
-See [state/bar source semantics and limits](../docs/STATE_TIMELINE_BAR_CHART.md).
+software gates. See [Geo source provenance](../docs/recordings/geo.json) and [Geo protocol](../docs/PROTOCOL-GEO.md). See [state/bar source semantics and limits](../docs/STATE_TIMELINE_BAR_CHART.md).
 [Recorded component mappings](../docs/COMPONENT_MAPPINGS.md) now pass original-Go2 and
-synthetic source/wire/Unity checks and a fresh signed Android package.
-Independent retained transforms and calibration also pass original
-Go2 replay and signed-package checks; see [retained placements](../docs/RETAINED_PLACEMENTS.md).
-Authentic ROS scan/marker replay passes source/wire/Unity and
-package checks; real finite-lifetime/DELETEALL evidence remains missing. Continue through the full [implementation brief](../docs/IMPLEMENTATION_BRIEF.md)
+synthetic source/wire/Unity checks and a fresh signed Android package. Independent retained transforms and calibration also pass original
+Go2 replay and signed-package checks; see [retained placements](../docs/RETAINED_PLACEMENTS.md). Continue through the full [implementation brief](../docs/IMPLEMENTATION_BRIEF.md)
 and [progress record](../docs/PROGRESS.md). Checkpoints cover entire visible features
 through verification. Develop on **main**. The broader M2 catalogue remains tracked.
 
 Recorded [Audio views](../docs/AUDIO.md), [DimOS controls and shared playback links](../docs/PROTOCOL_CONTROLS.md), [network budgets](../docs/NETWORK_TRANSPORT.md) and [saved workspace settings](../docs/presentation-settings.md) now have passing source, protocol, managed and actual Unity checks. Their fresh development-signed Android ARM64 IL2CPP package passes all retained-feature checks. Controls require explicit host configuration; a delivery acknowledgement does not establish robot arrival. Configured original robot-pose observations require fresh source-time and wall-time holds to complete a goal. Physical headset, audio, robot and performance gates remain open.
 
-[XR recording navigation](../docs/RECORDING_BROWSER.md), [varying line/arrow radii and picking](../docs/LINE_RADII.md), [point hover/selection rims](../docs/POINT_HIGHLIGHTS.md) and compatible image/points/document/scalar views now pass integrated software and signed-package checks. The [live GC/query-cache fix](../docs/LIVE_MEMORY_QUALIFICATION.md) passes a continuous local 30-minute recording-derived qualification; the separate 24-hour soak is running.
+[XR recording navigation](../docs/RECORDING_BROWSER.md), [varying line/arrow radii and picking](../docs/LINE_RADII.md), [point hover/selection rims](../docs/POINT_HIGHLIGHTS.md) and compatible image/points/document/scalar views now pass integrated software and signed-package checks.
 
 External SSD setup precedes M0. See the [accepted setup plan](../docs/EXTERNAL_SSD_PLAN.md), [workspace guide](../docs/EXTERNAL_WORKSPACE.md), and [verification record](../docs/SETUP_VERIFICATION.md).
 

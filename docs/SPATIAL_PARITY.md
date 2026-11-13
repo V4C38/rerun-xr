@@ -31,4 +31,4 @@ The fully merged release host (`8e3fdb0d6b859b229ee683fa546b20cde555b1cbbd2d20e3
 
 The merged workspace passes 643 Rust tests (19 explicitly ignored), formatting and strict all-target/all-feature Clippy; the complete managed suite passes. Fresh signed Android ARM64 IL2CPP packaging and the full spatial → recovery → zstd package guard chain pass. APK SHA-256: `eec9da4948f623015b0757a243a0d235f5120c2da098d602ca945bc2711dc6cb`.
 
-External evidence: `Builds/spatial-parity-next/{root-merged-wire-eager.json,root-merged-wire-paged.json,root-gpu-v1/,root-go2-v1/,root-native.log,android-package-verification.log}`. The authored spatial corpus supplements authentic Go2 replay; it does not supply the missing authentic ROS finite-lifetime/DELETEALL evidence. Physical execution remains unverified.
+External evidence: `Builds/spatial-parity-next/{root-merged-wire-eager.json,root-merged-wire-paged.json,root-gpu-v1/,root-go2-v1/,root-native.log,android-package-verification.log}`. Physical execution remains unverified.

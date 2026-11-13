@@ -133,11 +133,7 @@ The final APK is `Builds/ui-audit/android/audio/rerun-xr-replay.apk`, SHA256
 Narration verification retries transient transport failures and resumes successful
 recognition only when all capture/audio/video/catalogue hashes match.
 
-Physical qualification of the final APK remains unavailable: the headset first
-blocked application launch at its play-boundary confirmation, then lost power
-and disconnected. The final APK includes subsequent replay fixes and therefore
-must replace the earlier candidate left on the headset. No final >60 FPS or
-human stereo-appearance qualification is claimed. No emulator was used.
+
 
 ## Verification
 

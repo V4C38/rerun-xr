@@ -76,7 +76,7 @@ The manually dispatched CI workflow exercises native/pip/Cargo/binstall on all t
 
 Tool URL/checksum provenance is recorded in `packaging/host-install-tools.json`; current runner labels are documented by [GitHub](https://docs.github.com/en/actions/reference/runners/github-hosted-runners).
 
-## Current qualification
+## Historical qualification
 
 The expanded source/goal runtime at `f8c86e1` passes all five fresh-prefix macOS ARM64 routes (native archive, pip, Cargo, binstall and isolated Homebrew). Every route passes doctor/authentication and actual 48,000-frame Audio worker decoding. All five installed hosts pass fresh original-Go2 repeated/reverse probes and pinned public-DNA independent comparisons. Twelve tests pass from the extracted source archive. DNA is supplemental educational data; private Go2 data/captures are not redistributed.
 
@@ -85,3 +85,7 @@ Native host SHA-256: `768e87ca0614805ba258f53ecadd6be4a475788f489b02926cbc5e5ac0
 External artifacts: `Builds/distribution-expanded-next/root-artifacts-v2`; artifact manifest SHA-256 `b667ca3361c713494e052513a39c1746e5fc06a78a6abdfc7421409cf2305a39`. `qualification-v2/receipt.json` and `ARTIFACT-COMMIT-BINDING.json` bind the final committed source (1,103 paths, with explicitly regenerated legal inventory) to its actual installed binaries. The frozen 71-file qualification manifest is `qualification-v2/FINAL-MANIFEST.json` (SHA-256 `75673b5e5b9fe72ff1490601ecf8eb658e1066be49b029ed82df9c1e23ba6f2b`). Earlier baseline receipts remain frozen separately.
 
 Fresh native three-platform [CI run 39718366426](https://github.com/V4C38/pico-rerun-integration/actions/runs/39718366426) targets the same commit. All three native jobs passed. On 23 October, the archived artifacts were rechecked against all 455 committed server files, binary machine types and every install/public-source report. macOS passes five installation routes; each Linux target passes native/pip/Cargo/binstall. The independent receipt is `Builds/distribution-expanded-next/ci-artifacts/run-39718366426/independent-final-verification.json`, SHA-256 `d2cdae5bfb22f86d0073656c770fa3bde0d5be92be137399cf6f387bab7df33b`. This is archived CI evidence; current remote status could not be fetched without GitHub authentication. Developer ID/notarization, registry/tap/release publication and physical-device/store gates remain separate.
+
+## Current release candidate
+
+See [release qualification](RELEASE_QUALIFICATION.md) for current uncommitted-source qualification and artifact provenance. The receipts above remain historical and are not reused as current-build results.

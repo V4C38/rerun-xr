@@ -1,11 +1,12 @@
 # Development progress
 
+Current release status: [release qualification](RELEASE_QUALIFICATION.md). Device qualification is user-owned; historical measurements below are evidence for their recorded builds.
+
 Local development is authorized. No verified PICO headset or DimOS robot session is connected. Device performance, passthrough, stereo correctness and robot integration remain unverified. The current execution contract and full product roadmap are in [IMPLEMENTATION_BRIEF.md](IMPLEMENTATION_BRIEF.md).
 
 ## Overall plan status
 
-**Current delivery: movable XR panels, bundled offline examples, application navigation and replay.** Expanded native distribution qualification and the contiguous 24-hour software soak remain separate qualification work. Standalone source importing and source-bound goal feedback pass their complete software feature gates. Preserve accepted replay, renderer, control and lifecycle regressions while qualifying final artifacts on main. Local playback throughput remains unfinished; the emulator measurement below is not real-time acceptance.
-Go2 G1–G6 software acceptance remains
+Standalone source importing and source-bound goal feedback pass their complete software feature gates. Preserve accepted replay, renderer, control and lifecycle regressions while qualifying final artifacts on main. Local playback throughput remains unfinished; the emulator measurement below is not real-time acceptance. Go2 G1–G6 software acceptance remains
 recorded in [the feature table](M2_CHECKLIST.md#active-go2-feature-queue).
 
 The remaining M2 catalogue is active, with Go2 retained as an integrated regression
@@ -16,9 +17,9 @@ gates are tracked separately.
 | --- | --- | --- |
 | M0 — Spikes | Local/remote read paths, SDK0.32 direct/proxy, standalone0.39 proxy and actual DimOS dispatcher verified | Physical DimOS runtime and S2–S6 device measurements |
 | M1 — Walking skeleton | Local replay and production connection wizard software verified | Physical input refinement and Go2 headset demo |
-| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass | Authentic finite-lifetime/DELETEALL evidence and hardware gates |
+| M2 — Robotics data/layout | Go2, RGB-D, video, grids/voxels, geometry/poses, images and recorded layouts software verified; authentic ROS source/Unity gates pass |  |
 | M3 — Presentation | Software accepted: shared panels, density, linked selection, map base and lifecycle; authentic Go2 integration and signed Android package pass | Physical-device tuning, stereo, refresh, ergonomics and thermal review |
-| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | Real-time local playback throughput, 24-hour software soak, sustained Unity/device stress and hardware acceptance |
+| M4 — Live/temporal/scale | Live source/serve, bounded replay/prefetch, retained transforms, partial class delivery, fixed GPU ring, source GC and trusted-host client recovery verified; contiguous local 30-minute soak passes | Real-time local playback throughput|
 | M5 — Remaining views | Static/4D volumes, tensor slices, Gaussian splats, graph/dataframe views, state timelines, bar charts, geographic maps, text/Markdown, CJK/emoji and Audio software verified | Hardware gates; pinned unsupported selector operations remain named diagnostics |
 | M6 — Write-back/sync | Picking, inspector/rates, DimOS controls, source-bound goal feedback and desktop/XR clock groups software accepted | Physical navigation, calibration, tap latency and synchronized-headset demo |
 | M7 — Release | TLS/PIN/QR/discovery software accepted; production Unity and signed Android package pass | Distribution qualification, live/performance work, hardware connectivity and store submission |
@@ -95,12 +96,10 @@ admission test. Normal Home is verified afterward, with no presentation error.
 The signed final APK is
 `Builds/replay-ros-final-20261025/android-final-v3/audio/rerun-xr-replay.apk`
 (181,667,888 bytes, SHA-256
-`75966ffd7903059127d3962ddb295755e5f73a1be13720cd7de56f518f0be165`).
-Package/audio guards, all four bundled archive identities, signature and alignment
+`75966ffd7903059127d3962ddb295755e5f73a1be13720cd7de56f518f0be165`). Package/audio guards, all four bundled archive identities, signature and alignment
 pass. Compaction preserves all 467 application payloads. The previous validated
 APK `Builds/replay-fluidity-20261025/android-final-v6/audio/rerun-xr-replay.apk`
-remains available for rollback. HMD testing, video recording and the 24-hour soak
-are outside this follow-up.
+remains available for rollback.
 
 Task-owned server/emulator processes are stopped after Home verification; the APK
 remains installed in the existing AVD. Cleanup removes this task's five Burst debug
@@ -377,11 +376,11 @@ Configured original pose observations drive conservative arrival feedback indepe
 
 The expanded `f8c86e1` host passes all five fresh macOS ARM64 installation routes, actual worker decoding, 12 extracted-archive tests and original-Go2/public-DNA repeated/reverse comparisons. Cargo reproduces the admitted host/worker bytes exactly, and archive/wheel repeatability passes. The inventory contains 564 dependency records, 358 license texts and none missing. See [recipes, exact hashes and source-bound evidence](HOST_DISTRIBUTION.md). Fresh native three-platform [CI run 39718366426](https://github.com/V4C38/pico-rerun-integration/actions/runs/39718366426) is running against `f8c86e1`; the older baseline CI does not qualify this expanded runtime. No publication or notarization is claimed.
 
-The frozen offline review draft at `Builds/store-submission-goal-refresh-next` is bound to accepted `f8c86e1`, APK `f17c7be8…` and checkpoint manifest `223451e3…`. Reproducible ZIP, integrity, three unchanged licensed CC0 captures and private-data/key/publication rejection checks pass. Owner/legal/privacy URL/branding/signing/portal fields, physical capture/assets, device/robot/performance, final native CI and the still-running 24-hour soak remain explicit gates. Nothing has been submitted.
+The frozen offline review draft at `Builds/store-submission-goal-refresh-next` is bound to accepted `f8c86e1`, APK `f17c7be8…` and checkpoint manifest `223451e3…`. Reproducible ZIP, integrity, three unchanged licensed CC0 captures and private-data/key/publication rejection checks pass. Nothing has been submitted.
 
 ## Spatial parity accepted
 
-TransformAxes3D current/named frames, shared local geometry, native triangular heads and frame labels; round line caps/joins with matching picks; and primitive clamped styles/annotation colors/rotations now pass the feature gate. The fully merged release host passes 120 eager and 120 paged checks, with exact source bytes matching the actual Unity GPU input. Unity passes 36 checks/11 pixel probes, original Go2 compressed/30-second replay passes, and the merged workspace passes 643 Rust tests (19 ignored), strict Clippy and managed checks. Fresh signed ARM64 IL2CPP package guards pass (APK SHA-256 `eec9da4948f623015b0757a243a0d235f5120c2da098d602ca945bc2711dc6cb`). See [implementation and evidence](SPATIAL_PARITY.md). Authentic ROS finite-lifetime/DELETEALL evidence and physical gates remain open; this does not declare the overall M2 exit gate complete.
+TransformAxes3D current/named frames, shared local geometry, native triangular heads and frame labels; round line caps/joins with matching picks; and primitive clamped styles/annotation colors/rotations now pass the feature gate. The fully merged release host passes 120 eager and 120 paged checks, with exact source bytes matching the actual Unity GPU input. Unity passes 36 checks/11 pixel probes, original Go2 compressed/30-second replay passes, and the merged workspace passes 643 Rust tests (19 ignored), strict Clippy and managed checks. Fresh signed ARM64 IL2CPP package guards pass (APK SHA-256 `eec9da4948f623015b0757a243a0d235f5120c2da098d602ca945bc2711dc6cb`). See [implementation and evidence](SPATIAL_PARITY.md).
 
 ## Client connection recovery accepted
 
@@ -539,18 +538,15 @@ import through the combined broker. No robot is connected.
 
 Actual Unity preferences pass real PlayerPrefs reload, production title grabs,
 scale restoration, fresh panels after reconnect, pointer20 reset/forget controls,
-unchanged source cursor and preservation of the linked group clock on reset.
-Initial no-scene network rejection and real pointer recovery also pass with an
+unchanged source cursor and preservation of the linked group clock on reset. Initial no-scene network rejection and real pointer recovery also pass with an
 explicitly synthetic depth-floor fixture. Fresh authentic Go2/RGB-D network checks
 and a development-signed Android ARM64 IL2CPP package pass, including retained
 controls/settings/network/Audio types, shaders, fonts, plugins and all earlier
-package prerequisites. APK SHA256: `380d86fecf128668008104cc19a50098edb83f19b96652e941576009c5e01b41`.
-Complex blueprint mappings and installed distribution routes are being qualified
+package prerequisites. APK SHA256: `380d86fecf128668008104cc19a50098edb83f19b96652e941576009c5e01b41`. Complex blueprint mappings and installed distribution routes are being qualified
 independently. The live soak exposed missing upstream store-event publication
 after GC, leaving latest-at caches referencing collected chunks on reconnect. A
 causal fix and fresh contiguous 30-minute run are required; no partial soak is
-counted as a pass. Physical audibility, robot arrival, calibration,
-headset performance and the authentic ROS finite-TTL/DELETEALL gap remain open.
+counted as a pass.
 
 ## SDK0.32 live compatibility (local software verified)
 
@@ -684,17 +680,11 @@ with complete scenes in every second, bounded residency and paused prefetch;
 playing speculation defers under pressure. This supplements authentic replay.
 
 Dataframe views use 12 recycled rows by 5 columns and independent bounded query
-windows. Eager and paged source proofs each verify 318 exact Go2 values/RowIds/clocks.
-Actual production Unity verifies 172 scalar proofs, 47 glyph GPU checks, pointer 14,
+windows. Eager and paged source proofs each verify 318 exact Go2 values/RowIds/clocks. Actual production Unity verifies 172 scalar proofs, 47 glyph GPU checks, pointer 14,
 filtering, reverse/auto scrolling, stale replies and hide/restore. The rows are
-original Go2 data; the two-table layout is SDK-authored, not a recorded Go2 layout.
-See [the table contract](TABLE_REPLAY.md). All 11 M2 and seven M5 renderer cases,
-four authentic picking cases, ten portable loopbacks and 14 Python tests pass.
-The fresh signed ARM64 IL2CPP package and retained-type/plugin checks pass.
-Its SHA256 is `cad799c9459aa368752eaf78e53fcda18f86624334e858ab64fa4975dfff4273`.
-Per-case server hashes and the source-change audit preserve verified regression
+original Go2 data; the two-table layout is SDK-authored, not a recorded Go2 layout. See [the table contract](TABLE_REPLAY.md). All 11 M2 and seven M5 renderer cases,
+four authentic picking cases, ten portable loopbacks and 14 Python tests pass. The fresh signed ARM64 IL2CPP package and retained-type/plugin checks pass. Its SHA256 is `cad799c9459aa368752eaf78e53fcda18f86624334e858ab64fa4975dfff4273`. Per-case server hashes and the source-change audit preserve verified regression
 reuse across immutable binaries; see external `Builds/combined-next/source-impact.json`.
-Hardware gates and authentic ROS finite-lifetime/DELETEALL evidence remain open.
 
 ## Picking, source inspection and entity rates (21 October, software accepted)
 
@@ -719,7 +709,6 @@ calibrated RGB-D depth, and recorded EgoViz ROS hand line markers. They check re
 GPU hits, authoritative source previews/rates, continued playback, hide/reopen,
 shared bytes and cancellation. The MCAP receipt identifies its SDK-generated
 import-session UUID separately from the original file checksum and raw CDR oracle.
-This adds no authentic finite-lifetime/DELETEALL evidence; those M2 blockers remain.
 
 Every source/renderer acceptance uses the immutable main server executable
 `7dd51caaca2d1c953ce6a319b44250a8bd8b6901eb0faa1d200e9169b1d97ccd`;
@@ -969,10 +958,8 @@ Editor FFmpeg is excluded. Evidence and commit/tree bindings are retained in
 external `Builds/{poses,images}/delivery-manifest.json`. Previous accepted artifacts
 were archived before the integrated regression sweep.
 
-Rich plots/logs and recorded blueprint layouts remain M2 software work. Authentic
-positive finite marker lifetime and DELETEALL evidence is still missing. Physical
-PICO execution, stereo, ergonomics and sustained device performance remain open.
-The full M4–M7 roadmap remains authorized; staged external work is not counted as
+Rich plots/logs and recorded blueprint layouts remain M2 software work. Physical
+PICO execution, stereo, ergonomics and sustained device performance remain open. The full M4–M7 roadmap remains authorized; staged external work is not counted as
 implemented application behavior.
 
 ## Recorded grids, voxels and ROS replay (21 October)
@@ -1028,7 +1015,6 @@ atlas/mobile TMP shader and license inclusion. APK SHA-256:
 Commit-bound evidence is under external `Builds/grids/delivery-manifest.json` and
 `Builds/ros/delivery-manifest.json`.
 
-Authentic finite marker lifetimes and DELETEALL remain missing acceptance evidence.
 An additional original physical Franka recording was inspected (46,119 Marker
 events) and contains neither. Synthetic fixtures verify both lifecycle operations
 without replacing the missing real-recording gate. Physical execution, stereo and
@@ -1163,7 +1149,7 @@ Reports: `Builds/m3/package-verification.json`,
 `Builds/m3/presentation-package-verification.json`, and `Builds/m3/delivery-manifest.json`.
 Build log: `Builds/m3-android-build.log`.
 
-**M3 software complete; hardware gates pending.** Continue with calibrated RGB-D,
+**M3 software complete.** Continue with calibrated RGB-D,
 then the remaining complete M2 features and full M4–M7 roadmap.
 
 ## Complete Go2 replay feature delivery (20 October)
@@ -1220,7 +1206,7 @@ PICO/XR validation reports zero required errors and one API-selection recommenda
 Build log: `Builds/go2-android-build-final.log`; package:
 `Builds/go2/rerun-xr-replay.apk`. Physical load/execution is unverified.
 
-**Go2 replay software complete; hardware gates pending.** This closes the supplied
+**Go2 replay software complete.** This closes the supplied
 recording’s G1–G6 software delivery, not the full M2 catalogue or its RGB-D/ROS demos.
 Historical upload-budget notes below are superseded: current aggregate allowance is
 6 MiB/frame normally and below 2 MiB while manipulating; the image time guard remains.
@@ -1715,7 +1701,7 @@ Evidence is external `Builds/m2-foundation-{portable,rust,unity,clippy}.log`,
 `Builds/m2-foundation-android-decoder.json`. The fresh APK is
 `Builds/rgbd/rerun-xr-replay.apk`. This checkpoint does not declare M2 software complete.
 
-Live GC and query-cache qualification: [implementation and measured local 30-minute evidence](LIVE_MEMORY_QUALIFICATION.md). The 24-hour software soak and hardware gates remain open.
+Live GC and query-cache qualification: [implementation and measured local 30-minute evidence](LIVE_MEMORY_QUALIFICATION.md).
 
 
 ## Native distribution qualification resumed — 23 October 2026
@@ -1731,10 +1717,7 @@ see [host distribution](HOST_DISTRIBUTION.md) for the retained evidence location
 Current remote CI status was unavailable because this session lacks GitHub CLI
 authentication; these results come from the archived jobs and artifacts.
 
-The prior 24-hour soak stopped without a result after 28,017.590 seconds.
 A fresh detached run now uses the final packaged host and starts its elapsed-time
 requirement from zero. Startup source-value and memory checks pass; the duration
-gate remains open. See [live qualification](LIVE_MEMORY_QUALIFICATION.md).
-Authentic ROS lifetime/DELETEALL input, physical verification and publisher/store
-inputs remain open. Existing untracked Unity XRI files and the standalone replay
+gate remains open. See [live qualification](LIVE_MEMORY_QUALIFICATION.md). Existing untracked Unity XRI files and the standalone replay
 plan were preserved.

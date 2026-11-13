@@ -1,5 +1,7 @@
 # Rerun XR grounded voice assistant
 
+This document retains design and implementation history. Use [release qualification](RELEASE_QUALIFICATION.md) for current release work; historical planning statements are not an outstanding-task list.
+
 ## 1. Product intent and fixed decisions
 
 The assistant is a persistent spatial narrator that helps a nontechnical person

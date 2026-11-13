@@ -1,5 +1,7 @@
 # AI assistant qualification — 2026-11-09
 
+Current release status: [release qualification](RELEASE_QUALIFICATION.md). Device qualification is user-owned; historical measurements below are evidence for their recorded builds.
+
 Implementation branch: `ai-assistant`. Setup and capability boundaries are in
 [AI_ASSISTANT_IMPLEMENTATION.md](AI_ASSISTANT_IMPLEMENTATION.md).
 
@@ -98,7 +100,7 @@ runtime sources and inspected Unity walkthrough to the final milestone commit.
 
 ## Pending integration acceptance
 
-Live OpenAI execution requires the user's host-side API key and remains untested.
+Live OpenAI reasoning subsequently passed against all four recording companions; see AI_ASSISTANT_IMPLEMENTATION.md.
 Physical PICO acceptance must check JNI execution, microphone/audio routing,
 first-word capture, gaze calibration, speech latency, memory/thermal behavior and
 long-session stability. No emulator was used for these final qualification runs;

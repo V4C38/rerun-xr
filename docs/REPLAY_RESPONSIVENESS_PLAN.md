@@ -1,6 +1,6 @@
 # Replay responsiveness: investigation and implementation plan
 
-Status: planning document, 2026-10-23. Responsiveness changes are **not implemented** by this investigation. The user authorized an isolated rebuild of the existing connection-dialog fix to obtain Android measurements. Preserve the distinction between that fix, measurement, and future optimization.
+Status: historical investigation, 2026-10-23; implementation followed in section 11 and subsequent main-branch changes. The user authorized an isolated rebuild of the existing connection-dialog fix to obtain Android measurements. Preserve the distinction between that fix, measurement, and future optimization.
 
 ## 1. Intended outcome and scope
 

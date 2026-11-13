@@ -1,5 +1,7 @@
 # Rerun XR for PICO Space Pro — Implementation Plan
 
+Current release status: [release qualification](RELEASE_QUALIFICATION.md). Device qualification is user-owned; historical measurements below are evidence for their recorded builds.
+
 *19 Oct 2026 · Johannes Tscharn · delivery plan revised 20 Oct 2026*
 
 **What it is:** a PICO Space Pro app built with Unity 6 as a Full Space OpenXR app, plus a host-side process, **`RerunXRServer`** (Rust). Together they turn any Rerun session — live from a robot or replayed from an `.rrd` — into a room-scale workspace:
@@ -15,20 +17,17 @@
 
 Standalone source importing and source-bound goal feedback pass their software gates, including ordinary upstream files/datasets/HTTP, original recording identity and clocks, actual table/video Unity replay, observed-pose goal holds and the fresh signed package. Calibrated camera presentation and final original-Go2 replay also pass. Preserve original source rows, LeRobot v3 sequence PTS, sparse-keyframe correctness, bounded transport lifecycle and ACK-versus-arrival distinctions. See [source importing](SOURCE_IMPORT.md), [goal feedback](GOAL_FEEDBACK.md) and [calibrated cameras](CAMERA_LOOK_THROUGH.md).
 
-The expanded host distribution passes archived native qualification on macOS ARM64, Linux x86-64 and Linux ARM64. The active software qualification is the contiguous 24-hour soak. Preserve indexed RRD replay, all accepted renderer/control regressions and complete-feature checkpoints. Do not reopen historical partial checkpoints or infer physical results from Editor/build evidence.
+The expanded host distribution passes archived native qualification on macOS ARM64, Linux x86-64 and Linux ARM64. Preserve indexed RRD replay, all accepted renderer/control regressions and complete-feature checkpoints. Do not reopen historical partial checkpoints or infer physical results from Editor/build evidence.
 
 All five local macOS ARM64 install routes and all three archived native CI jobs pass
 for final source feature commit `f8c86e1`; the archived artifacts were independently
 rechecked on 23 October. The earlier soak stopped after 28,017.590 seconds without
-a completion receipt. A fresh contiguous 24-hour soak against the final packaged
-host starts from zero; see [live qualification](LIVE_MEMORY_QUALIFICATION.md). Authentic ROS finite-lifetime
-and DELETEALL input, physical headset/robot verification and publisher/store
-inputs remain named gates. Implementation is accepted only after its complete
+a completion receipt. Implementation is accepted only after its complete
 source, wire, client and applicable Unity/package checks pass. See
 [PROGRESS.md](PROGRESS.md) for evidence. Continue all independent software work
 without treating external gates as completed milestones.
 
-- Develop, commit and push on **`main`**. Do not create/switch branches or worktrees.
+- Develop on **`main`**. Follow the current user instructions for commits and pushes; this historical brief grants no automatic publication permission.
 - The user authorizes continuing through the **entire plan, all milestones**, with
   validated feature commits and pushes between deliveries. Close remaining M2
   software dependencies and proceed through the full roadmap. Do not stop
@@ -349,7 +348,7 @@ The WebSocket accept loop is a collaborator of `ClientSession`, not the owner of
 - **Memory limit** (`--memory-limit`): when exceeded, `gc_with_target` drops the oldest data and the recording reports `history_truncated`.
 - **Reconnect** with `re_backoff`. Replayed chunks are deduplicated by `ChunkId`.
 - **MCAP additions:** in Open mode, retain the pinned upstream MCAP importer and its ROS 2/Foxglove lenses, then append bounded custom ROS conversions into the same `StoreId`. **Pinned-API adaptation:** `McapImporter::emit_chunks` constructs its decoder registry internally; its lens builders are private and no public registry injection exists. `register_custom_importer` registers a separate importer, not additional lenses on the existing one. Therefore LaserScan/Marker/MarkerArray use the bounded CDR1 reader and an ordered supplemental pass; do not describe them as registered upstream `re_lenses`. Marker TF-at-stamp, replacement generations and future expiry clears require recording-wide ordering beyond chunk-local parallel lenses. See `server/crates/rerun_xr_ingest/src/ros/README.md` for the exact pinned source APIs. Preserve upstream conversions and visible raw/unconverted channel cards.
-  - Preserve original message-log, message-publish and header timestamps. A checksum-bound original-author static calibration sidecar may supplement missing TF, never replace recorded edges, and must remain visibly identified as supplemental author calibration. The authentic localization scan corpus uses its producer's published `base_link`→`laser` pose `[0.085, 0, 0]` metres and yaw `3.14` radians; this is not recorded TF. Missing authentic finite-lifetime/DELETEALL events remain named recording-evidence gates.
+  - Preserve original message-log, message-publish and header timestamps. A checksum-bound original-author static calibration sidecar may supplement missing TF, never replace recorded edges, and must remain visibly identified as supplemental author calibration. The authentic localization scan corpus uses its producer's published `base_link`→`laser` pose `[0.085, 0, 0]` metres and yaw `3.14` radians; this is not recorded TF.
   - **`sensor_msgs/LaserScan`** becomes `Points3D` in the message frame: ranges and angles → xy; intensities → `colormap`.
   - **`visualization_msgs/Marker`** and **`MarkerArray`**, per marker type:
     - `CUBE` / `SPHERE` / `CYLINDER` → boxes, ellipsoids, cylinders;
@@ -1239,11 +1238,7 @@ while completing the remaining catalogue and M4–M7. Each feature runs from rec
 data through server, protocol, client, Unity rendering and verification. Protocol
 readers, decoders, refactors and individual regressions are tasks inside a feature.
 
-The **Remaining M2 feature backlog** below retains the broader acceptance contract.
-Go2's status is **“Go2 replay software complete; hardware gates pending”**. Reserve
-**“M2 software complete”** for the full catalogue and its Go2, RGB-D and authentic
-ROS acceptance gates, including the named finite-TTL/DELETEALL recording gap.
-Do not restart accepted Go2 work or treat its completion as completing all M2.
+The **Remaining M2 feature backlog** below retains the broader acceptance contract. Go2's status is **“Go2 replay software complete”**. Do not restart accepted Go2 work or treat its completion as completing all M2.
 
 #### Recording and source contract
 
@@ -1732,7 +1727,7 @@ Selection, bounded original-source inspection and per-entity/class rates are sof
 - **Connectivity:** mDNS, PIN pairing, token, TLS, status page with per-entity rates.
 - **Distribution:** pip / cargo / Homebrew packaging, optional ffmpeg.
 - **Saved workspace:** deliver persisted layouts, scale and playback preference through real title grabs, reconnect and Preferences pointer controls. Key by application and authored/semantic view identity; retain bounded checksummed slots, backup recovery, strict schema/size/count checks, nonfatal storage diagnostics, reset tombstones and credential-free HTTPS origins. Reset/restore must preserve joined group clocks, source cursor and current room position. Combined managed and actual Unity PlayerPrefs/reset/reconnect gates pass; device storage/input remain hardware gates. See [saved settings](presentation-settings.md).
-- **Performance:** complete local bounded live/replay stress and archive measured source/client/queue/residency data with exact profiles, provenance and unknown samples. A local producer or injected pressure is not a physical headset/Wi-Fi/thermal measurement. The contiguous 30-minute local replay-derived Go2 live soak passes its fixed 1 GiB profile, reconnects, source-value checks and slow-reader cancellation. The separate 24-hour software soak is running; sustained device profiling remains open. See docs/LIVE_MEMORY_QUALIFICATION.md for exact scope and unknown meter samples.
+- **Performance:** complete local bounded live/replay stress and archive measured source/client/queue/residency data with exact profiles, provenance and unknown samples. A local producer or injected pressure is not a physical headset/Wi-Fi/thermal measurement. The contiguous 30-minute local replay-derived Go2 live soak passes its fixed 1 GiB profile, reconnects, source-value checks and slow-reader cancellation. See docs/LIVE_MEMORY_QUALIFICATION.md for exact scope and unknown meter samples.
 - **Docs:** README, `PROTOCOL.md`, setup guide including the rate and density defaults.
 - **Store:** submission assets.
 

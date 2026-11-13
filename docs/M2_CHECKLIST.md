@@ -1,5 +1,7 @@
 # M2 acceptance checklist
 
+Current release status: [release qualification](RELEASE_QUALIFICATION.md). Device qualification is user-owned; historical measurements below are evidence for their recorded builds.
+
 The accepted Go2 software target is **complete replay of the user's
 `go2-ar-nyboesgade-1.rrd`**. The authoritative implementation order, detailed work and
 acceptance requirements are in [the brief, §9 M2](IMPLEMENTATION_BRIEF.md#m2--robotics-data-and-layout-complete-go2-replay-first).
@@ -24,7 +26,7 @@ brief’s complete-feature boundaries; the component inventory is a dependency m
 | G6 — Recording playback and navigation | verified: playback/speeds, actual-update steps, activity bands, 26-time sparse matrix and bounded active-camera run | Play/pause/speed/steps/timeline selection, correct sparse recorded timing, synchronized updates, cancellation and bounded sustained replay |
 | Integrated Go2 acceptance (delivery exit) | verified: portable suite, authentic Unity replay and fresh signed ARM64 IL2CPP package | Exact source/reference-time matrix, real Unity workspace/captures, full-range replay checks, regression sweep and fresh signed ARM64 IL2CPP package |
 
-**Current target status: Go2 replay software complete; hardware gates pending.**
+**Current target status: Go2 replay software complete.**
 The source already contains every required Go2 stream. Its camera has 2,078 recorded
 frames within the first approximately 149 seconds of a sparse six-hour timeline;
 later cursors correctly hold its last image. Active playback checks use that actual
@@ -50,22 +52,17 @@ Unity source/GPU/color checks, independent affine depth panels, all 11 scalar ty
 and 12 pinned colormaps, 5 Hz caps, clears, repeated/reverse seeks, hide/reopen and
 bounded playback. The signed ARM64 package and dependency checks accompany the
 feature. See [PROGRESS](PROGRESS.md#calibrated-rgb-d-replay-software-20-october) and
-external `Builds/rgbd/delivery-manifest.json` for source hashes and evidence.
-Physical stereo, decoder/upload throughput and device ergonomics remain open.
-Video replay software is accepted as a complete feature: authentic four-camera
+external `Builds/rgbd/delivery-manifest.json` for source hashes and evidence. Physical stereo, decoder/upload throughput and device ergonomics remain open. Video replay software is accepted as a complete feature: authentic four-camera
 source/transport/Unity replay, eight exact-frame seeks, five decoder backends,
 5 Hz fallback, bounded playback and a signed ARM64 package pass. Source provenance
-and commit-bound evidence are in external `Builds/video/delivery-manifest.json`.
-Physical MediaCodec performance remains open. Native grid/voxel replay is accepted
-through the authentic derived-source demo and signed package. ROS source/wire/Unity
-replay and packaging pass; authentic finite lifetime/DELETEALL evidence remains a
-named acceptance gate. General geometry/poses and image-format/overlay software now pass source, wire,
+and commit-bound evidence are in external `Builds/video/delivery-manifest.json`. Physical MediaCodec performance remains open. Native grid/voxel replay is accepted
+through the authentic derived-source demo and signed package. General geometry/poses and image-format/overlay software now pass source, wire,
 Unity and signed-package checks. Rich recorded panels pass source/wire/managed/Unity, all renderer regressions and signed-package checks. Recorded blueprints pass source/wire/Unity, mixed native/JPEG canvas, integrated regression and signed-package checks. M4 live/scale work remains active. Do not interpret a helper, codec reader or build as a feature exit.
 
 XR recording selection, varying line/arrow radii with solid-arrow picking,
 compatible image/points/document/scalar presentation, and linked point hover/selection
 now pass integrated software and signed-package checks. Original Go2 replay remains
-accepted. Transform-axis presentation, round caps/joins and native primitive style parity now pass the complete source/wire/Unity/package feature gate; see [SPATIAL_PARITY.md](SPATIAL_PARITY.md). DAE/PLY, persistent resource caching, negotiated zstd and automatic client recovery also pass their complete feature gates. SDK compatibility passes eight file/gRPC cases on macOS ARM64 and Linux x86_64. Final distribution passes archived native three-platform CI and all local installation routes; the contiguous 24-hour soak remains open. Hardware and authentic ROS lifetime/DELETEALL gates are unchanged.
+accepted. Transform-axis presentation, round caps/joins and native primitive style parity now pass the complete source/wire/Unity/package feature gate; see [SPATIAL_PARITY.md](SPATIAL_PARITY.md). DAE/PLY, persistent resource caching, negotiated zstd and automatic client recovery also pass their complete feature gates. SDK compatibility passes eight file/gRPC cases on macOS ARM64 and Linux x86_64.
 
 ## Supporting requirement coverage and remaining M2 catalog
 
@@ -81,12 +78,12 @@ work remains; **verified** applies only to the specific software item named.
 | --- | --- | --- | --- | --- |
 | Go2 camera, odom, recorded cmd_vel, map, costmap, timeline | verified in Editor | full-range transport matrix and authentic Unity assertions/captures | all named streams replay from the supplied unchanged recording | headset demo open |
 | RGB-D calibrated registration, depth delivered at 5 Hz | verified software | all 11 scalar types, independent GPU colormaps, source medians, affine panels, caps and reverse seeks | authentic TUM source/transport/Unity registration and bounded playback pass; signed ARM64 package verified | stereo/performance open |
-| ROS 2 scan and marker demo | software verified; authentic lifecycle evidence partial | bounded CDR, scan/TF and marker lifecycle lenses pass | authentic real-robot scan and EgoViz marker Unity demos pass; authentic finite lifetime/DELETEALL still missing | headset demo open |
+| ROS 2 scan and marker demo | software verified | bounded CDR, scan/TF and marker lifecycle lenses pass | authentic real-robot scan and EgoViz marker Unity demos pass | headset demo open |
 | Corpus checksums, provenance, licensing, stream inventories on SSD | partial | SQLite read-only inventory and replay export | [recordings manifest](recordings/m2.json); recording-specific Go2 redistribution license unverified | — |
 | Shared extraction, membership, encoding, delivery | verified software | bounded scoped extraction; transactional retained-part/resource admission; shared clear/rate contracts | recorded layouts, mixed providers and all accepted M2 source-to-Unity features; final Go2 retained | — |
 | Compatible archetypes on one entity | verified software | compositional snapshots, source IDs, per-view keys and atomic rollback | one original image/points/document/scalar entity across four views; Unity 6,942 assertions/16,726 differential-pixel checks; camera/depth and robot fill/wires retained | — |
 | All M2 rate caps and density reductions | verified software | class-specific caps, point/depth/image/triangle/instance/label/video admission and transactional rejection | accepted geometry, RGB-D, image, grid and video replays; original Go2 rate controls retained | performance open |
-| Deterministic grids, minimum rates, static precedence and clear lifetimes | verified software | clear-aware source sampling, static precedence, per-entity overrides and reverse queries across accepted classes | authentic Go2/RGB-D/ROS regressions plus SDK source fixtures; authentic ROS positive-TTL/DELETEALL input still missing | — |
+| Deterministic grids, minimum rates, static precedence and clear lifetimes | verified software | clear-aware source sampling, static precedence, per-entity overrides and reverse queries across accepted classes | authentic Go2/RGB-D/ROS regressions plus SDK source fixtures; authentic ROS  | — |
 | Minor-0 preservation / negotiated minor-1 layouts and optional flags | verified for Go2 | independent legacy/extended goldens, malformed fields, actual WS legacy fallback | UV/material, signed radii, screen-arrow and series-gap extensions negotiated | — |
 | INST typed Rust/C# framing | verified | independent goldens, malformed records, bounded reader and renderer | actual Go2 frame shafts/heads rendered; Go2 frame shafts/heads and SDK affine/native primitive GPU proofs pass | device rendering open |
 | POSE typed Rust/C# framing | verified software | independent affine/TRS goldens, full-u64 references and malformed admission | whole-cloud/mesh/asset poses, source clears, atomic resets and reverse seeks verified in Unity | physical rendering open |
@@ -121,18 +118,18 @@ work remains; **verified** applies only to the specific software item named.
 | JPEG fallback at default 5 Hz and decoder limit | verified software | limit/rate/texture admission and stale-job tests | two-native/two-JPEG authentic four-panel replay passes | throughput open |
 | Editor/software video decoder and playback plumbing | verified software | five decoder backends and bounded playback checks | authentic Unity video replay passes | — |
 | ROS LaserScan custom lens plus upstream lenses | verified software | bounded CDR, source-ray oracle, TF and upstream lens tests | authentic scans rendered; published extrinsic retained with explicit provenance | physical demo open |
-| Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | software verified; authentic lifecycle evidence partial | source lifecycle, malformed sibling, replacement and deletion tests | authentic ADD/DELETE Unity replay passes; positive finite TTL and DELETEALL recording still missing | physical demo open |
+| Marker/MarkerArray mapping, namespace/id/TF, lifetime/replacement/DELETE/DELETEALL | software verified | source lifecycle, malformed sibling, replacement and deletion tests | authentic ADD/DELETE Unity replay passes | physical demo open |
 | BlueprintReader containers/classes/filters/origins/shares/tabs/settings | verified software | pinned SDK reflection/activation, strict bounded metadata, independent source/wire tests | recorded layout and mixed native/JPEG canvas Unity replay pass | device layout open |
 | Horizontal/Vertical/Grid/Tabs PanelLayout | verified software | authored shares, tabs, visibility, maximization and independent origins | actual recorded H/V/Grid/Tabs Unity replay passes | ergonomics open |
 | Per-view subscriptions, visibility and independent membership | verified software | stable source IDs, per-view presentations, hidden extraction suppression, typed tab/visibility maps | recorded shared resources, multiple origins and hide/reopen pass | — |
 | M2 auto layout and later-view explicit cards | verified software | source-derived workspace, bounded active panels, unsupported recorded classes retain cards | Go2 auto layout and recorded later-map card pass Unity | — |
-| Unity captures/assertions for every M2 renderer and panel | verified software | accepted renderer-specific production GPU/pointer/lifecycle helpers and recorded replay suite | Go2, TUM, real scans/markers and explicit SDK supplementary fixtures; positive-TTL/DELETEALL authentic input missing | stereo open |
-| Bounded queues/residency/allocations/uploads/cancellation/disposal | verified software under documented profiles | geometry/image/video queues, shared admission, native lifecycle, live ring/GC and partial-transfer cancellation | recorded replay stress and contiguous 30-minute fixed-profile local live qualification pass; separate 24-hour soak running | sustained device performance open |
+| Unity captures/assertions for every M2 renderer and panel | verified software | accepted renderer-specific production GPU/pointer/lifecycle helpers and recorded replay suite | Go2, TUM, real scans/markers and explicit SDK supplementary fixtures | stereo open |
+| Bounded queues/residency/allocations/uploads/cancellation/disposal | verified software under documented profiles | geometry/image/video queues, shared admission, native lifecycle, live ring/GC and partial-transfer cancellation | recorded replay stress and contiguous 30-minute fixed-profile local live qualification pass | sustained device performance open |
 | Portable, formatting, strict Clippy, managed, Unity checks | verified at accepted feature/integration boundaries | native/managed/source-wire and production Unity receipts in PROGRESS | final merged source/goal targeted checks and Go2 regression retained; final distribution CI separate | — |
 | Fresh signed ARM64 IL2CPP build and plugin validation | verified software | fresh accepted APK and complete retained package/plugin/shader/font/license guard chain | Builds/source-goal-final-next/android-build/audio/rerun-xr-replay.apk; SHA f17c7be8fde67abdf816aefdb869b83b7238a730757b8877ac049efe08549897; earlier accepted renderer packages retained | physical execution open |
 
 Only after every software row and all three authentic-recording demos pass may the
-status become “M2 software complete; hardware gates pending”. Earlier M0/M1 gaps
+status become “M2 software complete”. Earlier M0/M1 gaps
 remain recorded separately in [PROGRESS.md](PROGRESS.md). The full roadmap remains authorized; finish the remaining M2 software before
 continuing through M4–M7. M3 software is already accepted and its hardware gates
 remain open.

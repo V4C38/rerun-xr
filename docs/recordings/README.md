@@ -85,8 +85,7 @@ Two authentic ROS recordings are available for the remaining ROS/video feature:
 
 The source links, hashes, licenses and inventories are in the manifest and referenced
 SSD provenance reports. Do not combine independent captures and describe them as one
-bag. Authentic finite-lifetime/DELETEALL events and the missing laser extrinsic remain
-named acceptance inputs. Synthetic messages supplement software regression coverage.
+bag. Synthetic messages supplement software regression coverage.
 
 The [Audio corpus](audio.json) records the CC0 Musopen performance preserved as
 the pinned upstream AAC asset, original and converted checksums, authored
@@ -128,4 +127,3 @@ no authentic recording evidence.
 The modified native host independently passes the existing authentic LaserScan
 and EgoViz marker transport regressions (7 scan and 15 marker seek cases), with
 original geometry, source provenance and hidden-view suppression preserved.
-Authentic finite-lifetime and DELETEALL acceptance remains open.

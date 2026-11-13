@@ -80,7 +80,7 @@ namespace RerunXR.Presentation
                 if(rectangles.TryGetValue(panel.Entity.view_id,out var rectangle)){visible&=rectangle.width>0&&rectangle.height>0;position=new Vector3((rectangle.center.x-.5f)*1.6f,.35f+(.5f-rectangle.center.y)*.9f,0);scale=Mathf.Max(0,Mathf.Min(rectangle.width*1.6f/640,rectangle.height*.9f/480)*.94f);}
                 PanelMotion.SetViewPersistenceKey(panel.Canvas.transform,panel.Entity.view_id,"depth",(string)panel.Entity.Parameters["entity_path"],"depth:"+(string)panel.Entity.Parameters["entity_path"]+":"+panel.Entity.view_id);
                 PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.Canvas.transform,motion,world,rotation,scale,visible&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,order++);
-                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id);panel.Group.alpha=animated.Opacity;
+                PanelWindowController.PresentCanvas(panel.Canvas,animated,!ComposedViews.Contains(panel.Entity.view_id));panel.Group.alpha=animated.Opacity;
                 if(panel.Resource==null)continue;
                 if(panel.ValidatedResource!=panel.Resource){panel.Parameters.Validate(panel.Resource.Tile);panel.ValidatedResource=panel.Resource;panel.MaterialDirty=true;}DepthGpu.Bind(panel.Material,panel.Resource);
                 // Pinned Rerun GPU narrows scalar samples and range endpoints directly to f32.

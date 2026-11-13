@@ -452,7 +452,7 @@ namespace RerunXR.Presentation
                 PanelMotion.ResolveSlot(motion,position,out var worldPosition,out var worldRotation);
                 var animated=PanelMotion.Apply(panel.Root.transform,motion,worldPosition,worldRotation,panelScale,layoutVisible&&!ComposedViews.Contains(panel.Entity.view_id)&&motion.requested&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false,i);
                 panel.Chrome.Metadata.text=CameraAvailable?.Invoke(panel.Entity.Key)==true?UiLocalization.Text("Look through camera"):"";
-                panel.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden&&!ComposedViews.Contains(panel.Entity.view_id)&&panel.Entity.Parameters["panel_visible"]?.Value<bool>()!=false;panel.Group.alpha=animated.Opacity;
+                PanelWindowController.PresentCanvas(panel.Canvas,animated,!ComposedViews.Contains(panel.Entity.view_id));panel.Group.alpha=animated.Opacity;
                 if(!ComposedViews.Contains(panel.Entity.view_id))panel.Layers.Present(panel.PresentedEntity,panel.PresentedComposition,this,panel.Chrome.ContentRect);else panel.Layers.ResetPresentation();
                 if(Playing)panel.Caption.text=((bool?)panel.Entity.Parameters["transcoded"]==true?UiLocalization.Text("transcoded · "):"")+(panel.PresentedComposition.OverlayOnly?UiLocalization.Text("2D overlays"):ReferenceEquals(panel.PresentedEntity,panel.Entity)?$"{panel.Entity.rate.delivered_hz:0.#} Hz":"buffering · last frame");
                 if(r!=null)DrawPlane(panel,r);else{panel.RasterPlanes.Hide();panel.PlaneRenderer=null;panel.PlaneTexture=null;}

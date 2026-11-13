@@ -22,6 +22,9 @@ namespace RerunXR.Spikes.Editor {
     // Observe the clock during loading too: a continuous replay can stay busy until it wraps to its exact start.
     if((stage==2||stage==8)&&p.Session!=null){maximumPlaybackCursor=Math.Max(maximumPlaybackCursor,p.Session.Timeline.Current.t);observedPlaybackAdvance|=p.Session.Timeline.Current.t>originalCursor;}
     if(stage==0){var example=p.BundledRecordings.Single(entry=>entry.Id==sources[source]);operation=p.OpenBundledRecordingAsync(example,CancellationToken.None);stage=1;stable=0;return;}
+    // Inspect initial panels at an explicit paused cursor. Opening autoplay can
+    // otherwise keep the idle-frame gate busy before the timed playback stage.
+    if(stage==1&&p.Ready&&p.Session!=null){p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();if(p.TimelinePlayingIntent){operation=p.Session.SetPlayingAsync(false,CancellationToken.None);return;}}
     if(stage==7){Next();return;}
     if(source<2&&stage>=2&&stage!=7&&p.Ready&&p.OpeningComplete&&p.motion.ContentReady&&p.motion.requested&&!p.motion.OpeningHeld&&!p.motion.MenuSuspended&&p.motion.MenuVisibility>=.999f)Need(p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Any(label=>label.IsFor(p)&&label.Visible),"playback or a pending frame hid the persistent label for "+sources[source]);
     if(!p.Ready||p.Loading||!p.motion.ContentReady||p.Session.PresentedRevision!=p.Session.SceneRevision||++stable<8)return;

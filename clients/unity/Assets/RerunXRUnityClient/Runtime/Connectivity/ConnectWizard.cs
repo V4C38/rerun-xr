@@ -325,7 +325,7 @@ namespace RerunXR.Presentation.Connectivity
             if(pressed&&target!=null){target.Action();Captured=Interactive&&held;}if(!held)Captured=false;return true;
         }
         Color IdleColor(Control control)=>control.Name=="host-field"&&input=="host"||control.Name=="pin-field"&&input=="pin"?theme.selection:theme.title;
-        public void Release(){Captured=false;foreach(var control in controls)control.Background.color=IdleColor(control);}
+        public void Release(){Captured=false;foreach(var control in controls)if(control?.Background!=null)control.Background.color=IdleColor(control);}
         void OnDisable(){openingLocal=false;Captured=false;generation++;operation?.Cancel();busy=false;scanner?.Cancel();}
         void OnDestroy(){UiLocalization.Changed-=RefreshLanguage;operation?.Cancel();operation?.Dispose();discovery?.Dispose();
 #if UNITY_ANDROID && !UNITY_EDITOR

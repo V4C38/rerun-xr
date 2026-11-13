@@ -42,9 +42,12 @@ namespace RerunXR.Presentation
         internal string DockGroup;internal string ContentRole;
         internal bool ManualPlacement=>standalone?sessionManualPlacement:free;
         void ShareDockState(){if(string.IsNullOrEmpty(DockGroup))return;foreach(var other in Active)if(other!=null&&other!=this&&other.workspace==workspace&&other.DockGroup==DockGroup){other.free=free;other.placement=placement;other.uniformScale=uniformScale;other.heldRotation=heldRotation;other.ResetFacing();other.Apply();}}
-        internal Vector2 PhysicalSize {get {var chrome=GetComponent<RerunPanelChrome>();return chrome!=null?chrome.PanelSize*baseScale*uniformScale*.75f:new Vector2(.45f,.35f);}}
+        // Standalone menus keep their existing size; all recording surfaces shrink together.
+        public const float RecordingPanelSize = .9f;
+        internal float PresentationSizeFactor => (motion!=null&&motion.role==MotionRole.Timeline?.375f:.75f)*(standalone?1:RecordingPanelSize);
+        internal Vector2 PhysicalSize {get {var chrome=GetComponent<RerunPanelChrome>();return chrome!=null?chrome.PanelSize*baseScale*uniformScale*PresentationSizeFactor:new Vector2(.45f,.35f);}}
 
-        internal float DockBottomOutset {get {float scale=baseScale*uniformScale*.75f;var window=GetComponent<PanelWindowController>();float footer=(window!=null?window.FooterHeight:0)*scale;if(!string.IsNullOrEmpty(DockGroup))footer=Mathf.Max(footer,Mathf.Max(.03f,96*scale)+8*scale);return footer+Mathf.Max((workspace!=null?workspace.theme.minimumControlSize:60)*scale,.022f)+8*scale;}}
+        internal float DockBottomOutset {get {float scale=baseScale*uniformScale*PresentationSizeFactor;var window=GetComponent<PanelWindowController>();float footer=(window!=null?window.FooterHeight:0)*scale;if(!string.IsNullOrEmpty(DockGroup))footer=Mathf.Max(footer,Mathf.Max(.03f,96*scale)+8*scale);return footer+Mathf.Max((workspace!=null?workspace.theme.minimumControlSize:60)*scale,.022f)+8*scale;}}
         public bool Grabbed {get;private set;}
         public bool Interactive=>motion!=null&&(motion.Interactive||(GetComponent<PanelWindowController>()?.Minimized??false))&&!(GetComponent<PanelWindowController>()?.Closed??false);
         Quaternion Facing=>workspace!=null?WorkspacePanelLayout.Heading(workspace):standaloneFacing;
@@ -157,7 +160,7 @@ namespace RerunXR.Presentation
 
         public void PinToDefault(){EndGrab();free=false;sessionManualPlacement=false;followingHead=standalone;legacyOffset=Vector2.zero;ResetFacing();if(standalone){FollowHead();uniformScale=defaultUniformScale;return;}Apply();ShareDockState();}
         public void ResetFacing(){haveFacing=turning=wasBaseManipulating=false;}
-        void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);var size=baseScale*uniformScale*(motion.role==MotionRole.Timeline ? .375f : .75f);if(!standalone&&!Grabbed&&motion.role==MotionRole.Panel&&motion.RevealPhase<1)motion.SnapPose(p,q,size,true);else motion.SetFullPose(p,q,size);}
+        void Apply(){if(motion==null||!haveSlot)return;Resolve(out var p,out var q);var size=baseScale*uniformScale*PresentationSizeFactor;if(!standalone&&!Grabbed&&motion.role==MotionRole.Panel&&motion.RevealPhase<1)motion.SnapPose(p,q,size,true);else motion.SetFullPose(p,q,size);}
         public bool TitleHit(Ray ray,out float distance)
         {
             distance=0;if(!Interactive)return false;
@@ -179,7 +182,7 @@ namespace RerunXR.Presentation
                 // 0.35 degree em height at the normal 0.7 m reading distance.
                 float readable=.7f*Mathf.Tan(.35f*Mathf.Deg2Rad);
                 foreach(var label in GetComponentsInChildren<UnityEngine.UI.Text>(true))
-                    if(label.fontSize>0&&!string.IsNullOrEmpty(label.text))minimum=Mathf.Max(minimum,readable/(label.fontSize*Mathf.Max(.000001f,baseScale*.75f)));
+                    if(label.fontSize>0&&!string.IsNullOrEmpty(label.text))minimum=Mathf.Max(minimum,readable/(label.fontSize*Mathf.Max(.000001f,baseScale*PresentationSizeFactor)));
                 return Mathf.Min(3,minimum);
             }
         }

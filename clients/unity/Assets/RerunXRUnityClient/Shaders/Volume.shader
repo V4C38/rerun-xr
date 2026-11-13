@@ -22,6 +22,7 @@ Shader "RerunXR/Volume"
             float4x4 _WorldFromVolume, _VolumeFromWorld;
             float4 _Dimensions, _Range, _VolumeHeightPlane;
             float _VisibleHeightFraction;
+            TEXTURE2D_X(_VolumePanelDepth);float _VolumePanelDepthAvailable;
             float _Gamma, _OpticalDensity, _Opacity,_VolumeRenderResolution,_VolumeLowResPass;float4 _VolumeTargetSize;
             uint _Colormap, _MaximumSteps;
             struct Input { float3 position : POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID };
@@ -46,7 +47,7 @@ Shader "RerunXR/Volume"
             float4 Frag(Output input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                if(_VolumeRenderResolution>0&&_VolumeRenderResolution<.999&&_VolumeLowResPass<.5)clip(-1);if(_VolumeLowResPass>.5&&_VolumeRenderResolution>=.999)clip(-1);
+
                 float2 uv=_VolumeLowResPass>.5?input.position.xy/_VolumeTargetSize.xy:GetNormalizedScreenSpaceUV(input.position);
                 #if UNITY_REVERSED_Z
                     const float nearDepth=1,farDepth=0;
@@ -77,6 +78,15 @@ Shader "RerunXR/Volume"
                     float3 volumeHit=mul(_VolumeFromWorld,float4(hit,1)).xyz;
                     end=min(end,dot(volumeHit-origin,direction));
                 }
+                if(_VolumePanelDepthAvailable>.5){
+                    float panelEyeDepth=SAMPLE_TEXTURE2D_X_LOD(_VolumePanelDepth,sampler_PointClamp,uv,0).r;
+                    // t is measured along the normalized volume-space ray. Transform
+                    // that exact direction to eye space, preserving shears and scale.
+                    float eyeOrigin=-TransformWorldToView(worldOrigin).z;
+                    float3 worldDirection=mul(_WorldFromVolume,float4(direction,0)).xyz;
+                    float eyeSlope=-mul((float3x3)UNITY_MATRIX_V,worldDirection).z;
+                    if(eyeSlope>1e-7)end=min(end,(panelEyeDepth-eyeOrigin)/eyeSlope);
+                }
                 if(_VisibleHeightFraction<=0)return 0;
                 if(_VisibleHeightFraction<1)
                 {
@@ -92,7 +102,8 @@ Shader "RerunXR/Volume"
                 float lengthInVolume=end-start;if(lengthInVolume<=0)return 0;
                 uint steps=min(max((uint)ceil(lengthInVolume*length(direction*_Dimensions.xyz)),1u),min(_MaximumSteps,128u));
                 float stepSize=lengthInVolume/steps;
-                float phase=0.5+frac(sin(dot(floor(input.position.xy),float2(12.9898,78.233)))*43758.5453)*0.5;
+                // Deterministic midpoint samples avoid screen-locked speckle at bounded quality.
+                const float phase=0.5;
                 float3 halfTexel=0.5/_Dimensions.xyz;
                 float transmittance=1;float3 accumulated=0;
                 [loop]for(uint step=0;step<steps;step++)

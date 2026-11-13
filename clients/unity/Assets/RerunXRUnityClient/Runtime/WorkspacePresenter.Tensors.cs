@@ -90,7 +90,7 @@ namespace RerunXR.Presentation
             int order=0;foreach(var panel in tensorPanels.Values.OrderBy(p=>p.ViewId)){
                 bool visible=motion.Visibility!=WorkspaceVisibility.Hidden&&(WorkspacePanels==null||WorkspacePanels.VisibleViews.Contains(panel.ViewId));float scale=.000625f*theme.xrScale;var position=new Vector3(.4f,.35f,0);
                 if(WorkspacePanels!=null&&WorkspacePanels.TryGetViewRect(panel.ViewId,out var rect)){visible&=rect.width>0&&rect.height>0;position=new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0);scale=Mathf.Min(rect.width*1.6f/720,rect.height*.9f/580)*.94f;}
-                PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.transform,motion,world,rotation,scale,visible,order++);panel.GetComponent<Canvas>().enabled=animated.Visibility!=WorkspaceVisibility.Hidden;panel.GetComponent<CanvasGroup>().alpha=animated.Opacity;
+                PanelMotion.ResolveSlot(motion,position,out var world,out var rotation);var animated=PanelMotion.Apply(panel.transform,motion,world,rotation,scale,visible,order++);PanelWindowController.PresentCanvas(panel.GetComponent<Canvas>(),animated);panel.GetComponent<CanvasGroup>().alpha=animated.Opacity;
             }
         }
     }

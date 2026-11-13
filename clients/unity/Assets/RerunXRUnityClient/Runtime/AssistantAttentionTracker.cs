@@ -74,7 +74,8 @@ namespace RerunXR.Presentation
             string reference=sources.FirstOrDefault(pair=>pair.Value.Entity==hit.Key.EntityIndex).Key;
             var target=new AssistantFocus(reference??("source:"+hit.Key.EntityIndex),hit.EntityPath,AssistantTargetKind.Entity,evidenceId:reference);
             uint entity=hit.Key.EntityIndex;
-            narrator.SetAnchor(target.Id,()=>owner.TryAssistantSourceBounds(entity,out var bounds)?bounds.center:owner.view.transform.position+owner.view.transform.forward);
+            var lastAnchor=owner.TryAssistantSourceBounds(entity,out var initialBounds)?initialBounds.center:narrator.SpherePosition;
+            narrator.SetAnchor(target.Id,()=>{if(owner.TryAssistantSourceBounds(entity,out var bounds))lastAnchor=bounds.center;return lastAnchor;});
             narrator.SetProtectedSubject(target.Id,()=>owner.TryAssistantSourceBounds(entity,out var bounds)?bounds:new Bounds());
             narrator.UserInteraction(target);
             attention.Observe(Time.realtimeSinceStartupAsDouble,coordinator.Stamp.SourceGeneration,facts,target,AttentionModality.Selection);

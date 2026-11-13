@@ -31,8 +31,37 @@ namespace RerunXR.Presentation
         public int MaximumSteps=>adaptiveSteps;public float LastGpuSeconds {get;private set;}public float GpuBudgetSeconds {get;private set;}
         int lowDrawFrame=-1,qualityFrame=-1;
         readonly Dictionary<(PresentationKey,Camera),MaterialPropertyBlock> lowProperties=new();
-        bool headsetDefaultApplied;int adaptiveSteps=128;float headroomSince;readonly List<UnityEngine.XR.XRDisplaySubsystem> timingDisplays=new();
-        void UpdateQuality(){if(qualityFrame==Time.frameCount)return;qualityFrame=Time.frameCount;if(Visible.Count==0)return;if(!headsetDefaultApplied&&UnityEngine.XR.XRSettings.isDeviceActive){adaptiveSteps=64;ResolutionScale=.5f;headsetDefaultApplied=true;}if(!AdaptiveQuality){adaptiveSteps=128;ResolutionScale=1;return;}UnityEngine.SubsystemManager.GetSubsystems(timingDisplays);float gpu=0,rate=72;foreach(var display in timingDisplays)if(display.running){display.TryGetAppGPUTimeLastFrame(out gpu);if(!display.TryGetDisplayRefreshRate(out rate)||rate<=0)rate=72;break;}float budget=.8f/Mathf.Max(1,rate);LastGpuSeconds=gpu;GpuBudgetSeconds=budget;bool active=motion!=null&&motion.requested&&motion.ContentReady&&motion.Visibility==WorkspaceVisibility.Shown;bool overloaded=active&&(gpu>budget||gpu<=0&&points!=null&&points.FrameIntervalMilliseconds>1200/Mathf.Max(1,rate));if(overloaded||Manipulating||motion.manipulating){int minimum=UnityEngine.XR.XRSettings.isDeviceActive?16:32;if(adaptiveSteps==minimum&&overloaded)ResolutionScale=Mathf.Max(UnityEngine.XR.XRSettings.isDeviceActive?.25f:.5f,ResolutionScale-.125f);adaptiveSteps=Mathf.Max(minimum,adaptiveSteps-8);headroomSince=Time.unscaledTime;}else if((float.IsFinite(gpu)&&gpu>0&&gpu<budget*.8f)&&Time.unscaledTime-headroomSince>1){if(ResolutionScale<1){float next=Mathf.Min(1,ResolutionScale+.25f);if(gpu*next*next/(ResolutionScale*ResolutionScale)<budget*.8f)ResolutionScale=next;}else adaptiveSteps=Mathf.Min(128,adaptiveSteps+16);headroomSince=Time.unscaledTime;}}
+        public const int MaximumQualitySteps=128,MinimumQualitySteps=32,InitialHeadsetSteps=64;
+        public const float MinimumResolutionScale=.5f,InitialHeadsetResolutionScale=.5f,RecoverySeconds=1;
+        bool headsetDefaultApplied;int adaptiveSteps=MaximumQualitySteps;float headroomSince;readonly List<UnityEngine.XR.XRDisplaySubsystem> timingDisplays=new();
+        void UpdateQuality()
+        {
+            if(qualityFrame==Time.frameCount)return;qualityFrame=Time.frameCount;if(Visible.Count==0)return;
+            if(!headsetDefaultApplied&&UnityEngine.XR.XRSettings.isDeviceActive){adaptiveSteps=InitialHeadsetSteps;ResolutionScale=InitialHeadsetResolutionScale;headsetDefaultApplied=true;}
+            if(!AdaptiveQuality){adaptiveSteps=MaximumQualitySteps;ResolutionScale=1;return;}
+            UnityEngine.SubsystemManager.GetSubsystems(timingDisplays);float gpu=0,rate=72;
+            foreach(var display in timingDisplays)if(display.running){display.TryGetAppGPUTimeLastFrame(out gpu);if(!display.TryGetDisplayRefreshRate(out rate)||rate<=0)rate=72;break;}
+            float budget=.8f/Mathf.Max(1,rate);LastGpuSeconds=gpu;GpuBudgetSeconds=budget;
+            bool active=motion!=null&&motion.requested&&motion.ContentReady&&motion.Visibility==WorkspaceVisibility.Shown;
+            // Missing GPU timing must permit recovery as well as degradation. Use the
+            // same observed frame duration for both directions, with hysteresis.
+            float frame=Mathf.Max(Time.unscaledDeltaTime,points!=null?(float)points.FrameIntervalMilliseconds*.001f:0);
+            float observed=float.IsFinite(gpu)&&gpu>0?gpu:FrameTimingEstimate(frame,1/Mathf.Max(1,rate),budget);
+            AdjustQuality(observed,budget,active,Manipulating||motion!=null&&motion.manipulating,Time.unscaledTime);
+        }
+        internal static float FrameTimingEstimate(float frame,float target,float budget)=>!float.IsFinite(frame)||frame<=0?float.NaN:frame>target*1.15f?budget*1.2f:frame<=target*1.05f?budget*.6f:budget*.9f;
+        internal void AdjustQuality(float observed,float budget,bool active,bool manipulating,float now)
+        {
+            if(!active){headroomSince=now;return;}
+            if(manipulating||float.IsFinite(observed)&&observed>budget){
+                if(adaptiveSteps==MinimumQualitySteps&&!manipulating)ResolutionScale=Mathf.Max(MinimumResolutionScale,ResolutionScale-.125f);
+                adaptiveSteps=Mathf.Max(MinimumQualitySteps,adaptiveSteps-8);headroomSince=now;
+            }else if(float.IsFinite(observed)&&observed>0&&observed<budget*.8f&&now-headroomSince>=RecoverySeconds){
+                if(ResolutionScale<1){float next=Mathf.Min(1,ResolutionScale+.125f);if(observed*next*next/(ResolutionScale*ResolutionScale)<budget)ResolutionScale=next;}
+                else adaptiveSteps=Mathf.Min(MaximumQualitySteps,adaptiveSteps+16);
+                headroomSince=now;
+            }
+        }
         public event Action<string>? Diagnostic;
         public IEnumerable<string> Diagnostics=>reported.Values.Distinct();
         public sealed class Volume
@@ -163,12 +192,12 @@ namespace RerunXR.Presentation
                     drawMaterial=fastMaterial;
                 }
                 var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));BindHeightClip(properties,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);
-                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(ResolutionScale<.999f){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=drawMaterial,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
+                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(AdaptiveVolumeFeature.Available){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=drawMaterial,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
                 if(transferLookup!=null){properties.SetTexture("_VolumeTransfer",transferLookup.Texture);if(lowProperties.TryGetValue((volume.Entity.Key,camera),out var transferLow))transferLow.SetTexture("_VolumeTransfer",transferLookup.Texture);}
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));
                 var render=new RenderParams(drawMaterial){camera=camera,layer=RenderCamera!=null?RenderLayer:points.DrawLayer,worldBounds=bounds,matProps=properties,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
-                if(ResolutionScale>=.999f)Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);DrawnVolumes++;
+                if(!AdaptiveVolumeFeature.Available)Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);DrawnVolumes++;
             }
         }
         public static void Bind(MaterialPropertyBlock properties,VolumeResidency.Resource resource,Matrix4x4 matrix,float opacity,bool manipulating)

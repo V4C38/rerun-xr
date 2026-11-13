@@ -94,7 +94,11 @@ namespace RerunXR.Spikes.Editor
                 for(int i=1;i<=80;i++)driver.EvaluateAt(i*.05);update.Invoke(browser,null);
                 Need(browser.BrowserVisible,"entity browser is hidden");
                 Need(driver.targetPosition.x<motion.transform.position.x-.5f,"recorded right-side tree was not moved to left presentation default");
-                Need(panel.GetComponent<RectTransform>().sizeDelta==ReplayWorkspacePanels.BrowserSize&&driver.targetScale>=.0009f,"entity browser is shrunk into the original narrow blueprint slot");
+                // Preserve the previous 0.72 m minimum after the requested 10%
+                // physical-size reduction; the authored narrow slot still cannot
+                // squeeze the independent 800-unit entity browser.
+                float browserWorldWidth=ReplayWorkspacePanels.BrowserSize.x*driver.targetScale;
+                Need(panel.GetComponent<RectTransform>().sizeDelta==ReplayWorkspacePanels.BrowserSize&&browserWorldWidth>=.72f*.9f,"entity browser fell below the reduced readable width: "+browserWorldWidth);
                 controls+=CheckLayout("browser controls",ReplayWorkspacePanels.BrowserRect,browser.BrowserControlBounds);
                 Need(!panel.GetComponent<PanelWindowController>().CanClose,"browser close action must be disabled");int defaultRows=browser.RowCapacity;
                 foreach(var dimensions in new[]{new Vector2(800,800),new Vector2(800,1040),new Vector2(1000,1440)}){browser.ResizeBrowser(dimensions);controls+=CheckLayout("resized browser",RerunPanelChrome.Bounds(dimensions),browser.BrowserControlBounds);Need(browser.VisibleRowCount==Math.Min(browser.RowCapacity,20),"row pool does not fill available height");}
@@ -109,11 +113,11 @@ namespace RerunXR.Spikes.Editor
                 uint secondPageFirst=(uint)browser.RowCapacity+1;browser.ScrollSources(browser.RowCapacity);Click(browser,panel,browser.SourceVisibilityRect(0));
                 Need(browser.SourceVisible(1)&&!browser.SourceVisible(secondPageFirst),"paging did not keep eye controls bound to their displayed source");
                 var scrollPoint=panel.TransformPoint(browser.SourceRowRect(0).center);Need(browser.ScrollAt(new Ray(scrollPoint-panel.forward*.2f,panel.forward),-browser.RowCapacity),"visible entity list did not accept scroll paging");
-                var imageWindowObject=new GameObject("Visibility linked source",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));imageWindowObject.transform.SetParent(root.transform,false);imageWindowObject.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,"Spatial scene",new Vector2(720,540));PanelMotion.SetViewPersistenceKey(imageWindowObject.transform,0,"image");var linkedWindow=imageWindowObject.GetComponent<PanelWindowController>();
+                var imageWindowObject=new GameObject("Visibility linked source",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));imageWindowObject.transform.SetParent(root.transform,false);imageWindowObject.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,"Spatial scene",new Vector2(720,540));PanelMotion.SetViewPersistenceKey(imageWindowObject.transform,0,"image");PanelMotion.Apply(imageWindowObject.transform,motion,Vector3.zero,Quaternion.identity,.001f,true);var linkedWindow=imageWindowObject.GetComponent<PanelWindowController>();
                 linkedWindow.Close();Need(!browser.VisibleViews.Contains(0u),"closing an actual window did not update the browser's visible views");Click(browser,panel,browser.WindowControlRect(0));Need(!linkedWindow.Closed&&browser.VisibleViews.Contains(0u),"browser window button did not reopen the actual window");linkedWindow.ToggleMinimized();Click(browser,panel,browser.WindowControlRect(0));Need(!linkedWindow.Minimized&&browser.VisibleViews.Contains(0u),"browser window button failed to restore the minimized window");
                 panel.GetComponent<PanelWindowController>().Close();Need(!panel.GetComponent<PanelWindowController>().Closed,"Recorded Entities can still be closed");
 
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,nonoverlapping_large_controls=controls,timeline_draw_hit_agreement=true,entity_default_left=true,entity_readable_size_overrides_narrow_recorded_slot=true,entity_eye_targets_toggle_original_source=true,entity_selection_focus_identity=true,entity_paging_preserves_source_binding=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,nonoverlapping_large_controls=controls,timeline_draw_hit_agreement=true,entity_default_left=true,entity_readable_size_overrides_narrow_recorded_slot=true,entity_browser_world_width=browserWorldWidth,entity_eye_targets_toggle_original_source=true,entity_selection_focus_identity=true,entity_paging_preserves_source_binding=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_UI_USABILITY_PASS "+controls+" usable controls, timeline routing, original entity eye/focus/paging");
                 EditorApplication.Exit(0);
             }

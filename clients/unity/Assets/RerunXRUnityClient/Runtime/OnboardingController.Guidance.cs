@@ -17,11 +17,23 @@ namespace RerunXR.Presentation {
   string guidanceCue;long guidanceRevision;bool guidanceAttempted;
   void RetireGuidanceNarration(){var id=guidanceCue;guidanceCue=null;var narrator=NarratorCoordinator.Active;if(id!=null&&narrator?.Coordinator.CurrentFocus?.Id==id)narrator.UserInteraction();}
   void ResetGuidanceNarration(){RetireGuidanceNarration();guidanceAttempted=false;guidanceRevision++;}
+  bool GuidanceNarrationFinished {
+   get {
+    if(owner.AssistantNarrator==null)return true;
+    if(guidanceCue!=null)return owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(guidanceCue);
+    // Manipulation and gaze can finish before the guidance label appears. Keep
+    // the stage alive until its instruction has actually been presented/spoken.
+    return Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Step!=TutorialStep.Camera&&Step!=TutorialStep.Play&&Step!=TutorialStep.Entities&&Step!=TutorialStep.Costmap;
+   }
+  }
   void NarratePresentedGuidance(){
-   if(guidanceAttempted||LeavingHighlight||calloutRoot==null||!calloutRoot.activeInHierarchy||calloutRoot.GetComponent<CanvasGroup>().alpha<.99f||NarratorCoordinator.Active==null)return;
-   guidanceAttempted=true;var id=GuidanceId(Step);if(id==null||Narration.Visible)return;
+   var narrator=NarratorCoordinator.Active;
+   if(guidanceAttempted){if(GuidanceNarrationFinished||guidanceCue!=null&&narrator?.Coordinator.State.ActiveSpeech?.Id==guidanceCue)return;guidanceAttempted=false;}
+   if(LeavingHighlight||calloutRoot==null||!calloutRoot.activeInHierarchy||calloutRoot.GetComponent<CanvasGroup>().alpha<.99f||narrator==null||Narration.Visible)return;
+   var id=GuidanceId(Step);if(id==null)return;
    guidanceCue="guidance:"+GetInstanceID()+":"+guidanceRevision;
-   var label=callout.rectTransform;NarratorCoordinator.Active.TryNarrateLabel(guidanceCue,AuthoredNarrationCatalogue.Current.Get(id).Text,()=>label.TransformPoint(new Vector3(label.rect.xMax+110,label.rect.center.y,0)));
+   var label=callout.rectTransform;
+   guidanceAttempted=narrator.TryNarrateLabel(guidanceCue,AuthoredNarrationCatalogue.Current.Get(id).Text,()=>label.TransformPoint(new Vector3(label.rect.xMax+110,label.rect.center.y,0)))&&narrator.Coordinator.State.ActiveSpeech?.Id==guidanceCue;
   }
   float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;Vector2 labelViewport;
   string assistantNarrationCue;bool assistantNarrationStarted;
@@ -30,10 +42,11 @@ namespace RerunXR.Presentation {
   string robotPlaybackNarrationCue;bool robotPlaybackNarrationStarted;
   public string RobotPlaybackNarrationCueId=>robotPlaybackNarrationCue;
   public bool RobotPlaybackNarrationComplete=>robotPlaybackNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(robotPlaybackNarrationCue);
-  bool RobotPlaybackNarrationFinished=>RobotPlaybackNarrationComplete||!PresentationTime.Capturing&&robotPlaybackNarrationStarted&&owner.AssistantNarrator.Coordinator.State.ActiveSpeech?.Id!=robotPlaybackNarrationCue;
+  bool RobotPlaybackNarrationFinished=>RobotPlaybackNarrationComplete;
   void BeginRobotPlaybackNarration(){robotPlaybackNarrationStarted=false;robotPlaybackNarrationCue="tutorial-robot-playback:"+GetInstanceID()+":"+guidanceRevision;AdvanceRobotPlaybackNarration();}
   void AdvanceRobotPlaybackNarration(){
-   if(robotPlaybackNarrationStarted||LeavingHighlight||Narration.Visible||owner.AssistantNarrator==null)return;
+   if(robotPlaybackNarrationStarted){if(RobotPlaybackNarrationComplete||owner.AssistantNarrator?.Coordinator.State.ActiveSpeech?.Id==robotPlaybackNarrationCue)return;robotPlaybackNarrationStarted=false;}
+   if(LeavingHighlight||Narration.Visible||owner.AssistantNarrator==null)return;
    // This explicit instruction is independent of the persistent, silent subject label.
    var narrator=owner.AssistantNarrator;var text=AuthoredNarrationCatalogue.Current.Get("guidance.robot-playback").Text;
    if(narrator.TryNarrateLabel(robotPlaybackNarrationCue,text,()=>owner.TryCameraHighlight(out var point)?point:owner.MapBase.Center)&&narrator.Coordinator.State.ActiveSpeech?.Id==robotPlaybackNarrationCue){robotPlaybackNarrationStarted=true;guidanceCue=robotPlaybackNarrationCue;}
@@ -60,6 +73,7 @@ namespace RerunXR.Presentation {
    calloutRoot.transform.localScale=Vector3.one*scale;calloutRoot.transform.SetPositionAndRotation(AnnotationPlacement.InFrontOf(owner.view,center,center+camera.right*(radius+.045f)-camera.up*(height*scale*.5f)),camera.rotation);
    float alpha=HighlightAnimation.Label(highlightAge);calloutRoot.GetComponent<CanvasGroup>().alpha=alpha;callout.color=theme.tutorialAccent;
    var point=center+camera.right*radius;var end=calloutRoot.transform.TransformPoint(new Vector3(0,height/2,0));leader.enabled=true;leader.startWidth=leader.endWidth=AngularWidth(center,theme.tutorialLeaderDegrees*1.8f);leader.startColor=leader.endColor=theme.tutorialAccent;leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);MenuOverlay.Apply(calloutRoot.transform);
+   if(assistantNarrationStarted&&!AssistantIntroductionComplete&&narrator.Coordinator.State.ActiveSpeech?.Id!=assistantNarrationCue)assistantNarrationStarted=false;
    if(!LeavingHighlight&&!assistantNarrationStarted&&alpha>=.99f&&narrator.TryNarrateTutorialAssistant(assistantNarrationCue,callout.text)){assistantNarrationStarted=true;guidanceCue=assistantNarrationCue;}
   }
   bool HighlightReady(Transform frame){

@@ -55,14 +55,14 @@ namespace RerunXR.Presentation
             official?.PresentOverview();
             foreach(var panel in textPanels.Values) {
                 bool visible=(!panel.OverviewCandidate||panel==official)&&motion.Visibility!=WorkspaceVisibility.Hidden&&(WorkspacePanels==null||WorkspacePanels.VisibleViews.Contains(panel.ViewId));
-                var canvas=panel.GetComponent<Canvas>();canvas.enabled=visible;
+                var canvas=panel.GetComponent<Canvas>();
                 var position=new Vector3(.6f,.25f+index*.32f,0);float scale=.000625f*theme.xrScale;
                 if(WorkspacePanels!=null&&WorkspacePanels.TryGetViewRect(panel.ViewId,out var rect)){position=new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0);scale=Mathf.Min(rect.width*1.6f/RecordedTextPanelRenderer.PanelSize.x,rect.height*.9f/RecordedTextPanelRenderer.PanelSize.y)*.94f;}
                 PanelMotion.ResolveSlot(motion,position,out var panelPosition,out var panelRotation);
                 panel.GetComponent<PanelGrabAnchor>().ReservedSlot=panel==official;
                 if(panel.IsReadme){var facing=Quaternion.Euler(0,motion.LayoutYaw,0);panelPosition=motion.transform.position+facing*Vector3.forward*.35f+Vector3.up*.65f;scale=.55f/(720*.75f);}
                 var presentation=PanelMotion.Apply(panel.transform,motion,panelPosition,panelRotation,scale,motion.requested&&visible,index++);
-                panel.GetComponent<CanvasGroup>().alpha=presentation.Opacity;canvas.enabled&=presentation.Visibility!=WorkspaceVisibility.Hidden;
+                panel.GetComponent<CanvasGroup>().alpha=presentation.Opacity;PanelWindowController.PresentCanvas(canvas,presentation);
             }
             // Refresh source-window log pages at most four times per second while
             // cursor moves. Explicit page/filter navigation remains immediate.

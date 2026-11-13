@@ -105,10 +105,10 @@ namespace RerunXR.Presentation
             if(fresh){motion.Place(target,rotation.eulerAngles.y);motion.SetInitialScale(scale);}
             if(workspace.MenuSuspended||motion.MenuSuspended)motion.TransitionSpeed=2;else if(motion.Visibility==WorkspaceVisibility.Shown)motion.TransitionSpeed=1;
             motion.MenuSuspended=workspace.MenuSuspended;
-            motion.requested=visible && workspace.SurfaceRevealReady && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
+            motion.requested=visible && (panel.GetComponent<PanelWindowController>()?.SourceContentVisible??true) && workspace.SurfaceRevealReady && workspace.ContentReady && workspace.requested && !(panel.GetComponent<PanelWindowController>()?.Closed??false) && !(panel.GetComponent<PanelWindowController>()?.Minimized??false);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             anchor.Configure(workspace,motion);if(motion.requested&&!anchor.TargetVisible)anchor.ResetFacing();anchor.TargetVisible=motion.requested;anchor.SetSlot(target,rotation,scale);
-            panel.GetComponent<PanelWindowController>()?.SetSourceVisible(motion.requested);anchor.ExplicitOrder=order;
+            panel.GetComponent<PanelWindowController>()?.SetSourceVisible(visible&&workspace.ContentReady&&workspace.requested);anchor.ExplicitOrder=order;
             Rank(workspace);
             return motion;
         }

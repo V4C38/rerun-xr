@@ -19,25 +19,25 @@ namespace RerunXR.Spikes.Editor
                 foreach(int fps in new[]{30,72,90})
                 {
                     camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
-                    var placement=new NarratorPlacement();float dt=1f/fps;var last=camera.transform.InverseTransformPoint(placement.Resolve(camera,null,Array.Empty<RectTransform>(),radius,false,0));Vector3 lastVelocity=Vector3.zero;float maxSpeed=0,maxAcceleration=0;
+                    var placement=new NarratorPlacement();float dt=1f/fps;var last=placement.Resolve(camera,null,Array.Empty<RectTransform>(),radius,false,0);Vector3 lastVelocity=Vector3.zero;float maxSpeed=0,maxAcceleration=0;
                     for(int frame=0;frame<fps*8;frame++)
                     {
                         if(frame==fps*3)camera.transform.SetPositionAndRotation(new Vector3(2,.1f,-1),Quaternion.Euler(0,175,0));
                         var desired=frame<fps*4?new Vector3(-.35f,.18f,1.25f):new Vector3(.32f,-.19f,1.25f);
                         bool held=frame>fps/4&&frame<fps/2;
-                        var world=placement.Resolve(camera,camera.transform.TransformPoint(desired),Array.Empty<RectTransform>(),radius,held,dt,null,true);
-                        var local=camera.transform.InverseTransformPoint(world);var velocity=(local-last)/dt;float acceleration=(velocity-lastVelocity).magnitude/dt;
+                        var world=placement.Resolve(camera,desired,Array.Empty<RectTransform>(),radius,held,dt,null,true);
+                        var velocity=(world-last)/dt;float acceleration=(velocity-lastVelocity).magnitude/dt;
                         maxSpeed=Mathf.Max(maxSpeed,velocity.magnitude);maxAcceleration=Mathf.Max(maxAcceleration,acceleration);
                         Need(velocity.magnitude<=.651f,"returned pose exceeds speed at "+fps+"Hz");Need(acceleration<=2.53f,"returned pose exceeds acceleration at "+fps+"Hz: "+acceleration);
                         Need(!float.IsNaN(world.x)&&!float.IsNaN(world.y)&&!float.IsNaN(world.z)&&!float.IsInfinity(world.sqrMagnitude),"head turn produced a nonfinite pose");
-                        // Navigation is measured in the approved view-relative controller frame. A head turn
-                        // may move its rendered projection outside the view; it must not add a navigation snap.
-                        Need(Vector3.Distance(world,camera.transform.TransformPoint(last))<=.651f*dt+.00001f,"head turn added an unbounded navigation jump");
-                        Need(!placement.Relocated,"placement teleported");last=local;lastVelocity=velocity;
+                        // Head turns/translations may move the orb outside the view; they never transport its body.
+                        Need(Vector3.Distance(world,last)<=.651f*dt+.00001f,"head turn added an unbounded navigation jump");
+                        Need(!placement.Relocated,"placement teleported");last=world;lastVelocity=velocity;
                     }
                     Need(Vector3.Distance(last,new Vector3(.32f,-.19f,1.25f))<.025f,"exact preferred target was not reached");
-                    report[fps+"Hz"]=new JObject{["max_view_relative_navigation_speed"]=maxSpeed,["max_view_relative_pose_acceleration"]=maxAcceleration,["freeze_retarget_head_turn"]=true,["temporary_offscreen_allowed"]=true};
+                    report[fps+"Hz"]=new JObject{["max_world_navigation_speed"]=maxSpeed,["max_world_pose_acceleration"]=maxAcceleration,["freeze_retarget_head_turn"]=true,["temporary_offscreen_allowed"]=true};
                 }
+                report["head_independence"]=VerifyHeadIndependence(camera,radius);
                 report["calm_nonreading"]=VerifyCalm(camera,radius);
                 camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
                 var blocker=new GameObject("Motion qualification UI",typeof(RectTransform)).GetComponent<RectTransform>();
@@ -73,6 +73,19 @@ namespace RerunXR.Spikes.Editor
             }
             finally{camera.transform.SetPositionAndRotation(savedPosition,savedRotation);}
         }
+        static JObject VerifyHeadIndependence(Camera camera,float radius)
+        {
+            foreach(bool frozen in new[]{false,true})foreach(int fps in new[]{30,72,90}){
+                camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);var placement=new NarratorPlacement();
+                var initial=placement.Resolve(camera,null,Array.Empty<RectTransform>(),radius,frozen,0);
+                for(int frame=0;frame<fps*3;frame++){
+                    float t=frame/(float)fps;camera.transform.SetPositionAndRotation(new Vector3(t,.1f*t,-t*.4f),Quaternion.Euler(t*25,t*100,t*5));
+                    var point=placement.Resolve(camera,null,Array.Empty<RectTransform>(),radius,frozen,1f/fps);
+                    Need(Vector3.Distance(point,initial)<.00001f,"head motion transported idle/frozen world body at "+fps+"Hz");
+                }
+            }
+            return new JObject{["idle_and_frozen_world_pose_stable"]=true,["rates_hz"]=new JArray(30,72,90)};
+        }
         static JObject VerifyCalm(Camera camera,float radius)
         {
             camera.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);var report=new JObject();
@@ -96,7 +109,7 @@ namespace RerunXR.Spikes.Editor
                     for(int frame=0;frame<fps/5;frame++)last=placement.Resolve(camera,source,Array.Empty<RectTransform>(),radius,false,dt);
                     Need(Vector3.Distance(last,beforeTransient)<.008f,"brief incidental retarget bypassed the dwell");
                     var newFocus=source+Vector3.right*.3f;var beforeExplicit=last;last=placement.Resolve(camera,newFocus,Array.Empty<RectTransform>(),radius,false,dt,null,false,true);
-                    Need(Vector3.Distance(last,beforeExplicit)>.000001f&&placement.LocalVelocity.magnitude>.0001f,"a new explicit focus waited for the incidental dwell");
+                    Need(Vector3.Distance(last,beforeExplicit)>.000001f&&placement.WorldVelocity.magnitude>.0001f,"a new explicit focus waited for the incidental dwell");
                     for(int frame=0;frame<fps*6;frame++)last=placement.Resolve(camera,newFocus,Array.Empty<RectTransform>(),radius,false,dt);
                     var beforeIdle=last;
                     for(int frame=0;frame<fps*5;frame++){blocker.gameObject.SetActive(frame%17<8);last=placement.Resolve(camera,null,new[]{blocker},radius,false,dt);}
@@ -104,7 +117,7 @@ namespace RerunXR.Spikes.Editor
                     report[fps+"Hz"]=new JObject{["max_speed"]=maximumSpeed,["max_acceleration"]=maximumAcceleration,["jitter_and_transient_retarget_held"]=true,["explicit_focus_immediate"]=true,["sticky_idle_after_cue"]=true};
                 }
                 blocker.gameObject.SetActive(false);var stationary=new NarratorPlacement();var idle=stationary.Resolve(camera,null,Array.Empty<RectTransform>(),radius,false,0);blocker.position=idle;blocker.sizeDelta=new Vector2(.15f,.15f);
-                for(int frame=0;frame<90*4;frame++){blocker.gameObject.SetActive(frame%23<12);var position=stationary.Resolve(camera,null,new[]{blocker},radius,false,1f/90);Need(Vector3.Distance(position,idle)<.00001f&&stationary.LocalVelocity.magnitude<.00001f,"appearing/vanishing UI launched an unwanted idle flight");Need(!stationary.Relocated,"UI appearance teleported the orb");}
+                for(int frame=0;frame<90*4;frame++){blocker.gameObject.SetActive(frame%23<12);var position=stationary.Resolve(camera,null,new[]{blocker},radius,false,1f/90);Need(Vector3.Distance(position,idle)<.00001f&&stationary.WorldVelocity.magnitude<.00001f,"appearing/vanishing UI launched an unwanted idle flight");Need(!stationary.Relocated,"UI appearance teleported the orb");}
                 report["new_ui_overlap_keeps_idle_stationary"]=true;return report;
             }
             finally{UnityEngine.Object.DestroyImmediate(blocker.gameObject);}

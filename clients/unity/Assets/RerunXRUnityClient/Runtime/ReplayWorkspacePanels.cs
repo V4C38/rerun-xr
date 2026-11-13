@@ -200,8 +200,11 @@ namespace RerunXR.Presentation
         public Rect WindowControlRect(uint id)=>viewButtons.FirstOrDefault(button=>button.Id==id)?.Rect??Rect.zero;
         PanelWindowController ViewWindow(uint id)=>PanelMotion.ViewTransform(id)?.GetComponent<PanelWindowController>();
         bool WindowShown(uint id)=>rectangles.ContainsKey(id)&&!(ViewWindow(id)?.Closed??false);
-        void WindowStateChanged(){
-            if(tree==null)return;foreach(var id in knownViews.ToArray())if(ViewWindow(id)?.Closed==true&&!hiddenViews.Contains(id)){SetViewVisible(id,false);return;}Refresh();
+        void WindowStateChanged(PanelWindowController window,PanelWindowController.WindowChange change){
+            if(tree==null||sceneAnchor==null||window==null||window.Target==null||window.Target.GetComponent<PanelGrabAnchor>()?.Workspace?.transform!=sceneAnchor)return;
+            var matching=knownViews.Where(id=>ViewWindow(id)==window).ToArray();
+            if(change==PanelWindowController.WindowChange.Closed)foreach(var id in matching)if(!hiddenViews.Contains(id))SetViewVisible(id,false);
+            if(matching.Length>0)Refresh();
         }
         void OnEnable(){PanelWindowController.Changed-=WindowStateChanged;PanelWindowController.Changed+=WindowStateChanged;}
         void LayoutContainer(uint id,Rect area,Dictionary<uint,JObject> containers,HashSet<uint> ancestors)
@@ -236,7 +239,7 @@ namespace RerunXR.Presentation
             // PanelMotion still resolves the user's persistent displacement.
             PanelMotion.ResolveSlot(workspace,new Vector3(-.85f,.3f,0),out var browserPosition,out var browserRotation);
             var browserMotion=PanelMotion.Apply(tree,workspace,browserPosition,browserRotation,.000625f*theme.xrScale,browserVisible,hasTreeView?knownViews.IndexOf(treeView):0);
-            tree.GetComponent<Canvas>().enabled=browserMotion.Visibility!=WorkspaceVisibility.Hidden;tree.GetComponent<CanvasGroup>().alpha=browserMotion.Opacity;
+            PanelWindowController.PresentCanvas(tree.GetComponent<Canvas>(),browserMotion);tree.GetComponent<CanvasGroup>().alpha=browserMotion.Opacity;
             foreach(var tab in tabs.Values){var target=tab.ActiveView.HasValue?PanelMotion.ViewTransform(tab.ActiveView.Value):null;
                 if(target!=null&&target.GetComponent<RerunPanelChrome>() is RerunPanelChrome parentChrome){float height=Mathf.Max(96,.03f/Mathf.Max(.000001f,target.lossyScale.x));float width=parentChrome.PanelSize.x;tab.Bounds=new Rect(-width/2,-height/2,width,height);tab.Root.GetComponent<RectTransform>().sizeDelta=tab.Bounds.size;tab.Root.transform.SetPositionAndRotation(target.TransformPoint(new Vector3(0,-parentChrome.PanelSize.y/2-height/2-8,0)),target.rotation);tab.Root.transform.localScale=target.lossyScale;for(int i=0;i<tab.Buttons.Count;i++){var button=tab.Buttons[i];if(i>=tab.Names.Length)continue;button.Rect=new Rect(-width/2+i*width/tab.Names.Length,-height/2,width/tab.Names.Length-8,height);button.Fill.rectTransform.anchoredPosition=button.Rect.center;button.Fill.rectTransform.sizeDelta=button.Rect.size;button.Label.rectTransform.anchoredPosition=button.Rect.center;button.Label.rectTransform.sizeDelta=button.Rect.size;button.Label.fontSize=Mathf.RoundToInt(20*height/96);button.Icon.gameObject.SetActive(false);}var parentCanvas=target.GetComponent<Canvas>();tab.Canvas.enabled=parentCanvas!=null&&parentCanvas.enabled&&PanelWindowController.AllowsContent(target);tab.Group.alpha=1;var window=target.GetComponent<PanelWindowController>();if(window!=null)window.FooterHeight=height+8;continue;}
                 var area=tab.Area;PanelMotion.ResolveSlot(workspace,new Vector3((area.center.x-.5f)*1.6f,.35f+(.5f-area.y)*.9f-.018f,0),out var position,out var rotation);var animated=PanelMotion.Apply(tab.Root.transform,workspace,position,rotation,Mathf.Max(0,area.width*1.6f/Width*.94f),area.width>0&&area.height>0,0);tab.Canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;tab.Group.alpha=animated.Opacity;}
@@ -244,8 +247,26 @@ namespace RerunXR.Presentation
         public bool TryGetViewRect(uint id,out Rect rect)=>rectangles.TryGetValue(id,out rect);
         public int HiddenViewCount=>hiddenViews.Count;
         public void RestoreViews(){hiddenViews.Clear();visibilityOverrides.Clear();Apply(blueprint,recording,representations);VisibilityChanged?.Invoke();}
-        public void SetViewVisible(uint id,bool visible){if(visible)ViewWindow(id)?.Open();if(!knownViews.Contains(id))throw new ArgumentOutOfRangeException(nameof(id));if(parsedLayout!=null){var candidate=new Dictionary<uint,bool>(visibilityOverrides){[id]=visible};try{parsedLayout.Resolve(activeTabs,candidate);}catch(System.IO.InvalidDataException error){budgetNotice=error.Message;Refresh();return;}}visibilityOverrides[id]=visible;if(visible)hiddenViews.Remove(id);else hiddenViews.Add(id);Apply(blueprint,recording,representations);VisibilityChanged?.Invoke();}
-        public void SetSourceVisible(uint id,bool visible){if(!(visible?hiddenSources.Remove(id):hiddenSources.Add(id)))return;bool hasPanel=false;foreach(var view in representations.Where(e=>e.entity_idx==id).Select(e=>e.view_id).Distinct()){var panel=PanelMotion.ViewTransform(view);var window=panel!=null?panel.GetComponent<PanelWindowController>():null;if(window==null)continue;if(visible)window.Open();else if(!representations.Any(e=>e.view_id==view&&SourceVisible(e.entity_idx))){window.Close();hasPanel=true;}}if(visible)retiringSources.Remove(id);else if(hasPanel)retiringSources[id]=PresentationTime.Now+RerunTheme.PanelRevealSeconds;Refresh();VisibilityChanged?.Invoke();}
+        public void SetViewVisible(uint id,bool visible){
+            if(!knownViews.Contains(id))throw new ArgumentOutOfRangeException(nameof(id));
+            if(parsedLayout!=null){var candidate=new Dictionary<uint,bool>(visibilityOverrides){[id]=visible};try{parsedLayout.Resolve(activeTabs,candidate);}catch(System.IO.InvalidDataException error){budgetNotice=error.Message;Refresh();return;}}
+            // Commit the view state before Open emits its notification.
+            visibilityOverrides[id]=visible;if(visible)hiddenViews.Remove(id);else hiddenViews.Add(id);
+            if(visible)ViewWindow(id)?.Open();
+            Apply(blueprint,recording,representations);VisibilityChanged?.Invoke();
+        }
+        public void SetSourceVisible(uint id,bool visible){
+            if(!(visible?hiddenSources.Remove(id):hiddenSources.Add(id)))return;
+            // Source visibility does not close its view. A shared view and an
+            // explicit user close must survive a source off/on cycle independently.
+            bool hasPanel=false;
+            foreach(var view in representations.Where(e=>e.entity_idx==id).Select(e=>e.view_id).Distinct()){
+                var window=ViewWindow(view);if(window==null)continue;hasPanel=true;
+                window.SetSourceContentVisible(representations.Any(e=>e.view_id==view&&SourceVisible(e.entity_idx)));
+            }
+            if(visible)retiringSources.Remove(id);else if(hasPanel)retiringSources[id]=PresentationTime.Now+RerunTheme.PanelRevealSeconds;
+            Refresh();VisibilityChanged?.Invoke();
+        }
         public bool TutorialSourceControl(string path,out Transform frame,out Rect bounds,out uint id){frame=tree;bounds=default;id=0;var index=filtered.FindIndex(row=>row.Path==path);if(index<0)return false;if(index<offset||index>=offset+PageRows){offset=Mathf.Clamp(index,0,Mathf.Max(0,filtered.Count-PageRows));Refresh();}id=filtered[index].Id;bounds=SourceVisibilityRect(index-offset);return BrowserVisible;}
         public void SetFilter(string value){filter="";offset=0;Refilter();}
         void Refilter(){filtered.Clear();filtered.AddRange(source);offset=Math.Min(offset,Math.Max(0,filtered.Count-PageRows));Refresh();}

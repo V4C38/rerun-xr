@@ -64,6 +64,7 @@ namespace RerunXR.Presentation
             using(var sha=SHA256.Create())using(var input=File.OpenRead(path))return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
         }
         BundledRecordingInfo activeExample;long sourcePresentationRequest;
+        internal long SourcePresentationRequest=>sourcePresentationRequest;
         void ResetExamplePresentation(BundledRecordingInfo example){activeExample=example;if(Manipulator!=null)Manipulator.TrueSizeScale=example!=null&&(example.Id=="urdf"||example.Id=="arkit-scenes"||example.Id=="go2-moving")?(float?)1:null;}
         public string ActiveExampleId=>activeExample?.Id;
         public string ActiveExampleTitle=>UiLocalization.Text(activeExample?.Title);
@@ -76,9 +77,6 @@ namespace RerunXR.Presentation
 #if !DEVELOPMENT_BUILD && !UNITY_EDITOR
             if(entry.Preview)throw new InvalidOperationException("This example requires the development build until its offline providers are qualified");
 #endif
-            long request=++sourcePresentationRequest;Onboarding?.SourceRequested();
-            bool introduction=(Onboarding?.BeginSampleIntroduction()??false);
-            try {
             string root=Path.Combine(Application.persistentDataPath,"BundledRecordings",entry.Id,entry.ManifestIdentity);
             await exampleExtraction.WaitAsync(cancellation);
             try
@@ -88,8 +86,7 @@ namespace RerunXR.Presentation
             }
             finally{exampleExtraction.Release();}
             ConnectionWizard?.ReportOpeningProgress(.4f,UiLocalization.Text("Checking recording"));
-            if(request!=sourcePresentationRequest)throw new OperationCanceledException(cancellation);await OpenLocalPackageAsync(root,cancellation,entry.Preview,entry);
-            }catch{if(introduction&&request==sourcePresentationRequest)Onboarding?.CancelSampleIntroduction();throw;}
+            cancellation.ThrowIfCancellationRequested();await OpenLocalPackageAsync(root,cancellation,entry.Preview,entry);
         }
         async Task ExtractBundledExample(BundledRecordingInfo entry,string destination,CancellationToken cancellation)
         {

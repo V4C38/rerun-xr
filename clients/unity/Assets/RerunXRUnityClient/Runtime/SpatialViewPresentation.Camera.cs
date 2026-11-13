@@ -60,7 +60,7 @@ namespace RerunXR.Presentation
             try{calibration=CameraProjection.Read(pinhole?["projection"]);}catch(System.IO.InvalidDataException error){owner.CameraUnavailable(error.Message);CloseLookThrough();return;}
             PanelMotion.ResolveSlot(owner.motion,new Vector3(0,.48f,-.15f),out var position,out var rotation);
             var animation=PanelMotion.Apply(lookCanvas.transform,owner.motion,position,rotation,.001f*owner.theme.xrScale,owner.motion.requested,0);
-            lookCanvas.enabled=animation.Visibility!=WorkspaceVisibility.Hidden;lookGroup.alpha=animation.Opacity;
+            PanelWindowController.PresentCanvas(lookCanvas,animation);lookGroup.alpha=animation.Opacity;
             if(!lookCanvas.enabled)return;
             var area=lookChrome.ContentRect;var aspect=calibration.Resolution[0]/calibration.Resolution[1];var size=area.size;
             if(size.x/size.y>aspect)size.x=size.y*aspect;else size.y=size.x/aspect;

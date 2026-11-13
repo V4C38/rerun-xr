@@ -15,8 +15,8 @@ namespace RerunXR.Presentation.Editor
     /// separately; this synthetic supplement proves exact bounded behavior.</summary>
     public static class VolumeRenderingVerification
     {
-        public static void Run(){try{RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
-        public static void RunFast(){try{RerunXR.Spikes.Editor.WalkingSkeletonBuild.Configure();Verify(AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute"),true);Debug.Log("RERUN_XR_FAST_VOLUME_PASS continuous palette lookup, analytic categorical bins, original scalar texture");EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
+        public static void Run(){try{var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);RenderingRegressionVerification.Verify();WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
+        public static void RunFast(){try{Verify(AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute"),true);Debug.Log("RERUN_XR_FAST_VOLUME_PASS continuous palette lookup, analytic categorical bins, original scalar texture");EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
         public static void Verify(ComputeShader upload,bool fastTransfer=false)
         {
             var cameraRoot=new GameObject("Volume pixel oracle camera",typeof(Camera));var camera=cameraRoot.GetComponent<Camera>();
@@ -105,7 +105,52 @@ namespace RerunXR.Presentation.Editor
                     Debug.Log("RERUN_XR_VOLUME_BOUNDED_PASS_DATA_PASS renders=80 draws_per_render=1");
                     VolumeRenderer.BindHeightClip(bindings,Matrix4x4.identity,1f/3);camera.Render();AsyncGPUReadback.WaitAllRequests();var oldTarget=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=oldTarget;
                     Require(capture.GetPixel(64,90).g<.001f&&capture.GetPixel(64,90).r>.99f,"Adaptive volume did not clip its upper portion");
-                    Require(capture.GetPixel(64,30).g>.01f,"Adaptive volume lost its retained bottom portion");}finally{VolumeRenderer.Active.Remove(adaptive);UnityEngine.Object.DestroyImmediate(adaptiveObject);}
+                    Require(capture.GetPixel(64,30).g>.01f,"Adaptive volume lost its retained bottom portion");
+                    // Real opaque recording-panel geometry must terminate rays at its
+                    // spatial depth in both native and reduced volume targets.
+                    occluder.SetActive(false);VolumeRenderer.BindHeightClip(bindings,Matrix4x4.identity,1);
+                    var ui=new GameObject("MRI spatial panel oracle",typeof(RectTransform),typeof(Canvas));var workspaceNode=new GameObject("MRI panel workspace",typeof(MotionSystem));var theme=ScriptableObject.CreateInstance<RerunTheme>();
+                    try{
+                        var chrome=ui.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Image,"",new Vector2(1000,1000));
+                        var surface=(RoundedPanelGraphic)typeof(RerunPanelChrome).GetProperty("DepthSurface",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(chrome);
+                        foreach(Transform child in ui.transform)child.gameObject.SetActive(child==surface.transform);
+                        surface.color=Color.red;surface.Radius=150;
+                        ui.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;ui.transform.localScale=Vector3.one*.0008f;
+                        var workspace=workspaceNode.GetComponent<MotionSystem>();workspace.theme=theme;workspace.ConfigureChoreography(MotionRole.Panel);workspace.SetReducedMotion(true);workspace.requested=true;for(int frame=0;frame<150;frame++)workspace.EvaluateAt(Time.realtimeSinceStartupAsDouble+frame*.02);var anchor=ui.AddComponent<PanelGrabAnchor>();typeof(PanelGrabAnchor).GetMethod("Configure",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(anchor,new object[]{workspace,workspace});
+                        foreach(var node in ui.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;
+                        PanelWindowController.PresentCanvas(ui.GetComponent<Canvas>(),workspace);
+                        foreach(float scale in new[]{1f,.5f})foreach(float z in new[]{-.1f,.5f,1.1f}){
+                            typeof(VolumeRenderer).GetProperty("ResolutionScale").GetSetMethod(true).Invoke(adaptive,new object[]{scale});
+                            ui.transform.position=new Vector3(.5f,.5f,z);Canvas.ForceUpdateCanvases();
+                            AdaptiveVolumeFeature.DiagnosticSkipRaymarch=true;ReadAdaptive();AdaptiveVolumeFeature.DiagnosticSkipRaymarch=false;
+                            var baseline=capture.GetPixel(64,64);Require(baseline.r>.99f&&baseline.g<.001f,"Recording panel fixture is not visible before volume: "+baseline+" canvas="+ui.GetComponent<Canvas>().enabled+" driver="+workspace.Visibility);
+                            ReadAdaptive();
+                            if(z<0){var pixel=capture.GetPixel(64,64);Require(pixel.r>.99f&&pixel.g<.001f,"MRI covered a front recording panel at resolution "+scale+" actual="+pixel+" baseline="+baseline);}
+                            else Check(.5f,z<1?.5f:1f,Color.red,"spatial-ui-depth-"+scale+"-"+z);
+                            Require(capture.GetPixel(24,24).g>.01f,"Transparent rounded panel corner blocked MRI");
+                        }
+                        // Overlay affordances remain readable even when placed behind MRI.
+                        MenuOverlay.Apply(ui.transform);ui.transform.position=new Vector3(.5f,.5f,1.1f);Canvas.ForceUpdateCanvases();ReadAdaptive();
+                        Require(capture.GetPixel(64,64).r>.99f&&capture.GetPixel(64,64).g<.001f,"MRI covered overlay menu affordance");
+                        // Exercise an actual recording close control outside its body.
+                        var window=ui.GetComponent<PanelWindowController>();var fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+                        typeof(PanelWindowController).GetMethod("OnDisable",fields).Invoke(window,null); // Manual camera fixture owns placement; do not run the production follow callback.
+                        var widgets=(GameObject)typeof(PanelWindowController).GetField("widgets",fields).GetValue(window);var close=(RoundedPanelGraphic)typeof(PanelWindowController).GetField("close",fields).GetValue(window);
+                        widgets.SetActive(true);widgets.GetComponent<Canvas>().enabled=true;widgets.GetComponent<CanvasGroup>().alpha=1;
+                        foreach(Transform child in widgets.transform)child.gameObject.SetActive(child==close.transform);
+                        foreach(Transform child in close.transform)child.gameObject.SetActive(false);
+                        close.rectTransform.anchoredPosition=Vector2.zero;close.rectTransform.sizeDelta=new Vector2(200,100);close.color=Color.blue;
+                        foreach(var node in widgets.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;
+                        widgets.transform.localScale=Vector3.one*.001f;ui.transform.position=new Vector3(-2,.5f,1.1f);
+                        foreach(float scale in new[]{1f,.5f})foreach(float z in new[]{-.1f,1.1f}){
+                            typeof(VolumeRenderer).GetProperty("ResolutionScale").GetSetMethod(true).Invoke(adaptive,new object[]{scale});widgets.transform.position=new Vector3(.5f,.5f,z);Canvas.ForceUpdateCanvases();
+                            AdaptiveVolumeFeature.DiagnosticSkipRaymarch=true;ReadAdaptive();AdaptiveVolumeFeature.DiagnosticSkipRaymarch=false;var baseline=capture.GetPixel(64,64);Require(baseline.b>.99f&&baseline.r<.001f,"Actual recording control fixture did not render outside its body");
+                            ReadAdaptive();if(z<0){var pixel=capture.GetPixel(64,64);Require(pixel.b>.99f&&pixel.r<.001f,"MRI covered a front recording close control");}else Check(.5f,1,Color.blue,"MRI in front of recording close control at "+scale);
+                        }
+                        Debug.Log("RERUN_XR_VOLUME_UI_DEPTH_PASS native/reduced, front/intersecting/behind recording panels, rounded corners, menu overlay and spatial window controls");
+                    }finally{UnityEngine.Object.DestroyImmediate(ui);UnityEngine.Object.DestroyImmediate(workspaceNode);UnityEngine.Object.DestroyImmediate(theme);}
+                    void ReadAdaptive(){camera.Render();AsyncGPUReadback.WaitAllRequests();var previous=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=previous;var builds=Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");if(!string.IsNullOrEmpty(builds)){var output=Path.Combine(builds,"ui-audit");Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"mri-ui-depth-fixture.png"),capture.EncodeToPNG());}}
+                }finally{VolumeRenderer.Active.Remove(adaptive);UnityEngine.Object.DestroyImmediate(adaptiveObject);}
                 VerifyEpochs(residency,material);
                 var cached=residency.Get(655)??throw new InvalidOperationException("Completed epoch cache missing");var beforeUploads=residency.CompletedUploads;
                 residency.BudgetBytes=residency.StagingBytes+resource.Bytes*2;residency.Retain(Array.Empty<ulong>());

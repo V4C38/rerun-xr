@@ -38,7 +38,7 @@ namespace RerunXR.Presentation
             {
                 var material=new Material(graphic.material){renderQueue=5000};
                 material.SetInt("unity_GUIZTestMode",(int)UnityEngine.Rendering.CompareFunction.Always);
-                graphic.material=material;hudMaterials.Add(material);
+                graphic.material=material;hudMaterials.Add(material);VolumePanelDepth.RegisterOverlay(graphic);
             }
             PlaceHud();
         }

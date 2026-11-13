@@ -76,9 +76,10 @@ def main():
             examples=root/'Builds/standalone/ui-usability-20261024'
             environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))
             subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
-            for name,entry in [('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification'),('high-speed-replay','HighSpeedReplayVerification')]:
+            for name,entry in [('volume-rendering','VolumeRenderingVerification'),('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification'),('high-speed-replay','HighSpeedReplayVerification')]:
                 log=output/(name+'.log')
-                result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(log)],env=environment,timeout=900)
+                namespace='RerunXR.Presentation.Editor.' if name=='volume-rendering' else 'RerunXR.Spikes.Editor.'
+                result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod',namespace+entry+'.Run','-logFile',str(log)],env=environment,timeout=900)
                 if result.returncode:
                     print(log.read_text()[-12000:]);return result.returncode
     if args.android:

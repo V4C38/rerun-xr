@@ -62,7 +62,7 @@ namespace RerunXR.Presentation
             PanelMotion.SetPersistenceKey(panel,"m6/playback-link");
             animated=PanelMotion.Apply(panel,owner,position,rotation,.00065f,available&&open,5);
             chipMotion=PanelMotion.Apply(chip,owner,position,rotation,.00065f,available&&!open,5);
-            fade.alpha=animated.Opacity;canvas.enabled=animated.Visibility!=WorkspaceVisibility.Hidden;
+            fade.alpha=animated.Opacity;PanelWindowController.PresentCanvas(canvas,animated);
             chipFade.alpha=chipMotion.Opacity;chipCanvas.enabled=chipMotion.Visibility!=WorkspaceVisibility.Hidden;
         }
         bool Hit(Ray ray,out float distance,out Vector2 local){distance=0;local=default;var target=open?panel:chip;var motion=open?animated:chipMotion;if(!Visible||motion==null||!motion.Interactive||!new Plane(target.forward,target.position).Raycast(ray,out distance)||distance<0||distance>5)return false;local=target.InverseTransformPoint(ray.GetPoint(distance));return (open?Bounds:Chip).Contains(local);}

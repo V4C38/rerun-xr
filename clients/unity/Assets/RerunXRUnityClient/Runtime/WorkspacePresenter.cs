@@ -460,7 +460,6 @@ namespace RerunXR.Presentation
             if (Session != null) foreach (var plot in plotPanels.Values)
             {
                 plot.SetCursor(Session.Timeline.Current.t);UpdatePlotFollow(plot);
-                plot.GetComponent<Canvas>().enabled = motion.Visibility != WorkspaceVisibility.Hidden && (WorkspacePanels == null || WorkspacePanels.VisibleViews.Contains(plot.ViewId));
                 plot.GetComponent<CanvasGroup>().alpha = motion.Opacity;
                 var index = plotPanels.Keys.OrderBy(v => v).ToList().IndexOf(plot.ViewId);
                 var position = new Vector3(.6f, .25f + index * .32f, 0);
@@ -473,7 +472,7 @@ namespace RerunXR.Presentation
                 PanelMotion.ResolveSlot(motion, position, out var panelPosition, out var panelRotation);
                 var plotMotion = PanelMotion.Apply(plot.transform, motion, panelPosition, panelRotation, plotScale, motion.requested && (WorkspacePanels == null || WorkspacePanels.VisibleViews.Contains(plot.ViewId)), index);
                 plot.GetComponent<CanvasGroup>().alpha = plotMotion.Opacity;
-                plot.GetComponent<Canvas>().enabled &= plotMotion.Visibility != WorkspaceVisibility.Hidden;
+                PanelWindowController.PresentCanvas(plot.GetComponent<Canvas>(),plotMotion);
             }
             UpdateAssistantPlotPresentation();UpdateRecordedTextPanels();
             UpdateTensorPanels(); UpdateGraphPanels(); UpdateTablePanels(); UpdateCategoryPanels(); UpdateAudioPanels(); UpdateMaps();
@@ -489,7 +488,7 @@ namespace RerunXR.Presentation
                 }
                 else panelMotion.requested=false;
                 panel.alpha = panelMotion.Opacity;
-                panelCanvas.enabled = (Ready||NetworkRecovery)&&panelMotion.Visibility != WorkspaceVisibility.Hidden;
+                PanelWindowController.PresentCanvas(panelCanvas,panelMotion,Ready||NetworkRecovery);
             }
             UpdatePresentation();
             openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;ObserveOpeningPlayback();
@@ -863,7 +862,7 @@ namespace RerunXR.Presentation
             var heading=WorkspacePanelLayout.Heading(motion);var toward=-(heading*Vector3.forward);
             var orientation=heading*Quaternion.Euler(45,0,0);
             var top=baseCenter+toward*((MapBase!=null?MapBase.WorldRadius:.3f)+.01f)-Vector3.up*.03f;
-            var half=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*(timelineGrab?.UniformScale??1)*.5f;
+            var half=TimelinePanel.PanelSize.y*.000625f*theme.xrScale*.375f*PanelGrabAnchor.RecordingPanelSize*(timelineGrab?.UniformScale??1)*.5f;
             var position=top-orientation*Vector3.up*(half+Mathf.Max(.048f,180*(Timeline!=null?Timeline.transform.lossyScale.x:.000234375f)));
             panelMotion.SetFullPose(position,orientation,1);
             timelineGrab?.SetSlot(position,orientation);
@@ -879,7 +878,7 @@ namespace RerunXR.Presentation
             if(panelMotion==null||!Ready||!fitted)return;
             if(TryWorkspaceWorldBounds(out var world))SetTimelineTarget(new Vector3(world.center.x,world.min.y-.003f,world.center.z));
             panelMotion.EvaluateAt(Time.realtimeSinceStartupAsDouble);
-            panel.alpha=panelMotion.Opacity;panelCanvas.enabled=panelMotion.Visibility!=WorkspaceVisibility.Hidden;
+            panel.alpha=panelMotion.Opacity;PanelWindowController.PresentCanvas(panelCanvas,panelMotion);
         }
         void OnGUI()
         {

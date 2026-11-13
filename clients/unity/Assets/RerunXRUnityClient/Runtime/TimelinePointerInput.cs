@@ -322,7 +322,7 @@ namespace RerunXR.Presentation
         {
             LastRay=ray;LastRayTime=Time.realtimeSinceStartupAsDouble;LastHeld=held;LastSource=source;
             var narrator=presenter.AssistantNarrator;
-            if(narrator!=null){bool hit=narrator.Raycast(ray,out var sphereDistance);if(narrator.Captured||!requireInputRelease&&!previousHeld&&hit&&sphereDistance<=NearestUiDistance(ray)+.0001f){narrator.Pointer(ray,held&&!previousHeld,held);LastTargetKind=27;previousHeld=held;previousSource=source;return;}narrator.ClearPointer();if(held&&!previousHeld&&!requireInputRelease)narrator.UserInteraction();}
+            if(narrator!=null){bool hit=narrator.Raycast(ray,out var sphereDistance);if(narrator.Captured||!requireInputRelease&&!previousHeld&&hit&&sphereDistance<=NearestUiDistance(ray)+.0001f){narrator.Pointer(ray,held&&!previousHeld,held);LastTargetKind=27;previousHeld=held;previousSource=source;return;}narrator.ClearPointer();if(held&&!previousHeld&&!requireInputRelease&&presenter.Onboarding?.Running!=true)narrator.UserInteraction();}
             var recovery=presenter.NavigationMenu;
             if(recovery?.Interactive==true&&(recovery.Captured||recovery.RaycastDistance(ray,out _))){
                 bool press=held&&!previousHeld&&!requireInputRelease;if(!held)requireInputRelease=false;

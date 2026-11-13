@@ -12,6 +12,7 @@ namespace RerunXR.Presentation
             if(material==null){material=new Material(Resources.Load<Shader>("WristOverlay"));material.renderQueue=4000;}
             root.GetComponentsInChildren(true,graphics);
             foreach(var graphic in graphics){
+                if(graphic.gameObject.layer!=NarrativeBackdropFeature.Layer)VolumePanelDepth.RegisterOverlay(graphic);
                 if(graphic is TMP_Text text){
                     var owned=graphic.GetComponent<OwnedUiMaterial>();
                     if(owned==null){owned=graphic.gameObject.AddComponent<OwnedUiMaterial>();owned.Value=new Material(text.fontSharedMaterial);}

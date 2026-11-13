@@ -5,6 +5,7 @@ using System.IO;
 using System.Reflection;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 using RerunXR.Presentation;
 using RerunXR.Presentation.Connectivity;
@@ -40,6 +41,56 @@ namespace RerunXR.Spikes.Editor
             HeadDirection(Quaternion.Euler(0,80,0)*Vector3.forward);Tick();Need(Quaternion.Angle(initial,anchor.transform.rotation)<60,"facing snapped");Settle();
             Need(Mathf.Abs(Vector3.Dot(anchor.transform.up,Vector3.up)-1)<.001f,"panel pitched or rolled");
             workspace.transform.position=Vector3.zero;camera.transform.position=new Vector3(0,1.65f,0);anchor.ReloadSavedOffset();anchor.ResetFacing();Tick();
+        }
+
+        static void VerifySourceVisibility(MotionSystem workspace,TablePanelRenderer table,PanelWindowController window,RerunTheme theme)
+        {
+            var node=new GameObject("Source and view visibility regression");node.transform.SetParent(workspace.transform);
+            var browser=node.AddComponent<ReplayWorkspacePanels>();browser.Initialize(theme);browser.SetAnchor(workspace.transform);
+            PanelMotion.SetViewPersistenceKey(table.transform,0,"table");
+            var layout=JObject.Parse("{\"source\":\"recording\",\"root_container\":99,\"views\":[{\"view_id\":0,\"class\":\"Dataframe\",\"name\":\"Table\"}],\"containers\":[{\"container_id\":99,\"kind\":\"Horizontal\",\"children\":[{\"view_id\":0,\"share\":1}]}]}");
+            var entities=new[]{new SceneEntity{entity_idx=1,view_id=0,kind="table"},new SceneEntity{entity_idx=2,view_id=0,kind="table"}};
+            browser.Apply(layout,new JObject{["store_id"]="window-source-proof"},entities);
+            browser.SetSourceVisible(1,false);
+            Need(!window.Closed&&window.SourceContentVisible&&browser.HiddenViewCount==0,"hiding one source closed its shared view");
+            browser.SetSourceVisible(2,false);
+            Need(!window.Closed&&!window.SourceContentVisible&&browser.HiddenViewCount==0,"source hide became a persistent window close");
+            browser.SetSourceVisible(1,true);
+            Need(window.SourceContentVisible&&browser.SourceVisible(1)&&browser.HiddenViewCount==0,"source restore retained a hidden view");
+            window.Close();Need(browser.HiddenViewCount==1,"explicit close did not hide its own view");
+            browser.SetSourceVisible(1,false);browser.SetSourceVisible(1,true);
+            Need(window.Closed&&browser.HiddenViewCount==1,"source restore reopened an explicitly closed view");
+            browser.SetViewVisible(0,true);Need(!window.Closed&&browser.HiddenViewCount==0,"view restore did not commit before window notification");
+            // A window in another workspace cannot mutate this browser even when
+            // its numeric view id is the same.
+            var foreign=new GameObject("Unrelated window",typeof(RectTransform),typeof(Canvas));foreign.transform.SetParent(node.transform);
+            var foreignWorkspace=foreign.AddComponent<MotionSystem>();foreignWorkspace.theme=theme;foreignWorkspace.requested=true;
+            var foreignPanel=new GameObject("Unrelated table",typeof(RectTransform),typeof(Canvas));foreignPanel.transform.SetParent(foreign.transform);
+            var foreignTable=foreignPanel.AddComponent<TablePanelRenderer>();foreignTable.Initialize(theme,TMP_Settings.defaultFontAsset);
+            PanelMotion.Apply(foreignTable.transform,foreignWorkspace,Vector3.zero,Quaternion.identity,.001f,true);
+            foreignTable.GetComponent<PanelWindowController>().Close();Need(browser.HiddenViewCount==0,"another workspace closed this browser's view");
+            UnityEngine.Object.DestroyImmediate(node);
+        }
+        static void VerifyClosingReveal(PanelWindowController window,MotionSystem driver)
+        {
+            var phase=typeof(MotionSystem).GetField("revealPhase",BindingFlags.Instance|BindingFlags.NonPublic);
+            foreach(float value in new[]{.9f,.6f,.2f}){
+                phase.SetValue(driver,value);Refresh(window);
+                var expected=PanelReveal.ScaleAt(value);var scale=window.ControlFrame.localScale;
+                Need(Mathf.Abs(scale.x-driver.PresentedScale*expected.x)<.00001f&&Mathf.Abs(scale.y-driver.PresentedScale*expected.y)<.00001f,"window controls have multiple reveal authorities");
+                var position=window.ControlFrame.position;Refresh(window);
+                Need(Vector3.Distance(position,window.ControlFrame.position)<.00001f,"window chrome position accumulated between refreshes");
+                if(!window.Closed)window.Close();
+                PanelWindowController.PresentCanvas(window.Target.GetComponent<Canvas>(),driver);
+                Need(window.Target.GetComponent<Canvas>().enabled&&!window.ContentInteractive,"closing body vanished before its driver's final frame");
+            }
+            phase.SetValue(driver,0f);Refresh(window);Need(!window.Target.GetComponent<Canvas>().enabled,"closed body retained its canvas after final frame");
+            window.Open();phase.SetValue(driver,1f);Refresh(window);
+            PanelWindowController.PresentCanvas(window.Target.GetComponent<Canvas>(),driver,false);Refresh(window);Need(!window.Target.GetComponent<Canvas>().enabled&&!window.ContentInteractive&&!window.ControlFrame.GetComponent<Canvas>().enabled,"composition suppression left a visible/interactive body or chrome");
+            PanelWindowController.PresentCanvas(window.Target.GetComponent<Canvas>(),driver);Refresh(window);Need(window.Target.GetComponent<Canvas>().enabled,"body render constraint failed to restore");
+            window.ToggleMinimized();var stripPosition=window.ControlFrame.position;var stripScale=window.ControlFrame.localScale;
+            foreach(float value in new[]{.8f,.4f,0f}){phase.SetValue(driver,value);Refresh(window);Need(Vector3.Distance(stripPosition,window.ControlFrame.position)<.00001f&&Vector3.Distance(stripScale,window.ControlFrame.localScale)<.00001f,"minimized strip followed the body's closing animation");}
+            window.SetSourceContentVisible(false);window.Open();Need(!driver.requested,"Open requested a source-suppressed body");window.SetSourceContentVisible(true);window.Open();phase.SetValue(driver,1f);Refresh(window);
         }
 
         public static void Run()
@@ -103,10 +154,11 @@ namespace RerunXR.Spikes.Editor
                 Need(window.PrimaryRect.width*table.transform.lossyScale.x>=.0299f&&!window.PrimaryRect.Overlaps(window.MinimizeRect)&&!window.PrimaryRect.Overlaps(window.CloseRect),"large camera action overlaps window controls");
                 window.Pointer(At(table.transform,window.PrimaryRect.center),true,true);Need(cameraActions==1,"large camera action did not invoke callback");
                 Refresh(window);window.Pointer(At(table.transform,window.MinimizeRect.center),true,true);Refresh(window);
-                Need(window.Minimized&&!tableObject.GetComponent<Canvas>().enabled,"minimize did not hide content");
-                Need(window.Hit(At(table.transform,window.RestoreRect.center),out kind,out _)&&kind==PanelWindowController.Handle.Restore,"collapsed strip cannot restore");
-                window.Pointer(At(table.transform,window.RestoreRect.center),true,true);Need(!window.Minimized&&tableObject.GetComponent<Canvas>().enabled,"restore left content hidden");
-                window.Close();Need(window.Closed&&!tableObject.GetComponent<Canvas>().enabled,"close retained visible content");window.Open();Need(!window.Closed&&tableObject.GetComponent<Canvas>().enabled,"registry reopen failed");
+                Need(window.Minimized&&!window.ContentInteractive,"minimize retained content interaction");
+                Need(window.Hit(At(window.ControlFrame,window.RestoreRect.center),out kind,out _)&&kind==PanelWindowController.Handle.Restore,"collapsed strip cannot restore");
+                window.Pointer(At(window.ControlFrame,window.RestoreRect.center),true,true);Need(!window.Minimized&&tableObject.GetComponent<Canvas>().enabled,"restore left content hidden");
+                window.Close();Need(window.Closed&&!window.ContentInteractive,"close retained interactive content");window.Open();Need(!window.Closed&&tableObject.GetComponent<Canvas>().enabled,"registry reopen failed");
+                VerifyClosingReveal(window,driver);VerifySourceVisibility(workspace,table,window,theme);
                 VerifyFacing(anchor,driver,workspace,camera,window);
                 driver.SetReducedMotion(true);camera.transform.position=new Vector3(0,1.65f,0);
                 var tables=(Dictionary<uint,TablePanelRenderer>)typeof(WorkspacePresenter).GetField("tablePanels",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(presenter);tables.Add(0,table);
@@ -168,7 +220,7 @@ namespace RerunXR.Spikes.Editor
                     anchor.UpdateGrab(ray);driver.EvaluateAt(dragClock+sample/60d);largestStep=Mathf.Max(largestStep,Vector3.Distance(priorPosition,anchor.transform.position));Need(anchor.transform.position.x>=priorPosition.x-.0001f,"continuous drag reversed or snapped");priorPosition=anchor.transform.position;
                 }
                 Need(largestStep>.025f&&largestStep<.06f,"held panel retained a speed cap or discontinuous steps");anchor.EndGrab();
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,production_pinch_drag_latches_aim=true,small_panel_corner_hit_target=true,free_placement_beyond_disc=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,production_pinch_drag_latches_aim=true,small_panel_corner_hit_target=true,free_placement_beyond_disc=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,single_closing_reveal=true,body_canvas_retained_until_exit_complete=true,source_visibility_preserves_explicit_view_state=true,window_events_scoped_to_workspace=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_WINDOW_USABILITY_PASS free3D corner pivots persistence collapse nonmodal smooth facing");EditorApplication.Exit(0);
             }
             catch(Exception error){File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=false,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);}

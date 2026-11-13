@@ -29,7 +29,7 @@ namespace RerunXR.Presentation
         {
             static readonly List<ShaderTagId> tags=new List<ShaderTagId>{new ShaderTagId("NarratorOrb")};
             sealed class DrawData{public RendererListHandle Renderers;}
-            public OrbPass(){renderPassEvent=(RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents+1);}
+            public OrbPass(){renderPassEvent=(RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents+3);}
             public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
             {
                 var resources=frame.Get<UniversalResourceData>();var camera=frame.Get<UniversalCameraData>();var rendering=frame.Get<UniversalRenderingData>();var lights=frame.Get<UniversalLightData>();
@@ -47,8 +47,8 @@ namespace RerunXR.Presentation
             static readonly int Scene=Shader.PropertyToID("_NarrativeSceneColor"),Size=Shader.PropertyToID("_NarrativeSceneColor_TexelSize");
             static readonly List<ShaderTagId> tags=new List<ShaderTagId>{new ShaderTagId("SRPDefaultUnlit"),new ShaderTagId("UniversalForward"),new ShaderTagId("UniversalForwardOnly")};
             sealed class MipData{public TextureHandle Scene;}
-            sealed class DrawData{public RendererListHandle Renderers;public Vector4 Size;}
-            public BackdropPass(){renderPassEvent=RenderPassEvent.AfterRenderingTransparents;requiresIntermediateTexture=true;}
+            sealed class DrawData{public RendererListHandle Renderers,Models;public Vector4 Size;}
+            public BackdropPass(){renderPassEvent=(RenderPassEvent)((int)RenderPassEvent.AfterRenderingTransparents+2);requiresIntermediateTexture=true;}
             public override void RecordRenderGraph(RenderGraph graph,ContextContainer frame)
             {
                 Copied++;var resources=frame.Get<UniversalResourceData>();var camera=frame.Get<UniversalCameraData>();var rendering=frame.Get<UniversalRenderingData>();var lights=frame.Get<UniversalLightData>();
@@ -60,13 +60,20 @@ namespace RerunXR.Presentation
                     builder.SetRenderFunc((MipData d,UnsafeGraphContext context)=>{RTHandle texture=d.Scene;context.cmd.GenerateMips(texture.rt);});
                 }
                 var drawing=RenderingUtils.CreateDrawingSettings(tags,rendering,camera,lights,SortingCriteria.CommonTransparent);
-                var filtering=new FilteringSettings(RenderQueueRange.transparent,1<<Layer);
+                var filtering=new FilteringSettings(new RenderQueueRange(3998,3999),1<<Layer);
                 var renderers=graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,filtering));
-                using(var builder=graph.AddRasterRenderPass<DrawData>("Narrative refraction, strokes and sharp text",out var data)){
+                using(var builder=graph.AddRasterRenderPass<DrawData>("Narrative background refraction and strokes",out var data)){
                     data.Renderers=renderers;data.Size=new Vector4(1f/descriptor.width,1f/descriptor.height,descriptor.width,descriptor.height);
                     builder.UseRendererList(renderers);builder.UseTexture(scene);builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);
                     builder.AllowGlobalStateModification(true);builder.AllowPassCulling(false);
                     builder.SetRenderFunc((DrawData d,RasterGraphContext context)=>{Drawn++;context.cmd.SetGlobalVector(Size,d.Size);context.cmd.DrawRendererList(d.Renderers);});
+                }
+                // Canvas sorting must never interleave refraction with sharp action highlights.
+                var foreground=graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,new FilteringSettings(new RenderQueueRange(4000,5000),1<<Layer)));
+                var models=graph.CreateRendererList(new RendererListParams(rendering.cullResults,drawing,new FilteringSettings(new RenderQueueRange(0,3997),1<<Layer)));
+                using(var builder=graph.AddRasterRenderPass<DrawData>("Sharp narrative buttons and text",out var data)){
+                    data.Renderers=foreground;data.Models=models;builder.UseRendererList(foreground);builder.UseRendererList(models);builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);builder.AllowPassCulling(false);
+                    builder.SetRenderFunc((DrawData d,RasterGraphContext context)=>{context.cmd.DrawRendererList(d.Models);context.cmd.DrawRendererList(d.Renderers);});
                 }
             }
         }

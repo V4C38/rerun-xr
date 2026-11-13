@@ -59,6 +59,12 @@ namespace RerunXR.Presentation
     /// <summary>Shared title row, icon, hairline, rounded surface and black content well.</summary>
     public sealed class RerunPanelChrome : MonoBehaviour
     {
+        internal static readonly List<RerunPanelChrome> Active=new List<RerunPanelChrome>();
+        void OnEnable(){if(!Active.Contains(this))Active.Add(this);}
+        void OnDisable(){Active.Remove(this);}
+        internal RoundedPanelGraphic DepthSurface=>panelSurface;
+        internal RoundedPanelGraphic DepthTitle=>titleSurface;
+        internal RoundedPanelGraphic DepthWell=>dataWell;
         RerunTheme theme;RectTransform headerRoot;
         RoundedPanelGraphic rim,titleSurface,panelSurface,dataWell;
         Image titleIcon; Rect fullTitleRect; public bool TitleVisible{get;private set;}=true;
@@ -74,6 +80,7 @@ namespace RerunXR.Presentation
         public bool Selected {get;private set;}
         public void Initialize(RerunTheme colors,PanelIcon icon,string title,Vector2 size)
         {
+            if(!Active.Contains(this))Active.Add(this);
             theme=colors;PanelSize=size;GetComponent<RectTransform>().sizeDelta=size;
             var rect=new Rect(-size.x/2,-size.y/2,size.x,size.y);
             rim=Surface(transform,"Panel hairline",rect,theme.stroke,theme.radiusPanel);

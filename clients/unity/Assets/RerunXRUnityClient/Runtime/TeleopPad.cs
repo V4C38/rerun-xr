@@ -66,7 +66,7 @@ namespace RerunXR.Presentation
             if(thumb!=null)thumb.anchoredPosition=Stick.center;
             StopRequested?.Invoke();
         }
-        void OnDisable(){Release();if(panelMotion!=null)panelMotion.requested=false;if(collapsedMotion!=null)collapsedMotion.requested=false;if(canvas!=null)canvas.enabled=false;if(collapsedCanvas!=null)collapsedCanvas.enabled=false;visible=false;}
+        void OnDisable(){Release();if(panelMotion!=null)panelMotion.requested=false;if(collapsedMotion!=null)collapsedMotion.requested=false;if(canvas!=null)PanelWindowController.PresentCanvas(canvas,panelMotion,false);if(collapsedCanvas!=null)PanelWindowController.PresentCanvas(collapsedCanvas,collapsedMotion,false);visible=false;}
         void OnApplicationPause(bool paused){if(paused)Release();}
         void OnApplicationFocus(bool focused){if(!focused)Release();}
         bool HandPosition(out Vector3 position)
@@ -91,7 +91,7 @@ namespace RerunXR.Presentation
             panelMotion.requested=visible&&open;collapsedMotion.requested=visible&&!open;
             panelMotion.reducedMotion=collapsedMotion.reducedMotion=workspace!=null&&workspace.reducedMotion;
             panelFade.alpha=panelMotion.Opacity;collapsedFade.alpha=collapsedMotion.Opacity;
-            canvas.enabled=panelMotion.requested||panelMotion.Opacity>.001f;collapsedCanvas.enabled=collapsedMotion.requested||collapsedMotion.Opacity>.001f;
+            PanelWindowController.PresentCanvas(canvas,panelMotion);PanelWindowController.PresentCanvas(collapsedCanvas,collapsedMotion);
             if(!visible){Release();return;}
             var position=hand+Vector3.up*.13f;
             var orientation=Quaternion.LookRotation(position-head.transform.position,Vector3.up);

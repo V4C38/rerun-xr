@@ -12,7 +12,8 @@ namespace RerunXR.Presentation
         public enum Handle {None,Move,ResizeLeft,ResizeRight,Minimize,Close,Restore,Primary,Pin,Back}
         static readonly List<PanelWindowController> windows=new List<PanelWindowController>();
         public static IReadOnlyList<PanelWindowController> Windows=>windows;
-        public static event Action Changed;
+        public enum WindowChange { Closed,Opened,Minimized,Removed }
+        public static event Action<PanelWindowController,WindowChange> Changed;
         RerunPanelChrome chrome;RerunTheme theme;PanelGrabAnchor anchor;
         Transform target;Canvas targetCanvas,windowCanvas;GameObject widgets;
         RoundedPanelGraphic leftVertical,rightVertical;
@@ -20,17 +21,23 @@ namespace RerunXR.Presentation
         Text collapsedTitle,minimizeLabel,primaryLabel,backLabel;CameraActionGraphic cameraIcon;
         Action customClose,primaryAction,backAction;Func<bool> primaryEnabled;
         PanelReveal controlsReveal;
+        Vector3 minimizedPosition;Quaternion minimizedRotation;float minimizedScale;
         float hoverUntil,hoverAlpha;int hoverFrame=-1;
         public float ControlsOpacity=>hoverAlpha;
         public void EvaluateHoverAt(float now,float deltaTime){hoverAlpha=Mathf.MoveTowards(hoverAlpha,Minimized||Captured||TutorialEmphasis||now<hoverUntil?1:0,deltaTime/(now<hoverUntil||Captured||TutorialEmphasis?.12f:.18f));}
         public bool TutorialEmphasis;
-        bool sourceVisible=true,standalone,hovered;
+        bool sourceVisible=true,sourceContentVisible=true,renderContentAllowed=true,standalone,hovered;
+        public bool SourceContentVisible=>sourceContentVisible;
+        public void SetSourceContentVisible(bool value){sourceContentVisible=value;if(!value){Release();if(anchor?.Driver!=null)anchor.Driver.requested=false;}}
         Handle capture;
         public bool Closed {get;private set;}
         public bool Minimized {get;private set;}
         public bool Captured=>capture!=Handle.None;
         public bool Standalone=>standalone;
-        public bool ContentInteractive=>!Closed&&!Minimized&&(!Application.isPlaying||anchor?.Driver==null||anchor.Driver.Interactive);
+        // Actual control canvas/fade state decides depth coverage, including a
+        // minimized strip or the final frames of a closing animation.
+        internal bool DepthControlsVisible=>isActiveAndEnabled&&!standalone&&anchor?.Workspace!=null&&target!=null&&target.gameObject.activeInHierarchy&&renderContentAllowed&&widgets!=null&&widgets.activeInHierarchy;
+        public bool ContentInteractive=>renderContentAllowed&&sourceContentVisible&&!Closed&&!Minimized&&(!Application.isPlaying||anchor?.Driver==null||anchor.Driver.Interactive);
         public string Title=>chrome?.Title?.text??name;
         public Transform Target=>target;
         public Transform ControlFrame=>widgets==null?null:widgets.transform;
@@ -47,7 +54,7 @@ namespace RerunXR.Presentation
         public void SetBackAction(Action action){backAction=action;}
         public Rect PinRect {get;private set;}
         bool PermanentTimeline=>target!=null&&target.GetComponent<TimelinePanel>()!=null;
-        bool Available=>target!=null&&target.gameObject.activeInHierarchy&&sourceVisible&&(standalone||anchor?.Workspace!=null&&anchor.Workspace.requested&&anchor.Workspace.ContentReady);
+        bool Available=>target!=null&&target.gameObject.activeInHierarchy&&sourceVisible&&sourceContentVisible&&renderContentAllowed&&(standalone||anchor?.Workspace!=null&&anchor.Workspace.requested&&anchor.Workspace.ContentReady);
         public static PanelWindowController Attach(RerunPanelChrome chrome,RerunTheme theme)
         {
             var value=chrome.GetComponent<PanelWindowController>();if(value==null)value=chrome.gameObject.AddComponent<PanelWindowController>();
@@ -56,7 +63,7 @@ namespace RerunXR.Presentation
         }
         void OnEnable(){if(!windows.Contains(this))windows.Add(this);if(widgets!=null)widgets.SetActive(true);Application.onBeforeRender+=BeforeRender;}
         void OnDisable(){Application.onBeforeRender-=BeforeRender;Release();if(widgets!=null)widgets.SetActive(false);}
-        void OnDestroy(){windows.Remove(this);if(widgets!=null){if(Application.isPlaying)Destroy(widgets);else DestroyImmediate(widgets);}Changed?.Invoke();}
+        void OnDestroy(){windows.Remove(this);if(widgets!=null){if(Application.isPlaying)Destroy(widgets);else DestroyImmediate(widgets);}Changed?.Invoke(this,WindowChange.Removed);}
         public void Bind(PanelGrabAnchor value){if(value!=null)anchor=value;}
         public void BindStandalone(Transform owner,Camera head,string identity,Action onClose)
         {
@@ -85,8 +92,8 @@ namespace RerunXR.Presentation
             primaryLabel=RerunPanelChrome.Label(primary.transform,"",new Rect(-30,-30,60,60),theme,16);primaryLabel.alignment=TextAnchor.MiddleCenter;
             var iconObject=new GameObject("Camera icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(CameraActionGraphic));iconObject.transform.SetParent(primary.transform,false);
             cameraIcon=iconObject.GetComponent<CameraActionGraphic>();cameraIcon.color=theme.text;cameraIcon.raycastTarget=false;cameraIcon.rectTransform.sizeDelta=new Vector2(30,30);cameraIcon.gameObject.SetActive(false);
-            foreach(var control in new[]{back,minimize,close,pin,primary,left,right,drag,leftVertical,rightVertical})control.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,control.color,control==left||control==right||control==drag||control==leftVertical||control==rightVertical?(Color?)theme.controlHover:null);
-            collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);
+            foreach(var control in new[]{back,minimize,close,pin,primary,left,right,drag,leftVertical,rightVertical}){control.gameObject.AddComponent<RadialHoverFeedback>().Initialize(theme,control.color,control==left||control==right||control==drag||control==leftVertical||control==rightVertical?(Color?)theme.controlHover:null);VolumePanelDepth.RegisterWorldControl(control,this);}
+            collapsed=RerunPanelChrome.Surface(widgets.transform,"Minimized panel",new Rect(),theme.panel,theme.radiusPanel);VolumePanelDepth.RegisterWorldControl(collapsed,this);
             collapsedTitle=RerunPanelChrome.Label(widgets.transform,"",new Rect(),theme,18);
             minimizeLabel=RerunPanelChrome.Label(minimize.transform,"−",new Rect(-25,-25,50,50),theme,26);minimizeLabel.alignment=TextAnchor.MiddleCenter;
             var closeLabel=RerunPanelChrome.Label(close.transform,"×",new Rect(-25,-25,50,50),theme,26);closeLabel.alignment=TextAnchor.MiddleCenter;
@@ -135,11 +142,25 @@ namespace RerunXR.Presentation
             var top=target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0));widgets.transform.position=top-target.up*(chrome.PanelSize.y*.5f*fullScale);
             bool show=Available&&!Closed;
             var driver=anchor?.Driver;
-            controlsReveal.SetVisible(show);controlsReveal.Apply(Minimized?60:chrome.PanelSize.y,Application.isPlaying?PresentationTime.DeltaTime:RerunTheme.PanelRevealSeconds);windowCanvas.enabled=show||controlsReveal.Progress>0;
-            if(driver!=null&&show&&!Minimized){widgets.transform.SetPositionAndRotation(target.TransformPoint(new Vector3(0,chrome.PanelSize.y*.5f,0))-target.up*(chrome.PanelSize.y*.5f*fullScale),target.rotation);widgets.transform.localScale=Vector3.one*fullScale;PanelReveal.ApplyProgress(widgets.transform,chrome.PanelSize.y,driver.RevealPhase);windowCanvas.enabled=driver.Visibility!=WorkspaceVisibility.Hidden;}
+            // The body driver also owns its chrome throughout an exit. Switching to
+            // a second reveal on close produces a scale/position jump mid-animation.
+            if(driver!=null&&Minimized){
+                // The minimized strip is a stable window state, independent of
+                // the body finishing its exit beneath it.
+                widgets.transform.SetPositionAndRotation(minimizedPosition,minimizedRotation);widgets.transform.localScale=Vector3.one*minimizedScale;
+                widgets.GetComponent<CanvasGroup>().alpha=1;windowCanvas.enabled=show;
+            }else if(driver!=null){
+                widgets.transform.SetPositionAndRotation(top-target.up*(chrome.PanelSize.y*.5f*fullScale),target.rotation);
+                widgets.transform.localScale=Vector3.one*fullScale;
+                PanelReveal.ApplyProgress(widgets.transform,chrome.PanelSize.y,driver.RevealPhase);
+                windowCanvas.enabled=renderContentAllowed&&target.gameObject.activeInHierarchy&&driver.Visibility!=WorkspaceVisibility.Hidden&&(sourceVisible||driver.Visibility==WorkspaceVisibility.Closing);
+            }else{
+                controlsReveal.SetVisible(show);controlsReveal.Apply(Minimized?60:chrome.PanelSize.y,Application.isPlaying?PresentationTime.DeltaTime:RerunTheme.PanelRevealSeconds);
+                windowCanvas.enabled=show||controlsReveal.Progress>0;
+            }
             if(hoverFrame!=Time.frameCount){hoverFrame=Time.frameCount;if(Application.isPlaying)EvaluateHoverAt(PresentationTime.Now,PresentationTime.DeltaTime);else hoverAlpha=1;}
             var hoverGroup=widgets.GetComponent<CanvasGroup>();if(hoverGroup!=null)hoverGroup.alpha*=hoverAlpha;
-            if(targetCanvas!=null&&(Closed||Minimized)&&((anchor?.Driver?.Visibility??WorkspaceVisibility.Hidden)==WorkspaceVisibility.Hidden||!Application.isPlaying))targetCanvas.enabled=false;
+            RefreshContentCanvas(driver);
             if(!show&&Captured)Release();
         }
         public bool RaycastDistance(Ray ray,out float distance)=>Hit(ray,out _,out distance);
@@ -185,9 +206,21 @@ namespace RerunXR.Presentation
         }
         public void AdjustDepth(float delta){if(capture==Handle.Move)anchor?.AdjustDepth(delta);}
         public void Release(){capture=Handle.None;anchor?.EndGrab();hovered=false;}
-        public void ToggleMinimized(){Release();Minimized=!Minimized;if(anchor?.Driver!=null)anchor.Driver.requested=!Minimized;if(!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
-        public void Close(){if(!CanClose)return;Release();Closed=true;if(anchor?.Driver!=null)anchor.Driver.requested=false;Refresh();customClose?.Invoke();Changed?.Invoke();}
-        public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(anchor?.Driver!=null)anchor.Driver.requested=true;if(target!=null)target.gameObject.SetActive(true);if(targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke();}
+        public void ToggleMinimized(){Release();if(!Minimized&&widgets!=null){minimizedScale=Mathf.Max(.000001f,anchor?.Driver?.PresentedScale??target.lossyScale.x);minimizedRotation=target.rotation;minimizedPosition=target.TransformPoint(Vector3.up*(chrome.PanelSize.y*.5f))-target.up*(30*minimizedScale);}Minimized=!Minimized;if(anchor?.Driver!=null)anchor.Driver.requested=!Minimized&&sourceContentVisible;if(standalone&&!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke(this,WindowChange.Minimized);}
+        public void Close(){if(!CanClose)return;Release();Closed=true;if(anchor?.Driver!=null)anchor.Driver.requested=false;Refresh();customClose?.Invoke();Changed?.Invoke(this,WindowChange.Closed);}
+        public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(anchor?.Driver!=null)anchor.Driver.requested=sourceContentVisible;if(target!=null)target.gameObject.SetActive(true);if(standalone&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke(this,WindowChange.Opened);}
+        // Producers set their render constraint here; this controller owns the
+        // managed canvas lifetime through the final closing animation frame.
+        public static void PresentCanvas(Canvas canvas,MotionSystem driver,bool renderAllowed=true){
+            if(canvas==null)return;
+            var window=canvas.GetComponent<PanelWindowController>();
+            if(window!=null&&!window.Standalone){window.renderContentAllowed=renderAllowed;window.RefreshContentCanvas(driver);}
+            else canvas.enabled=renderAllowed&&driver!=null&&driver.Visibility!=WorkspaceVisibility.Hidden;
+        }
+        void RefreshContentCanvas(MotionSystem driver){
+            if(targetCanvas==null||standalone)return;
+            targetCanvas.enabled=renderContentAllowed&&target.gameObject.activeInHierarchy&&(driver!=null?driver.Visibility!=WorkspaceVisibility.Hidden:!Closed&&!Minimized);
+        }
         public static bool AllowsContent(Transform value)
         {
             foreach(var window in windows)if(window!=null&&window.target==value)return window.ContentInteractive;

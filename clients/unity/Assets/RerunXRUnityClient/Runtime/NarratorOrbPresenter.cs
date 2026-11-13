@@ -56,8 +56,8 @@ namespace RerunXR.Presentation
             var position=placement.Resolve(camera,target,protectedUi,reservedRadius,hovered||captured,dt,inspected,preferExactSubject,immediateRetarget);
             if(!reducedMotion)
                 position+=(preferExactSubject?
-                    camera.transform.up*(.003f*Mathf.Sin(phase*2.1f)+envelope*.008f*Mathf.Sin(phase*18))+camera.transform.right*(.0015f*Mathf.Sin(phase*1.3f)):
-                    camera.transform.up*(.0012f*Mathf.Sin(phase*.7f)+envelope*.0025f*Mathf.Sin(phase*5))+camera.transform.right*(.0006f*Mathf.Sin(phase*.5f)))*(Scale*placement.SafetyScale);
+                    Vector3.up*(.003f*Mathf.Sin(phase*2.1f)+envelope*.008f*Mathf.Sin(phase*18))+Vector3.right*(.0015f*Mathf.Sin(phase*1.3f)):
+                    Vector3.up*(.0012f*Mathf.Sin(phase*.7f)+envelope*.0025f*Mathf.Sin(phase*5))+Vector3.right*(.0006f*Mathf.Sin(phase*.5f)))*(Scale*placement.SafetyScale);
             visual.Root.position=position;
             visual.SetWorldDiameter(ShellDiameter*Scale*placement.SafetyScale*Mathf.Clamp01(EntranceScale));
             visual.Advance(phase,reducedMotion?0:visualEnvelope,reducedMotion?0:1,activity,reducedMotion?0:interiorPhase);

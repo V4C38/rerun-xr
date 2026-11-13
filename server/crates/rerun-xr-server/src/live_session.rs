@@ -1149,6 +1149,15 @@ mod tests {
             >,
             kind: &str,
         ) -> Result<Value> {
+            receive_matching(socket, kind, |_| true).await
+        }
+        async fn receive_matching(
+            socket: &mut tokio_tungstenite::WebSocketStream<
+                tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+            >,
+            kind: &str,
+            matches: impl Fn(&Value) -> bool,
+        ) -> Result<Value> {
             tokio::time::timeout(Duration::from_secs(10), async {
                 loop {
                     let frame = socket.next().await.context("Live socket closed")??;
@@ -1157,7 +1166,7 @@ mod tests {
                     }
                     let value: Value = serde_json::from_str(frame.to_text()?)?;
                     ensure!(value["type"] != "error", "Live server error: {value}");
-                    if value["type"] == kind {
+                    if value["type"] == kind && matches(&value) {
                         return Ok(value);
                     }
                 }
@@ -1178,13 +1187,23 @@ mod tests {
         rec.log("world/points", &Points3D::new([[0., 0., 0.]]))?;
         rec.flush_blocking()?;
         receive(&mut socket, "recording").await?;
-        receive(&mut socket, "scene").await?;
+        // Store metadata can activate a static scene before the first timed row arrives.
+        // Wait for the actual source clock before issuing playback controls.
+        receive_matching(&mut socket, "scene", |v| {
+            v["timeline"] == "frame" && v["t"] == 0
+        })
+        .await?;
+        // Leave a paused response in flight so this exercises stale state broadcasts
+        // deterministically, regardless of how ingestion and socket polling interleave.
+        command(&mut socket, json!({"type":"time_request","mode":"paused"})).await?;
         command(
             &mut socket,
             json!({"type":"time_request","mode":"follow_live"}),
         )
         .await?;
-        let time = receive(&mut socket, "time").await?;
+        // Live activation and clock promotion may already have queued paused snapshots.
+        // A time frame is a state broadcast, not a correlated command response.
+        let time = receive_matching(&mut socket, "time", |v| v["mode"] == "follow_live").await?;
         assert_eq!(time["mode"], "follow_live");
         receive(&mut socket, "scene").await?;
         for frame in 1..10 {
@@ -1200,7 +1219,7 @@ mod tests {
             }
         }
         command(&mut socket, json!({"type":"time_request","mode":"paused"})).await?;
-        let paused = receive(&mut socket, "time").await?;
+        let paused = receive_matching(&mut socket, "time", |v| v["mode"] == "paused").await?;
         assert_eq!(paused["mode"], "paused");
         assert_eq!(
             paused["t"], 9,
@@ -1208,7 +1227,10 @@ mod tests {
         );
         assert_eq!(receive(&mut socket, "scene").await?["t"], 9);
         command(&mut socket, json!({"type":"time_request","t":0})).await?;
-        let time = receive(&mut socket, "time").await?;
+        let time = receive_matching(&mut socket, "time", |v| {
+            v["mode"] == "paused" && v["t"] == 0
+        })
+        .await?;
         assert_eq!(time["mode"], "paused");
         let scene = receive(&mut socket, "scene").await?;
         assert_eq!(scene["t"], 0);

@@ -22,7 +22,7 @@ futures.workspace = true
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["net", "sync"] }
+tokio = { workspace = true, features = ["net", "sync", "process", "io-util"] }
 re_log_types.workspace = true
 rerun_xr_ingest = { path = "../rerun_xr_ingest", features = ["paging", "ros", "grids", "volumes", "splats", "tables"] }
 rerun_xr_protocol = { path = "../rerun_xr_protocol" }

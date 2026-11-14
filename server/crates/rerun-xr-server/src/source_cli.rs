@@ -69,4 +69,12 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn showcase_doctor_does_not_weaken_source_exclusivity() {
+        assert!(parsed(&["host"]).is_err());
+        assert!(parsed(&["host", "--serve", "127.0.0.1:9876", "--fixture"]).is_err());
+        assert!(parsed(&["host", "--go2-showcase", "showcase.json"]).is_ok());
+        assert!(parsed(&["host", "--doctor", "--go2-showcase", "showcase.json"]).is_ok());
+        assert!(parsed(&["host", "--go2-showcase", "showcase.json", "--fixture"]).is_err());
+    }
 }

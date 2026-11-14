@@ -36,7 +36,7 @@ def main():
         # export examples without linking all of their SDK copies for each run.
         run("cargo", "test", "--target-dir", str(target), "--manifest-path", "server/Cargo.toml", "--workspace", "--lib", "--bins", "--tests", "-j", "2")
         run("python3", "-m", "unittest", "discover", "-s", "tests")
-        run("cargo", "build", "--target-dir", str(target), "--manifest-path", "server/Cargo.toml", "-p", "rerun-xr-server", "-j", "2")
+        run("python3", "scripts/qualified-native-build.py", "--target-dir", str(target))
     for fixture in ("--fixture", "--robotics-fixture", "--mesh-fixture", "--depth-fixture", "--image-fixture", "--encoded-image-fixture", "--camera-image-fixture", "--rgbd-fixture", "--depth-formats-fixture", "--camera-same-entity-fixture"):
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))

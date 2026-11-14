@@ -13,6 +13,11 @@ mod distribution;
 mod geo_integration_tests;
 mod geo_session;
 mod geo_tiles;
+mod go2_camera;
+mod go2_config;
+mod go2_detector;
+mod go2_recovery;
+mod go2_session;
 mod goal_feedback_session;
 mod graph_session;
 mod grid_session;
@@ -94,11 +99,15 @@ use std::{
     name = "rerun-xr-server",
     version,
     about = "Rerun XR recording replay and live source server",
-    group(ArgGroup::new("source").required(true).args(["file", "connect", "serve", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture", "depth_formats_fixture", "camera_same_entity_fixture", "doctor"]))
+    group(ArgGroup::new("source").required(true).multiple(true).args(["file", "connect", "serve", "fixture", "robotics_fixture", "mesh_fixture", "depth_fixture", "image_fixture", "encoded_image_fixture", "camera_image_fixture", "rgbd_fixture", "depth_formats_fixture", "camera_same_entity_fixture", "doctor", "go2_showcase"])),
+    group(ArgGroup::new("data_source").multiple(false).args(["file","connect","serve","fixture","robotics_fixture","mesh_fixture","depth_fixture","image_fixture","encoded_image_fixture","camera_image_fixture","rgbd_fixture","depth_formats_fixture","camera_same_entity_fixture"]))
 )]
 struct Args {
+    /// Saved configuration attaching to the normally launched Go2 stack.
+    #[arg(long, conflicts_with_all=["file","connect","serve","fixture","robotics_fixture","mesh_fixture","depth_fixture","image_fixture","encoded_image_fixture","camera_image_fixture","rgbd_fixture","depth_formats_fixture","camera_same_entity_fixture","dimos","dimos_navigation"])]
+    go2_showcase: Option<PathBuf>,
     /// Print host/platform/optional decoder diagnostics without opening a source.
-    #[arg(long)]
+    #[arg(long, conflicts_with_all=["file","connect","serve","fixture","robotics_fixture","mesh_fixture","depth_fixture","image_fixture","encoded_image_fixture","camera_image_fixture","rgbd_fixture","depth_formats_fixture","camera_same_entity_fixture"])]
     doctor: bool,
     /// Explicit DimOS side-channel endpoint; never autodiscovered.
     #[arg(long)]
@@ -215,12 +224,23 @@ pub fn run_host() -> Result<()> {
 }
 async fn run() -> Result<()> {
     let mut args = Args::parse_from(source_cli::normalize(std::env::args_os())?);
+    let go2_config = args
+        .go2_showcase
+        .as_deref()
+        .map(go2_config::Config::load)
+        .transpose()?;
     if args.doctor {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&distribution::diagnostics())?
-        );
+        let mut diagnostics = distribution::diagnostics();
+        if let Some(config) = &go2_config {
+            let worker = go2_detector::DetectorWorker::spawn(&config.python).await?;
+            diagnostics["go2_showcase"] = json!({"available":true,"detector":worker.ready,"same_stack_asserted":config.same_stack});
+            worker.shutdown().await;
+        }
+        println!("{}", serde_json::to_string_pretty(&diagnostics)?);
         return Ok(());
+    }
+    if let Some(config) = &go2_config {
+        args.connect = Some(config.rerun_proxy.clone());
     }
     let source_origin = if let Some(path) = &args.file {
         rerun_xr_ingest::source::input_origin(path)?
@@ -390,7 +410,14 @@ async fn run() -> Result<()> {
     } else {
         None
     };
-    let adapter_owner = adapters_session::Owner::start(adapter_config, hub.clone())?;
+    let mut adapter_owner = adapters_session::Owner::start(adapter_config, hub.clone())?;
+    if let Some(config) = go2_config {
+        let source = live
+            .clone()
+            .context("Showcase requires a live Rerun proxy")?;
+        let service = go2_session::Service::start(config, hub.clone(), source).await?;
+        adapter_owner.configure_go2(service)?;
+    }
     let adapters = adapter_owner.shared.clone();
     let status_live = live.clone();
     let network_lease: Arc<dyn Send + Sync> = Arc::new((_network_memory, _network_replay_memory));
@@ -402,6 +429,7 @@ async fn run() -> Result<()> {
         Router::new()
             .route("/ws", get(upgrade))
             .route("/rerun-xr", get(upgrade))
+            .route("/go2-camera", get(go2_camera::upgrade))
             .route("/health", get(|| async { "RerunXRServer\n" }))
             .with_state(App {
                 adapters: adapters.clone(),
@@ -566,6 +594,8 @@ enum Request {
     GoalPose { request_id: u64 },
     #[serde(rename = "writeback_request")]
     Writeback(rerun_xr_adapters::control::Request),
+    #[serde(rename = "go2_request")]
+    Go2(go2_session::Request),
     #[serde(rename = "link_request")]
     Link {
         request_id: u64,
@@ -787,7 +817,9 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "multi_view"));
-    client.recorded_blueprints = client.multi_view
+    // Showcase has its own live map/LiDAR presentation; native desktop blueprint hides LiDAR.
+    client.recorded_blueprints = app.adapters.go2.is_none()
+        && client.multi_view
         && extensions
             .as_ref()
             .is_some_and(|values| values.iter().any(|value| value == "recorded_blueprint"));
@@ -936,6 +968,19 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         "Invalid client device name"
     );
     rerun_xr_connectivity::session::authenticated(device)?;
+    let mut go2 = if extensions
+        .as_ref()
+        .is_some_and(|e| e.iter().any(|e| e == "go2_demo"))
+    {
+        match &app.adapters.go2 {
+            Some(service) => Some(service.attach(device).await?),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let mut go2_tick = tokio::time::interval(Duration::from_millis(100));
+    go2_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut writeback = app.adapters.writeback()?;
     let mut writeback_status = writeback.as_ref().map(|a| a.status.clone());
     let mut link = adapters_session::Link::new(app.adapters.clone())?;
@@ -944,8 +989,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
     let mut previous_link_capability = app.adapters.link_capability();
     let unavailable = |reason: &str| json!({"available":false,"reason":reason});
     send(&mut socket, json!({"type":"hello","host_identity":rerun_xr_connectivity::session::identity(),"client_id":format!("local-{}", now()),"time_sync":{"ts_client":ts_client,"ts_server":now()},"server":{"version":env!("CARGO_PKG_VERSION"),"rerun_version":"0.39.0"},
-        "minor":client.wire_minor,"extensions":([if zstd_negotiated{Some("zstd")}else{None},if client.categories.mappings_enabled{Some("component_mappings")}else{None},if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.instance_picking {Some("instance_picking")} else {None}, if client.arrow_radii {Some("arrow_radii")} else {None}, if client.transform_axes {Some("transform_axes")} else {None}, if client.line_radii {Some("line_radii")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
-        "capabilities":{"component_mappings":{"available":client.categories.mappings_enabled,"view_classes":["StateTimeline","BarChart"],"max_active_instructions":64,"selector_runtime":"pinned_arrow"},"selection":{"available":client.selection_enabled},"extensions":["zstd","component_mappings","audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","transform_axes","line_radii","arrow_radii","instance_picking","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
+        "minor":client.wire_minor,"extensions":([if go2.is_some(){Some("go2_demo")}else{None},if zstd_negotiated{Some("zstd")}else{None},if client.categories.mappings_enabled{Some("component_mappings")}else{None},if client.audio.enabled{Some("audio_pcm")}else{None},if client.network.negotiated{Some("network_budget")}else{None},if client.geo.enabled{Some("geo_maps")}else{None},if client.categories.states_enabled{Some("state_timelines")}else{None},if client.categories.bars_enabled{Some("bar_charts")}else{None},if client.placement_updates{Some("retained_placements")}else{None},if client.tables.enabled{Some("table_panels")}else{None},if client.graph.enabled{Some("graph_panels")}else{None},if client.selection_enabled{Some("selection")}else{None},if client.splat.enabled{Some("splats")}else{None},if client.tensor_slices{Some("tensor_slices")}else{None},if client.metadata_chunks{Some("metadata_chunks")}else{None},if client.recorded_blueprints{Some("recorded_blueprint")}else{None}, if client.volume.enabled {Some("volumes")} else {None}, if client.volume.raw_f16 {Some("volume_f16")} else {None}, if client.rich_series {Some("rich_series")} else {None}, if client.live_negotiated {Some("live")} else {None}, if client.instance_poses {Some("instance_poses")} else {None}, if client.instance_picking {Some("instance_picking")} else {None}, if client.arrow_radii {Some("arrow_radii")} else {None}, if client.transform_axes {Some("transform_axes")} else {None}, if client.line_radii {Some("line_radii")} else {None}, if client.capsule_dimensions {Some("capsule_dimensions")} else {None}, if client.entity_attachments {Some("entity_attachments")} else {None}, if client.multi_view {Some("multi_view")} else {None}, if client.timeline_density {Some("timeline_density")} else {None}, if client.typed_depth {Some("typed_depth")} else {None}, if client.video_streams {Some("video_streams")} else {None}].into_iter().flatten().collect::<Vec<_>>()),
+        "capabilities":{"go2_demo":{"available":go2.is_some()},"component_mappings":{"available":client.categories.mappings_enabled,"view_classes":["StateTimeline","BarChart"],"max_active_instructions":64,"selector_runtime":"pinned_arrow"},"selection":{"available":client.selection_enabled},"extensions":["go2_demo","zstd","component_mappings","audio_pcm","network_budget","geo_maps","state_timelines","bar_charts","retained_placements","table_panels","selection","graph_panels","splats","tensor_slices","metadata_chunks","recorded_blueprint","volumes","volume_f16","rich_series","entity_attachments","multi_view","timeline_density","typed_depth","video_streams","instance_poses","capsule_dimensions","transform_axes","line_radii","arrow_radii","instance_picking","live"],"live":if app.live.is_some() {json!({"available":true})} else {unavailable("opened source is a finite recording")},"video":{"available":true,"codecs":["h264","h265","av1","vp8","vp9"],"max_streams":client.video_limit},"lazy_loading":unavailable("spike only; session integration pending"),
             "map_tiles":json!({"available":client.geo.enabled&&app.geo_tiles.is_some(),"geographic_features":client.geo.enabled,"max_views":8,"max_features":8192,"max_vertices":32768,"host_only":true,"current_viewport_only":true}),"writeback":writeback.as_ref().map(|a|a.capability()).unwrap_or_else(||unavailable("DimOS adapter not configured")),"viewer_sync":app.adapters.link_capability(),
             "archetypes":["Points3D","LineStrips3D","Boxes3D (source fill and wires)","Arrows3D","Mesh3D (UV/albedo/face modes)","Scalars (visible-window envelopes)",if client.typed_depth {"DepthImage (all numeric scalar types), EncodedDepthImage (PNG/TIFF/RVL), calibrated cloud and scalar panels"} else {"DepthImage (legacy U8/U16/F32), EncodedDepthImage (PNG/TIFF/RVL)"},"Pinhole","Image (raw U8 L/RGB/RGBA panels)"],"compression":if zstd_negotiated {vec!["zstd"]}else{vec![]},"time_modes":if client.live_negotiated {vec!["paused","playing","follow_live"]} else {vec!["paused","playing"]}}})).await?;
     network::configure(&socket, &client);
@@ -1047,6 +1092,8 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
         }
         geo_jobs.sync(&client.geo)?;
         let message = tokio::select! {
+            _=go2_tick.tick(),if go2.is_some()=>{if let Some(g)=go2.as_mut() && let Some(frame)=g.refresh(&client)?{send(&mut socket,frame).await?;}continue;},
+            frame=async{match go2.as_mut(){Some(g)=>g.rx.recv().await,None=>std::future::pending().await}}=>{if let Some(frame)=frame{send(&mut socket,frame).await?;}continue;},
             completion=async{match writeback.as_mut(){Some(a)=>a.rx.recv().await,None=>std::future::pending().await}}=>{
                 if let Some(c)=completion && let Some(a)=writeback.as_mut() && let Some(frame)=a.complete(c){send(&mut socket,frame).await?;}
                 continue;
@@ -1257,6 +1304,17 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             match result {Ok(frame)=>send(&mut socket,frame).await?,Err(error)=>send(&mut socket,json!({"type":"navigation_pose","request_id":request_id,"ok":false,"reason":error.to_string()})).await?,}
             continue;
         }
+        if let Request::Go2(request) = request {
+            let id = request.request_id;
+            if let Err(error) = go2
+                .as_mut()
+                .context("Go2 showcase extension unavailable")
+                .and_then(|g| g.request(&client, request))
+            {
+                send(&mut socket,json!({"type":"go2_result","request_id":id,"ok":false,"reason":error.to_string()})).await?;
+            }
+            continue;
+        }
         if let Request::Writeback(request) = request {
             let id = request.id();
             let kind = request.kind();
@@ -1280,6 +1338,16 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
             let result = link.request(&client, request_id, action, group, authority, desktop);
             send(&mut socket,result.unwrap_or_else(|e|json!({"type":"link_result","request_id":request_id,"ok":false,"reason":e.to_string()}))).await?;
             continue;
+        }
+        if matches!(
+            &request,
+            Request::Recording { .. }
+                | Request::Subscribe { .. }
+                | Request::Time { .. }
+                | Request::Step { .. }
+        ) && let Some(g) = go2.as_mut()
+        {
+            g.reset_source();
         }
         // Revoke pending motion immediately on explicit source/view/cursor intent,
         // including requests whose later scene conversion is rejected.
@@ -1645,6 +1713,7 @@ async fn session(mut socket: WebSocket, app: App) -> Result<()> {
                     candidate.geo.retain_views(&candidate.subscribed, changed);
                     frames.push(json!({"type":"subscription","views":views}));
                 }
+                Request::Go2(_) => unreachable!("Go2 control handled outside scene transactions"),
                 Request::Hello { .. } => bail!("Session is already authenticated"),
                 Request::ClientPose(_) => unreachable!(),
                 Request::Blob { .. } | Request::VideoAck { .. } => unreachable!(),

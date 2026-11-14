@@ -9,6 +9,8 @@ use std::collections::BTreeSet;
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct NavigationPose {
     pub root_position: [f64; 3],
+    /// Row-major affine root-from-source pose, including orientation.
+    pub root_from_source: [f64; 16],
     /// Oldest dynamic edge timestamp; static calibration edges have none.
     pub source_time: Option<i64>,
     pub dependency_count: usize,
@@ -107,6 +109,10 @@ impl StoreHub {
         }
         Ok(NavigationPose {
             root_position: [matrix[9], matrix[10], matrix[11]],
+            root_from_source: [
+                matrix[0], matrix[3], matrix[6], matrix[9], matrix[1], matrix[4], matrix[7],
+                matrix[10], matrix[2], matrix[5], matrix[8], matrix[11], 0., 0., 0., 1.,
+            ],
             source_time: oldest,
             dependency_count: dependencies.len(),
         })

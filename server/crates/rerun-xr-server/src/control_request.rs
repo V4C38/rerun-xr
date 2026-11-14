@@ -173,6 +173,7 @@ pub(crate) fn apply(
         | Request::GeoView(_)
         | Request::GoalPose { .. }
         | Request::Writeback(_)
+        | Request::Go2(_)
         | Request::Link { .. } => {
             unreachable!()
         }

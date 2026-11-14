@@ -449,3 +449,5 @@ pub mod state_timeline;
 pub mod line_radii;
 
 pub mod navigation_pose;
+
+pub mod go2_source;

@@ -10,6 +10,7 @@ use std::io::Read;
 #[derive(Default)]
 pub struct Shared {
     pub dimos: Option<actor::Handle>,
+    pub go2: Option<Arc<crate::go2_session::Service>>,
     navigation: Option<NavigationFrame>,
     pub broker: Broker,
     desktop: Option<tokio::sync::watch::Receiver<bool>>,
@@ -42,6 +43,12 @@ fn config_json<T: serde::de::DeserializeOwned>(path: &PathBuf) -> Result<T> {
     Ok(serde_json::from_slice(&bytes)?)
 }
 impl Owner {
+    pub fn configure_go2(&mut self, service: Arc<crate::go2_session::Service>) -> Result<()> {
+        Arc::get_mut(&mut self.shared)
+            .context("Adapter shared before Go2 startup")?
+            .go2 = Some(service);
+        Ok(())
+    }
     pub fn start(config: Config, hub: Arc<Mutex<StoreHub>>) -> Result<Self> {
         let navigation: Option<NavigationFrame> =
             config.navigation.as_ref().map(config_json).transpose()?;
@@ -103,6 +110,7 @@ impl Owner {
             .transpose()?;
         let shared = Arc::new(Shared {
             dimos: dimos.as_ref().map(|v| v.handle()),
+            go2: None,
             navigation,
             broker,
             desktop: desktop.as_ref().map(|v| v.available.clone()),
@@ -116,6 +124,9 @@ impl Owner {
     }
     pub async fn shutdown(self) {
         // Await the actual actor's final Stop while WebSockets still exist.
+        if let Some(service) = &self.shared.go2 {
+            service.shutdown().await;
+        }
         if let Some(owner) = self.dimos {
             owner.handle().stop_all();
             owner.shutdown().await;

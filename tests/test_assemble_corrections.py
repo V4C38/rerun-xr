@@ -54,7 +54,7 @@ class AssemblyTests(unittest.TestCase):
             target=Path(command[command.index('--output')+1]) if modern else Path(command[2]);shutil.copytree(source,target)
             identity=VerifiedPackage(target).identity
             return subprocess.CompletedProcess(command,0,(json.dumps(identity) if modern else identity)+'\n','')
-        self.assertEqual(command[0],'cp');source,target=map(Path,command[-2:])
+        self.assertEqual(Path(command[0]).name,'cp');source,target=map(Path,command[-2:])
         if source.is_dir():shutil.copytree(source,target)
         else:shutil.copyfile(source,target)
         return subprocess.CompletedProcess(command,0)
@@ -167,9 +167,9 @@ class AssemblyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'changed while assembly'):m.prepare(self.args)
         self.assertFalse(m.receipt_path(self.args,m.IDS[0]).exists())
 
-    def test_space_guard_reserves_actual_missing_package_bytes_before_any_writes(self):
+    def test_space_guard_preserves_required_reserve_before_any_writes(self):
         with patch.object(m.shutil,'disk_usage',return_value=shutil._ntuple_diskusage(100*1024**3,70*1024**3,30*1024**3)),patch.object(m.subprocess,'run') as run:
-            with self.assertRaisesRegex(ValueError,'reserve plus missing'):m.prepare(self.args)
+            with self.assertRaisesRegex(ValueError,'required free-space reserve'):m.prepare(self.args)
             run.assert_not_called()
         self.assertFalse((self.output/'receipts').exists())
 

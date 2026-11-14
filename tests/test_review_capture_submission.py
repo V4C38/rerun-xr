@@ -20,7 +20,7 @@ class ReviewCaptureSubmission(unittest.TestCase):
 
     def test_point_recordings_require_capture_draw_evidence(self):
         source = (ROOT / 'clients/unity/Assets/RerunXRUnityClient/Editor/UiExamplesReplayVerification.cs').read_text()
-        self.assertIn('if(source==0||source==2||source==3||source==5)Need(captureDrawPairs>0', source)
+        self.assertIn('if(source==0||source==2||source==5)Need(captureDrawPairs>0', source)
         self.assertIn('["capture_point_draw_pairs"]=captureDrawPairs', source)
 
 

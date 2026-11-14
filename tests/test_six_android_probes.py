@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import struct
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,7 +95,7 @@ class ActualPreparedSourceTests(unittest.TestCase):
             self.assertEqual(row['source_sha256'],sources[ident])
 
     def test_registered_depth_targets_hands_and_mri_axes_exist_in_actual_packages(self):
-        from assistant.semantic.package import VerifiedPackage
+        from assistant.semantic.package import VerifiedPackage, index, parse_json
         runtime=(RUNTIME/'SixRecordingRuntimeProof.cs').read_text()
         package=VerifiedPackage(PACKAGES/'packages/hocap')
         state,_=package.first_state(package.timelines[0])
@@ -105,7 +106,17 @@ class ActualPreparedSourceTests(unittest.TestCase):
             if camera in ('105322251564','105322251225','108222250342'):
                 self.assertEqual(paths[f'/world/cameras/{camera}/rgb'],'image')
         hanoi=VerifiedPackage(PACKAGES/'packages/ur5-hanoi')
-        hanoi_state,_=hanoi.first_state(hanoi.timelines[0])
+        # The original camera streams start at different times. The first
+        # checkpoint legitimately contains only the wrist image; inspect a
+        # mature, verified checkpoint for the registered side depth and RGB.
+        timeline=hanoi.timelines[0]
+        hanoi_initial,_=hanoi.first_state(timeline)
+        self.assertTrue(any(e['params'].get('entity_path')=='/panels/wrist/rgb'
+                            for e in hanoi_initial['scene']['entities']))
+        page=timeline['directory']['checkpoints'][0]
+        records=index(hanoi.read(page['file_id']),3,32)
+        _,_,fid,length,offset=struct.unpack_from('<qQIIQ',records,(page['count']//2)*32)
+        hanoi_state=parse_json(hanoi.read(fid,offset,length))
         hanoi_paths={e['params'].get('entity_path'):e['kind'] for e in hanoi_state['scene']['entities']}
         self.assertEqual(hanoi_paths['/world/cameras/side/depth'],'depth')
         self.assertEqual(hanoi_paths['/world/cameras/side/rgb'],'image')

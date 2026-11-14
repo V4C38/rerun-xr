@@ -5,109 +5,361 @@
     {
       "id": "go2-moving",
       "title": "Unitree Go2 · Hong Kong",
-      "creator": "Creator attribution unresolved",
-      "source_url": "https://github.com/dimensionalOS/dimos/pull/1991",
-      "license": "DimOS repository Apache-2.0; recording-specific grant unresolved",
-      "license_url": "",
-      "original_notice_text": "",
-      "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
-      "changes": "Late 449–479 second excerpt; prior-only bounded accumulated map; original RGB, poses and sampled LiDAR; format and layout conversion. Lossless bounded-checkpoint re-encoding for app replay.",
+      "creator": "Dimensional Inc.; recording contributed by leshy",
+      "source_url": "https://github.com/dimensionalOS/dimos/blob/85935339895e254088ff359e19d9e6713c9a9d9f/data/.lfs/go2_hongkong_office.db.tar.gz",
+      "license": "Apache-2.0",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0",
+      "original_notice_text": "                                 Apache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n   Copyright 2025 Dimensional Inc.\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n       http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\n\n                              Apache License\n                        Version 2.0, January 2004\n                     http://www.apache.org/licenses/\n\nTERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n1. Definitions.\n\n   \"License\" shall mean the terms and conditions for use, reproduction,\n   and distribution as defined by Sections 1 through 9 of this document.\n\n   \"Licensor\" shall mean the copyright owner or entity authorized by\n   the copyright owner that is granting the License.\n\n   \"Legal Entity\" shall mean the union of the acting entity and all\n   other entities that control, are controlled by, or are under common\n   control with that entity. For the purposes of this definition,\n   \"control\" means (i) the power, direct or indirect, to cause the\n   direction or management of such entity, whether by contract or\n   otherwise, or (ii) ownership of fifty percent (50%) or more of the\n   outstanding shares, or (iii) beneficial ownership of such entity.\n\n   \"You\" (or \"Your\") shall mean an individual or Legal Entity\n   exercising permissions granted by this License.\n\n   \"Source\" form shall mean the preferred form for making modifications,\n   including but not limited to software source code, documentation\n   source, and configuration files.\n\n   \"Object\" form shall mean any form resulting from mechanical\n   transformation or translation of a Source form, including but\n   not limited to compiled object code, generated documentation,\n   and conversions to other media types.\n\n   \"Work\" shall mean the work of authorship, whether in Source or\n   Object form, made available under the License, as indicated by a\n   copyright notice that is included in or attached to the work\n   (an example is provided in the Appendix below).\n\n   \"Derivative Works\" shall mean any work, whether in Source or Object\n   form, that is based on (or derived from) the Work and for which the\n   editorial revisions, annotations, elaborations, or other modifications\n   represent, as a whole, an original work of authorship. For the purposes\n   of this License, Derivative Works shall not include works that remain\n   separable from, or merely link (or bind by name) to the interfaces of,\n   the Work and Derivative Works thereof.\n\n   \"Contribution\" shall mean any work of authorship, including\n   the original version of the Work and any modifications or additions\n   to that Work or Derivative Works thereof, that is intentionally\n   submitted to Licensor for inclusion in the Work by the copyright owner\n   or by an individual or Legal Entity authorized to submit on behalf of\n   the copyright owner. For the purposes of this definition, \"submitted\"\n   means any form of electronic, verbal, or written communication sent\n   to the Licensor or its representatives, including but not limited to\n   communication on electronic mailing lists, source code control systems,\n   and issue tracking systems that are managed by, or on behalf of, the\n   Licensor for the purpose of discussing and improving the Work, but\n   excluding communication that is conspicuously marked or otherwise\n   designated in writing by the copyright owner as \"Not a Contribution.\"\n\n   \"Contributor\" shall mean Licensor and any individual or Legal Entity\n   on behalf of whom a Contribution has been received by Licensor and\n   subsequently incorporated within the Work.\n\n2. Grant of Copyright License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   copyright license to reproduce, prepare Derivative Works of,\n   publicly display, publicly perform, sublicense, and distribute the\n   Work and such Derivative Works in Source or Object form.\n\n3. Grant of Patent License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   (except as stated in this section) patent license to make, have made,\n   use, offer to sell, sell, import, and otherwise transfer the Work,\n   where such license applies only to those patent claims licensable\n   by such Contributor that are necessarily infringed by their\n   Contribution(s) alone or by combination of their Contribution(s)\n   with the Work to which such Contribution(s) was submitted. If You\n   institute patent litigation against any entity (including a\n   cross-claim or counterclaim in a lawsuit) alleging that the Work\n   or a Contribution incorporated within the Work constitutes direct\n   or contributory patent infringement, then any patent licenses\n   granted to You under this License for that Work shall terminate\n   as of the date such litigation is filed.\n\n4. Redistribution. You may reproduce and distribute copies of the\n   Work or Derivative Works thereof in any medium, with or without\n   modifications, and in Source or Object form, provided that You\n   meet the following conditions:\n\n   (a) You must give any other recipients of the Work or\n       Derivative Works a copy of this License; and\n\n   (b) You must cause any modified files to carry prominent notices\n       stating that You changed the files; and\n\n   (c) You must retain, in the Source form of any Derivative Works\n       that You distribute, all copyright, patent, trademark, and\n       attribution notices from the Source form of the Work,\n       excluding those notices that do not pertain to any part of\n       the Derivative Works; and\n\n   (d) If the Work includes a \"NOTICE\" text file as part of its\n       distribution, then any Derivative Works that You distribute must\n       include a readable copy of the attribution notices contained\n       within such NOTICE file, excluding those notices that do not\n       pertain to any part of the Derivative Works, in at least one\n       of the following places: within a NOTICE text file distributed\n       as part of the Derivative Works; within the Source form or\n       documentation, if provided along with the Derivative Works; or,\n       within a display generated by the Derivative Works, if and\n       wherever such third-party notices normally appear. The contents\n       of the NOTICE file are for informational purposes only and\n       do not modify the License. You may add Your own attribution\n       notices within Derivative Works that You distribute, alongside\n       or as an addendum to the NOTICE text from the Work, provided\n       that such additional attribution notices cannot be construed\n       as modifying the License.\n\n   You may add Your own copyright statement to Your modifications and\n   may provide additional or different license terms and conditions\n   for use, reproduction, or distribution of Your modifications, or\n   for any such Derivative Works as a whole, provided Your use,\n   reproduction, and distribution of the Work otherwise complies with\n   the conditions stated in this License.\n\n5. Submission of Contributions. Unless You explicitly state otherwise,\n   any Contribution intentionally submitted for inclusion in the Work\n   by You to the Licensor shall be under the terms and conditions of\n   this License, without any additional terms or conditions.\n   Notwithstanding the above, nothing herein shall supersede or modify\n   the terms of any separate license agreement you may have executed\n   with Licensor regarding such Contributions.\n\n6. Trademarks. This License does not grant permission to use the trade\n   names, trademarks, service marks, or product names of the Licensor,\n   except as required for reasonable and customary use in describing the\n   origin of the Work and reproducing the content of the NOTICE file.\n\n7. Disclaimer of Warranty. Unless required by applicable law or\n   agreed to in writing, Licensor provides the Work (and each\n   Contributor provides its Contributions) on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n   implied, including, without limitation, any warranties or conditions\n   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n   PARTICULAR PURPOSE. You are solely responsible for determining the\n   appropriateness of using or redistributing the Work and assume any\n   risks associated with Your exercise of permissions under this License.\n\n8. Limitation of Liability. In no event and under no legal theory,\n   whether in tort (including negligence), contract, or otherwise,\n   unless required by applicable law (such as deliberate and grossly\n   negligent acts) or agreed to in writing, shall any Contributor be\n   liable to You for damages, including any direct, indirect, special,\n   incidental, or consequential damages of any character arising as a\n   result of this License or out of the use or inability to use the\n   Work (including but not limited to damages for loss of goodwill,\n   work stoppage, computer failure or malfunction, or any and all\n   other commercial damages or losses), even if such Contributor\n   has been advised of the possibility of such damages.\n\n9. Accepting Warranty or Additional Liability. While redistributing\n   the Work or Derivative Works thereof, You may choose to offer,\n   and charge a fee for, acceptance of support, warranty, indemnity,\n   or other liability obligations and/or rights consistent with this\n   License. However, in accepting such obligations, You may act only\n   on Your own behalf and on Your sole responsibility, not on behalf\n   of any other Contributor, and only if You agree to indemnify,\n   defend, and hold each Contributor harmless for any liability\n   incurred by, or claims asserted against, such Contributor by reason\n   of your accepting any such warranty or additional liability.\n\nEND OF TERMS AND CONDITIONS\n\nAPPENDIX: How to apply the Apache License to your work.\n\n   To apply the Apache License to your work, attach the following\n   boilerplate notice, with the fields enclosed by brackets \"[]\"\n   replaced with your own identifying information. (Don't include\n   the brackets!)  The text should be enclosed in the appropriate\n   comment syntax for the file format. We also recommend that a\n   file or class name and description of purpose be included on the\n   same \"printed page\" as the copyright notice for easier\n   identification within third-party archives.\n\nCopyright [yyyy] [name of copyright owner]\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n    http://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n",
+      "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
+      "changes": "Late 449–539 second source excerpt; 400,000-point prior-only map at 5 cm voxels and original live LiDAR with one stable source-height Turbo range; original RGB follows recorded optical poses on an authored 1.8 m image plane with 931 px display focal length, not verified camera–LiDAR calibration. Source-derived startup/tutorial point excerpts and display fitting are authored presentation. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
-        "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
-        "replay_manifest_sha256": "4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334",
-        "copyright_license_identified": false,
-        "distribution_cleared": false,
-        "clearance_scope": "Not cleared for public recording redistribution. Local research playback is not a new grant.",
-        "notice_file": "hongkong/rights-pending.json",
-        "evidence_sha256": "2fc6875a150a87f6c47ff1339acc22d7f89a1abf24259b4797fef96f2da49d17",
-        "source_license": "DimOS repository Apache-2.0; recording-specific grant unresolved",
-        "notice_status": "grant unresolved",
-        "remaining_requirements": [
-          "Establish a source-specific grant covering the selected original imagery and stored recording/reconstruction and record required attribution/conditions",
-          "Bind that grant to the actual source content hash before public distribution"
-        ]
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "Apache-2.0, exact versioned repository recording",
+        "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+        "notice_status": "Staged; retain in assembled package and accessible credits",
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence.",
+          "Retain Copyright 2025 Dimensional Inc., the Apache-2.0 licence and the source revision/archive identity.",
+          "Prominently identify original-data selection, crop, colour mapping, pose conversion and illustrative image-plane/display changes."
+        ],
+        "license_basis": "Normal repository licence coverage of the actual versioned Git LFS recording. GitHub Terms of Service A.6 includes data/images in Content; D.6 licenses contributed Content under the repository notice unless a different agreement applies. No selected-asset exception was found. Private CLA acceptance evidence is not imposed as an extra requirement. This is ordinary open-source reliance, not a separate signed recording-only grant or a guarantee about all third-party rights.",
+        "source_revision": "85935339895e254088ff359e19d9e6713c9a9d9f",
+        "source_archive_sha256": "d1bb7de9a090b4053ba1ee4f36d776e439d970cba08ebb489f9311f26946f56c",
+        "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
+        "replay_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
+        "binding_status": "source_and_package_bound",
+        "notice_file": "hongkong/data-notice.json",
+        "evidence_sha256": "f6151f8a19482e58f4119ccdb2e54bbdc4890aaef01b359752a0dcffc0e0649a",
+        "publisher_evidence": [
+          {
+            "file": "hongkong/source-repository-LICENSE.txt",
+            "sha256": "ab463ad5ae0dcd7a4fc55871e64d061d6b40ceffe3faaa2b7037e08b2b28b21f"
+          },
+          {
+            "file": "hongkong/source-lfs-pointer.txt",
+            "sha256": "4f76e8fab85e8faea50ac4e38e89ee3bcbf77041faa0f5df54ff51c11e3f5a6b"
+          },
+          {
+            "file": "hongkong/repository-license-basis.json",
+            "sha256": "9a30e9f9239b1270a032c2c9791d325dc7545265595af3aa23845d46220ebcb5"
+          },
+          {
+            "file": "hongkong/Apache-2.0.txt",
+            "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+          }
+        ],
+        "source_url": "https://github.com/dimensionalOS/dimos/blob/85935339895e254088ff359e19d9e6713c9a9d9f/data/.lfs/go2_hongkong_office.db.tar.gz",
+        "license_url": "https://www.apache.org/licenses/LICENSE-2.0"
       },
       "original_notice_files": [
-        "notices/go2-moving/rights-pending.json"
+        "notices/go2-moving/data-notice.json",
+        "notices/go2-moving/source-repository-LICENSE.txt",
+        "notices/go2-moving/source-lfs-pointer.txt",
+        "notices/go2-moving/repository-license-basis.json",
+        "notices/go2-moving/Apache-2.0.txt"
+      ],
+      "asset_credits": [
+        {
+          "id": "hero-go2",
+          "title": "Unitree Go2 standing-pose model",
+          "creator": "HangZhou YuShu TECHNOLOGY CO., LTD. (Unitree Robotics)",
+          "source_url": "https://github.com/unitreerobotics/unitree_ros",
+          "license": "BSD-3-Clause",
+          "license_url": "https://opensource.org/license/bsd-3-clause",
+          "changes": "URDF standing pose; 3mm vertex clustering; baked diffuse material/light",
+          "original_notice_text": "BSD 3-Clause License\n\nCopyright (c) 2016-2022 HangZhou YuShu TECHNOLOGY CO.,LTD. (\"Unitree Robotics\")\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\n* Neither the name of the copyright holder nor the names of its\n  contributors may be used to endorse or promote products derived from\n  this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+          "source_sha256": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+          "output_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
+          "resource": "RerunXR/Brand/Go2Robot",
+          "recording_ids": [
+            "go2-moving"
+          ],
+          "rights": {
+            "id": "hero-go2",
+            "resource": "RerunXR/Brand/Go2Robot",
+            "recording_ids": [
+              "go2-moving"
+            ],
+            "source_sha256": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+            "output_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
+            "source_archive_sha256": null,
+            "source_files_sha256": {
+              "robots/go2_description/urdf/go2_description.urdf": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+              "LICENSE": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d",
+              "robots/go2_description/dae/base.dae": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64",
+              "robots/go2_description/dae/hip.dae": "8735e10617afe252cef0844c1d139d15bc6d4c653660d742fea9fe05c2704d8f",
+              "robots/go2_description/dae/thigh.dae": "a622381ae308897ff143b8bbf02f075457c342b22984205040424a5a983246fa",
+              "robots/go2_description/dae/calf.dae": "29872fa1a435b92bc2b395fdfa7f0aee26101db3c494681896bd4ef24ee7883c",
+              "robots/go2_description/dae/foot.dae": "ffbd95fd641866ce9bd277aa249b92dafc9148d70131fa2c52709a35ce5b710b",
+              "robots/go2_description/dae/thigh_mirror.dae": "c7bae0b0565c2aa4b7cc15a538d795e9153e0f10c821cc18429e92693172bdc6",
+              "robots/go2_description/dae/calf_mirror.dae": "79c66be7ed06760bd5001c067a1fb0ac517f639d8b1a5f89be471903b3f359e1"
+            },
+            "copyright_license_identified": true,
+            "distribution_cleared": true,
+            "source_license": "BSD-3-Clause",
+            "notice_file": "assets/hero-go2/data-notice.json",
+            "evidence_sha256": "2911e050076539d1eae06a56bc40cdeaddbda68024a45fadeedb3b194e612612",
+            "publisher_evidence": [
+              {
+                "file": "assets/hero-go2/source-provenance.json",
+                "sha256": "f640ca51b30f777ef3b6c80a7e21b3d1e16a904f8515aacdf30d6726926973c7"
+              },
+              {
+                "file": "assets/hero-go2/source-license.txt",
+                "sha256": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d"
+              }
+            ],
+            "conditions": [
+              "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+              "Keep data/model grants separate from the application MIT licence."
+            ]
+          },
+          "original_notice_files": [
+            "notices/hero-go2/data-notice.json",
+            "notices/hero-go2/source-provenance.json",
+            "notices/hero-go2/source-license.txt"
+          ]
+        }
       ]
     },
     {
-      "id": "aist",
-      "title": "AIST · Towel folding",
-      "creator": "National Institute of Advanced Industrial Science and Technology (AIST); Motoda et al.",
-      "source_url": "https://aistairc.github.io/aist_bimanip_site/",
-      "license": "CC BY 4.0 official task declaration; final notice assembly pending",
+      "id": "ur5-hanoi",
+      "title": "UR5e · RGB-D manipulation",
+      "creator": "Texas A&M University; published by ChangChrisLiu",
+      "source_url": "https://huggingface.co/datasets/ChangChrisLiu/GNN_Disassembly_WorldModel/tree/25acbbffa280702cc321be51c965b847f0924b13",
+      "license": "CC BY 4.0",
       "license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "original_notice_text": "",
-      "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
-      "changes": "Selected 1000-frame episode, original camera images and qpos channels; derived nominal 50 Hz clock; reviewed visual bookmarks; no metric depth reconstruction. Lossless bounded-checkpoint re-encoding for app replay.",
+      "original_notice_text": "---\nlicense: cc-by-4.0\ntask_categories: [robotics, image-segmentation, graph-ml]\nlanguage: [en]\ntags: [robotics, manipulation, disassembly, tower-of-hanoi, constraint-graph, gnn, world-model, sam2, segmentation, ur5e]\nsize_categories: [1K<n<10K]\npretty_name: GNN Constraint-Aware World Model Dataset (v3)\n---\n\n# GNN Constraint-Aware World Model Dataset (v3)\n\n- **Author:** Texas A&M University\n\n## License\n\nReleased under **CC BY 4.0**. Use, share, and adapt freely with attribution.\n\n## Acknowledgements\n\n- [Segment Anything Model 2 (SAM2)](https://github.com/facebookresearch/sam2) by Meta AI\n- [PyTorch Geometric](https://pytorch-geometric.readthedocs.io/)\n- [Hugging Face Datasets](https://huggingface.co/docs/datasets)\n- Source code: https://github.com/ChangChrisLiu/gnn-world-model\n",
+      "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+      "changes": "Full 103.27-second source episode; every third original frame plus the endpoint (1,030 samples); exact stride-two side RGB-D sampling to 640×360, JPEG quality 85 display images, 50–2000 mm depth mask with lossless PNG16 encoding of retained values; wrist RGB and thirteen original robot-state channels with recorded clocks. Depth-only main 3D view; no camera-to-robot-base registration or inferred robot geometry. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
-        "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
-        "replay_manifest_sha256": "1dd953d59ce215db04de91039d4b806a360f8db67aaba222991442a878b00f5b",
         "copyright_license_identified": true,
         "distribution_cleared": true,
-        "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-        "notice_file": "aist/data-notice.json",
-        "evidence_sha256": "dac459d240ced6c706f8250dfc0ed0d79b33b93e30024666c4d4dc832edc05aa",
-        "source_license": "CC BY 4.0 official task declaration; final notice assembly pending",
-        "notice_status": "staged; must be retained in assembled package",
-        "source_url": "https://aistairc.github.io/aist_bimanip_site/",
-        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_license": "CC BY 4.0, pinned dataset card",
+        "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+        "notice_status": "Staged; retain in assembled package and accessible credits",
         "conditions": [
-          "Retain creator/title/source/licence credit and original supplied terms",
-          "Identify format conversion, selection and authored/derived presentation changes",
-          "Do not imply publisher endorsement or relicense data as MIT"
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
         ],
+        "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+        "replay_manifest_sha256": "2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719",
+        "binding_status": "source_and_package_bound",
+        "notice_file": "hanoi/data-notice.json",
+        "evidence_sha256": "837deffac02146271308b7d584cd327c4cf39a51fbe29f72c6310877bd58356f",
         "publisher_evidence": [
           {
-            "file": "aist/official-license-page.html",
-            "sha256": "0f58a3d218c83ecf5cfa96e0f7538ed536ceadf73f21fbf7d0f975d19ec09f1c"
+            "file": "hanoi/source-card.md",
+            "sha256": "10b9870d041a824009449a46e7d2c2bb774b4f2426ba98292a4c529840be9964"
           }
-        ]
+        ],
+        "source_url": "https://huggingface.co/datasets/ChangChrisLiu/GNN_Disassembly_WorldModel/tree/25acbbffa280702cc321be51c965b847f0924b13",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/"
       },
       "original_notice_files": [
-        "notices/aist/data-notice.json",
-        "notices/aist/official-license-page.html"
+        "notices/ur5-hanoi/data-notice.json",
+        "notices/ur5-hanoi/source-card.md"
+      ],
+      "asset_credits": [
+        {
+          "id": "hero-workbench",
+          "title": "UR5e with Robotiq 2F-85",
+          "creator": "Universal Robots/ROS-Industrial; Robotiq/ROS-Industrial and MuJoCo Menagerie contributors",
+          "source_url": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description",
+          "license": "BSD-3-Clause AND BSD-2-Clause",
+          "license_url": "https://opensource.org/license/bsd-3-clause",
+          "changes": "Published visual mesh geometry and hierarchy, source URDF kinematic and visual offsets; authored illustrative six-joint pose and gripper attachment; published zero-joint open gripper pose; authored scale and silver/blue material palette, smooth source normals retained; no collision primitives",
+          "original_notice_text": "Official UR5e visual meshes: BSD-3-Clause. Robotiq 2F-85 visual meshes: BSD-2-Clause.\nStatic illustrative pose, source geometry and smooth normals; authored joint angles, attachment, scale and palette.\n\nUR5e original notice:\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n   * Redistributions of source code must retain the above copyright\n     notice, this list of conditions and the following disclaimer.\n\n   * Redistributions in binary form must reproduce the above copyright\n     notice, this list of conditions and the following disclaimer in the\n     documentation and/or other materials provided with the distribution.\n\n   * Neither the name of the copyright holder nor the names of its\n     contributors may be used to endorse or promote products derived from\n     this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE\nLIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR\nCONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF\nSUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS\nINTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN\nCONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)\nARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE\nPOSSIBILITY OF SUCH DAMAGE.\n\nRobotiq original notice:\nCopyright (c) 2013, ROS-Industrial\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n  Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n  Redistributions in binary form must reproduce the above copyright notice, this\n  list of conditions and the following disclaimer in the documentation and/or\n  other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\n\nProject source credits (publisher notices above retained verbatim):\nhttps://github.com/UniversalRobots/Universal_Robots_ROS2_Description at 0eb1a861f7772fceb38510d90fa2f98ec668070c\nhttps://github.com/google-deepmind/mujoco_menagerie/tree/71f066ad0be9cd271f7ed58c030243ef157af9f4/robotiq_2f85 at 71f066ad0be9cd271f7ed58c030243ef157af9f4\nhttps://opensource.org/license/bsd-3-clause\nhttps://opensource.org/license/bsd-2-clause",
+          "source_sha256": "f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de",
+          "output_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+          "resource": "RerunXR/Brand/BimanualRig",
+          "recording_ids": [
+            "ur5-hanoi"
+          ],
+          "rights": {
+            "id": "hero-workbench",
+            "resource": "RerunXR/Brand/BimanualRig",
+            "recording_ids": [
+              "ur5-hanoi"
+            ],
+            "source_sha256": "f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de",
+            "output_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+            "source_archive_sha256": null,
+            "source_files_sha256": null,
+            "copyright_license_identified": true,
+            "distribution_cleared": true,
+            "source_license": "BSD-3-Clause AND BSD-2-Clause",
+            "notice_file": "assets/hero-workbench/data-notice.json",
+            "evidence_sha256": "075e58485483fede6de0c4e32ab7a7bc0e6c842dd178177095dfcb3e97504f6c",
+            "publisher_evidence": [
+              {
+                "file": "assets/hero-workbench/source-provenance.json",
+                "sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e"
+              },
+              {
+                "file": "assets/hero-workbench/source-license.txt",
+                "sha256": "67d90bdc966b348fb68b7cafccc3a7cc5ef7f70b1c119ee1df7909121f54d623"
+              },
+              {
+                "file": "assets/hero-workbench/ur5e-official-source-pins.json",
+                "sha256": "48d42fe5d15071c40b94525254adea658387d6f70ffd1d5091ce9f3daf0363f8"
+              },
+              {
+                "file": "assets/hero-workbench/ur5e-official-LICENSE.txt",
+                "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8"
+              },
+              {
+                "file": "assets/hero-workbench/robotiq-2f85-source-pins.json",
+                "sha256": "e6a3a2c2e6253fc2c8f87371474ca0b818b9da8145433897c7cd547c7d39cc08"
+              },
+              {
+                "file": "assets/hero-workbench/robotiq-2f85-LICENSE.txt",
+                "sha256": "3d5edd18d1e22a17666e9bb84270171ed5ac90b192d24e0177fd171708ea2316"
+              },
+              {
+                "file": "assets/hero-workbench/robotiq-source-README.md",
+                "sha256": "a10f34027d417f8f7b9102b74b42976031f0246f3090444728ab322bc4632aaf"
+              }
+            ],
+            "conditions": [
+              "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+              "Keep data/model grants separate from the application MIT licence."
+            ]
+          },
+          "original_notice_files": [
+            "notices/hero-workbench/data-notice.json",
+            "notices/hero-workbench/source-provenance.json",
+            "notices/hero-workbench/source-license.txt",
+            "notices/hero-workbench/ur5e-official-source-pins.json",
+            "notices/hero-workbench/ur5e-official-LICENSE.txt",
+            "notices/hero-workbench/robotiq-2f85-source-pins.json",
+            "notices/hero-workbench/robotiq-2f85-LICENSE.txt",
+            "notices/hero-workbench/robotiq-source-README.md"
+          ]
+        }
       ]
     },
     {
-      "id": "pandaset",
-      "title": "PandaSet · Street sensors",
-      "creator": "Scale AI and Hesai Technology",
-      "source_url": "https://github.com/scaleapi/pandaset-devkit",
-      "license": "CC BY 4.0 plus original Dataset Terms",
-      "license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "original_notice_text": "Dataset Terms of Use\nScale AI, Inc. and Hesai Photonics Technology Co., Ltd and their affiliates (hereinafter \"Licensors\") strive to enhance public access to and use of data that they collect, annotate, and publish. The data are organized in datasets (the “Datasets”) listed at pandaset.org (the “Website”). The Datasets are collections of data, managed by Licensors and provided in a number of machine-readable formats. Licensors provide any individual or entity (hereinafter You” or “Your”) with access to the Datasets free of charge subject to the terms of this agreement (hereinafter “Dataset Terms”). Use of any data derived from the Datasets, which may appear in any format such as tables, charts, devkit, documentation, or code, is also subject to these Dataset Terms. By downloading any Datasets or using any Datasets, You are agreeing to be bound by the Dataset Terms. If you are downloading any Datasets or using any Datasets for an organization, you are agreeing to these Dataset Terms on behalf of that organization. If you do not have the right to agree to these Dataset Terms, do not download or use the Datasets.\n\nLicenses\nUnless specifically labeled otherwise, these Datasets are provided to You under a Creative Commons Attribution 4.0 International Public License (“CC BY 4.0”), with the additional terms included in these Dataset Terms. The CC BY 4.0 may be accessed at https://creativecommons.org/licenses/by/4.0/. When You download or use the Datasets from the Website or elsewhere, You are agreeing to comply with the terms of CC BY 4.0. Where these Dataset Terms conflict with the terms of CC BY 4.0, these Dataset Terms will control.\n\nPrivacy\nLicensors prohibit You from using the Datasets in any manner to identify or invade the privacy of any person whose personally identifiable information or personal data may have been incidentally collected in the creation of this Dataset, even when such use is otherwise legal. An individual with any privacy concerns, including a request to remove your personally identifiable information or personal data from the Dataset, may contact us by sending an e-mail to privacy@scaleapi.com.\n\nNo Publicity Rights\nYou may not use the name, any trademark, official mark, official emblem, or logo of either Licensor, or any of either Licensor’s other means of promotion or publicity without the applicable Licensor’s prior written consent nor in any event to represent or imply an association or affiliation with a Licensor, except as required to comply with the attribution requirements of the CC BY 4.0 license.\n\nTermination\nLicensors may terminate Your access to all or any part of the Datasets or the Website at any time, with or without cause, with or without notice, effective immediately. All provisions of the Dataset Terms which by their nature should survive termination will survive termination, including, without limitation, warranty disclaimers, indemnity, and limitations of liability.\n\nIndemnification\nYou will indemnify and hold Licensors harmless from and against any and all claims, loss, cost, expense, liability, or damage, including, without limitation, all reasonable attorneys’ fees and court costs, arising from (i) Your use or misuse of the Website or the Datasets; (ii) Your access to the Website; (iii) Your violation of the Dataset Terms; or (iv) infringement by You, or any third party using Your account, of any intellectual property or other right of any person or entity. Such losses, costs, expenses, damages, or liabilities will include, without limitation, all actual, general, special, indirect, incidental, and consequential damages.\n\nDispute Resolution\nThese Dataset Terms will be governed by and interpreted in accordance with the laws of California (excluding the conflict of laws rules thereof). All disputes under these Dataset Terms will be resolved in the applicable state or federal courts of San Francisco, California. You consent to the jurisdiction of such courts and waive any jurisdictional or venue defenses otherwise available.\n\nMiscellaneous\nYou agree that it is Your responsibility to comply with all applicable laws with respect to Your use and publication of the Datasets or derivatives thereof, including any applicable privacy, data protection, security, and export control laws. These Dataset Terms constitute the entire agreement between You and Licensors with respect to the subject matter of these Dataset Terms and supersedes any prior or contemporaneous agreements whether written or oral. If a court of competent jurisdiction finds any term of these Dataset Terms to be unenforceable, the unenforceable term will be modified to reflect the parties’ intention and only to the extent necessary to make the term enforceable. The remaining provisions of these Dataset Terms will remain in effect. You may not assign these Dataset Terms without the prior written consent of the Licensors. The Licensors may assign, transfer, or delegate any of their rights and obligations under these Dataset Terms without consent. The parties are independent contractors. No failure or delay by either party in exercising a right under these Dataset Terms will constitute a waiver of that right. A waiver of a default is not a waiver of any subsequent default. These Dataset Terms may be amended by the Licensors from time to time in our discretion. If an update affects your use of the Dataset, Licensors will notify you before the updated terms are effective for your use.",
-      "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
-      "changes": "Scene 001 selected; three default cameras, representative original LiDAR points and publisher cuboids; format and layout conversion. Lossless bounded-checkpoint re-encoding for app replay.",
+      "id": "nuscenes",
+      "title": "nuScenes · Street sensors",
+      "creator": "Motional AD Inc. and affiliates",
+      "source_url": "https://www.nuscenes.org/nuscenes",
+      "license": "CC BY-NC-SA 4.0 plus publisher Dataset Terms",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+      "original_notice_text": "TermsNonCommercial\nNon-Commercial Use\nnuScenes™, nuPlan™, nuImages™, nuReasoning™, and nuReality™ are leading datasets for Autonomous Vehicles (AVs) and are available for non-commercial use subject to the Terms of Use below.\nTerms of Use\nThese terms were last updated on Nov 16, 2021\nDescription\nMotional AD Inc. and its affiliates (hereinafter \"Motional\") strive to enhance public access to and use of data that it collects and publishes. The data are organized in datasets (the “Datasets”) listed at nuScenes.org and nuReality.org (the “Websites”). The Datasets are collections of data, managed by Motional and provided in a number of machine-readable formats. Motional provides any individual or entity (hereinafter You” or “Your”) with access to the Datasets free of charge subject to the terms of this agreement (hereinafter “Dataset Terms”). Use of any data derived from the Datasets, which may appear in any format such as tables and charts, is also subject to these Dataset Terms.\nLicenses\nUnless specifically labeled otherwise, these Datasets are provided to You under a Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International Public License (“CC BY-NC-SA 4.0”), with the additional terms included herein. The CC BY-NC-SA 4.0 may be accessed at\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/legalcode\nWhen You download or use the Datasets from the Websites or elsewhere, You are agreeing to comply with the terms of CC BY-NC-SA 4.0 as applicable, and also agreeing to the Dataset Terms. Where these Dataset Terms conflict with the terms of CC BY-NC-SA 4.0, these Dataset Terms shall prevail.\nExceptions for some third-party data\nSome datasets and indicators are provided by third parties and may not be redistributed or reused without the consent of the original data provider, or may be subject to terms and conditions that are different from those described above. Where applicable, these conditions are included in the dataset or indicator metadata.\nComments\nMotional encourages You to share your suggestions and ideas for using or facilitating access to the Datasets with Motional. If You wish to make other comments, please contact us by sending an email to\n[publisher email link: see official terms page]\n.\nPrivacy\nPlease see our \nPrivacy Policy\n for more details.\nIf You have any privacy concerns, including to remove your name or other personal information, you may use the form at the\nTakedown Request\n page.\nNo endorsement\nYou may not publicly represent or imply that Motional is participating in, or has sponsored, approved, or endorsed the manner or purpose of Your use or reproduction of the Datasets without prior written consent from Motional. Motional may prosecute, to the fullest extent of the law, any use of Datasets in a manner that falsifies, misrepresents, disparages, or fraudulently uses the Datasets.\nNo association\nYou may not use the name, any trade-mark, official mark, official emblem, or logo of Motional, or any of its other means of promotion or publicity, without Motional's prior written consent nor in any event to represent or imply an association or affiliation with Motional.\nTermination\nMotional may terminate Your access to all or any part of the Datasets or the Websites at any time, with or without cause, with or without notice, effective immediately. If You wish to terminate Your account on the Websites, You may notify Motional at\n[publisher email link: see official terms page]\n.\nAll provisions of the Dataset Terms which by their nature should survive termination shall survive termination, including, without limitation, ownership provisions, warranty disclaimers, indemnity, and limitations of liability.\nWarranties\nTHE DATASETS AND WEBSITES (INCLUDING, WITHOUT LIMITATION, ALL CONTENT AND MODIFICATIONS OF ORIGINAL DATASETS POSTED ON THE WEBSITES) ARE PROVIDED “AS IS” AND “AS AVAILABLE” AND WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF TITLE, NON-INFRINGEMENT, MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE, AND ANY WARRANTIES IMPLIED BY ANY COURSE OF PERFORMANCE OR USAGE OF TRADE, ALL OF WHICH ARE EXPRESSLY DISCLAIMED. WITHOUT LIMITING THE FOREGOING, MOTIONAL DOES NOT WARRANT THAT: (A) THE CONTENT OR MODIFICATIONS TO THE DATASET ARE TIMELY, ACCURATE, COMPLETE, RELIABLE OR CORRECT IN THEIR POSTED FORMS AT THE WEBSITES; (B) THE WEBSITES WILL BE SECURE; (C) THE WEBSITES WILL BE AVAILABLE AT ANY PARTICULAR TIME OR LOCATION; (D) ANY DEFECTS OR ERRORS WILL BE CORRECTED; (E) THE WEBSITES, CONTENT OR ANY MODIFICATIONS ARE FREE OF VIRUSES OR OTHER HARMFUL COMPONENTS; OR (F) THE RESULTS OF USING THE WEBSITES WILL MEET YOUR REQUIREMENTS. YOUR USE OF THE WEBSITES, THE DATASETS, AND ANY CONTENT IS SOLELY AT YOUR OWN RISK.\nLimitation of liability\nIN NO EVENT SHALL MOTIONAL AND ITS AFFILIATES, OR THEIR DIRECTORS, EMPLOYEES, AGENTS, PARTNERS, OR SUPPLIERS, BE LIABLE UNDER CONTRACT, TORT, STRICT LIABILITY, NEGLIGENCE OR ANY OTHER LEGAL THEORY WITH RESPECT TO THE WEBSITES, THE DATASETS, OR ANY CONTENT OR USER SUBMISSIONS (I) FOR ANY DIRECT DAMAGES, OR (II) FOR ANY LOST PROFITS OR SPECIAL, INDIRECT, INCIDENTAL, PUNITIVE, OR CONSEQUENTIAL DAMAGES OF ANY KIND WHATSOEVER.\nIndemnification\nYou will indemnify and hold Motional harmless from and against any and all loss, cost, expense, liability, or damage, including, without limitation, all reasonable attorneys’ fees and court costs, arising from (i) Your use or misuse of the Websites or the Datasets; (ii) Your access to the Websites; (iii) Your violation of the Dataset Terms; or (iv) infringement by You, or any third party using Your account, of any intellectual property or other right of any person or entity, including but not limited to infringements upon any and all representations made by You in this Agreement. Such losses, costs, expenses, damages, or liabilities shall include, without limitation, all actual, general, special, and consequential damages.\nDispute Resolution\nYou and Motional agree that any cause of action arising out of or related to the Datasets must commence within one (1) year after the cause of action arose; otherwise, such cause of action is permanently barred.\nThese Terms of Use shall be governed by and interpreted in accordance with the laws of the Commonwealth of Massachusetts (excluding the conflict of laws rules thereof). All disputes under these Dataset Terms will be resolved in the applicable state or federal courts of Massachusetts. You consent to the jurisdiction of such courts and waive any jurisdictional or venue defenses otherwise available.\nIntegration and severability\nThis Agreement is the entire agreement between You and Motional with respect to the Datasets and use of the Websites and supersedes all prior or contemporaneous communications and proposals (whether oral, written, or electronic) between You and Motional with respect to the Websites (but excluding the use of any third-party software, widgets, and applications that may be subject to a separate end-user license agreement). If any provision of the Dataset Terms is found to be unenforceable or invalid, that provision will be limited or eliminated to the minimum extent necessary so that the Dataset Terms will otherwise remain in full force and effect and enforceable.\nMiscellaneous\nMotional may assign, transfer or delegate any of its rights and obligations hereunder without consent. No agency, partnership, joint venture, or employment relationship is created as a result of the Dataset Terms and neither party has any authority of any kind to bind the other in any respect outside the specified terms of this Agreement. In any action or proceeding to enforce rights under the Dataset Terms, the prevailing party will be entitled to recover costs and attorneys’ fees.\nThese Dataset Terms may be amended by Motional from time to at our sole discretion. Please periodically review the controlling version of these Dataset Terms. By continuing to use the Datasets subsequent to Motional making available an amended version of these Dataset Terms, You acknowledge, agree and consent to such amendment.\nYou agree that it is solely Your responsibility to comply with all applicable laws with regard to Your use or publication of the Datasets, including any applicable privacy, data protection, security, and export laws. You agree to take reasonable steps to assist Motional in fulfilling responsibilities to comply with applicable laws with regard to use or publication of Datasets.",
+      "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+      "changes": "Full scene-0061 LiDAR source interval (19.149566 s); original LiDAR sweeps partitioned into static one-second causal history and latest moving points using publisher boxes; calibrated source cameras, ego poses, radar and publisher annotations; source-distance Turbo coloring. Source-derived LiDAR startup/intro excerpts, source selection and display fitting are authored presentation. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
-        "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
-        "replay_manifest_sha256": "9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8",
         "copyright_license_identified": true,
         "distribution_cleared": true,
-        "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-        "notice_file": "panda/data-notice.json",
-        "evidence_sha256": "99b9ed4fcb923a1d9f8b49057fd5b15d7d49af0a209c285b09e5f535156d39a3",
-        "source_license": "CC BY 4.0 plus original Dataset Terms",
-        "notice_status": "staged; must be retained in assembled package",
-        "source_url": "https://github.com/scaleapi/pandaset-devkit",
-        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "source_license": "CC BY-NC-SA 4.0 plus publisher Dataset Terms",
+        "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+        "notice_status": "Staged; retain in assembled package and accessible credits",
         "conditions": [
-          "Retain creator/title/source/licence credit and original supplied terms",
-          "Identify format conversion, selection and authored/derived presentation changes",
-          "Do not imply publisher endorsement or relicense data as MIT",
-          "Retain full original PandaSet Dataset Terms, including privacy/no-publicity requirements"
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence.",
+          "Noncommercial use only; no claim that data is MIT or unrestricted open-source.",
+          "To the extent app data/presentations are Adapted Material, project contributions to that nuScenes adaptation are CC BY-NC-SA 4.0.",
+          "Retain complete Dataset Terms, no-endorsement/no-association conditions, privacy obligations and labelled third-party exceptions.",
+          "No additional downstream restrictions or effective technological measures limiting licensed nuScenes rights."
         ],
+        "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+        "replay_manifest_sha256": "405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a",
+        "binding_status": "source_and_package_bound",
+        "notice_file": "nuscenes/data-notice.json",
+        "evidence_sha256": "b52e20482ae3408ce8eac2b0a99e0c57e55cad5e062dbc5f7172200983f56e1a",
         "publisher_evidence": [
           {
-            "file": "panda/source-license.txt",
-            "sha256": "b198d2cb6ce184a0cc586ffd4513dd7e9060b0e10686b94768c845f8b94cdcf7"
+            "file": "nuscenes/official-terms.js",
+            "sha256": "16004e67a806af07ef913d269de0f2a835476b25fa1c585642f1fa1fe1bfeedf"
+          },
+          {
+            "file": "nuscenes/terms-extraction.json",
+            "sha256": "105165bc4bf54072f58d4134ef4c0cbb806945cc34ffc99a2dd33b59990dedba"
+          },
+          {
+            "file": "nuscenes/metadata-rights-review.json",
+            "sha256": "505c9daa22e8e9093dd834c03417d6f0b72a39df1cb5d6bf9b7c9ad9401e5391"
           }
-        ]
+        ],
+        "source_url": "https://www.nuscenes.org/nuscenes",
+        "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
       },
       "original_notice_files": [
-        "notices/pandaset/data-notice.json",
-        "notices/pandaset/source-license.txt"
+        "notices/nuscenes/data-notice.json",
+        "notices/nuscenes/official-terms.js",
+        "notices/nuscenes/terms-extraction.json",
+        "notices/nuscenes/metadata-rights-review.json"
+      ],
+      "asset_credits": [
+        {
+          "id": "hero-car",
+          "title": "Car Concept",
+          "creator": "Eric Chadwick; Darmstadt Graphics Group GmbH",
+          "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "changes": "Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig",
+          "original_notice_text": "# LICENSE file for the model: Car Concept\n\nAll files in this directory tree are licensed as indicated below.\n\n* All files directly associated with the model including all text, image and binary files:\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n* This file and all other metadocumentation files including \"metadata.json\":\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\nFull license text of these licenses are available at the links above.\n\nThis license excludes logos and associated trademarks.\n\n<!-- This file is auto-generated by modelmetadata. Do not edit by hand. -->\n\nCar Concept by Eric Chadwick and Darmstadt Graphics Group.\nModified: mesh simplification, authored illustrative materials, no texture decals, source logo-bearing plates removed.\nhttps://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept\n",
+          "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
+          "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+          "resource": "RerunXR/Brand/SensorVehicle",
+          "recording_ids": [
+            "nuscenes"
+          ],
+          "rights": {
+            "id": "hero-car",
+            "resource": "RerunXR/Brand/SensorVehicle",
+            "recording_ids": [
+              "nuscenes"
+            ],
+            "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
+            "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+            "source_archive_sha256": null,
+            "source_files_sha256": null,
+            "copyright_license_identified": true,
+            "distribution_cleared": true,
+            "source_license": "CC BY 4.0",
+            "notice_file": "assets/hero-car/data-notice.json",
+            "evidence_sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe",
+            "publisher_evidence": [
+              {
+                "file": "assets/hero-car/source-provenance.json",
+                "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+              },
+              {
+                "file": "assets/hero-car/source-license.txt",
+                "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+              },
+              {
+                "file": "assets/hero-car/CarConcept-LICENSE.md",
+                "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
+              },
+              {
+                "file": "assets/hero-car/CarConcept-trademark.txt",
+                "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
+              },
+              {
+                "file": "assets/hero-car/original-metadata.json",
+                "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+              }
+            ],
+            "conditions": [
+              "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+              "Keep data/model grants separate from the application MIT licence."
+            ]
+          },
+          "original_notice_files": [
+            "notices/hero-car/data-notice.json",
+            "notices/hero-car/source-provenance.json",
+            "notices/hero-car/source-license.txt",
+            "notices/hero-car/CarConcept-LICENSE.md",
+            "notices/hero-car/CarConcept-trademark.txt",
+            "notices/hero-car/original-metadata.json"
+          ]
+        }
       ]
     },
     {
@@ -118,35 +370,93 @@
       "license": "CC BY 4.0 current publisher declaration",
       "license_url": "https://creativecommons.org/licenses/by/4.0/",
       "original_notice_text": "",
-      "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
-      "changes": "Selected frames 45–495; original RGB/depth, calibrated derived workbench point clouds, published 3D hands and object poses; three RGB panels; presentation cadence inferred. Lossless bounded-checkpoint re-encoding for app replay.",
+      "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+      "changes": "Full original frame range 0–790, every third frame plus the endpoint (265 frames); all eight calibrated camera perspectives retained. Three visible 640×480 RGB streams re-encoded JPEG quality 85, five supplemental hidden RGB-D views use exact source pixels at stride two (320×240) with scaled intrinsics and unchanged camera poses. Calibrated table bounds mask outside depth to zero; retained uint16 depth values use lossless PNG encoding. Publisher hand joints/object poses retained. Presentation cadence is authored; source capture timestamps are unavailable. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
-        "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
-        "replay_manifest_sha256": "5a9845f94334a74be763e6938a92ad1dfb74e98ac549dfbc9d8aa51103a016d3",
         "copyright_license_identified": true,
         "distribution_cleared": true,
-        "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-        "notice_file": "hocap/data-notice.json",
-        "evidence_sha256": "dd43d0c80c120bedef60fd9423d9ab5823416ecc2d3dc1393f0b686a2b723aac",
         "source_license": "CC BY 4.0 current publisher declaration",
-        "notice_status": "staged; must be retained in assembled package",
-        "source_url": "https://irvlutd.github.io/HOCap/",
-        "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+        "notice_status": "Staged; retain in assembled package and accessible credits",
         "conditions": [
-          "Retain creator/title/source/licence credit and original supplied terms",
-          "Identify format conversion, selection and authored/derived presentation changes",
-          "Do not imply publisher endorsement or relicense data as MIT"
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
         ],
+        "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+        "replay_manifest_sha256": "ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832",
+        "binding_status": "source_and_package_bound",
+        "notice_file": "hocap/data-notice.json",
+        "evidence_sha256": "57a625fa809be9cfbead606bba2f5f40180272708ba0263edc014aa6d83770f2",
         "publisher_evidence": [
           {
             "file": "hocap/official-license-page.html",
             "sha256": "dc77ec8bbe2fa9820f9b70be7d505761a6dc8c9b792d827a8b3dc681816b1c78"
           }
-        ]
+        ],
+        "source_url": "https://irvlutd.github.io/HOCap/",
+        "license_url": "https://creativecommons.org/licenses/by/4.0/"
       },
       "original_notice_files": [
         "notices/hocap/data-notice.json",
         "notices/hocap/official-license-page.html"
+      ],
+      "asset_credits": [
+        {
+          "id": "hero-hand",
+          "title": "Hand",
+          "creator": "Artec Group inc. / Artec 3D",
+          "source_url": "https://www.artec3d.com/3d-models/hand",
+          "license": "CC BY 3.0 (archive-supplied grant)",
+          "license_url": "https://creativecommons.org/licenses/by/3.0/",
+          "changes": "Quadric decimation from 800000 to 50000 triangles; scale, coordinate reflection, smooth normals and illustrative warm material",
+          "original_notice_text": "This 3D model by Artec Group inc. (www.artec3d.com) is licensed under the Creative Commons Attribution 3.0 Unported License. To view this license, visit http://creativecommons.org/licenses/by/3.0/ or send a letter to Creative Commons, 444 Castro Street, Suite 900, Mountain View, California, 94041, USA.\r\r\nPermissions beyond the scope of this license may be available at http://www.artec3d.com/contact/.\r\r\nBelow we provide you with a copy of Creative Commons Attribution 3.0 Unported License.\r\r\n------------------------\r\r\n\r\r\nLICENSE\r\r\n\r\r\nTHE WORK (AS DEFINED BELOW) IS PROVIDED UNDER THE TERMS OF THIS CREATIVE COMMONS PUBLIC LICENSE (\"CCPL\" OR \"LICENSE\"). THE WORK IS PROTECTED BY COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS AUTHORIZED UNDER THIS LICENSE OR COPYRIGHT LAW IS PROHIBITED.\r\r\nBY EXERCISING ANY RIGHTS TO THE WORK PROVIDED HERE, YOU ACCEPT AND AGREE TO BE BOUND BY THE TERMS OF THIS LICENSE. TO THE EXTENT THIS LICENSE MAY BE CONSIDERED TO BE A CONTRACT, THE LICENSOR GRANTS YOU THE RIGHTS CONTAINED HERE IN CONSIDERATION OF YOUR ACCEPTANCE OF SUCH TERMS AND CONDITIONS.\r\r\n1. Definitions\r\r\na.\t\"Adaptation\" means a work based upon the Work, or upon the Work and other pre-existing works, such as a translation, adaptation, derivative work, arrangement of music or other alterations of a literary or artistic work, or phonogram or performance and includes cinematographic adaptations or any other form in which the Work may be recast, transformed, or adapted including in any form recognizably derived from the original, except that a work that constitutes a Collection will not be considered an Adaptation for the purpose of this License. For the avoidance of doubt, where the Work is a musical work, performance or phonogram, the synchronization of the Work in timed-relation with a moving image (\"synching\") will be considered an Adaptation for the purpose of this License.\r\r\nb.\t\"Collection\" means a collection of literary or artistic works, such as encyclopedias and anthologies, or performances, phonograms or broadcasts, or other works or subject matter other than works listed in Section 1(f) below, which, by reason of the selection and arrangement of their contents, constitute intellectual creations, in which the Work is included in its entirety in unmodified form along with one or more other contributions, each constituting separate and independent works in themselves, which together are assembled into a collective whole. A work that constitutes a Collection will not be considered an Adaptation (as defined above) for the purposes of this License.\r\r\nc.\t\"Distribute\" means to make available to the public the original and copies of the Work or Adaptation, as appropriate, through sale or other transfer of ownership.\r\r\nd.\t\"Licensor\" means the individual, individuals, entity or entities that offer(s) the Work under the terms of this License.\r\r\ne.\t\"Original Author\" means, in the case of a literary or artistic work, the individual, individuals, entity or entities who created the Work or if no individual or entity can be identified, the publisher; and in addition (i) in the case of a performance the actors, singers, musicians, dancers, and other persons who act, sing, deliver, declaim, play in, interpret or otherwise perform literary or artistic works or expressions of folklore; (ii) in the case of a phonogram the producer being the person or legal entity who first fixes the sounds of a performance or other sounds; and, (iii) in the case of broadcasts, the organization that transmits the broadcast.\r\r\nf.\t\"Work\" means the literary and/or artistic work offered under the terms of this License including without limitation any production in the literary, scientific and artistic domain, whatever may be the mode or form of its expression including digital form, such as a book, pamphlet and other writing; a lecture, address, sermon or other work of the same nature; a dramatic or dramatico-musical work; a choreographic work or entertainment in dumb show; a musical composition with or without words; a cinematographic work to which are assimilated works expressed by a process analogous to cinematography; a work of drawing, painting, architecture, sculpture, engraving or lithography; a photographic work to which are assimilated works expressed by a process analogous to photography; a work of applied art; an illustration, map, plan, sketch or three-dimensional work relative to geography, topography, architecture or science; a performance; a broadcast; a phonogram; a compilation of data to the extent it is protected as a copyrightable work; or a work performed by a variety or circus performer to the extent it is not otherwise considered a literary or artistic work.\r\r\ng.\t\"You\" means an individual or entity exercising rights under this License who has not previously violated the terms of this License with respect to the Work, or who has received express permission from the Licensor to exercise rights under this License despite a previous violation.\r\r\nh.\t\"Publicly Perform\" means to perform public recitations of the Work and to communicate to the public those public recitations, by any means or process, including by wire or wireless means or public digital performances; to make available to the public Works in such a way that members of the public may access these Works from a place and at a place individually chosen by them; to perform the Work to the public by any means or process and the communication to the public of the performances of the Work, including by public digital performance; to broadcast and rebroadcast the Work by any means including signs, sounds or images.\r\r\ni.\t\"Reproduce\" means to make copies of the Work by any means including without limitation by sound or visual recordings and the right of fixation and reproducing fixations of the Work, including storage of a protected performance or phonogram in digital form or other electronic medium.\r\r\n2. Fair Dealing Rights. Nothing in this License is intended to reduce, limit, or restrict any uses free from copyright or rights arising from limitations or exceptions that are provided for in connection with the copyright protection under copyright law or other applicable laws.\r\r\n3. License Grant. Subject to the terms and conditions of this License, Licensor hereby grants You a worldwide, royalty-free, non-exclusive, perpetual (for the duration of the applicable copyright) license to exercise the rights in the Work as stated below:\r\r\na.\tto Reproduce the Work, to incorporate the Work into one or more Collections, and to Reproduce the Work as incorporated in the Collections;\r\r\nb.\tto create and Reproduce Adaptations provided that any such Adaptation, including any translation in any medium, takes reasonable steps to clearly label, demarcate or otherwise identify that changes were made to the original Work. For example, a translation could be marked \"The original work was translated from English to Spanish,\" or a modification could indicate \"The original work has been modified.\";\r\r\nc.\tto Distribute and Publicly Perform the Work including as incorporated in Collections; and,\r\r\nd.\tto Distribute and Publicly Perform Adaptations.\r\r\ne.\tFor the avoidance of doubt:\r\r\ni.\tNon-waivable Compulsory License Schemes. In those jurisdictions in which the right to collect royalties through any statutory or compulsory licensing scheme cannot be waived, the Licensor reserves the exclusive right to collect such royalties for any exercise by You of the rights granted under this License;\r\r\nii.\tWaivable Compulsory License Schemes. In those jurisdictions in which the right to collect royalties through any statutory or compulsory licensing scheme can be waived, the Licensor waives the exclusive right to collect such royalties for any exercise by You of the rights granted under this License; and,\r\r\niii.\tVoluntary License Schemes. The Licensor waives the right to collect royalties, whether individually or, in the event that the Licensor is a member of a collecting society that administers voluntary licensing schemes, via that society, from any exercise by You of the rights granted under this License.\r\r\nThe above rights may be exercised in all media and formats whether now known or hereafter devised. The above rights include the right to make such modifications as are technically necessary to exercise the rights in other media and formats. Subject to Section 8(f), all rights not expressly granted by Licensor are hereby reserved.\r\r\n4. Restrictions. The license granted in Section 3 above is expressly made subject to and limited by the following restrictions:\r\r\na.\tYou may Distribute or Publicly Perform the Work only under the terms of this License. You must include a copy of, or the Uniform Resource Identifier (URI) for, this License with every copy of the Work You Distribute or Publicly Perform. You may not offer or impose any terms on the Work that restrict the terms of this License or the ability of the recipient of the Work to exercise the rights granted to that recipient under the terms of the License. You may not sublicense the Work. You must keep intact all notices that refer to this License and to the disclaimer of warranties with every copy of the Work You Distribute or Publicly Perform. When You Distribute or Publicly Perform the Work, You may not impose any effective technological measures on the Work that restrict the ability of a recipient of the Work from You to exercise the rights granted to that recipient under the terms of the License. This Section 4(a) applies to the Work as incorporated in a Collection, but this does not require the Collection apart from the Work itself to be made subject to the terms of this License. If You create a Collection, upon notice from any Licensor You must, to the extent practicable, remove from the Collection any credit as required by Section 4(b), as requested. If You create an Adaptation, upon notice from any Licensor You must, to the extent practicable, remove from the Adaptation any credit as required by Section 4(b), as requested.\r\r\nb.\tIf You Distribute, or Publicly Perform the Work or any Adaptations or Collections, You must, unless a request has been made pursuant to Section 4(a), keep intact all copyright notices for the Work and provide, reasonable to the medium or means You are utilizing: (i) the name of the Original Author (or pseudonym, if applicable) if supplied, and/or if the Original Author and/or Licensor designate another party or parties (e.g., a sponsor institute, publishing entity, journal) for attribution (\"Attribution Parties\") in Licensor's copyright notice, terms of service or by other reasonable means, the name of such party or parties; (ii) the title of the Work if supplied; (iii) to the extent reasonably practicable, the URI, if any, that Licensor specifies to be associated with the Work, unless such URI does not refer to the copyright notice or licensing information for the Work; and (iv) , consistent with Section 3(b), in the case of an Adaptation, a credit identifying the use of the Work in the Adaptation (e.g., \"French translation of the Work by Original Author,\" or \"Screenplay based on original Work by Original Author\"). The credit required by this Section 4 (b) may be implemented in any reasonable manner; provided, however, that in the case of a Adaptation or Collection, at a minimum such credit will appear, if a credit for all contributing authors of the Adaptation or Collection appears, then as part of these credits and in a manner at least as prominent as the credits for the other contributing authors. For the avoidance of doubt, You may only use the credit required by this Section for the purpose of attribution in the manner set out above and, by exercising Your rights under this License, You may not implicitly or explicitly assert or imply any connection with, sponsorship or endorsement by the Original Author, Licensor and/or Attribution Parties, as appropriate, of You or Your use of the Work, without the separate, express prior written permission of the Original Author, Licensor and/or Attribution Parties.\r\r\nc.\tExcept as otherwise agreed in writing by the Licensor or as may be otherwise permitted by applicable law, if You Reproduce, Distribute or Publicly Perform the Work either by itself or as part of any Adaptations or Collections, You must not distort, mutilate, modify or take other derogatory action in relation to the Work which would be prejudicial to the Original Author's honor or reputation. Licensor agrees that in those jurisdictions (e.g. Japan), in which any exercise of the right granted in Section 3(b) of this License (the right to make Adaptations) would be deemed to be a distortion, mutilation, modification or other derogatory action prejudicial to the Original Author's honor and reputation, the Licensor will waive or not assert, as appropriate, this Section, to the fullest extent permitted by the applicable national law, to enable You to reasonably exercise Your right under Section 3(b) of this License (right to make Adaptations) but not otherwise.\r\r\n5. Representations, Warranties and Disclaimer\r\r\nUNLESS OTHERWISE MUTUALLY AGREED TO BY THE PARTIES IN WRITING, LICENSOR OFFERS THE WORK AS-IS AND MAKES NO REPRESENTATIONS OR WARRANTIES OF ANY KIND CONCERNING THE WORK, EXPRESS, IMPLIED, STATUTORY OR OTHERWISE, INCLUDING, WITHOUT LIMITATION, WARRANTIES OF TITLE, MERCHANTIBILITY, FITNESS FOR A PARTICULAR PURPOSE, NONINFRINGEMENT, OR THE ABSENCE OF LATENT OR OTHER DEFECTS, ACCURACY, OR THE PRESENCE OF ABSENCE OF ERRORS, WHETHER OR NOT DISCOVERABLE. SOME JURISDICTIONS DO NOT ALLOW THE EXCLUSION OF IMPLIED WARRANTIES, SO SUCH EXCLUSION MAY NOT APPLY TO YOU.\r\r\n6. Limitation on Liability. EXCEPT TO THE EXTENT REQUIRED BY APPLICABLE LAW, IN NO EVENT WILL LICENSOR BE LIABLE TO YOU ON ANY LEGAL THEORY FOR ANY SPECIAL, INCIDENTAL, CONSEQUENTIAL, PUNITIVE OR EXEMPLARY DAMAGES ARISING OUT OF THIS LICENSE OR THE USE OF THE WORK, EVEN IF LICENSOR HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.\r\r\n7. Termination\r\r\na.\tThis License and the rights granted hereunder will terminate automatically upon any breach by You of the terms of this License. Individuals or entities who have received Adaptations or Collections from You under this License, however, will not have their licenses terminated provided such individuals or entities remain in full compliance with those licenses. Sections 1, 2, 5, 6, 7, and 8 will survive any termination of this License.\r\r\nb.\tSubject to the above terms and conditions, the license granted here is perpetual (for the duration of the applicable copyright in the Work). Notwithstanding the above, Licensor reserves the right to release the Work under different license terms or to stop distributing the Work at any time; provided, however that any such election will not serve to withdraw this License (or any other license that has been, or is required to be, granted under the terms of this License), and this License will continue in full force and effect unless terminated as stated above.\r\r\n8. Miscellaneous\r\r\na.\tEach time You Distribute or Publicly Perform the Work or a Collection, the Licensor offers to the recipient a license to the Work on the same terms and conditions as the license granted to You under this License.\r\r\nb.\tEach time You Distribute or Publicly Perform an Adaptation, Licensor offers to the recipient a license to the original Work on the same terms and conditions as the license granted to You under this License.\r\r\nc.\tIf any provision of this License is invalid or unenforceable under applicable law, it shall not affect the validity or enforceability of the remainder of the terms of this License, and without further action by the parties to this agreement, such provision shall be reformed to the minimum extent necessary to make such provision valid and enforceable.\r\r\nd.\tNo term or provision of this License shall be deemed waived and no breach consented to unless such waiver or consent shall be in writing and signed by the party to be charged with such waiver or consent.\r\r\ne.\tThis License constitutes the entire agreement between the parties with respect to the Work licensed here. There are no understandings, agreements or representations with respect to the Work not specified here. Licensor shall not be bound by any additional provisions that may appear in any communication from You. This License may not be modified without the mutual written agreement of the Licensor and You.\r\r\nf.\tThe rights granted under, and the subject matter referenced, in this License were drafted utilizing the terminology of the Berne Convention for the Protection of Literary and Artistic Works (as amended on September 28, 1979), the Rome Convention of 1961, the WIPO Copyright Treaty of 1996, the WIPO Performances and Phonograms Treaty of 1996 and the Universal Copyright Convention (as revised on July 24, 1971). These rights and subject matter take effect in the relevant jurisdiction in which the License terms are sought to be enforced according to the corresponding provisions of the implementation of those treaty provisions in the applicable national law. If the standard suite of rights granted under applicable copyright law includes additional rights not granted under this License, such additional rights are deemed to be included in the License; this License is not intended to restrict the license of any rights under applicable law.\r\r\n\r\r\n\r\r\n",
+          "source_sha256": "66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109",
+          "output_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+          "resource": "RerunXR/Brand/HandCaptureRig",
+          "recording_ids": [
+            "hocap"
+          ],
+          "rights": {
+            "id": "hero-hand",
+            "resource": "RerunXR/Brand/HandCaptureRig",
+            "recording_ids": [
+              "hocap"
+            ],
+            "source_sha256": "66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109",
+            "output_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+            "source_archive_sha256": "5ca94832cd2963f22e697401bff79d83384bcf93e6c585fff2e96aced0fb2a8f",
+            "source_files_sha256": null,
+            "copyright_license_identified": true,
+            "distribution_cleared": true,
+            "source_license": "CC BY 3.0 (archive-supplied grant)",
+            "notice_file": "assets/hero-hand/data-notice.json",
+            "evidence_sha256": "9d06248f144c179280ff011d7f2c95e22b17dec68db0901c39c4778a19b023d3",
+            "publisher_evidence": [
+              {
+                "file": "assets/hero-hand/source-provenance.json",
+                "sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1"
+              },
+              {
+                "file": "assets/hero-hand/source-license.txt",
+                "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+              },
+              {
+                "file": "assets/hero-hand/original-archive-license.txt",
+                "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+              }
+            ],
+            "conditions": [
+              "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+              "Keep data/model grants separate from the application MIT licence."
+            ]
+          },
+          "original_notice_files": [
+            "notices/hero-hand/data-notice.json",
+            "notices/hero-hand/source-provenance.json",
+            "notices/hero-hand/source-license.txt",
+            "notices/hero-hand/original-archive-license.txt"
+          ]
+        }
       ]
     },
     {
@@ -157,97 +467,610 @@
       "license": "OpenNeuro ds000114 CC0",
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "original_notice_text": "{\n    \"Name\": \"A test-retest fMRI dataset for motor, language and spatial attention functions. \",\n    \"License\": \"CC0\",\n    \"Authors\": [\n        \"Gorgolewski KJ\",\n        \"Storkey A\",\n        \"Bastin ME\",\n        \"Whittle IR\",\n        \"Wardlaw JM\",\n        \"Pernet CR\"\n    ],\n    \"Acknowledgements\": \"\",\n    \"HowToAcknowledge\": \"Please cite http://www.ncbi.nlm.nih.gov/pmc/articles/PMC3641991/\",\n    \"Funding\": [],\n    \"ReferencesAndLinks\": [\n        \"A test-retest fMRI dataset for motor, language and spatial attention functions, http://www.ncbi.nlm.nih.gov/pmc/articles/PMC3641991/\"\n    ],\n    \"DatasetDOI\": \"doi:10.18112/openneuro.ds000114.v1.0.2\",\n    \"BIDSVersion\": \"1.0.0rc2\"\n}",
-      "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
-      "changes": "Original defaced T1 values narrowed to f16; original affine retained; three authored orthogonal slice views; no inferred anatomy. Lossless bounded-checkpoint re-encoding for app replay.",
+      "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+      "changes": "Original defaced T1 values narrowed to f16; original affine retained; authored top/side slice layout; independent source-axis volume cuts and synchronized image presentation; no inferred anatomy. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
-        "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
-        "replay_manifest_sha256": "637262804e14aee3ef29872b974487f1b43cf23213a03f9917f5948f46c372de",
         "copyright_license_identified": true,
         "distribution_cleared": true,
-        "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-        "notice_file": "mri/data-notice.json",
-        "evidence_sha256": "4b0e192ea25b32d26b7d2052d6336f0f167580ef918f370fcae953ece0fe4c2d",
         "source_license": "OpenNeuro ds000114 CC0",
-        "notice_status": "staged; must be retained in assembled package",
-        "source_url": "https://doi.org/10.18112/openneuro.ds000114.v1.0.2",
-        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+        "notice_status": "Staged; retain in assembled package and accessible credits",
         "conditions": [
-          "Retain creator/title/source/licence credit and original supplied terms",
-          "Identify format conversion, selection and authored/derived presentation changes",
-          "Do not imply publisher endorsement or relicense data as MIT"
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
         ],
+        "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+        "replay_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+        "binding_status": "source_and_package_bound",
+        "notice_file": "mri/data-notice.json",
+        "evidence_sha256": "3118c5219f3aa31dc1e5945008cf177aad6e4f159982bd78dd1a57d0ce76cb70",
         "publisher_evidence": [
           {
             "file": "mri/source-license.json",
             "sha256": "5a4b7bd031bbf57fdab310b99d2327f7338e285baad42f953a59d9c9c4d5df33"
           }
-        ]
+        ],
+        "source_url": "https://doi.org/10.18112/openneuro.ds000114.v1.0.2",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
       },
       "original_notice_files": [
         "notices/openneuro-mri/data-notice.json",
         "notices/openneuro-mri/source-license.json"
+      ],
+      "asset_credits": [
+        {
+          "id": "hero-mri",
+          "title": "MRI scanner",
+          "creator": "Innerscene",
+          "source_url": "https://www.innerscene.com/api/library/mri-scanner-d575e68d/download",
+          "license": "CC0-1.0",
+          "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "changes": "Original source geometry converted to bounded presentation mesh; authored illustrative scale.",
+          "original_notice_text": "MRI scanner by Innerscene. CC0 1.0 Universal.\nhttps://creativecommons.org/publicdomain/zero/1.0/\nhttps://www.innerscene.com/tools/library/3d-parts/mri-scanner-d575e68d\n",
+          "source_sha256": "2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0",
+          "output_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
+          "resource": "RerunXR/Brand/MriScanner",
+          "recording_ids": [
+            "openneuro-mri"
+          ],
+          "rights": {
+            "id": "hero-mri",
+            "resource": "RerunXR/Brand/MriScanner",
+            "recording_ids": [
+              "openneuro-mri"
+            ],
+            "source_sha256": "2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0",
+            "output_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
+            "source_archive_sha256": null,
+            "source_files_sha256": null,
+            "copyright_license_identified": true,
+            "distribution_cleared": true,
+            "source_license": "CC0-1.0",
+            "notice_file": "assets/hero-mri/data-notice.json",
+            "evidence_sha256": "1b5eb3b2bea6508e2831861e419682ae5f3357a3362d4a0924fec3afc591b544",
+            "publisher_evidence": [
+              {
+                "file": "assets/hero-mri/source-provenance.json",
+                "sha256": "82e1dd20990583c2f2bf2a262084505cf97f90f6fad60c4c0790ec37a70f659b"
+              },
+              {
+                "file": "assets/hero-mri/source-license.txt",
+                "sha256": "0cea46ecee64a0c5b697ac33796b51aeddb2c711b58f7bfe20bb3302ba684084"
+              }
+            ],
+            "conditions": [
+              "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+              "Keep data/model grants separate from the application MIT licence."
+            ]
+          },
+          "original_notice_files": [
+            "notices/hero-mri/data-notice.json",
+            "notices/hero-mri/source-provenance.json",
+            "notices/hero-mri/source-license.txt"
+          ]
+        }
       ]
     },
     {
       "id": "mast3r-slam",
       "title": "MASt3R-SLAM · Reconstruction",
-      "creator": "Creator attribution unresolved",
+      "creator": "Uploader pablovela5620; original input creator unconfirmed",
       "source_url": "https://huggingface.co/datasets/pablovela5620/rrd-examples",
-      "license": "Input recording and reconstruction-output redistribution rights unresolved",
+      "license": "Recording-specific redistribution permission unresolved",
       "license_url": "",
       "original_notice_text": "",
       "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
-      "changes": "Frames 1900–2019; six selected original keyframe clouds, five active in crop; retained source camera, reference image, path and transform updates; codec migration and bounded replay encoding; no verified metric scale or source FPS. Lossless bounded-checkpoint re-encoding for app replay.",
+      "changes": "Frames 1200–2522; selected original reconstruction keyframes, current/reference images, camera path and transforms retained; fixed source-bound floor-aligned presentation. No verified metric scale or capture FPS. Lossless bounded-checkpoint re-encoding for app replay.",
       "rights": {
-        "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
-        "replay_manifest_sha256": "3465caf5765090b0781344b7409dcd3e6eb616ab85a2eecb1bc3434686f17027",
         "copyright_license_identified": false,
         "distribution_cleared": false,
-        "clearance_scope": "Not cleared for public recording redistribution. Local research playback is not a new grant.",
-        "notice_file": "mast3r/rights-pending.json",
-        "evidence_sha256": "53ced3dd7038e172fa6869338418d848e018e53d366322d420d06ca30bc720a0",
         "source_license": "Input recording and reconstruction-output redistribution rights unresolved",
-        "notice_status": "grant unresolved",
+        "clearance_scope": "Public redistribution not cleared; local preparation is not a new grant.",
+        "notice_status": "Grant unresolved",
         "remaining_requirements": [
           "Establish a source-specific grant covering the selected original imagery and stored recording/reconstruction and record required attribution/conditions",
           "Bind that grant to the actual source content hash before public distribution"
+        ],
+        "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+        "replay_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
+        "binding_status": "source_and_package_bound",
+        "notice_file": "mast3r/data-notice.json",
+        "evidence_sha256": "5d7ceee1f1803a392e7b8dee3a4af248f7ab6434f8427b13e9ca34b020293e40",
+        "publisher_evidence": [],
+        "source_url": "https://huggingface.co/datasets/pablovela5620/rrd-examples",
+        "license_url": ""
+      },
+      "original_notice_files": [
+        "notices/mast3r-slam/data-notice.json"
+      ],
+      "asset_credits": [
+        {
+          "id": "hero-camera",
+          "title": "Compact camera",
+          "creator": "Innerscene",
+          "source_url": "https://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504",
+          "license": "CC0-1.0",
+          "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+          "changes": "Coordinate reflection and illustrative scale; two indexed subdivision rounds; source UV base-colour sampled to vertices; optical glass given opaque dark-blue illustrative finish; source smooth normals retained",
+          "original_notice_text": "Compact camera by Innerscene. CC0 1.0 Universal.\nhttps://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504\nhttps://creativecommons.org/publicdomain/zero/1.0/\n",
+          "source_sha256": "4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102",
+          "output_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+          "resource": "RerunXR/Brand/ReconstructionCamera",
+          "recording_ids": [
+            "mast3r-slam"
+          ],
+          "rights": {
+            "id": "hero-camera",
+            "resource": "RerunXR/Brand/ReconstructionCamera",
+            "recording_ids": [
+              "mast3r-slam"
+            ],
+            "source_sha256": "4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102",
+            "output_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+            "source_archive_sha256": null,
+            "source_files_sha256": null,
+            "copyright_license_identified": true,
+            "distribution_cleared": true,
+            "source_license": "CC0-1.0",
+            "notice_file": "assets/hero-camera/data-notice.json",
+            "evidence_sha256": "57b7267270e9a2ff4c1d0a247cb9b44432ae7e450b90e62df37d03ce4679ceb9",
+            "publisher_evidence": [
+              {
+                "file": "assets/hero-camera/source-provenance.json",
+                "sha256": "ece92d0dc851da318fd86433fd886d44e9feaadd4c8d05e06542722047459665"
+              },
+              {
+                "file": "assets/hero-camera/source-license.txt",
+                "sha256": "d596e8c3f2e01355234efe5e697abf347bd863ec240a293f9f78cad21a693b69"
+              },
+              {
+                "file": "assets/hero-camera/official-source-page.html",
+                "sha256": "2936e4ff9be2a3686da62cad8b086d970f28e1226e4d94f476564198e4c20fef"
+              }
+            ],
+            "conditions": [
+              "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+              "Keep data/model grants separate from the application MIT licence."
+            ]
+          },
+          "original_notice_files": [
+            "notices/hero-camera/data-notice.json",
+            "notices/hero-camera/source-provenance.json",
+            "notices/hero-camera/source-license.txt",
+            "notices/hero-camera/official-source-page.html"
+          ]
+        }
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "hero-go2",
+      "title": "Unitree Go2 standing-pose model",
+      "creator": "HangZhou YuShu TECHNOLOGY CO., LTD. (Unitree Robotics)",
+      "source_url": "https://github.com/unitreerobotics/unitree_ros",
+      "license": "BSD-3-Clause",
+      "license_url": "https://opensource.org/license/bsd-3-clause",
+      "changes": "URDF standing pose; 3mm vertex clustering; baked diffuse material/light",
+      "original_notice_text": "BSD 3-Clause License\n\nCopyright (c) 2016-2022 HangZhou YuShu TECHNOLOGY CO.,LTD. (\"Unitree Robotics\")\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\n* Neither the name of the copyright holder nor the names of its\n  contributors may be used to endorse or promote products derived from\n  this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.",
+      "source_sha256": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+      "output_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
+      "resource": "RerunXR/Brand/Go2Robot",
+      "recording_ids": [
+        "go2-moving"
+      ],
+      "rights": {
+        "id": "hero-go2",
+        "resource": "RerunXR/Brand/Go2Robot",
+        "recording_ids": [
+          "go2-moving"
+        ],
+        "source_sha256": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+        "output_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
+        "source_archive_sha256": null,
+        "source_files_sha256": {
+          "robots/go2_description/urdf/go2_description.urdf": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+          "LICENSE": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d",
+          "robots/go2_description/dae/base.dae": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64",
+          "robots/go2_description/dae/hip.dae": "8735e10617afe252cef0844c1d139d15bc6d4c653660d742fea9fe05c2704d8f",
+          "robots/go2_description/dae/thigh.dae": "a622381ae308897ff143b8bbf02f075457c342b22984205040424a5a983246fa",
+          "robots/go2_description/dae/calf.dae": "29872fa1a435b92bc2b395fdfa7f0aee26101db3c494681896bd4ef24ee7883c",
+          "robots/go2_description/dae/foot.dae": "ffbd95fd641866ce9bd277aa249b92dafc9148d70131fa2c52709a35ce5b710b",
+          "robots/go2_description/dae/thigh_mirror.dae": "c7bae0b0565c2aa4b7cc15a538d795e9153e0f10c821cc18429e92693172bdc6",
+          "robots/go2_description/dae/calf_mirror.dae": "79c66be7ed06760bd5001c067a1fb0ac517f639d8b1a5f89be471903b3f359e1"
+        },
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "BSD-3-Clause",
+        "notice_file": "assets/hero-go2/data-notice.json",
+        "evidence_sha256": "2911e050076539d1eae06a56bc40cdeaddbda68024a45fadeedb3b194e612612",
+        "publisher_evidence": [
+          {
+            "file": "assets/hero-go2/source-provenance.json",
+            "sha256": "f640ca51b30f777ef3b6c80a7e21b3d1e16a904f8515aacdf30d6726926973c7"
+          },
+          {
+            "file": "assets/hero-go2/source-license.txt",
+            "sha256": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d"
+          }
+        ],
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
         ]
       },
       "original_notice_files": [
-        "notices/mast3r-slam/rights-pending.json"
+        "notices/hero-go2/data-notice.json",
+        "notices/hero-go2/source-provenance.json",
+        "notices/hero-go2/source-license.txt"
+      ]
+    },
+    {
+      "id": "hero-workbench",
+      "title": "UR5e with Robotiq 2F-85",
+      "creator": "Universal Robots/ROS-Industrial; Robotiq/ROS-Industrial and MuJoCo Menagerie contributors",
+      "source_url": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description",
+      "license": "BSD-3-Clause AND BSD-2-Clause",
+      "license_url": "https://opensource.org/license/bsd-3-clause",
+      "changes": "Published visual mesh geometry and hierarchy, source URDF kinematic and visual offsets; authored illustrative six-joint pose and gripper attachment; published zero-joint open gripper pose; authored scale and silver/blue material palette, smooth source normals retained; no collision primitives",
+      "original_notice_text": "Official UR5e visual meshes: BSD-3-Clause. Robotiq 2F-85 visual meshes: BSD-2-Clause.\nStatic illustrative pose, source geometry and smooth normals; authored joint angles, attachment, scale and palette.\n\nUR5e original notice:\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n   * Redistributions of source code must retain the above copyright\n     notice, this list of conditions and the following disclaimer.\n\n   * Redistributions in binary form must reproduce the above copyright\n     notice, this list of conditions and the following disclaimer in the\n     documentation and/or other materials provided with the distribution.\n\n   * Neither the name of the copyright holder nor the names of its\n     contributors may be used to endorse or promote products derived from\n     this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE\nLIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR\nCONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF\nSUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS\nINTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN\nCONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)\nARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE\nPOSSIBILITY OF SUCH DAMAGE.\n\nRobotiq original notice:\nCopyright (c) 2013, ROS-Industrial\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without modification,\nare permitted provided that the following conditions are met:\n\n  Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n  Redistributions in binary form must reproduce the above copyright notice, this\n  list of conditions and the following disclaimer in the documentation and/or\n  other materials provided with the distribution.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND\nANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED\nWARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES\n(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;\nLOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON\nANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS\nSOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n\n\nProject source credits (publisher notices above retained verbatim):\nhttps://github.com/UniversalRobots/Universal_Robots_ROS2_Description at 0eb1a861f7772fceb38510d90fa2f98ec668070c\nhttps://github.com/google-deepmind/mujoco_menagerie/tree/71f066ad0be9cd271f7ed58c030243ef157af9f4/robotiq_2f85 at 71f066ad0be9cd271f7ed58c030243ef157af9f4\nhttps://opensource.org/license/bsd-3-clause\nhttps://opensource.org/license/bsd-2-clause",
+      "source_sha256": "f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de",
+      "output_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+      "resource": "RerunXR/Brand/BimanualRig",
+      "recording_ids": [
+        "ur5-hanoi"
+      ],
+      "rights": {
+        "id": "hero-workbench",
+        "resource": "RerunXR/Brand/BimanualRig",
+        "recording_ids": [
+          "ur5-hanoi"
+        ],
+        "source_sha256": "f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de",
+        "output_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+        "source_archive_sha256": null,
+        "source_files_sha256": null,
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "BSD-3-Clause AND BSD-2-Clause",
+        "notice_file": "assets/hero-workbench/data-notice.json",
+        "evidence_sha256": "075e58485483fede6de0c4e32ab7a7bc0e6c842dd178177095dfcb3e97504f6c",
+        "publisher_evidence": [
+          {
+            "file": "assets/hero-workbench/source-provenance.json",
+            "sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e"
+          },
+          {
+            "file": "assets/hero-workbench/source-license.txt",
+            "sha256": "67d90bdc966b348fb68b7cafccc3a7cc5ef7f70b1c119ee1df7909121f54d623"
+          },
+          {
+            "file": "assets/hero-workbench/ur5e-official-source-pins.json",
+            "sha256": "48d42fe5d15071c40b94525254adea658387d6f70ffd1d5091ce9f3daf0363f8"
+          },
+          {
+            "file": "assets/hero-workbench/ur5e-official-LICENSE.txt",
+            "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8"
+          },
+          {
+            "file": "assets/hero-workbench/robotiq-2f85-source-pins.json",
+            "sha256": "e6a3a2c2e6253fc2c8f87371474ca0b818b9da8145433897c7cd547c7d39cc08"
+          },
+          {
+            "file": "assets/hero-workbench/robotiq-2f85-LICENSE.txt",
+            "sha256": "3d5edd18d1e22a17666e9bb84270171ed5ac90b192d24e0177fd171708ea2316"
+          },
+          {
+            "file": "assets/hero-workbench/robotiq-source-README.md",
+            "sha256": "a10f34027d417f8f7b9102b74b42976031f0246f3090444728ab322bc4632aaf"
+          }
+        ],
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
+        ]
+      },
+      "original_notice_files": [
+        "notices/hero-workbench/data-notice.json",
+        "notices/hero-workbench/source-provenance.json",
+        "notices/hero-workbench/source-license.txt",
+        "notices/hero-workbench/ur5e-official-source-pins.json",
+        "notices/hero-workbench/ur5e-official-LICENSE.txt",
+        "notices/hero-workbench/robotiq-2f85-source-pins.json",
+        "notices/hero-workbench/robotiq-2f85-LICENSE.txt",
+        "notices/hero-workbench/robotiq-source-README.md"
+      ]
+    },
+    {
+      "id": "hero-car",
+      "title": "Car Concept",
+      "creator": "Eric Chadwick; Darmstadt Graphics Group GmbH",
+      "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept",
+      "license": "CC BY 4.0",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "changes": "Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig",
+      "original_notice_text": "# LICENSE file for the model: Car Concept\n\nAll files in this directory tree are licensed as indicated below.\n\n* All files directly associated with the model including all text, image and binary files:\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n  * [Khronos Trademark or Logo](../../LICENSES/LicenseRef-LegalMark-Khronos.txt)\n\n* This file and all other metadocumentation files including \"metadata.json\":\n\n  * [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/legalcode) [SPDX license identifier: \"CC-BY-4.0\"]\n\nFull license text of these licenses are available at the links above.\n\nThis license excludes logos and associated trademarks.\n\n<!-- This file is auto-generated by modelmetadata. Do not edit by hand. -->\n\nCar Concept by Eric Chadwick and Darmstadt Graphics Group.\nModified: mesh simplification, authored illustrative materials, no texture decals, source logo-bearing plates removed.\nhttps://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept\n",
+      "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
+      "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+      "resource": "RerunXR/Brand/SensorVehicle",
+      "recording_ids": [
+        "nuscenes"
+      ],
+      "rights": {
+        "id": "hero-car",
+        "resource": "RerunXR/Brand/SensorVehicle",
+        "recording_ids": [
+          "nuscenes"
+        ],
+        "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
+        "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+        "source_archive_sha256": null,
+        "source_files_sha256": null,
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "CC BY 4.0",
+        "notice_file": "assets/hero-car/data-notice.json",
+        "evidence_sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe",
+        "publisher_evidence": [
+          {
+            "file": "assets/hero-car/source-provenance.json",
+            "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+          },
+          {
+            "file": "assets/hero-car/source-license.txt",
+            "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+          },
+          {
+            "file": "assets/hero-car/CarConcept-LICENSE.md",
+            "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
+          },
+          {
+            "file": "assets/hero-car/CarConcept-trademark.txt",
+            "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
+          },
+          {
+            "file": "assets/hero-car/original-metadata.json",
+            "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+          }
+        ],
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
+        ]
+      },
+      "original_notice_files": [
+        "notices/hero-car/data-notice.json",
+        "notices/hero-car/source-provenance.json",
+        "notices/hero-car/source-license.txt",
+        "notices/hero-car/CarConcept-LICENSE.md",
+        "notices/hero-car/CarConcept-trademark.txt",
+        "notices/hero-car/original-metadata.json"
+      ]
+    },
+    {
+      "id": "hero-hand",
+      "title": "Hand",
+      "creator": "Artec Group inc. / Artec 3D",
+      "source_url": "https://www.artec3d.com/3d-models/hand",
+      "license": "CC BY 3.0 (archive-supplied grant)",
+      "license_url": "https://creativecommons.org/licenses/by/3.0/",
+      "changes": "Quadric decimation from 800000 to 50000 triangles; scale, coordinate reflection, smooth normals and illustrative warm material",
+      "original_notice_text": "This 3D model by Artec Group inc. (www.artec3d.com) is licensed under the Creative Commons Attribution 3.0 Unported License. To view this license, visit http://creativecommons.org/licenses/by/3.0/ or send a letter to Creative Commons, 444 Castro Street, Suite 900, Mountain View, California, 94041, USA.\r\r\nPermissions beyond the scope of this license may be available at http://www.artec3d.com/contact/.\r\r\nBelow we provide you with a copy of Creative Commons Attribution 3.0 Unported License.\r\r\n------------------------\r\r\n\r\r\nLICENSE\r\r\n\r\r\nTHE WORK (AS DEFINED BELOW) IS PROVIDED UNDER THE TERMS OF THIS CREATIVE COMMONS PUBLIC LICENSE (\"CCPL\" OR \"LICENSE\"). THE WORK IS PROTECTED BY COPYRIGHT AND/OR OTHER APPLICABLE LAW. ANY USE OF THE WORK OTHER THAN AS AUTHORIZED UNDER THIS LICENSE OR COPYRIGHT LAW IS PROHIBITED.\r\r\nBY EXERCISING ANY RIGHTS TO THE WORK PROVIDED HERE, YOU ACCEPT AND AGREE TO BE BOUND BY THE TERMS OF THIS LICENSE. TO THE EXTENT THIS LICENSE MAY BE CONSIDERED TO BE A CONTRACT, THE LICENSOR GRANTS YOU THE RIGHTS CONTAINED HERE IN CONSIDERATION OF YOUR ACCEPTANCE OF SUCH TERMS AND CONDITIONS.\r\r\n1. Definitions\r\r\na.\t\"Adaptation\" means a work based upon the Work, or upon the Work and other pre-existing works, such as a translation, adaptation, derivative work, arrangement of music or other alterations of a literary or artistic work, or phonogram or performance and includes cinematographic adaptations or any other form in which the Work may be recast, transformed, or adapted including in any form recognizably derived from the original, except that a work that constitutes a Collection will not be considered an Adaptation for the purpose of this License. For the avoidance of doubt, where the Work is a musical work, performance or phonogram, the synchronization of the Work in timed-relation with a moving image (\"synching\") will be considered an Adaptation for the purpose of this License.\r\r\nb.\t\"Collection\" means a collection of literary or artistic works, such as encyclopedias and anthologies, or performances, phonograms or broadcasts, or other works or subject matter other than works listed in Section 1(f) below, which, by reason of the selection and arrangement of their contents, constitute intellectual creations, in which the Work is included in its entirety in unmodified form along with one or more other contributions, each constituting separate and independent works in themselves, which together are assembled into a collective whole. A work that constitutes a Collection will not be considered an Adaptation (as defined above) for the purposes of this License.\r\r\nc.\t\"Distribute\" means to make available to the public the original and copies of the Work or Adaptation, as appropriate, through sale or other transfer of ownership.\r\r\nd.\t\"Licensor\" means the individual, individuals, entity or entities that offer(s) the Work under the terms of this License.\r\r\ne.\t\"Original Author\" means, in the case of a literary or artistic work, the individual, individuals, entity or entities who created the Work or if no individual or entity can be identified, the publisher; and in addition (i) in the case of a performance the actors, singers, musicians, dancers, and other persons who act, sing, deliver, declaim, play in, interpret or otherwise perform literary or artistic works or expressions of folklore; (ii) in the case of a phonogram the producer being the person or legal entity who first fixes the sounds of a performance or other sounds; and, (iii) in the case of broadcasts, the organization that transmits the broadcast.\r\r\nf.\t\"Work\" means the literary and/or artistic work offered under the terms of this License including without limitation any production in the literary, scientific and artistic domain, whatever may be the mode or form of its expression including digital form, such as a book, pamphlet and other writing; a lecture, address, sermon or other work of the same nature; a dramatic or dramatico-musical work; a choreographic work or entertainment in dumb show; a musical composition with or without words; a cinematographic work to which are assimilated works expressed by a process analogous to cinematography; a work of drawing, painting, architecture, sculpture, engraving or lithography; a photographic work to which are assimilated works expressed by a process analogous to photography; a work of applied art; an illustration, map, plan, sketch or three-dimensional work relative to geography, topography, architecture or science; a performance; a broadcast; a phonogram; a compilation of data to the extent it is protected as a copyrightable work; or a work performed by a variety or circus performer to the extent it is not otherwise considered a literary or artistic work.\r\r\ng.\t\"You\" means an individual or entity exercising rights under this License who has not previously violated the terms of this License with respect to the Work, or who has received express permission from the Licensor to exercise rights under this License despite a previous violation.\r\r\nh.\t\"Publicly Perform\" means to perform public recitations of the Work and to communicate to the public those public recitations, by any means or process, including by wire or wireless means or public digital performances; to make available to the public Works in such a way that members of the public may access these Works from a place and at a place individually chosen by them; to perform the Work to the public by any means or process and the communication to the public of the performances of the Work, including by public digital performance; to broadcast and rebroadcast the Work by any means including signs, sounds or images.\r\r\ni.\t\"Reproduce\" means to make copies of the Work by any means including without limitation by sound or visual recordings and the right of fixation and reproducing fixations of the Work, including storage of a protected performance or phonogram in digital form or other electronic medium.\r\r\n2. Fair Dealing Rights. Nothing in this License is intended to reduce, limit, or restrict any uses free from copyright or rights arising from limitations or exceptions that are provided for in connection with the copyright protection under copyright law or other applicable laws.\r\r\n3. License Grant. Subject to the terms and conditions of this License, Licensor hereby grants You a worldwide, royalty-free, non-exclusive, perpetual (for the duration of the applicable copyright) license to exercise the rights in the Work as stated below:\r\r\na.\tto Reproduce the Work, to incorporate the Work into one or more Collections, and to Reproduce the Work as incorporated in the Collections;\r\r\nb.\tto create and Reproduce Adaptations provided that any such Adaptation, including any translation in any medium, takes reasonable steps to clearly label, demarcate or otherwise identify that changes were made to the original Work. For example, a translation could be marked \"The original work was translated from English to Spanish,\" or a modification could indicate \"The original work has been modified.\";\r\r\nc.\tto Distribute and Publicly Perform the Work including as incorporated in Collections; and,\r\r\nd.\tto Distribute and Publicly Perform Adaptations.\r\r\ne.\tFor the avoidance of doubt:\r\r\ni.\tNon-waivable Compulsory License Schemes. In those jurisdictions in which the right to collect royalties through any statutory or compulsory licensing scheme cannot be waived, the Licensor reserves the exclusive right to collect such royalties for any exercise by You of the rights granted under this License;\r\r\nii.\tWaivable Compulsory License Schemes. In those jurisdictions in which the right to collect royalties through any statutory or compulsory licensing scheme can be waived, the Licensor waives the exclusive right to collect such royalties for any exercise by You of the rights granted under this License; and,\r\r\niii.\tVoluntary License Schemes. The Licensor waives the right to collect royalties, whether individually or, in the event that the Licensor is a member of a collecting society that administers voluntary licensing schemes, via that society, from any exercise by You of the rights granted under this License.\r\r\nThe above rights may be exercised in all media and formats whether now known or hereafter devised. The above rights include the right to make such modifications as are technically necessary to exercise the rights in other media and formats. Subject to Section 8(f), all rights not expressly granted by Licensor are hereby reserved.\r\r\n4. Restrictions. The license granted in Section 3 above is expressly made subject to and limited by the following restrictions:\r\r\na.\tYou may Distribute or Publicly Perform the Work only under the terms of this License. You must include a copy of, or the Uniform Resource Identifier (URI) for, this License with every copy of the Work You Distribute or Publicly Perform. You may not offer or impose any terms on the Work that restrict the terms of this License or the ability of the recipient of the Work to exercise the rights granted to that recipient under the terms of the License. You may not sublicense the Work. You must keep intact all notices that refer to this License and to the disclaimer of warranties with every copy of the Work You Distribute or Publicly Perform. When You Distribute or Publicly Perform the Work, You may not impose any effective technological measures on the Work that restrict the ability of a recipient of the Work from You to exercise the rights granted to that recipient under the terms of the License. This Section 4(a) applies to the Work as incorporated in a Collection, but this does not require the Collection apart from the Work itself to be made subject to the terms of this License. If You create a Collection, upon notice from any Licensor You must, to the extent practicable, remove from the Collection any credit as required by Section 4(b), as requested. If You create an Adaptation, upon notice from any Licensor You must, to the extent practicable, remove from the Adaptation any credit as required by Section 4(b), as requested.\r\r\nb.\tIf You Distribute, or Publicly Perform the Work or any Adaptations or Collections, You must, unless a request has been made pursuant to Section 4(a), keep intact all copyright notices for the Work and provide, reasonable to the medium or means You are utilizing: (i) the name of the Original Author (or pseudonym, if applicable) if supplied, and/or if the Original Author and/or Licensor designate another party or parties (e.g., a sponsor institute, publishing entity, journal) for attribution (\"Attribution Parties\") in Licensor's copyright notice, terms of service or by other reasonable means, the name of such party or parties; (ii) the title of the Work if supplied; (iii) to the extent reasonably practicable, the URI, if any, that Licensor specifies to be associated with the Work, unless such URI does not refer to the copyright notice or licensing information for the Work; and (iv) , consistent with Section 3(b), in the case of an Adaptation, a credit identifying the use of the Work in the Adaptation (e.g., \"French translation of the Work by Original Author,\" or \"Screenplay based on original Work by Original Author\"). The credit required by this Section 4 (b) may be implemented in any reasonable manner; provided, however, that in the case of a Adaptation or Collection, at a minimum such credit will appear, if a credit for all contributing authors of the Adaptation or Collection appears, then as part of these credits and in a manner at least as prominent as the credits for the other contributing authors. For the avoidance of doubt, You may only use the credit required by this Section for the purpose of attribution in the manner set out above and, by exercising Your rights under this License, You may not implicitly or explicitly assert or imply any connection with, sponsorship or endorsement by the Original Author, Licensor and/or Attribution Parties, as appropriate, of You or Your use of the Work, without the separate, express prior written permission of the Original Author, Licensor and/or Attribution Parties.\r\r\nc.\tExcept as otherwise agreed in writing by the Licensor or as may be otherwise permitted by applicable law, if You Reproduce, Distribute or Publicly Perform the Work either by itself or as part of any Adaptations or Collections, You must not distort, mutilate, modify or take other derogatory action in relation to the Work which would be prejudicial to the Original Author's honor or reputation. Licensor agrees that in those jurisdictions (e.g. Japan), in which any exercise of the right granted in Section 3(b) of this License (the right to make Adaptations) would be deemed to be a distortion, mutilation, modification or other derogatory action prejudicial to the Original Author's honor and reputation, the Licensor will waive or not assert, as appropriate, this Section, to the fullest extent permitted by the applicable national law, to enable You to reasonably exercise Your right under Section 3(b) of this License (right to make Adaptations) but not otherwise.\r\r\n5. Representations, Warranties and Disclaimer\r\r\nUNLESS OTHERWISE MUTUALLY AGREED TO BY THE PARTIES IN WRITING, LICENSOR OFFERS THE WORK AS-IS AND MAKES NO REPRESENTATIONS OR WARRANTIES OF ANY KIND CONCERNING THE WORK, EXPRESS, IMPLIED, STATUTORY OR OTHERWISE, INCLUDING, WITHOUT LIMITATION, WARRANTIES OF TITLE, MERCHANTIBILITY, FITNESS FOR A PARTICULAR PURPOSE, NONINFRINGEMENT, OR THE ABSENCE OF LATENT OR OTHER DEFECTS, ACCURACY, OR THE PRESENCE OF ABSENCE OF ERRORS, WHETHER OR NOT DISCOVERABLE. SOME JURISDICTIONS DO NOT ALLOW THE EXCLUSION OF IMPLIED WARRANTIES, SO SUCH EXCLUSION MAY NOT APPLY TO YOU.\r\r\n6. Limitation on Liability. EXCEPT TO THE EXTENT REQUIRED BY APPLICABLE LAW, IN NO EVENT WILL LICENSOR BE LIABLE TO YOU ON ANY LEGAL THEORY FOR ANY SPECIAL, INCIDENTAL, CONSEQUENTIAL, PUNITIVE OR EXEMPLARY DAMAGES ARISING OUT OF THIS LICENSE OR THE USE OF THE WORK, EVEN IF LICENSOR HAS BEEN ADVISED OF THE POSSIBILITY OF SUCH DAMAGES.\r\r\n7. Termination\r\r\na.\tThis License and the rights granted hereunder will terminate automatically upon any breach by You of the terms of this License. Individuals or entities who have received Adaptations or Collections from You under this License, however, will not have their licenses terminated provided such individuals or entities remain in full compliance with those licenses. Sections 1, 2, 5, 6, 7, and 8 will survive any termination of this License.\r\r\nb.\tSubject to the above terms and conditions, the license granted here is perpetual (for the duration of the applicable copyright in the Work). Notwithstanding the above, Licensor reserves the right to release the Work under different license terms or to stop distributing the Work at any time; provided, however that any such election will not serve to withdraw this License (or any other license that has been, or is required to be, granted under the terms of this License), and this License will continue in full force and effect unless terminated as stated above.\r\r\n8. Miscellaneous\r\r\na.\tEach time You Distribute or Publicly Perform the Work or a Collection, the Licensor offers to the recipient a license to the Work on the same terms and conditions as the license granted to You under this License.\r\r\nb.\tEach time You Distribute or Publicly Perform an Adaptation, Licensor offers to the recipient a license to the original Work on the same terms and conditions as the license granted to You under this License.\r\r\nc.\tIf any provision of this License is invalid or unenforceable under applicable law, it shall not affect the validity or enforceability of the remainder of the terms of this License, and without further action by the parties to this agreement, such provision shall be reformed to the minimum extent necessary to make such provision valid and enforceable.\r\r\nd.\tNo term or provision of this License shall be deemed waived and no breach consented to unless such waiver or consent shall be in writing and signed by the party to be charged with such waiver or consent.\r\r\ne.\tThis License constitutes the entire agreement between the parties with respect to the Work licensed here. There are no understandings, agreements or representations with respect to the Work not specified here. Licensor shall not be bound by any additional provisions that may appear in any communication from You. This License may not be modified without the mutual written agreement of the Licensor and You.\r\r\nf.\tThe rights granted under, and the subject matter referenced, in this License were drafted utilizing the terminology of the Berne Convention for the Protection of Literary and Artistic Works (as amended on September 28, 1979), the Rome Convention of 1961, the WIPO Copyright Treaty of 1996, the WIPO Performances and Phonograms Treaty of 1996 and the Universal Copyright Convention (as revised on July 24, 1971). These rights and subject matter take effect in the relevant jurisdiction in which the License terms are sought to be enforced according to the corresponding provisions of the implementation of those treaty provisions in the applicable national law. If the standard suite of rights granted under applicable copyright law includes additional rights not granted under this License, such additional rights are deemed to be included in the License; this License is not intended to restrict the license of any rights under applicable law.\r\r\n\r\r\n\r\r\n",
+      "source_sha256": "66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109",
+      "output_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+      "resource": "RerunXR/Brand/HandCaptureRig",
+      "recording_ids": [
+        "hocap"
+      ],
+      "rights": {
+        "id": "hero-hand",
+        "resource": "RerunXR/Brand/HandCaptureRig",
+        "recording_ids": [
+          "hocap"
+        ],
+        "source_sha256": "66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109",
+        "output_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+        "source_archive_sha256": "5ca94832cd2963f22e697401bff79d83384bcf93e6c585fff2e96aced0fb2a8f",
+        "source_files_sha256": null,
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "CC BY 3.0 (archive-supplied grant)",
+        "notice_file": "assets/hero-hand/data-notice.json",
+        "evidence_sha256": "9d06248f144c179280ff011d7f2c95e22b17dec68db0901c39c4778a19b023d3",
+        "publisher_evidence": [
+          {
+            "file": "assets/hero-hand/source-provenance.json",
+            "sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1"
+          },
+          {
+            "file": "assets/hero-hand/source-license.txt",
+            "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+          },
+          {
+            "file": "assets/hero-hand/original-archive-license.txt",
+            "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+          }
+        ],
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
+        ]
+      },
+      "original_notice_files": [
+        "notices/hero-hand/data-notice.json",
+        "notices/hero-hand/source-provenance.json",
+        "notices/hero-hand/source-license.txt",
+        "notices/hero-hand/original-archive-license.txt"
+      ]
+    },
+    {
+      "id": "hero-mri",
+      "title": "MRI scanner",
+      "creator": "Innerscene",
+      "source_url": "https://www.innerscene.com/api/library/mri-scanner-d575e68d/download",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "changes": "Original source geometry converted to bounded presentation mesh; authored illustrative scale.",
+      "original_notice_text": "MRI scanner by Innerscene. CC0 1.0 Universal.\nhttps://creativecommons.org/publicdomain/zero/1.0/\nhttps://www.innerscene.com/tools/library/3d-parts/mri-scanner-d575e68d\n",
+      "source_sha256": "2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0",
+      "output_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
+      "resource": "RerunXR/Brand/MriScanner",
+      "recording_ids": [
+        "openneuro-mri"
+      ],
+      "rights": {
+        "id": "hero-mri",
+        "resource": "RerunXR/Brand/MriScanner",
+        "recording_ids": [
+          "openneuro-mri"
+        ],
+        "source_sha256": "2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0",
+        "output_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
+        "source_archive_sha256": null,
+        "source_files_sha256": null,
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "CC0-1.0",
+        "notice_file": "assets/hero-mri/data-notice.json",
+        "evidence_sha256": "1b5eb3b2bea6508e2831861e419682ae5f3357a3362d4a0924fec3afc591b544",
+        "publisher_evidence": [
+          {
+            "file": "assets/hero-mri/source-provenance.json",
+            "sha256": "82e1dd20990583c2f2bf2a262084505cf97f90f6fad60c4c0790ec37a70f659b"
+          },
+          {
+            "file": "assets/hero-mri/source-license.txt",
+            "sha256": "0cea46ecee64a0c5b697ac33796b51aeddb2c711b58f7bfe20bb3302ba684084"
+          }
+        ],
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
+        ]
+      },
+      "original_notice_files": [
+        "notices/hero-mri/data-notice.json",
+        "notices/hero-mri/source-provenance.json",
+        "notices/hero-mri/source-license.txt"
+      ]
+    },
+    {
+      "id": "hero-camera",
+      "title": "Compact camera",
+      "creator": "Innerscene",
+      "source_url": "https://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "changes": "Coordinate reflection and illustrative scale; two indexed subdivision rounds; source UV base-colour sampled to vertices; optical glass given opaque dark-blue illustrative finish; source smooth normals retained",
+      "original_notice_text": "Compact camera by Innerscene. CC0 1.0 Universal.\nhttps://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504\nhttps://creativecommons.org/publicdomain/zero/1.0/\n",
+      "source_sha256": "4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102",
+      "output_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+      "resource": "RerunXR/Brand/ReconstructionCamera",
+      "recording_ids": [
+        "mast3r-slam"
+      ],
+      "rights": {
+        "id": "hero-camera",
+        "resource": "RerunXR/Brand/ReconstructionCamera",
+        "recording_ids": [
+          "mast3r-slam"
+        ],
+        "source_sha256": "4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102",
+        "output_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+        "source_archive_sha256": null,
+        "source_files_sha256": null,
+        "copyright_license_identified": true,
+        "distribution_cleared": true,
+        "source_license": "CC0-1.0",
+        "notice_file": "assets/hero-camera/data-notice.json",
+        "evidence_sha256": "57b7267270e9a2ff4c1d0a247cb9b44432ae7e450b90e62df37d03ce4679ceb9",
+        "publisher_evidence": [
+          {
+            "file": "assets/hero-camera/source-provenance.json",
+            "sha256": "ece92d0dc851da318fd86433fd886d44e9feaadd4c8d05e06542722047459665"
+          },
+          {
+            "file": "assets/hero-camera/source-license.txt",
+            "sha256": "d596e8c3f2e01355234efe5e697abf347bd863ec240a293f9f78cad21a693b69"
+          },
+          {
+            "file": "assets/hero-camera/official-source-page.html",
+            "sha256": "2936e4ff9be2a3686da62cad8b086d970f28e1226e4d94f476564198e4c20fef"
+          }
+        ],
+        "conditions": [
+          "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+          "Keep data/model grants separate from the application MIT licence."
+        ]
+      },
+      "original_notice_files": [
+        "notices/hero-camera/data-notice.json",
+        "notices/hero-camera/source-provenance.json",
+        "notices/hero-camera/source-license.txt",
+        "notices/hero-camera/official-source-page.html"
       ]
     }
   ],
   "files": [
     {
-      "path": "notices/go2-moving/rights-pending.json",
-      "bytes": 208,
-      "sha256": "2fc6875a150a87f6c47ff1339acc22d7f89a1abf24259b4797fef96f2da49d17"
+      "path": "notices/go2-moving/data-notice.json",
+      "bytes": 13563,
+      "sha256": "f6151f8a19482e58f4119ccdb2e54bbdc4890aaef01b359752a0dcffc0e0649a"
     },
     {
-      "path": "notices/aist/data-notice.json",
-      "bytes": 961,
-      "sha256": "dac459d240ced6c706f8250dfc0ed0d79b33b93e30024666c4d4dc832edc05aa"
+      "path": "notices/go2-moving/source-repository-LICENSE.txt",
+      "bytes": 745,
+      "sha256": "ab463ad5ae0dcd7a4fc55871e64d061d6b40ceffe3faaa2b7037e08b2b28b21f"
     },
     {
-      "path": "notices/aist/official-license-page.html",
-      "bytes": 105620,
-      "sha256": "0f58a3d218c83ecf5cfa96e0f7538ed536ceadf73f21fbf7d0f975d19ec09f1c"
+      "path": "notices/go2-moving/source-lfs-pointer.txt",
+      "bytes": 134,
+      "sha256": "4f76e8fab85e8faea50ac4e38e89ee3bcbf77041faa0f5df54ff51c11e3f5a6b"
     },
     {
-      "path": "notices/pandaset/data-notice.json",
-      "bytes": 6201,
-      "sha256": "99b9ed4fcb923a1d9f8b49057fd5b15d7d49af0a209c285b09e5f535156d39a3"
+      "path": "notices/go2-moving/repository-license-basis.json",
+      "bytes": 3843,
+      "sha256": "9a30e9f9239b1270a032c2c9791d325dc7545265595af3aa23845d46220ebcb5"
     },
     {
-      "path": "notices/pandaset/source-license.txt",
-      "bytes": 5507,
-      "sha256": "b198d2cb6ce184a0cc586ffd4513dd7e9060b0e10686b94768c845f8b94cdcf7"
+      "path": "notices/go2-moving/Apache-2.0.txt",
+      "bytes": 10850,
+      "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+    },
+    {
+      "path": "notices/ur5-hanoi/data-notice.json",
+      "bytes": 1974,
+      "sha256": "837deffac02146271308b7d584cd327c4cf39a51fbe29f72c6310877bd58356f"
+    },
+    {
+      "path": "notices/ur5-hanoi/source-card.md",
+      "bytes": 109913,
+      "sha256": "10b9870d041a824009449a46e7d2c2bb774b4f2426ba98292a4c529840be9964"
+    },
+    {
+      "path": "notices/nuscenes/data-notice.json",
+      "bytes": 9893,
+      "sha256": "b52e20482ae3408ce8eac2b0a99e0c57e55cad5e062dbc5f7172200983f56e1a"
+    },
+    {
+      "path": "notices/nuscenes/official-terms.js",
+      "bytes": 11269,
+      "sha256": "16004e67a806af07ef913d269de0f2a835476b25fa1c585642f1fa1fe1bfeedf"
+    },
+    {
+      "path": "notices/nuscenes/terms-extraction.json",
+      "bytes": 8832,
+      "sha256": "105165bc4bf54072f58d4134ef4c0cbb806945cc34ffc99a2dd33b59990dedba"
+    },
+    {
+      "path": "notices/nuscenes/metadata-rights-review.json",
+      "bytes": 2131,
+      "sha256": "505c9daa22e8e9093dd834c03417d6f0b72a39df1cb5d6bf9b7c9ad9401e5391"
     },
     {
       "path": "notices/hocap/data-notice.json",
-      "bytes": 957,
-      "sha256": "dd43d0c80c120bedef60fd9423d9ab5823416ecc2d3dc1393f0b686a2b723aac"
+      "bytes": 1386,
+      "sha256": "57a625fa809be9cfbead606bba2f5f40180272708ba0263edc014aa6d83770f2"
     },
     {
       "path": "notices/hocap/official-license-page.html",
@@ -256,8 +1079,8 @@
     },
     {
       "path": "notices/openneuro-mri/data-notice.json",
-      "bytes": 1500,
-      "sha256": "4b0e192ea25b32d26b7d2052d6336f0f167580ef918f370fcae953ece0fe4c2d"
+      "bytes": 1605,
+      "sha256": "3118c5219f3aa31dc1e5945008cf177aad6e4f159982bd78dd1a57d0ce76cb70"
     },
     {
       "path": "notices/openneuro-mri/source-license.json",
@@ -265,9 +1088,149 @@
       "sha256": "5a4b7bd031bbf57fdab310b99d2327f7338e285baad42f953a59d9c9c4d5df33"
     },
     {
-      "path": "notices/mast3r-slam/rights-pending.json",
-      "bytes": 218,
-      "sha256": "53ced3dd7038e172fa6869338418d848e018e53d366322d420d06ca30bc720a0"
+      "path": "notices/mast3r-slam/data-notice.json",
+      "bytes": 739,
+      "sha256": "5d7ceee1f1803a392e7b8dee3a4af248f7ab6434f8427b13e9ca34b020293e40"
+    },
+    {
+      "path": "notices/hero-go2/data-notice.json",
+      "bytes": 3381,
+      "sha256": "2911e050076539d1eae06a56bc40cdeaddbda68024a45fadeedb3b194e612612"
+    },
+    {
+      "path": "notices/hero-go2/source-provenance.json",
+      "bytes": 1572,
+      "sha256": "f640ca51b30f777ef3b6c80a7e21b3d1e16a904f8515aacdf30d6726926973c7"
+    },
+    {
+      "path": "notices/hero-go2/source-license.txt",
+      "bytes": 1558,
+      "sha256": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d"
+    },
+    {
+      "path": "notices/hero-workbench/data-notice.json",
+      "bytes": 9152,
+      "sha256": "075e58485483fede6de0c4e32ab7a7bc0e6c842dd178177095dfcb3e97504f6c"
+    },
+    {
+      "path": "notices/hero-workbench/source-provenance.json",
+      "bytes": 6364,
+      "sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e"
+    },
+    {
+      "path": "notices/hero-workbench/source-license.txt",
+      "bytes": 3007,
+      "sha256": "67d90bdc966b348fb68b7cafccc3a7cc5ef7f70b1c119ee1df7909121f54d623"
+    },
+    {
+      "path": "notices/hero-workbench/ur5e-official-source-pins.json",
+      "bytes": 2283,
+      "sha256": "48d42fe5d15071c40b94525254adea658387d6f70ffd1d5091ce9f3daf0363f8"
+    },
+    {
+      "path": "notices/hero-workbench/ur5e-official-LICENSE.txt",
+      "bytes": 1459,
+      "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8"
+    },
+    {
+      "path": "notices/hero-workbench/robotiq-2f85-source-pins.json",
+      "bytes": 1875,
+      "sha256": "e6a3a2c2e6253fc2c8f87371474ca0b818b9da8145433897c7cd547c7d39cc08"
+    },
+    {
+      "path": "notices/hero-workbench/robotiq-2f85-LICENSE.txt",
+      "bytes": 1297,
+      "sha256": "3d5edd18d1e22a17666e9bb84270171ed5ac90b192d24e0177fd171708ea2316"
+    },
+    {
+      "path": "notices/hero-workbench/robotiq-source-README.md",
+      "bytes": 1367,
+      "sha256": "a10f34027d417f8f7b9102b74b42976031f0246f3090444728ab322bc4632aaf"
+    },
+    {
+      "path": "notices/hero-car/data-notice.json",
+      "bytes": 2411,
+      "sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe"
+    },
+    {
+      "path": "notices/hero-car/source-provenance.json",
+      "bytes": 1413,
+      "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+    },
+    {
+      "path": "notices/hero-car/source-license.txt",
+      "bytes": 1237,
+      "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+    },
+    {
+      "path": "notices/hero-car/CarConcept-LICENSE.md",
+      "bytes": 943,
+      "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
+    },
+    {
+      "path": "notices/hero-car/CarConcept-trademark.txt",
+      "bytes": 589,
+      "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
+    },
+    {
+      "path": "notices/hero-car/original-metadata.json",
+      "bytes": 1334,
+      "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+    },
+    {
+      "path": "notices/hero-hand/data-notice.json",
+      "bytes": 18550,
+      "sha256": "9d06248f144c179280ff011d7f2c95e22b17dec68db0901c39c4778a19b023d3"
+    },
+    {
+      "path": "notices/hero-hand/source-provenance.json",
+      "bytes": 1270,
+      "sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1"
+    },
+    {
+      "path": "notices/hero-hand/source-license.txt",
+      "bytes": 17471,
+      "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+    },
+    {
+      "path": "notices/hero-hand/original-archive-license.txt",
+      "bytes": 17471,
+      "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+    },
+    {
+      "path": "notices/hero-mri/data-notice.json",
+      "bytes": 945,
+      "sha256": "1b5eb3b2bea6508e2831861e419682ae5f3357a3362d4a0924fec3afc591b544"
+    },
+    {
+      "path": "notices/hero-mri/source-provenance.json",
+      "bytes": 323,
+      "sha256": "82e1dd20990583c2f2bf2a262084505cf97f90f6fad60c4c0790ec37a70f659b"
+    },
+    {
+      "path": "notices/hero-mri/source-license.txt",
+      "bytes": 168,
+      "sha256": "0cea46ecee64a0c5b697ac33796b51aeddb2c711b58f7bfe20bb3302ba684084"
+    },
+    {
+      "path": "notices/hero-camera/data-notice.json",
+      "bytes": 1075,
+      "sha256": "57b7267270e9a2ff4c1d0a247cb9b44432ae7e450b90e62df37d03ce4679ceb9"
+    },
+    {
+      "path": "notices/hero-camera/source-provenance.json",
+      "bytes": 1118,
+      "sha256": "ece92d0dc851da318fd86433fd886d44e9feaadd4c8d05e06542722047459665"
+    },
+    {
+      "path": "notices/hero-camera/source-license.txt",
+      "bytes": 174,
+      "sha256": "d596e8c3f2e01355234efe5e697abf347bd863ec240a293f9f78cad21a693b69"
+    },
+    {
+      "path": "notices/hero-camera/official-source-page.html",
+      "bytes": 52897,
+      "sha256": "2936e4ff9be2a3686da62cad8b086d970f28e1226e4d94f476564198e4c20fef"
     }
   ]
 }

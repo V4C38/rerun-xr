@@ -83,6 +83,7 @@ class Program {
 }
 '''.replace('/*LIST*/', show_list).replace('/*DETAIL*/', show_detail))
 
+    @unittest.skipUnless((STREAMING / "data-notices.json").is_file(), "Private recording notices are generated during APK materialization")
     def test_all_six_runtime_credits_preserve_original_notice_and_rights(self):
         runtime = json.loads((APP / 'Resources/RerunXR/Examples/DataCredits.json').read_text())
         packaged = json.loads((STREAMING / 'data-notices.json').read_text())

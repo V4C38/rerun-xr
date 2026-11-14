@@ -15,10 +15,11 @@ namespace RerunXR.Client.Connectivity
 {
     /// <summary>Unity Mono ignores ClientWebSocket's certificate callback. Own TLS
     /// per connection, then delegate masking/framing to the standard WebSocket.</summary>
-    internal static class PinnedWebSocket
+    public static class PinnedWebSocket
     {
-        internal static async Task<WebSocket> ConnectAsync(ConnectionCredentials credentials, CancellationToken cancellation)
+        public static async Task<WebSocket> ConnectAsync(ConnectionCredentials credentials, CancellationToken cancellation, string path="/rerun-xr")
         {
+            if(path!="/rerun-xr"&&path!="/go2-camera")throw new ArgumentException("Unsupported authenticated socket path",nameof(path));
             var client = new TcpClient();
             SslStream? tls = null;
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
@@ -34,7 +35,7 @@ namespace RerunXR.Client.Connectivity
                 var nonce = new byte[16];
                 using (var random = RandomNumberGenerator.Create()) random.GetBytes(nonce);
                 var key = Convert.ToBase64String(nonce);
-                var request = Encoding.ASCII.GetBytes("GET /rerun-xr HTTP/1.1\r\nHost: " + credentials.Endpoint.Authority +
+                var request = Encoding.ASCII.GetBytes("GET "+path+" HTTP/1.1\r\nHost: " + credentials.Endpoint.Authority +
                     "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n");
                 await tls.WriteAsync(request, 0, request.Length, deadline.Token).ConfigureAwait(false);
                 // Read no bytes beyond the upgrade boundary: any first frame must

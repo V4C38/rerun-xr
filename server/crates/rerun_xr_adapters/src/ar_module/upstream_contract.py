@@ -46,6 +46,24 @@ def main() -> int:
     module._previews._odometry = lambda: SimpleNamespace(position=(0., 0., 0.))
     precise_points = [(i / 499 * 1.2345678901234567, math.sin(i / 499) * .012345678901234567, 0.) for i in range(500)]
     module._previews._planner = SimpleNamespace(plan=lambda *_: precise_points)
+    from dimos.msgs.geometry_msgs.PoseStamped import PoseStamped
+    from dimos.msgs.nav_msgs.Path import Path as RobotPath
+    publish_goal = module.goal_request.publish
+
+    def native_goal(goal):
+        publish_goal(goal)
+        # Simulated native feedback enters the real coordinator, route encoder,
+        # and WebSocket publisher so the concurrent-draft oracle observes actual
+        # following_path rather than merely a submitted active_goal record.
+        asyncio.run_coroutine_threadsafe(module.handle_path(RobotPath(
+            ts=time.time(), frame_id="odom", poses=[
+                PoseStamped(position=[0., 0., 0.]),
+                PoseStamped(position=[goal.x, goal.y, goal.z],
+                            orientation=[goal.orientation.x, goal.orientation.y,
+                                         goal.orientation.z, goal.orientation.w]),
+            ])), harness.loop)
+
+    module.goal_request.publish = native_goal
     observations = {"replays": 0, "large_route": False, "pongs": 0}
 
     async def traffic():
@@ -93,18 +111,18 @@ def main() -> int:
         )
         if result.returncode:
             return result.returncode
-        assert len(goals) == 1, f"Expected exactly one native goal, got {len(goals)}"
-        goal = goals[0]
-        assert abs(goal.x - 1.0) < 1e-9 and abs(goal.y - 2.0) < 1e-9
-        assert abs(goal.yaw - 0.5) < 1e-9
-        assert stops, "Explicit Stop never reached the native stop port"
+        assert len(goals) == 2, f"Expected exactly two explicit confirmations, got {len(goals)} native goals"
+        for goal in goals:
+            assert abs(goal.x - 1.0) < 1e-9 and abs(goal.y - 2.0) < 1e-9
+            assert abs(goal.yaw - 0.5) < 1e-9
+        assert len(stops) >= 2, "Owned retirement and owner shutdown must both reach native Stop"
         assert module._interaction_controller.state.active_goal is None
         assert observations["large_route"], "High-precision route never exercised real multipart encoding"
         assert observations["replays"] > 0, "Production immutable asset retransmission was not exercised"
         assert observations["pongs"] > 0, "Real control ping/pongs were not exercised"
         if traffic_task.done():
             traffic_task.result()
-        print("Unchanged ARModule contract passed: one native goal, bounded authority, Stop delivered, " + json.dumps(observations))
+        print("Unchanged ARModule contract passed: two explicit native goals, bounded authority, passive retirement preserved motion, owned retirement/Stop delivered, " + json.dumps(observations))
         return 0
     finally:
         traffic_task.cancel()

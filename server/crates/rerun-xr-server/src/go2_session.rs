@@ -7,7 +7,7 @@ use rerun_xr_ingest::{StoreHub, go2_source::Go2Source, live::owner::LiveSourceHa
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     sync::{
         Arc, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
@@ -17,6 +17,12 @@ use std::{
 use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StopScope {
+    Owned,
+    Global,
+}
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
@@ -42,6 +48,86 @@ pub struct Request {
     pub candidate_id: Option<String>,
     #[serde(default)]
     pub visible: Option<bool>,
+    #[serde(default)]
+    pub stop_scope: Option<StopScope>,
+    #[serde(default)]
+    pub epoch: Option<String>,
+    #[serde(default)]
+    pub stop_id: Option<String>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PoseAgreementKey {
+    store: String,
+    reference: String,
+    proxy_reconnects: u64,
+    backend_generation: u64,
+    interaction_epoch: String,
+    xy_correction_bits: u64,
+}
+#[derive(Clone, Copy, Debug)]
+struct PoseSample {
+    time: f64,
+    position: [f64; 3],
+    yaw: f64,
+}
+#[derive(Clone, Default)]
+struct PoseAgreement {
+    key: Option<PoseAgreementKey>,
+    ar: VecDeque<PoseSample>,
+    native: VecDeque<PoseSample>,
+}
+impl PoseAgreement {
+    fn observe(
+        &mut self,
+        now: f64,
+        key: PoseAgreementKey,
+        ar: PoseSample,
+        native: PoseSample,
+    ) -> Result<()> {
+        if self.key.as_ref() != Some(&key) {
+            *self = Self {
+                key: Some(key),
+                ..Default::default()
+            };
+        }
+        ensure!(
+            [ar, native]
+                .iter()
+                .all(|sample| sample.time.is_finite() && (now - sample.time).abs() <= 0.5),
+            "Pose agreement requires fresh samples"
+        );
+        for (history, sample) in [(&mut self.ar, ar), (&mut self.native, native)] {
+            history.retain(|old| (now - old.time).abs() <= 0.5);
+            // The actual AR measurement/Rerun row timestamp identifies a sample.
+            // Polling an unchanged sample must never refresh its agreement age.
+            if !history.iter().any(|old| old.time == sample.time) {
+                history.push_back(sample);
+            }
+            while history.len() > 16 {
+                history.pop_front();
+            }
+        }
+        let position_matches = |a: &PoseSample, b: &PoseSample| {
+            (a.time - b.time).abs() <= 0.5 && distance(a.position, b.position) <= 0.15
+        };
+        let matches = |a: &PoseSample, b: &PoseSample| {
+            position_matches(a, b)
+                && (a.yaw - b.yaw).sin().atan2((a.yaw - b.yaw).cos()).abs() <= 10f64.to_radians()
+        };
+        // At least one end of the join must be a latest observation. An old-old
+        // match cannot grandfather two unrelated new poses into a ready binding.
+        ensure!(
+            self.native.iter().any(|old| position_matches(&ar, old))
+                || self.ar.iter().any(|old| position_matches(old, &native)),
+            "ARModule/Rerun pose mismatch; check configured same-stack/frame binding"
+        );
+        ensure!(
+            self.native.iter().any(|old| matches(&ar, old))
+                || self.ar.iter().any(|old| matches(old, &native)),
+            "ARModule/Rerun heading mismatch"
+        );
+        Ok(())
+    }
 }
 #[derive(Clone)]
 struct Binding {
@@ -56,6 +142,7 @@ struct Binding {
     ready: bool,
     reason: String,
     source: Option<Go2Source>,
+    pose_agreement: PoseAgreement,
 }
 impl Default for Binding {
     fn default() -> Self {
@@ -71,6 +158,55 @@ impl Default for Binding {
             ready: false,
             reason: "Waiting for current robot and Rerun data".into(),
             source: None,
+            pose_agreement: PoseAgreement::default(),
+        }
+    }
+}
+type PoseBindingProbe = (String, Go2Source, PoseAgreementKey, PoseSample, PoseSample);
+impl Binding {
+    fn apply_pose_probe(&mut self, now: f64, result: Result<PoseBindingProbe>) {
+        let result = result.and_then(|(store, source, key, ar, native)| {
+            self.pose_agreement.observe(now, key, ar, native)?;
+            Ok((store, source))
+        });
+        match result {
+            Ok((store, source)) => {
+                if self.store.as_ref().is_some_and(|old| old != &store) {
+                    self.generation = self.generation.saturating_add(1);
+                    self.pose_seen = None;
+                    self.lidar_seen = None;
+                    self.pose_advances = 0;
+                    self.lidar_advances = 0;
+                }
+                if self.pose_seen.is_none_or(|old| source.pose_time > old) {
+                    self.pose_advances = self.pose_advances.saturating_add(1);
+                    self.pose_seen = Some(source.pose_time);
+                }
+                if self.lidar_seen.is_none_or(|old| source.lidar_time > old) {
+                    self.lidar_advances = self.lidar_advances.saturating_add(1);
+                    self.lidar_seen = Some(source.lidar_time);
+                }
+                self.store = Some(store);
+                self.source = Some(source);
+                self.ready = self.pose_advances >= 2 && self.lidar_advances >= 2;
+                self.reason = if self.ready {
+                    String::new()
+                } else {
+                    "Waiting for continuing odometry and LiDAR samples".into()
+                };
+            }
+            Err(error) => {
+                if self.ready {
+                    self.generation = self.generation.saturating_add(1);
+                }
+                self.ready = false;
+                self.reason = error.to_string();
+                self.source = None;
+                self.pose_advances = 0;
+                self.lidar_advances = 0;
+                self.pose_seen = None;
+                self.lidar_seen = None;
+            }
         }
     }
 }
@@ -86,6 +222,7 @@ pub struct Service {
     live: LiveSourceHandle,
     binding: Mutex<Binding>,
     sessions: Mutex<Vec<Registration>>,
+    fallback_stops: tokio::sync::Mutex<BTreeSet<(u64, u64)>>,
     pub detector: Arc<tokio::sync::Mutex<Option<DetectorWorker>>>,
     detector_status: watch::Receiver<Value>,
     detector_cancel: CancellationToken,
@@ -113,6 +250,7 @@ impl Service {
             live,
             binding: Mutex::new(Binding::default()),
             sessions: Mutex::new(Vec::new()),
+            fallback_stops: tokio::sync::Mutex::new(BTreeSet::new()),
             detector: Arc::new(tokio::sync::Mutex::new(Some(worker))),
             detector_status,
             detector_cancel: CancellationToken::new(),
@@ -179,7 +317,8 @@ impl Service {
             .as_ref()
             .map(|h| h.odom_reference_id.clone())
             .unwrap_or_default();
-        let result = (|| -> Result<(String, Go2Source)> {
+        let now = crate::now();
+        let result = (|| -> Result<PoseBindingProbe> {
             ensure!(
                 snapshot.connected,
                 "ARModule disconnected; waiting for a fresh backend attachment"
@@ -216,7 +355,6 @@ impl Service {
                 })
                 .map(|(id, _)| id.to_string())
                 .collect::<Vec<_>>();
-            let now = crate::now();
             let mut eligible = Vec::new();
             let mut failures = Vec::new();
             for store in stores {
@@ -274,25 +412,41 @@ impl Service {
             let expected = self
                 .config
                 .map(native, hello.robot.odom_scale_correction_factor);
-            ensure!(
-                distance(ar, expected) <= 0.15,
-                "ARModule/Rerun pose mismatch; check configured same-stack/frame binding"
-            );
             let q: [f64; 4] = serde_json::from_value(pose["orientation"].clone())?;
             let yaw =
                 (2. * (q[3] * q[2] + q[0] * q[1])).atan2(1. - 2. * (q[1] * q[1] + q[2] * q[2]));
             let m = &source.root_from_base;
             let expected_yaw = m[4].atan2(m[0])
                 + self.config.ar_from_native[4].atan2(self.config.ar_from_native[0]);
-            ensure!(
-                (yaw - expected_yaw)
-                    .sin()
-                    .atan2((yaw - expected_yaw).cos())
-                    .abs()
-                    <= 10f64.to_radians(),
-                "ARModule/Rerun heading mismatch"
-            );
-            Ok((store, source))
+            let key = PoseAgreementKey {
+                store: store.clone(),
+                reference: reference.clone(),
+                proxy_reconnects: status.reconnects,
+                backend_generation: snapshot.generation,
+                interaction_epoch: snapshot
+                    .interaction
+                    .as_ref()
+                    .and_then(|s| s["epoch"].as_str())
+                    .unwrap_or_default()
+                    .to_owned(),
+                xy_correction_bits: hello.robot.odom_scale_correction_factor.to_bits(),
+            };
+            let native_sample = PoseSample {
+                time: source.pose_time as f64 * 1e-9,
+                position: expected,
+                yaw: expected_yaw,
+            };
+            Ok((
+                store,
+                source,
+                key,
+                PoseSample {
+                    time: ts,
+                    position: ar,
+                    yaw,
+                },
+                native_sample,
+            ))
         })();
         let mut binding = self.binding.lock().unwrap();
         let identity_changed =
@@ -306,45 +460,7 @@ impl Service {
             binding.pose_advances = 0;
             binding.lidar_advances = 0;
         }
-        match result {
-            Ok((store, source)) => {
-                if binding.store.as_ref().is_some_and(|old| old != &store) {
-                    binding.generation = binding.generation.saturating_add(1);
-                    binding.pose_seen = None;
-                    binding.lidar_seen = None;
-                    binding.pose_advances = 0;
-                    binding.lidar_advances = 0;
-                }
-                if binding.pose_seen.is_none_or(|old| source.pose_time > old) {
-                    binding.pose_advances = binding.pose_advances.saturating_add(1);
-                    binding.pose_seen = Some(source.pose_time);
-                }
-                if binding.lidar_seen.is_none_or(|old| source.lidar_time > old) {
-                    binding.lidar_advances = binding.lidar_advances.saturating_add(1);
-                    binding.lidar_seen = Some(source.lidar_time);
-                }
-                binding.store = Some(store);
-                binding.source = Some(source);
-                binding.ready = binding.pose_advances >= 2 && binding.lidar_advances >= 2;
-                binding.reason = if binding.ready {
-                    String::new()
-                } else {
-                    "Waiting for continuing odometry and LiDAR samples".into()
-                };
-            }
-            Err(error) => {
-                if binding.ready {
-                    binding.generation = binding.generation.saturating_add(1);
-                }
-                binding.ready = false;
-                binding.reason = error.to_string();
-                binding.source = None;
-                binding.pose_advances = 0;
-                binding.lidar_advances = 0;
-                binding.pose_seen = None;
-                binding.lidar_seen = None;
-            }
-        }
+        binding.apply_pose_probe(now, result);
     }
     pub async fn attach(self: &Arc<Self>, name: &str) -> Result<Controller> {
         let client = Arc::new(Mutex::new(
@@ -379,6 +495,39 @@ impl Service {
                 observer.stop().await.with_context(|| {
                     format!("Controller Stop failed ({error}); observer Stop also failed")
                 })
+            }
+        }
+    }
+    async fn fallback_owned_via(&self, proof: &Snapshot, channel: &Client) -> Result<()> {
+        let mut sent = self.fallback_stops.lock().await;
+        let key = (proof.generation, proof.motion_sequence);
+        if sent.contains(&key) {
+            return Ok(());
+        }
+        let current = channel.refresh_snapshot().await?;
+        ensure!(
+            fallback_owned_channel(proof, &current),
+            "No current own-motion proof for fallback retirement"
+        );
+        channel.stop().await?;
+        sent.insert(key);
+        while sent.len() > 256 {
+            sent.pop_first();
+        }
+        Ok(())
+    }
+    async fn retire_controller_owned(&self, client: &Client) -> Result<()> {
+        match client.retire_owned().await {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                let proof = client.snapshot();
+                if !teardown_needs_fallback(&proof) {
+                    return Err(error);
+                }
+                let monitor = self.monitor.lock().unwrap().clone();
+                self.fallback_owned_via(&proof, &monitor)
+                    .await
+                    .with_context(|| format!("Owned retirement failed: {error:#}"))
             }
         }
     }
@@ -495,6 +644,7 @@ struct Candidate {
 pub(crate) struct ControlState {
     alive: bool,
     reconnecting: bool,
+    watchdog_retired: bool,
     intent: u64,
     generation: u64,
     visible: bool,
@@ -509,6 +659,8 @@ pub(crate) struct ControlState {
     pose_history: VecDeque<(f64, [f64; 3], [f64; 4])>,
     last_pose_ts: Option<f64>,
     last_nav: Value,
+    last_safety_stop: Option<String>,
+    resume_fence: Option<Arc<AtomicBool>>,
     execution: Option<Execution>,
     sightings: VecDeque<(Instant, [f64; 16])>,
     camera_ticket: String,
@@ -521,6 +673,7 @@ impl ControlState {
         Self {
             alive: true,
             reconnecting: false,
+            watchdog_retired: false,
             intent: 0,
             generation,
             visible: true,
@@ -535,6 +688,8 @@ impl ControlState {
             pose_history: VecDeque::new(),
             last_pose_ts: None,
             last_nav: Value::Null,
+            last_safety_stop: None,
+            resume_fence: None,
             execution: None,
             sightings: VecDeque::new(),
             camera_ticket: ticket,
@@ -544,6 +699,9 @@ impl ControlState {
         }
     }
     fn invalidate(&mut self) {
+        if let Some(fence) = self.resume_fence.take() {
+            fence.store(false, Ordering::Release);
+        }
         self.intent = self.intent.saturating_add(1);
         self.candidate = None;
         self.offers.clear();
@@ -579,10 +737,47 @@ impl ControlState {
             });
         }
     }
+    fn retire_nonexplicit(&mut self, snapshot: &Snapshot) {
+        self.invalidate();
+        self.execution = if teardown_needs_fallback(snapshot) {
+            Some(Execution {
+                baseline: Value::Null,
+                revision: snapshot
+                    .interaction
+                    .as_ref()
+                    .and_then(|i| i["revision"].as_u64()),
+                nav_sequence: snapshot.nav_sequence,
+                stopping: true,
+                seen_active: true,
+                view_from_root: IDENTITY,
+            })
+        } else {
+            None
+        };
+    }
     fn observe_backend(&mut self, s: &Snapshot) {
         let nav = s.nav.clone().unwrap_or(Value::Null);
         let interaction = s.interaction.clone().unwrap_or(Value::Null);
         let active = nav["state"] == "following_path" || !interaction["active_goal"].is_null();
+        let safety = s.safety.as_ref().filter(|safety| safety.stopped);
+        let safety_uncertain = safety.is_some_and(|safety| !safety.can_resume);
+        if let Some(safety) = safety {
+            if self.last_safety_stop != safety.stop_id {
+                self.last_safety_stop = safety.stop_id.clone();
+                self.invalidate();
+            }
+            if safety.can_resume && !active {
+                // Canonical native-stop recovery is complete. The latch remains;
+                // new stationary odometry and camera captures still have to qualify.
+                self.execution = None;
+            }
+        } else {
+            if self.last_safety_stop.is_some() && s.safety.is_some() && !active {
+                self.execution = None;
+            }
+            self.last_safety_stop = None;
+        }
+
         let authority_held = interaction["authority"]["held"] == true
             && s.hello.as_ref().is_none_or(|hello| {
                 interaction["authority"]["client_id"].as_str() != Some(hello.client_id.as_str())
@@ -624,7 +819,7 @@ impl ControlState {
             self.execution = None;
             self.invalidate();
         }
-        if active || authority_held || self.execution.is_some() {
+        if active || authority_held || self.execution.is_some() || safety_uncertain {
             if !self.motion_suppressed {
                 self.invalidate();
             }
@@ -644,7 +839,12 @@ impl ControlState {
         let Ok(q) = serde_json::from_value::<[f64; 4]>(p["orientation"].clone()) else {
             return;
         };
-        if active || authority_held || self.execution.is_some() || crate::now() - ts > 0.5 {
+        if active
+            || authority_held
+            || self.execution.is_some()
+            || safety_uncertain
+            || crate::now() - ts > 0.5
+        {
             self.pose_history.clear();
             return;
         }
@@ -716,16 +916,29 @@ impl ControlState {
         value: &mut Value,
         stamp: (u64, u64),
     ) -> Result<()> {
+        self.qualify_observation_at(value, stamp, Instant::now())
+    }
+    fn qualify_observation_at(
+        &mut self,
+        value: &mut Value,
+        stamp: (u64, u64),
+        now: Instant,
+    ) -> Result<()> {
         ensure!(self.capture_current(stamp), "Capture generation retired");
         if value["qualified"] != true {
             self.sightings.clear();
             return Ok(());
         }
         let matrix: [f64; 16] = serde_json::from_value(value["room_from_base"].clone())?;
-        let now = Instant::now();
-        if self.sightings.front().is_some_and(|(t, m)| {
-            t.elapsed() > Duration::from_secs(1)
-                || distance([m[3], m[7], m[11]], [matrix[3], matrix[7], matrix[11]]) > 0.03
+        while self
+            .sightings
+            .front()
+            .is_some_and(|(t, _)| now.duration_since(*t) > Duration::from_secs(1))
+        {
+            self.sightings.pop_front();
+        }
+        if self.sightings.front().is_some_and(|(_, m)| {
+            distance([m[3], m[7], m[11]], [matrix[3], matrix[7], matrix[11]]) > 0.03
                 || matrix_angle(*m, matrix) > 5f64.to_radians()
         }) {
             self.sightings.clear();
@@ -738,7 +951,7 @@ impl ControlState {
             && self
                 .sightings
                 .front()
-                .is_some_and(|(t, _)| t.elapsed() >= Duration::from_millis(590));
+                .is_some_and(|(t, _)| now.duration_since(*t) >= Duration::from_millis(590));
         value["qualified"] = json!(stable);
         value["outline_eligible"] = json!(stable);
         if !stable {
@@ -774,20 +987,18 @@ impl Controller {
         }
         if !backend.connected && !s.reconnecting {
             s.reconnecting = true;
-            let owned = s.execution.is_some() || s.pending || s.candidate.is_some();
-            if owned {
-                s.mark_stopping(&backend);
-            } else {
-                s.invalidate();
-            }
+            s.retire_nonexplicit(&backend);
             let state = self.state.clone();
             let destination = self.client.clone();
             let service = self.service.clone();
             tokio::spawn(async move {
-                if owned {
-                    let dead = destination.lock().unwrap().clone();
-                    let _ = service.stop_controller(&dead).await;
-                }
+                let dead = destination.lock().unwrap().clone();
+                let unresolved = if service.retire_controller_owned(&dead).await.is_err() {
+                    let proof = dead.snapshot();
+                    teardown_needs_fallback(&proof).then_some(proof)
+                } else {
+                    None
+                };
                 tokio::time::sleep(Duration::from_millis(500)).await;
                 let result = Client::connect(
                     &service.config.ar_endpoint,
@@ -797,8 +1008,19 @@ impl Controller {
                 let alive = state.lock().unwrap().alive;
                 if let Ok(client) = result {
                     if alive {
-                        if owned {
-                            let _ = service.stop_controller(&client).await;
+                        if let Some(proof) = unresolved {
+                            let mut facts = client.subscribe();
+                            let _ = tokio::time::timeout(Duration::from_secs(1), async {
+                                loop {
+                                    if facts.borrow().interaction.is_some() {
+                                        break;
+                                    }
+                                    facts.changed().await?;
+                                }
+                                Ok::<_, anyhow::Error>(())
+                            })
+                            .await;
+                            let _ = service.fallback_owned_via(&proof, &client).await;
                         }
                         {
                             let mut s = state.lock().unwrap();
@@ -816,28 +1038,22 @@ impl Controller {
             });
         }
         if s.generation != binding.generation {
-            let owned = s.execution.is_some() || s.pending || s.candidate.is_some();
             s.generation = binding.generation;
-            s.execution = None;
-            s.invalidate();
-            let c = self.client.lock().unwrap().clone();
+            s.retire_nonexplicit(&backend);
+            let client = self.client.lock().unwrap().clone();
             let service = self.service.clone();
             tokio::spawn(async move {
-                if owned {
-                    let _ = service.stop_controller(&c).await;
-                }
+                let _ = service.retire_controller_owned(&client).await;
             });
         }
         if s.last_heartbeat.elapsed() > Duration::from_secs(2) {
-            if s.candidate.is_some()
-                || s.pending
-                || s.execution.as_ref().is_some_and(|e| !e.stopping)
-            {
-                s.mark_stopping(&backend);
-                let c = self.client.lock().unwrap().clone();
+            if !s.watchdog_retired {
+                s.watchdog_retired = true;
+                s.retire_nonexplicit(&backend);
+                let client = self.client.lock().unwrap().clone();
                 let service = self.service.clone();
                 tokio::spawn(async move {
-                    let _ = service.stop_controller(&c).await;
+                    let _ = service.retire_controller_owned(&client).await;
                 });
             }
             s.motion_suppressed = true;
@@ -963,7 +1179,11 @@ impl Controller {
             Some("Waiting for the controller's current odometry reference".into())
         };
         let detector_status = self.service.detector_status();
-        let state = json!({"type":"go2_state","source_generation":s.generation,"ready":ready,"reason":readiness_reason,"store_id":binding.store,"timeline":self.service.config.timeline,"costmap_path":self.service.config.costmap_path,"offer_id":offer.as_ref().map(|o|o.id),"offer_sample_time":offer.as_ref().map(|o|o.time),"offer_view_id":offer.as_ref().map(|o|o.view),"offer_space_origin":offer.as_ref().map(|o|&o.origin),"offer_view_from_root":offer.as_ref().map(|o|o.view_from_root),"odom_reference_id":binding.reference,"backend":backend,"camera_ticket":s.camera_ticket,"camera_path":"/go2-camera","reacquisition_generation":s.reacquisition_generation,"outline_eligible":ready && !s.motion_suppressed && detector_status["available"]==true,"detector_status":detector_status,"motion_phase":if s.execution.as_ref().is_some_and(|e|e.stopping){"stopping"}else if s.execution.is_some(){"executing"}else if s.motion_suppressed{"reacquiring"}else{"stationary"},"workspace_visible":s.visible,"candidate_id":s.candidate.as_ref().map(|c|&c.id),"candidate_position":s.candidate.as_ref().map(|c|c.position),"candidate_yaw":s.candidate.as_ref().map(|c|c.yaw),"effective_goal_position":effective_goal.map(|g|g.0),"effective_goal_yaw":effective_goal.map(|g|g.1)});
+        let safety_stopping = backend
+            .safety
+            .as_ref()
+            .is_some_and(|safety| safety.stopped && !safety.can_resume);
+        let state = json!({"type":"go2_state","source_generation":s.generation,"ready":ready,"reason":readiness_reason,"store_id":binding.store,"timeline":self.service.config.timeline,"costmap_path":self.service.config.costmap_path,"offer_id":offer.as_ref().map(|o|o.id),"offer_sample_time":offer.as_ref().map(|o|o.time),"offer_view_id":offer.as_ref().map(|o|o.view),"offer_space_origin":offer.as_ref().map(|o|&o.origin),"offer_view_from_root":offer.as_ref().map(|o|o.view_from_root),"odom_reference_id":binding.reference,"backend":backend,"camera_ticket":s.camera_ticket,"camera_path":"/go2-camera","reacquisition_generation":s.reacquisition_generation,"outline_eligible":ready && !s.motion_suppressed && detector_status["available"]==true,"detector_status":detector_status,"motion_phase":if safety_stopping || s.execution.as_ref().is_some_and(|e|e.stopping){"stopping"}else if s.execution.is_some(){"executing"}else if s.motion_suppressed{"reacquiring"}else{"stationary"},"workspace_visible":s.visible,"candidate_id":s.candidate.as_ref().map(|c|&c.id),"candidate_position":s.candidate.as_ref().map(|c|c.position),"candidate_yaw":s.candidate.as_ref().map(|c|c.yaw),"effective_goal_position":effective_goal.map(|g|g.0),"effective_goal_yaw":effective_goal.map(|g|g.1)});
         drop(s);
         if state != self.last_state {
             self.last_state = state.clone();
@@ -973,16 +1193,20 @@ impl Controller {
         }
     }
     pub fn reset_source(&mut self) {
-        let snapshot = self.client.lock().unwrap().snapshot();
-        self.state.lock().unwrap().mark_stopping(&snapshot);
         let client = self.client.lock().unwrap().clone();
+        let snapshot = client.snapshot();
+        self.state.lock().unwrap().retire_nonexplicit(&snapshot);
         let service = self.service.clone();
         tokio::spawn(async move {
-            let _ = client.cancel().await;
-            let _ = service.stop_controller(&client).await;
+            let _ = service.retire_controller_owned(&client).await;
         });
     }
     pub fn request(&mut self, scene: &ClientSession, r: Request) -> Result<()> {
+        ensure!(
+            r.stop_scope.is_none() || r.action == "workspace",
+            "Stop scope is only valid for workspace visibility"
+        );
+        let owned_workspace = r.stop_scope == Some(StopScope::Owned);
         let binding = self.service.binding.lock().unwrap().clone();
         let backend = self.client.lock().unwrap().snapshot();
         let client = self.client.lock().unwrap().clone();
@@ -992,9 +1216,10 @@ impl Controller {
         ensure!(r.request_id > s.last_id, "Go2 request_id must increase");
         s.last_id = r.request_id;
         s.last_heartbeat = Instant::now();
+        s.watchdog_retired = false;
         let priority = matches!(
             r.action.as_str(),
-            "stop" | "cancel" | "workspace" | "heartbeat"
+            "stop" | "retire" | "cancel" | "workspace" | "heartbeat"
         );
         ensure!(priority || !s.pending, "Previous Go2 operation pending");
         let generation = s.generation;
@@ -1003,22 +1228,78 @@ impl Controller {
         let mut candidate_position = None;
         let mut yaw = 0.;
         let mut candidate_view_from_root = IDENTITY;
+        let mut resume_fence = None;
         match r.action.as_str() {
             "heartbeat" => {}
             "workspace" => {
                 s.visible = r.visible.context("Workspace visibility missing")?;
                 if !s.visible {
-                    s.mark_stopping(&backend);
+                    if owned_workspace {
+                        s.retire_nonexplicit(&backend);
+                    } else {
+                        s.mark_stopping(&backend);
+                    }
                 }
             }
             "stop" => {
                 s.mark_stopping(&backend);
             }
+            "retire" => {
+                s.retire_nonexplicit(&backend);
+            }
             "cancel" => {
                 s.intent = s.intent.saturating_add(1);
                 s.candidate = None;
             }
+            "resume" => {
+                ensure!(
+                    binding.ready && backend.connected && r.source_generation == Some(generation),
+                    "Resume source/backend is not currently ready"
+                );
+                let epoch = r
+                    .epoch
+                    .as_deref()
+                    .context("Resume interaction epoch missing")?;
+                let stop_id = r
+                    .stop_id
+                    .as_deref()
+                    .context("Resume stop identity missing")?;
+                ensure!(
+                    [epoch, stop_id]
+                        .iter()
+                        .all(|id| !id.trim().is_empty() && id.len() <= 128),
+                    "Invalid Resume identity"
+                );
+                ensure!(
+                    backend
+                        .interaction
+                        .as_ref()
+                        .is_some_and(|state| state["epoch"].as_str() == Some(epoch)
+                            && state.get("authority").is_some_and(Value::is_null)),
+                    "Resume epoch changed or editing authority remains"
+                );
+                ensure!(
+                    backend.safety.as_ref().is_some_and(|safety| safety.stopped
+                        && safety.can_resume
+                        && safety.stop_id.as_deref() == Some(stop_id)),
+                    "Operation is not resumable or Stop identity changed"
+                );
+                ensure!(
+                    s.candidate.is_none(),
+                    "Cancel the current destination before Resume"
+                );
+                let fence = Arc::new(AtomicBool::new(true));
+                if let Some(old) = s.resume_fence.replace(fence.clone()) {
+                    old.store(false, Ordering::Release);
+                }
+                resume_fence = Some(fence);
+                s.pending = true;
+            }
             "candidate" => {
+                ensure!(
+                    !backend.safety.as_ref().is_some_and(|safety| safety.stopped),
+                    "Operation stopped; explicit Resume is required before planning"
+                );
                 ensure!(
                     binding.ready
                         && s.visible
@@ -1078,6 +1359,10 @@ impl Controller {
                 s.pending = true;
             }
             "confirm" => {
+                ensure!(
+                    !backend.safety.as_ref().is_some_and(|safety| safety.stopped),
+                    "Operation stopped; explicit Resume is required before confirming"
+                );
                 ensure!(
                     binding.ready
                         && s.visible
@@ -1143,8 +1428,28 @@ impl Controller {
                             .await
                     }
                     "confirm" => client.confirm(id.as_deref().unwrap(), generation).await,
+                    "resume" => {
+                        let resume_service = Arc::downgrade(&service);
+                        let fence = resume_fence.as_ref().unwrap().clone();
+                        client
+                            .resume_guarded(
+                                r.epoch.as_deref().unwrap(),
+                                r.stop_id.as_deref().unwrap(),
+                                Arc::new(move || {
+                                    fence.load(Ordering::Acquire)
+                                        && resume_service.upgrade().is_some_and(|service| {
+                                            service.capture_binding_current(generation)
+                                        })
+                                }),
+                            )
+                            .await
+                    }
                     "cancel" => client.cancel().await,
+                    "retire" => service.retire_controller_owned(&client).await,
                     "stop" => service.stop_controller(&client).await,
+                    "workspace" if !visible && owned_workspace => {
+                        service.retire_controller_owned(&client).await
+                    }
                     "workspace" if !visible => {
                         let _ = client.cancel().await;
                         service.stop_controller(&client).await
@@ -1215,18 +1520,84 @@ impl Drop for Controller {
             s.alive = false;
             s.invalidate();
         }
-        let moving = self.state.lock().unwrap().execution.is_some();
         let client = self.client.lock().unwrap().clone();
         let service = self.service.clone();
         tokio::spawn(async move {
-            if moving {
-                let _ = service.stop_controller(&client).await;
-            } else {
-                let _ = client.cancel().await;
+            // The control actor has the ordered ownership facts. A polled scene/execution
+            // guard may still describe our completed goal while a peer already owns a new one.
+            if client.shutdown().await.is_err() {
+                let proof = client.snapshot();
+                if teardown_needs_fallback(&proof) {
+                    let monitor = service.monitor.lock().unwrap().clone();
+                    let _ = service.fallback_owned_via(&proof, &monitor).await;
+                }
             }
-            let _ = client.shutdown().await;
         });
     }
+}
+fn teardown_needs_fallback(snapshot: &Snapshot) -> bool {
+    snapshot.owns_motion && !snapshot.confirmed_target_superseded
+}
+fn fallback_owned_channel(proof: &Snapshot, current: &Snapshot) -> bool {
+    if !teardown_needs_fallback(proof) || !current.connected {
+        return false;
+    }
+    let (Some(old), Some(new)) = (&proof.hello, &current.hello) else {
+        return false;
+    };
+    if old.odom_reference_id != new.odom_reference_id {
+        return false;
+    }
+    let (Some(before), Some(now)) = (&proof.interaction, &current.interaction) else {
+        return false;
+    };
+    if before["epoch"] != now["epoch"] {
+        return false;
+    }
+    if now["authority"]["client_id"]
+        .as_str()
+        .is_some_and(|id| id != old.client_id)
+        && matches!(now["authority"]["kind"].as_str(), Some("joystick" | "live"))
+    {
+        return false;
+    }
+    let newer =
+        now["revision"].as_u64().unwrap_or(0) > before["revision"].as_u64().unwrap_or(u64::MAX);
+    let committed = now["targets"].as_array().and_then(|targets| {
+        targets
+            .iter()
+            .find(|t| t["domain"] == "navigation" && t["phase"] == "committed")
+    });
+    if newer && let Some(target) = committed {
+        if let Some(accepted) = &proof.confirmed_target {
+            if target != accepted {
+                return false;
+            }
+        } else if let Some(pose) = proof.submitted_pose {
+            let position = target["position"].as_array();
+            let orientation = target["orientation"].as_array();
+            if let (Some(position), Some(orientation)) = (position, orientation) {
+                let same_position = position.len() == 3
+                    && position
+                        .iter()
+                        .zip(&pose[..3])
+                        .all(|(a, b)| a.as_f64().is_some_and(|a| (a - b).abs() < 1e-6));
+                let expected = [0., 0., (pose[3] / 2.).sin(), (pose[3] / 2.).cos()];
+                let same_orientation = orientation.len() == 4
+                    && orientation
+                        .iter()
+                        .zip(expected)
+                        .map(|(a, b)| a.as_f64().unwrap_or(f64::NAN) * b)
+                        .sum::<f64>()
+                        .abs()
+                        > 1. - 1e-8;
+                if !same_position || !same_orientation {
+                    return false;
+                }
+            }
+        }
+    }
+    true
 }
 const IDENTITY: [f64; 12] = [1., 0., 0., 0., 1., 0., 0., 0., 1., 0., 0., 0.];
 fn transform(m: [f64; 12], p: [f64; 3]) -> [f64; 3] {
@@ -1316,6 +1687,354 @@ fn validate_quad(q: [[f64; 3]; 4], p: [f64; 3]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn pose_key() -> PoseAgreementKey {
+        PoseAgreementKey {
+            store: "recording".into(),
+            reference: "odom".into(),
+            proxy_reconnects: 0,
+            backend_generation: 1,
+            interaction_epoch: "epoch".into(),
+            xy_correction_bits: 1.25f64.to_bits(),
+        }
+    }
+    fn pose_sample(time: f64, x: f64, yaw: f64) -> PoseSample {
+        PoseSample {
+            time,
+            position: [x, 0., 0.],
+            yaw,
+        }
+    }
+    #[test]
+    fn fresh_pose_join_preserves_moving_translation_heading_and_terminal_step_with_300ms_lag() {
+        let mut agreement = PoseAgreement::default();
+        let trajectory = |t: f64| if t < 3. { (t * 0.8, t) } else { (4., -2.5) };
+        for tick in 0..74 {
+            let t = tick as f64 * 0.05;
+            let (ar_x, ar_yaw) = trajectory(t);
+            let (native_x, native_yaw) = trajectory((t - 0.3).max(0.));
+            // Rerun records bridge arrival time, not the original AR measurement time.
+            agreement
+                .observe(
+                    100. + t,
+                    pose_key(),
+                    pose_sample(100. + t, ar_x, ar_yaw),
+                    pose_sample(100. + t, native_x, native_yaw),
+                )
+                .unwrap_or_else(|error| panic!("fresh stream lag retired motion at{t}s: {error}"));
+            assert!(agreement.ar.len() <= 16 && agreement.native.len() <= 16);
+        }
+    }
+    #[test]
+    fn initially_moving_lagged_streams_recover_admission_only_after_two_advancing_rows() {
+        let mut binding = Binding::default();
+        for tick in 0..16 {
+            let t = tick as f64 * 0.1;
+            let now = 100. + t;
+            let ar = pose_sample(now, (t + 0.3) * 0.8, t + 0.3);
+            let native = pose_sample(now - 0.3, t * 0.8, t);
+            let source = Go2Source {
+                root_from_base: [0.; 16],
+                pose_time: (native.time * 1e9) as i64,
+                lidar_time: (now * 1e9) as i64,
+                costmap_time: None,
+                costmap_quad: [[0.; 3]; 4],
+            };
+            binding.apply_pose_probe(
+                now,
+                Ok(("recording".into(), source, pose_key(), ar, native)),
+            );
+            if tick <= 2 {
+                assert!(
+                    !binding.ready,
+                    "admission skipped initial agreement/two advancing rows"
+                );
+            }
+            if tick >= 4 {
+                assert!(
+                    binding.ready,
+                    "fresh moving streams never recovered overlap at{t}s: {}",
+                    binding.reason
+                );
+            }
+        }
+        let mut frozen = Binding::default();
+        for tick in 0..10 {
+            let now = 100. + tick as f64 * 0.01;
+            let source = Go2Source {
+                root_from_base: [0.; 16],
+                pose_time: 100_000_000_000,
+                lidar_time: (now * 1e9) as i64,
+                costmap_time: None,
+                costmap_quad: [[0.; 3]; 4],
+            };
+            frozen.apply_pose_probe(
+                now,
+                Ok((
+                    "recording".into(),
+                    source,
+                    pose_key(),
+                    pose_sample(now, 0., 0.),
+                    pose_sample(100., 0., 0.),
+                )),
+            );
+            assert!(
+                !frozen.ready,
+                "repeated polling masqueraded as advancing source pose rows"
+            );
+        }
+    }
+    #[test]
+    fn pose_join_expires_real_samples_and_does_not_refresh_them_when_polled() {
+        let mut agreement = PoseAgreement::default();
+        let original = pose_sample(100., 0., 0.);
+        for tick in 0..10 {
+            agreement
+                .observe(100. + tick as f64 * 0.04, pose_key(), original, original)
+                .unwrap();
+        }
+        assert_eq!((agreement.ar.len(), agreement.native.len()), (1, 1));
+        assert!(
+            agreement
+                .observe(100.501, pose_key(), original, original)
+                .is_err()
+        );
+        let mut agreement = PoseAgreement::default();
+        agreement
+            .observe(100., pose_key(), original, original)
+            .unwrap();
+        for tick in 1..10 {
+            let now = 100. + tick as f64 * 0.05;
+            agreement
+                .observe(
+                    now,
+                    pose_key(),
+                    pose_sample(now, 0., 0.),
+                    pose_sample(now, 1., 0.),
+                )
+                .unwrap();
+        }
+        assert!(
+            agreement
+                .observe(
+                    100.501,
+                    pose_key(),
+                    pose_sample(100.501, 0., 0.),
+                    pose_sample(100.501, 1., 0.)
+                )
+                .is_err(),
+            "persistent offset outlived the500ms observation horizon"
+        );
+    }
+    #[test]
+    fn old_old_pose_agreement_cannot_mask_two_unrelated_latest_observations() {
+        let mut agreement = PoseAgreement::default();
+        agreement
+            .observe(
+                100.,
+                pose_key(),
+                pose_sample(100., 0., 0.),
+                pose_sample(100., 0., 0.),
+            )
+            .unwrap();
+        assert!(
+            agreement
+                .observe(
+                    100.1,
+                    pose_key(),
+                    pose_sample(100.1, 1., 0.),
+                    pose_sample(100.1, -1., 0.)
+                )
+                .is_err()
+        );
+        assert!(
+            agreement
+                .observe(
+                    100.2,
+                    pose_key(),
+                    pose_sample(100.2, 0., 1.),
+                    pose_sample(100.2, 0., -1.)
+                )
+                .is_err()
+        );
+    }
+    #[test]
+    fn pose_join_never_crosses_store_reference_backend_proxy_epoch_or_correction_changes() {
+        for field in [
+            "store",
+            "reference",
+            "backend",
+            "proxy",
+            "epoch",
+            "correction",
+        ] {
+            let mut agreement = PoseAgreement::default();
+            agreement
+                .observe(
+                    100.,
+                    pose_key(),
+                    pose_sample(100., 0., 0.),
+                    pose_sample(100., 0., 0.),
+                )
+                .unwrap();
+            let mut key = pose_key();
+            match field {
+                "store" => key.store = "replacement".into(),
+                "reference" => key.reference = "replacement".into(),
+                "backend" => key.backend_generation += 1,
+                "proxy" => key.proxy_reconnects += 1,
+                "epoch" => key.interaction_epoch = "replacement".into(),
+                "correction" => key.xy_correction_bits = 1.5f64.to_bits(),
+                _ => unreachable!(),
+            }
+            assert!(
+                agreement
+                    .observe(
+                        100.1,
+                        key,
+                        pose_sample(100.1, 0., 0.),
+                        pose_sample(100.1, 1., 0.)
+                    )
+                    .is_err(),
+                "old agreement leaked across{field}"
+            );
+            assert_eq!((agreement.ar.len(), agreement.native.len()), (1, 1));
+        }
+        let mut agreement = PoseAgreement::default();
+        for tick in 0..100 {
+            let now = 100. + tick as f64 * 0.001;
+            agreement
+                .observe(
+                    now,
+                    pose_key(),
+                    pose_sample(now, 0., 3.13),
+                    pose_sample(now, 0., -3.13),
+                )
+                .unwrap();
+        }
+        assert_eq!((agreement.ar.len(), agreement.native.len()), (16, 16));
+        assert!(
+            agreement
+                .observe(
+                    101.,
+                    pose_key(),
+                    pose_sample(100.4, 0., 0.),
+                    pose_sample(101., 0., 0.)
+                )
+                .is_err()
+        );
+    }
+    #[test]
+    fn latched_native_stop_allows_fresh_stationary_outline_without_restoring_a_draft() {
+        use rerun_xr_adapters::ar_module::SafetyState;
+        let mut state = ControlState::new(1, "latched".into());
+        state.candidate = Some(Candidate {
+            id: "old-draft".into(),
+            at: Instant::now(),
+            position: [0.; 3],
+            yaw: 0.,
+            view_from_root: IDENTITY,
+        });
+        let fence = Arc::new(AtomicBool::new(true));
+        state.resume_fence = Some(fence.clone());
+        let now = crate::now();
+        for i in 0..9 {
+            let mut frame = snapshot(now - 0.4 + i as f64 * 0.13, 0.);
+            frame.safety = Some(SafetyState {
+                stopped: true,
+                can_resume: true,
+                stop_id: Some("stop-a".into()),
+            });
+            state.observe_backend(&frame);
+        }
+        assert!(state.candidate.is_none());
+        assert!(!fence.load(Ordering::Acquire));
+        assert!(
+            !state.motion_suppressed,
+            "Confirmed latched Stop prevented stationary odometry qualification"
+        );
+        let matrix = [
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+        ];
+        let start = Instant::now();
+        let stamp = (state.generation, state.reacquisition_generation);
+        for capture in 0..4 {
+            let mut observation = json!({"qualified":true,"room_from_base":matrix});
+            state
+                .qualify_observation_at(
+                    &mut observation,
+                    stamp,
+                    start + Duration::from_millis(200 * capture),
+                )
+                .unwrap();
+            assert_eq!(observation["outline_eligible"], capture == 3);
+        }
+        let old_reacquisition = state.reacquisition_generation;
+        let mut newer = snapshot(now + 1., 0.);
+        newer.safety = Some(SafetyState {
+            stopped: true,
+            can_resume: false,
+            stop_id: Some("stop-b".into()),
+        });
+        state.observe_backend(&newer);
+        assert!(state.motion_suppressed && state.sightings.is_empty());
+        assert!(state.reacquisition_generation > old_reacquisition);
+        assert!(
+            !state.capture_current(stamp),
+            "An old observation survived a newer Stop identity"
+        );
+        state.execution = Some(Execution {
+            baseline: Value::Null,
+            revision: Some(100),
+            nav_sequence: 0,
+            stopping: true,
+            seen_active: true,
+            view_from_root: IDENTITY,
+        });
+        let mut released = snapshot(now + 1.1, 0.);
+        released.safety = Some(SafetyState {
+            stopped: false,
+            can_resume: false,
+            stop_id: None,
+        });
+        state.observe_backend(&released);
+        assert!(
+            state.execution.is_none() && state.candidate.is_none(),
+            "Canonical unlatch revived a pre-Stop execution/draft"
+        );
+    }
+    #[test]
+    fn source_intent_retirement_cancels_an_inflight_resume_fence() {
+        let mut state = ControlState::new(3, "resume".into());
+        let fence = Arc::new(AtomicBool::new(true));
+        state.resume_fence = Some(fence.clone());
+        state.retire_nonexplicit(&Snapshot::default());
+        assert!(!fence.load(Ordering::Acquire));
+        assert!(state.resume_fence.is_none() && state.candidate.is_none());
+    }
+    #[test]
+    fn workspace_stop_scope_is_explicit_and_strict_at_the_wire_boundary() {
+        let base = json!({"request_id":1,"action":"workspace","visible":false});
+        let legacy: Request = serde_json::from_value(base.clone()).unwrap();
+        assert_eq!(legacy.stop_scope, None); // Missing scope retains global semantics.
+        for (wire, expected) in [("owned", StopScope::Owned), ("global", StopScope::Global)] {
+            let mut request = base.clone();
+            request["stop_scope"] = json!(wire);
+            let parsed: Request = serde_json::from_value(request).unwrap();
+            assert_eq!(parsed.stop_scope, Some(expected));
+        }
+        for invalid in [
+            json!("passive"),
+            json!("OWNED"),
+            json!(false),
+            json!(1),
+            json!({}),
+        ] {
+            let mut request = base.clone();
+            request["stop_scope"] = invalid;
+            assert!(serde_json::from_value::<Request>(request).is_err());
+        }
+    }
+
     #[test]
     fn costmap_bounds_and_plane_are_validated() {
         let q = [[0., 0., 0.], [2., 0., 0.], [2., 3., 0.], [0., 3., 0.]];
@@ -1440,6 +2159,111 @@ mod tests {
             .qualify_observation(&mut json!({"qualified":false}), (1, 1))
             .unwrap();
         assert!(state.sightings.is_empty());
+    }
+    #[test]
+    fn continuous_stationary_sightings_stay_qualified_across_many_window_expirations() {
+        let matrix = [
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+        ];
+        for period in [Duration::from_millis(200), Duration::from_millis(303)] {
+            let mut state = ControlState::new(1, "continuous".into());
+            state.motion_suppressed = false;
+            let start = Instant::now();
+            for capture in 0..36 {
+                let at = start + period * capture;
+                let mut result = json!({"qualified":true,"room_from_base":matrix});
+                state
+                    .qualify_observation_at(&mut result, (1, 1), at)
+                    .unwrap();
+                assert_eq!(
+                    result["qualified"],
+                    capture >= 3,
+                    "stationary stream lost qualification at capture{capture}, period{period:?}"
+                );
+                assert_eq!(result["outline_eligible"], capture >= 3);
+                assert!(
+                    state
+                        .sightings
+                        .iter()
+                        .all(|(t, _)| at.duration_since(*t) <= Duration::from_secs(1))
+                );
+            }
+        }
+    }
+    #[test]
+    fn sighting_gap_miss_and_pose_jump_each_require_new_qualified_samples() {
+        let matrix = [
+            1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1.,
+        ];
+        for discontinuity in ["gap", "miss", "translation", "rotation"] {
+            let mut state = ControlState::new(1, "discontinuity".into());
+            state.motion_suppressed = false;
+            let start = Instant::now();
+            for capture in 0..6 {
+                let mut result = json!({"qualified":true,"room_from_base":matrix});
+                state
+                    .qualify_observation_at(
+                        &mut result,
+                        (1, 1),
+                        start + Duration::from_millis(200 * capture),
+                    )
+                    .unwrap();
+            }
+            let mut next = matrix;
+            let resume = match discontinuity {
+                "gap" => start + Duration::from_millis(2001),
+                "miss" => {
+                    state
+                        .qualify_observation_at(
+                            &mut json!({"qualified":false}),
+                            (1, 1),
+                            start + Duration::from_millis(1100),
+                        )
+                        .unwrap();
+                    assert!(state.sightings.is_empty());
+                    start + Duration::from_millis(1200)
+                }
+                "translation" => {
+                    next[3] = 0.04;
+                    start + Duration::from_millis(1200)
+                }
+                "rotation" => {
+                    let angle = 6f64.to_radians();
+                    next[0] = angle.cos();
+                    next[1] = -angle.sin();
+                    next[4] = angle.sin();
+                    next[5] = angle.cos();
+                    start + Duration::from_millis(1200)
+                }
+                _ => unreachable!(),
+            };
+            for capture in 0..4 {
+                let mut result = json!({"qualified":true,"room_from_base":next});
+                state
+                    .qualify_observation_at(
+                        &mut result,
+                        (1, 1),
+                        resume + Duration::from_millis(200 * capture),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    result["qualified"],
+                    capture == 3,
+                    "premature reacquisition after{discontinuity}"
+                );
+            }
+            state.invalidate(); // Submission/motion retires the entire observation generation.
+            assert!(state.sightings.is_empty());
+            assert!(
+                state
+                    .qualify_observation_at(
+                        &mut json!({"qualified":true,"room_from_base":next}),
+                        (1, 1),
+                        resume + Duration::from_secs(1)
+                    )
+                    .is_err()
+            );
+        }
     }
     #[test]
     fn rejected_confirmation_and_foreign_success_cannot_finish_own_goal() {
@@ -1592,5 +2416,108 @@ mod tests {
         state.observe_backend(&frame);
         assert!(state.candidate.is_none());
         assert!(state.motion_suppressed);
+    }
+    #[test]
+    fn teardown_fallback_uses_actor_ownership_not_stale_host_execution() {
+        let passive = Snapshot::default();
+        assert!(!teardown_needs_fallback(&passive));
+        let uncertain = Snapshot {
+            owns_motion: true,
+            connected: false,
+            ..Default::default()
+        };
+        assert!(teardown_needs_fallback(&uncertain));
+        let foreign = Snapshot {
+            owns_motion: true,
+            confirmed_target_superseded: true,
+            ..Default::default()
+        };
+        assert!(!teardown_needs_fallback(&foreign));
+        let completed = Snapshot {
+            owns_motion: false,
+            last_confirmation: Some(json!({"status":"accepted"})),
+            ..Default::default()
+        };
+        assert!(!teardown_needs_fallback(&completed));
+    }
+    fn ownership_pair() -> (Snapshot, Snapshot) {
+        let mut proof = snapshot(crate::now(), 0.);
+        proof.connected = false;
+        proof.owns_motion = true;
+        proof.generation = 7;
+        proof.motion_sequence = 2;
+        proof.submitted_pose = Some([0.625, 0., 0., 0.]);
+        proof.hello=Some(serde_json::from_value(json!({"protocol_version":2,"client_id":"owner","odom_reference_id":"odom","bulk_epoch":"bulk","robot":{"display_name":"Go2","body_bounds_m":[0.7,0.5,0.55],"footprint_m":[0.7,0.5],"base_height_m":0.33,"odom_scale_correction_factor":1.25},"capabilities":{},"localization":{}})).unwrap());
+        let canonical = json!({"domain":"navigation","phase":"committed","position":[0.625,0.,0.],"orientation":[0.,0.,0.,1.],"revision":3});
+        proof.confirmed_target = Some(canonical.clone());
+        proof.confirmed_goal = Some(json!({"pose":[0.725,0.,0.,0.]}));
+        proof.confirmed_goal_revision = 3;
+        proof.interaction = Some(
+            json!({"epoch":"interaction","revision":4,"authority":null,"targets":[canonical],"active_goal":{"pose":[0.725,0.,0.,0.]}}),
+        );
+        let mut observer = proof.clone();
+        observer.connected = true;
+        observer.owns_motion = false;
+        observer.hello.as_mut().unwrap().client_id = "observer".into();
+        (proof, observer)
+    }
+    #[test]
+    fn lifecycle_candidate_pending_and_stale_execution_are_not_mobile_ownership() {
+        for lifecycle in ["heartbeat loss", "source loss", "backend reconnect"] {
+            let mut state = ControlState::new(4, "test".into());
+            state.pending = true;
+            state.candidate = Some(Candidate {
+                id: "draft".into(),
+                at: Instant::now(),
+                position: [1., 2., 0.],
+                yaw: 0.,
+                view_from_root: IDENTITY,
+            });
+            state.execution = Some(Execution {
+                baseline: Value::Null,
+                revision: Some(1),
+                nav_sequence: 1,
+                stopping: false,
+                seen_active: true,
+                view_from_root: IDENTITY,
+            });
+            let (_, mut foreign) = ownership_pair();
+            foreign.owns_motion = false;
+            foreign.confirmed_target_superseded = true;
+            state.retire_nonexplicit(&foreign);
+            assert!(
+                state.execution.is_none(),
+                "{lifecycle} trusted stale local execution"
+            );
+            assert!(state.candidate.is_none());
+            assert!(!teardown_needs_fallback(&foreign));
+            assert!(!fallback_owned_channel(&foreign, &foreign));
+        }
+    }
+    #[test]
+    fn fallback_preserves_adjusted_owned_goal_and_distinguishes_foreign_draft_from_commit() {
+        let (proof, mut observer) = ownership_pair();
+        assert!(
+            fallback_owned_channel(&proof, &observer),
+            "Effective .725 endpoint was confused with canonical .625 destination"
+        );
+        observer.interaction.as_mut().unwrap()["revision"] = json!(5);
+        observer.interaction.as_mut().unwrap()["authority"] =
+            json!({"client_id":"foreign","kind":"navigation_planning","held":false});
+        observer.interaction.as_mut().unwrap()["targets"] = json!([{"domain":"navigation","phase":"draft","position":[9.,8.,0.],"orientation":[0.,0.,0.,1.]}]);
+        assert!(
+            fallback_owned_channel(&proof, &observer),
+            "A peer's planning draft erased ownership of our continuing mobile goal"
+        );
+        observer.interaction.as_mut().unwrap()["authority"] = Value::Null;
+        observer.interaction.as_mut().unwrap()["targets"] = json!([]);
+        assert!(fallback_owned_channel(&proof, &observer));
+        observer.interaction.as_mut().unwrap()["targets"] = json!([{"domain":"navigation","phase":"committed","position":[9.,8.,0.],"orientation":[0.,0.,0.,1.],"revision":5}]);
+        assert!(
+            !fallback_owned_channel(&proof, &observer),
+            "Known later committed foreign motion was stopped"
+        );
+        observer.hello.as_mut().unwrap().odom_reference_id = "new-robot-reference".into();
+        assert!(!fallback_owned_channel(&proof, &observer));
     }
 }

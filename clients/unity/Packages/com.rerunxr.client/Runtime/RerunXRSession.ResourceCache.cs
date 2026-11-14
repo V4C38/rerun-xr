@@ -33,6 +33,7 @@ namespace RerunXR.Client
         bool RequiredResource(ulong id) => Scene.Representations.Any(entity => entity.blob_ids.Contains(id) || entity.resource_blob_ids.Contains(id)) || presentationResources.Contains(id) || Maps.RequiredBlobIds.Contains(id);
         void ResetResourceLookups(JObject? recording)
         {
+            Interlocked.Increment(ref resourceRequestEpoch);queuedResourceRequests.Clear();
             resourceLookupsLifetime.Cancel(); resourceLookupsLifetime.Dispose(); resourceLookupsLifetime = new CancellationTokenSource();
             foreach (var pair in resourceLookups) {
                 outstandingBlobs.Remove(pair.Key);
@@ -72,7 +73,7 @@ namespace RerunXR.Client
             if (HasResourceScope && DiskResourceCache.Supported(header.FourCC) && ReusableResource(header.BlobId) && Blobs.Get(header.BlobId) != null)
                 ResourceCache!.TryStore(resourceScope!.Result!, bytes);
         }
-        async Task<string?> CompleteResourceLookupsAsync(CancellationToken cancellation)
+        Task<string?> CompleteResourceLookupsAsync(CancellationToken cancellation)
         {
             CheckReceiveLifetime(cancellation);
             var misses = new List<ulong>(); string? published = null;
@@ -100,11 +101,53 @@ namespace RerunXR.Client
             }
             if (misses.Count != 0) {
                 outstandingBlobs.UnionWith(misses); ResourceNetworkRequests += misses.Count;
-                await SendAsync(new { type = "blob_request", blob_ids = misses.ToArray() }, cancellation);
+                QueueResourceRequests(misses);
             }
-            if (published != null) await RequestMissingAsync(cancellation);
-            return published;
+            if (published != null) _=RequestMissingAsync(cancellation);
+            return Task.FromResult(published);
         }
-        ReplayTransportFrame TakeResourceTransport() { var value = resourceTransport; resourceTransport = default; return value; }
+        // At most one active send and one coalesced pending batch, bounded by the
+        // existing 256 outstanding-resource admission. Only owner mutates these sets.
+        readonly HashSet<ulong> queuedResourceRequests=new HashSet<ulong>();
+        Task? resourceRequestSend;
+        long resourceRequestEpoch,resourceRequestSendEpoch;
+        void QueueResourceRequests(IEnumerable<ulong> ids)
+        {
+            foreach(var id in ids){
+                if(!queuedResourceRequests.Contains(id)&&queuedResourceRequests.Count>=256)throw new InvalidDataException("Pending resource request batch exceeded admission");
+                queuedResourceRequests.Add(id);
+            }
+            PumpResourceRequestSends();
+        }
+        void PumpResourceRequestSends()
+        {
+            if(resourceRequestSend!=null){
+                if(!resourceRequestSend.IsCompleted)return;
+                var completed=resourceRequestSend;resourceRequestSend=null;
+                try{completed.GetAwaiter().GetResult();}
+                catch(OperationCanceledException)when(resourceRequestSendEpoch!=Volatile.Read(ref resourceRequestEpoch)||Volatile.Read(ref disposed)!=0){}
+            }
+            if(Volatile.Read(ref disposed)!=0||queuedResourceRequests.Count==0)return;
+            foreach(var id in queuedResourceRequests.Where(id=>!RequiredResource(id)&&!boundedPrefetch.IsSpeculative(id)).ToArray()){
+                queuedResourceRequests.Remove(id);outstandingBlobs.Remove(id);
+            }
+            if(queuedResourceRequests.Count==0)return;
+            var batch=queuedResourceRequests.ToArray();queuedResourceRequests.Clear();resourceRequestSendEpoch=Volatile.Read(ref resourceRequestEpoch);
+            resourceRequestSend=SendResourceRequestBatchAsync(batch,resourceRequestSendEpoch,resourceLookupsLifetime.Token);
+            // Observe promptly on a worker without swallowing the later owner exception.
+            ObserveTransportFault(resourceRequestSend);
+        }
+        async Task SendResourceRequestBatchAsync(ulong[] batch,long epoch,CancellationToken cancellation)
+        {
+            var bytes=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new{type="blob_request",blob_ids=batch})+"\n");
+            await hostTransport.SendAsync(bytes,()=>{
+                if(Volatile.Read(ref disposed)!=0||epoch!=Volatile.Read(ref resourceRequestEpoch))throw new OperationCanceledException("Resource source changed before request delivery",cancellation);
+            },cancellation).ConfigureAwait(false);
+        }
+        ReplayTransportFrame TakeResourceTransport()
+        {
+            var value=resourceTransport;resourceTransport=default;
+            Interlocked.Exchange(ref currentFrameTransferFence,unchecked((long)value.TransferFence));return value;
+        }
     }
 }

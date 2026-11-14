@@ -49,11 +49,19 @@ namespace RerunXR.Spikes.Editor
             var source=new GameObject("Original recording text",typeof(RectTransform),typeof(UnityEngine.UI.Text));
             try{
                 UiLocalization.SetPreference(UiLanguagePreference.English);
+                var cameraGuidance=Go2CameraStatusCopy.Message("marker_too_small");
+                if(cameraGuidance!="Move closer to the Go2 marker.")throw new Exception("Small Go2 marker has no actionable guidance");
                 app.GetComponent<UnityEngine.UI.Text>().text=UiLocalization.Text("Settings");
                 source.GetComponent<UnityEngine.UI.Text>().text=new string("Settings".ToCharArray());
                 System.Threading.Tasks.Parallel.For(0,2048,index=>{if(UiLocalization.Text("Checking recording")!="Checking recording")throw new Exception("Worker progress localization changed language");});
                 UiLocalization.BindFont(app.GetComponent<UnityEngine.UI.Text>(),Resources.Load<Font>("RerunXR/Fonts/JetBrainsMono-Regular"));
                 UiLocalization.SetPreference(UiLanguagePreference.SimplifiedChinese);
+                foreach(var reason in new[]{"marker_too_small","no_marker","reprojection","gravity_tilt","Allow camera access to find Go2."})
+                    if(Go2CameraStatusCopy.Message(reason)==reason||Go2CameraStatusCopy.Message(reason)==(string)en[UiLocalization.Original(Go2CameraStatusCopy.Message(reason))])throw new Exception("Expected Go2 camera guidance is not translated: "+reason);
+                if(Go2CameraStatusCopy.Message("Unexpected camera failure #17")!="Unexpected camera failure #17")throw new Exception("Go2 camera guidance hid an unexpected diagnostic");
+                foreach(var fact in new[]{"Navigation completed · looking for marker","Navigation failed · looking for marker","Robot stopped · looking for marker","Robot moving","Stopped · Resume operation","Resuming operation…","Waiting for robot recovery…","Resume timed out. Check robot status and try again."})
+                    if(Go2DemoStatusCopy.Message(fact)==fact||Go2DemoStatusCopy.Message(fact)==(string)en[UiLocalization.Original(Go2DemoStatusCopy.Message(fact))])throw new Exception("Known Go2 navigation fact is not translated: "+fact);
+                if(Go2DemoStatusCopy.Message("Unexpected backend failure #17")!="Unexpected backend failure #17")throw new Exception("Go2 navigation copy hid an unexpected diagnostic");
                 if(app.GetComponent<UnityEngine.UI.Text>().text!="设置"||source.GetComponent<UnityEngine.UI.Text>().text!="Settings")throw new Exception("Language refresh changed source data or missed UI copy");
                 if(!app.GetComponent<UnityEngine.UI.Text>().font.name.Contains("Noto"))throw new Exception("Chinese font not applied after language change");
                 if(AuthoredNarrationCatalogue.Current.Get("tour.welcome").Language!="zh")throw new Exception("Chinese preference did not select Mandarin PCM");

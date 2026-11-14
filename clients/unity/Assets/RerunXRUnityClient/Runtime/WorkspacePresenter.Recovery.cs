@@ -53,7 +53,7 @@ namespace RerunXR.Presentation
             if(session==null)return;
             if(session.IsLocal){await StopLocalBeforeCloseAsync(session);return;}
             using var deadline=new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(500));
-            try{await session.StopControlsAsync(deadline.Token);}catch(Exception){} // Offline peers cannot acknowledge Stop; the host's lease watchdog still applies.
+            try{if(session.Go2Demo.Enabled)await session.Go2Demo.SetLocalTrackingValidAsync(false,deadline.Token);else await session.StopControlsAsync(deadline.Token);}catch(Exception){} // Offline peers cannot acknowledge Stop; the host's lease watchdog still applies.
         }
         async Task FinishTransportShutdown(TransportRecovery owner,RerunXRSession session,Task stop)
         {

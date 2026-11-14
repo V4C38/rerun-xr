@@ -49,9 +49,41 @@ pub struct Hello {
     pub localization: Value,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct SafetyState {
+    pub stopped: bool,
+    pub can_resume: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_id: Option<String>,
+}
+impl SafetyState {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.can_resume || self.stopped,
+            "Unlatched safety cannot advertise Resume"
+        );
+        ensure!(
+            if self.stopped {
+                self.stop_id
+                    .as_ref()
+                    .is_some_and(|id| !id.trim().is_empty() && id.len() <= 128)
+            } else {
+                self.stop_id.is_none()
+            },
+            "Invalid canonical safety stop identity"
+        );
+        Ok(())
+    }
+}
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Snapshot {
     pub connected: bool,
+    /// Actor-ordered ownership, including confirmation whose delivery/outcome is uncertain.
+    pub owns_motion: bool,
+    /// Monotonic own submission, used only to deduplicate fallback retirement.
+    pub motion_sequence: u64,
+    /// Canonical AR destination submitted before transport delivery is known.
+    pub submitted_pose: Option<[f64; 4]>,
     pub hello: Option<Hello>,
     pub interaction: Option<Value>,
     /// Retains execution admission evidence across coalesced watch updates.
@@ -65,6 +97,11 @@ pub struct Snapshot {
     /// Retains observed controller/target supersession across coalesced updates.
     pub confirmed_target_superseded: bool,
     pub nav: Option<Value>,
+    /// Optional upstream extension. Absence preserves legacy protocol-v2 behavior.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub safety: Option<SafetyState>,
+    /// Local ordered receipt counter, never an upstream revision or permission token.
+    pub safety_sequence: u64,
     /// Local ordered-stream receipt counter, not an upstream goal identity.
     pub nav_sequence: u64,
     pub pose: Option<Value>,
@@ -94,6 +131,14 @@ enum Command {
 }
 enum Priority {
     Cancel(Reply),
+    Snapshot(Reply),
+    Resume {
+        epoch: String,
+        stop_id: String,
+        valid: Arc<dyn Fn() -> bool + Send + Sync>,
+        reply: Reply,
+    },
+    RetireOwned(Reply),
     Stop(Reply),
     Shutdown(Reply),
 }
@@ -172,10 +217,53 @@ impl Client {
     pub async fn cancel(&self) -> Result<()> {
         self.priority(Priority::Cancel).await
     }
+    /// Read an ordered server snapshot without acquiring authority or retiring a draft.
+    pub async fn refresh_snapshot(&self) -> Result<Snapshot> {
+        self.priority(Priority::Snapshot).await?;
+        Ok(self.snapshot())
+    }
+    /// Explicit operator action. Sends once after fresh canonical validation and
+    /// resolves only after a new safety state confirms that the latch was cleared.
+    pub async fn resume(&self, epoch: &str, stop_id: &str) -> Result<()> {
+        ensure!(
+            [epoch, stop_id]
+                .iter()
+                .all(|id| !id.trim().is_empty() && id.len() <= 128),
+            "Resume requires canonical epoch and stop identity"
+        );
+        self.resume_guarded(epoch, stop_id, Arc::new(|| true)).await
+    }
+    pub async fn resume_guarded(
+        &self,
+        epoch: &str,
+        stop_id: &str,
+        valid: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<()> {
+        ensure!(
+            [epoch, stop_id]
+                .iter()
+                .all(|id| !id.trim().is_empty() && id.len() <= 128),
+            "Resume requires canonical epoch and stop identity"
+        );
+        self.priority(|reply| Priority::Resume {
+            epoch: epoch.into(),
+            stop_id: stop_id.into(),
+            valid,
+            reply,
+        })
+        .await
+    }
+    /// Retire only this controller's draft/motion on source or view changes.
+    /// Keeps the connection alive and never deliberately stops a known foreign goal.
+    pub async fn retire_owned(&self) -> Result<()> {
+        self.priority(Priority::RetireOwned).await
+    }
     /// Only acknowledges transport delivery. Physical stationarity needs new observations.
     pub async fn stop(&self) -> Result<()> {
         self.priority(Priority::Stop).await
     }
+    /// Close this controller: cancel its draft and Stop only its own motion.
+    /// Use stop() explicitly when a global Emergency Stop is intended.
     pub async fn shutdown(&self) -> Result<()> {
         self.priority(Priority::Shutdown).await
     }

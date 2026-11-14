@@ -120,6 +120,7 @@ namespace RerunXR.Presentation
         {
             var tourFrame=presenter.Onboarding?.ContactFrame(ray);if(tourFrame!=null)return tourFrame;
             var nav=presenter.NavigationMenu?.ContactFrame(ray);if(nav!=null)return nav;
+            var go2=presenter.Go2Navigation?.ContactFrame(ray);if(go2!=null)return go2;
             var wrist=GetComponent<WristTimeline>()?.Panel;if(wrist!=null&&wrist.RaycastDistance(ray,out _))return wrist.transform;
             if(presenter.ConnectionWizard!=null&&presenter.ConnectionWizard.RaycastDistance(ray,out _))return presenter.ConnectionWizard.transform;
             float nearest=float.PositiveInfinity;Transform result=null;
@@ -209,6 +210,7 @@ namespace RerunXR.Presentation
                 if (presenter.depthPanels != null && presenter.depthPanels.TryNearSurface(tip,out var depthRay,out var depthDistance) && depthDistance<nearest) {nearest=depthDistance;nearRay=depthRay;}
                 if (presenter.videos != null && presenter.videos.TryNearSurface(tip,out var videoRay,out var videoDistance) && videoDistance<nearest) {nearest=videoDistance;nearRay=videoRay;}
                 if(presenter.RecordedCanvases!=null&&presenter.RecordedCanvases.TryNearSurface(tip,out var canvasRay,out var canvasDistance)&&canvasDistance<nearest){nearest=canvasDistance;nearRay=canvasRay;}
+                if(presenter.Go2Navigation!=null&&presenter.Go2Navigation.TryNearSurface(tip,out var go2Ray,out var go2Distance)&&go2Distance<nearest){nearest=go2Distance;nearRay=go2Ray;}
                 if(presenter.Teleop!=null&&presenter.Teleop.TryNearSurface(tip,out var teleopRay,out var teleopDistance)&&teleopDistance<nearest){nearest=teleopDistance;nearRay=teleopRay;}
                 if(presenter.LinkPanel!=null&&presenter.LinkPanel.TryNearSurface(tip,out var linkRay,out var linkDistance)&&linkDistance<nearest){nearest=linkDistance;nearRay=linkRay;}
                 if(presenter.SelectionPanel!=null&&presenter.SelectionPanel.TryNearSurface(tip,out var selectionRay,out var selectionDistance)&&selectionDistance<nearest){nearest=selectionDistance;nearRay=selectionRay;}
@@ -248,7 +250,7 @@ namespace RerunXR.Presentation
         public bool WaitingForInputRelease => requireInputRelease;
         public void RequireInputRelease(){requireInputRelease=true;CancelCapturedInput();}
         public void CancelCapturedInput(){if(presenter!=null)ReleaseAll();previousHeld=false;haveStableRay=false;}
-        void ReleaseAll() { presenter?.Onboarding?.CancelPreviewInteraction(); GetComponent<WorkspaceOverview>()?.Release();windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
+        void ReleaseAll() { presenter?.Onboarding?.CancelPreviewInteraction(); GetComponent<WorkspaceOverview>()?.Release();windowGrab?.Release();windowGrab=null;presenter.Manipulator?.EndPointerWorkspaceGrab(); EndPointerGrab(); foreach(var audio in presenter.AudioPanels)audio.Release(); presenter.Go2Navigation?.Release();presenter.Teleop?.Release();presenter.LinkPanel?.Release(); presenter.ConnectionWizard?.Release();presenter.NavigationMenu?.Release();foreach(var map in presenter.GeoPanels)map.Release(); foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))p.Release(); foreach(var table in presenter.TablePanels)table.Release(); foreach(var graph in presenter.GraphPanels)graph.Release(); tap.Cancel();presenter.CancelPickInput();presenter.SelectionPanel?.Release(); presenter.Timeline?.Release();GetComponent<WristTimeline>()?.Panel?.Release(); foreach (var plot in presenter.PlotPanels) plot.Release(); foreach(var text in presenter.TextPanels)text.Release(); foreach(var tensor in presenter.TensorPanels)tensor.Release(); presenter.WorkspacePanels?.Release(); presenter.images?.Release(); presenter.depthPanels?.Release(); presenter.videos?.Release(); presenter.RecordedCanvases?.Release(); }
         void OnDisable() { Shader.SetGlobalFloat("_RerunGazeValid",0); if(aimLine!=null)aimLine.enabled=false;if(aimCursor!=null)aimCursor.SetActive(false); if (presenter != null) ReleaseAll(); previousHeld = false; }
         Vector3 ToWorld(Vector3 value) => presenter.view.transform.parent!=null?presenter.view.transform.parent.TransformPoint(value):value;
         internal static void ReadAimPose(UnityEngine.XR.InputDevice device, ref Vector3 position, ref Quaternion rotation)
@@ -312,6 +314,7 @@ namespace RerunXR.Presentation
             if(presenter.depthPanels!=null)Hit(presenter.depthPanels.RaycastDistance(ray,out var uiDistance15),uiDistance15);
             if(presenter.videos!=null)Hit(presenter.videos.RaycastDistance(ray,out var uiDistance16),uiDistance16);
             if(presenter.RecordedCanvases!=null)Hit(presenter.RecordedCanvases.RaycastDistance(ray,out var uiDistance17),uiDistance17);
+            if(presenter.Go2Navigation!=null)Hit(presenter.Go2Navigation.RaycastDistance(ray,out var go2UiDistance),go2UiDistance);
             if(presenter.Teleop!=null)Hit(presenter.Teleop.RaycastDistance(ray,out var uiDistance18),uiDistance18);
             if(presenter.LinkPanel!=null)Hit(presenter.LinkPanel.RaycastDistance(ray,out var uiDistance19),uiDistance19);
             if(presenter.SelectionPanel!=null)Hit(presenter.SelectionPanel.RaycastDistance(ray,out var uiDistance20),uiDistance20);
@@ -340,7 +343,8 @@ namespace RerunXR.Presentation
             LastRay=ray;LastHeld=held;LastSource=source;PanelWindowController.UpdateHover(ray,NearestUiDistance(ray));
             if(requireInputRelease){previousHeld=held;if(!held){requireInputRelease=false;previousHeld=false;}return;}
             if (source != previousSource) { ReleaseAll(); previousHeld = false; previousSource = source; }
-            var pressed = held && !previousHeld;if(pressed&&!float.IsPositiveInfinity(NearestUiDistance(ray)))UiSound.Play();
+            var pressed = held && !previousHeld;
+            if(presenter.TryGo2Pointer(ray,pressed,held,NearestUiDistance(ray))){LastTargetKind=28;previousHeld=held;previousSource=source;return;}if(pressed&&!float.IsPositiveInfinity(NearestUiDistance(ray)))UiSound.Play();
             var overview=GetComponent<WorkspaceOverview>();if(overview!=null&&(overview.Captured||overview.RaycastDistance(ray,out var overviewDistance)&&overviewDistance<=NearestUiDistance(ray)+.0001f)){LastTargetKind=25;overview.Pointer(ray,pressed,held);previousHeld=held;return;}
             if(windowGrab!=null)
             {
@@ -454,7 +458,7 @@ namespace RerunXR.Presentation
             }
             if((kind==0||kind==13)&&!held)presenter.UpdatePointHover(ray);else presenter.ClearPointHover();
             LastTargetKind=kind;
-            if(kind!=12)presenter.Teleop?.Release();
+            if(kind!=12)presenter.Go2Navigation?.Release();presenter.Teleop?.Release();
             if(kind!=19)presenter.LinkPanel?.Release();
             foreach(var p in presenter.StatePanels.Cast<CategoricalPanelRenderer>().Concat(presenter.BarPanels))if((kind!=16&&kind!=17)||p!=targetCategory)p.Release();
             if(kind!=11)presenter.SelectionPanel?.Release();

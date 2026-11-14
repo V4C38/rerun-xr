@@ -6,6 +6,9 @@ if(args.Length==1&&args[0]=="assistant-speech-only"){await CloudSpeechChecks.Run
 if(args.Length==2&&args[0]=="assistant-direct-live"){await OpenAiLiveCheck.Run(args[1]);return;}
 if(args.Length==3&&args[0]=="assistant-local-knowledge"){await AssistantLocalQueryChecks.Run(args[1],args[2]);return;}
 if(args.Length==3&&args[0]=="assistant-standalone-live"){await AssistantStandaloneLiveCheck.Run(args[1],args[2]);return;}
+if(args.Length==1&&args[0]=="go2-demo-only"){await Go2DemoChecks.Run();await Go2LiveAdmissionChecks.Run();return;}
+if(args.Length==1&&args[0]=="go2-live-admission-only"){await Go2LiveAdmissionChecks.Run();return;}
+if(args.Length==1&&args[0]=="point-epochs-only"){PagingChecks.Run();LivePointRingChecks.Run();PoseGeometryChecks.Run();LiveChecks.Run();ReplayResponsivenessChecks.Run();await ReplayControlChecks.Run();await Go2LiveAdmissionChecks.Run();return;}
 RenderBudgetChecks.Run();
 if(args.Length==1&&args[0]=="render-budget-only")return;
 await AssistantChecks.Run();
@@ -48,6 +51,8 @@ LineRadiusSceneChecks.Run();
 SpatialParityChecks.Run();
 CameraProjectionChecks.Run();
 await GoalFeedbackChecks.Run();
+await Go2DemoChecks.Run();
+await Go2LiveAdmissionChecks.Run();
 SendReleaseChecks.Run();
 ReceiveOwnerHopChecks.Run();
 TransportLookaheadChecks.Run();

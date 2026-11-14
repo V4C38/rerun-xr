@@ -47,7 +47,21 @@ namespace RerunXR.Presentation.Editor
                 if(!present)codepoints.Add(prewarm[i]);
                 if(scalar>0xffff){i++;if(!present)codepoints.Add(prewarm[i]);}
             }
-            if(codepoints.Count>0)font.TryAddCharacters(codepoints.ToArray(),out uint[] missing);
+            if(codepoints.Count>0)
+            {
+                // Append-only preparation must not repack glyphs already referenced by existing labels.
+                var oldGlyphs=font.glyphTable.ToDictionary(g=>g.index,g=>(Metrics:g.metrics,Rect:g.glyphRect,Scale:g.scale,Atlas:g.atlasIndex));
+                var oldCharacters=font.characterTable.ToDictionary(c=>c.unicode,c=>(Glyph:c.glyphIndex,Scale:c.scale));
+                font.TryAddCharacters(codepoints.ToArray(),out uint[] missing);
+                var currentGlyphs=font.glyphTable.ToDictionary(g=>g.index);var currentCharacters=font.characterTable.ToDictionary(c=>c.unicode);
+                foreach(var entry in oldGlyphs)
+                    if(!currentGlyphs.TryGetValue(entry.Key,out var glyph)||!glyph.metrics.Equals(entry.Value.Metrics)||!glyph.glyphRect.Equals(entry.Value.Rect)||glyph.scale!=entry.Value.Scale||glyph.atlasIndex!=entry.Value.Atlas)
+                        throw new InvalidOperationException("Appending fallback glyphs changed existing metrics or atlas placement: "+name+" glyph "+entry.Key);
+                foreach(var entry in oldCharacters)
+                    if(!currentCharacters.TryGetValue(entry.Key,out var character)||character.glyphIndex!=entry.Value.Glyph||character.scale!=entry.Value.Scale)
+                        throw new InvalidOperationException("Appending fallback glyphs changed an existing character mapping: "+name+" U+"+entry.Key.ToString("X"));
+                Debug.Log("RERUN_XR_FONT_APPEND_PRESERVED "+name+" previous_glyphs="+oldGlyphs.Count+" appended="+(font.glyphTable.Count-oldGlyphs.Count));
+            }
             var absent=required.Where(value=>!font.HasCharacter(value)).ToArray();
             if(absent.Length!=0)throw new InvalidOperationException("Fallback source misses required glyphs: "+string.Join(" ",absent.Select(value=>"U+"+value.ToString("X"))));
             if(font.sourceFontFile!=source||font.atlasPopulationMode!=AtlasPopulationMode.Dynamic||font.isMultiAtlasTexturesEnabled||font.atlasTextures.Length!=1||font.atlasWidth!=2048||font.atlasHeight!=2048||font.atlasTextures[0].width!=2048||font.atlasTextures[0].height!=2048)throw new InvalidOperationException("Fallback font must remain one bounded2048atlas");

@@ -16,11 +16,15 @@ namespace RerunXR.Presentation
         sealed class Surface
         {
             internal Vector3 Position;internal Quaternion Rotation=Quaternion.identity;internal PanelReveal Reveal;internal Transform Root;internal Canvas Canvas;internal RoundedPanelGraphic Fill;
+            internal RoundedPanelGraphic WorkspaceFill;internal Image WorkspaceIcon;
             internal bool Visible;internal readonly PalmGestureGate Gate=new PalmGestureGate();
             internal readonly OneEuroVector3 Filter=new OneEuroVector3();
         }
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         Camera head;Func<bool> expanded,dominantRight;Action openMenu,closeMenu;RerunTheme theme;
+        Action toggleWorkspace;Func<bool> workspaceAvailable,workspaceShown;
+        static readonly Rect WorkspaceButtonRect=new Rect(65,-45,90,90);
+        public void ConfigureWorkspaceToggle(Func<bool> available,Func<bool> shown,Action toggle){workspaceAvailable=available;workspaceShown=shown;toggleWorkspace=toggle;}
         Surface hud,left,right;Surface[] surfaces=Array.Empty<Surface>();bool previousPrimary,trackingUnavailable=true;
         public Transform TutorialSurface=>left?.Visible==true?left.Root:right?.Visible==true?right.Root:hud?.Visible==true?hud.Root:null;
         public bool ScreenHud {get;private set;}
@@ -71,7 +75,10 @@ namespace RerunXR.Presentation
             if(wrist){var gear=new GameObject("Gear",typeof(RectTransform),typeof(CanvasRenderer),typeof(WristGearGraphic));gear.transform.SetParent(obj.transform,false);gear.GetComponent<RectTransform>().sizeDelta=new Vector2(48,48);gear.GetComponent<WristGearGraphic>().color=Color.white;}
             else {var label=RerunPanelChrome.Label(obj.transform,UiLocalization.Text("Menu"),new Rect(-39,-26,78,52),theme,18);label.alignment=TextAnchor.MiddleCenter;}
             if(wrist)WristOverlay.Apply(obj.transform);
-            canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill,Reveal=PanelReveal.Ensure(obj)};
+            var workspaceFill=RerunPanelChrome.Surface(obj.transform,"Workspace toggle",WorkspaceButtonRect,theme.panel,45);
+            var workspaceIcon=RerunPanelChrome.Icon(obj.transform,PanelIcon.Spatial,new Rect(86,-24,48,48),theme.text);
+            workspaceFill.gameObject.SetActive(false);workspaceIcon.gameObject.SetActive(false);if(wrist)WristOverlay.Apply(workspaceFill.transform);
+            canvas.enabled=false;return new Surface{Root=obj.transform,Canvas=canvas,Fill=fill,WorkspaceFill=workspaceFill,WorkspaceIcon=workspaceIcon,Reveal=PanelReveal.Ensure(obj)};
         }
         void PlaceHud()
         {
@@ -82,7 +89,7 @@ namespace RerunXR.Presentation
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
         }
-        void LateUpdate(){foreach(var surface in surfaces){if(surface==null)continue;surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(surface==hud ? .001f : .024f/90);surface.Reveal.SetVisible(surface.Visible);surface.Reveal.Apply(surface==hud?60:90,Time.unscaledDeltaTime);if(surface!=hud){surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(.024f/90*PanelReveal.Ease(surface.Reveal.Progress));}surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;}}
+        void LateUpdate(){foreach(var surface in surfaces){if(surface==null)continue;bool workspace=workspaceAvailable?.Invoke()==true;surface.WorkspaceFill.gameObject.SetActive(workspace);surface.WorkspaceIcon.gameObject.SetActive(workspace);surface.WorkspaceIcon.color=workspaceShown?.Invoke()==true?theme.selection:theme.text;surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(surface==hud ? .001f : .024f/90);surface.Reveal.SetVisible(surface.Visible);surface.Reveal.Apply(surface==hud?60:90,Time.unscaledDeltaTime);if(surface!=hud){surface.Root.SetPositionAndRotation(surface.Position,surface.Rotation);surface.Root.localScale=Vector3.one*(.024f/90*PanelReveal.Ease(surface.Reveal.Progress));}surface.Canvas.enabled=surface.Visible||surface.Reveal.Progress>0;}}
         void Update()
         {
             if(head==null||theme==null)return;PlaceHud();
@@ -115,8 +122,9 @@ namespace RerunXR.Presentation
         void Activate(){NarratorCoordinator.Active?.UserInteraction();if(expanded?.Invoke()==true)closeMenu?.Invoke();else openMenu?.Invoke();}
         bool Hit(Surface surface,Ray ray,out float distance)
         {
-            distance=0;return surface!=null&&surface.Visible&&surface.Reveal.Interactive&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
+            distance=0;return surface!=null&&surface.Visible&&surface.Reveal.Interactive&&new Plane(surface.Root.forward,surface.Root.position).Raycast(ray,out distance)&&distance>=0&&distance<=3&&Contains(surface,(Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(distance)));
         }
+        bool Contains(Surface surface,Vector2 local)=>(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains(local)||workspaceAvailable?.Invoke()==true&&WorkspaceButtonRect.Contains(local);
         public bool RaycastDistance(Ray ray,out float distance)
         {
             distance=float.PositiveInfinity;if(!Interactive)return false;
@@ -131,14 +139,14 @@ namespace RerunXR.Presentation
             foreach(var surface in surfaces)
             {
                 if(surface==null||!surface.Visible)continue;float d=Mathf.Abs(Vector3.Dot(point-surface.Root.position,surface.Root.forward));
-                if(d<=.012f&&d<distance&&(surface==hud?ButtonRect:new Rect(-45,-45,90,90)).Contains((Vector2)surface.Root.InverseTransformPoint(point))){distance=d;ray=new Ray(point-surface.Root.forward*.1f,surface.Root.forward);}
+                if(d<=.012f&&d<distance&&Contains(surface,(Vector2)surface.Root.InverseTransformPoint(point))){distance=d;ray=new Ray(point-surface.Root.forward*.1f,surface.Root.forward);}
             }
             return !float.IsPositiveInfinity(distance);
         }
         public bool Pointer(Ray ray,bool pressed,bool held)
         {
             bool hit=RaycastDistance(ray,out _);foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=Hit(surface,ray,out _)?theme.hover:theme.panel;
-            if(pressed&&hit){Captured=held;Activate();}if(!held)Captured=false;return hit;
+            if(pressed&&hit){Captured=held;bool toggle=false;foreach(var surface in surfaces)if(Hit(surface,ray,out var d)&&workspaceAvailable?.Invoke()==true&&WorkspaceButtonRect.Contains((Vector2)surface.Root.InverseTransformPoint(ray.GetPoint(d)))){toggle=true;break;}if(toggle)toggleWorkspace?.Invoke();else Activate();}if(!held)Captured=false;return hit;
         }
         public void Release(){Captured=false;foreach(var surface in surfaces)if(surface!=null)surface.Fill.color=theme.panel;}
         void OnDisable(){Application.onBeforeRender-=PlaceHud;Release();foreach(var surface in surfaces)if(surface!=null){surface.Visible=false;surface.Canvas.enabled=false;surface.Gate.Reset();}}

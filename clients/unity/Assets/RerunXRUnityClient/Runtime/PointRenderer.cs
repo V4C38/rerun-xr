@@ -62,10 +62,13 @@ namespace RerunXR.Presentation
         readonly PointPresentationEpochs<Group> epochs=new PointPresentationEpochs<Group>();
         bool retainComplete;
         public IEnumerable<ulong> RequiredPointPoseIds=>epochs.RequiredPoses;
+        public IEnumerable<ulong> RequiredPointIds=>epochs.RequiredPoints;
         public IEnumerable<ulong> RetainedPointResources=>epochs.RequiredPoints.Concat(epochs.RequiredPoses).Distinct();
         public int PendingPresentations=>epochs.PendingCount;
+        public bool CompleteFrontReady=>hasScene&&epochs.CompleteFrontReady;
         public void SetPresentationContinuity(bool retain){retainComplete=retain;}
         public void ClearPresentationEpochs(){highlights.ClearHover();epochs.Clear();draws.Clear();sourceScene=null;sceneIdentity=null;}
+        public void CancelPendingPresentation(){epochs.CancelPending();sceneIdentity=null;}
         readonly List<Group> draws=new List<Group>();
         IEnumerable<SceneEntity> sourceScene;object sceneIdentity;
         bool hasScene;
@@ -101,7 +104,7 @@ namespace RerunXR.Presentation
         bool followLive;
         readonly HashSet<ulong> livePointIds=new HashSet<ulong>();
         public void SetLiveMode(bool value){if(followLive==value)return;followLive=value;RefreshLivePoints();}
-        void RefreshLivePoints(){livePointIds.Clear();if(sourceScene==null)return;foreach(var id in LivePointClassification.Collect(sourceScene,followLive))livePointIds.Add(id);if(followLive)foreach(var group in epochs.Visible)if(group.Value.Live)foreach(var id in group.Points)livePointIds.Add(id);}
+        void RefreshLivePoints(){livePointIds.Clear();foreach(var id in LivePointClassification.Collect(epochs.RequiredCandidates.Select(group=>group.Value.Source),followLive))livePointIds.Add(id);}
         public bool Apply(IEnumerable<ulong> ids,BlobCache cache,int bytes){
             RefreshLivePoints();var ready=Residency.ApplyPoints(ids.Concat(epochs.RequiredPoints).Distinct(),livePointIds,cache,bytes);
             var committed=epochs.Commit(id=>Residency.TryPointSlot(id,out _),id=>PoseResources.Get(id)!=null);return ready&&committed;
@@ -115,7 +118,7 @@ namespace RerunXR.Presentation
                 var pose=PoseDrawParameters.Read(entity.Parameters,entity.resource_blob_ids);var group=new Group{Key=entity.Key,Source=entity,ViewBasis=PresentedBasis(entity),Ids=entity.blob_ids,Pose=pose,Live=LivePointClassification.Collect(new[]{entity},followLive).Any()};
                 next.Add(new PointPresentationEpochs<Group>.Candidate(group.Key,group,group.Ids,pose.PoseBlobId.HasValue?new[]{pose.PoseBlobId.Value}:Array.Empty<ulong>()));
             }
-            epochs.Set(next,retainComplete,Residency.PointCapacity);sourceScene=source;sceneIdentity=entities;hasScene=true;RefreshLivePoints();
+            epochs.Set(next,retainComplete,Residency.PointCapacity,followLive);sourceScene=source;sceneIdentity=entities;hasScene=true;RefreshLivePoints();
         }
         IEnumerable<Group> CurrentGroups()
         {
@@ -264,7 +267,16 @@ namespace RerunXR.Presentation
         {
             if(Residency==null||(!Residency.HasQueuedPointDraws&&!PoseResources.HasQueuedReads)||!SystemInfo.supportsGraphicsFence)return;
             var commands=CommandBufferPool.Get("RerunXR point arena read completion");
-            try{var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);context.ExecuteCommandBuffer(commands);Residency.CompletePointDraws(fence);PoseResources.CompleteReads(fence);}finally{CommandBufferPool.Release(commands);}
+            try{
+                var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);
+                context.ExecuteCommandBuffer(commands);
+                // URP invokes camera/context end after submitting its camera work.
+                // ExecuteCommandBuffer only schedules this new fence: submit it before
+                // publishing it or clearing queued protection. A failed Submit leaves
+                // the queued reads protected for the next retirement attempt.
+                context.Submit();
+                Residency.CompletePointDraws(fence);PoseResources.CompleteReads(fence);
+            }finally{CommandBufferPool.Release(commands);}
         }
         void BindLod(Group group,Matrix4x4 presentation,int kernel)
         {

@@ -1,0 +1,26 @@
+{
+  "repository": "https://github.com/unitreerobotics/unitree_ros",
+  "revision": "41dec58c7a3ccb3050243ef16ac2ca74b2b0f9ca",
+  "source_sha256": {
+    "robots/go2_description/urdf/go2_description.urdf": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+    "LICENSE": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d",
+    "robots/go2_description/dae/base.dae": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64"
+  },
+  "vertices": 94026,
+  "triangles": 31342,
+  "units": "metres",
+  "presentation": "URDF base link torso and integrated head; base origin preserved; RDF Unity axes",
+  "sensor_positions": {
+    "LiDAR": [
+      0,
+      -0.060000000000000005,
+      0.293
+    ],
+    "Camera": [
+      3e-05,
+      0.04297,
+      0.32715
+    ]
+  },
+  "output_sha256": "d7fac7619389c21971f2a87d56cbbfef5caed6b9e555e83fb41fcdc4b090f3c0"
+}

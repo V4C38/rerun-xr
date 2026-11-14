@@ -278,6 +278,7 @@ namespace RerunXR.Presentation
             UpdateTransportRecovery();
             UpdateRecordingBrowser();
             UpdateTeleop();
+            UpdateGo2Demo();
             if (Onboarding?.Restricted!=true&&Keyboard.current?.spaceKey.wasPressedThisFrame == true) { AssistantNarrator?.UserInteraction(); Toggle(); }
 
             if (Onboarding?.Restricted!=true&&Keyboard.current?.leftArrowKey.wasPressedThisFrame == true) { AssistantNarrator?.UserInteraction(); Scrub(-1); }
@@ -314,7 +315,7 @@ namespace RerunXR.Presentation
                 if(rendererChangeOwner!=Session||meshMembershipDirty) {rendererChanges=new SceneChanges();rendererChangeOwner=Session;rendererChangeRevision=-1;}
                 if(rendererChangeRevision!=Session.PresentationSceneRevision) {rendererChanges.Apply(representations);rendererChangeRevision=Session.PresentationSceneRevision;}
                 var pointSceneReady = PreparePointPresentation(representations);
-                var ids = (pointSceneReady ? representations : Array.Empty<SceneEntity>()).Where(e => e.kind == "points").SelectMany(e => e.blob_ids).Concat(picking!=null?picking.RetainedPointIds:Array.Empty<ulong>()).Distinct().ToArray();
+                var ids = (pointSceneReady ? points.RequiredPointIds : Array.Empty<ulong>()).Concat(picking!=null?picking.RetainedPointIds:Array.Empty<ulong>()).Distinct().ToArray();
                 var lineIds = representations.Where(e => (e.kind == "lines" || e.kind == "skeleton")).SelectMany(e => e.blob_ids).Concat(picking!=null?picking.RetainedLineIds:Array.Empty<ulong>()).Distinct().ToArray();
                 var plainMeshIds = rendererChanges.Resources("mesh");
                 var voxelEntities=representations.Where(e=>e.kind=="voxel_grid").ToArray();
@@ -333,7 +334,8 @@ namespace RerunXR.Presentation
                 var volumeEntities=representations.Where(e=>e.kind=="volume").ToArray();
                 if(volumes!=null&&(volumeEntities.Length>0||volumes.Residency!=null)){EnsureLocalVolumeResidency(Session,Session.Scene.VolumeGpuBytes);volumes.SetScene(volumeEntities,Session.PresentationSceneRevision);Session.RetainPresentationResources("volume",volumes.RequiredBlobIds);}
                 var imageEntities = representations.Where(e => e.kind == "image" || e.kind == "image_overlay_panel").ToArray();
-                var poseIds = representations.SelectMany(PoseResourceIds).Concat(points.RequiredPointPoseIds).Distinct().ToArray();
+                var nonPointPoseIds=representations.Where(e=>e.kind!="points").SelectMany(PoseResourceIds).Distinct().ToArray();
+                var poseIds = nonPointPoseIds.Concat(points.RequiredPointPoseIds).Distinct().ToArray();
                 var imageIds = imageEntities.SelectMany(e => e.blob_ids).Concat(representations.SelectMany(e => e.resource_blob_ids).Except(poseIds)).Concat(depths.RetainedColorBlobIds).Concat(gridEntities.SelectMany(e=>e.blob_ids)).Concat(grids.ImageBlobIds).Concat(GeoImageIds).Distinct().ToArray();
                 var instanceIds = rendererChanges.Resources("instances").Concat(picking!=null?picking.RetainedInstanceIds:Array.Empty<ulong>()).Distinct().ToArray();
                 var geometry = ids.Concat(lineIds).Concat(meshIds).Concat(depthIds).Concat(instanceIds).Concat(gridEntities.SelectMany(e=>e.blob_ids)).Concat(volumeEntities.SelectMany(e=>e.blob_ids)).Concat(splatEntities.SelectMany(e=>e.blob_ids)).ToArray();
@@ -356,7 +358,6 @@ namespace RerunXR.Presentation
                     void Charge(int used){uploadRemaining=Math.Max(0,uploadRemaining-used);}
                     var posesReady = points.PoseResources.Apply(poseIds, Session.Blobs, Allow(motion.manipulating ? 64*1024 : 256*1024));
                     Charge(points.PoseResources.LastUploadedBytes);
-                    points.SetLiveMode(Session.Timeline.Current.mode == "follow_live");
                     var pointsReady = points.Apply(ids, Session.Blobs, Allow(motion.manipulating ? 512 * 1024 : 1024 * 1024));
                     Charge(points.Residency.LastUploadBytes);
                     Session.RetainPresentationResources("points",points.RetainedPointResources);
@@ -395,7 +396,12 @@ namespace RerunXR.Presentation
                     meshes.Visible.Clear(); meshes.Visible.AddRange(plainMeshIds); dirty = !posesReady || !pointsReady || !linesReady || !meshesReady || !depthsReady || !imagesReady || !instancesReady || !volumesReady || !tensorsReady || !splatsReady;
                     var plotsReady = ApplyPlots(representations);
                     dirty |= !plotsReady || !audioReady;
-                                        if (geometry.Length > 0 && pointsReady && linesReady && meshesReady && depthsReady && instancesReady && imagesReady && posesReady && volumesReady && splatsReady && geometry.All(id => Session.Blobs.Get(id) != null))
+                    // Live rendering may show the last complete PNTS/POSE pair while a newer
+                    // successor loads. That visual admission is separate from latest-scene acknowledgement.
+                    var liveFrontReady=Session.Timeline.Current.mode=="follow_live"&&pointSceneReady&&points.CompleteFrontReady&&nonPointPoseIds.All(id=>points.PoseResources.Get(id)!=null);
+                    var visualReady=(pointsReady&&posesReady||liveFrontReady)&&linesReady&&meshesReady&&depthsReady&&instancesReady&&imagesReady&&volumesReady&&splatsReady&&tensorsReady&&plotsReady&&audioReady;
+                    var fitResourcesReady=liveFrontReady?geometry.Except(ids).All(id=>Session.Blobs.Get(id)!=null):geometry.All(id=>Session.Blobs.Get(id)!=null);
+                    if (geometry.Length > 0 && visualReady && fitResourcesReady)
                     {
                         var bounds = new Bounds(); var first = true;
                         void Include(float[] min, float[] max)
@@ -431,24 +437,10 @@ namespace RerunXR.Presentation
                                 Include(point, point);
                             }
                         }
-                        if (!first) {
-                        var presentationCenter=activeExample?.SpatialFit?.center??bounds.center;
-                        sourceBounds = bounds; haveSourceBounds = true;
-                        var extent = Mathf.Max(.01f,FitExtent(bounds));
-                        // Calibration/markers can precede the map. Expand the initial fit when
-                        // substantial spatial data arrives, without resetting ordinary updates.
-                        if (!hasFittedGeometry || (!motion.manipulating && extent > fittedExtent * 1.5f)) {
-                            workspaceBounds = bounds; haveWorkspaceBounds = true;
-                            points.recordingCenter = presentationCenter;
-                            sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
-                            motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
-                            motion.SetInitialScale(Mathf.Min(1, .6f / extent)*InitialExampleScale);
-                            fittedExtent = extent; fitted = hasFittedGeometry = true; Show(); motion.PrepareContentReveal();
-                        }
-                        }
+                        if (!first)FitSourceGeometry(bounds);
                     }
-                    if (!fitted && (geometry.Length == 0 || !haveSourceBounds)) { fitted = true; Show(); }
-                    if (!dirty) { appliedSceneRevision = Session.PresentationSceneRevision; if(!Session.IsLocal)Session.MarkPresented(appliedSceneRevision); ObserveTimelinePresentation(); motion.ContentReady = true; }
+                    if (!fitted && (geometry.Length == 0 || !haveSourceBounds)) { fitted = true; if(motion.requested)Show(); }
+                    CompletePresentation(!dirty,liveFrontReady&&visualReady);
                     var reductions = Session.Scene.Representations.Where(e => e.Reduced).Select(e =>
                         $"#{e.entity_idx}: {e.rate.delivered_hz:0.#}/{e.rate.source_hz:0.#} Hz · {e.density.delivered}/{e.density.source} {e.density.unit}");
                     Status = $"{Session.Scene.Entities.Count} entities · {Session.Timeline.Current.timeline}: {Session.Timeline.Current.t}\n" +
@@ -495,6 +487,21 @@ namespace RerunXR.Presentation
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
             UpdateSavedSettings();
         }
+        void CompletePresentation(bool latestReady,bool liveFrontReady)
+        {
+            if(latestReady){appliedSceneRevision=Session.PresentationSceneRevision;if(!Session.IsLocal)Session.MarkPresented(appliedSceneRevision);ObserveTimelinePresentation();motion.ContentReady=true;}
+            else if(liveFrontReady)motion.ContentReady=true;
+        }
+        void FitSourceGeometry(Bounds bounds)
+        {
+            sourceBounds=bounds;haveSourceBounds=true;var extent=Mathf.Max(.01f,FitExtent(bounds));
+            // Calibration can precede the map. Late fitting preserves the user's visibility intent.
+            if(hasFittedGeometry&&(motion.manipulating||extent<=fittedExtent*1.5f))return;
+            workspaceBounds=bounds;haveWorkspaceBounds=true;points.recordingCenter=activeExample?.SpatialFit?.center??bounds.center;
+            sceneHalfHeight=Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y)*.5f;motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
+            motion.SetInitialScale(Mathf.Min(1,.6f/extent)*InitialExampleScale);fittedExtent=extent;fitted=hasFittedGeometry=true;
+            if(motion.requested)Show();motion.PrepareContentReveal();
+        }
         SceneChanges rendererChanges;
         RerunXRSession rendererChangeOwner;
         long rendererChangeRevision=-1;
@@ -508,7 +515,7 @@ namespace RerunXR.Presentation
             PanelMotion.ResetFacing(motion);
             motion.requested = true;
         }
-        public void Toggle() { if (!motion.requested) Show(); else motion.requested = false; }
+        public void Toggle() { SetWorkspaceVisible(!motion.requested); }
         public void Scrub(int direction)
         {
             if (!Ready || Session == null || Time.unscaledTime - lastScrub < .1f) return;
@@ -789,7 +796,7 @@ namespace RerunXR.Presentation
             if (persist) SaveDeviceBoolean("rerunxr.reducedMotion",value);
         }
 #if UNITY_EDITOR
-        public void RenderForReview(){UpdateCameraMarkers();if(motion.OpeningHeld||!motion.ContentReady)return;depths.RenderPass();volumes?.RenderPass();splats?.RenderPass();points.RenderPass();lines.RenderPass();meshes.RenderPass();instances.RenderPass();grids.RenderPass();voxels.RenderPass();images.RenderSpatialPass();videos.RenderSpatialPass();labels.RenderPass();}
+        public void RenderForReview(){Go2Outline?.RenderPass();UpdateCameraMarkers();if(motion.OpeningHeld||!motion.ContentReady)return;depths.RenderPass();volumes?.RenderPass();splats?.RenderPass();points.RenderPass();lines.RenderPass();meshes.RenderPass();instances.RenderPass();grids.RenderPass();voxels.RenderPass();images.RenderSpatialPass();videos.RenderSpatialPass();labels.RenderPass();}
 #endif
         void UpdatePresentation()
         {
@@ -869,9 +876,9 @@ namespace RerunXR.Presentation
             panelMotion.manipulating=true;
         }
         void OnEnable(){Application.onBeforeRender+=AdvancePanelTarget;}
-        void OnDisable(){Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
-        void OnApplicationFocus(bool focused){if(Application.isEditor)return;localFocusLost=!focused;UpdateLocalSuspension();}
-        void OnApplicationPause(bool paused){localApplicationPaused=paused;UpdateLocalSuspension();if(Session?.IsLocal==true)return;if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,UiLocalization.Text("App resumed. Reconnect this verified host explicitly."));ConnectionWizard.Place(view.transform);}}
+        void OnDisable(){SuspendGo2Demo();Application.onBeforeRender-=AdvancePanelTarget;localOpenCancellation?.Cancel();CancelTransportRecovery();}
+        void OnApplicationFocus(bool focused){if(!focused)SuspendGo2Demo();if(Application.isEditor)return;localFocusLost=!focused;UpdateLocalSuspension();}
+        void OnApplicationPause(bool paused){if(paused)SuspendGo2Demo();localApplicationPaused=paused;UpdateLocalSuspension();if(Session?.IsLocal==true)return;if(paused)CancelTransportRecovery();else if(recoveryOwner!=null){EnsureConnectionWizard();ConnectionWizard.ShowRecovery(RecoveryPhase.Stopped,UiLocalization.Text("App resumed. Reconnect this verified host explicitly."));ConnectionWizard.Place(view.transform);}}
         [BeforeRenderOrder(220)]
         void AdvancePanelTarget()
         {

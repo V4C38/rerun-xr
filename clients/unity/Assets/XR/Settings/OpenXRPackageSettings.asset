@@ -558,7 +558,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::RerunXR.Presentation.CameraCaptureFeature
   m_enabled: 1
   nameUi: Rerun XR Camera Capture
-  version: 1.0.0
+  version: 1.1.0
   featureIdInternal: com.rerunxr.camera
   openxrExtensionStrings: XR_PICO_camera_image XR_EXT_future
   company: Rerun XR

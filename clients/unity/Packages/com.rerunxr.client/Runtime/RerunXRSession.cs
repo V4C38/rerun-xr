@@ -43,6 +43,7 @@ namespace RerunXR.Client
         int disposed;
         readonly CancellationTokenSource connectionLifetime=new CancellationTokenSource();
         Connectivity.ConnectionCredentials? verifiedConnection;
+        public Connectivity.ConnectionCredentials? VerifiedConnection=>verifiedConnection;
         string clientDevice="local_development";
         public string ClientDevice{get=>clientDevice;set{BeforeConnection();if(string.IsNullOrEmpty(value)||Encoding.UTF8.GetByteCount(value)>64||value.Any(char.IsControl))throw new ArgumentException("Invalid client device name");clientDevice=value;}}
         public async Task ConnectAsync(Connectivity.ConnectionCredentials credentials,CancellationToken cancellation)
@@ -115,6 +116,7 @@ namespace RerunXR.Client
         }
         public async Task FlushVideoAcksAsync(CancellationToken cancellation)
         {
+            PumpResourceRequestSends();
             if(deferredBlobs.Any(pair=>pair.Value<=Now)){foreach(var id in deferredBlobs.Where(pair=>pair.Value<=Now).Select(pair=>pair.Key).ToArray())deferredBlobs.Remove(id);await RequestMissingAsync(cancellation);}
             while(videoAcks.TryDequeue(out var ack))
                 if(Videos.Acknowledge(ack.StreamId,ack.SampleId))
@@ -196,15 +198,17 @@ namespace RerunXR.Client
         public TimelineDefinition? ActiveTimeline => Timelines.FirstOrDefault(t => t.name == Timeline.Current.timeline);
         public double Now => epoch + clock.Elapsed.TotalSeconds;
         public WritebackCommands Writeback {get;}
+        public Go2DemoSession Go2Demo {get;}
         public LinkCommands Links {get;}
         public event Action? LocalNavigationRequested;
         public async Task StopControlsAsync(CancellationToken cancellation)
         {
+            if(Go2Demo.Enabled){try{await Go2Demo.StopAsync(cancellation);}catch(Exception error)when(error is OperationCanceledException||error is InvalidOperationException||error is IOException){}return;}
             if(!Writeback.Supports("stop"))return;
             try {await Writeback.StopAsync(cancellation);}catch(Exception error)when(error is OperationCanceledException||error is InvalidOperationException||error is IOException){}
         }
         readonly long blobBudget;
-        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { this.blobBudget=blobBudget;Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Links=new LinkCommands(SendAsync); }
+        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { this.blobBudget=blobBudget;Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Go2Demo=new Go2DemoSession(SendAsync,()=>Now);Links=new LinkCommands(SendAsync); }
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
         {
             if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
@@ -218,10 +222,27 @@ namespace RerunXR.Client
             if(Volatile.Read(ref disposed)!=0){hostTransport.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
             await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
-                extensions = new[] { "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "transform_axes", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableZstd?new[]{"zstd"}:Array.Empty<string>()).Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
+                extensions = new[] { "go2_demo", "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "transform_axes", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableZstd?new[]{"zstd"}:Array.Empty<string>()).Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
         long sourceControlGeneration;
-        public void InvalidateSourceControls(){sourceControlGeneration++;LocalNavigationRequested?.Invoke();Writeback.SourceChanged();}
+        string? go2LiveAdmissionStore;
+        ulong go2LiveAdmissionGeneration;
+        bool Go2Negotiated=>Hello?["extensions"] is JArray values&&values.Values<string>().Contains("go2_demo");
+        async Task AdmitGo2LiveAsync(CancellationToken cancellation)
+        {
+            // This is initial display-clock admission, not a replayed robot command.
+            // Bind both endpoints' reported source and exact active native timeline.
+            if(IsLocal||!Go2Negotiated||!LiveSourceCatalog.Negotiated(Hello)||!Go2Demo.Ready)return;
+            var store=(string?)Recording?["store_id"];var source=(string?)Recording?["source_id"];var timeline=Go2Demo.Timeline;
+            if(string.IsNullOrEmpty(store)||string.IsNullOrEmpty(source)||store!=Go2Demo.StoreId||string.IsNullOrEmpty(timeline)||Timeline.Current.timeline!=timeline||!Timelines.Any(t=>t.name==timeline&&!t.IsNavigation))return;
+            var generation=Go2Demo.SourceGeneration;
+            if(generation==0||go2LiveAdmissionStore==store&&go2LiveAdmissionGeneration==generation)return;
+            // Stamp before awaiting transport; repeated/reordered state cannot replay admission.
+            go2LiveAdmissionStore=store;go2LiveAdmissionGeneration=generation;
+            if(Timeline.Current.mode=="follow_live")return;
+            await SendControlWireAsync(LiveSourceCatalog.FollowRequest(Hello,true),sourceControlGeneration,cancellation);
+        }
+        public void InvalidateSourceControls(){sourceControlGeneration++;LocalNavigationRequested?.Invoke();Writeback.SourceChanged();Go2Demo.Invalidate("Recording changed");}
         static bool SourceControl(string? type)=>type=="time_request"||type=="step_request"||type=="subscribe_request"||type=="select_request"||type=="rate_request"||type=="plot_window_request"||type=="tensor_slice_request"||type=="table_request"||type=="categorical_view_request"||type=="graph_request"||type=="geo_view_request"||type=="client_pose"||type=="splat_view_request"||type=="textlog_request"||type=="audio_window_request";
         public async Task SendAsync(object message, CancellationToken cancellation)
         {
@@ -230,9 +251,16 @@ namespace RerunXR.Client
             var controlType=(string?)control["type"];var sourceGeneration=sourceControlGeneration;
             if(controlType=="recording_request"||controlType=="time_request"||controlType=="step_request"||controlType=="subscribe_request")
             {
-                LocalNavigationRequested?.Invoke();Writeback.SourceChanged();
-                await StopControlsAsync(cancellation);
+                LocalNavigationRequested?.Invoke();Writeback.SourceChanged();Go2Demo.Invalidate("Recording changed");
+                // Go2 view intents retire only this controller at the host, before scene work.
+                // A passive subscribe/seek must never become a global Emergency Stop.
+                if(!Go2Negotiated)await StopControlsAsync(cancellation);
             }
+            await SendControlWireAsync(control,sourceGeneration,cancellation);
+        }
+        async Task SendControlWireAsync(JObject control,long sourceGeneration,CancellationToken cancellation)
+        {
+            var controlType=(string?)control["type"];
             var bytes = Encoding.UTF8.GetBytes(control.ToString(Formatting.None) + "\n");
             await hostTransport.SendAsync(bytes, () => {
                 if(SourceControl(controlType)&&sourceGeneration!=sourceControlGeneration)throw new OperationCanceledException("Recording source changed before the control was sent");
@@ -244,13 +272,29 @@ namespace RerunXR.Client
             public readonly WebSocketMessageType Kind;
             public readonly byte[] Bytes;
             public readonly long Serial;
-            public ReplayTransportFrame(WebSocketMessageType kind,byte[] bytes,long serial){Kind=kind;Bytes=bytes;Serial=serial;}
+            public readonly ulong TransferFence;
+            public readonly bool PartialTransfer;
+            public readonly TaskCompletionSource<bool>? Consumed;
+            public readonly bool Pumped;
+            public ReplayTransportFrame(WebSocketMessageType kind,byte[] bytes,long serial,ulong fence,bool partial,TaskCompletionSource<bool>? consumed=null,bool pumped=false)
+            {Kind=kind;Bytes=bytes;Serial=serial;TransferFence=fence;PartialTransfer=partial;Consumed=consumed;Pumped=pumped;}
+            public ReplayTransportFrame ForPump(TaskCompletionSource<bool>? consumed)=>new ReplayTransportFrame(Kind,Bytes,Serial,TransferFence,PartialTransfer,consumed,true);
         }
+        const int MaximumReadyTransportFrames=8,MaximumQueuedTransportBytes=1024*1024;
+        const int SmallTransportBinaryBytes=64*1024;
         long transportSerial;
         readonly object transportLookaheadGate=new object();
-        Task<ReplayTransportFrame>? transportLookahead;
+        readonly Queue<ReplayTransportFrame> readyTransportFrames=new Queue<ReplayTransportFrame>();
+        Task? transportPump;
+        Exception? transportPumpFailure;
+        long queuedTransportBytes,borrowedTransportBytes;
+        int borrowedTransportFrames;
+        TaskCompletionSource<bool> transportChanged=NewTransportSignal();
+        TaskCompletionSource<bool>? transportBarrier;
         int completedReceiveBurst;
         long currentFrameTransferFence;
+        static TaskCompletionSource<bool> NewTransportSignal()=>new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void PulseTransportLocked(){var previous=transportChanged;transportChanged=NewTransportSignal();previous.TrySetResult(true);}
         void CheckReceiveLifetime(CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -262,41 +306,71 @@ namespace RerunXR.Client
         }
         void ClearTransportLookahead()
         {
-            Task? pending;
-            lock(transportLookaheadGate){pending=transportLookahead;transportLookahead=null;}
-            if(pending!=null)ObserveTransportFault(pending);
+            lock(transportLookaheadGate){
+                foreach(var frame in readyTransportFrames)frame.Consumed?.TrySetCanceled();
+                readyTransportFrames.Clear();queuedTransportBytes=borrowedTransportBytes=0;borrowedTransportFrames=0;
+                transportBarrier?.TrySetCanceled();PulseTransportLocked();
+            }
             var current=Interlocked.Exchange(ref resourceTransportRead,null);
             if(current!=null)ObserveTransportFault(current);
-            resourceTransport=default;
+            resourceTransport.Consumed?.TrySetCanceled();resourceTransport=default;
         }
         async Task<ReplayTransportFrame> ReadTransportAsync(CancellationToken cancellation)
         {
-            // Immutable negotiation is captured on owner before any background transport work.
+            // Hello is consumed and negotiated on owner before any background read-ahead.
+            if(Hello==null)return await ReadTransportCoreAsync(cancellation,NetworkNegotiated,ZstdNegotiated).ConfigureAwait(false);
             var negotiated=NetworkNegotiated;var compressed=ZstdNegotiated;
-            var prefetchAllowed=Hello!=null;
-            Task<ReplayTransportFrame> pending;
             lock(transportLookaheadGate){
-                if(Volatile.Read(ref disposed)!=0)throw new ObjectDisposedException(nameof(RerunXRSession));
-                pending=transportLookahead??ReadTransportCoreAsync(cancellation,negotiated,compressed);
-                transportLookahead=null;
+                CheckReceiveLifetime(cancellation);
+                if(transportPump==null){transportPump=Task.Run(()=>PumpTransportAsync(connectionLifetime.Token,negotiated,compressed));ObserveTransportFault(transportPump);}
             }
-            var frame=await pending.ConfigureAwait(false);
-            bool partialTransfer;
-            lock(networkSegments){
-                Interlocked.Exchange(ref currentFrameTransferFence,unchecked((long)networkSegments.LatestKnownTransferId));
-                partialTransfer=networkSegments.ActiveCount!=0;
-            }
-            // Exactly one complete logical successor, only behind a small text control.
-            // A completed binary resource never starts another read before owner consumption.
-            if(prefetchAllowed&&!partialTransfer&&frame.Kind==WebSocketMessageType.Text&&frame.Bytes.Length<=4*1024*1024){
+            while(true){
+                Task changed;
                 lock(transportLookaheadGate){
-                    if(Volatile.Read(ref disposed)==0&&!cancellation.IsCancellationRequested){
-                        transportLookahead=ReadTransportCoreAsync(cancellation,negotiated,compressed);
-                        ObserveTransportFault(transportLookahead);
-                    }
+                    CheckReceiveLifetime(cancellation);
+                    if(readyTransportFrames.Count!=0){var frame=readyTransportFrames.Dequeue();queuedTransportBytes-=frame.Bytes.LongLength;borrowedTransportBytes+=frame.Bytes.LongLength;borrowedTransportFrames++;return frame;}
+                    if(transportPumpFailure!=null)System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(transportPumpFailure).Throw();
+                    changed=transportChanged.Task;
                 }
+                await changed.ConfigureAwait(false);
             }
-            return frame;
+        }
+        void ReleaseTransportFrame(ReplayTransportFrame frame)
+        {
+            if(!frame.Pumped)return;
+            lock(transportLookaheadGate){
+                if(Volatile.Read(ref disposed)==0){borrowedTransportFrames--;borrowedTransportBytes-=frame.Bytes.LongLength;}
+                frame.Consumed?.TrySetResult(true);PulseTransportLocked();
+            }
+        }
+        async Task PumpTransportAsync(CancellationToken cancellation,bool negotiated,bool compressed)
+        {
+            try{
+                while(true){
+                    // Reserve a frame slot before reading. One in-flight canonical frame is
+                    // still bounded by the existing wire/decompression limits.
+                    while(true){Task changed;lock(transportLookaheadGate){CheckReceiveLifetime(cancellation);if(readyTransportFrames.Count+borrowedTransportFrames<MaximumReadyTransportFrames&&queuedTransportBytes+borrowedTransportBytes<MaximumQueuedTransportBytes)break;changed=transportChanged.Task;}await changed.ConfigureAwait(false);}
+                    var frame=await ReadTransportCoreAsync(cancellation,negotiated,compressed).ConfigureAwait(false);
+                    bool barrier=frame.PartialTransfer||frame.Bytes.Length>MaximumQueuedTransportBytes||frame.Kind==WebSocketMessageType.Binary&&frame.Bytes.Length>SmallTransportBinaryBytes;
+                    TaskCompletionSource<bool>? consumed=barrier?NewTransportSignal():null;
+                    frame=frame.ForPump(consumed);
+                    while(true){
+                        Task changed;
+                        lock(transportLookaheadGate){
+                            CheckReceiveLifetime(cancellation);
+                            // A frame larger than the queue budget gets exclusive admission,
+                            // followed by an owner-consumption barrier, never a second large read.
+                            bool fits=frame.Bytes.Length>MaximumQueuedTransportBytes?readyTransportFrames.Count+borrowedTransportFrames==0:queuedTransportBytes+borrowedTransportBytes+frame.Bytes.LongLength<=MaximumQueuedTransportBytes;
+                            if(fits&&readyTransportFrames.Count+borrowedTransportFrames<MaximumReadyTransportFrames){
+                                readyTransportFrames.Enqueue(frame);queuedTransportBytes+=frame.Bytes.LongLength;transportBarrier=consumed;PulseTransportLocked();break;
+                            }
+                            changed=transportChanged.Task;
+                        }
+                        await changed.ConfigureAwait(false);
+                    }
+                    if(consumed!=null){await consumed.Task.ConfigureAwait(false);lock(transportLookaheadGate){if(ReferenceEquals(transportBarrier,consumed))transportBarrier=null;}}
+                }
+            }catch(Exception error){lock(transportLookaheadGate){transportPumpFailure=error;PulseTransportLocked();}}
         }
         async Task<ReplayTransportFrame> ReadTransportCoreAsync(CancellationToken cancellation,bool negotiated,bool compressed)
         {
@@ -316,7 +390,9 @@ namespace RerunXR.Client
                         ReplayTrace.Record(ReplayStage.InflateStart,SourceGeneration,QueryGeneration,serial);
                         using(var timing=new ReplayTrace.Scope(ReplayStage.InflateEnd,SourceGeneration,QueryGeneration,serial))frame=(frame.Kind,await BinaryFrameCompression.DecodeAsync(frame.Bytes,compressed,cancellation).ConfigureAwait(false));
                     }
-                    return new ReplayTransportFrame(frame.Kind,frame.Bytes,serial);
+                    // Capture this logical frame's fence before the pump can read a successor.
+                    // Owner cancellation validation must never use a future queued transfer's ID.
+                    lock(networkSegments)return new ReplayTransportFrame(frame.Kind,frame.Bytes,serial,networkSegments.LatestKnownTransferId,networkSegments.ActiveCount!=0);
                 }
             }catch{lock(networkSegments)networkSegments.Clear();throw;}
         }
@@ -326,6 +402,7 @@ namespace RerunXR.Client
         public async Task<string> ReceiveAsync(CancellationToken cancellation)
         {
             CheckReceiveLifetime(cancellation);
+            PumpResourceRequestSends();
             // Keep the transport/cache race and typed publication in this one owner-context method.
             // Completing a nested async wrapper must not consume another Unity frame per message.
             resourceTransportRead ??= ReadTransportAsync(connectionLifetime.Token);
@@ -333,6 +410,7 @@ namespace RerunXR.Client
             else completedReceiveBurst=0;
             while (true) {
                 CheckReceiveLifetime(cancellation);
+                PumpResourceRequestSends();
                 var currentRead=resourceTransportRead??throw new ObjectDisposedException(nameof(RerunXRSession));
                 if (currentRead.IsCompleted) {
                     var complete=await currentRead;
@@ -347,11 +425,13 @@ namespace RerunXR.Client
                 var canceled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                 using (cancellation.Register(() => canceled.TrySetCanceled())) {
                     var waits = resourceLookups.Values.Cast<Task>().Concat(new Task[] { currentRead, canceled.Task });
+                    if(resourceRequestSend!=null)waits=waits.Append(resourceRequestSend);
                     await Task.WhenAny(waits);
                 }
             }
             CheckReceiveLifetime(cancellation);
             var frame = TakeResourceTransport();
+            try{
             var bytes = frame.Bytes;
             ReplayTrace.Record(ReplayStage.ReceiveStart,SourceGeneration,QueryGeneration,frame.Serial,value:bytes.Length);
             using var receiveTiming=new ReplayTrace.Scope(ReplayStage.ReceiveEnd,SourceGeneration,QueryGeneration,frame.Serial);
@@ -407,6 +487,8 @@ namespace RerunXR.Client
                     if(message["budget"]?["request_id"]?.Type==JTokenType.Integer&&StrictJson.Unsigned64(message["budget"]!["request_id"])==pendingNetworkRequest)pendingNetworkRequest=0;break;
                 case "network_budget_ack":
                     if(!NetworkNegotiated||StrictJson.Unsigned64(message["request_id"])==0||StrictJson.Unsigned64(message["request_id"])>networkRequestId)throw new InvalidDataException("Unknown network transaction");break;
+                case "go2_state":Go2Demo.ReceiveState(message);break;
+                case "go2_result":Go2Demo.ReceiveResult(message);break;
                 case "writeback":Writeback.Receive(message);break;
                 case "navigation_pose":Writeback.ReceivePose(message);break;
                 case "link_result":Links.ReceiveResult(message);break;
@@ -415,13 +497,13 @@ namespace RerunXR.Client
                     if(!Links.ReceiveFrame(message))break;
                     // An imported explicit navigation also revoked the server actor lease.
                     // Clear held local input so the next UI frame cannot resume old motion.
-                    LocalNavigationRequested?.Invoke();Writeback.SourceChanged();break;
+                    LocalNavigationRequested?.Invoke();Writeback.SourceChanged();Go2Demo.Invalidate("Recording changed");break;
                 case "capabilities":
                     if(message["capabilities"] is JObject changes){if(changes["writeback"] is JObject robot)Writeback.Configure(robot);if(changes["viewer_sync"] is JObject link)Links.Configure(link);}break;
                 case "hello":
                     verifiedConnection?.ValidateHello(message);
                     Hello = message;
-                    Writeback.Configure(message["capabilities"]?["writeback"] as JObject);Links.Configure(message["capabilities"]?["viewer_sync"] as JObject);
+                    Go2Demo.Negotiate(message);Writeback.Configure(message["capabilities"]?["writeback"] as JObject);Links.Configure(message["capabilities"]?["viewer_sync"] as JObject);
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");
                     Timeline.Synchronize((double)sync["ts_client"]!, (double)sync["ts_server"]!, Now); break;
                 case "replay_state":
@@ -610,7 +692,9 @@ namespace RerunXR.Client
                     if(errorCode=="audio_memory_pending"||errorCode=="audio_scene_pending"||errorCode=="geo_view_failed"||errorCode=="geo_tiles_failed"||errorCode=="network_budget_unsatisfiable"||errorCode=="request_failed"||errorCode=="textlog_request_failed"||errorCode=="application_memory_limit"||errorCode=="live_delivery_pending"||errorCode=="live_memory_pending")throw new ControlRequestException(errorCode,(string?)message["message"]??"");
                     throw new InvalidDataException(errorCode + ": " + (string?)message["message"]);
             }
+            if(type=="hello"||type=="recording"||type=="recording_update"||type=="time"||type=="go2_state")await AdmitGo2LiveAsync(cancellation);
             return type;
+            }finally{ReleaseTransportFrame(frame);}
         }
         readonly MetadataTransfer metadataTransfer=new MetadataTransfer();
         readonly PresentationResourceLoans presentationLoans = new PresentationResourceLoans();
@@ -637,24 +721,26 @@ namespace RerunXR.Client
                     if(header.FourCC=="IMG ")ReplayTrace.Record(ReplayStage.ImageReceived,SourceGeneration,QueryGeneration,resource:header.BlobId,value:bytes.Length);
                 }
         }
-        async Task RequestMissingAsync(CancellationToken cancellation)
+        Task RequestMissingAsync(CancellationToken cancellation)
         {
+            CheckReceiveLifetime(cancellation);PumpResourceRequestSends();
             var available = 256 - outstandingBlobs.Count;
-            if (available <= 0 || (outstandingBlobs.Count > 0 && available < 16)) return;
+            if (available <= 0 || (outstandingBlobs.Count > 0 && available < 16)) return Task.CompletedTask;
             var required=new HashSet<ulong>(Scene.Representations.SelectMany(entity=>entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds));
             var missing = Scene.Representations.OrderBy(entity => entity.kind == "image" ? 0 : entity.kind == "series" ? 1 : 2)
                 .SelectMany(entity => entity.resource_blob_ids.Concat(entity.blob_ids)).Concat(presentationResources).Concat(Maps.RequiredBlobIds).Distinct()
                 .Where(id => !outstandingBlobs.Contains(id) && !deferredBlobs.ContainsKey(id) && Blobs.Get(id) == null).Take(available).ToArray();
             if(missing.Length==0)missing=boundedPrefetch.Take(required,outstandingBlobs,id=>Blobs.Get(id)!=null,available);
-            if (missing.Length == 0) return;
+            if (missing.Length == 0) return Task.CompletedTask;
             missing = QueueResourceLookups(missing);
             outstandingBlobs.UnionWith(missing);
             if (missing.Length != 0) {
                 foreach(var id in missing)ReplayTrace.Record(ReplayStage.ResourceRequest,SourceGeneration,QueryGeneration,resource:id);
-                await SendAsync(new { type = "blob_request", blob_ids = missing }, cancellation);
+                QueueResourceRequests(missing);
             }
+            return Task.CompletedTask;
         }
-        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;SourceGeneration++;connectionLifetime.Cancel();DisposeLocalReplay();ClearTransportLookahead();ResetResourceLookups(null);Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();lock(networkSegments)networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); hostTransport.Dispose();connectionLifetime.Dispose(); }
+        public void Dispose() { if(Interlocked.Exchange(ref disposed,1)!=0)return;SourceGeneration++;connectionLifetime.Cancel();DisposeLocalReplay();ClearTransportLookahead();ResetResourceLookups(null);Go2Demo.Dispose();Writeback.Dispose();Links.Dispose();metadataTransfer.Clear();lock(networkSegments)networkSegments.Clear();deferredBlobs.Clear(); StopVideos(); StopAudio(); hostTransport.Dispose();connectionLifetime.Dispose(); }
         public System.Threading.Tasks.Task UpdateSplatViewAsync(float[] viewFromRoot,float[] focal,float[] tanHalfFov,System.Threading.CancellationToken cancellation=default)
         {
             if(!EnableSplats)throw new InvalidOperationException("Splats are disabled");if(viewFromRoot.Length!=16||focal.Length!=2||tanHalfFov.Length!=2)throw new ArgumentException("Invalid splat view dimensions");return SendAsync(new{type="splat_view_request",view_from_root=viewFromRoot,focal=focal,tan_half_fov=tanHalfFov},cancellation);

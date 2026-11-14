@@ -1,6 +1,6 @@
 use super::*;
 use anyhow::{Context, bail};
-use futures::{SinkExt, StreamExt};
+use futures::{FutureExt, SinkExt, StreamExt};
 use serde_json::json;
 use std::{
     collections::HashMap,
@@ -31,6 +31,37 @@ async fn send(socket: &mut Socket, body: Value) -> Result<()> {
         "ARModule control record exceeds 16 KiB"
     );
     tokio::time::timeout(WRITE, socket.send(Message::Text(text.into()))).await??;
+    Ok(())
+}
+async fn send_resume_guarded(
+    socket: &mut Socket,
+    body: Value,
+    valid: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<()> {
+    use std::{future::Future, task::Poll};
+    let text = serde_json::to_string(&body)? + "\n";
+    ensure!(
+        text.len() <= 16384,
+        "Resume control record exceeds admission"
+    );
+    let write = socket.send(Message::Text(text.into()));
+    futures::pin_mut!(write);
+    tokio::time::timeout(
+        WRITE,
+        std::future::poll_fn(|cx| {
+            // Recheck when socket backpressure releases, not just before awaiting it.
+            if !valid() {
+                return Poll::Ready(Err(anyhow::anyhow!(
+                    "Resume source/session retired before delivery"
+                )));
+            }
+            match write.as_mut().poll(cx) {
+                Poll::Ready(result) => Poll::Ready(result.map_err(anyhow::Error::from)),
+                Poll::Pending => Poll::Pending,
+            }
+        }),
+    )
+    .await??;
     Ok(())
 }
 fn records(text: &str, buffer: &mut String) -> Result<Vec<Value>> {
@@ -197,6 +228,10 @@ pub(super) async fn connect(url: &str, _name: &str) -> Result<Client> {
             seen_candidates: std::collections::HashSet::new(),
             confirmation: None,
             owns_motion: false,
+            foreign_navigation_draft: false,
+            resume: None,
+            last_safety_poll: Instant::now(),
+            control_delivery_uncertain: false,
         };
         let outcome = actor.run(rx, px, initial, initial_bulk).await;
         // Publish the terminal cause before cleanup can await a socket write.
@@ -210,6 +245,13 @@ pub(super) async fn connect(url: &str, _name: &str) -> Result<Client> {
         });
         actor.snapshot.error = actor.snapshot.failure.as_ref().map(|e| e.message.clone());
         actor.publish();
+        if actor.control_delivery_uncertain {
+            // A canceled SinkExt::send may retain an unflushed Resume frame.
+            // Even close() can flush it, so discard this TCP socket without any
+            // further control operation; never retry or reuse uncertain delivery.
+            let _ = tokio::time::timeout(WRITE, actor.bulk.close(None)).await;
+            return;
+        }
         if actor.owns_motion {
             actor.discard_candidate();
             let _ = send(&mut actor.control, json!({"type":"estop_request"})).await;
@@ -312,6 +354,17 @@ struct Route {
     records: Vec<Value>,
     order: u64,
 }
+struct ResumePending {
+    epoch: String,
+    stop_id: String,
+    request_id: String,
+    barrier_revision: Option<u64>,
+    safety_after: Option<u64>,
+    sent_after: Option<u64>,
+    started: Instant,
+    valid: Arc<dyn Fn() -> bool + Send + Sync>,
+    reply: Reply,
+}
 struct Actor {
     control: Socket,
     bulk: Socket,
@@ -327,14 +380,158 @@ struct Actor {
     seen_candidates: std::collections::HashSet<(u64, String)>,
     confirmation: Option<Confirmation>,
     owns_motion: bool,
+    foreign_navigation_draft: bool,
+    resume: Option<ResumePending>,
+    last_safety_poll: Instant,
+    control_delivery_uncertain: bool,
 }
 impl Actor {
+    fn cancel_resume(&mut self, reason: &str) {
+        if let Some(pending) = self.resume.take() {
+            let _ = pending.reply.send(Err(anyhow::anyhow!(reason.to_owned())));
+        }
+    }
+    fn validate_resume(&self, epoch: &str, stop_id: &str) -> Result<()> {
+        ensure!(self.epoch()? == epoch, "Resume epoch changed");
+        ensure!(
+            self.snapshot
+                .hello
+                .as_ref()
+                .is_some_and(|hello| hello.capabilities["estop"]["available"] == true),
+            "Resume unavailable without Stop capability"
+        );
+        let safety = self
+            .snapshot
+            .safety
+            .as_ref()
+            .context("Resume unavailable on this legacy backend")?;
+        ensure!(
+            safety.stopped && safety.can_resume && safety.stop_id.as_deref() == Some(stop_id),
+            "Stop identity changed or operation is not resumable"
+        );
+        ensure!(
+            self.snapshot
+                .interaction
+                .as_ref()
+                .is_some_and(|state| state.get("authority").is_some_and(Value::is_null)),
+            "Release editing authority before Resume"
+        );
+        Ok(())
+    }
+    async fn start_resume(
+        &mut self,
+        epoch: String,
+        stop_id: String,
+        valid: Arc<dyn Fn() -> bool + Send + Sync>,
+        reply: Reply,
+    ) -> Result<()> {
+        if let Err(error) = self.validate_resume(&epoch, &stop_id).and_then(|()| {
+            ensure!(valid(), "Resume source/session retired");
+            ensure!(
+                self.resume.is_none() && self.candidate.is_none(),
+                "Another control operation is pending"
+            );
+            Ok(())
+        }) {
+            let _ = reply.send(Err(error));
+            return Ok(());
+        }
+        let request_id = match self.request(json!({"action":"snapshot"})).await {
+            Ok(id) => id,
+            Err(error) => {
+                let _ = reply.send(Err(error));
+                return Ok(());
+            }
+        };
+        self.resume = Some(ResumePending {
+            epoch,
+            stop_id,
+            request_id,
+            barrier_revision: None,
+            safety_after: None,
+            sent_after: None,
+            started: Instant::now(),
+            valid,
+            reply,
+        });
+        Ok(())
+    }
+    async fn drive_resume(&mut self) -> Result<()> {
+        let Some(pending) = self.resume.as_ref() else {
+            return Ok(());
+        };
+        if !(pending.valid)() {
+            self.cancel_resume("Resume source/session retired");
+            return Ok(());
+        }
+        if self
+            .snapshot
+            .interaction
+            .as_ref()
+            .is_some_and(|state| state["epoch"].as_str() != Some(pending.epoch.as_str()))
+        {
+            self.cancel_resume("Resume epoch changed");
+            return Ok(());
+        }
+        if let Some(after) = pending.sent_after {
+            if self.snapshot.safety_sequence > after {
+                if let Some(safety) = &self.snapshot.safety {
+                    if !safety.stopped {
+                        let pending = self.resume.take().unwrap();
+                        let _ = pending.reply.send(Ok(()));
+                    } else if safety.stop_id.as_deref() != Some(pending.stop_id.as_str()) {
+                        self.cancel_resume("A newer Stop superseded Resume");
+                    }
+                } else {
+                    self.cancel_resume("Safety state disappeared during Resume");
+                }
+            }
+            return Ok(());
+        }
+        let (Some(revision), Some(after)) = (pending.barrier_revision, pending.safety_after) else {
+            return Ok(());
+        };
+        if self.snapshot.safety_sequence <= after
+            || !self.snapshot.interaction.as_ref().is_some_and(|state| {
+                state["revision"]
+                    .as_u64()
+                    .is_some_and(|seen| seen >= revision)
+            })
+        {
+            return Ok(());
+        }
+        let epoch = pending.epoch.clone();
+        let stop_id = pending.stop_id.clone();
+        if let Err(error) = self.validate_resume(&epoch, &stop_id) {
+            self.cancel_resume(&error.to_string());
+            return Ok(());
+        }
+        let after = self.snapshot.safety_sequence;
+        // Set admission before sending: Stop and source retirement can cancel the
+        // pending operation, and no timeout/reconnect path ever retransmits it.
+        self.resume.as_mut().unwrap().sent_after = Some(after);
+        let valid = self.resume.as_ref().unwrap().valid.clone();
+        if let Err(error) = send_resume_guarded(
+            &mut self.control,
+            json!({"type":"resume_operation_request","epoch":epoch,"stop_id":stop_id}),
+            valid,
+        )
+        .await
+        {
+            self.control_delivery_uncertain = true;
+            self.cancel_resume(&format!("Resume delivery uncertain: {error}"));
+            return Err(error.context("Resume delivery uncertain; control socket discarded"));
+        }
+        Ok(())
+    }
     fn id(&mut self) -> String {
         self.serial += 1;
         format!("xr-{}-{}", self.snapshot.generation, self.serial)
     }
     fn publish(&self) {
-        self.state.send_replace(self.snapshot.clone());
+        let mut snapshot = self.snapshot.clone();
+        snapshot.owns_motion = self.owns_motion;
+        self.state.send_replace(snapshot);
     }
     fn epoch(&self) -> Result<&str> {
         self.snapshot
@@ -373,9 +570,28 @@ impl Actor {
         loop {
             tokio::select! { biased;
                 request=priority.recv() => match request {
-                    Some(Priority::Cancel(reply))=> { self.reject_queued(&mut commands);let outcome=self.retire().await; let _=reply.send(outcome); }
-                    Some(Priority::Stop(reply))=> { self.discard_candidate(); self.retire_confirms(); self.reject_queued(&mut commands); let outcome=send(&mut self.control,json!({"type":"estop_request"})).await; if outcome.is_ok(){self.owns_motion=false;}let _=reply.send(outcome); }
-                    Some(Priority::Shutdown(reply))=> { self.discard_candidate(); self.retire_confirms(); self.reject_queued(&mut commands); let outcome=send(&mut self.control,json!({"type":"estop_request"})).await; if outcome.is_ok(){self.owns_motion=false;}let _=reply.send(outcome); return Ok(()); }
+                    Some(Priority::Resume{epoch,stop_id,valid,reply})=>{self.start_resume(epoch,stop_id,valid,reply).await?;},
+                    Some(Priority::Snapshot(reply))=>{let outcome=self.refresh_ownership_snapshot(true).await;self.publish();let _=reply.send(outcome);},
+                    Some(Priority::Cancel(reply))=> { self.cancel_resume("Resume retired by cancellation");self.reject_queued(&mut commands);let outcome=self.retire().await; let _=reply.send(outcome); }
+                    Some(Priority::RetireOwned(reply))=>{
+                        self.cancel_resume("Resume retired by source/lifecycle change");
+                        self.reject_queued(&mut commands);let _=self.refresh_teardown_ownership().await;self.retire_confirms();
+                        let outcome=if self.owns_motion{self.discard_candidate();let outcome=send(&mut self.control,json!({"type":"estop_request"})).await;if outcome.is_ok(){self.owns_motion=false;}outcome}else{self.retire().await};
+                        self.publish();let _=reply.send(outcome);
+                    },
+                    Some(Priority::Stop(reply))=> { self.cancel_resume("A newer Stop superseded Resume");self.discard_candidate(); self.retire_confirms(); self.reject_queued(&mut commands); let outcome=send(&mut self.control,json!({"type":"estop_request"})).await; if outcome.is_ok(){self.owns_motion=false;}let _=reply.send(outcome); }
+                    Some(Priority::Shutdown(reply))=> {
+                        self.cancel_resume("Resume retired by disconnect");
+                        self.reject_queued(&mut commands);
+                        // Unlike explicit Emergency Stop, teardown must first consume queued
+                        // supersession and fence its ownership decision against server state.
+                        let _=self.refresh_teardown_ownership().await;
+                        self.retire_confirms();
+                        let outcome=if self.owns_motion{
+                            self.discard_candidate();let outcome=send(&mut self.control,json!({"type":"estop_request"})).await;if outcome.is_ok(){self.owns_motion=false;}outcome
+                        }else{self.retire().await};
+                        self.publish();let _=reply.send(outcome);return Ok(());
+                    }
                     None=>return Ok(()),
                 },
                 frame=self.control.next()=> {
@@ -400,6 +616,104 @@ impl Actor {
             }
             self.publish();
         }
+    }
+    async fn drain_teardown_control(&mut self) -> Result<()> {
+        // Bound work under a continuously producing peer. Existing frame/record limits
+        // still apply; a snapshot RPC below fences the ownership check after this drain.
+        for _ in 0..32 {
+            let Some(frame) = self.control.next().now_or_never() else {
+                break;
+            };
+            let frame = frame.context("ARModule closed during teardown ownership drain")??;
+            match frame {
+                Message::Text(text) => {
+                    for record in records(&text, &mut self.control_buffer)? {
+                        self.record(record).await?;
+                    }
+                }
+                Message::Ping(_) | Message::Pong(_) => {}
+                Message::Close(_) => bail!("ARModule closed during teardown ownership drain"),
+                _ => bail!("Unexpected binary control record"),
+            }
+        }
+        self.publish();
+        Ok(())
+    }
+    async fn refresh_teardown_ownership(&mut self) -> Result<()> {
+        self.refresh_ownership_snapshot(false).await
+    }
+    async fn refresh_ownership_snapshot(&mut self, force: bool) -> Result<()> {
+        if !self.owns_motion && !force {
+            return Ok(());
+        }
+        tokio::time::timeout(WRITE, async {
+            self.drain_teardown_control().await?;
+            if !self.owns_motion && !force {
+                return Ok(());
+            }
+            let request = self.request(json!({"action":"snapshot"})).await?;
+            let mut barrier: Option<(String, u64)> = None;
+            let mut observed: Option<(String, u64)> = None;
+            loop {
+                match self
+                    .control
+                    .next()
+                    .await
+                    .context("ARModule closed during teardown ownership barrier")??
+                {
+                    Message::Text(text) => {
+                        let mut reached = false;
+                        for record in records(&text, &mut self.control_buffer)? {
+                            if record["type"] == "interaction_result"
+                                && record["request_id"] == request
+                            {
+                                ensure!(
+                                    record["status"] == "accepted",
+                                    "Teardown ownership snapshot rejected"
+                                );
+                                barrier = Some((
+                                    record["epoch"]
+                                        .as_str()
+                                        .context("Snapshot epoch missing")?
+                                        .to_owned(),
+                                    record["revision"]
+                                        .as_u64()
+                                        .context("Snapshot revision missing")?,
+                                ));
+                            }
+                            if record["type"] == "interaction_state"
+                                && let (Some(epoch), Some(revision)) =
+                                    (record["epoch"].as_str(), record["revision"].as_u64())
+                            {
+                                observed = Some((epoch.to_owned(), revision));
+                            }
+                            if let Some((epoch, revision)) = &barrier
+                                && record["type"] == "interaction_state"
+                                && record["epoch"].as_str() == Some(epoch.as_str())
+                                && record["revision"].as_u64().is_some_and(|r| r >= *revision)
+                            {
+                                reached = true;
+                            }
+                            self.record(record).await?;
+                        }
+                        reached |= barrier.as_ref().zip(observed.as_ref()).is_some_and(
+                            |((epoch, revision), (seen_epoch, seen_revision))| {
+                                epoch == seen_epoch && seen_revision >= revision
+                            },
+                        );
+                        if reached {
+                            self.drain_teardown_control().await?;
+                            return Ok(());
+                        }
+                    }
+                    Message::Ping(_) | Message::Pong(_) => {}
+                    Message::Close(_) => bail!("ARModule closed during teardown ownership barrier"),
+                    _ => bail!("Unexpected binary control record"),
+                }
+            }
+        })
+        .await
+        .map_err(|_| anyhow::anyhow!("Teardown ownership barrier exceeded250ms"))?
     }
     fn reject_queued(&mut self, commands: &mut mpsc::Receiver<Command>) {
         while let Ok(command) = commands.try_recv() {
@@ -457,6 +771,22 @@ impl Actor {
         Ok(())
     }
     async fn command(&mut self, command: Command) -> Result<()> {
+        if self
+            .snapshot
+            .safety
+            .as_ref()
+            .is_some_and(|safety| safety.stopped)
+            || self.resume.is_some()
+        {
+            let reply = match command {
+                Command::Candidate { reply, .. } | Command::Confirm { reply, .. } => reply,
+            };
+            let _ = reply.send(Err(anyhow::anyhow!(
+                "Operation stopped; explicit Resume is required before planning"
+            )));
+            return Ok(());
+        }
+
         match command {
             Command::Candidate {
                 id,
@@ -524,6 +854,14 @@ impl Actor {
                 }
                 let draft = self.candidate.take().unwrap();
                 self.snapshot.candidate_id = None;
+                self.snapshot.motion_sequence = self.snapshot.motion_sequence.saturating_add(1);
+                self.snapshot.submitted_pose = Some(draft.pose);
+                self.snapshot.confirmed_goal = None;
+                self.snapshot.confirmed_goal_revision = 0;
+                self.snapshot.confirmed_target = None;
+                self.snapshot.confirmed_target_superseded = false;
+                self.foreign_navigation_draft = false;
+                self.confirmation = None;
                 self.owns_motion = true;
                 let body = json!({"action":"confirm","lease_id":draft.lease,"sequence":draft.sequence+1,"position":&draft.pose[..3],"orientation":orientation(draft.pose[3])});
                 match self.request(body).await {
@@ -541,8 +879,29 @@ impl Actor {
         Ok(())
     }
     async fn tick(&mut self) -> Result<()> {
+        if self.resume.as_ref().is_some_and(|pending| {
+            !(pending.valid)()
+                || pending.reply.is_closed()
+                || pending.started.elapsed() > Duration::from_secs(4)
+        }) {
+            self.cancel_resume("Resume was not canonically confirmed; it is never retried");
+        }
+        if self.snapshot.safety.is_some()
+            && self.last_safety_poll.elapsed() >= Duration::from_secs(1)
+        {
+            send(&mut self.control, json!({"type":"state_request"})).await?;
+            self.last_safety_poll = Instant::now();
+        }
         if self.pending.values().any(|p|matches!(p,Pending::Confirm(reply,at,_) if reply.is_closed() || at.elapsed()>Duration::from_secs(2))) {
-            self.retire_confirms();send(&mut self.control,json!({"type":"estop_request"})).await?;bail!("Confirmation outcome unknown; Stop requested");
+            // A missing confirmation result is uncertain own motion unless newer
+            // ordered control facts have already established a foreign takeover.
+            let _ = self.refresh_teardown_ownership().await;
+            self.retire_confirms();
+            if self.owns_motion {
+                send(&mut self.control, json!({"type":"estop_request"})).await?;
+                self.owns_motion = false;
+            }
+            bail!("Confirmation outcome unknown; owned motion retired");
         }
         if self.candidate.as_ref().is_some_and(|c| {
             Instant::now() >= c.expires || c.reply.as_ref().is_some_and(Reply::is_closed)
@@ -599,14 +958,44 @@ impl Actor {
                     ),
                     "Invalid navigation state"
                 );
+                if let Some(value) = record.get("safety") {
+                    let safety: SafetyState = serde_json::from_value(value.clone())?;
+                    safety.validate()?;
+                    let stopped = safety.stopped;
+                    let latch_released =
+                        !stopped && self.snapshot.safety.as_ref().is_some_and(|old| old.stopped);
+                    let confirmed_stop = stopped && safety.can_resume;
+                    self.snapshot.safety = Some(safety);
+                    self.snapshot.safety_sequence = self.snapshot.safety_sequence.saturating_add(1);
+                    if stopped {
+                        self.retire().await?;
+                        self.retire_confirms();
+                        if confirmed_stop {
+                            self.owns_motion = false;
+                        }
+                    }
+                    if latch_released {
+                        // A canonical Resume cannot replay the pre-Stop goal, even
+                        // if a coalesced stream omitted the interim can_resume=true.
+                        self.owns_motion = false;
+                    }
+                } else {
+                    ensure!(
+                        self.snapshot.safety.is_none(),
+                        "Advertised safety state disappeared"
+                    );
+                }
                 self.snapshot.nav = Some(record["nav"].clone());
                 self.snapshot.nav_sequence = self.snapshot.nav_sequence.saturating_add(1);
                 if record["nav"]["state"] == "resolved"
-                    && self
-                        .snapshot
-                        .interaction
-                        .as_ref()
-                        .is_some_and(|s| s["active_goal"].is_null())
+                    && self.snapshot.interaction.as_ref().is_some_and(|s| {
+                        s["active_goal"].is_null()
+                            && self.confirmation.as_ref().is_some_and(|confirmation| {
+                                s["revision"]
+                                    .as_u64()
+                                    .is_some_and(|revision| revision > confirmation.revision)
+                            })
+                    })
                 {
                     self.owns_motion = false;
                 }
@@ -631,12 +1020,36 @@ impl Actor {
             Some("hello") => bail!("Unexpected duplicate hello"),
             _ => {} // Localization is XR-owned; server capture prompts are deliberately not answered.
         }
+        self.drive_resume().await?;
         Ok(())
     }
     async fn result(&mut self, result: Value) -> Result<()> {
         let id = result["request_id"]
             .as_str()
             .context("Missing interaction result identity")?;
+        if self
+            .resume
+            .as_ref()
+            .is_some_and(|pending| pending.request_id == id && pending.barrier_revision.is_none())
+        {
+            let valid = self.resume.as_ref().is_some_and(|pending| {
+                result["status"] == "accepted"
+                    && result["epoch"].as_str() == Some(pending.epoch.as_str())
+            });
+            if !valid {
+                self.cancel_resume("Fresh Resume snapshot was rejected");
+                return Ok(());
+            }
+            let revision = result["revision"]
+                .as_u64()
+                .context("Resume snapshot revision missing")?;
+            let pending = self.resume.as_mut().unwrap();
+            pending.barrier_revision = Some(revision);
+            pending.safety_after = Some(self.snapshot.safety_sequence);
+            send(&mut self.control, json!({"type":"state_request"})).await?;
+            self.last_safety_poll = Instant::now();
+            return Ok(());
+        }
         let Some(pending) = self.pending.remove(id) else {
             return Ok(());
         };
@@ -785,32 +1198,60 @@ impl Actor {
         }
     }
     fn observe_supersession(&mut self) {
-        let foreign = self.snapshot.interaction.as_ref().is_some_and(|state| {
-            state["authority"]["client_id"]
-                .as_str()
-                .is_some_and(|client| {
-                    self.snapshot
-                        .hello
-                        .as_ref()
-                        .is_some_and(|hello| hello.client_id != client)
-                })
-        });
-        if foreign {
-            self.owns_motion = false;
-        }
-        let Some(target) = &self.snapshot.confirmed_target else {
-            return;
-        };
         let Some(state) = &self.snapshot.interaction else {
             return;
         };
-        if state["revision"].as_u64().unwrap_or(0) <= self.snapshot.confirmed_goal_revision {
+        let foreign = state["authority"]["client_id"]
+            .as_str()
+            .is_some_and(|client| {
+                self.snapshot
+                    .hello
+                    .as_ref()
+                    .is_some_and(|hello| hello.client_id != client)
+            });
+        let planning = state["authority"]["kind"] == "navigation_planning";
+        if foreign && planning {
+            self.foreign_navigation_draft = true;
+        }
+        if foreign
+            && matches!(
+                state["authority"]["kind"].as_str(),
+                Some("joystick" | "live")
+            )
+        {
+            self.owns_motion = false;
+            self.snapshot.confirmed_target_superseded = true;
             return;
         }
-        let same = state["targets"]
-            .as_array()
-            .is_some_and(|targets| targets.iter().any(|current| current == target));
-        if foreign || !same {
+        let Some(pose) = self.snapshot.submitted_pose else {
+            return;
+        };
+        let baseline = self
+            .snapshot
+            .confirmed_goal_revision
+            .max(self.confirmation.as_ref().map_or(0, |c| c.revision));
+        if state["revision"].as_u64().unwrap_or(0) <= baseline {
+            return;
+        }
+        let current = state["targets"].as_array().and_then(|targets| {
+            targets
+                .iter()
+                .find(|t| t["domain"] == "navigation" && t["phase"] == "committed")
+        });
+        // Planning edits and cancellation may replace/remove the canonical draft
+        // while the previous native mobile goal keeps moving. They do not own it.
+        let Some(current) = current else {
+            if state["authority"].is_null() {
+                self.foreign_navigation_draft = false;
+            }
+            return;
+        };
+        let committed_by_peer = self.foreign_navigation_draft && state["authority"].is_null();
+        let same = self.snapshot.confirmed_target.as_ref().map_or_else(
+            || canonical_matches(current, pose),
+            |target| current == target,
+        );
+        if !same || committed_by_peer {
             self.snapshot.confirmed_target_superseded = true;
             self.owns_motion = false;
         }
@@ -970,6 +1411,25 @@ impl Actor {
         }
         Ok(())
     }
+}
+fn canonical_matches(target: &Value, pose: [f64; 4]) -> bool {
+    finite_array(&target["position"], 3)
+        && finite_array(&target["orientation"], 4)
+        && target["position"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(&pose[..3])
+            .all(|(a, b)| (a.as_f64().unwrap() - b).abs() < 1e-6)
+        && target["orientation"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(orientation(pose[3]))
+            .map(|(a, b)| a.as_f64().unwrap() * b)
+            .sum::<f64>()
+            .abs()
+            > 1. - 1e-8
 }
 fn orientation(yaw: f64) -> [f64; 4] {
     [0., 0., (yaw / 2.).sin(), (yaw / 2.).cos()]

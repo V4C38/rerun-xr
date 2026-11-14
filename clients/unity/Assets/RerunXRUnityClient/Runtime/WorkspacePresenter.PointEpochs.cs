@@ -14,6 +14,7 @@ namespace RerunXR.Presentation
         void CancelPointPresentation(string timeline = null, long? target = null)
         {
             if(Session?.IsLocal==true)return;
+            points.CancelPendingPresentation();Session?.RetainPresentationResources("points",points.RetainedPointResources);
             pointSceneRevision = -1;
             pointSeekPending = Session != null;
             pointAcceptance.Begin(timeline,target,Session?.SceneRevision??-1);
@@ -26,6 +27,7 @@ namespace RerunXR.Presentation
                 pointSeekPending = false;
             }
             points.SetPresentationContinuity(!Session.IsLocal);
+            points.SetLiveMode(Session.Timeline.Current.mode=="follow_live");
             if (pointSceneRevision != Session.PresentationSceneRevision || meshMembershipDirty)
             {
                 points.SetScene(representations);

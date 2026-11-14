@@ -99,6 +99,12 @@ work without asking for approval again.
 
 # Milestone workflow and commits
 
+- Before committing or pushing to main, run the test suite on the completed
+  changes and resolve failures. Run `scripts/dev run -- python3
+  scripts/run-unit-tests.py all`, plus the applicable Unity and Android checks
+  below. A successful build does not substitute for passing tests. Inspect the
+  remote CI results after pushing and fix any failures before handing off.
+
 For a milestone or large change, follow this order:
 
 1. Complete all implementation changes in the milestone.

@@ -6,8 +6,8 @@ The persistent110mm glass/core/wisp sphere grows in with the logo. Voice interac
 unlocks only after tutorial completion or skip and works across menus and recordings.
 English/Mandarin transcription, model reasoning and live speech use OpenAI directly;
 all four provided recordings and their verified knowledge companions stay on the
-headset. A PC is optional. The selected male Cedar Lower profile is shared by live
-speech and36 cached narration clips. No local speech models are required. Spoken
+headset. A PC is optional. The selected Alloy Round 2 profile is shared by live
+speech and 72 cached narration clips (36 per language). No local speech models are required. Spoken
 subtitles are disabled. The sphere follows the current subject, animates from actual
 audio and smoothed activity, and honors Reduced Motion. UI overlap is allowed to
 avoid unnecessary relocation. Text/button screens narrate only their designated primary line. Authored lines
@@ -95,8 +95,8 @@ a second click or 2.5 seconds of trailing silence ends capture before upload.
 
 Authored clips are generated using `scripts/prepare-authored-narration.py
 --generate /external/staging`, then imported with `--import-staged`. `--verify`
-checks all 36 shipped clips without a network request. Both authored clips and
-live replies use the exact selected Cedar Lower settings from `OpenAIVoice.json`.
+checks all 72 shipped clips (36 per language) without a network request. Both authored clips and
+live replies use the exact selected Alloy Round 2 settings from `OpenAIVoice.json`.
 The original displayed text is the synthesis input. The authored catalogue checks
 profile identity, text hashes, PCM hashes and exact playback completion.
 See [speech setup](../assistant/speech/README.md).

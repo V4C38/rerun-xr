@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify or publish authored OpenAI Cedar PCM; credentials never enter source assets."""
+"""Verify or publish authored OpenAI PCM; credentials never enter source assets."""
 import argparse,hashlib,json,math,struct,uuid,wave,shutil,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]

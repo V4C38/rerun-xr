@@ -1,1 +1,1 @@
-AI-generated speech by OpenAI gpt-4o-mini-tts, voice cedar. Authored and live speech share the exact voice instructions and speed. No local model weights are required.
+AI-generated speech by OpenAI gpt-4o-mini-tts, voice alloy. Authored and live speech share the exact voice instructions and speed. No local model weights are required.

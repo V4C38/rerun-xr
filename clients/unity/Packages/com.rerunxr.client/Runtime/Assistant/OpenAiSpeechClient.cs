@@ -20,10 +20,10 @@ namespace RerunXR.Client.Assistant
         public static OpenAiVoiceSettings Parse(string json)
         {
             JObject value;try{value=AssistantServiceClient.ParseObject(json,16384);}catch{throw new ArgumentException("Invalid cloud voice configuration");}
-            if((string?)value["model"]!="gpt-4o-mini-tts"||(string?)value["voice"]!="cedar"||value["instructions"]?.Type!=JTokenType.String||value["speed"]?.Type is not (JTokenType.Float or JTokenType.Integer))throw new ArgumentException("Invalid cloud voice configuration");
-            var instructions=(string)value["instructions"]!;double speed=(double)value["speed"]!;
-            if(instructions.Length<1||instructions.Length>4096||double.IsNaN(speed)||double.IsInfinity(speed)||speed!=1.0)throw new ArgumentException("Invalid cloud voice configuration");
-            return new OpenAiVoiceSettings("gpt-4o-mini-tts","cedar",instructions,speed);
+            if((string?)value["model"]!="gpt-4o-mini-tts"||value["voice"]?.Type!=JTokenType.String||value["instructions"]?.Type!=JTokenType.String||value["speed"]?.Type is not (JTokenType.Float or JTokenType.Integer))throw new ArgumentException("Invalid cloud voice configuration");
+            var selectedVoice=(string)value["voice"]!;var instructions=(string)value["instructions"]!;double speed=(double)value["speed"]!;
+            if(selectedVoice.Length<1||selectedVoice.Length>64||!selectedVoice.All(c=>c>='a'&&c<='z')||instructions.Length<1||instructions.Length>4096||double.IsNaN(speed)||double.IsInfinity(speed)||speed!=1.0)throw new ArgumentException("Invalid cloud voice configuration");
+            return new OpenAiVoiceSettings("gpt-4o-mini-tts",selectedVoice,instructions,speed);
         }
         public JObject Request(string text)
         {

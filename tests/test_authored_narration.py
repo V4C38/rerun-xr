@@ -1,16 +1,22 @@
 """The shipped authored voice pack verifies without importing inference packages."""
 import copy
 import importlib.util
+import io
 import json
 from pathlib import Path
 import shutil
+import struct
 import tempfile
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('authored', ROOT / 'scripts/prepare-authored-narration.py')
 authored = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(authored)
+package_spec = importlib.util.spec_from_file_location('speech_package', ROOT / 'scripts/verify-speech-package.py')
+speech_package = importlib.util.module_from_spec(package_spec)
+package_spec.loader.exec_module(speech_package)
 
 
 class AuthoredNarrationTests(unittest.TestCase):
@@ -31,9 +37,15 @@ class AuthoredNarrationTests(unittest.TestCase):
             for kind in ['title', 'transition']:
                 self.assertIn('example.' + example + '.' + kind, {r['id'] for r in self.catalogue['lines']})
 
-    def test_selected_cedar_profile_matches_live_and_authored_settings(self):
+    def test_selected_alloy_audition_matches_live_and_authored_settings(self):
         profile=json.loads(authored.VOICE_PROFILE.read_text())
-        self.assertEqual(profile['voice'],'cedar')
+        expected={
+            'model':'gpt-4o-mini-tts',
+            'voice':'alloy',
+            'instructions':'Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two.',
+            'speed':1.0,
+        }
+        self.assertEqual({key:profile[key] for key in expected},expected)
         self.assertEqual(profile['speed'],1.0)
         self.assertEqual(self.manifest['voice_identity'],profile)
         self.assertEqual(self.manifest['voice_profile_sha256'],authored.sha(authored.VOICE_PROFILE.read_bytes()))
@@ -90,6 +102,38 @@ class AuthoredNarrationTests(unittest.TestCase):
                     authored.verify(self.catalogue, self.manifest)
             finally:
                 authored.ASSETS = original
+
+
+class CompiledVoiceProfileTests(unittest.TestCase):
+    @staticmethod
+    def archive(profile, prefix=48):
+        payload=bytearray(prefix)+profile+bytearray(64)
+        struct.pack_into('>I',payload,8,22)
+        struct.pack_into('>I',payload,20,8)
+        struct.pack_into('>Q',payload,24,len(payload))
+        struct.pack_into('>Q',payload,32,48)
+        buffer=io.BytesIO()
+        with zipfile.ZipFile(buffer,'w') as archive:
+            archive.writestr('assets/bin/Data/resources.assets',payload)
+        buffer.seek(0)
+        return zipfile.ZipFile(buffer)
+
+    def test_package_reports_exact_selected_profile_across_read_boundary(self):
+        selected=authored.VOICE_PROFILE.read_bytes()
+        profile=json.loads(selected)
+        with self.archive(selected,48+1024*1024-len(selected)//2) as archive:
+            receipt=speech_package.compiled_voice_profile(archive)
+        for key in ('model','voice','instructions','speed'):
+            self.assertEqual(receipt[key],profile[key])
+        self.assertEqual(receipt['voice_profile_sha256'],authored.sha(selected))
+        self.assertEqual(receipt['profile_entries'],['assets/bin/Data/resources.assets'])
+
+    def test_package_rejects_unselected_voice(self):
+        profile=json.loads(authored.VOICE_PROFILE.read_bytes())
+        profile['voice']='unselected'
+        with self.archive(json.dumps(profile).encode()) as archive:
+            with self.assertRaisesRegex(ValueError,'Selected OpenAI voice profile is missing'):
+                speech_package.compiled_voice_profile(archive)
 
 
 if __name__ == '__main__':

@@ -120,7 +120,7 @@ companions. Pairing a PC is optional; menus, examples and recording playback wor
 offline. Dynamic AI conversation requires internet access to OpenAI.
 
 Speech recognition uses `gpt-transcribe`; live synthesis uses `gpt-4o-mini-tts`
-with the selected Cedar Lower settings in the app's `OpenAIVoice.json`. Authored
+with the selected Alloy Round 2 settings in the app's `OpenAIVoice.json`. Authored
 tutorial lines and the immediate acknowledgement use the identical voice settings
 and are bundled as small PCM files for offline, immediate playback. No Sherpa,
 Chatterbox, Kokoro, ONNX speech weights or paired voice-pack installation is needed.

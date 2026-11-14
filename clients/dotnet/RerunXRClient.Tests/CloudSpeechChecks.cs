@@ -30,8 +30,14 @@ static class CloudSpeechChecks
     static string Hash(byte[] bytes)=>Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     public static async Task Run()
     {
-        assertions=0;string fake=new('k',48);var settings=OpenAiVoiceSettings.Parse("{\"model\":\"gpt-4o-mini-tts\",\"voice\":\"cedar\",\"instructions\":\"Natural lower register.\",\"speed\":1.0}");
+        assertions=0;string fake=new('k',48);var settings=OpenAiVoiceSettings.Parse("{\"model\":\"gpt-4o-mini-tts\",\"voice\":\"alloy\",\"instructions\":\"Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two.\",\"speed\":1.0}");
+        Need(settings.Model=="gpt-4o-mini-tts"&&settings.Voice=="alloy"&&settings.Speed==1.0,"selected Alloy audition settings differ");
+        foreach(var invalid in new[]{"","Alloy","alloy\n","alloy-voice",new string('a',65)}){
+            try{OpenAiVoiceSettings.Parse(new JObject{["model"]="gpt-4o-mini-tts",["voice"]=invalid,["instructions"]=settings.Instructions,["speed"]=1.0}.ToString());throw new Exception("Malformed voice accepted");}catch(ArgumentException){Need(true,"malformed voice rejected");}}
+        var alternate=OpenAiVoiceSettings.Parse(new JObject{["model"]="gpt-4o-mini-tts",["voice"]="nova",["instructions"]=settings.Instructions,["speed"]=1.0}.ToString());
+        Need(alternate.Voice=="nova"&&(string?)alternate.Request("Hello.")["voice"]=="nova","canonical configuration voice was replaced by a runtime selection");
         string raw="Go2 3.14 … Don’t normalize this.";var body=settings.Request(raw);
+        Need((string?)body["voice"]=="alloy"&&(string?)body["instructions"]==settings.Instructions&&(double?)body["speed"]==1.0,"audition voice delivery changed in request");
         Need((string?)body["input"]==raw,"UI input was normalized");Need((string?)body["response_format"]=="pcm"&&(string?)body["stream_format"]=="audio","stream format differs");
         using var handler=new Handler();using var http=new HttpClient(handler);using var client=new OpenAiSpeechClient(http,fake,settings);
         handler.Reply=async(request,ct)=>{

@@ -82,7 +82,7 @@ Settings ends with a language action cycling **Headset language → English →
 Chinese for Chinese system locales and English for other locales; the Android
 system configuration is rechecked when the application regains focus. This choice
 also selects authored Mandarin narration and the assistant response language.
-The same Cedar voice settings apply to English and Mandarin. Every English
+The same Alloy voice settings apply to English and Mandarin. Every English
 narration line has a separately generated, hash-qualified Mandarin recording.
 
 English source strings are explicit localization keys in the paired catalogs under

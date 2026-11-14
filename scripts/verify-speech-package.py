@@ -138,7 +138,10 @@ def compiled_voice_profile(archive):
                 if not block:break
                 tail=sample[-max(512,len(expected)):]
     require(found,'Selected OpenAI voice profile is missing from compiled Unity resources')
-    return {'voice':'cedar','profile_entries':found}
+    profile=json.loads(expected)
+    return {'voice':profile['voice'],'model':profile['model'],'speed':profile['speed'],
+            'instructions':profile['instructions'],'voice_profile_sha256':hashlib.sha256(expected).hexdigest(),
+            'profile_entries':found}
 
 
 def aapt2_path(explicit):

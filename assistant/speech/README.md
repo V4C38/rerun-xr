@@ -7,15 +7,22 @@ It releases the microphone before the managed client uploads the WAV. Empty
 captures never reach the provider. The current transcription response has no
 word timestamps; reference resolution retains the activation gaze/point lock.
 
-The selected voice is **Cedar Lower**: `gpt-4o-mini-tts`, `cedar`, speed 1.0,
-with the exact lower-register instructions in `Resources/RerunXR/OpenAIVoice.json`.
+The selected voice is **Alloy Round 2**: `gpt-4o-mini-tts`, `alloy`, speed 1.0,
+matching the audition `English-20261111-Round2-Alloy.wav` exactly. The canonical
+`Resources/RerunXR/OpenAIVoice.json` contains these delivery instructions:
+
+> Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two.
+
+English and Mandarin clips and live replies use this same model, voice, speed and
+instruction string. The language comes from the spoken text; no additional delivery
+instruction is appended.
 Live synthesis streams 24 kHz PCM through the same single playback owner as cached
 narration. Cancellation rejects late data. No local model weights, ONNX runtime,
 voice provisioning or paired computer is required.
 
 ## Authored narration
 
-All 36 authored lines are bundled PCM assets, generated with the live profile.
+All 72 authored clips (36 per language) are bundled PCM assets, generated with the live profile.
 Their original displayed text, profile and PCM hashes are verified:
 
 ```sh

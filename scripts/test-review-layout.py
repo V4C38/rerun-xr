@@ -22,6 +22,11 @@ class ReviewLayoutFixtures(unittest.TestCase):
         self.source=self.project/'Assets/RerunXRUnityClient/Runtime/Fixture.cs'
         self.source.parent.mkdir(parents=True)
         self.source.write_text('// Synthetic identity fixture; no Unity execution.\n')
+        self.recorder=self.project/'Assets/RerunXRUnityClient/Editor'
+        self.recorder.mkdir(parents=True)
+        for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewNarrationAudit','PreferenceVerificationScope'):
+            for suffix in ('.cs','.cs.meta'):
+                (self.recorder/(name+suffix)).write_text('Synthetic recorder identity: '+name+suffix)
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -42,7 +47,8 @@ class ReviewLayoutFixtures(unittest.TestCase):
             (metadata/name).write_text(json.dumps(identity))
         (metadata/names['runtime']).write_text(json.dumps(identity))
         value=dict(video_only=not apk,commit_bound=False,video_sha256=review.digest(self.output/names['video']),
-                   screenshots=[dict(file='01-launch.png',caption='Synthetic screenshot fixture')])
+                   screenshots=[dict(file='01-launch.png',caption='Synthetic screenshot fixture')],
+                   recorder_sources=review.walkthrough_recorder_identity(self.project))
         if short:value['capture_profile']='paced-complete-tutorial/1'
         if apk:
             package=self.root/'fixture.apk';package.write_bytes(b'synthetic APK identity fixture')
@@ -85,6 +91,19 @@ class ReviewLayoutFixtures(unittest.TestCase):
             review.ensure_tutorial_review(self.output,self.project)
             self.assertIn('--short',command.call_args.args[0])
             self.assertIn('--keep-staging',command.call_args.args[0])
+
+    def test_encoder_change_cannot_reuse_or_bind_a_recording_with_unchanged_runtime(self):
+        self.fixture();self.fixture(short=True)
+        original_runtime=review.runtime_identity(self.project)
+        for suffix in ('.cs','.cs.meta'):
+            source=self.recorder/('ReviewFrameEncoder'+suffix);original=source.read_bytes()
+            source.write_text('Changed encoder code or asset identity')
+            self.assertEqual(original_runtime,review.runtime_identity(self.project))
+            for short in (False,True):
+                with self.assertRaisesRegex(AssertionError,'Recorder sources differ'):
+                    review.load_review_for_binding(self.output,self.project,short)
+            source.write_bytes(original)
+
 
     def test_compact_capture_requires_all_stages_natural_motion_and_hidden_external_button(self):
         steps=list(review.REQUIRED_TUTORIAL_STEPS)

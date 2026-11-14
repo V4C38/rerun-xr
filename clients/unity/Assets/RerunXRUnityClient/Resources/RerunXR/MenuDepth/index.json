@@ -7,28 +7,6 @@
   },
   "images": [
     {
-      "source_resource": "RerunXR/Brand/MenuHero",
-      "source_sha256": "9643312e116257e93828c07b378db0dda1916af7c4dc89c47d70d9824152d79b",
-      "source_size": [
-        512,
-        288
-      ],
-      "presentation_resource": "RerunXR/Brand/MenuHero",
-      "presentation_sha256": "9643312e116257e93828c07b378db0dda1916af7c4dc89c47d70d9824152d79b",
-      "presentation_size": [
-        512,
-        288
-      ],
-      "depth_resource": "RerunXR/MenuDepth/MenuHero",
-      "depth_sha256": "c3e9ebdc4288f5cafb1cf91333d943b42ca443c8f3d39e1fe174f93645b23ed8",
-      "max_depth_metres": 0.15,
-      "mesh_resource": "RerunXR/Brand/Go2Robot",
-      "mesh_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
-      "mesh_provenance_sha256": "f640ca51b30f777ef3b6c80a7e21b3d1e16a904f8515aacdf30d6726926973c7",
-      "covered_pixels": 22472,
-      "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
-    },
-    {
       "source_resource": "RerunXR/Examples/go2-moving",
       "source_sha256": "3b1f53363d1947b18a72682d1707dbfc3d64df8480b6448068b2d6eaa1012ef1",
       "source_size": [

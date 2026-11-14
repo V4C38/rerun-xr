@@ -24,7 +24,7 @@ def main():
     compiler = args.editor_root / 'Resources/Scripting/DotNetSdkRoslyn/csc.dll'
     dotnet = args.editor_root / 'Resources/Scripting/NetCoreRuntime/dotnet'
     report = {'scope': 'actual-unity-api-compilation-only', 'checks': [], 'files': {}}
-    for name, source_root,template_name in [('RerunXRClient', current / 'Packages/com.rerunxr.client/Runtime','RerunXRClient'), ('Assembly-CSharp', current / 'Assets/RerunXRUnityClient/Runtime','Assembly-CSharp'), ('Assembly-CSharp-AndroidAPI',current/'Assets/RerunXRUnityClient/Runtime','Assembly-CSharp'),('Assembly-CSharp-Editor',current/'Assets/RerunXRUnityClient/Editor','Assembly-CSharp-Editor')]:
+    for name, source_root,template_name in [('RerunXRClient', current / 'Packages/com.rerunxr.client/Runtime','RerunXRClient'), ('RerunXRClient-AndroidAPI',current/'Packages/com.rerunxr.client/Runtime','RerunXRClient'), ('Assembly-CSharp', current / 'Assets/RerunXRUnityClient/Runtime','Assembly-CSharp'), ('Assembly-CSharp-AndroidAPI',current/'Assets/RerunXRUnityClient/Runtime','Assembly-CSharp'),('Assembly-CSharp-Editor',current/'Assets/RerunXRUnityClient/Editor','Assembly-CSharp-Editor')]:
         templates = sorted((args.reference_project / 'Library/Bee/artifacts').glob('*/' + template_name + '.rsp'), key=lambda f: f.stat().st_mtime, reverse=True)
         if name=='Assembly-CSharp':templates=[f for f in templates if '-define:UNITY_EDITOR\n' in f.read_text()]
         if not templates:
@@ -35,12 +35,14 @@ def main():
             if line.startswith(('-out:', '-refout:')) or line.strip('"').endswith('.cs'):
                 continue
             if line.startswith('-r:') and 'RerunXRClient.ref.dll' in line:
-                line = '-r:"' + str(args.output / 'RerunXRClient.ref.dll') + '"'
+                client='RerunXRClient-AndroidAPI.ref.dll' if name=='Assembly-CSharp-AndroidAPI' else 'RerunXRClient.ref.dll'
+                line = '-r:"' + str(args.output / client) + '"'
             if line.startswith('-r:') and '/Assembly-CSharp.ref.dll' in line:
                 line = '-r:"' + str(args.output / 'Assembly-CSharp.ref.dll') + '"'
             if name.endswith('-AndroidAPI') and line.startswith('-define:'):
-                defines=[d for d in line[len('-define:'):].split(';') if d and not d.startswith('UNITY_EDITOR')]
-                if not defines:continue
+                defines=[d for d in line[len('-define:'):].split(';') if d and not d.startswith(('UNITY_EDITOR','UNITY_STANDALONE','UNITY_IOS'))]
+                for required in ('UNITY_ANDROID','DEVELOPMENT_BUILD'):
+                    if required not in defines:defines.append(required)
                 line='-define:'+';'.join(defines)
             lines.append(line)
         lines += ['-out:"' + str(args.output / (name + '.dll')) + '"', '-refout:"' + str(args.output / (name + '.ref.dll')) + '"']

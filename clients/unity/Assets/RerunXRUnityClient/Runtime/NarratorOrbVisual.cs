@@ -7,7 +7,7 @@ namespace RerunXR.Presentation
     /// <summary>One thin glass shell, one three-dimensional luminous core and one mesh of curved ribbons. Three passes.</summary>
     public sealed class NarratorOrbVisual : IDisposable
     {
-        static readonly int Phase=Shader.PropertyToID("_Phase"),Envelope=Shader.PropertyToID("_Envelope"),Motion=Shader.PropertyToID("_Motion"),Activity=Shader.PropertyToID("_Activity"),Visibility=Shader.PropertyToID("_Visibility");
+        static readonly int Phase=Shader.PropertyToID("_Phase"),Envelope=Shader.PropertyToID("_Envelope"),Motion=Shader.PropertyToID("_Motion"),Activity=Shader.PropertyToID("_Activity"),Visibility=Shader.PropertyToID("_Visibility"),Hover=Shader.PropertyToID("_Hover");
         readonly Mesh[] meshes=new Mesh[3];readonly Material[] materials=new Material[3];readonly MeshRenderer[] renderers=new MeshRenderer[3];
         public Transform Root{get;}
         public int TriangleCount{get;}
@@ -40,12 +40,12 @@ namespace RerunXR.Presentation
             var inherited=Root.parent!=null?Root.parent.lossyScale:Vector3.one;
             Root.localScale=new Vector3(diameter/Mathf.Max(.000001f,Mathf.Abs(inherited.x)),diameter/Mathf.Max(.000001f,Mathf.Abs(inherited.y)),diameter/Mathf.Max(.000001f,Mathf.Abs(inherited.z)));
         }
-        public void Advance(float phase,float envelope,float motion,float activity,float? interiorPhase=null)
+        public void Advance(float phase,float envelope,float motion,float activity,float? interiorPhase=null,float hover=0)
         {
             for(int i=0;i<materials.Length;i++)
             {
                 // Deliberately persistent: state changes alter light and shape, never an opacity/visibility animation.
-                renderers[i].enabled=true;materials[i].SetFloat(Phase,i==0?phase:interiorPhase??phase);materials[i].SetFloat(Envelope,envelope);materials[i].SetFloat(Motion,motion);materials[i].SetFloat(Activity,activity);materials[i].SetFloat(Visibility,1);
+                renderers[i].enabled=true;materials[i].SetFloat(Phase,i==0?phase:interiorPhase??phase);materials[i].SetFloat(Envelope,envelope);materials[i].SetFloat(Motion,motion);materials[i].SetFloat(Activity,activity);materials[i].SetFloat(Visibility,1);materials[i].SetFloat(Hover,hover);
             }
         }
         public void Dispose()

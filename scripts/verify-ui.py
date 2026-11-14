@@ -5,6 +5,18 @@ from pathlib import Path
 import subprocess
 import sys
 import hashlib
+import re
+
+
+def unity_log_errors(text):
+    """Compiler failures can be logged even when a Unity batch process exits zero."""
+    pattern=re.compile(r'\b(?:shader|compute shader)(?: compiler)? error in\b|\berror\s+CS\d{4}\b|\binternal error communicating with the shader compiler\b',re.IGNORECASE)
+    return [line for line in text.splitlines() if pattern.search(line)]
+
+
+def require_clean_unity_log(path):
+    failures=unity_log_errors(path.read_text(errors='replace'))
+    if failures:raise RuntimeError('Unity compilation failed in '+str(path)+':\n'+'\n'.join(failures[:8]))
 
 def source_identity():
     roots=[Path('clients/unity/Assets/RerunXRUnityClient'),Path('clients/unity/Packages/com.rerunxr.client/Runtime'),Path('clients/dotnet/RerunXRClient.Tests')]
@@ -14,7 +26,7 @@ def source_identity():
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
         if speech_runtime.is_file(): paths.append(speech_runtime)
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/verify-private-review-key.py'),Path('scripts/verify-private-voice-device.py'),Path('tests/test_private_voice_build.py'),Path('tests/test_ui_unity_log_failures.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -24,13 +36,18 @@ def main():
     parser.add_argument('--android',action='store_true')
     parser.add_argument('--existing-apk',action='store_true',help='Inspect the unchanged APK from pre-review-build.json after running software checks')
     parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
+    parser.add_argument('--private-voice',action='store_true',help='Require the authorized private OpenAI configuration in the Android APK')
     parser.add_argument('--locales',default='en,zh-Hans',help='Comma-separated UI locales to verify')
-    parser.add_argument('--checks',default='localization,renders,windows,menu-depth,usability,onboarding',help='Comma-separated check groups')
+    parser.add_argument('--checks',default='localization,renders,windows,menu-depth,usability,onboarding,review-encoder',help='Comma-separated check groups')
     args=parser.parse_args()
+    private_mode='1' if args.private_voice else os.environ.get('RERUN_XR_PRIVATE_OPENAI','0')
+    if private_mode not in {'0','1'}:parser.error('RERUN_XR_PRIVATE_OPENAI must be 0 or 1')
+    if args.private_voice and not (args.android or args.package_only):parser.error('--private-voice requires Android packaging')
+    os.environ['RERUN_XR_PRIVATE_OPENAI']=private_mode
     if not set(args.locales.split(',')) <= {'en','zh-Hans'}:parser.error('Supported UI locales: en,zh-Hans')
     args.android=args.android or args.package_only
     if args.existing_apk and not args.android:parser.error("--existing-apk requires --android")
-    unknown=set(args.checks.split(","))-{"localization","renders","windows","menu-depth","usability","onboarding"}
+    unknown=set(args.checks.split(","))-{"localization","renders","windows","menu-depth","usability","onboarding","review-encoder"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
     import json
@@ -49,13 +66,27 @@ def main():
     subprocess.run([sys.executable,'scripts/prepare-assistant-knowledge.py'],check=True)
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
+    if args.android and private_mode=='1':
+        subprocess.run([sys.executable,'scripts/verify-private-review-key.py','--output',str(output/'private-voice-source.json')],check=True)
     if not args.package_only:
         subprocess.run([str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-executeMethod','RerunXR.Spikes.Editor.UiLocalizationVerification.Prepare','-logFile',str(output/'localization-prepare.log')],check=True,timeout=180)
+        require_clean_unity_log(output/'localization-prepare.log')
     initial_source=source_identity()
     if not args.package_only:
         unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
         subprocess.run([sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
         subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
+        if 'review-encoder' in args.checks.split(','):
+            log=output/'review-encoder.log'
+            subprocess.run([str(editor),'-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.ReviewFrameEncoderVerification.Run','-logFile',str(log)],check=True,timeout=180)
+            require_clean_unity_log(log)
+            assert 'RERUN_XR_REVIEW_ENCODER_VERIFICATION passed' in log.read_text(), 'Review encoder verification did not finish'
+            encoder_inputs=[Path('clients/unity/Assets/RerunXRUnityClient/Editor')/(name+suffix)
+                for name in ('ReviewFrameEncoder','ReviewFrameEncoderVerification') for suffix in ('.cs','.cs.meta')]
+            (output/'review-encoder.json').write_text(json.dumps({'result':'passed','log':str(log),
+                'source_files':{str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in encoder_inputs},
+                'bounded_queue_including_active_write':True,'producer_not_blocked_by_pipe':True,
+                'ordered_drain_and_eof':True,'encoder_failure_rejected':True,'physical_headset_verified':False},indent=2)+'\n')
         for locale in args.locales.split(','):
             locale_output=output/locale;locale_output.mkdir(parents=True,exist_ok=True)
             locale_environment=dict(os.environ,RERUN_XR_UI_LANGUAGE=locale,RERUN_XR_BUILDS=str(output/locale))
@@ -66,22 +97,35 @@ def main():
                 if result.returncode:
                     print((locale_output/(name+'.log')).read_text()[-12000:])
                     return result.returncode
+                require_clean_unity_log(locale_output/(name+'.log'))
             if 'onboarding' in args.checks.split(','):
                 for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
                     log=locale_output/(name+'.log')
                     result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],env=locale_environment,timeout=900)
                     if result.returncode:
                         print(log.read_text()[-12000:]);return result.returncode
+                    require_clean_unity_log(log)
         if args.android:
             examples=root/'Builds/selection-six-integration/packages'
             environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'openneuro-mri'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'),RERUN_XR_MRI_VERIFY_OUTPUT=str(output/'mri-drag'),RERUN_XR_VOLUME_VERIFY_OUTPUT=str(output/'volume-rendering'))
             subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
-            for name,entry in [('volume-rendering','VolumeRenderingVerification'),('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification'),('high-speed-replay','HighSpeedReplayVerification')]:
+            for name,method in [
+                ('hmd-layout','RerunXR.Spikes.Editor.HmdLayoutVerification.Run'),
+                ('panel-grab','RerunXR.Spikes.Editor.PanelGrabVerification.Run'),
+                ('narrative-cloud','RerunXR.Presentation.Editor.NarrativeCloudVerification.Run'),
+                ('circle-rendering','RerunXR.Presentation.Editor.WorkspaceCircleRenderingVerification.Run'),
+                ('pick-rendering','RerunXR.Presentation.Editor.PickRenderingVerification.VerifyAndExit'),
+                ('volume-rendering','RerunXR.Presentation.Editor.VolumeRenderingVerification.Run'),
+                ('mri-drag','RerunXR.Spikes.Editor.MriLocalReplayVerification.Run'),
+                ('original-examples','RerunXR.Spikes.Editor.UiExamplesReplayVerification.Run'),
+                ('high-speed-replay','RerunXR.Spikes.Editor.HighSpeedReplayVerification.Run')]:
                 log=output/(name+'.log')
-                namespace='RerunXR.Presentation.Editor.' if name=='volume-rendering' else 'RerunXR.Spikes.Editor.'
-                result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod',namespace+entry+'.Run','-logFile',str(log)],env=environment,timeout=900)
+                command=[str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod',method,'-logFile',str(log)]
+                if name in {'hmd-layout','panel-grab'}:command.insert(2,'-quit')
+                result=subprocess.run(command,env=environment,timeout=900)
                 if result.returncode:
                     print(log.read_text()[-12000:]);return result.returncode
+                require_clean_unity_log(log)
     if args.android:
         import importlib.util
         import shutil
@@ -103,8 +147,19 @@ def main():
             else:
                 result=subprocess.run([str(editor),'-batchmode','-quit','-projectPath',str(project),'-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid','-logFile',str(log)],env=environment,timeout=1800)
                 if result.returncode:return result.returncode
+            require_clean_unity_log(log)
             apk=output/'android/audio/rerun-xr-replay.apk'
-            if environment.get('RERUN_XR_PRIVATE_OPENAI','0') != '1':
+            if private_mode=='1':
+                subprocess.run([sys.executable,'scripts/verify-private-review-key.py','--apk',str(apk),'--build-log',str(log),'--output',str(output/'private-voice-package.json')],check=True)
+                live_report=output/'private-voice-live.json'
+                resources=Path('clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/AssistantKnowledge').resolve()
+                subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','assistant-standalone-live',str(resources),str(live_report)],check=True,timeout=1200)
+                live=json.loads(live_report.read_text())
+                assert live.get('result')=='passed','Private voice live provider qualification failed'
+                live['apk_sha256']=hashlib.sha256(apk.read_bytes()).hexdigest()
+                live['packaged_credential_verified']=True
+                live_report.write_text(json.dumps(live,indent=2)+'\n')
+            else:
                 subprocess.run([sys.executable,'scripts/verify-public-apk.py','--apk',str(apk)],check=True)
             subprocess.run([sys.executable,'scripts/verify-audio-package.py','--apk',str(apk),'--build-log',str(log)],check=True)
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
@@ -122,7 +177,7 @@ def main():
             if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
     final_source=source_identity()
     changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
-    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk},indent=2))
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk},indent=2))
     if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
     print('PASS:', 'Android package only (software checks completed separately)' if args.package_only else args.checks+(' + Android package' if args.android else ''), '; evidence:',output)
     return 0

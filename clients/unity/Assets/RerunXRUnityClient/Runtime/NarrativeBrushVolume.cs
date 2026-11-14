@@ -1,26 +1,65 @@
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.UI;
 using System.Collections.Generic;
 namespace RerunXR.Presentation
 {
-    // The startup stroke field sampled across depth; layer transmittance preserves its reference opacity.
+    /// <summary>One physical shallow cloud, including its pose, conservative bounds and opacity.</summary>
     public sealed class NarrativeBrushVolume:MonoBehaviour
     {
-        const int Layers=5;
-        public const float StrokeDepth=80,StrokeDepthStep=12,RefractionDepth=144;
+        public const float ClearanceMetres=.05f,ThicknessMetres=.035f;
         static readonly List<NarrativeBrushVolume> active=new List<NarrativeBrushVolume>();
-        Mesh mesh;Material material,ink;Vector2 size;CanvasGroup opacity;Canvas canvas;MeshRenderer brushRenderer;
+        Mesh mesh;Material material;Transform geometry;MeshRenderer brushRenderer;Graphic source;Canvas canvas;
+        Vector2 size;float progress=1;bool registered;
         public Material Material=>material;
-        bool Visible=>isActiveAndEnabled&&(opacity==null||opacity.alpha>.001f)&&(canvas==null||canvas.isActiveAndEnabled);
-        public static bool RefractionVisible=>active.Exists(volume=>volume!=null&&volume.ink!=null&&volume.Visible);
-        void OnEnable(){if(!active.Contains(this))active.Add(this);}
-        void OnDisable(){active.Remove(this);}
-        public void Initialize(int seed,bool readable=false){material=new Material(Resources.Load<Shader>("StartupStrokes")){renderQueue=3999};material.SetFloat("_ShadowStrength",readable?.12f:0);material.SetFloat("_LayerCount",Layers);material.SetFloat("_Seed",Mathf.Abs(seed%997)*.173f);material.SetFloat("_TimeProgress",1);var go=new GameObject("Startup stroke volume",typeof(MeshFilter),typeof(MeshRenderer));go.transform.SetParent(transform,false);go.layer=gameObject.layer;go.GetComponent<MeshRenderer>().sharedMaterial=material;if(readable){ink=new Material(Resources.Load<Shader>("NarrativeInk")){renderQueue=3998};ink.SetFloat("_Seed",Mathf.Abs(seed%997)*.173f);ink.SetFloat("_TimeProgress",1);go.GetComponent<MeshRenderer>().sharedMaterials=new[]{material,ink};}mesh=new Mesh();go.GetComponent<MeshFilter>().sharedMesh=mesh;opacity=GetComponentInParent<CanvasGroup>();canvas=GetComponentInParent<Canvas>();RefreshVisibility();}
-        public void SetProgress(float value){material.SetFloat("_TimeProgress",value);if(ink!=null)ink.SetFloat("_TimeProgress",value);}
-        public void Resize(Vector2 value){if(mesh==null||size==value)return;size=value;var vertices=new Vector3[(Layers+(ink!=null?1:0))*4];var uv=new Vector2[vertices.Length];var colors=new Color[vertices.Length];var triangles=new int[Layers*6];
-            for(int layer=0;layer<vertices.Length/4;layer++){float z=layer==Layers?RefractionDepth:StrokeDepth+layer*StrokeDepthStep;float height=1.55f;int i=layer*4;vertices[i]=new Vector3(-size.x/2,-size.y*height/2,z);vertices[i+1]=new Vector3(size.x/2,-size.y*height/2,z);vertices[i+2]=new Vector3(size.x/2,size.y*height/2,z);vertices[i+3]=new Vector3(-size.x/2,size.y*height/2,z);uv[i]=Vector2.zero;uv[i+1]=Vector2.right;uv[i+2]=Vector2.one;uv[i+3]=Vector2.up;for(int n=0;n<4;n++)colors[i+n]=Color.white;if(layer==Layers)continue;int t=layer*6;triangles[t]=i;triangles[t+1]=i+1;triangles[t+2]=i+2;triangles[t+3]=i;triangles[t+4]=i+2;triangles[t+5]=i+3;}
-            mesh.Clear();mesh.vertices=vertices;mesh.uv=uv;mesh.colors=colors;mesh.subMeshCount=ink!=null?2:1;mesh.SetTriangles(triangles,0);if(ink!=null){int i=Layers*4;mesh.SetTriangles(new[]{i,i+1,i+2,i,i+2,i+3},1);}mesh.RecalculateBounds();}
-        public void RefreshVisibility(){if(material==null)return;float alpha=Visible?(opacity!=null?opacity.alpha:1):0;if(brushRenderer==null)brushRenderer=GetComponentInChildren<MeshRenderer>();if(brushRenderer!=null)brushRenderer.enabled=alpha>.001f;material.SetFloat("_Opacity",alpha);if(ink!=null)ink.SetFloat("_Opacity",alpha);}
-        void LateUpdate()=>RefreshVisibility();
-        void OnDestroy(){if(mesh!=null)Destroy(mesh);if(material!=null)Destroy(material);if(ink!=null)Destroy(ink);}
+        public Bounds RenderedBounds=>brushRenderer!=null?brushRenderer.bounds:default;
+        public static bool HasVisibleClouds=>active.Exists(volume=>volume!=null&&volume.brushRenderer!=null&&volume.brushRenderer.enabled);
+        // Existing callers observe the effect, not a second refraction material.
+        public static bool RefractionVisible=>HasVisibleClouds;
+        void Register(){if(registered)return;registered=true;active.Add(this);if(active.Count==1)RenderPipelineManager.beginCameraRendering+=PrepareCamera;}
+        void Unregister(){if(!registered)return;registered=false;active.Remove(this);if(active.Count==0)RenderPipelineManager.beginCameraRendering-=PrepareCamera;}
+        static void PrepareCamera(ScriptableRenderContext context,Camera camera){foreach(var volume in active)if(volume!=null)volume.Prepare();}
+        void OnEnable(){Register();Prepare();}
+        void OnDisable(){Unregister();if(brushRenderer!=null)brushRenderer.enabled=false;}
+        public void Initialize(int seed,bool readable=false)
+        {
+            source=GetComponent<Graphic>();canvas=GetComponentInParent<Canvas>();
+            var shader=Resources.Load<Shader>("StartupStrokes");
+            // Cosmetic availability must never prevent the surrounding UI from being created.
+            if(shader==null||!shader.isSupported){enabled=false;return;}
+            material=new Material(shader){renderQueue=NarrativeBackdropFeature.CloudQueue,enableInstancing=true};
+            material.SetFloat("_Seed",Mathf.Abs(seed%997)*.173f);material.SetFloat("_BlurStrength",readable?1:0);
+            var node=new GameObject("Narrative cloud",typeof(MeshFilter),typeof(MeshRenderer));geometry=node.transform;geometry.SetParent(transform,false);node.layer=gameObject.layer;
+            brushRenderer=node.GetComponent<MeshRenderer>();brushRenderer.sharedMaterial=material;brushRenderer.shadowCastingMode=ShadowCastingMode.Off;brushRenderer.receiveShadows=false;
+            mesh=new Mesh{name="Narrative cloud unit bounds"};mesh.vertices=new[]{new Vector3(0,0,0),new Vector3(1,0,0),new Vector3(0,1,0),new Vector3(1,1,0),new Vector3(0,0,1),new Vector3(1,0,1),new Vector3(0,1,1),new Vector3(1,1,1)};
+            mesh.triangles=new[]{0,2,1,1,2,3,4,5,6,5,7,6,0,1,4,1,5,4,2,6,3,3,6,7,0,4,2,2,4,6,1,3,5,3,7,5};mesh.RecalculateBounds();node.GetComponent<MeshFilter>().sharedMesh=mesh;
+            Register();Prepare();
+        }
+        public void SetProgress(float value){progress=value;Prepare();}
+        public void Resize(Vector2 value){size=value;Prepare();}
+        void Prepare()
+        {
+            if(material==null||geometry==null)return;
+            var axis=transform.TransformVector(Vector3.forward);
+            // UI basis vectors are millimetres: normalizing their cross product
+            // with Vector3.normalized incorrectly returns zero below Unity's 1e-5
+            // threshold. The inverse-transpose is the geometric plane normal,
+            // including nonuniform/sheared ancestors, without that underflow.
+            var normal=transform.worldToLocalMatrix.transpose.MultiplyVector(Vector3.forward);float normalLength=normal.magnitude;
+            normal=normalLength>0&&float.IsFinite(normalLength)?normal/normalLength:Vector3.zero;
+            if(Vector3.Dot(normal,axis)<0)normal=-normal;
+            float depthScale=Vector3.Dot(normal,axis);
+            bool visible=isActiveAndEnabled&&gameObject.activeInHierarchy&&size.x>0&&size.y>0&&depthScale>1e-8f&&(canvas==null||canvas.isActiveAndEnabled);
+            float alpha=visible?(source!=null?source.canvasRenderer.GetInheritedAlpha():1):0;
+            brushRenderer.enabled=alpha>.001f;
+            // Convert metres through the actual parent axis, including inherited
+            // scaling, startup pulses and reparented tutorial controls.
+            if(depthScale>1e-8f){geometry.localPosition=new Vector3(-size.x*.5f,-size.y*.775f,0)+transform.InverseTransformVector(normal*ClearanceMetres);geometry.localScale=new Vector3(size.x,size.y*1.55f,ThicknessMetres/depthScale);}
+            material.SetFloat("_Opacity",alpha);material.SetFloat("_TimeProgress",progress);
+        }
+        public void RefreshVisibility()=>Prepare();
+        void LateUpdate()=>Prepare();
+        static void DestroyOwned(Object value){if(value==null)return;if(Application.isPlaying)Destroy(value);else DestroyImmediate(value);}
+        void OnDestroy(){Unregister();DestroyOwned(mesh);DestroyOwned(material);}
     }
 }

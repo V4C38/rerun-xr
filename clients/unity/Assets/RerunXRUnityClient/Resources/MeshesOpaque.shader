@@ -21,6 +21,7 @@ Shader "RerunXR/MeshesOpaque"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #include "../Shaders/WorkspaceCircleClip.hlsl"
             #include "../Shaders/Poses.hlsl"
             ByteAddressBuffer _Mesh;
             float4x4 _Scene,_GeometryFromMesh;
@@ -30,7 +31,7 @@ Shader "RerunXR/MeshesOpaque"
             float4 _MeshFactor;
             TEXTURE2D(_MeshTexture); SAMPLER(sampler_MeshTexture);
             struct Input { uint vertex : SV_VertexID; uint instanceID : SV_InstanceID; };
-            struct Output { float4 position : SV_POSITION; float4 color : COLOR0; float2 uv : TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float4 color : COLOR0; float2 uv : TEXCOORD0; float3 world : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -46,7 +47,8 @@ Shader "RerunXR/MeshesOpaque"
                     #endif
                     scene=mul(mul(_Scene,RerunPose(poseIndex)),_GeometryFromMesh);
                 }
-                o.position = TransformWorldToHClip(mul(scene, float4(p,1)).xyz);
+                o.world = mul(scene,float4(p,1)).xyz;
+                o.position = TransformWorldToHClip(o.world);
                 uint rgba = _Mesh.Load(8 + count * 12 + index * 4);
                 o.color = float4(rgba & 255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.;
                 o.color.rgb = SRGBToLinear(o.color.rgb);
@@ -56,6 +58,7 @@ Shader "RerunXR/MeshesOpaque"
             float4 Frag(Output input, bool front : SV_IsFrontFace) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                RerunClipCircle(input.world);
                 // Canonical draws correct only presentation handedness. Node reflections
                 // retain their winding, matching pinned Rerun's fixed source-CCW culling.
                 bool mirrored = _MeshFrontMode == 0 ? determinant((float3x3)_Scene) < 0 : _MeshFrontMode == 2;

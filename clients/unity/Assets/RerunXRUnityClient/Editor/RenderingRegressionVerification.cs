@@ -30,11 +30,11 @@ namespace RerunXR.Presentation.Editor
                 driver.role=MotionRole.Timeline;Slot(anchor);Need(Mathf.Abs(driver.targetScale-.0003375f)<.00000001f,"timeline did not shrink by ten percent");
                 var standalone=new GameObject("Main menu",typeof(RectTransform));standalone.transform.SetParent(root.transform,false);standalone.transform.localScale=Vector3.one*.001f;var menu=standalone.AddComponent<PanelGrabAnchor>();menu.ConfigureStandalone(theme,null);
                 Need(Mathf.Approximately((float)typeof(PanelGrabAnchor).GetProperty("PresentationSizeFactor",Hidden).GetValue(menu),.75f),"main menu was shrunk with recording panels");
-                VerifySharpNarrative(theme);
+                VerifyNarrativeForeground(theme);
                 Debug.Log("RERUN_XR_RENDERING_POLICY_PASS bounded quality, missing-GPU recovery, recording/timeline size and unchanged menu");
             }finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(theme);}
         }
-        static void VerifySharpNarrative(RerunTheme theme)
+        internal static void VerifyNarrativeForeground(RerunTheme theme)
         {
             var cameraObject=new GameObject("Narrative highlight render oracle",typeof(Camera));var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.orthographic=true;camera.orthographicSize=.3f;camera.aspect=1;camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.cullingMask=1<<NarrativeBackdropFeature.Layer;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;
             var target=new RenderTexture(256,256,24);target.Create();camera.targetTexture=target;var pixels=new Texture2D(256,256,TextureFormat.RGBA32,false);
@@ -49,6 +49,14 @@ namespace RerunXR.Presentation.Editor
                 Need(NarrativeBackdropFeature.Drawn>prior,"narrative brush pass did not execute");int blue=0,white=0;
                 for(int y=120;y<136;y++)for(int x=94;x<162;x++){var c=pixels.GetPixel(x,y);if(c.b>.85f&&c.r<.15f&&c.g<.15f)blue++;if(c.r>.8f&&c.g>.8f&&c.b>.8f)white++;}
                 Need(blue>400&&white>20,"swooshes distorted the hovered button or its sharp text: blue="+blue+" white="+white);
+                // Repeat an unchanged camera frame: the cloud has no random screen
+                // phase or history state that can change its density between draws.
+                var stable=pixels.GetPixels32();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();var repeated=pixels.GetPixels32();
+                for(int i=0;i<stable.Length;i++)Need(Mathf.Abs(stable[i].r-repeated[i].r)<=1&&Mathf.Abs(stable[i].g-repeated[i].g)<=1&&Mathf.Abs(stable[i].b-repeated[i].b)<=1,"an unchanged cloud frame flickered");
+                brush.enabled=false;int copies=NarrativeBackdropFeature.Copied;camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();
+                Need(NarrativeBackdropFeature.Copied==copies,"disabled cloud still copied/filtered camera color");
+                int sharpWhite=0,sharpBlue=0;for(int y=120;y<136;y++)for(int x=94;x<162;x++){var c=pixels.GetPixel(x,y);if(c.r>.8f&&c.g>.8f&&c.b>.8f)sharpWhite++;if(c.b>.85f&&c.r<.15f&&c.g<.15f)sharpBlue++;}Need(sharpWhite>20&&sharpBlue>400,"foreground text/buttons depended on cloud rendering");
+                brush.enabled=true;brush.RefreshVisibility();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,256,256),0,0);pixels.Apply();
                 var builds=Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");if(!string.IsNullOrEmpty(builds)){var output=Path.Combine(builds,"ui-audit");Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"narrative-highlight-layering.png"),pixels.EncodeToPNG());}
                 Debug.Log("RERUN_XR_NARRATIVE_HIGHLIGHT_PASS sharp hovered action and text above volumetric swooshes");
             }finally{RenderTexture.active=before;camera.targetTexture=null;target.Release();foreach(var item in new UnityEngine.Object[]{root,cameraObject,target,pixels,highlight})UnityEngine.Object.DestroyImmediate(item);}

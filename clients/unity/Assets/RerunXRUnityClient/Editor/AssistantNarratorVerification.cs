@@ -48,18 +48,35 @@ namespace RerunXR.Spikes.Editor
         }
         static void VerifyActivityContinuity(NarratorCoordinator narrator,Camera camera,JObject report){
             var orb=(NarratorOrbPresenter)typeof(NarratorCoordinator).GetField("orb",Fields).GetValue(narrator);var exclusions=Array.Empty<RectTransform>();
-            for(int i=0;i<120;i++)orb.Advance(camera,null,null,exclusions,1f/60,0,false,false,false,false);
-            float idle=orb.InteriorActivity,before=orb.InteriorPhase;orb.Advance(camera,null,null,exclusions,1f/60,0,false,true,false,false);
+            for(int i=0;i<120;i++)orb.Advance(camera,null,1f/60,0,false,false,false);
+            float idle=orb.InteriorActivity,before=orb.InteriorPhase;orb.Advance(camera,null,1f/60,0,false,true,false);
             Need(orb.InteriorActivity>idle&&orb.InteriorActivity-idle<.1f,"active interior brightness jumps on selection");Need(orb.InteriorPhase>before&&orb.InteriorPhase-before<.035f,"active interior resets its phase");
-            for(int i=0;i<120;i++)orb.Advance(camera,null,null,exclusions,1f/60,.5f,false,true,false,false);
+            for(int i=0;i<120;i++)orb.Advance(camera,null,1f/60,.5f,false,true,false);
             Need(orb.InteriorActivity>.99f,"active interior does not reach its brighter state");float active=orb.InteriorActivity;before=orb.InteriorPhase;
-            for(int i=0;i<120;i++)orb.Advance(camera,null,null,exclusions,1f/60,0,false,true,false,false);
-            float low=float.PositiveInfinity,high=0;for(int i=0;i<180;i++){orb.Advance(camera,null,null,exclusions,1f/60,0,false,true,false,false);low=Mathf.Min(low,orb.Scale);high=Mathf.Max(high,orb.Scale);}
+            for(int i=0;i<120;i++)orb.Advance(camera,null,1f/60,0,false,true,false);
+            float low=float.PositiveInfinity,high=0;for(int i=0;i<180;i++){orb.Advance(camera,null,1f/60,0,false,true,false);low=Mathf.Min(low,orb.Scale);high=Mathf.Max(high,orb.Scale);}
             Need(high-low>.008f&&low>1.33f&&high<1.37f,"silent listening lacks its restrained smooth scale pulse");active=orb.InteriorActivity;before=orb.InteriorPhase;
-            orb.Advance(camera,null,null,exclusions,1f/60,0,false,false,false,false);
+            orb.Advance(camera,null,1f/60,0,false,false,false);
             Need(active-orb.InteriorActivity<.1f&&orb.InteriorActivity>.85f,"interior activity disappears abruptly");Need(orb.InteriorPhase>before&&orb.InteriorPhase-before<.08f,"deactivation jumps interior phase");
-            before=orb.InteriorPhase;orb.Advance(camera,null,null,exclusions,.02f,1,true,true,false,false);Need(orb.InteriorPhase==before,"Reduced Motion advances the interior currents");
+            before=orb.InteriorPhase;orb.Advance(camera,null,.02f,1,true,true,false);Need(orb.InteriorPhase==before,"Reduced Motion advances the interior currents");
             report["interior_activity_continuous_software_fixture"]=true;
+        }
+        static void VerifySphereDrag(TimelinePointerInput input,NarratorCoordinator narrator,Camera camera,JObject report)
+        {
+            var stamp=narrator.Coordinator.Stamp;Ray At()=>new Ray(camera.transform.position,(narrator.SpherePosition-camera.transform.position).normalized);
+            input.SubmitRay(At(),true,4,10);input.SubmitRay(At(),true,4,12.99);
+            Need(narrator.Coordinator.Stamp.Equals(stamp)&&!narrator.Coordinator.State.Listening,"holding the sphere activated voice before release");
+            input.SubmitRay(At(),true,4,13.01);var before=narrator.SpherePosition;
+            var moved=new Ray(camera.transform.position+Vector3.right*.25f,(before-camera.transform.position).normalized);
+            input.SubmitRay(moved,true,4,13.1);Need(narrator.SpherePosition.x>before.x+.2f,"three-second hold did not drag the sphere");input.SubmitRay(moved,false,4,13.2);var placed=narrator.SpherePosition;
+            for(int frame=0;frame<120;frame++)narrator.AdvanceVisuals(1f/60,0);
+            Need(Vector3.Distance(placed,narrator.SpherePosition)<.00001f&&narrator.Coordinator.Stamp.Equals(stamp),"released drag moved or activated voice");
+            input.SubmitRay(At(),true,4,20);input.SubmitRay(At(),true,4,23.01);input.CancelCapturedInput();
+            var canceled=narrator.SpherePosition;input.SubmitRay(new Ray(camera.transform.position,Vector3.back),false,4,23.2);
+            Need(narrator.Coordinator.Stamp.Equals(stamp)&&Vector3.Distance(canceled,narrator.SpherePosition)<.00001f,"tracking loss converted drag into a tap");
+            input.SubmitRay(At(),true,4,30);input.SubmitRay(At(),true,2,30.1);input.SubmitRay(At(),false,2,30.2);
+            Need(narrator.Coordinator.Stamp.Equals(stamp),"input-source switch leaked a pending sphere tap");
+            report["three_second_drag_no_voice_activation_and_cancel_safe"]=true;
         }
         public static void Run()
         {
@@ -98,7 +115,12 @@ namespace RerunXR.Spikes.Editor
                 }
                 finally{camera.transform.position=savedCameraPosition;camera.fieldOfView=savedFov;camera.backgroundColor=savedBackground;}
                 VerifyActivityContinuity(narrator,camera,report);Advance();
-                var ray=new Ray(camera.transform.position,(narrator.SpherePosition-camera.transform.position).normalized);Need(narrator.Pointer(ray,false,false),"orb does not acquire its visible ray");Advance();Need(Mathf.Abs(narrator.SphereScale-1.08f)<.009f,"hover scale did not settle near108percent with restrained pulse");Capture("hover");narrator.ClearPointer();
+                var router=root.AddComponent<TimelinePointerInput>();router.presenter=owner;
+                var ray=new Ray(camera.transform.position,(narrator.SpherePosition-camera.transform.position).normalized);
+                Capture("before-hover");double beforeHover=pixels.GetPixels32().Sum(c=>(double)c.r+c.g+c.b);int beforeWhite=pixels.GetPixels32().Count(c=>c.r>180&&Math.Abs(c.r-c.g)<18&&Math.Abs(c.g-c.b)<18);
+                router.SubmitRay(ray,false,4,0);Advance();Need(Mathf.Abs(narrator.SphereScale-1.08f)<.009f,"hover scale did not settle near108percent with restrained pulse");Capture("hover");
+                Need(pixels.GetPixels32().Sum(c=>(double)c.r+c.g+c.b)>beforeHover*1.02,"hover did not visibly lighten sphere materials and rim");Need(pixels.GetPixels32().Count(c=>c.r>180&&Math.Abs(c.r-c.g)<18&&Math.Abs(c.g-c.b)<18)>beforeWhite,"hover produced no additional soft white rim pixels");router.CancelCapturedInput();
+                VerifySphereDrag(router,narrator,camera,report);
                 narrator.Coordinator.BeginListening();Advance();Need(narrator.SphereScale>1.33f&&narrator.SphereScale<1.37f,"selected135percent baseline pulse escaped its restrained range");Capture("selected-software-state");narrator.Coordinator.Cancel();
                 var cue=new NarrationCue("qualification:audio","Software playback envelope fixture",NarrationSource.AgentResponse);
                 Need(narrator.Coordinator.TryStartSpeech(narrator.Coordinator.Stamp,cue),"speech preparation receipt rejected");Need(narrator.Coordinator.TrySpeechPlaybackStarted(narrator.Coordinator.Stamp,cue.Id),"playback fixture receipt rejected");Advance(.65f);var orb=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");Need(orb.sharedMaterial.GetFloat("_Envelope")>.6f,"speaking envelope was not applied");Capture("speaking-software-envelope");
@@ -124,7 +146,6 @@ namespace RerunXR.Spikes.Editor
                     TickScreen(5);Need(!screen.Visible&&!screenCanvas.enabled&&screenGroup.alpha==0&&spoken.Count==0,"initially hidden screen reappeared before Show");
                     int actionCount=0;screen.Show("Would you like to take a quick tour?","BUTTON MUST NOT BE SPOKEN",()=>actionCount++,body:"SECONDARY COPY MUST NOT BE SPOKEN");long firstRevision=screen.NarrationRevision;TickScreen();
                     Need(spoken.SequenceEqual(new[]{"Would you like to take a quick tour?"}),"primary line was delayed or included buttons/secondary text");
-                    typeof(NarrativeScreen).GetMethod("RequestPrimary",Fields).Invoke(screen,null);Need(actionCount==0,"early primary action interrupted unplayed narration");
                     Need(!screen.RevealStarted&&GlyphAlphas(copy).All(alpha=>alpha==0),"primary glyphs appeared before playback-start reveal");VerifyReadingPreservesReveal(screen,copy);
                     screen.BeginNarrationReveal(firstRevision-1);Need(!screen.RevealStarted,"stale revision revealed the current primary line");
                     // Explicit playback-start visual seam. Real PCM timing is qualified by the walkthrough DSP/ASR capture.
@@ -137,7 +158,8 @@ namespace RerunXR.Spikes.Editor
                     Need(narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,receiptFocus,out var screenStamp),"screen receipt focus");
                     Need(narrator.Coordinator.TryStartSpeech(screenStamp,new NarrationCue(screenCue,screen.Text,NarrationSource.PurpleScreenLine,"en",screenCue)),"screen receipt cue");
                     Need(narrator.Coordinator.TrySpeechPlaybackStarted(screenStamp,screenCue),"screen playback receipt");TickScreen();Need(actionCount==0,"playback start executed early primary action");
-                    Need(narrator.Coordinator.TryFinishSpeech(screenStamp,screenCue),"screen completed receipt");TickScreen(2);Need(actionCount==1,"completed narration did not release primary action exactly once");report["early_primary_waits_exact_completion"]=true;
+                    typeof(NarrativeScreen).GetMethod("RequestPrimary",Fields).Invoke(screen,null);Need(actionCount==1,"Continue waited for the voice instead of accepting the action");
+                    Need(!narrator.Coordinator.TryFinishSpeech(screenStamp,screenCue)&&!narrator.Coordinator.State.SpokenCueIds.Contains(screenCue),"interrupted line acquired a fabricated completion receipt");TickScreen(2);Need(actionCount==1,"canceled narration retriggered accepted action");report["early_primary_interrupts_without_false_completion"]=true;
                     screen.Show("Let us explore the recording.","Continue",()=>{});TickScreen();Need(spoken.Count==2&&spoken[1]=="Let us explore the recording.","replacement screen did not publish exact new primary copy");
                     screen.BeginNarrationReveal(firstRevision);TickScreen();Need(!screen.RevealStarted&&GlyphAlphas(copy).All(alpha=>alpha==0),"old playback revision revealed a replacement line");VerifyReadingPreservesReveal(screen,copy);
                     screen.BeginNarrationReveal(screen.NarrationRevision);TickScreen(17);Need(GlyphAlphas(copy).All(alpha=>alpha==255),"replacement primary failed to reveal");
@@ -146,8 +168,8 @@ namespace RerunXR.Spikes.Editor
                     report["playback_started_glyph_reveal_software_fixture"]=true;report["stale_reveal_revision_rejected"]=true;report["reading_collection_preserves_glyph_alpha"]=true;report["hidden_screen_does_not_reappear"]=true;
                 }
                 finally{NarrativeScreen.PrimaryPresented-=onPrimary;screen.HideImmediately();PresentationTime.Capturing=wasCapturing;PresentationTime.CaptureSeconds=savedCaptureSeconds;}
-                var subjectPoint=new Vector3(-.18f,.1f,1.2f);var focus=new AssistantFocus("qualification:subject","Subject fixture",AssistantTargetKind.Entity,new AssistantVector3(subjectPoint.x,subjectPoint.y,subjectPoint.z));narrator.SetAnchor(focus.Id,()=>subjectPoint);narrator.SetProtectedSubject(focus.Id,()=>new Bounds(subjectPoint,Vector3.one*.1f));narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,focus,out _);for(int settle=0;settle<450;settle++)narrator.AdvanceVisuals(1f/90,0);Need(narrator.PlacementClear,"highlight orb overlaps protected subject");Need(Vector3.Distance(narrator.SpherePosition,subjectPoint)<.45f,"orb did not move beside highlighted subject");Capture("highlight-focus-fixture");
-                var occluder=new GameObject("Permitted full viewport UI overlap",typeof(RectTransform)).GetComponent<RectTransform>();occluder.position=Vector3.forward;occluder.sizeDelta=new Vector2(5,5);var placement=new NarratorPlacement();var withoutUi=new NarratorPlacement();for(int frame=0;frame<90;frame++){var crowded=placement.Resolve(camera,null,new[]{occluder},.045f,false,1f/90);var baseline=withoutUi.Resolve(camera,null,Array.Empty<RectTransform>(),.045f,false,1f/90);Need(Vector3.Distance(crowded,baseline)<.00001f&&!placement.Relocated,"permitted UI overlap forced an unwanted flight or relocation");}report["ui_overlap_preserves_idle_target"]=true;UnityEngine.Object.DestroyImmediate(occluder.gameObject);
+                var subjectPoint=new Vector3(-.18f,.1f,1.2f);var focus=new AssistantFocus("qualification:subject","Subject fixture",AssistantTargetKind.Entity,new AssistantVector3(subjectPoint.x,subjectPoint.y,subjectPoint.z));narrator.SetAnchor(focus.Id,()=>subjectPoint);narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,focus,out _);for(int settle=0;settle<450;settle++)narrator.AdvanceVisuals(1f/90,0);Need(narrator.PlacementClear,"highlight orb overlaps protected subject");Need(Vector3.Distance(narrator.SpherePosition,subjectPoint)<.45f,"orb did not move beside highlighted subject");Capture("highlight-focus-fixture");
+
                 var plotObject=new GameObject("Trusted chart renderer fixture",typeof(RectTransform),typeof(Canvas));plotObject.transform.SetParent(root.transform,false);plotObject.transform.localScale=Vector3.one*.001f;plotObject.transform.position=new Vector3(0,0,1.2f);plotObject.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;var chrome=plotObject.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Plot,"QUALIFICATION FIXTURE — not recording data",new Vector2(640,420));var chart=new GameObject("Evidence series fixture",typeof(RectTransform),typeof(CanvasRenderer),typeof(AssistantEvidencePlot)).GetComponent<AssistantEvidencePlot>();chart.transform.SetParent(plotObject.transform,false);chart.rectTransform.sizeDelta=new Vector2(510,250);chart.color=theme.selection;chart.SetSamples(new[]{new Vector2(0,0),new Vector2(1,1),new Vector2(2,.2f),new Vector2(3,.4f)},new[]{true,false,true,false});Need(chart.RangeLabel.Contains("3"),"source range label missing");Canvas.ForceUpdateCanvases();var mesh=chart.canvasRenderer.GetMesh();Need(mesh!=null&&mesh.vertexCount==16,"chart failed to preserve explicit gap");foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=28;ReviewPanelCapture.Save(plotObject.transform,new Vector2(640,420),Path.Combine(output,"trusted-chart-renderer-fixture.png"));((JArray)report["captures"]).Add("trusted-chart-renderer-fixture");
                 report["navigation_motion"]=NarratorMotionVerification.Verify(camera);report["result"]="passed";report["purple_line_only"]=true;report["blocked_viewport_retains_orb"]=true;report["chinese_visible_glyphs"]=true;report["chart_fixture_gap_preserved"]=true;File.WriteAllText(Path.Combine(output,"verification.json"),report.ToString());Debug.Log("RERUN_XR_ASSISTANT_PRESENTATION_PASS "+output);
             }

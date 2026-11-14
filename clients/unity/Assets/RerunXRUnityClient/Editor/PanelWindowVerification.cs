@@ -90,7 +90,30 @@ namespace RerunXR.Spikes.Editor
             PanelWindowController.PresentCanvas(window.Target.GetComponent<Canvas>(),driver);Refresh(window);Need(window.Target.GetComponent<Canvas>().enabled,"body render constraint failed to restore");
             window.ToggleMinimized();var stripPosition=window.ControlFrame.position;var stripScale=window.ControlFrame.localScale;
             foreach(float value in new[]{.8f,.4f,0f}){phase.SetValue(driver,value);Refresh(window);Need(Vector3.Distance(stripPosition,window.ControlFrame.position)<.00001f&&Vector3.Distance(stripScale,window.ControlFrame.localScale)<.00001f,"minimized strip followed the body's closing animation");}
+            var workspace=(MotionSystem)typeof(PanelGrabAnchor).GetProperty("Workspace",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(window.Target.GetComponent<PanelGrabAnchor>());
+            workspace.MenuSuspended=true;Refresh(window);Need(!window.ControlFrame.GetComponent<Canvas>().enabled&&!window.Hit(At(window.ControlFrame,window.RestoreRect.center),out _,out _),"minimized recording strip remained visible or interactive under menu");
+            workspace.MenuSuspended=false;Refresh(window);Need(window.ControlFrame.GetComponent<Canvas>().enabled,"menu close did not restore minimized strip");
             window.SetSourceContentVisible(false);window.Open();Need(!driver.requested,"Open requested a source-suppressed body");window.SetSourceContentVisible(true);window.Open();phase.SetValue(driver,1f);Refresh(window);
+        }
+
+        static void VerifySourceResetOwnership(PanelWindowController window,MotionSystem driver)
+        {
+            var target=window.Target;var anchor=target.GetComponent<PanelGrabAnchor>();var canvas=target.GetComponent<Canvas>();
+            window.Open();window.ToggleMinimized();window.Close();window.SetSourceContentVisible(false);window.SetSourceVisible(false);
+            driver.requested=false;canvas.enabled=false;target.gameObject.SetActive(false);
+            bool controlsActive=window.ControlFrame.gameObject.activeSelf,controlsCanvas=window.ControlFrame.GetComponent<Canvas>().enabled;
+            anchor.SetPersistenceIdentity("source-lifecycle-proof","recording-window");
+            Need(window.Closed&&window.Minimized&&!driver.requested&&!canvas.enabled&&!target.gameObject.activeSelf,"new identity assignment changed source/window visibility");
+            anchor.SetPersistenceIdentity("source-lifecycle-proof","recording-window");
+            Need(window.Closed&&window.Minimized&&!window.SourceContentVisible,"same identity assignment lost manual window state");
+            int notifications=0;Action<PanelWindowController,PanelWindowController.WindowChange> observe=(changed,kind)=>{if(changed==window)notifications++;};
+            PanelWindowController.Changed+=observe;try{window.ResetForSource();}finally{PanelWindowController.Changed-=observe;}
+            Need(notifications==0,"source reset emitted a user window command");
+            Need(!window.Closed&&!window.Minimized&&window.SourceContentVisible,"new source did not reset session-owned window state");
+            Need(!driver.requested&&!canvas.enabled&&!target.gameObject.activeSelf&&window.ControlFrame.gameObject.activeSelf==controlsActive&&window.ControlFrame.GetComponent<Canvas>().enabled==controlsCanvas,"source reset directly admitted or displayed a window");
+            // Only the existing presenter/motion admission now makes it visible.
+            target.gameObject.SetActive(true);driver.requested=true;Refresh(window);
+            Need(window.ContentInteractive&&window.Hit(At(window.ControlFrame,window.PinRect.center),out _,out _),"new-source owner admission retained old source suppression");
         }
 
         public static void Run()
@@ -158,7 +181,7 @@ namespace RerunXR.Spikes.Editor
                 Need(window.Hit(At(window.ControlFrame,window.RestoreRect.center),out kind,out _)&&kind==PanelWindowController.Handle.Restore,"collapsed strip cannot restore");
                 window.Pointer(At(window.ControlFrame,window.RestoreRect.center),true,true);Need(!window.Minimized&&tableObject.GetComponent<Canvas>().enabled,"restore left content hidden");
                 window.Close();Need(window.Closed&&!window.ContentInteractive,"close retained interactive content");window.Open();Need(!window.Closed&&tableObject.GetComponent<Canvas>().enabled,"registry reopen failed");
-                VerifyClosingReveal(window,driver);VerifySourceVisibility(workspace,table,window,theme);
+                VerifyClosingReveal(window,driver);VerifySourceVisibility(workspace,table,window,theme);VerifySourceResetOwnership(window,driver);
                 VerifyFacing(anchor,driver,workspace,camera,window);
                 driver.SetReducedMotion(true);camera.transform.position=new Vector3(0,1.65f,0);
                 var tables=(Dictionary<uint,TablePanelRenderer>)typeof(WorkspacePresenter).GetField("tablePanels",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(presenter);tables.Add(0,table);
@@ -220,7 +243,7 @@ namespace RerunXR.Spikes.Editor
                     anchor.UpdateGrab(ray);driver.EvaluateAt(dragClock+sample/60d);largestStep=Mathf.Max(largestStep,Vector3.Distance(priorPosition,anchor.transform.position));Need(anchor.transform.position.x>=priorPosition.x-.0001f,"continuous drag reversed or snapped");priorPosition=anchor.transform.position;
                 }
                 Need(largestStep>.025f&&largestStep<.06f,"held panel retained a speed cap or discontinuous steps");anchor.EndGrab();
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,production_pinch_drag_latches_aim=true,small_panel_corner_hit_target=true,free_placement_beyond_disc=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,single_closing_reveal=true,body_canvas_retained_until_exit_complete=true,source_visibility_preserves_explicit_view_state=true,window_events_scoped_to_workspace=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,bottom_bar_free_3d=true,production_pinch_drag_latches_aim=true,small_panel_corner_hit_target=true,free_placement_beyond_disc=true,both_corner_pivots=true,placement_scale_persisted=true,minimize_restore_close_reopen=true,single_closing_reveal=true,body_canvas_retained_until_exit_complete=true,source_visibility_preserves_explicit_view_state=true,identity_never_opens_windows=true,new_source_resets_window_state_without_admission=true,window_events_scoped_to_workspace=true,stationary_facing_locked=true,threshold_degrees=60,threshold_turn_latched_and_smooth=true,scale_threshold_turn=true,release_settles_and_locks=true,bar_retargets_resize_preserves_rotation=true,reopen_recenter_refresh_facing=true,reduced_motion_preserved=true,open_menu_allows_other_panel_press=true,menu_press_does_not_fall_through=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_WINDOW_USABILITY_PASS free3D corner pivots persistence collapse nonmodal smooth facing");EditorApplication.Exit(0);
             }
             catch(Exception error){File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=false,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);}

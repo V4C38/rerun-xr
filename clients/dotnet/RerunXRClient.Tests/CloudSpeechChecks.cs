@@ -21,6 +21,14 @@ static class CloudSpeechChecks
         public override async Task<int> ReadAsync(byte[] buffer,int offset,int count,CancellationToken cancellation){ReadStarted=true;await Task.Delay(Timeout.Infinite,cancellation);return 0;}
         public override int Read(byte[] buffer,int offset,int count)=>throw new NotSupportedException();public override long Seek(long offset,SeekOrigin origin)=>throw new NotSupportedException();public override void SetLength(long value)=>throw new NotSupportedException();public override void Write(byte[] buffer,int offset,int count)=>throw new NotSupportedException();public override void Flush(){}
     }
+    sealed class ProbeModel:IAssistantModelClient
+    {
+        public int Calls;
+        public Task<JObject> CompleteAsync(AssistantStamp stamp,JArray input,JArray tools,CancellationToken cancellation){
+            Calls++;string instruction=(string)input[0]!["content"]!;string answer=instruction.Substring(instruction.IndexOf("Voice validation",StringComparison.Ordinal));
+            return Task.FromResult(new JObject{["output"]=new JArray(new JObject{["type"]="message",["content"]=new JArray(new JObject{["type"]="output_text",["text"]=answer})})});
+        }
+    }
     static byte[] Wave(bool silence=false)
     {
         using var buffer=new MemoryStream();using var writer=new BinaryWriter(buffer);int frames=3200;
@@ -64,6 +72,16 @@ static class CloudSpeechChecks
         try{await client.SpeakAsync(raw,(_,_)=>{},bodyCancellation.Token);throw new Exception("Streaming cancellation ignored");}catch(OperationCanceledException){Need(stalled.ReadStarted&&bodyCancellation.IsCancellationRequested,"body cancellation did not reach PCM read");}
         handler.Reply=(_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(new byte[]{1})});
         try{await client.SpeakAsync(raw,(_,_)=>{},default);throw new Exception("Odd HTTP PCM accepted");}catch(AssistantProviderException error){Need(error.Code=="invalid_audio","odd PCM receipt was produced");}
+        var fixture=new byte[4800];for(int i=0;i<2400;i++){short sample=(short)(Math.Sin(i*.1)*5000);fixture[2*i]=(byte)sample;fixture[2*i+1]=(byte)(sample>>8);}
+        var capture=AssistantVoiceLiveProbe.CaptureWave(fixture);OpenAiSpeechClient.ValidateCapture(capture);
+        Need(capture.Length==3244&&BitConverter.ToInt32(capture,24)==16000,"live probe resampling lost mono16k capture format");
+        var calls=new List<string>();handler.Reply=(request,_)=>{
+            string endpoint=request.RequestUri!.AbsolutePath;calls.Add(endpoint);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=endpoint.EndsWith("transcriptions",StringComparison.Ordinal)?new StringContent("{\"text\":\"Voice validation ready\"}"):new ByteArrayContent(fixture)});
+        };
+        var probeModel=new ProbeModel();var probe=await AssistantVoiceLiveProbe.RunAsync(client,probeModel,default);
+        Need(probeModel.Calls==1&&calls.SequenceEqual(new[]{"/v1/audio/speech","/v1/audio/transcriptions","/v1/audio/speech"}),"live qualification bypassed a production endpoint");
+        Need((bool?)probe.Evidence["authored_or_disk_cache_used"]==false&&(string?)probe.Evidence["result"]=="passed","live qualification accepted a cached/incomplete chain");
         Console.WriteLine("CLOUD_SPEECH_PASS assertions="+assertions+" transport=recorded-not-live empty=no-api pcm=actual-hash cancellation=fenced");
     }
 }

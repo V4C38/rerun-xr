@@ -18,7 +18,8 @@ namespace RerunXR.Presentation
     public sealed class LocalSpeechClient:IDisposable
     {
         public bool Ready{get;private set;}public bool Listening{get;private set;}public bool Transcribing{get;private set;}
-        public bool Busy=>generating||playing||Listening||Transcribing||segments.Count!=0;
+        public bool Busy=>generating||playing||FadingOut||Listening||Transcribing||segments.Count!=0;
+        public bool FadingOut=>fadeRemaining>0;
         string status="Voice is not configured in this build";
         public string Status{get=>UiLocalization.Text(status);private set=>status=UiLocalization.Original(value);}
         public string PartialTranscript{get;private set;}="";
@@ -33,14 +34,14 @@ namespace RerunXR.Presentation
         readonly AudioSource output;readonly float[] envelope=new float[256];readonly Queue<string> segments=new Queue<string>();
         OpenAiSpeechClient cloud;CancellationTokenSource operation;Task<string> transcription;Task producer;AssistantPcmStreamBuffer stream;
         AudioClip ownedClip;long generation;bool generating,playing,disposed,playbackReported,buffering,resumePending;int writtenFrames;double playbackDeadline,playbackDspStart;
-        string cacheRoot,currentSegment;
+        string cacheRoot,currentSegment;bool listenAfterFade;float fadeRemaining,fadeDuration,fadeStartVolume,unfadedVolume;long fadeGeneration;
         const int PrebufferFrames=4800;
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject bridge;
 #endif
         public LocalSpeechClient(AudioSource source)
         {
-            output=source;output.playOnAwake=false;output.loop=false;output.spatialBlend=.65f;output.rolloffMode=AudioRolloffMode.Linear;output.minDistance=1;output.maxDistance=8;
+            output=source;unfadedVolume=output.volume;output.playOnAwake=false;output.loop=false;output.spatialBlend=.65f;output.rolloffMode=AudioRolloffMode.Linear;output.minDistance=1;output.maxDistance=8;
             ConfigureCloud();
         }
         public void Configure(string unusedRoot,string unusedManifest)=>ConfigureCloud();
@@ -60,7 +61,7 @@ namespace RerunXR.Presentation
         }
         public void StartListening()
         {
-            if(!Ready){Error(Status);return;}Cancel();operation=new CancellationTokenSource();Listening=true;PartialTranscript="";Status=UiLocalization.Text("Listening");
+            if(!Ready){Error(Status);return;}if(FadingOut){listenAfterFade=true;return;}Cancel();operation=new CancellationTokenSource();Listening=true;PartialTranscript="";Status=UiLocalization.Text("Listening");
 #if UNITY_ANDROID && !UNITY_EDITOR
             try{EnsureBridge();bridge.Call("listen",generation);}catch(Exception){Error(UiLocalization.Text("The microphone is unavailable"));}
 #else
@@ -100,6 +101,10 @@ namespace RerunXR.Presentation
         public void Pump(float dt)
         {
             if(disposed)return;
+            if(FadingOut){
+                if(fadeGeneration!=generation){StopCanceledOutput();}
+                else{fadeRemaining=Mathf.Max(0,fadeRemaining-Mathf.Max(0,dt));output.volume=fadeStartVolume*Mathf.SmoothStep(0,1,fadeRemaining/fadeDuration);if(fadeRemaining<=0||!output.isPlaying){bool startCapture=listenAfterFade;listenAfterFade=false;StopCanceledOutput();if(startCapture)StartListening();}}
+            }
 #if UNITY_ANDROID && !UNITY_EDITOR
             if(bridge!=null)for(int i=0;i<8;i++){var value=bridge.Call<string>("poll");if(string.IsNullOrEmpty(value))break;try{Receive(JObject.Parse(value));}catch(Exception){Error("Invalid microphone result");}}
 #endif
@@ -206,13 +211,22 @@ namespace RerunXR.Presentation
             return UiLocalization.Text("Cannot reach the voice service. Check your internet connection.");
         }
         static void ObserveFailure(Task task){if(task!=null)_=task.ContinueWith(value=>{_ = value.Exception;},TaskContinuationOptions.OnlyOnFaulted);}
-        public void Cancel()
+        /// <summary>Invalidates pending work immediately. A deliberate interruption may retain only its old output for a short fade.</summary>
+        public void Cancel(float fadeSeconds=0)
         {
-            generation++;operation?.Cancel();operation?.Dispose();operation=null;stream?.Cancel();stream=null;ObserveFailure(transcription);ObserveFailure(producer);transcription=null;producer=null;segments.Clear();generating=playing=Listening=Transcribing=playbackReported=buffering=resumePending=false;PlaybackFrames=PlaybackFramesTotal=PlaybackSampleRate=0;PlaybackOrigin=PlaybackAssetId=PlaybackPcmSha256="";currentSegment=null;PartialTranscript="";LastTranscriptTiming=null;Envelope=0;output.Stop();output.clip=null;ReleaseAudioFocus();
-            if(ownedClip!=null){UnityEngine.Object.Destroy(ownedClip);ownedClip=null;}
+            listenAfterFade=false;bool wasFading=FadingOut;if(!wasFading)unfadedVolume=output.volume;
+            generation++;operation?.Cancel();operation?.Dispose();operation=null;stream?.Cancel();stream=null;ObserveFailure(transcription);ObserveFailure(producer);transcription=null;producer=null;segments.Clear();generating=playing=Listening=Transcribing=playbackReported=buffering=resumePending=false;PlaybackFrames=PlaybackFramesTotal=PlaybackSampleRate=0;PlaybackOrigin=PlaybackAssetId=PlaybackPcmSha256="";currentSegment=null;PartialTranscript="";LastTranscriptTiming=null;Envelope=0;
+            if(fadeSeconds>0&&output.isPlaying&&output.clip!=null){
+                if(!wasFading){fadeStartVolume=output.volume;fadeRemaining=fadeDuration=Mathf.Min(.15f,fadeSeconds);}fadeGeneration=generation;
+            }else StopCanceledOutput();
 #if UNITY_ANDROID && !UNITY_EDITOR
             bridge?.Call("cancel");
 #endif
+        }
+        void StopCanceledOutput()
+        {
+            listenAfterFade=false;fadeRemaining=0;output.Stop();output.clip=null;output.volume=unfadedVolume;ReleaseAudioFocus();
+            if(ownedClip!=null){UnityEngine.Object.Destroy(ownedClip);ownedClip=null;}
         }
         void ReleaseAudioFocus(){
 #if UNITY_ANDROID && !UNITY_EDITOR

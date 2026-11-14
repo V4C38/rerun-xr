@@ -29,8 +29,16 @@ namespace RerunXR.Presentation.Editor
             }
             Debug.Log("RERUN_XR_OPENNEURO_AFFINE_PASS original_grid=256x156x256 probes=9 units=metres RAS_affine_preserved=true anatomy_inferred=false");
         }
-        public static void Run(){try{var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);RenderingRegressionVerification.Verify();WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
+        public static void Run(){try{var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");VerifyCameraTargets();Verify(upload);RenderingRegressionVerification.Verify();WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
         public static void RunFast(){try{Verify(AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute"),true);Debug.Log("RERUN_XR_FAST_VOLUME_PASS continuous palette lookup, analytic categorical bins, original scalar texture");EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
+        public static void VerifyCameraTargets()
+        {
+            var camera=new RenderTextureDescriptor(1024,768){dimension=TextureDimension.Tex2DArray,volumeDepth=2,vrUsage=VRTextureUsage.TwoEyes,useDynamicScale=true,useDynamicScaleExplicit=true,msaaSamples=4,bindMS=true,useMipMap=true,autoGenerateMips=true,memoryless=RenderTextureMemoryless.Color,enableRandomWrite=true};
+            var color=AdaptiveVolumeFeature.CreateColorTargetDescriptor(camera,512,384,UnityEngine.Experimental.Rendering.GraphicsFormat.R16G16B16A16_SFloat);
+            Require(color.dimension==camera.dimension&&color.slices==2&&color.vrUsage==camera.vrUsage&&color.useDynamicScale&&color.useDynamicScaleExplicit,"private volume target dropped XR/dynamic-resolution identity");
+            Require(color.width==512&&color.height==384&&color.msaaSamples==UnityEngine.Rendering.MSAASamples.None&&!color.bindTextureMS&&!color.useMipMap&&!color.autoGenerateMips&&!color.enableRandomWrite&&color.memoryless==RenderTextureMemoryless.None&&color.depthBufferBits==DepthBits.None,"private volume target is not a sampled single-sample color surface");
+            Debug.Log("RERUN_XR_VOLUME_XR_DESCRIPTOR_PASS stereo arrays, eye slices, VR usage and dynamic resolution preserved");
+        }
         public static void Verify(ComputeShader upload,bool fastTransfer=false)
         {
             var cameraRoot=new GameObject("Volume pixel oracle camera",typeof(Camera));var camera=cameraRoot.GetComponent<Camera>();
@@ -40,7 +48,7 @@ namespace RerunXR.Presentation.Editor
             var material=new Material(Shader.Find("RerunXR/Volume"));var cube=Cube();GameObject? occluder=null;Material? opaque=null;
             var residency=new VolumeResidency(upload){BudgetBytes=8L*1024*1024};
             var priorDepthLeases=VolumeDepthRequirement.CameraCount;
-            VolumeResidency.Resource current=null!;var bindings=new MaterialPropertyBlock();float currentOpacity=1,currentHeight=1;bool currentManipulating=false;
+            VolumeResidency.Resource current=null!;var bindings=new MaterialPropertyBlock();float currentOpacity=1,currentHeight=1;bool currentManipulating=false;var currentCircle=WorkspaceCircleClipSnapshot.Disabled;
             using var transfer=fastTransfer?new VolumeTransferLookup():null;
             if(transfer!=null)bindings.SetTexture("_VolumeTransfer",transfer.Texture);
             try
@@ -93,6 +101,12 @@ namespace RerunXR.Presentation.Editor
                     currentHeight=0;Draw(matrix);Require(capture.GetPixel(64,30).r<.001f,"Zero-height volume remains visible");
                 }
                 currentHeight=1;Draw(Matrix4x4.identity);Check(.5f,1,null,"height-clip-full-restoration");
+                currentCircle=new WorkspaceCircleClipSnapshot(new Vector3(.5f,0,.5f),Vector3.up,.25f,true,1);
+                foreach(var matrix in new[]{Matrix4x4.identity,Matrix4x4.TRS(Vector3.right,Quaternion.identity,new Vector3(-1,1,1))}){
+                    Draw(matrix);Check(.5f,.5f,null,"circle-clipped volume ray interval");Require(capture.GetPixel(112,64).g<.001f,"volume outside circle survived clipping");Require(capture.GetPixel(64,100).g>.01f,"circle incorrectly clipped vertical data height");
+                }
+                currentCircle=new WorkspaceCircleClipSnapshot(new Vector3(.5f,.5f,.5f),Vector3.right,.25f,true,2);Draw(Matrix4x4.identity);Check(.5f,.5f,null,"tilted circle volume interval");Require(capture.GetPixel(64,112).g<.001f,"volume ignored circle normal");currentCircle=WorkspaceCircleClipSnapshot.Disabled;
+
                 Debug.Log("RERUN_XR_VOLUME_HEIGHT_CLIP_PASS bottom-third, zero, full, rotated and reflected");
                 currentOpacity=.5f;Draw(Matrix4x4.identity);Check(.5f,1,null,"premultiplied-workspace-opacity");currentOpacity=1;
                 var stepping=new VolumeTile(Frame(false,750,0x3c00,1,8,false,256));residency.Retain(new[]{tile.Header.BlobId,stepping.Header.BlobId});Require(residency.Admit(stepping,out reason),reason??"step-cap admission");residency.Pump(131072,1000);current=residency.Get(750)??throw new InvalidOperationException("Step-cap texture incomplete");
@@ -120,6 +134,12 @@ namespace RerunXR.Presentation.Editor
                     VolumeRenderer.BindHeightClip(bindings,Matrix4x4.identity,1f/3);camera.Render();AsyncGPUReadback.WaitAllRequests();var oldTarget=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=oldTarget;
                     Require(capture.GetPixel(64,90).g<.001f&&capture.GetPixel(64,90).r>.99f,"Adaptive volume did not clip its upper portion");
                     Require(capture.GetPixel(64,30).g>.01f,"Adaptive volume lost its retained bottom portion");
+                    occluder.SetActive(false);VolumeRenderer.BindHeightClip(bindings,Matrix4x4.identity,1);
+                    var reducedCircle=new WorkspaceCircleClipSnapshot(new Vector3(.5f,0,.5f),Vector3.up,.25f,true,3);WorkspaceCircleClipBinding.Bind(bindings,reducedCircle);adaptive.LowResolutionDraws[0].Clip=reducedCircle;adaptive.LowResolutionDraws[0].WorldFromVolume=Matrix4x4.identity;
+                    ReadAdaptive();Check(.5f,.5f,null,"reduced circle ray/composite coverage");
+                    for(int y=32;y<96;y++)for(int x=0;x<128;x++){float worldX=.5f+(x+.5f-64)*1.2f/128;if(Mathf.Abs(worldX-.5f)>.25001f)Require(capture.GetPixel(x,y).g<.001f,"reduced volume upsample leaked beyond the circle");}
+                    WorkspaceCircleClipBinding.Bind(bindings,WorkspaceCircleClipSnapshot.Disabled);adaptive.LowResolutionDraws[0].Clip=WorkspaceCircleClipSnapshot.Disabled;
+                    Debug.Log("RERUN_XR_VOLUME_CIRCLE_PASS native/reduced intervals, reflection, tilted axis, vertical extent and full-resolution boundary coverage");
                     // Real opaque recording-panel geometry must terminate rays at its
                     // spatial depth in both native and reduced volume targets.
                     occluder.SetActive(false);VolumeRenderer.BindHeightClip(bindings,Matrix4x4.identity,1);
@@ -182,7 +202,7 @@ namespace RerunXR.Presentation.Editor
             void Draw(Matrix4x4 matrix)
             {
                 if(fastTransfer&&current.Tile.Colormap<10)material.EnableKeyword("VOLUME_FAST_TRANSFER");else material.DisableKeyword("VOLUME_FAST_TRANSFER");
-                VolumeRenderer.Bind(bindings,current,matrix,currentOpacity,currentManipulating);VolumeRenderer.BindHeightClip(bindings,matrix,currentHeight);
+                VolumeRenderer.Bind(bindings,current,matrix,currentOpacity,currentManipulating);VolumeRenderer.BindHeightClip(bindings,matrix,currentHeight);WorkspaceCircleClipBinding.Bind(bindings,currentCircle);
                 var render=new RenderParams(material){camera=camera,layer=29,matProps=bindings,worldBounds=new Bounds(Vector3.one*.5f,Vector3.one*2),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};Graphics.RenderMesh(render,cube,0,Matrix4x4.identity);camera.Render();
                 var previous=RenderTexture.active;try{RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();}finally{RenderTexture.active=previous;}
             }

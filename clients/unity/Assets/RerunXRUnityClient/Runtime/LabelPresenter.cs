@@ -90,7 +90,7 @@ namespace RerunXR.Presentation
 
         void OnEnable() { Application.onBeforeRender += Present; }
         void OnDisable() { Application.onBeforeRender -= Present; Hide(); }
-        void LateUpdate() { Present(); }
+        void LateUpdate() { if(points?.SpatialViews==null)Present(); }
 
         void Hide()
         {
@@ -109,6 +109,7 @@ namespace RerunXR.Presentation
             if (font == null) throw new InvalidOperationException("Packaged Inter TextMeshPro font is missing");
             var matrix = points.transform.localToWorldMatrix * points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter);
             var cameraPosition = view.transform.position;
+            var clip=points.CaptureCircleClip();
             var now = Time.realtimeSinceStartupAsDouble;
             if (selectionDirty || now >= nextSelection || matrix != previousMatrix || (cameraPosition - previousCamera).sqrMagnitude > .0001f)
             {
@@ -119,6 +120,7 @@ namespace RerunXR.Presentation
                     var candidate = source;
                     var anchor = source.Label.anchor;
                     var position = points.SceneMatrixFor(source.Key.ViewId).MultiplyPoint3x4(new Vector3(anchor[0], anchor[1], anchor[2]));
+                    if(!clip.ContainsWorldPoint(position))continue;
                     candidate.Distance = (position - cameraPosition).sqrMagnitude;
                     nearest.Add(candidate);
                 }

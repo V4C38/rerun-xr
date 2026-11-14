@@ -17,6 +17,8 @@ Shader "RerunXR/Volume"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             #include "PinnedColormaps.hlsl"
+            #include "WorkspaceCircleClip.hlsl"
+            #include "SpatialRayBounds.hlsl"
             TEXTURE3D(_Density); SAMPLER(sampler_Density);
             TEXTURE2D(_VolumeTransfer);SAMPLER(sampler_VolumeTransfer);
             float4x4 _WorldFromVolume, _VolumeFromWorld;
@@ -35,15 +37,6 @@ Shader "RerunXR/Volume"
                 output.position=TransformWorldToHClip(mul(_WorldFromVolume,float4(input.position,1)).xyz);
                 return output;
             }
-            float2 Intersect(float3 origin,float3 direction)
-            {
-                float3 safe=float3(abs(direction.x)>1e-20?direction.x:1e-20,
-                                  abs(direction.y)>1e-20?direction.y:1e-20,
-                                  abs(direction.z)>1e-20?direction.z:1e-20);
-                float3 a=-origin/safe,b=(1-origin)/safe;
-                float3 lo=min(a,b),hi=max(a,b);
-                return float2(max(max(lo.x,lo.y),lo.z),min(min(hi.x,hi.y),hi.z));
-            }
             float4 Frag(Output input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
@@ -59,12 +52,14 @@ Shader "RerunXR/Volume"
                 float3 worldOrigin=unity_OrthoParams.w>0.5?nearWorld:GetCameraPositionWS();
                 float3 origin=mul(_VolumeFromWorld,float4(worldOrigin,1)).xyz;
                 float3 direction=normalize(mul(_VolumeFromWorld,float4(farWorld-worldOrigin,0)).xyz);
-                float2 interval=Intersect(origin,direction);
+                float2 interval=RerunUnitBoxInterval(origin,direction);
                 // Draw only the exit surface. This remains correct for negative
                 // determinants, shears, orthographic and inside-volume cameras.
                 float3 exitPosition=origin+direction*interval.y;
                 clip(0.002-distance(exitPosition,input.volumePosition));
                 float start=max(0,interval.x),end=interval.y;
+                float3 worldDirectionForClip=mul(_WorldFromVolume,float4(direction,0)).xyz;
+                if(!RerunCircleRayInterval(worldOrigin,worldDirectionForClip,start,end))return 0;
                 float sceneDepth=SampleSceneDepth(uv);
                 #if UNITY_REVERSED_Z
                     bool hasDepth=sceneDepth>0;

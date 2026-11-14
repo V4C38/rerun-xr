@@ -24,8 +24,11 @@ namespace RerunXR.Spikes.Editor
         static readonly List<object> frames=new List<object>();
         static readonly List<object> chapters=new List<object>();
         static readonly HashSet<TutorialStep> tutorialSteps=new HashSet<TutorialStep>();
-        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.LocateRobot,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
-        static PreferenceVerificationScope preferences;static Process encoder;static BinaryWriter audio;static bool audioStarted;
+        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
+        static PreferenceVerificationScope preferences;static Process encoder;static ReviewFrameEncoder encoderFrames;static BinaryWriter audio;static bool audioStarted;
+        static bool finishing,finalized,encoderStarted,encoderKillRequested;static Exception finishError;static double drainDeadline,encoderExitDeadline,killDeadline;static long skippedCaptureFrames;
+        const double EncoderStallSeconds=30,EncoderDrainSeconds=30,EncoderExitSeconds=30,EncoderKillSeconds=5;
+        static double RealSeconds=>Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency;
         static ReviewNarrationAudit narration;
         static RenderTexture target;static Texture2D pixels;
         static double start,nextFrame,entered,dataShown=-1;static int index,menuStage=-1;
@@ -76,28 +79,29 @@ namespace RerunXR.Spikes.Editor
             Click(p,window.ControlFrame,window.BackRect);return p.ConnectionWizard.Page=="home";
         }
         static void Chapter(string title){chapters.Add(new{title,seconds=index/30.0,frame=index});}
-        static void Bootstrap(){if(!initialized)Update();}
+        static void Bootstrap(){if(finishing)PollFinish();else if(!initialized)Update();}
         public static void Tick(){if(initialized)Update();}
-        static void Record(WorkspacePresenter p,double now)
+        static bool Record(WorkspacePresenter p,double now)
         {
+            if(!encoderFrames.CanAcceptFrame){skippedCaptureFrames++;return false;}
             var camera=p.view;var previous=camera.targetTexture;var active=RenderTexture.active;
             // Hide only the editor recovery HUD in the compact capture, without changing navigation state.
             var navigation=Short?p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>():null;bool navigationEnabled=navigation!=null&&navigation.enabled;
             var wristOutline=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial target outline"):null;bool outlineEnabled=wristOutline!=null&&wristOutline.gameObject.activeSelf;
             var wristLeader=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial annotation")?.GetComponent<LineRenderer>():null;bool leaderEnabled=wristLeader!=null&&wristLeader.enabled;
             try{if(navigation!=null)navigation.enabled=false;if(wristOutline!=null)wristOutline.gameObject.SetActive(false);if(wristLeader!=null)wristLeader.enabled=false;Canvas.ForceUpdateCanvases();camera.targetTexture=target;p.RenderForReview();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Width,Height),0,0);pixels.Apply();
-                var bytes=pixels.GetRawTextureData<byte>().ToArray();encoder.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
+                var bytes=pixels.GetRawTextureData<byte>().ToArray();if(!encoderFrames.TryEnqueue(index,bytes)){skippedCaptureFrames++;return false;}
                 var name=index.ToString("D6")+".jpg";
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
                 frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,example_id=p.ActiveExampleId,manifest_sha256=p.LocalPackageIdentity,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
                 if(audioStarted){int count=AudioRenderer.GetSampleCountForCaptureFrame();using(var samples=new NativeArray<float>(count*2,Allocator.Temp)){if(!AudioRenderer.Render(samples))throw new InvalidOperationException("Unity offline DSP failed at capture frame "+index);foreach(float sample in samples)audio.Write(sample);}}
                 narration.DrainAudio();
-                index++;PresentationTime.CaptureSeconds=index/30.0;
+                index++;PresentationTime.CaptureSeconds=index/30.0;return true;
             }finally{camera.targetTexture=previous;RenderTexture.active=active;if(navigation!=null)navigation.enabled=navigationEnabled;if(wristOutline!=null)wristOutline.gameObject.SetActive(outlineEnabled);if(wristLeader!=null)wristLeader.enabled=leaderEnabled;}
         }
         static void Update()
         {
-            if(!SessionState.GetBool(Key,false)||!EditorApplication.isPlaying)return;
+            if(finishing||!SessionState.GetBool(Key,false)||!EditorApplication.isPlaying)return;
             try{
                 double now=index/30.0;if(DateTime.UtcNow.Ticks>long.Parse(SessionState.GetString(Key+"deadline","0")))throw new TimeoutException("Review walkthrough timed out");
                 var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.Onboarding==null)return;
@@ -105,16 +109,19 @@ namespace RerunXR.Spikes.Editor
                     p.GetComponent<TimelinePointerInput>().enabled=false;foreach(var b in p.view.GetComponents<Behaviour>())if(b.GetType().Name.Contains("TrackedPoseDriver"))b.enabled=false;
                     p.view.transform.SetPositionAndRotation(new Vector3(0,1.3f,-2),Quaternion.identity);p.view.fieldOfView=64;p.view.aspect=Width/(float)Height;p.view.stereoTargetEye=StereoTargetEyeMask.None;WorkspacePassthrough.CaptureGradient=true;narration=new ReviewNarrationAudit(p,Folder);p.Onboarding.SendMessage("PlaceAnchor");p.Onboarding.RestartForLaunch();p.GetComponentInChildren<StartupArtwork>(true)?.Boot(0);
                     target=new RenderTexture(Width,Height,24);target.Create();pixels=new Texture2D(Width,Height,TextureFormat.RGB24,false);start=0;PresentationTime.Capturing=true;PresentationTime.CaptureSeconds=0;Time.captureDeltaTime=1f/30;
-                    encoder=new Process{StartInfo=new ProcessStartInfo("/opt/homebrew/bin/ffmpeg","-hide_banner -loglevel error -y -f rawvideo -pixel_format rgb24 -video_size 1440x1080 -framerate 30 -i pipe:0 -vf vflip -c:v h264_videotoolbox -b:v 8000000 -pix_fmt yuv420p \""+Path.Combine(Folder,"rendered.mp4")+"\""){UseShellExecute=false,RedirectStandardInput=true}};encoder.Start();audio=new BinaryWriter(File.Create(Path.Combine(Folder,"audio.f32")));audioStarted=AudioRenderer.Start();if(!audioStarted)throw new InvalidOperationException("Real Unity offline DSP capture did not start");
+                    encoder=new Process{StartInfo=new ProcessStartInfo("/opt/homebrew/bin/ffmpeg","-hide_banner -loglevel error -y -f rawvideo -pixel_format rgb24 -video_size 1440x1080 -framerate 30 -i pipe:0 -vf vflip -c:v h264_videotoolbox -b:v 8000000 -pix_fmt yuv420p \""+Path.Combine(Folder,"rendered.mp4")+"\""){UseShellExecute=false,RedirectStandardInput=true}};if(!encoder.Start())throw new InvalidOperationException("Video encoder did not start");encoderStarted=true;encoderFrames=new ReviewFrameEncoder(encoder.StandardInput.BaseStream,Width*Height*3,closeInput:encoder.StandardInput.Close);audio=new BinaryWriter(File.Create(Path.Combine(Folder,"audio.f32")));audioStarted=AudioRenderer.Start();if(!audioStarted)throw new InvalidOperationException("Real Unity offline DSP capture did not start");
                     p.gameObject.AddComponent<ReviewCaptureFrameDriver>().CaptureTick=Tick;initialized=true;Chapter("Startup / launch screen");return;
                 }
+                encoderFrames.ThrowIfFailed();
+                if(encoderFrames.Inspect().pending_without_progress_ms>EncoderStallSeconds*1000)throw new TimeoutException("Review encoder made no pipe progress for "+EncoderStallSeconds+" seconds");
                 var tour=p.Onboarding;
                 narration.BeginFrame(index);
-                if(tour.Step!=observed){observed=tour.Step;stepFacing=p.view.transform.rotation;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter(Short?"Complete tutorial":"Tutorial flow");}
+                if(tour.Step!=observed){observed=tour.Step;if(observed==TutorialStep.Scale&&dragging){dragging=false;dragReleased=true;scaleRay=dragRay;}stepFacing=p.view.transform.rotation;entered=now;previewStarted=previewFinished=false;if(observed==TutorialStep.Welcome)Chapter(Short?"Complete tutorial":"Tutorial flow");}
                 if(menuStage<0)tutorialSteps.Add(observed);
                 float age=(float)(now-entered);
                 if(Natural)p.view.transform.position=new Vector3(.018f*Mathf.Sin((float)now*.33f),1.3f+.006f*Mathf.Sin((float)now*.41f),-2+.012f*Mathf.Sin((float)now*.27f));
                 if(dragging){float gestureAge=(float)(now-dragStartedAt);var ray=dragRay;ray.origin+=Vector3.right*(.10f*Mathf.SmoothStep(0,1,gestureAge/(Natural?1.3f:.8f)));bool held=gestureAge<(Natural?1.3f:.8f);p.GetComponent<TimelinePointerInput>().SubmitRay(ray,held);if(!held){dragging=false;dragReleased=true;}}
+                if(observed==TutorialStep.Scale&&!scaling&&!scaledOnce&&p.Manipulator.PointerWorkspaceCaptured)p.GetComponent<TimelinePointerInput>().SubmitRay(scaleRay,true);
                 if(scaling){float gestureAge=(float)(now-scaleStartedAt);var input=p.GetComponent<TimelinePointerInput>();input.SubmitRay(scaleRay,gestureAge<1);if(gestureAge<1)p.Manipulator.ScalePointerWorkspace(PresentationTime.DeltaTime*.75f);else{scaling=false;scaledOnce=true;}}
 
                 if(observed==TutorialStep.Robot&&!previewFinished&&age>2.8f&&narration.NarrationComplete()){
@@ -127,13 +134,13 @@ namespace RerunXR.Spikes.Editor
                     Vector3? look=null;
                     if(observed==TutorialStep.Robot)look=p.view.transform.position+Vector3.forward*.85f-Vector3.up*.15f;
                     else if(observed==TutorialStep.Move||observed==TutorialStep.Scale)look=p.MapBase.Center+Vector3.up*.10f;
-                    else if(observed==TutorialStep.RobotPlayback||observed==TutorialStep.LocateRobot||observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Entities||observed==TutorialStep.AccumulatedMap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
-                    if(Natural&&age<2&&(observed==TutorialStep.LocateRobot||observed==TutorialStep.Camera||observed==TutorialStep.Entities))look=p.view.transform.position+stepFacing*Vector3.forward;
+                    else if(observed==TutorialStep.RobotPlayback||observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Entities||observed==TutorialStep.AccumulatedMap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
+                    if(Natural&&age<2&&(observed==TutorialStep.Camera||observed==TutorialStep.Entities))look=p.view.transform.position+stepFacing*Vector3.forward;
                     var rotation=look.HasValue?Quaternion.LookRotation(look.Value-p.view.transform.position,Vector3.up):Quaternion.identity;
                     p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));
                 }else {var desired=tour.SampleIntroductionOnly&&tour.Step==TutorialStep.Robot?Quaternion.Euler(10,0,0):(Natural?menuStage>=2:menuStage>=10)&&tour.Step==TutorialStep.Done&&p.Ready?Quaternion.LookRotation(p.MapBase.Center+Vector3.up*.10f-p.view.transform.position,Vector3.up):Quaternion.identity;p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,desired,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));}
                 if(!Natural&&menuStage>=0&&menuStage<=8)p.view.transform.position=new Vector3(.045f*Mathf.Sin((float)now*.9f),1.3f,-2);
-                Record(p,now);
+                if(!Record(p,now))return;
                 if(menuStage>=0){NormalMenu(p,now);return;}
                 if(!narration.NarrationComplete())return;
                 switch(observed){
@@ -148,7 +155,7 @@ namespace RerunXR.Spikes.Editor
                         break;
                     case TutorialStep.Scale:
                         if(scaleStartedAt>0&&now-scaleStartedAt>8)throw new InvalidOperationException("Scale gesture did not advance the tutorial");
-                        if(age>(Natural?2.5f:1.5f)&&!scaledOnce&&!scaling&&!dragging){var scaleInput=p.GetComponent<TimelinePointerInput>();scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);scaling=true;scaleStartedAt=now;}
+                        if(age>(Natural?2.5f:1.5f)&&!scaledOnce&&!scaling&&!dragging){if(!p.Manipulator.PointerWorkspaceCaptured)throw new InvalidOperationException("Accepted grab capture was lost before scaling; capture must advance without release/regrab");scaleRay=dragRay;p.GetComponent<TimelinePointerInput>().SubmitRay(scaleRay,true);scaling=true;scaleStartedAt=now;}
                         break;
                     case TutorialStep.Play:if(age>(Natural?3:1.5f)&&tour.HighlightSeconds>.75f&&p.Timeline.Interactive)Target(p);break;
                     case TutorialStep.AccumulatedMap:if(age>(Natural?3:2))Target(p);break;
@@ -211,11 +218,63 @@ namespace RerunXR.Spikes.Editor
         }
         static void Finish(Exception error)
         {
-            SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
-            if(narration!=null){try{if(error==null)error=narration.CompletionError(index);narration.Save();}catch(Exception auditError){if(error==null)error=auditError;}finally{narration.Dispose();}}
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=11+exampleIds.Length*2,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
-            preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
-            if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
+            if(finishing){RememberFinishError(error);return;}
+            finishing=true;finishError=error;drainDeadline=RealSeconds+EncoderDrainSeconds;
+            WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;
+            // Seal DSP receipts at the last admitted frame, before the application resumes
+            // normal time during the asynchronous encoder drain. No new capture is admitted.
+            try{if(audioStarted)AudioRenderer.Stop();}catch(Exception audioError){RememberFinishError(audioError);}finally{audioStarted=false;}
+            try{audio?.Dispose();}catch(Exception audioError){RememberFinishError(audioError);}
+            if(narration!=null){try{if(finishError==null)RememberFinishError(narration.CompletionError(index));narration.Save();}catch(Exception auditError){RememberFinishError(auditError);}finally{try{narration.Dispose();}catch(Exception auditError){RememberFinishError(auditError);}}}
+            if(encoderFrames!=null)encoderFrames.Complete();
+            else if(encoderStarted)KillEncoder(); // A startup failure never leaves an owned encoder waiting for EOF.
+            Debug.Log("RERUN_XR_CAPTURE_DRAIN frames="+index);
+            PollFinish();
+        }
+        static void RememberFinishError(Exception error){if(error!=null&&finishError==null)finishError=error;}
+        static bool EncoderExited=>!encoderStarted||encoder.HasExited;
+        static void KillEncoder()
+        {
+            if(encoderKillRequested)return;
+            encoderKillRequested=true;killDeadline=RealSeconds+EncoderKillSeconds;
+            try{if(!EncoderExited)encoder.Kill();}catch(Exception error){RememberFinishError(error);}
+        }
+        static void PollFinish()
+        {
+            if(!finishing||finalized)return;
+            try{
+                var statistics=encoderFrames?.Inspect();
+                if(statistics?.failure!=null)RememberFinishError(new IOException("Background review encoder failed: "+statistics.failure));
+                bool drained=statistics==null||statistics.completed;
+                if(encoderKillRequested){
+                    if((!drained||!EncoderExited)&&RealSeconds<killDeadline)return;
+                    if(!drained||!EncoderExited)RememberFinishError(new TimeoutException("Owned video encoder did not terminate within its cleanup deadline"));
+                    FinalizeCapture();return;
+                }
+                if(!drained){
+                    if(RealSeconds>=drainDeadline){RememberFinishError(new TimeoutException("Video encoder queue did not drain within "+EncoderDrainSeconds+" seconds"));KillEncoder();}
+                    return;
+                }
+                if(!EncoderExited){
+                    if(encoderExitDeadline==0)encoderExitDeadline=RealSeconds+EncoderExitSeconds;
+                    if(RealSeconds>=encoderExitDeadline){RememberFinishError(new TimeoutException("Video encoder did not finish within "+EncoderExitSeconds+" seconds after pipe EOF"));KillEncoder();}
+                    return;
+                }
+                if(encoderStarted&&encoder.ExitCode!=0)RememberFinishError(new IOException("Video encoder failed with exit code "+encoder.ExitCode));
+                if(statistics==null||statistics.accepted_frames!=index||statistics.written_frames!=index||frames.Count!=index)RememberFinishError(new InvalidDataException("Encoded frame count differs from the captured metadata/audio frame count"));
+                FinalizeCapture();
+            }catch(Exception error){RememberFinishError(error);KillEncoder();}
+        }
+        static void FinalizeCapture()
+        {
+            if(finalized)return;finalized=true;SessionState.SetBool(Key,false);
+            try{preferences?.Dispose();}catch(Exception error){RememberFinishError(error);}
+            try{if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);}catch(Exception error){RememberFinishError(error);}
+            try{if(EncoderExited)encoder?.Dispose();}catch(Exception error){RememberFinishError(error);}
+            // A passed receipt is published only after all admitted frames reached ffmpeg,
+            // its input was closed by the worker, and the encoder exited successfully.
+            try{File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=finishError==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,capture_timing=new{skipped_capture_updates=skippedCaptureFrames,encoder_pipeline=encoderFrames?.Inspect()},frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=11+exampleIds.Length*2,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=finishError?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));}catch(Exception error){RememberFinishError(error);}
+            if(finishError!=null)Debug.LogException(finishError);EditorApplication.Exit(finishError==null?0:1);
         }
     }
 }

@@ -8,14 +8,13 @@ namespace RerunXR.Presentation {
   void BeginHighlightExit(){exitCircleCount=circleOutline.positionCount;exitLeaderStart=leader.GetPosition(0);exitLeaderMiddle=leader.GetPosition(1);exitLeaderEnd=leader.GetPosition(2);LeavingHighlight=true;exitAge=0;exitProgress=Mathf.Clamp01(highlightAge/theme.tutorialOutlineSeconds);}
   void CancelHighlightExit(){LeavingHighlight=false;pendingStep=null;afterHighlight=null;}
   void AdvanceHighlightExit(float dt){UpdateTarget();exitCircleCount=circleOutline.positionCount;exitLeaderStart=leader.GetPosition(0);exitLeaderMiddle=leader.GetPosition(1);exitLeaderEnd=leader.GetPosition(2);exitAge+=dt;float t=Mathf.Clamp01(exitAge/.55f);float shape=1-Mathf.SmoothStep(0,1,(exitAge-.3f)/.25f),line=1-Mathf.SmoothStep(0,1,(exitAge-.15f)/.15f),label=1-Mathf.SmoothStep(0,1,exitAge/.15f);outline.Progress=exitProgress*shape;outline.Refresh();var c=theme.tutorialAccent;c.a=shape;leader.SetPosition(1,Vector3.Lerp(exitLeaderStart,exitLeaderMiddle,line));leader.SetPosition(2,Vector3.Lerp(exitLeaderStart,exitLeaderEnd,line));if(circleOutline.enabled)circleOutline.positionCount=Mathf.Max(2,Mathf.CeilToInt(exitCircleCount*shape));outline.color=c;leader.startColor=leader.endColor=c;circleOutline.startColor=circleOutline.endColor=c;calloutRoot.GetComponent<CanvasGroup>().alpha=label;silhouette.Progress=outline.Progress;if(t>=1){var next=pendingStep;var action=afterHighlight;CancelHighlightExit();SetVisuals(false);calloutRoot.GetComponent<CanvasGroup>().alpha=1;silhouette.Visible=false;highlightAge=0;if(next.HasValue)EnterNow(next.Value);else action?.Invoke();}}
-  readonly AnnotationPlacement annotationPlacement=new AnnotationPlacement();
   RectTransform narrationProtectedLabel;
   public void CollectNarrationProtectedUi(List<RectTransform> result){
    if(narrationProtectedLabel==null||calloutRoot==null||!calloutRoot.activeInHierarchy||!calloutRoot.GetComponent<Canvas>().enabled||calloutRoot.GetComponent<CanvasGroup>().alpha<=.001f)return;
    result.Add(narrationProtectedLabel);
   }
   string guidanceCue;long guidanceRevision;bool guidanceAttempted;
-  void RetireGuidanceNarration(){var id=guidanceCue;guidanceCue=null;var narrator=NarratorCoordinator.Active;if(id!=null&&narrator?.Coordinator.CurrentFocus?.Id==id)narrator.UserInteraction();}
+  void RetireGuidanceNarration(float fadeSeconds=.15f){var id=guidanceCue;guidanceCue=null;var narrator=NarratorCoordinator.Active;if(id!=null&&narrator?.Coordinator.CurrentFocus?.Id==id)narrator.UserInteraction(fadeSeconds:fadeSeconds);}
   void ResetGuidanceNarration(){RetireGuidanceNarration();guidanceAttempted=false;guidanceRevision++;}
   bool GuidanceNarrationFinished {
    get {
@@ -26,16 +25,17 @@ namespace RerunXR.Presentation {
     return Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Step!=TutorialStep.Camera&&Step!=TutorialStep.Play&&Step!=TutorialStep.Entities&&Step!=TutorialStep.AccumulatedMap;
    }
   }
-  void NarratePresentedGuidance(){
+  void NarratePresentedGuidance(Transform targetFrame,Rect targetBounds,bool spatial){
    var narrator=NarratorCoordinator.Active;
    if(guidanceAttempted){if(GuidanceNarrationFinished||guidanceCue!=null&&narrator?.Coordinator.State.ActiveSpeech?.Id==guidanceCue)return;guidanceAttempted=false;}
    if(LeavingHighlight||calloutRoot==null||!calloutRoot.activeInHierarchy||calloutRoot.GetComponent<CanvasGroup>().alpha<.99f||narrator==null||Narration.Visible)return;
    var id=GuidanceId(Step);if(id==null)return;
    guidanceCue="guidance:"+GetInstanceID()+":"+guidanceRevision;
-   var label=callout.rectTransform;
-   guidanceAttempted=narrator.TryNarrateLabel(guidanceCue,AuthoredNarrationCatalogue.Current.Get(id).Text,()=>label.TransformPoint(new Vector3(label.rect.xMax+110,label.rect.center.y,0)))&&narrator.Coordinator.State.ActiveSpeech?.Id==guidanceCue;
+   var presentedStep=Step;var lastAnchor=spatial?owner.MapBase.Center:targetFrame.TransformPoint(targetBounds.center);
+   Vector3 ResolveAnchor(){if(Step==presentedStep&&TryTarget(out var frame,out var bounds,out _))lastAnchor=spatial?owner.MapBase.Center:frame.TransformPoint(bounds.center);return lastAnchor;}
+   guidanceAttempted=narrator.TryNarrateLabel(guidanceCue,AuthoredNarrationCatalogue.Current.Get(id).Text,ResolveAnchor)&&narrator.Coordinator.State.ActiveSpeech?.Id==guidanceCue;
   }
-  float highlightAge;bool labelPlaced;Vector3 labelVelocity;int labelSide;Vector2 labelViewport;
+  float highlightAge;bool labelPlaced;Vector3 labelLocalPoint;float labelScaleAtPlacement,labelTargetScale;int labelSide;
   string assistantNarrationCue;bool assistantNarrationStarted;
   public string AssistantNarrationCueId=>assistantNarrationCue;
   public bool AssistantIntroductionComplete=>assistantNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(assistantNarrationCue);
@@ -52,13 +52,13 @@ namespace RerunXR.Presentation {
    if(narrator.TryNarrateLabel(robotPlaybackNarrationCue,text,()=>owner.TryRecordedSubjectHighlight(out var point)?point:owner.MapBase.Center)&&narrator.Coordinator.State.ActiveSpeech?.Id==robotPlaybackNarrationCue){robotPlaybackNarrationStarted=true;guidanceCue=robotPlaybackNarrationCue;}
   }
   float AngularWidth(Vector3 point,float degrees)=>2*Mathf.Max(.05f,Vector3.Distance(owner.view.transform.position,point))*Mathf.Tan(degrees*Mathf.Deg2Rad*.5f);
-  void UpdateAssistantHighlight(){
+  void UpdateAssistantHighlight(bool advanceClock=true){
    outlineRoot.SetActive(false);silhouette.Visible=false;
    var narrator=owner.AssistantNarrator;
    bool ready=TryTarget(out var frame,out _,out _)&&HighlightReady(frame)&&narrator!=null&&narrator.SphereRenderingReady;
    circleOutline.enabled=ready;calloutRoot.SetActive(ready);if(!ready)return;
    // This outline observes the actual rendered body; it never becomes an anchor for its motion.
-   outlineFrame=frame;highlightAge+=PresentationTime.DeltaTime;
+   outlineFrame=frame;if(advanceClock)highlightAge+=PresentationTime.DeltaTime;
    var center=narrator.SpherePosition;var camera=owner.view.transform;
    float radius=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*narrator.SphereScale+.012f;
    int count=Mathf.Max(2,Mathf.CeilToInt(96*Mathf.Clamp01(highlightAge/theme.tutorialOutlineSeconds)));
@@ -73,8 +73,8 @@ namespace RerunXR.Presentation {
    calloutRoot.transform.localScale=Vector3.one*scale;calloutRoot.transform.SetPositionAndRotation(AnnotationPlacement.InFrontOf(owner.view,center,center+camera.right*(radius+.045f)-camera.up*(height*scale*.5f)),camera.rotation);
    float alpha=HighlightAnimation.Label(highlightAge);calloutRoot.GetComponent<CanvasGroup>().alpha=alpha;callout.color=theme.tutorialAccent;
    var point=center+camera.right*radius;var end=calloutRoot.transform.TransformPoint(new Vector3(0,height/2,0));leader.enabled=true;leader.startWidth=leader.endWidth=AngularWidth(center,theme.tutorialLeaderDegrees*1.8f);leader.startColor=leader.endColor=theme.tutorialAccent;leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);MenuOverlay.Apply(calloutRoot.transform);
-   if(assistantNarrationStarted&&!AssistantIntroductionComplete&&narrator.Coordinator.State.ActiveSpeech?.Id!=assistantNarrationCue)assistantNarrationStarted=false;
-   if(!LeavingHighlight&&!assistantNarrationStarted&&alpha>=.99f&&narrator.TryNarrateTutorialAssistant(assistantNarrationCue,callout.text)){assistantNarrationStarted=true;guidanceCue=assistantNarrationCue;}
+   if(advanceClock&&assistantNarrationStarted&&!AssistantIntroductionComplete&&narrator.Coordinator.State.ActiveSpeech?.Id!=assistantNarrationCue)assistantNarrationStarted=false;
+   if(advanceClock&&!LeavingHighlight&&!assistantNarrationStarted&&alpha>=.99f&&narrator.TryNarrateTutorialAssistant(assistantNarrationCue,callout.text)){assistantNarrationStarted=true;guidanceCue=assistantNarrationCue;}
   }
   bool HighlightReady(Transform frame){
    if(!frame.gameObject.activeInHierarchy)return false;
@@ -84,14 +84,14 @@ namespace RerunXR.Presentation {
    if(Step==TutorialStep.Assistant)return owner.AssistantNarrator?.SphereRenderingReady==true;
    if(Step==TutorialStep.Robot)return elapsed>=2.7f&&Narration.Interactive;
    if(Step==TutorialStep.LocateRobot||Step==TutorialStep.RobotPlayback)return owner.motion.PanelsReady&&owner.motion.PoseAtRest&&!owner.ConnectionWizard.Visible;
-   if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return owner.motion.PanelsReady&&(highlightAge>0||owner.motion.PoseAtRest&&!owner.motion.manipulating)&&!owner.ConnectionWizard.Visible;
+   if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return owner.motion.PanelsReady&&(owner.Manipulator.Grabbed||owner.Manipulator.PointerWorkspaceCaptured||highlightAge>0||owner.motion.PoseAtRest&&!owner.motion.manipulating)&&!owner.ConnectionWizard.Visible;
    if(Step==TutorialStep.Library||Step==TutorialStep.Go2||Step==TutorialStep.Finish)return owner.ConnectionWizard.Interactive;
    if(Step>=TutorialStep.Play&&Step<=TutorialStep.Wrist&&!owner.OpeningComplete)return false;
    if(owner.ConnectionWizard.OpenRequested&&!owner.ConnectionWizard.Interactive)return false;
    var drivers=frame.GetComponentsInParent<MotionSystem>();if(drivers.Any(driver=>!driver.Interactive||!driver.PoseAtRest))return false;
    var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Target!=null&&(frame==w.Target||frame.IsChildOf(w.Target)||frame==w.ControlFrame));return window==null||window.ContentInteractive&&(frame!=window.ControlFrame||window.ControlsOpacity>=.99f);
   }
-  void UpdateAnnotation(Transform frame,Rect bounds,bool spatial){
+  void UpdateAnnotation(Transform frame,Rect bounds,bool spatial,bool advanceClock){
    var camera=owner.view;var head=camera.transform;callout.text=Copy(Step);callout.fontSize=18;callout.alignment=TextAnchor.MiddleCenter;
    float width=Mathf.Clamp(callout.preferredWidth+32,120,420),height=52;
    if(narrationProtectedLabel==null){var node=new GameObject("Narrator protected tutorial label",typeof(RectTransform));node.transform.SetParent(calloutRoot.transform,false);narrationProtectedLabel=node.GetComponent<RectTransform>();}
@@ -105,13 +105,13 @@ namespace RerunXR.Presentation {
    rect=Rect.MinMaxRect(x0,y0,x1,y1);float gap=.025f;var candidates=new[]{new Vector2(x1+gap,rect.center.y),new Vector2(x0-gap-size.x,rect.center.y),new Vector2(rect.center.x-size.x*.5f,y1+gap),new Vector2(rect.center.x-size.x*.5f,y0-gap-size.y)};
    float best=float.PositiveInfinity;Vector2 chosen=default;int previousSide=labelSide;
    for(int i=0;i<candidates.Length;i++){var v=candidates[i];v.x=Mathf.Clamp(v.x,.035f,Mathf.Max(.035f,.965f-size.x));v.y=Mathf.Clamp(v.y,.08f,Mathf.Max(.08f,.92f-size.y));var candidate=new Rect(v,size);float overlap=Mathf.Max(0,Mathf.Min(candidate.xMax,x1)-Mathf.Max(candidate.xMin,x0))*Mathf.Max(0,Mathf.Min(candidate.yMax,y1)-Mathf.Max(candidate.yMin,y0));float cost=overlap*100+Vector2.Distance(v,candidates[i])+(labelPlaced&&i!=previousSide ? .02f : 0);if(cost<best){best=cost;chosen=v;labelSide=i;}}
-   if(!labelPlaced){annotationPlacement.Reset();labelViewport=chosen;labelPlaced=true;}else labelViewport=Vector2.Lerp(labelViewport,chosen,1-Mathf.Exp(-PresentationTime.DeltaTime/.22f));
-   labelViewport.x=Mathf.Clamp(labelViewport.x,.035f,Mathf.Max(.035f,.965f-size.x));labelViewport.y=Mathf.Clamp(labelViewport.y,.08f,Mathf.Max(.08f,.92f-size.y));
-   calloutRoot.transform.position=AnnotationPlacement.InFrontOf(camera,center,annotationPlacement.Resolve(camera,camera.ViewportToWorldPoint(new Vector3(labelViewport.x,labelViewport.y,depth)),size,PresentationTime.DeltaTime));calloutRoot.transform.rotation=AnnotationPlacement.Facing(camera,calloutRoot.transform.position);
+   if(!labelPlaced){labelLocalPoint=frame.InverseTransformPoint(AnnotationPlacement.InFrontOf(camera,center,camera.ViewportToWorldPoint(new Vector3(chosen.x,chosen.y,depth))));labelScaleAtPlacement=scale;labelTargetScale=Mathf.Max(.000001f,Mathf.Abs(frame.lossyScale.x));labelPlaced=true;}
+   scale=labelScaleAtPlacement*Mathf.Abs(frame.lossyScale.x)/labelTargetScale;calloutRoot.transform.localScale=Vector3.one*scale;
+   calloutRoot.transform.position=frame.TransformPoint(labelLocalPoint);calloutRoot.transform.rotation=AnnotationPlacement.Facing(camera,calloutRoot.transform.position);
    float edge=calloutRoot.transform.InverseTransformPoint(center).x>width*.5f?width:0;calloutEdge.rectTransform.anchoredPosition=new Vector2(edge+(edge==0?1.5f:-1.5f),height/2);calloutEdge.rectTransform.sizeDelta=new Vector2(3,height);var end=calloutRoot.transform.TransformPoint(new Vector3(edge,height/2,0));Vector3 point;
    if(spatial){var direction=Vector3.ProjectOnPlane(end-center,Vector3.up).normalized;point=center+direction*(owner.MapBase.WorldRadius+.04f)+Vector3.up*.004f;}
    else {var local=frame.InverseTransformPoint(end);float padding=(Step==TutorialStep.LocateRobot||Step==TutorialStep.RobotPlayback)?.004f:5;var expanded=new Rect(bounds.x-padding,bounds.y-padding,bounds.width+2*padding,bounds.height+2*padding);local.x=Mathf.Clamp(local.x,expanded.xMin,expanded.xMax);local.y=Mathf.Clamp(local.y,expanded.yMin,expanded.yMax);if(expanded.Contains((Vector2)local)){float dx=Mathf.Min(Mathf.Abs(local.x-expanded.xMin),Mathf.Abs(local.x-expanded.xMax)),dy=Mathf.Min(Mathf.Abs(local.y-expanded.yMin),Mathf.Abs(local.y-expanded.yMax));if(dx<dy)local.x=Mathf.Abs(local.x-expanded.xMin)<Mathf.Abs(local.x-expanded.xMax)?expanded.xMin:expanded.xMax;else local.y=Mathf.Abs(local.y-expanded.yMin)<Mathf.Abs(local.y-expanded.yMax)?expanded.yMin:expanded.yMax;}local.z=0;point=frame.TransformPoint(local)-frame.forward*.002f;}
-   var color=theme.tutorialAccent;color.a=Mathf.SmoothStep(0,1,highlightAge/.3f);float labelProgress=HighlightAnimation.Label(highlightAge);calloutRoot.GetComponent<CanvasGroup>().alpha=labelProgress;var labelScale=calloutRoot.transform.localScale;calloutRoot.transform.localScale=new Vector3(labelScale.x*Mathf.Max(.00001f,labelProgress),labelScale.y,labelScale.z);callout.color=color;leader.enabled=highlightAge>=.5f;end=Vector3.Lerp(point,end,HighlightAnimation.Leader(highlightAge));leader.startColor=leader.endColor=color;leader.startWidth=AngularWidth(point,theme.tutorialLeaderDegrees*1.8f);leader.endWidth=AngularWidth(end,theme.tutorialLeaderDegrees*1.8f);leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);NarratePresentedGuidance();
+   var color=theme.tutorialAccent;color.a=Mathf.SmoothStep(0,1,highlightAge/.3f);float labelProgress=HighlightAnimation.Label(highlightAge);calloutRoot.GetComponent<CanvasGroup>().alpha=labelProgress;var labelScale=calloutRoot.transform.localScale;calloutRoot.transform.localScale=new Vector3(labelScale.x*Mathf.Max(.00001f,labelProgress),labelScale.y,labelScale.z);callout.color=color;leader.enabled=highlightAge>=.5f;end=Vector3.Lerp(point,end,HighlightAnimation.Leader(highlightAge));leader.startColor=leader.endColor=color;leader.startWidth=AngularWidth(point,theme.tutorialLeaderDegrees*1.8f);leader.endWidth=AngularWidth(end,theme.tutorialLeaderDegrees*1.8f);leader.SetPosition(0,point);leader.SetPosition(1,Vector3.Lerp(point,end,.7f));leader.SetPosition(2,end);if(advanceClock)NarratePresentedGuidance(frame,bounds,spatial);
   }
  }
 }

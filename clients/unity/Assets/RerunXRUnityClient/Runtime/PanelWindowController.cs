@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
         // Actual control canvas/fade state decides depth coverage, including a
         // minimized strip or the final frames of a closing animation.
         internal bool DepthControlsVisible=>isActiveAndEnabled&&!standalone&&anchor?.Workspace!=null&&target!=null&&target.gameObject.activeInHierarchy&&renderContentAllowed&&widgets!=null&&widgets.activeInHierarchy;
-        public bool ContentInteractive=>renderContentAllowed&&sourceContentVisible&&!Closed&&!Minimized&&(!Application.isPlaying||anchor?.Driver==null||anchor.Driver.Interactive);
+        public bool ContentInteractive=>Available&&!Closed&&!Minimized&&(!Application.isPlaying||anchor?.Driver==null||anchor.Driver.Interactive);
         public string Title=>chrome?.Title?.text??name;
         public Transform Target=>target;
         public Transform ControlFrame=>widgets==null?null:widgets.transform;
@@ -54,7 +54,7 @@ namespace RerunXR.Presentation
         public void SetBackAction(Action action){backAction=action;}
         public Rect PinRect {get;private set;}
         bool PermanentTimeline=>target!=null&&target.GetComponent<TimelinePanel>()!=null;
-        bool Available=>target!=null&&target.gameObject.activeInHierarchy&&sourceVisible&&sourceContentVisible&&renderContentAllowed&&(standalone||anchor?.Workspace!=null&&anchor.Workspace.requested&&anchor.Workspace.ContentReady);
+        bool Available=>target!=null&&target.gameObject.activeInHierarchy&&sourceVisible&&sourceContentVisible&&renderContentAllowed&&(standalone||anchor?.Workspace!=null&&anchor.Workspace.requested&&anchor.Workspace.ContentReady&&!anchor.Workspace.MenuSuspended&&anchor.Workspace.MenuVisibility>=.999f);
         public static PanelWindowController Attach(RerunPanelChrome chrome,RerunTheme theme)
         {
             var value=chrome.GetComponent<PanelWindowController>();if(value==null)value=chrome.gameObject.AddComponent<PanelWindowController>();
@@ -208,6 +208,9 @@ namespace RerunXR.Presentation
         public void Release(){capture=Handle.None;anchor?.EndGrab();hovered=false;}
         public void ToggleMinimized(){Release();if(!Minimized&&widgets!=null){minimizedScale=Mathf.Max(.000001f,anchor?.Driver?.PresentedScale??target.lossyScale.x);minimizedRotation=target.rotation;minimizedPosition=target.TransformPoint(Vector3.up*(chrome.PanelSize.y*.5f))-target.up*(30*minimizedScale);}Minimized=!Minimized;if(anchor?.Driver!=null)anchor.Driver.requested=!Minimized&&sourceContentVisible;if(standalone&&!Minimized&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke(this,WindowChange.Minimized);}
         public void Close(){if(!CanClose)return;Release();Closed=true;if(anchor?.Driver!=null)anchor.Driver.requested=false;Refresh();customClose?.Invoke();Changed?.Invoke(this,WindowChange.Closed);}
+        // A real source transition clears session-owned window state. Admission
+        // and visual lifetime remain with the existing presenter/motion owners.
+        public void ResetForSource(){Release();Closed=false;Minimized=false;sourceVisible=sourceContentVisible=true;}
         public void Open(){anchor?.ResetFacing();Closed=false;Minimized=false;if(anchor?.Driver!=null)anchor.Driver.requested=sourceContentVisible;if(target!=null)target.gameObject.SetActive(true);if(standalone&&targetCanvas!=null)targetCanvas.enabled=true;Refresh();Changed?.Invoke(this,WindowChange.Opened);}
         // Producers set their render constraint here; this controller owns the
         // managed canvas lifetime through the final closing animation frame.

@@ -13,11 +13,13 @@ namespace RerunXR.Spikes.Editor
             var theme=ScriptableObject.CreateInstance<RerunTheme>();var camera=headObject.GetComponent<Camera>();camera.enabled=false;camera.transform.position=new Vector3(0,1.65f,0);
             try
             {
-                var workspace=root.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;workspace.SetReducedMotion(true);workspace.Place(new Vector3(0,1,.9f),0);workspace.EvaluateAt(1);
+                var workspace=root.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;workspace.TimelineRequired=false;workspace.SetReducedMotion(true);workspace.Place(new Vector3(0,1,.9f),0);workspace.EvaluateAt(1);
+                var seats=new[]{PanelSeat.Entities,PanelSeat.PrimaryImage,PanelSeat.Overview,PanelSeat.Auxiliary,PanelSeat.Auxiliary};
                 for(int i=0;i<5;i++)
                 {
                     var panel=new GameObject("Arc panel "+i,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));objects.Add(panel);
                     panel.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;panel.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,"Panel "+i,new Vector2(720,540));
+                    PanelMotion.SetPersistenceKey(panel.transform,"panel-"+i,seats[i]);
                     var driver=PanelMotion.Apply(panel.transform,workspace,Vector3.one,Quaternion.identity,.001f,true,i);driver.enabled=false;driver.SetReducedMotion(true);
                     var anchor=panel.GetComponent<PanelGrabAnchor>();typeof(PanelGrabAnchor).GetMethod("OnEnable",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(anchor,null);typeof(PanelGrabAnchor).GetField("head",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).SetValue(anchor,camera);anchor.ResetFacing();anchor.SetPersistenceIdentity("arc-verification","panel-"+i);windows.Add(anchor);
                 }
@@ -37,10 +39,10 @@ namespace RerunXR.Spikes.Editor
                 workspace.LayoutYaw+=45;
                 for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Vector3.Distance(before[i],windows[i].GetComponent<MotionSystem>().targetPosition)>.001f)throw new InvalidOperationException("Handle yaw moved columns");}
                 workspace.PanelAnchorReferenceScale=1;workspace.targetScale=3;
-                if(Mathf.Abs(workspace.CircleScaleRatio-2)>.0001f)throw new InvalidOperationException("Circle/content scaling ratio");
+                if(Mathf.Abs(workspace.CircleScaleRatio-1)>.0001f)throw new InvalidOperationException("Content scale changed circle scale");
                 for(int i=0;i<windows.Count;i++){typeof(PanelGrabAnchor).GetMethod("BeforeRender",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).Invoke(windows[i],null);if(Mathf.Abs(sizes[i]-windows[i].GetComponent<MotionSystem>().targetScale)>.000001f)throw new InvalidOperationException("Recording scale changed panel size");}
                 Debug.Log("RERUN_XR_LAYOUT_TRANSFORMS_PASS independent plate/rim yaw and fixed panel size");
-                Debug.Log("RERUN_XR_INITIAL_ARC_PASS five disjoint viewer-facing panels");
+                Debug.Log("RERUN_XR_INITIAL_ARC_PASS five disjoint viewer-facing panels in three production columns");
             }
             finally{foreach(var obj in objects)UnityEngine.Object.DestroyImmediate(obj);UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(headObject);UnityEngine.Object.DestroyImmediate(theme);}
         }
@@ -50,8 +52,11 @@ namespace RerunXR.Spikes.Editor
             try{var browser=root.AddComponent<ReplayWorkspacePanels>();browser.Initialize(theme);browser.Release();
                 var catalog=Newtonsoft.Json.Linq.JObject.Parse("{\"store_id\":\"browser-proof\",\"entities\":[{\"entity_idx\":1,\"path\":\"/arbitrary\"},{\"entity_idx\":2,\"path\":\"/world/text\"}]}");
                 browser.Apply(null,catalog,new[]{new RerunXR.Client.SceneEntity{entity_idx=1,kind="mesh"},new RerunXR.Client.SceneEntity{entity_idx=2,kind="text_document"}});
-                if(browser.VisibleRowCount!=1)throw new InvalidOperationException("3D default filter used paths rather than representation kinds");browser.SetFilter("");if(browser.VisibleRowCount!=2)throw new InvalidOperationException("All entries filter lost rows");browser.Release();
-                Debug.Log("RERUN_XR_BROWSER_STARTUP_PASS empty release, semantic 3D default, All filter");}
+                if(browser.VisibleRowCount!=2)throw new InvalidOperationException("Recorded entity browser omitted a representation kind");
+                for(int i=0;i<browser.VisibleRowCount;i++)if(browser.SourceRowRect(i)!=browser.SourceVisibilityRect(i))throw new InvalidOperationException("Entity visibility target does not fill its row");
+                browser.SetSourceVisible(1,false);browser.Release();
+                if(browser.VisibleRowCount!=2||browser.SourceVisible(1)||!browser.SourceVisible(2))throw new InvalidOperationException("Release changed recorded rows or source visibility");
+                Debug.Log("RERUN_XR_BROWSER_STARTUP_PASS all representation kinds, full-row visibility, release preserves rows and visibility");}
             finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(theme);}
         }
         public static void Run()
@@ -66,7 +71,7 @@ namespace RerunXR.Spikes.Editor
                 if(!TimelinePanel.PanelRect.Contains(item.Value.min)||!TimelinePanel.PanelRect.Contains(item.Value.max-Vector2.one*.001f))throw new InvalidOperationException("Timeline target outside panel: "+item.Key);
                 foreach(var other in bounds)if(item.Key!=other.Key&&item.Value.Overlaps(other.Value))throw new InvalidOperationException("Overlapping targets: "+item.Key+" / "+other.Key);
             }
-            if(TimelinePanel.PanelSize.y!=210)throw new InvalidOperationException("Timeline height regression");
+            if(TimelinePanel.PanelSize!=new Vector2(960,290)||TimelinePanel.PanelRect.size!=TimelinePanel.PanelSize)throw new InvalidOperationException("Timeline size regression");
             Debug.Log("RERUN_XR_HMD_LAYOUT_PASS "+bounds.Length+" disjoint controls");
             PanelWindowVerification.Run();
         }

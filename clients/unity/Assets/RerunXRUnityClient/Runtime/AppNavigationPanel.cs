@@ -78,7 +78,7 @@ namespace RerunXR.Presentation
             if(head==null||hud==null)return;
             // Inset into the visible central eye region: the emulator crops the outer XR viewport.
             const float depth=.4f;var position=head.ViewportToWorldPoint(new Vector3(.28f,.72f,depth));
-            hud.Position=position;hud.Rotation=head.transform.rotation;hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=ScreenHud||trackingUnavailable;hud.Canvas.enabled=hud.Visible||hud.Reveal.Progress>0;
+            hud.Position=position;hud.Rotation=head.transform.rotation;hud.Root.SetPositionAndRotation(position,head.transform.rotation);hud.Visible=(ScreenHud||trackingUnavailable)&&expanded?.Invoke()!=true;hud.Canvas.enabled=hud.Visible||hud.Reveal.Progress>0;
             // Keep the public component pose aligned with the HUD for external input helpers.
             if(ScreenHud){transform.SetPositionAndRotation(position,head.transform.rotation);hud.Root.localPosition=Vector3.zero;hud.Root.localRotation=Quaternion.identity;}
         }

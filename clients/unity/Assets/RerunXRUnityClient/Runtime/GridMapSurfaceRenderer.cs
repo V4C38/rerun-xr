@@ -119,7 +119,7 @@ namespace RerunXR.Presentation
             foreach(var corner in tile.Quad.Skip(1))bounds.Encapsulate(display.MultiplyPoint3x4(Point(corner)));
             bounds.Expand(.001f);return bounds;
         }
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             VisibleDrawCount=0;if(images!=null)ApplyTextures(images);
@@ -135,7 +135,7 @@ namespace RerunXR.Presentation
                 for(int index=0;index<p.Tiles.Length;index++)
                 {
                     var tile=p.Tiles[index];var resource=images.Get(tile.BlobId);if(resource==null)continue;
-                    var props=frame.Properties[index];props.SetMatrix("_Scene",display);
+                    var props=frame.Properties[index];props.SetMatrix("_Scene",display);points.BindCircleClip(props,RenderCamera);
                     for(int corner=0;corner<4;corner++)props.SetVector("_P"+corner,new Vector4((float)tile.Quad[corner][0],(float)tile.Quad[corner][1],(float)tile.Quad[corner][2],1));
                     props.SetVector("_UvRect",new Vector4(tile.UvRect[0],tile.UvRect[1],tile.UvRect[2],tile.UvRect[3]));
                     props.SetTexture("_MainTex",resource.Texture);props.SetVector("_TextureSize",new Vector4(resource.Texture.width,resource.Texture.height,0,0));

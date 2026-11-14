@@ -134,12 +134,12 @@ namespace RerunXR.Presentation
         }
         Matrix4x4 Placement(SceneEntity entity)=>placements.TryGetValue(entity.Key,out var matrix)?matrix:Matrix4x4.identity;
         IEnumerable<(uint,ulong,Matrix4x4,float?)> Draws(){if(presentations==null){foreach(var id in Visible)yield return (0,id,Matrix4x4.identity,null);yield break;}foreach(var entity in presentations)foreach(var id in entity.blob_ids)if(Visible.Contains(id))yield return (entity.view_id,id,Placement(entity),(float?)entity.Parameters["radius_scale"]);}
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             if(points==null || motion==null || motion.Visibility==WorkspaceVisibility.Hidden)return;
 
-            properties.SetFloat("_Opacity",motion.Opacity);
+            properties.SetFloat("_Opacity",motion.Opacity);points.BindCircleClip(properties,RenderCamera);
             foreach(var draw in Draws())
             {
                 if(!points.Allows(draw.Item1))continue;var id=draw.Item2;var scene=points.SceneMatrixFor(draw.Item1)*draw.Item3;

@@ -13,13 +13,14 @@ namespace RerunXR.Presentation
         readonly Vector3[] corners = new Vector3[8];
         Bounds bounds;
         bool available;
-        Material ownedMaterial;
+        Material ownedMaterial;MaterialPropertyBlock properties;
         public bool Visible => edges[0] != null && edges[0].enabled;
         public int EdgeCount => edges.Length;
         public void Initialize(WorkspacePresenter presenter)
         {
             owner = presenter;
-            ownedMaterial = material != null ? Instantiate(material) : new Material(Shader.Find("Sprites/Default"));
+            ownedMaterial = new Material(Resources.Load<Shader>("WorkspaceDataStroke"));
+            properties=new MaterialPropertyBlock();
             for (var i = 0; i < edges.Length; i++)
             {
                 var edge = new GameObject("Linked selection edge").AddComponent<LineRenderer>();
@@ -31,7 +32,8 @@ namespace RerunXR.Presentation
         }
         public void SetBounds(Bounds value, bool visible) { bounds = value; available = visible; }
         public void Clear() { available = false; }
-        void LateUpdate()
+        void LateUpdate(){if(owner?.points?.SpatialViews==null)RenderPass();}
+        public void RenderPass()
         {
             if (owner == null) return;
             var visible = available && owner.motion.ContentReady && owner.motion.Visibility != WorkspaceVisibility.Hidden;
@@ -42,11 +44,12 @@ namespace RerunXR.Presentation
                 corners[i] = owner.points.SceneMatrixFor(owner.points.SpatialViews?.HeroView??0).MultiplyPoint3x4(source);
             }
             var color = owner.theme.selection; color.a *= owner.motion.Opacity;
+            owner.points.BindCircleClip(properties);
             for (var i = 0; i < edges.Length; i++)
             {
                 var edge = edges[i]; edge.enabled = visible;
                 if (!visible) continue;
-                edge.startColor = edge.endColor = color;
+                edge.startColor = edge.endColor = color;edge.SetPropertyBlock(properties);
                 edge.startWidth = edge.endWidth = owner.theme.selectionWorldWidth;
                 edge.SetPosition(0, corners[pairs[2 * i]]); edge.SetPosition(1, corners[pairs[2 * i + 1]]);
             }

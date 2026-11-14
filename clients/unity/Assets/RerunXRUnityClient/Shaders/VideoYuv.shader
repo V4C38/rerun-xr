@@ -17,14 +17,17 @@ Shader "RerunXR/VideoYuv"
             #pragma multi_compile_local _ UNITY_UI_ALPHACLIP
             #include "UnityCG.cginc"
             #include "UnityUI.cginc"
+            #define RERUN_CIRCLE_WORLD_ONLY
+            #include "WorkspaceCircleClip.hlsl"
             float4 _ClipRect;
             sampler2D _MainTex,_UvTex;uint _Matrix,_FullRange;
             struct Input{float4 vertex:POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
-            struct Output{float4 vertex:SV_POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;float4 local:TEXCOORD1;UNITY_VERTEX_OUTPUT_STEREO};
-            Output Vert(Input input){UNITY_SETUP_INSTANCE_ID(input);Output output=(Output)0;UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);output.vertex=UnityObjectToClipPos(input.vertex);output.uv=input.uv;output.color=input.color;output.local=input.vertex;return output;}
+            struct Output{float4 vertex:SV_POSITION;float2 uv:TEXCOORD0;float4 color:COLOR;float4 local:TEXCOORD1;float3 world:TEXCOORD2;UNITY_VERTEX_OUTPUT_STEREO};
+            Output Vert(Input input){UNITY_SETUP_INSTANCE_ID(input);Output output=(Output)0;UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);output.world=mul(unity_ObjectToWorld,input.vertex).xyz;output.vertex=UnityObjectToClipPos(input.vertex);output.uv=input.uv;output.color=input.color;output.local=input.vertex;return output;}
             float4 Frag(Output input):SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                RerunClipCircle(input.world);
                 float y=tex2D(_MainTex,input.uv).r*255;float2 uv=tex2D(_UvTex,input.uv).rg*255-128;
                 if(_FullRange!=0){y/=255;uv/=255;}else{y=(y-16)/219;uv/=224;}
                 // Exact coefficients from pinned Rerun 0.39 yuv_converter.wgsl.

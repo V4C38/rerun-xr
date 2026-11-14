@@ -48,6 +48,7 @@ namespace RerunXR.Presentation.Editor
         static byte[] Frame(string kind,byte[] payload,ulong id=1,uint entity=1)=>Bytes(w=>{w.Write(System.Text.Encoding.ASCII.GetBytes(kind));w.Write((ushort)1);w.Write((ushort)0);w.Write(id);w.Write(entity);w.Write(payload.Length);w.Write(payload);});
         static void Common(ComputeShader shader)
         {
+            WorkspaceCircleClipBinding.Bind(shader,WorkspaceCircleClipSnapshot.Disabled);
             shader.SetVector("_RayOrigin",Vector3.zero);shader.SetVector("_RayDirection",Vector3.forward);shader.SetVector("_CameraPosition",Vector3.zero);shader.SetVector("_CameraForward",Vector3.forward);shader.SetVector("_CameraRight",Vector3.right);shader.SetVector("_CameraUp",Vector3.up);shader.SetFloat("_MaxDistance",20);shader.SetVector("_CameraNearFar",new Vector4(.001f,20,0,0));shader.SetMatrix("_WorldToClip",Matrix4x4.Perspective(60,1,.001f,20)*Matrix4x4.Scale(new Vector3(1,1,-1)));shader.SetFloat("_WorldUnitsPerPixel",.01f);shader.SetVector("_ProjectionPixelScale",new Vector4(200,200,0,0));shader.SetInt("_Orthographic",0);shader.SetInt("_OwnerIndex",0);shader.SetInt("_PoseIndex",0);shader.SetInt("_CandidateOffset",0);shader.SetInt("_Base",0);shader.SetInt("_HasArgumentCount",0);shader.SetFloat("_RadiusScale",1);shader.SetMatrix("_GeometryToWorld",Matrix4x4.identity);shader.SetMatrix("_WorldToRoot",Matrix4x4.identity);
         }
         static PickPass.Candidate Read(GraphicsBuffer buffer){var result=new PickPass.Candidate[1];buffer.GetData(result);return result[0];}
@@ -65,11 +66,15 @@ namespace RerunXR.Presentation.Editor
                     shader.SetVector("_RayOrigin",new Vector3(.101f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"point disc outside radius");
                     shader.SetVector("_RayOrigin",Vector3.zero);shader.SetInt("_HasArgumentCount",1);counts.SetData(new[]{0u});shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"zero visible PNTS LOD count");counts.SetData(new[]{1u});shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,1.9f,"one visible PNTS LOD count");
                     shader.SetInt("_HasArgumentCount",0);shader.SetMatrix("_GeometryToWorld",Matrix4x4.Translate(new Vector3(0,0,1)));shader.SetMatrix("_WorldToRoot",Matrix4x4.Translate(new Vector3(0,0,-1)));shader.Dispatch(kernel,1,1,1);var moved=Read(output);Require(Mathf.Abs(moved.Distance-2.9f)<1e-5&&Mathf.Abs(moved.Root.z-1.9f)<1e-5,"workspace removed from hit");
+                    Common(shader);WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(new Vector3(0,0,1.9f),Vector3.up,.025f,true,1));shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,1.9f,"circle uses curved point surface rather than its outside billboard center");
+                    WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(new Vector3(0,0,2),Vector3.up,.05f,true,2));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"outside-circle curved point cannot be picked");
+                    WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(Vector3.zero,Vector3.forward,.05f,true,3));shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,1.9f,"circle picking follows its presented normal at all heights");
                 }
                 Common(shader);using(var geometry=Raw(Points(8,3))){shader.SetBuffer(kernel,"_Geometry",geometry);shader.SetVector("_RayOrigin",new Vector3(.15f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==1,"screen radius uses perspective depth");shader.SetInt("_Orthographic",1);shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"screen radius uses orthographic constant");}
                 Common(shader);using(var geometry=Raw(Points(.1f,5))){shader.SetBuffer(kernel,"_Geometry",geometry);shader.SetVector("_RayOrigin",new Vector3(.15f,0,0));shader.Dispatch(kernel,1,1,1);HitAt(Read(output),1,new Vector3(.15f,0,4-Mathf.Sqrt(.32f*.32f-.15f*.15f)),4-Mathf.Sqrt(.32f*.32f-.15f*.15f),"mixed signed per-point radii skip narrow near point");}
                 Common(shader);kernel=shader.FindKernel("Lines");var line=Bytes(w=>{w.Write(1u);w.Write(2u);w.Write(0u);w.Write(.1f);w.Write(0u);w.Write(2u);foreach(var f in new[]{-1f,0f,2f,1f,0f,2f})w.Write(f);w.Write(0xffffffffu);});
-                using(var geometry=Raw(line)){shader.SetBuffer(kernel,"_Geometry",geometry);shader.SetBuffer(kernel,"_Candidates",output);shader.SetInt("_Count",1);shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,2,"billboard line center");shader.SetVector("_RayOrigin",new Vector3(1.05f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"hard line endpoint is not a capsule");shader.SetVector("_RayOrigin",new Vector3(0,.101f,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"line outside width");}
+                using(var geometry=Raw(line)){shader.SetBuffer(kernel,"_Geometry",geometry);shader.SetBuffer(kernel,"_Candidates",output);shader.SetInt("_Count",1);shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,2,"billboard line center");shader.SetVector("_RayOrigin",new Vector3(1.05f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"hard line endpoint is not a capsule");shader.SetVector("_RayOrigin",new Vector3(0,.101f,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"line outside width");
+                    WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(new Vector3(0,0,2),Vector3.up,.2f,true,4));shader.SetVector("_RayOrigin",new Vector3(.15f,0,0));shader.Dispatch(kernel,1,1,1);HitAt(Read(output),0,new Vector3(.15f,0,2),2,"line crossing circle retains its inside section");shader.SetVector("_RayOrigin",new Vector3(.25f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"same line outside circle cannot be picked");}
                 Common(shader);kernel=shader.FindKernel("Surface");var texture=new Texture2D(2,1,TextureFormat.RGBA32,false,true);texture.filterMode=FilterMode.Point;texture.wrapMode=TextureWrapMode.Clamp;texture.SetPixels(new[]{Color.clear,Color.white});texture.Apply();
                 try{shader.SetBuffer(kernel,"_Candidates",output);shader.SetInt("_HasSurfaceTexture",1);shader.SetTexture(kernel,"_SurfaceTexture",texture);shader.SetInt("_Count",7);shader.SetFloat("_SurfaceAlpha",1);shader.SetFloat("_SurfaceDistance",2);shader.SetVector("_SurfaceRoot",new Vector4(0,0,2,1));shader.SetVector("_SurfaceWorld",new Vector4(0,0,2,1));shader.SetVector("_SurfaceUv",new Vector4(.25f,.5f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"transparent texture rejects collider front");shader.SetVector("_SurfaceUv",new Vector4(.75f,.5f,0,0));shader.Dispatch(kernel,1,1,1);Hit(Read(output),7,2,"opaque texture accepts collider hit");}finally{UnityEngine.Object.DestroyImmediate(texture);}
                 Common(shader);kernel=shader.FindKernel("Depth");var fixture=JObject.Parse(File.ReadAllText(Path.GetFullPath(Path.Combine(Application.dataPath,"../../../tests/fixtures/typed-depth/typed-depth.json"))));var selected=fixture["valid"].First(item=>(string)item["name"]=="selected_source_pixel_nonzero_origin_stride");var hex=(string)selected["frame_hex"];var depthBytes=Enumerable.Range(0,hex.Length/2).Select(i=>Convert.ToByte(hex.Substring(i*2,2),16)).ToArray();var tile=new DepthTile(depthBytes);var payload=depthBytes.Skip(BinaryHeader.Size).ToArray();
@@ -120,11 +125,12 @@ namespace RerunXR.Presentation.Editor
             var residency=new GpuResidency(GpuResidency.SlotBytes);typeof(PointRenderer).GetProperty("Residency").SetValue(point,residency);typeof(PointRenderer).GetProperty("PoseResources").SetValue(point,new InstancePoseResources());var args=new GraphicsBuffer(GraphicsBuffer.Target.IndirectArguments|GraphicsBuffer.Target.Raw,1,16);args.SetData(new[]{18u,1u,0u,0u});Set(point,"args",args);
             var bytes=Frame("PNTS",Points());var cache=new BlobCache(4096);cache.Add(1,bytes);while(!point.Apply(new[]{1ul},cache,65536)){}
             var entity=new SceneEntity{entity_idx=1,view_id=0,kind="points",blob_ids=new[]{1ul},resource_blob_ids=Array.Empty<ulong>(),Parameters=new JObject{{"entity_path","/analytic/points"}}};point.SetScene(new[]{entity});while(!point.Apply(new[]{1ul},cache,65536)){}var groups=(IEnumerable)typeof(PointRenderer).GetMethod("CurrentGroups",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(point,null);var draws=(IList)typeof(PointRenderer).GetField("draws",BindingFlags.Instance|BindingFlags.NonPublic).GetValue(point);foreach(var group in groups){Set(group,"TileCount",1);Set(group,"DrawBase",0);draws.Add(group);}
-            var pass=root.AddComponent<PickPass>();pass.shader=AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);pass.points=point;pass.Initialize();int completed=0;int stageForHit=0;RoboticsMeshRenderer meshRenderer=null;bool current=true;string error=null;
+            var pass=root.AddComponent<PickPass>();pass.shader=AssetDatabase.LoadAssetAtPath<ComputeShader>(ShaderPath);pass.points=point;pass.Initialize();int completed=0,missed=0;int stageForHit=0;RoboticsMeshRenderer meshRenderer=null;bool current=true;string error=null;Camera scientificCamera=null;WorkspaceSpatialPresentation spatial=null;GameObject gatewayRoot=null;
+            pass.Missed+=_=>missed++;
             pass.Completed+=hit=>{try{Require(hit.SpaceOrigin=="/offset"&&hit.Position[0]==-5&&Math.Abs(hit.Position[2]-(stageForHit==2?2:1.9))<.0001,"runtime view-origin coordinates");if(stageForHit>=1)Require(hit.OfferId==41&&hit.SampleTime==123,"retained completed source was mislabeled as latest requested epoch");if(stageForHit==2)Require(hit.Kind==PickPrimitiveKind.Mesh&&hit.PrimitiveIndex==0,"production mesh worker yields original source triangle");completed++;}catch(Exception e){error=e.Message;}};pass.Failed+=reason=>error=reason;
             pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,10);
             deadline=EditorApplication.timeSinceStartup+15;
-            Action cleanup=()=>{EditorApplication.update-=tick;tick=null;pass.Dispose();AsyncGPUReadback.WaitAllRequests();residency.Dispose();typeof(PointRenderer).GetProperty("Residency").SetValue(point,null);point.PoseResources.Dispose();typeof(PointRenderer).GetProperty("PoseResources").SetValue(point,null);args.Dispose();Set(point,"args",null);UnityEngine.Object.DestroyImmediate(root);camera.targetTexture=null;RenderTexture.ReleaseTemporary(cameraTarget);UnityEngine.Object.DestroyImmediate(cameraRoot);UnityEngine.Object.DestroyImmediate(theme);};
+            Action cleanup=()=>{EditorApplication.update-=tick;tick=null;if(gatewayRoot!=null)UnityEngine.Object.DestroyImmediate(gatewayRoot);pass.Dispose();AsyncGPUReadback.WaitAllRequests();residency.Dispose();typeof(PointRenderer).GetProperty("Residency").SetValue(point,null);point.PoseResources.Dispose();typeof(PointRenderer).GetProperty("PoseResources").SetValue(point,null);args.Dispose();Set(point,"args",null);UnityEngine.Object.DestroyImmediate(root);if(scientificCamera!=null){scientificCamera.targetTexture=null;UnityEngine.Object.DestroyImmediate(scientificCamera.gameObject);}camera.targetTexture=null;RenderTexture.ReleaseTemporary(cameraTarget);UnityEngine.Object.DestroyImmediate(cameraRoot);UnityEngine.Object.DestroyImmediate(theme);};
             int stage=0;
             tick=()=>{try{
                 if(error!=null)throw new InvalidOperationException(error);if(EditorApplication.timeSinceStartup>deadline)throw new TimeoutException("Production picking readback timed out");
@@ -139,7 +145,53 @@ namespace RerunXR.Presentation.Editor
                     Require(pass.Busy&&pass.ColliderBakesStarted==1&&completed==2,"PickPass retains draw while asynchronous collider bake is pending");Require(pass.RetainedBlobIds.Contains(tile.Header.BlobId),"pending bake request retains immutable source resource loan");stage=3;
                 }
                 else if(stage==3&&completed==3&&!pass.Busy){Require(!pass.RetainedBlobIds.Any(),"mesh GPU result releases source loan");pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,14,0,41);stage=4;}
-                else if(stage==4&&completed==4&&!pass.Busy){Require(pass.ColliderBakesStarted==1&&pass.ColliderBakesPending==0,"repeated production mesh pick reuses completed worker bake");cleanup();success();}
+                else if(stage==4&&completed==4&&!pass.Busy){
+                    Require(pass.ColliderBakesStarted==1&&pass.ColliderBakesPending==0,"repeated production mesh pick reuses completed worker bake");
+                    spatial=motion.EnsureSpatialPresentation();spatial.Initialize(new Vector3(0,0,2),0,.2f,Vector3.zero,1);spatial.Evaluate(new Vector3(0,0,2),Quaternion.identity,1,0,true,true,0,out _,out _,out _);
+                    pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,15,0,41);pass.RenderPreparedView(0,camera);
+                    // Change the actual presented circle after dispatch, before its
+                    // asynchronous result can publish a now invisible source hit.
+                    spatial.SetPlatformPose(new Vector3(1,0,2),0);spatial.Evaluate(new Vector3(1,0,2),Quaternion.identity,1,0,true,true,0,out _,out _,out _);stage=5;
+                }
+                else if(stage==5&&!pass.Busy){Require(completed==4,"circle change did not invalidate an in-flight pick");Require(!pass.RetainedBlobIds.Any(),"stale circle request retained source loans");pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,16,0,41);stage=6;}
+                else if(stage==6&&!pass.Busy){
+                    Require(completed==4&&missed==1,"outside-circle CPU mesh hit was not rejected");
+                    scientificCamera=new GameObject("Unclipped scientific camera").AddComponent<Camera>();scientificCamera.enabled=false;scientificCamera.targetTexture=cameraTarget;scientificCamera.aspect=1;scientificCamera.farClipPlane=20;
+                    pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,17,0,41);pass.RenderPreparedView(0,scientificCamera);stage=7;
+                }
+                else if(stage==7&&completed==5&&!pass.Busy){
+                    Require(pass.ColliderBakesStarted==1,"offscreen clip policy duplicated immutable collider resources");
+                    // The ordinary request-current callback runs inside the real
+                    // submission gateway, without a test-only runtime hook.
+                    var presenter=root.AddComponent<WorkspacePresenter>();presenter.view=camera;presenter.points=point;presenter.motion=motion;presenter.theme=theme;presenter.picking=pass;
+                    // The renderers intentionally stay inactive, but recorded panels need
+                    // an active hierarchy for their production canvas lifetime policy.
+                    gatewayRoot=new GameObject("Active recorded-view gateway fixture");
+                    var gateway=gatewayRoot.AddComponent<SpatialViewPresentation>();gateway.Initialize(presenter);point.SpatialViews=gateway;
+                    int heroChecks=0,offscreenChecks=0;
+                    bool InspectScope(bool offscreen){
+                        Require(gateway.SubmittingGeometry&&gateway.Offscreen==offscreen,"clip policy was not inspected inside its actual submission scope");
+                        var heroClip=point.CaptureCircleClip(camera);
+                        Require(heroClip.Enabled==!offscreen,"hero/default clip did not follow its submission scope");
+                        Require(point.CaptureCircleClip().Enabled==!offscreen,"default clip did not follow its submission scope");
+                        Require(!point.CaptureCircleClip(scientificCamera).Enabled,"foreign scientific camera inherited a gateway tabletop clip");
+                        if(offscreen)offscreenChecks++;else{Require(heroClip.Revision==spatial.PresentedClip.Revision,"hero gateway did not capture the presented circle");heroChecks++;}
+                        return false;
+                    }
+                    pass.RequestPick(0,"/",Matrix4x4.identity,new Ray(Vector3.zero,Vector3.forward),123,()=>InspectScope(false),18);presenter.RenderSpatialPresentation();
+                    Require(heroChecks==1&&!pass.Busy,"hero gateway did not evaluate its queued request exactly once");
+                    var layout=BlueprintLayout.Read(JObject.Parse("{\"source\":\"recording\",\"root_container\":1,\"views\":[{\"view_id\":0,\"class\":\"Spatial3D\"},{\"view_id\":1,\"class\":\"Spatial3D\"}],\"containers\":[{\"container_id\":1,\"kind\":\"Horizontal\",\"children\":[{\"view_id\":0},{\"view_id\":1}]}]}"));
+                    gateway.SetScene(layout,Array.Empty<SceneEntity>());
+                    gateway.RenderViews(); // Register the recorded panel's real motion owner.
+                    var panel=PanelMotion.ViewTransform(1);var panelDriver=panel!=null?panel.GetComponent<MotionSystem>():null;
+                    Require(panelDriver!=null&&panel.gameObject.activeInHierarchy,"recorded gateway fixture did not admit an active panel");
+                    var panelNow=Time.realtimeSinceStartupAsDouble;for(int i=0;i<30;i++)panelDriver.EvaluateAt(panelNow+i*.1);
+                    Require(panelDriver.Visibility==WorkspaceVisibility.Shown,"recorded panel did not complete its deterministic reveal");
+                    pass.RequestPick(1,"/",Matrix4x4.identity,new Ray(Vector3.zero,Vector3.forward),123,()=>InspectScope(true),19);gateway.RenderViews();
+                    Require(offscreenChecks==1&&!pass.Busy&&gateway.CompletedPasses==1,"recorded offscreen gateway did not evaluate its queued request exactly once: callbacks="+offscreenChecks+" busy="+pass.Busy+" passes="+gateway.CompletedPasses);
+                    Require(!gateway.SubmittingGeometry&&!gateway.Offscreen&&point.CaptureCircleClip(camera).Enabled&&!point.CaptureCircleClip(scientificCamera).Enabled,"clip scope was not restored after the scientific/offscreen submissions");
+                    cleanup();success();
+                }
             }catch(Exception e){cleanup();failure(e);}};
             EditorApplication.update+=tick;
         }

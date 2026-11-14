@@ -18,6 +18,7 @@ Shader "RerunXR/Depth"
             #include "UnityIndirect.cginc"
             #include "DepthProjection.hlsl"
             #include "PinnedColormaps.hlsl"
+            #include "WorkspaceCircleClip.hlsl"
             float4x4 _Scene;
             float4 _DepthRange;
             float _Opacity, _Fill, _Registered;
@@ -25,7 +26,7 @@ Shader "RerunXR/Depth"
             TEXTURE2D(_Color);
             SAMPLER(sampler_Color);
             struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float2 colorUv : TEXCOORD1; float4 color : COLOR0; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float2 colorUv : TEXCOORD1; float4 color : COLOR0; float3 world : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -43,7 +44,9 @@ Shader "RerunXR/Depth"
                 float4x4 combined=mul(_Scene,_CameraToRoot);
                 float3 scale=float3(length(float3(combined._m00,combined._m10,combined._m20)),length(float3(combined._m01,combined._m11,combined._m21)),length(float3(combined._m02,combined._m12,combined._m22)));
                 float radius=_Fill*z/_Intrinsics.y * pow(scale.x*scale.y*scale.z,.3333);
-                o.position=TransformWorldToHClip(world+(right*o.uv.x+up*o.uv.y)*radius);
+                if(!RerunCircleMayOverlapSphere(world,radius)){o.position=float4(0,0,0,1);return o;}
+                o.world=world+(right*o.uv.x+up*o.uv.y)*radius;
+                o.position=TransformWorldToHClip(o.world);
                 float t=saturate((z-_DepthRange.x)/(_DepthRange.y-_DepthRange.x));
                 float2 source = DepthSourcePixel(pixel);
                 o.colorUv = _SourceSize.x > 0 ? (source + 0.5) / _SourceSize.xy : 0;
@@ -52,7 +55,7 @@ Shader "RerunXR/Depth"
             }
             float4 Frag(Output input) : SV_Target
             {
-                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); float r2=dot(input.uv,input.uv); clip(1-r2);
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); RerunClipCircle(input.world); float r2=dot(input.uv,input.uv); clip(1-r2);
                 float4 color = input.color;
                 if (_Registered > 0.5)
                 {

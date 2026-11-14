@@ -54,7 +54,7 @@ namespace RerunXR.Spikes.Editor
             {
                 if(p.Loading||!p.Session.Scene.ClassRates.TryGetValue("images",out var cap)||cap!=9)return false;
                 Require(p.Session.Scene.Representations.Where(e=>e.kind=="image").All(e=>Math.Abs(e.rate.delivered_hz-9)<.001),"class cap stepper did not change source delivery");
-                Require(p.WorkspacePanels.SelectionDetailsText.Contains("9"),"selection inspector did not reflect confirmed cap");
+                Require(p.WorkspacePanels.QualityControlsText.Contains("9"),"quality controls did not reflect confirmed cap");
                 p.ChangeSelectedClassRate(1);Next();return false;
             }
             if(stage==2)

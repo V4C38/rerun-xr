@@ -1,0 +1,77 @@
+using System;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RerunXR.Client.Assistant;
+using UnityEngine;
+namespace RerunXR.Presentation
+{
+    /// <summary>Explicit private development intent: real microphone samples, uncached APIs and production playback.</summary>
+    public sealed class AndroidPrivateVoiceSmoke:MonoBehaviour
+    {
+#if UNITY_ANDROID && DEVELOPMENT_BUILD && !UNITY_EDITOR
+        CancellationTokenSource lifetime;LocalSpeechClient playback;AndroidJavaObject microphone;JObject evidence;string stage="initializing",captureRoot;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Initialize(){
+            using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");using var intent=activity.Call<AndroidJavaObject>("getIntent");
+            if(!intent.Call<bool>("getBooleanExtra","rerun_xr_verify_private_voice",false))return;
+            // A public build cannot turn this into a credential provisioning endpoint.
+            if(Resources.Load<TextAsset>("RerunXRPrivate/OpenAI")==null)return;
+            var owner=FindFirstObjectByType<WorkspacePresenter>();if(owner!=null)owner.gameObject.AddComponent<AndroidPrivateVoiceSmoke>();
+        }
+        void Report(string result,string reason=null){
+            if(evidence==null)evidence=new JObject();evidence["result"]=result;evidence["stage"]=stage;evidence["reason"]=reason==null?JValue.CreateNull():new JValue(reason);
+            evidence["scope"]="Android production microphone service sample capture plus generated spoken fixture through uncached API chain and production playback; not human/acoustic end-to-end speech";
+            evidence["android_runtime_verified"]=result=="passed";evidence["hardware_verified"]=false;evidence["credentials_recorded"]=false;
+            File.WriteAllText(Path.Combine(Application.persistentDataPath,"private-voice-smoke.json"),evidence.ToString(Formatting.Indented));
+        }
+        void Need(bool condition,string reason){if(!condition)throw new InvalidOperationException(reason);}
+        async Task Tick(){lifetime.Token.ThrowIfCancellationRequested();await Task.Yield();}
+        async Task<JObject> Event(string type,double seconds){
+            double deadline=Time.realtimeSinceStartupAsDouble+seconds;
+            while(Time.realtimeSinceStartupAsDouble<deadline){
+                var raw=microphone.Call<string>("poll");if(!string.IsNullOrEmpty(raw)){
+                    var value=JObject.Parse(raw);string received=(string)value["type"];
+                    if(received==type)return value;
+                    if(received=="error"||received=="unavailable"||received=="configuration_error")throw new InvalidOperationException("microphone_service_failed");
+                }await Tick();
+            }throw new InvalidOperationException("microphone_service_timeout");
+        }
+        async void Start(){
+            lifetime=new CancellationTokenSource(TimeSpan.FromMinutes(6));Report("running");
+            try{
+                stage="permission";const string permission="android.permission.RECORD_AUDIO";
+                if(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission)){
+                    UnityEngine.Android.Permission.RequestUserPermission(permission);double until=Time.realtimeSinceStartupAsDouble+45;Report("running");
+                    while(!UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission)&&Time.realtimeSinceStartupAsDouble<until)await Tick();
+                }
+                Need(UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission),"microphone_permission_missing");
+                stage="microphone_samples";Report("running");using(var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer")){using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");microphone=new AndroidJavaObject("io.rerun.xr.assistant.SpeechBridge",activity);using var cache=activity.Call<AndroidJavaObject>("getCacheDir");captureRoot=Path.Combine(cache.Call<string>("getCanonicalPath"),"assistant-speech")+Path.DirectorySeparatorChar;}
+                microphone.Call("configure");await Event("ready",30);microphone.Call("listen",1L);await Event("listening",15);
+                double finish=Time.realtimeSinceStartupAsDouble+.75;while(Time.realtimeSinceStartupAsDouble<finish)await Tick();microphone.Call("finishListening",1L);
+                JObject captured=null;double untilCapture=Time.realtimeSinceStartupAsDouble+15;
+                while(captured==null&&Time.realtimeSinceStartupAsDouble<untilCapture){var raw=microphone.Call<string>("poll");if(!string.IsNullOrEmpty(raw)){var value=JObject.Parse(raw);if((string)value["type"]=="recording"||(string)value["type"]=="input_empty")captured=value;else if((string)value["type"]=="error")throw new InvalidOperationException("microphone_capture_failed");}await Tick();}
+                Need(captured!=null&&(int?)captured["samples"]>0,"microphone_samples_missing");evidence["microphone_samples"]=(int)captured["samples"];
+                string capturePath=(string)captured["path"];if(capturePath!=null){Need(Path.GetFullPath(capturePath).StartsWith(captureRoot,StringComparison.Ordinal),"microphone_capture_path_invalid");File.Delete(capturePath);}
+                microphone.Call("dispose");microphone.Dispose();microphone=null;
+                stage="uncached_api_chain";Report("running");var config=Resources.Load<TextAsset>("RerunXRPrivate/OpenAI");var profile=Resources.Load<TextAsset>("RerunXR/OpenAIVoice");Need(config!=null&&profile!=null,"private_configuration_missing");
+                using var speech=OpenAiSpeechClient.FromPrivateConfiguration(config.text,OpenAiVoiceSettings.Parse(profile.text));using var model=OpenAiAssistantModelClient.FromPrivateConfiguration(config.text);
+                var result=await AssistantVoiceLiveProbe.RunAsync(speech,model,lifetime.Token);evidence["api_chain"]=result.Evidence;
+                stage="uncached_playback";Report("running");var source=gameObject.AddComponent<AudioSource>();playback=new LocalSpeechClient(source);Need(playback.Ready,"live_speech_not_configured");Need(!AuthoredNarrationCatalogue.Current.Contains(result.Answer,"en"),"live_answer_matches_authored_fixture");
+                bool complete=false;string failed=null;playback.Completed+=()=>complete=true;playback.Failed+=_=>failed="live_playback_failed";
+                Need(playback.Speak(result.Answer,"en"),"live_playback_not_admitted");double deadline=Time.realtimeSinceStartupAsDouble+90;
+                while(!complete&&failed==null&&Time.realtimeSinceStartupAsDouble<deadline){playback.Pump(Time.unscaledDeltaTime);await Tick();}
+                Need(complete&&failed==null&&playback.PlaybackStartReceipt>0&&playback.PlaybackCompletionReceipt>0&&playback.PlaybackFrames==playback.PlaybackFramesTotal&&playback.PlaybackOrigin=="openai","live_pcm_completion_missing");
+                evidence["playback_frames"]=playback.PlaybackFrames;evidence["playback_completed"]=true;stage="complete";Report("passed");Debug.Log("RERUN_XR_PRIVATE_VOICE_PASS");
+            }catch(AssistantProviderException error){Report("failed",error.Code);Debug.LogError("RERUN_XR_PRIVATE_VOICE_FAILED "+stage+" "+error.Code);}
+            catch(OperationCanceledException){Report("failed","bounded_timeout_or_suspension");}
+            catch{Report("failed","configuration_service_or_playback_failed");Debug.LogError("RERUN_XR_PRIVATE_VOICE_FAILED "+stage);}
+            finally{playback?.Dispose();playback=null;if(microphone!=null){microphone.Call("dispose");microphone.Dispose();microphone=null;}}
+        }
+        void OnDisable(){lifetime?.Cancel();}
+        void OnDestroy(){lifetime?.Cancel();lifetime?.Dispose();}
+#endif
+    }
+}

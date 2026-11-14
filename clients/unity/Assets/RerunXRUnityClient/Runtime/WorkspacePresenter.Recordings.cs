@@ -75,10 +75,13 @@ namespace RerunXR.Presentation
         }
         void ResetRecordingPresentation(BundledRecordingInfo example=null)
         {
+            Manipulator?.InvalidateSourceCapture();
+            if(motion!=null)foreach(var window in PanelWindowController.Windows)
+                if(window!=null&&!window.Standalone&&window.Target!=null&&window.Target.GetComponent<PanelGrabAnchor>()?.Workspace==motion)window.ResetForSource();
             arkitPosePlot=null;arkitPoseFrame=null;arkitBlueprint=null;
             rendererChanges=null;rendererChangeOwner=null;rendererChangeRevision=-1;
             if(panelMotion!=null)panelMotion.requested=false;if(panelCanvas!=null)PanelWindowController.PresentCanvas(panelCanvas,panelMotion,false);
-            ResetExamplePresentation(example);TimelineLoopEnabled=true;WorkspacePanelLayout.Reset(motion);motion.PanelDiscRadius=0;motion.HasScalePivot=false;motion.HasLayoutCenter=false;motion.LayoutYawInitialized=false;Ready=fitted=hasFittedGeometry=false;sceneHalfHeight=fittedExtent=0;ResetTimelineSeek();
+            ResetExamplePresentation(example);TimelineLoopEnabled=true;WorkspacePanelLayout.Reset(motion);motion.SpatialPresentation?.Reset();motion.PanelDiscRadius=0;motion.HasLayoutCenter=false;motion.LayoutYawInitialized=false;Ready=fitted=hasFittedGeometry=false;sceneHalfHeight=fittedExtent=0;ResetTimelineSeek();
             haveSourceBounds=haveWorkspaceBounds=false;SetSelection(null);PresentationError=null;motion.ContentReady=false;
             foreach(var oldPlot in plotPanels.Values)Destroy(oldPlot.gameObject);plotPanels.Clear();ResetRecordedTextPanels();
             ResetAudio();ResetMaps();ResetPicking();ResetCategories();ResetTables();ResetGraphs();ResetTensors();ResetSplats();ReleasePointPresentation();points.PoseResources?.Clear();points.SetScene(Array.Empty<SceneEntity>());

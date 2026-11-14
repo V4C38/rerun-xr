@@ -22,17 +22,23 @@ namespace RerunXR.Presentation
         public event Action Released,GrabStarted,ScaleStarted;
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
-        bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched,hasBounds;
+        bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
-        Vector3 anchor,rootStart,pairStart,centerStart,handStart;
-        bool rimGrab,gazeTarget,gazeRim;Vector3 gazePoint,rimHandOffset;float layoutYawStart;
+        Vector3 anchor,rootStart,pairStart;
+        bool gazeTarget,gazeRim;Vector3 gazePoint;
+        WorkspaceGrabRegion leftRegion,rightRegion,capturedRegion;
+        Vector3 contentOffsetStart;float contentYawStart,platformYawStart,radiusStart;
+        bool primaryLeft,rejectedHeldLeft,rejectedHeldRight;object capturedSession;long capturedGeneration,capturedRequest;
+        public WorkspaceGrabRegion CapturedRegion=>capturedRegion;
+        public float ContentScale=>motion?.SpatialPresentation?.Initialized==true?motion.SpatialPresentation.ContentScale:motion!=null?motion.targetScale:1;
+        bool CaptureCurrent=>presenter==null||ReferenceEquals(capturedSession,presenter.Session)&&capturedGeneration==(presenter.Session?.SourceGeneration??-1)&&capturedRequest==presenter.SourcePresentationRequest;
+        WorkspaceSpatialPresentation Spatial{get{var value=motion.EnsureSpatialPresentation();if(!value.Initialized){var c=mapBase!=null?mapBase.Center:motion.targetPosition;float size=Mathf.Max(.000001f,motion.targetScale);value.Initialize(c,motion.targetYaw,mapBase!=null?mapBase.WorldRadius:.3f,Quaternion.Inverse(Quaternion.Euler(0,motion.targetYaw,0))*(c-motion.targetPosition)/size,size);}return value;}}
+        WorkspaceGrabRegion RegionAt(Vector3 point,bool? selected)=>selected.HasValue?(selected.Value?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center):mapBase!=null&&mapBase.IsRim(point)?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center;
         public float? TrueSizeScale;
         readonly RerunXR.Client.ScaleDetent trueSizeDetent=new RerunXR.Client.ScaleDetent();bool detentReady;
-        float crossedGate;float lastPairAngle,rotationVelocity,filteredRotation;bool scaleUnlocked;float scaleStart,yawStart,minScale=-1,maxScale=-1;
-        Bounds grabBounds;
+        float crossedGate;float lastPairAngle,rotationVelocity,filteredRotation;bool scaleUnlocked;float scaleStart,minScale=-1,maxScale=-1;
         PanelGrabAnchor grabbedPanel;
         bool panelLeft;
-        public void SetGrabBounds(Bounds bounds){grabBounds=bounds;hasBounds=true;}
         void Awake(){if(GetComponent<ManipulationHint>()==null)gameObject.AddComponent<ManipulationHint>();}
         public void SetScaleLimits(float minimum,float maximum){minScale=Mathf.Max(.000001f,minimum);maxScale=Mathf.Max(minScale,maximum);}
         public void SetDominantHand(bool right){dominantRight=right;}
@@ -51,6 +57,7 @@ namespace RerunXR.Presentation
         void Poll(bool actions)
         {
             if(presenter==null || motion==null || view==null || motion.theme==null)return;
+            if(one&&!CaptureCurrent){InvalidateSourceCapture();Hovered=false;mapBase?.SetInteraction(false,false);return;}
             if(presenter.Onboarding?.AllowsWorkspace==false||motion.MenuSuspended||motion.MenuVisibility<.999f){Release();Hovered=false;mapBase?.SetInteraction(false,false);return;}
             if(PollPointerGrab(actions))return;
             var left=InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);var right=InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
@@ -83,6 +90,7 @@ namespace RerunXR.Presentation
             sourceInitialized=true;handSourceL=fromHandL;handSourceR=fromHandR;
             if(trackedL && !gripL)blockedL=false;if(trackedR && !gripR)blockedR=false;
             gripL&=!blockedL;gripR&=!blockedR;
+            ObserveGripRelease(trackedL,gripL,trackedR,gripR);gripL&=!rejectedHeldLeft;gripR&=!rejectedHeldRight;
             if(wrist!=null)wrist.enabled=false; // Either-palm menu affordance supersedes the old viewport wrist button.
             if(actions){if(toggle && !wasToggle)presenter.Toggle();wasToggle=toggle;}
             var theme=motion.theme;var now=Time.realtimeSinceStartupAsDouble;
@@ -109,38 +117,81 @@ namespace RerunXR.Presentation
             mapBase?.HoverHands(l,trackedL,r,trackedR);
             gripL&=trackedL && (activeLeft||hitL);gripR&=trackedR && (activeRight||hitR);
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
-            var near=gripL&&Near(l)||gripR&&Near(r);ApplyTrackedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
+            var near=gripL&&Near(l)||gripR&&Near(r);ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
+        }
+        void ObserveGripRelease(bool trackedL,bool heldL,bool trackedR,bool heldR)
+        {
+            if(trackedL&&!heldL)rejectedHeldLeft=false;
+            if(trackedR&&!heldR)rejectedHeldRight=false;
         }
         public void ApplyTrackedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null)
         {
+            ObserveGripRelease(true,gripL,true,gripR);
+            ApplyAcceptedHands(l,gripL&&!rejectedHeldLeft,r,gripR&&!rejectedHeldRight,selectedRim,selectedPoint);
+        }
+        void ApplyAcceptedHands(Vector3 l,bool gripL,Vector3 r,bool gripR,bool? selectedRim=null,Vector3? selectedPoint=null)
+        {
+            if(one&&!CaptureCurrent){InvalidateSourceCapture();return;}
             if(presenter?.Onboarding?.AllowsWorkspace==false){Release();return;}
-            if(motion==null||!gripL&&!gripR){Release();return;}var theme=motion.theme;
-            var both=gripL && gripR;var center=both?(l+r)*.5f:gripL?l:r;
-            if(!one){if(presenter?.Onboarding?.Running!=true)presenter?.AssistantNarrator?.UserInteraction();GrabStarted?.Invoke();}if(both&&!two)ScaleStarted?.Invoke();
-            if(!one || two!=both || activeLeft!=gripL || activeRight!=gripR){if(mapBase!=null)mapBase.ScaleGatePreview=0;scaleUnlocked=false;detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;anchor=center;rootStart=motion.targetPosition;pairStart=r-l;scaleStart=motion.targetScale;yawStart=motion.targetYaw;layoutYawStart=motion.LayoutYaw;if(!one){rimGrab=false;rimHandOffset=(selectedPoint??center)-center;}centerStart=mapBase!=null?mapBase.Center:rootStart;handStart=center;}
-            motion.targetPosition=rootStart+center-anchor;
-            if(both && pairStart.magnitude>.005f)
-            {
-                var minimum=minScale>0?minScale:Mathf.Min(theme.grabMinScale,scaleStart*.2f);var maximum=maxScale>0?maxScale:theme.grabMaxScale;
-                var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
-                var circleStart=(scaleStart/reference+1)*.5f;
-                float separation=Vector3.Distance(l,r),change=separation-pairStart.magnitude;if(!scaleUnlocked&&Mathf.Abs(change)>=.05f){scaleUnlocked=true;crossedGate=pairStart.magnitude+Mathf.Sign(change)*.05f;}if(mapBase!=null)mapBase.ScaleGatePreview=scaleUnlocked?0:.08f*Mathf.Sign(change)*Mathf.SmoothStep(0,1,Mathf.Abs(change)/.04f);
-                float scaleSeparation=separation;
-                if(scaleUnlocked&&TrueSizeScale.HasValue){
-                    float Integral(float value)=>value<=1?value:1+2f/3*(Mathf.Pow(value,1.5f)-1);
-                    float boundary=crossedGate+pairStart.magnitude/(2*circleStart)*(Integral(TrueSizeScale.Value/reference)-Integral(scaleStart/reference));
-                    if(!detentReady){trueSizeDetent.Reset(crossedGate,boundary);detentReady=true;}
-                    scaleSeparation=trueSizeDetent.Apply(separation,boundary,pairStart.magnitude*.02f);
-                    if(mapBase!=null&&trueSizeDetent.Holding)mapBase.ScaleGatePreview=.08f;
-                }
-                motion.targetScale=scaleUnlocked?SoftLimit(reference*ScaleCurve(scaleStart/reference,2*circleStart*((scaleSeparation-crossedGate)/pairStart.magnitude)),minimum,maximum,theme.grabResistance):scaleStart;
-                var yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
-                float dt=Mathf.Max(.0001f,Time.unscaledDeltaTime),step=Mathf.DeltaAngle(lastPairAngle,yaw);lastPairAngle=yaw;rotationVelocity=Mathf.Lerp(rotationVelocity,step/dt,1-Mathf.Exp(-dt/.09f));filteredRotation+=step*Mathf.Lerp(.25f,1,Mathf.SmoothStep(0,1,(Mathf.Abs(rotationVelocity)-5)/40));yaw=filteredRotation;
-                motion.targetYaw=yawStart+yaw;if(rimGrab)motion.LayoutYaw=layoutYawStart+yaw;
-                var ratio=motion.targetScale/Mathf.Max(.000001f,scaleStart);motion.targetPosition=centerStart+(center-anchor)+Quaternion.Euler(0,yaw,0)*(rootStart-centerStart)*ratio;
+            if(motion==null||!gripL&&!gripR){Release();return;}
+            if(presenter!=null&&(!presenter.Ready||!motion.ContentReady||!motion.requested||motion.MenuSuspended)){Release();return;}
+            // A mixed-region second hand was never admitted as a scaling partner.
+            // It cannot inherit the first hand's region simply by remaining held.
+            if(one&&activeLeft&&activeRight&&leftRegion!=rightRegion&&(primaryLeft?!gripL:!gripR)){
+                rejectedHeldLeft|=gripL;rejectedHeldRight|=gripR;Release();return;
             }
-            else if(rimGrab){var angle=Vector3.SignedAngle(Vector3.ProjectOnPlane(handStart+rimHandOffset-centerStart,Vector3.up),Vector3.ProjectOnPlane(center+rimHandOffset-centerStart,Vector3.up),Vector3.up);motion.targetYaw=yawStart+angle;motion.LayoutYaw=layoutYawStart+angle;motion.targetPosition=centerStart+Quaternion.Euler(0,angle,0)*(rootStart-centerStart);}
-            one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;mapBase?.SetInteraction(Hovered,true);
+            // A same-region partner remains admitted when the other hand releases.
+            // A different new hand without overlap starts its own capture instead.
+            if(one&&two&&gripL!=gripR)primaryLeft=gripL;
+            else if(one&&!two&&(primaryLeft?!gripL:!gripR))Release();
+            var spatial=Spatial;bool starting=!one;
+            if(gripL&&!activeLeft)leftRegion=RegionAt(selectedPoint??l,selectedRim);
+            if(gripR&&!activeRight)rightRegion=RegionAt(selectedPoint??r,selectedRim);
+            if(starting){primaryLeft=gripL;capturedRegion=primaryLeft?leftRegion:rightRegion;capturedSession=presenter?.Session;capturedGeneration=presenter?.Session?.SourceGeneration??-1;capturedRequest=presenter?.SourcePresentationRequest??-1;}
+            bool both=gripL&&gripR&&leftRegion==rightRegion;
+            var center=both?(l+r)*.5f:gripL&&(!gripR||primaryLeft)?l:r;
+            if(starting||two!=both||activeLeft!=gripL||activeRight!=gripR){
+                spatial.SetPreview(capturedRegion,0);if(mapBase!=null)mapBase.ScaleGatePreview=0;
+                scaleUnlocked=detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;
+                anchor=center;rootStart=spatial.PlatformCenter;contentOffsetStart=spatial.ContentOffset;
+                platformYawStart=spatial.PlatformYaw;contentYawStart=spatial.ContentYaw;
+                pairStart=r-l;scaleStart=spatial.ContentScale;radiusStart=spatial.RadiusMultiplier;
+            }
+            var delta=center-anchor;
+            if(capturedRegion==WorkspaceGrabRegion.Edge)spatial.SetPlatformPose(rootStart+delta,platformYawStart);
+            else spatial.SetContentPose(contentOffsetStart+Quaternion.Inverse(Quaternion.Euler(0,platformYawStart,0))*Vector3.ProjectOnPlane(delta,Vector3.up),contentYawStart);
+            bool scaled=false;
+            if(both&&pairStart.magnitude>.005f){
+                float separation=Vector3.Distance(l,r),change=separation-pairStart.magnitude;
+                if(!scaleUnlocked&&Mathf.Abs(change)>=.05f){scaleUnlocked=true;crossedGate=pairStart.magnitude+Mathf.Sign(change)*.05f;}
+                float preview=scaleUnlocked?0:.08f*Mathf.Sign(change)*Mathf.SmoothStep(0,1,Mathf.Abs(change)/.04f);
+                if(mapBase!=null)mapBase.ScaleGatePreview=preview;spatial.SetPreview(capturedRegion,preview);
+                float yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
+                float dt=Mathf.Max(.0001f,Time.unscaledDeltaTime),step=Mathf.DeltaAngle(lastPairAngle,yaw);lastPairAngle=yaw;
+                rotationVelocity=Mathf.Lerp(rotationVelocity,step/dt,1-Mathf.Exp(-dt/.09f));filteredRotation+=step*Mathf.Lerp(.25f,1,Mathf.SmoothStep(0,1,(Mathf.Abs(rotationVelocity)-5)/40));
+                if(capturedRegion==WorkspaceGrabRegion.Edge)spatial.SetPlatformPose(rootStart+delta,platformYawStart+filteredRotation);
+                else spatial.SetContentPose(spatial.ContentOffset,contentYawStart+filteredRotation);
+                if(scaleUnlocked){
+                    float travel=(separation-crossedGate)/pairStart.magnitude;
+                    if(capturedRegion==WorkspaceGrabRegion.Edge){float before=spatial.RadiusMultiplier;spatial.SetRadiusMultiplier(radiusStart*Mathf.Max(.001f,1+travel));scaled=!Mathf.Approximately(before,spatial.RadiusMultiplier);}
+                    else{
+                        float actual=separation;
+                        var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
+                        if(TrueSizeScale.HasValue){
+                            float Integral(float value)=>value<=1?value:1+2f/3*(Mathf.Pow(value,1.5f)-1);
+                            float boundary=crossedGate+pairStart.magnitude*(Integral(TrueSizeScale.Value/reference)-Integral(scaleStart/reference));
+                            if(!detentReady){trueSizeDetent.Reset(crossedGate,boundary);detentReady=true;}
+                            actual=trueSizeDetent.Apply(separation,boundary,pairStart.magnitude*.02f);
+                            if(trueSizeDetent.Holding)spatial.SetPreview(capturedRegion,.08f);
+                        }
+                        float minimum=minScale>0?minScale:Mathf.Min(motion.theme.grabMinScale,scaleStart*.2f),maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;
+                        float before=spatial.ContentScale;spatial.SetContentScale(Mathf.Clamp(reference*ScaleCurve(scaleStart/reference,(actual-crossedGate)/pairStart.magnitude),minimum,maximum));scaled=!Mathf.Approximately(before,spatial.ContentScale);
+                    }
+                }
+            }
+            spatial.AcceptInteraction();one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;spatial.ApplyRequested(motion);mapBase?.SetInteraction(Hovered,true);
+            if(starting){if(presenter?.Onboarding?.Running!=true)presenter?.AssistantNarrator?.UserInteraction();GrabStarted?.Invoke();}
+            if(scaled)ScaleStarted?.Invoke();
         }
         internal Ray ControllerRay(InputDevice device,Vector3 gripPosition,Quaternion gripRotation)
         {
@@ -152,18 +203,22 @@ namespace RerunXR.Presentation
         {
             return (float)RerunXR.Client.GrabMath.SoftLimit(value,min,max,resistance);
         }
+        public void InvalidateSourceCapture()
+        {
+            rejectedHeldLeft|=activeLeft;rejectedHeldRight|=activeRight;
+            bool pointerWasCaptured=pointerWorkspaceCaptured;
+            var router=presenter!=null?presenter.GetComponent<TimelinePointerInput>():null;
+            Release();
+            if(router!=null&&(pointerWasCaptured||router.LastHeld))router.RequireInputRelease();
+        }
         public void Release()
         {
             if(mapBase!=null)mapBase.ScaleGatePreview=0;
             if(motion==null)return;
+            motion.SpatialPresentation?.SetPreview(capturedRegion,0);
             EndPointerWorkspaceGrab();
             if(grabbedPanel!=null){grabbedPanel.EndGrab();grabbedPanel=null;}
             var grabbed=one;
-            if(grabbed)
-            {
-                var minimum=minScale>0?minScale:Mathf.Min(motion.theme.grabMinScale,scaleStart*.2f);var maximum=maxScale>0?maxScale:motion.theme.grabMaxScale;
-                motion.targetScale=Mathf.Clamp(motion.targetScale,minimum,maximum);
-            }
             one=two=activeLeft=activeRight=motion.manipulating=false;
             if(grabbed)Released?.Invoke();
         }

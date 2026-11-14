@@ -25,6 +25,11 @@ namespace RerunXR.Presentation
         readonly Dictionary<uint,ViewContext> contexts=new Dictionary<uint,ViewContext>();
         WorkspacePresenter owner;Camera renderCamera;BlueprintLayout layout;uint? hero,current;
         Mesh grid;Material gridMaterial,backgroundMaterial;
+        enum GeometryPass { Hero,RecordedView,LookThrough }
+        bool heroPrepared;
+        int heroPreparedFrame=-1;
+        public bool SubmittingGeometry {get;private set;}
+        public WorkspaceCircleClipSnapshot SubmissionClip {get;private set;}
         public Camera CurrentCamera=>cameraPass?lookCamera:Offscreen?renderCamera:owner?.points.view;
         public bool Offscreen=>current.HasValue;
         public uint? HeroView=>hero;
@@ -33,6 +38,42 @@ namespace RerunXR.Presentation
         public int CompletedPasses{get;private set;}
         public bool TryTarget(uint viewId,out RenderTexture target){target=views.TryGetValue(viewId,out var view)?view.Target:null;return target!=null;}
         public void Initialize(WorkspacePresenter presenter){owner=presenter;}
+        void OnEnable(){RenderPipelineManager.beginCameraRendering+=BeginCamera;RenderPipelineManager.endCameraRendering+=EndCamera;Camera.onPreCull+=BeforeBuiltinCamera;Camera.onPostRender+=AfterBuiltinCamera;}
+        void OnDisable(){RenderPipelineManager.beginCameraRendering-=BeginCamera;RenderPipelineManager.endCameraRendering-=EndCamera;Camera.onPreCull-=BeforeBuiltinCamera;Camera.onPostRender-=AfterBuiltinCamera;heroPrepared=false;}
+        void BeginCamera(ScriptableRenderContext context,Camera camera){PrepareHero(camera);}
+        void EndCamera(ScriptableRenderContext context,Camera camera){FinishHero(camera);}
+        void BeforeBuiltinCamera(Camera camera){if(GraphicsSettings.currentRenderPipeline==null)PrepareHero(camera);}
+        void AfterBuiltinCamera(Camera camera){if(GraphicsSettings.currentRenderPipeline==null)FinishHero(camera);}
+        void PrepareHero(Camera camera)
+        {
+            if(owner==null||camera!=owner.view||Offscreen||heroPrepared&&heroPreparedFrame==Time.frameCount)return;
+            owner.RenderSpatialPresentation();
+        }
+        void FinishHero(Camera camera){if(owner!=null&&camera==owner.view)heroPrepared=false;}
+        /// <summary>Submit the hero at its final presentation pose. Manual captures and
+        /// the production camera callback use this same operation, once per camera render.</summary>
+        public void SubmitHero()
+        {
+            if(owner==null||owner.motion==null||Offscreen||heroPrepared&&heroPreparedFrame==Time.frameCount)return;
+            heroPrepared=true;heroPreparedFrame=Time.frameCount;
+            if(owner.motion.OpeningHeld||!owner.motion.ContentReady){owner.volumes?.LowResolutionDraws.Clear();return;}
+            SubmitGeometry(hero??0,owner.view,GeometryPass.Hero);
+        }
+        void SubmitGeometry(uint viewId,Camera camera,GeometryPass pass)
+        {
+            SubmissionClip=Offscreen?default:owner.SpatialPresentation?.PresentedClip??default;
+            SubmittingGeometry=true;
+            try{
+                if(pass==GeometryPass.Hero)owner.UpdateCameraMarkers();
+                owner.depths?.RenderPass();owner.volumes?.RenderPass();owner.splats?.RenderPass();owner.points?.RenderPass();owner.lines?.RenderPass();owner.meshes?.RenderPass();owner.instances?.RenderPass();owner.grids?.RenderPass();owner.voxels?.RenderPass();
+                // Calibrated look-through deliberately excludes its own image plane;
+                // it also must not consume an HMD pick queued for the same hero view ID.
+                if(pass!=GeometryPass.LookThrough){owner.images?.RenderSpatialPass();owner.videos?.RenderSpatialPass();}
+                owner.labels?.RenderPass();owner.GoalMarker?.RenderPass();
+                if(pass==GeometryPass.Hero)owner.selection?.RenderPass();
+                if(pass!=GeometryPass.LookThrough)owner.picking?.RenderPreparedView(viewId,camera);
+            }finally{SubmittingGeometry=false;}
+        }
         public void SetScene(BlueprintLayout value,IEnumerable<SceneEntity> entities)
         {
             layout=value;contexts.Clear();var list=entities.ToArray();
@@ -109,8 +150,8 @@ namespace RerunXR.Presentation
                 var extent=first?1:Mathf.Max(.001f,Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z)));view.FitFromView=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center);view.Matrix=view.FitFromView*basis;view.GridMatrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*(view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates));var gridAxes=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates);view.GridCenter=gridAxes.inverse.MultiplyPoint3x4(fitted.center);
                 renderCamera.transform.SetPositionAndRotation(new Vector3(2,1.6f,-3),Quaternion.LookRotation(new Vector3(-2,-1.6f,3),Vector3.up));renderCamera.targetTexture=view.Target;renderCamera.backgroundColor=Background(view.Definition.Settings);
                 current=id;
-                try{owner.depths.RenderPass();owner.volumes?.RenderPass();owner.splats?.RenderPass();owner.points.RenderPass();owner.lines.RenderPass();owner.meshes.RenderPass();owner.instances.RenderPass();owner.grids.RenderPass();owner.voxels.RenderPass();owner.images.RenderSpatialPass();owner.videos.RenderSpatialPass();owner.labels.RenderPass();owner.GoalMarker?.RenderPass();owner.picking?.RenderPreparedView(id,renderCamera);DrawBackground(view);DrawGrid(view);renderCamera.Render();CompletedPasses++;}
-                finally{current=null;renderCamera.targetTexture=null;owner.labels.RenderPass();owner.images.RenderSpatialPass();}
+                try{SubmitGeometry(id,renderCamera,GeometryPass.RecordedView);DrawBackground(view);DrawGrid(view);renderCamera.Render();CompletedPasses++;}
+                finally{current=null;renderCamera.targetTexture=null;}
             }
         }
         static Color Background(JObject settings){var style=new RecordedViewStyle(settings);return style.BackgroundKind==0?style.Background.linear:RecordedViewStyle.Gradient(style.BackgroundKind,new Vector3(-2,-1.6f,3));}

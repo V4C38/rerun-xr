@@ -20,7 +20,7 @@ namespace RerunXR.Presentation
             JObject Child(uint id)=>new JObject{{"view_id",id},{"share",1}};
             JObject Group(uint id,string kind,JArray children)=>new JObject{{"container_id",id},{"kind",kind},{"children",children},{"visible",true}};
             value["containers"]=new JArray(Group(1000,"Horizontal",new JArray(new JObject{{"container_id",1001},{"share",1}},Child(2),new JObject{{"container_id",1002},{"share",1}})),Group(1001,"Vertical",new JArray(Child(1),Child(0))),Group(1002,"Vertical",new JArray(Child(4))));
-            value["xr_camera_stack"]=new JArray(DerivedPosePlot.ViewId);value["root_container"]=1000;value["active_views"]=new JArray(0,1,2,4);arkitBlueprint=value;return value;
+            value["root_container"]=1000;value["active_views"]=new JArray(0,1,2,4);arkitBlueprint=value;return value;
         }
         SceneEntity[] PresentationEntities(){
             var entities=Session.Scene.Representations.ToList();if(arkitPosePlot==null)return entities.ToArray();

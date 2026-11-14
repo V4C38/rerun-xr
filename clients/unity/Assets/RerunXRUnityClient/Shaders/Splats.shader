@@ -18,6 +18,7 @@ Shader "RerunXR/Splats"
    #pragma multi_compile _ STEREO_INSTANCING_ON STEREO_MULTIVIEW_ON
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    #include "SplatProjection.hlsl"
+   #include "WorkspaceCircleClip.hlsl"
    StructuredBuffer<uint2> _SplatSorted;
    float _Opacity;
    struct Attributes{uint vertexID:SV_VertexID;UNITY_VERTEX_INPUT_INSTANCE_ID};
@@ -33,7 +34,7 @@ Shader "RerunXR/Splats"
    }
    half4 Frag(Varyings i):SV_Target
    {
-    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);float alpha=SplatAlpha(i.color,i.conic,i.offset)*_Opacity;return float4(i.color.rgb*alpha,alpha);
+    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);RerunClipCircleFragment(i.positionCS,i.positionCS.z);float alpha=SplatAlpha(i.color,i.conic,i.offset)*_Opacity;return float4(i.color.rgb*alpha,alpha);
    }
    ENDHLSL
   }

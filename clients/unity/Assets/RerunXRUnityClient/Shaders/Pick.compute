@@ -7,6 +7,8 @@
 #pragma target 4.5
 #include "DepthProjection.hlsl"
 #include "PinnedColormaps.hlsl"
+#define RERUN_CIRCLE_COMPUTE 1
+#include "WorkspaceCircleClip.hlsl"
 
 // All render-space distances are metres in Unity world. Returned position is in
 // recording root; the owner resolves view.space_origin only after stale checks.
@@ -37,7 +39,7 @@ PickCandidate Sphere(float3 center,float radius,uint index)
     float3 oc=_RayOrigin-center;float b=dot(oc,_RayDirection),c=dot(oc,oc)-radius*radius;
     float discriminant=b*b-c;if(discriminant<0)return result;
     float t=-b-sqrt(discriminant);if(t<0)t=-b+sqrt(discriminant);
-    if(t<0||t>_MaxDistance)return result;
+    if(t<0||t>_MaxDistance||!RerunCircleContains(_RayOrigin+_RayDirection*t))return result;
     result.distance=t;result.root=mul(_WorldToRoot,float4(_RayOrigin+_RayDirection*t,1)).xyz;
     result.index=index;result.pose=_PoseIndex;result.owner=_OwnerIndex;result.valid=1;return result;
 }
@@ -49,6 +51,12 @@ PickCandidate Disc(float3 center,float radius,uint index)
     float3 hit=_RayOrigin+_RayDirection*t;
     if(t<0||t>_MaxDistance||!InView(hit)||dot(hit-center,hit-center)>radius*radius)return result;
     result.distance=t;result.root=mul(_WorldToRoot,float4(hit,1)).xyz;result.index=index;result.pose=_PoseIndex;result.owner=_OwnerIndex;result.valid=1;return result;
+}
+PickCandidate CircleDisc(float3 center,float radius,uint index)
+{
+    PickCandidate result=Disc(center,radius,index);
+    if(result.valid!=0u&&!RerunCircleContains(_RayOrigin+_RayDirection*result.distance))return Miss();
+    return result;
 }
 void StoreGroup(PickCandidate value,uint local,uint group)
 {
@@ -77,7 +85,7 @@ void Points(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Gro
                 float height=sqrt(max(0,radius*radius-dot(planeHit-center,planeHit-center)));
                 result.distance-=height/dot(_RayDirection,_CameraForward);
                 float3 surfaceHit=_RayOrigin+_RayDirection*result.distance;
-                if(result.distance<0||!InView(surfaceHit))result=Miss();
+                if(result.distance<0||!InView(surfaceHit)||!RerunCircleContains(surfaceHit))result=Miss();
                 else result.root=mul(_WorldToRoot,float4(surfaceHit,1)).xyz;
             }
         }
@@ -88,7 +96,7 @@ PickCandidate Triangle(float3 a,float3 b,float3 c,uint index)
 {
     PickCandidate p=Miss();float3 e1=b-a,e2=c-a,h=cross(_RayDirection,e2);float determinant=dot(e1,h);if(abs(determinant)<1e-12)return p;
     float inverse=1/determinant;float3 s=_RayOrigin-a;float u=inverse*dot(s,h);if(u<0||u>1)return p;float3 q=cross(s,e1);float v=inverse*dot(_RayDirection,q);if(v<0||u+v>1)return p;
-    float t=inverse*dot(e2,q);if(t<0||t>_MaxDistance||!InView(_RayOrigin+_RayDirection*t))return p;p.distance=t;p.root=mul(_WorldToRoot,float4(_RayOrigin+_RayDirection*t,1)).xyz;p.index=index;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;return p;
+    float t=inverse*dot(e2,q);if(t<0||t>_MaxDistance||!InView(_RayOrigin+_RayDirection*t)||!RerunCircleContains(_RayOrigin+_RayDirection*t))return p;p.distance=t;p.root=mul(_WorldToRoot,float4(_RayOrigin+_RayDirection*t,1)).xyz;p.index=index;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;return p;
 }
 // Match the rendered endpoint-offset body, round endpoint/join discs, and
 // optional native axis triangle; never substitute an infinite-width capsule.
@@ -126,8 +134,8 @@ PickCandidate Segment(float3 a,float3 b,float radiusA,float radiusB,uint index)
     }
     PickCandidate first=Triangle(a-offsetA,shaftB-offsetB,shaftB+offsetB,index),second=Triangle(a-offsetA,shaftB+offsetB,a+offsetA,index);
     if(Better(second,first))first=second;if(Better(head,first))first=head;
-    PickCandidate cap=Disc(a,worldA,index);if(Better(cap,first))first=cap;
-    if(_AxisArrows==0u){cap=Disc(b,worldB,index);if(Better(cap,first))first=cap;}
+    PickCandidate cap=CircleDisc(a,worldA,index);if(Better(cap,first))first=cap;
+    if(_AxisArrows==0u){cap=CircleDisc(b,worldB,index);if(Better(cap,first))first=cap;}
     return first;
 }
 [numthreads(256,1,1)]
@@ -152,7 +160,7 @@ void Depth(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Grou
     PickCandidate result=Miss();uint q=tid.x;
     if(q<_SampleCount){uint n=DepthCount(),pixel=q*(n/_SampleCount)+q*(n%_SampleCount)/_SampleCount;float z=DepthValue(pixel);
         float alpha=0;if(z>0&&isfinite(z)){if(_HasSurfaceTexture!=0u)alpha=_SurfaceTexture.SampleLevel(sampler_SurfaceTexture,(DepthSourcePixel(pixel)+.5)/_SourceSize.xy,0).a;else alpha=colormap_linear(_Colormap,saturate((z-_DepthRange.x)/(_DepthRange.y-_DepthRange.x))).a;}
-        if(alpha>0.000001){float3 root=BackprojectDepth(pixel,z);float3 center=mul(_GeometryToWorld,float4(root,1)).xyz;result=Disc(center,_Fill*z/_Intrinsics.y*_RadiusScale,pixel);}
+        if(alpha>0.000001){float3 root=BackprojectDepth(pixel,z);float3 center=mul(_GeometryToWorld,float4(root,1)).xyz;result=CircleDisc(center,_Fill*z/_Intrinsics.y*_RadiusScale,pixel);}
     }
     StoreGroup(result,local,gid.x);
 }
@@ -160,7 +168,7 @@ void Depth(uint3 tid:SV_DispatchThreadID,uint3 gid:SV_GroupID,uint local:SV_Grou
 void Surface()
 {
     float alpha=_SurfaceAlpha;if(_HasSurfaceTexture!=0u)alpha*=_SurfaceTexture.SampleLevel(sampler_SurfaceTexture,_SurfaceUv.xy,0).a;
-    PickCandidate p=Miss();if(alpha>0.000001&&InView(_SurfaceWorld.xyz)){p.root=_SurfaceRoot.xyz;p.distance=_SurfaceDistance;p.index=_Count;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;}_Candidates[_CandidateOffset]=p;
+    PickCandidate p=Miss();if(alpha>0.000001&&InView(_SurfaceWorld.xyz)&&RerunCircleContains(_SurfaceWorld.xyz)){p.root=_SurfaceRoot.xyz;p.distance=_SurfaceDistance;p.index=_Count;p.pose=_PoseIndex;p.owner=_OwnerIndex;p.valid=1;}_Candidates[_CandidateOffset]=p;
 }
 [numthreads(256,1,1)]
 void Reduce(uint local:SV_GroupIndex)

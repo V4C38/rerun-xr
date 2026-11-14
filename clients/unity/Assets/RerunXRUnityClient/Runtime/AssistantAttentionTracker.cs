@@ -76,7 +76,6 @@ namespace RerunXR.Presentation
             uint entity=hit.Key.EntityIndex;
             var lastAnchor=owner.TryAssistantSourceBounds(entity,out var initialBounds)?initialBounds.center:narrator.SpherePosition;
             narrator.SetAnchor(target.Id,()=>{if(owner.TryAssistantSourceBounds(entity,out var bounds))lastAnchor=bounds.center;return lastAnchor;});
-            narrator.SetProtectedSubject(target.Id,()=>owner.TryAssistantSourceBounds(entity,out var bounds)?bounds:new Bounds());
             narrator.UserInteraction(target);
             attention.Observe(Time.realtimeSinceStartupAsDouble,coordinator.Stamp.SourceGeneration,facts,target,AttentionModality.Selection);
         }

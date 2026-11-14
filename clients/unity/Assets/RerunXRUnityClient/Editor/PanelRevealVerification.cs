@@ -1,5 +1,7 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using RerunXR.Presentation;
 using UnityEngine;
@@ -9,6 +11,24 @@ namespace RerunXR.Spikes.Editor
     public static class PanelRevealVerification
     {
         static void Need(bool ok,string message){if(!ok)throw new InvalidOperationException("Panel reveal: "+message);}
+        static Dictionary<uint,Vector3> VerifyCanonicalSeats(RerunTheme theme,bool reverse){
+            var root=new GameObject("Canonical seats proof");var nodes=new Dictionary<uint,GameObject>();
+            try{
+                var workspace=root.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.SetReducedMotion(true);workspace.requested=workspace.ContentReady=true;for(int i=0;i<100;i++)workspace.EvaluateAt(i*.1);
+                var definitions=new[]{new{Id=3u,Class="Depth",Role="depth"},new{Id=4u,Class="TimeSeries",Role="plot"},new{Id=5u,Class="Spatial2D",Role="image"},new{Id=6u,Class="TextDocument",Role="text"},new{Id=7u,Class="EntityTree",Role="entities"}};
+                PanelMotion.SetPreferenceViews(new JObject{["views"]=new JArray(definitions.Select(d=>new JObject{["view_id"]=d.Id,["class"]=d.Class,["name"]=d.Role}))},3);
+                foreach(var d in reverse?definitions.Reverse():definitions){
+                    var node=new GameObject(d.Role,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));node.transform.SetParent(root.transform,false);node.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,d.Role,new Vector2(640,480));nodes.Add(d.Id,node);
+                    PanelMotion.SetViewPersistenceKey(node.transform,d.Id,d.Role);if(d.Id==6)PanelMotion.SetPersistenceKey(node.transform,"overview",PanelSeat.Overview);
+                    var driver=PanelMotion.Apply(node.transform,workspace,Vector3.zero,Quaternion.identity,.001f,true);driver.enabled=false;
+                }
+                foreach(var node in nodes.Values)node.GetComponent<PanelGrabAnchor>().SendMessage("BeforeRender");
+                var facing=Quaternion.Inverse(nodes[3].GetComponent<MotionSystem>().targetRotation);var positions=nodes.ToDictionary(pair=>pair.Key,pair=>facing*(pair.Value.GetComponent<MotionSystem>().targetPosition-workspace.PanelOrigin));
+                Need(Mathf.Abs(positions[3].x)<.001f&&Mathf.Abs(positions[6].x)<.001f&&positions[6].y>positions[3].y,"README and primary image must be the two centered windows");
+                Need(positions[7].x<-.1f&&positions[4].x>.1f&&positions[5].x>.1f,"entity browser must be left and all auxiliary data, including other images, right");
+                return positions;
+            }finally{PanelMotion.SetPreferenceViews(null);UnityEngine.Object.DestroyImmediate(root);}
+        }
         public static void Verify(RerunTheme theme){
             foreach(bool childCanvas in new[]{false,true}){
                 var root=childCanvas?new GameObject("Timeline reveal proof"):new GameObject("Panel reveal proof",typeof(RectTransform));
@@ -65,18 +85,12 @@ namespace RerunXR.Spikes.Editor
                 preview.Pointer(ray,true,bounds,previewHead.transform);Need(preview.Captured,"preview did not capture");float before=preview.Yaw;ray.origin+=Vector3.right*.1f;preview.Pointer(ray,true,bounds,previewHead.transform);for(int i=0;i<30;i++)preview.Advance(1f/30);Need(Mathf.Abs(Mathf.DeltaAngle(before,preview.Yaw))>10,"preview drag did not rotate");
                 preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Pointer(new Ray(Vector3.zero,Vector3.left),false,bounds,previewHead.transform);preview.Advance(.25f);Need(!preview.Captured&&Mathf.Abs(preview.HoverScale-1)<.00001f,"preview release did not restore hover scale");
             }finally{UnityEngine.Object.DestroyImmediate(previewHead);}
-            var stackRoot=new GameObject("Camera stack proof");
-            try{
-                var workspace=stackRoot.AddComponent<MotionSystem>();workspace.enabled=false;workspace.theme=theme;workspace.requested=workspace.ContentReady=true;for(int i=0;i<100;i++)workspace.EvaluateAt(i*.1);
-                PanelMotion.SetPreferenceViews(JObject.Parse("{\"views\":[{\"view_id\":3,\"class\":\"Depth\",\"name\":\"Depth\"},{\"view_id\":4,\"class\":\"TimeSeries\",\"name\":\"Camera position\"}],\"xr_camera_stack\":[3,4]}"));
-                MotionSystem Panel(uint id,string role){var go=new GameObject(role,typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));go.transform.SetParent(stackRoot.transform,false);go.AddComponent<RerunPanelChrome>().Initialize(theme,PanelIcon.Image,role,new Vector2(640,480));PanelMotion.SetViewPersistenceKey(go.transform,id,role);go.GetComponent<PanelGrabAnchor>().SendMessage("OnEnable");var driver=PanelMotion.Apply(go.transform,workspace,Vector3.zero,Quaternion.identity,.001f,true);driver.enabled=false;return driver;}
-                var depth=Panel(3,"depth");var plot=Panel(4,"plot");
-                Need(plot.targetPosition.y>depth.targetPosition.y+.4f,"ARKit plot is not above depth");Need(Mathf.Abs(plot.targetPosition.x-depth.targetPosition.x)<.001f,"ARKit stack columns differ");Need(depth.targetPosition.magnitude>.9f,"first panel target still starts at the circle center");
-            }finally{foreach(var anchor in stackRoot.GetComponentsInChildren<PanelGrabAnchor>())anchor.SendMessage("OnDisable");PanelMotion.SetPreferenceViews(null);UnityEngine.Object.DestroyImmediate(stackRoot);}
+            var forwardSeats=VerifyCanonicalSeats(theme,false);var reverseSeats=VerifyCanonicalSeats(theme,true);
+            foreach(var pair in forwardSeats)Need(Vector3.Distance(pair.Value,reverseSeats[pair.Key])<.001f,"panel creation order changed canonical seating");
             Need(Mathf.Abs(theme.hoverIn-.1f)<.0001f&&Mathf.Abs(theme.hoverOut-.075f)<.0001f,"hover timings drifted");
             Need(Mathf.Abs(.08f*theme.modelGatePreviewRatio-.005f)<.00001f,"model preview exceeds half a percent");
             Need(TimelinePanel.PanelSize.x==960,"timeline width drifted");
-            foreach(var action in new[]{TimelinePanel.Control.Previous,TimelinePanel.Control.Next,TimelinePanel.Control.ZoomIn,TimelinePanel.Control.ZoomOut,TimelinePanel.Control.PanLeft,TimelinePanel.Control.PanRight})
+            foreach(var action in new[]{TimelinePanel.Control.Previous,TimelinePanel.Control.Next,TimelinePanel.Control.ZoomIn,TimelinePanel.Control.ZoomOut,TimelinePanel.Control.PanLeft,TimelinePanel.Control.PanRight,TimelinePanel.Control.FitActivity,TimelinePanel.Control.FullRange,TimelinePanel.Control.Views})
                 foreach(var control in TimelinePanel.ControlBounds)Need(control.Key!=action,"removed timeline control remains interactive");
             Debug.Log("RERUN_XR_SHARED_PANEL_REVEAL_PASS");
         }

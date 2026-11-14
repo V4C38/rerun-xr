@@ -50,6 +50,19 @@ namespace RerunXR.Spikes.Editor
             ["metric_labels_expected"]=p.RecordedLabels.Count>0,["available_anchor_paths"]=new JArray(targets.Select(target=>target.Path)),
             ["expected_titles"]=new JArray(targets.Select(target=>target.Text)),["presented_titles"]=new JArray(PresentedLabels(p).Select(feature=>feature.Title)),
             ["presented_count"]=PresentedLabels(p).Length,["camera_panel_titles_instead_of_metric_labels"]=p.ActiveExampleId=="aist",["presented_camera_panel_titles"]=p.ActiveExampleId=="aist"?new JArray(AistPresentedCameraTitles(p)):new JArray()};
+        static JObject LayoutReceipt(WorkspacePresenter p){
+            var windows=PanelWindowController.Windows.Where(w=>w!=null&&!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&w.Target.GetComponent<Canvas>()?.enabled==true&&w.Target.GetComponent<MotionSystem>()?.requested==true&&w.Target.GetComponent<PanelGrabAnchor>()?.PreferenceApplication==PanelMotion.PersistenceScope).ToArray();
+            var primary=windows.Where(w=>w.Target.GetComponent<PanelGrabAnchor>().Seat==PanelSeat.PrimaryImage).ToArray();var overview=windows.Where(w=>w.Target.GetComponent<PanelGrabAnchor>().Seat==PanelSeat.Overview).ToArray();
+            Need(primary.Length==1&&overview.Length==1,"recording must have exactly one primary image and README central window");
+            var facing=Quaternion.Inverse(primary[0].Target.GetComponent<MotionSystem>().targetRotation);var entries=new JArray();
+            foreach(var window in windows){var seat=window.Target.GetComponent<PanelGrabAnchor>().Seat;var local=facing*(window.Target.GetComponent<MotionSystem>().targetPosition-p.motion.PanelOrigin);
+                if(seat==PanelSeat.PrimaryImage||seat==PanelSeat.Overview)Need(Mathf.Abs(local.x)<.01f,"central window moved out of center");
+                else if(seat==PanelSeat.Entities)Need(local.x<-.1f,"entity browser is not left");else Need(local.x>.1f,"auxiliary window is not right");
+                entries.Add(new JObject{["title"]=window.Title,["seat"]=seat.ToString(),["local_x"]=local.x,["local_y"]=local.y});
+            }
+            Need(overview[0].Target.GetComponent<MotionSystem>().targetPosition.y>primary[0].Target.GetComponent<MotionSystem>().targetPosition.y,"README is not above primary image");
+            return new JObject{["primary_view_id"]=p.BundledRecordings.Single(e=>e.Id==p.ActiveExampleId).PrimaryViewId,["center_window_count"]=2,["windows"]=entries};
+        }
         static string CameraSignature(WorkspacePresenter p)=>string.Join(";",p.Session.Scene.Representations.Where(e=>e.kind=="image").Select(e=>string.Join(",",e.blob_ids)));
         static string RobotPose(WorkspacePresenter p)=>JsonConvert.SerializeObject(p.Session.Scene.Representations.Where(e=>(string)e.Parameters["entity_path"]=="/world/go2/body_axes").Select(e=>new{e.pos,e.quat,e.Parameters}));
         static void Update(){if(!SessionState.GetBool(Active,false)||!EditorApplication.isPlaying)return;try{
@@ -77,7 +90,7 @@ namespace RerunXR.Spikes.Editor
                 if(seek==0){firstCamera=camera;firstPose=pose;}else if(seek==1){if(source!=4)Need(camera!=firstCamera,"camera pixels did not change at middle cursor");if(source==0)Need(pose!=firstPose,"recorded Go2 pose did not move");}
                 var captureDrawPairs=Go2ReplayVerification.Capture(p,Path.Combine(Output,SixRecordingProof.Ids[source]+"-"+seek+".png"));
                 if(source==0||source==2||source==3||source==5)Need(captureDrawPairs>0,"capture submitted no point draws for "+SixRecordingProof.Ids[source]);
-                samples.Add(new JObject{["fraction"]=Fractions[seek],["cursor"]=p.Session.Timeline.Current.t.ToString(),["manifest_sha256"]=p.LocalPackageIdentity,["camera_signature"]=camera,["robot_pose"]=source==0?pose:null,["capture_point_draw_pairs"]=captureDrawPairs,["capture_production_passes_resubmitted"]=true,["recorded_labels"]=LabelReceipt(p,labelTargets)});
+                samples.Add(new JObject{["fraction"]=Fractions[seek],["cursor"]=p.Session.Timeline.Current.t.ToString(),["manifest_sha256"]=p.LocalPackageIdentity,["camera_signature"]=camera,["robot_pose"]=source==0?pose:null,["capture_point_draw_pairs"]=captureDrawPairs,["capture_production_passes_resubmitted"]=true,["recorded_labels"]=LabelReceipt(p,labelTargets),["layout"]=LayoutReceipt(p)});
                 if(++seek<Fractions.Length){stage=2;return;}
                 if(source==4){stage=6;return;}
                 playingCursor=p.Session.Timeline.Current.t;advanced=false;operation=p.Session.SetPlayingAsync(true,CancellationToken.None);playingAt=EditorApplication.timeSinceStartup;stage=4;return;

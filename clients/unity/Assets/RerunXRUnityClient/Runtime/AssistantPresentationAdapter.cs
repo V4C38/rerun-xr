@@ -119,7 +119,6 @@ namespace RerunXR.Presentation
                     if(admitted)
                     {
                         narrator.SetAnchor(regionRef,()=>owner.TryAssistantRegionBounds(viewId,out var bounds)?bounds.center:owner.view.transform.position+owner.view.transform.forward);
-                        narrator.SetProtectedSubject(regionRef,()=>owner.TryAssistantRegionBounds(viewId,out var bounds)?bounds:new Bounds());
                         shown=await owner.AssistantWaitForFrame(()=>owner.AssistantRegionPresented(viewId),()=>context.IsCurrent,cancellation);
                     }
                     if(shown){regionViews[regionRef]=viewId;displayedRegions.Add(new AssistantMemoryItem(focus,number,names[number-1]));pendingGroups[request.ActionId]=displayedRegions.ToArray();}
@@ -139,7 +138,6 @@ namespace RerunXR.Presentation
                 }
                 if(groupSources.Count==0||!context.TryFocus(groupItems[0].Target)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
                 var first=groupSources[0];narrator.SetAnchor(groupItems[0].Target.Id,()=>owner.TryAssistantSourceBounds(first.Entity,out var bounds)?bounds.center:owner.view.transform.position+owner.view.transform.forward);
-                narrator.SetProtectedSubject(groupItems[0].Target.Id,()=>owner.TryAssistantSourceBounds(first.Entity,out var bounds)?bounds:new Bounds());
                 string[] viewIds;bool admitted;
                 try{admitted=owner.ShowAssistantHighlightGroup(groupSources.Select(s=>s.Entity).ToArray(),groupItems.Select(i=>i.Target.Label).ToArray(),colors.Take(groupItems.Count).ToArray(),out viewIds);}
                 catch{owner.ClearAssistantHighlightGroup();throw;}
@@ -152,7 +150,6 @@ namespace RerunXR.Presentation
                 if(request.Kind==AssistantPresentationKind.HighlightSource&&!owner.AssistantBoundsInView(bounds))throw new NotSupportedException("Source is outside the current view; focus it before highlighting");
                 var focus=new AssistantFocus(request.Reference,source.Label,AssistantTargetKind.Entity,evidenceId:request.Reference);
                 narrator.SetAnchor(focus.Id,()=>owner.TryAssistantSourceBounds(source.Entity,out var current)?current.center:bounds.center);
-                narrator.SetProtectedSubject(focus.Id,()=>owner.TryAssistantSourceBounds(source.Entity,out var current)?current:bounds);
                 if(!context.TryFocus(focus)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
                 if(request.Kind==AssistantPresentationKind.FocusSource)owner.FocusEntity(key);else owner.SetSelection(key);
                 shown=await owner.AssistantWaitForFrame(()=>owner.Ready&&owner.SelectedEntity.HasValue&&owner.SelectedEntity.Value.Equals(key)&&owner.WorkspacePanels.SourceVisible(source.Entity)&&owner.TryAssistantSourceBounds(source.Entity,out var presentedBounds)&&owner.AssistantBoundsInView(presentedBounds),()=>context.IsCurrent,cancellation);

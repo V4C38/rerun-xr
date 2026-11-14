@@ -24,7 +24,7 @@ namespace RerunXR.Presentation
         public bool AdaptiveQuality=true;
         public static readonly List<VolumeRenderer> Active=new();
         public readonly List<LowDraw> LowResolutionDraws=new();
-        public sealed class LowDraw {public Mesh Mesh=null!;public Material Material=null!;public MaterialPropertyBlock Properties=null!;public Camera? Camera;public int Layer;}
+        public sealed class LowDraw {public Mesh Mesh=null!;public Material Material=null!;public MaterialPropertyBlock Properties=null!;public Camera? Camera;public int Layer;public Matrix4x4 WorldFromVolume=Matrix4x4.identity;public WorkspaceCircleClipSnapshot Clip;}
         public float ResolutionScale {get;private set;}=1;
         void OnEnable(){if(!Active.Contains(this))Active.Add(this);}
 
@@ -90,7 +90,7 @@ namespace RerunXR.Presentation
         public IEnumerable<ulong> RequiredBlobIds=>Visible.Select(v=>v.Blob).Concat(pending.Values.Select(v=>v.Blob)).Distinct();
         public void Initialize(VolumeResidency residency)
         {
-            Residency=residency;cube=CreateCube();ownedMaterial=Instantiate(material);material=ownedMaterial;
+            Residency=residency;cube=CreateCube();ownedMaterial=Instantiate(material);ownedMaterial.enableInstancing=true;material=ownedMaterial;
         }
         public void InvalidateScene()=>Revision=-1;
         public void SetScene(IEnumerable<SceneEntity> entities,long revision)
@@ -171,7 +171,7 @@ namespace RerunXR.Presentation
                 if(!failed.Contains(pair.Value.Blob)&&!pending.ContainsKey(pair.Key)&&!Visible.Any(v=>v.Entity.Key.Equals(pair.Key)&&v.Blob==pair.Value.Blob))pending[pair.Key]=pair.Value;
             Residency.Retain(RequiredBlobIds);return uploaded;
         }
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points==null||points.SpatialViews==null){if(!PresentationTime.Capturing)RenderPass();}}
         public void RenderPass()
         {
             if(!isActiveAndEnabled){LowResolutionDraws.Clear();return;}
@@ -188,11 +188,11 @@ namespace RerunXR.Presentation
                 var drawMaterial=material;
                 if(UnityEngine.XR.XRSettings.isDeviceActive&&resource.Tile.Colormap<10){
                     transferLookup??=new VolumeTransferLookup();
-                    if(fastMaterial==null){fastMaterial=new Material(material);fastMaterial.EnableKeyword("VOLUME_FAST_TRANSFER");}
+                    if(fastMaterial==null){fastMaterial=new Material(material){enableInstancing=true};fastMaterial.EnableKeyword("VOLUME_FAST_TRANSFER");}
                     drawMaterial=fastMaterial;
                 }
-                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));BindHeightClip(properties,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);
-                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(AdaptiveVolumeFeature.Available){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=drawMaterial,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer});}
+                var properties=Properties(volume.Entity.Key);Bind(properties,resource,matrix,motion.Opacity,AdaptiveQuality&&(Manipulating||motion.manipulating));BindHeightClip(properties,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);points.BindCircleClip(properties,RenderCamera);
+                properties.SetInteger("_MaximumSteps",adaptiveSteps);properties.SetFloat("_VolumeRenderResolution",ResolutionScale);if(AdaptiveVolumeFeature.Available){var key=(volume.Entity.Key,camera);if(!lowProperties.TryGetValue(key,out var low)){low=propertyPool.Count>0?propertyPool.Pop():new MaterialPropertyBlock();lowProperties.Add(key,low);}Bind(low,resource,matrix,motion.Opacity,false);BindHeightClip(low,matrix,VisibleHeightFractionProvider?.Invoke(volume.Entity.Key)??1);points.BindCircleClip(low,RenderCamera);low.SetInteger("_MaximumSteps",adaptiveSteps);low.SetFloat("_VolumeRenderResolution",ResolutionScale);LowResolutionDraws.Add(new LowDraw{Mesh=cube!,Material=drawMaterial,Properties=low,Camera=camera,Layer=RenderCamera!=null?RenderLayer:points.DrawLayer,WorldFromVolume=matrix,Clip=points.CaptureCircleClip(RenderCamera)});}
                 if(transferLookup!=null){properties.SetTexture("_VolumeTransfer",transferLookup.Texture);if(lowProperties.TryGetValue((volume.Entity.Key,camera),out var transferLow))transferLow.SetTexture("_VolumeTransfer",transferLookup.Texture);}
                 var bounds=new Bounds(matrix.MultiplyPoint3x4(Vector3.zero),Vector3.zero);
                 for(var corner=1;corner<8;corner++)bounds.Encapsulate(matrix.MultiplyPoint3x4(new Vector3(corner&1,(corner>>1)&1,(corner>>2)&1)));

@@ -63,7 +63,7 @@ namespace RerunXR.Presentation
         Material opaqueMaterial;
         void Awake() {opaqueMaterial=new Material(Resources.Load<Shader>("MeshesOpaque")){enableInstancing=true}; material=material==null?new Material(Shader.Find("RerunXR/Meshes")):Instantiate(material);material.enableInstancing=true; }
         void UpdateMembership(){visibleMembership.Clear();foreach(var id in Visible)visibleMembership.Add(id);}
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             LastRenderedDraws=0;
@@ -85,6 +85,7 @@ namespace RerunXR.Presentation
                 if(resource.Tile.TextureBlobId!=0&&texture==null)continue;
                 var source=draw.Source;var posed=source.Poses!=null;
                 BindDraw(draw.Properties,resource,texture,scene*(posed?Matrix(source.Poses.RootFromGeometry):draw.RootFromMesh),motion.Opacity,Mirrored(scene));
+                points.BindCircleClip(draw.Properties);
                 draw.Properties.SetInteger("_PoseEnabled",posed?1:0);
                 draw.Properties.SetMatrix("_GeometryFromMesh",posed?Matrix(source.GeometryFromMesh):Matrix4x4.identity);
                 InstancePoseResources.Bind(draw.Properties,points.PoseResources,pose);

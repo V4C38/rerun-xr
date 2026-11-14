@@ -6,6 +6,10 @@ plot GPU comparisons, movable-window interactions, foreground menu rendering,
 and an Android build with retained-feature package guards and the 500 MiB cap.
 Build changes to scene/settings are restored from an exact source snapshot.
 Evidence is written to external `Builds/ui-audit`; screenshots require inspection.
+Private user-review builds with live voice use `scripts/dev run -- python3
+scripts/verify-ui.py --android --private-voice`. This mode requires the configured
+local credential, verifies its packaged resource and runs an uncached live voice
+chain; public CI and public APKs remain credential-free.
 Empty-panel renders establish layout, not populated-data acceptance. Library
 fixtures use synthetic metadata to test ordering; APK guards independently check
 the four real bundled archives.
@@ -40,6 +44,17 @@ font, surface and header sources. External Back belongs to
 `PanelWindowController`, alongside pin/minimize/close, with distance-aware visual
 and hit sizes. Controls use the same rectangles for rendering and input.
 Menus no longer scale all their content rectangles after creating their labels.
+
+Default recording-window seating has one rule in every layout: the designated
+primary recorded camera/image is centered, with the README directly above it;
+the recorded-entities browser is on the left, and every auxiliary window is on
+the right. Presentation metadata selects the primary view, and stable view
+identities determine auxiliary ordering. Tabs, camera stacks, asynchronous
+creation and source switching must not override these seats. Opening/resetting
+uses this rule; intentional manual placement remains available, and pin/reset
+restores the canonical seat. Missing recorded imagery does not create a
+substitute image. Original blueprint rectangles remain available to scientific
+offscreen views rather than deciding these world-space seats.
 
 Resize floors use 0.35 degree text em height at 0.7 m with a half-default lower
 bound. Saved scales are clamped on restoration. Wrist controls render after the

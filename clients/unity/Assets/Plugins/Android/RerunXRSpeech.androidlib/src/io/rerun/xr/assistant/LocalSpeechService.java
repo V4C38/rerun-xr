@@ -77,7 +77,7 @@ public final class LocalSpeechService extends Service {
         }finally{try{if(noise!=null)noise.release();}finally{release(input);}}
         // The microphone is already released before any terminal event can trigger TTS.
         if(!current(identity,id))return;
-        if(!gate.hasSpeech()){emit(identity,"input_empty",id,null);return;}
+        if(!gate.hasSpeech()){send(event(identity,"input_empty",id).put("samples",pcm.size()/2).put("speech_frames",gate.speechFrames()).put("has_speech",false));return;}
         File directory=new File(getCacheDir(),"assistant-speech");if(!directory.isDirectory()&&!directory.mkdirs())throw new IllegalStateException("Capture cache unavailable");
         File output=new File(directory,"capture-"+id+".wav");byte[] values=pcm.toByteArray();writeWave(output,values,rate);
         if(!current(identity,id)){output.delete();return;}

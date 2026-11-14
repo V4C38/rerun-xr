@@ -26,7 +26,7 @@ namespace RerunXR.Presentation
         sealed class Source
         {
             public VideoStreamConfiguration Config;public IVideoDecoder Decoder;public DecodedVideoFrame Future,Pending;
-            public Texture2D Y,UV;public Material Material,PlaneMaterial;public long PresentedPts;public bool Presented;public bool Known;public int Matrix,Range;
+            public Texture2D Y,UV;public Material Material,PlaneMaterial;public MaterialPropertyBlock PlaneProperties;public long PresentedPts;public bool Presented;public bool Known;public int Matrix,Range;
         }
         sealed class Panel{public ImageLayerPresenter Layers;public SceneEntity OverlayIdentity;public SceneEntity Entity;public Canvas Canvas;public CanvasGroup Group;public RerunPanelChrome Chrome;public RawImage Pixels;}
         readonly Dictionary<uint,Source> sources=new Dictionary<uint,Source>();readonly Dictionary<PresentationKey,Panel> panels=new Dictionary<PresentationKey,Panel>();readonly Dictionary<uint,Rect> rectangles=new Dictionary<uint,Rect>();
@@ -128,7 +128,7 @@ namespace RerunXR.Presentation
         }
         void LateUpdate()
         {
-            Pump();RenderSpatialPass();var order=0;foreach(var panel in panels.Values.OrderBy(panel=>panel.Entity.view_id).ThenBy(panel=>panel.Entity.entity_idx))
+            Pump();if(points?.SpatialViews==null)RenderSpatialPass();var order=0;foreach(var panel in panels.Values.OrderBy(panel=>panel.Entity.view_id).ThenBy(panel=>panel.Entity.entity_idx))
             {
                 var source=For(panel);var visible=source!=null&&source.Presented;
                 if(visible&&!Playing){var expected=(long)panel.Entity.Parameters["target_pts"];visible=source.Config.TargetPts==expected&&source.PresentedPts==expected;}var position=new Vector3(0,.35f,0);var scale=.000625f*theme.xrScale;
@@ -143,7 +143,7 @@ namespace RerunXR.Presentation
         public void RenderSpatialPass(){if(points==null||!motion.ContentReady||motion.Visibility==WorkspaceVisibility.Hidden)return;
             foreach(var panel in panels.Values){if(!points.Allows(panel.Entity.view_id)||panel.Entity.Parameters["plane_visible"]?.Value<bool>()==false||panel.Entity.Parameters["image_plane"] is not JArray corners||corners.Count!=4)continue;var source=For(panel);if(source==null||!source.Presented)continue;
                 if(!planes.TryGetValue(panel.Entity.Key,out var mesh)){mesh=new Mesh{name="Native video calibrated plane"};mesh.MarkDynamic();mesh.vertices=new Vector3[4];mesh.uv=new[]{Vector2.up,Vector2.one,Vector2.right,Vector2.zero};mesh.triangles=new[]{0,1,2,0,2,3};planes.Add(panel.Entity.Key,mesh);}
-                for(var i=0;i<4;i++){planeVertices[i]=new Vector3((float)corners[i][0],(float)corners[i][1],(float)corners[i][2]);planeColors[i]=new Color(1,1,1,motion.Opacity);}mesh.vertices=planeVertices;mesh.colors=planeColors;mesh.RecalculateBounds();Graphics.RenderMesh(new RenderParams(source.PlaneMaterial){camera=points.RenderCamera,layer=points.DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off,receiveShadows=false},mesh,0,points.SceneMatrixFor(panel.Entity.view_id));
+                for(var i=0;i<4;i++){planeVertices[i]=new Vector3((float)corners[i][0],(float)corners[i][1],(float)corners[i][2]);planeColors[i]=new Color(1,1,1,motion.Opacity);}mesh.vertices=planeVertices;mesh.colors=planeColors;mesh.RecalculateBounds();source.PlaneProperties??=new MaterialPropertyBlock();points.BindCircleClip(source.PlaneProperties);Graphics.RenderMesh(new RenderParams(source.PlaneMaterial){matProps=source.PlaneProperties,camera=points.RenderCamera,layer=points.DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off,receiveShadows=false},mesh,0,points.SceneMatrixFor(panel.Entity.view_id));
             }
         }
         public void SetViewRect(uint viewId,Rect rectangle)=>rectangles[viewId]=rectangle;

@@ -11,18 +11,19 @@ namespace RerunXR.Presentation
         public static string PersistenceScope="default";
         static readonly Dictionary<uint,PanelGrabAnchor> viewAnchors=new Dictionary<uint,PanelGrabAnchor>();
         public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null&&a.PreferenceApplication==PersistenceScope?a.transform:null;
-        static readonly Dictionary<uint,int> defaultStack=new Dictionary<uint,int>();
+        static uint? primaryView;
         static readonly Dictionary<uint,string> dockGroups=new Dictionary<uint,string>();
         static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
         static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();
         public static int PreferenceKeyCacheCount=>preferenceViewKeys.Count;
-        public static void SetPreferenceViews(JObject blueprint)
+        public static void SetPreferenceViews(JObject blueprint,uint? primaryViewId=null)
         {
-            defaultStack.Clear();if(blueprint?["xr_camera_stack"] is JArray stack)for(int i=0;i<stack.Count;i++)defaultStack[(uint)stack[i]]=i;
+            primaryView=primaryViewId;
             dockGroups.Clear();if(blueprint?["containers"] is JArray containers)foreach(var container in containers.OfType<JObject>())if((string)container["kind"]=="Tabs"&&container["children"] is JArray children)foreach(var child in children.OfType<JObject>())if(child["view_id"]?.Type==JTokenType.Integer&&uint.TryParse(child["view_id"].ToString(),out var grouped))dockGroups[grouped]="tabs:"+container["container_id"];
             if(blueprint==null){viewAnchors.Clear();preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
             preferenceViews.Clear();preferenceViewKeys.Clear();
             if(!(blueprint?["views"]is JArray views))return;if(views.Count>65536)throw new InvalidOperationException("View metadata exceeds preference inventory bound");
+            if(!primaryView.HasValue)primaryView=views.OfType<JObject>().Where(v=>new[]{"Spatial2D","Image","Depth","Video","Tensor"}.Contains((string)v["class"])).OrderBy(v=>(uint)v["view_id"]).Select(v=>(uint?)v["view_id"]).FirstOrDefault();
             foreach(var node in views.OfType<JObject>()){var id=node["view_id"];if(id?.Type==JTokenType.Integer&&uint.TryParse(id.ToString(),out var value))preferenceViews[value]=node;}
         }
         public static void SetViewPersistenceKey(Transform panel,uint viewId,string role,string sourcePath=null,string legacyKey=null)
@@ -36,7 +37,7 @@ namespace RerunXR.Presentation
             var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             if(viewAnchors.Count>=128)viewAnchors.Clear();viewAnchors[viewId]=anchor;
-            anchor.DefaultStack=defaultStack.TryGetValue(viewId,out var stackOrder)?"camera":null;anchor.DefaultStackOrder=stackOrder;
+            anchor.Seat=primaryView==viewId||primaryView.HasValue&&dockGroups.TryGetValue(primaryView.Value,out var primaryDock)&&dockGroups.TryGetValue(viewId,out var viewDock)&&primaryDock==viewDock?PanelSeat.PrimaryImage:preferenceViews.TryGetValue(viewId,out var definition)&&(string)definition["class"]=="EntityTree"?PanelSeat.Entities:PanelSeat.Auxiliary;
             anchor.ContentRole=role;anchor.DockGroup=(role=="image"||role=="depth"||role=="video")&&dockGroups.TryGetValue(viewId,out var group)?group:null;anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
         }
 
@@ -82,7 +83,7 @@ namespace RerunXR.Presentation
             rotation=direction.sqrMagnitude>.000001f?Quaternion.LookRotation(direction,Vector3.up):facing;
         }
 
-        public static void SetPersistenceKey(Transform panel,string key){var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();anchor.SetPersistenceIdentity(PersistenceScope,key);}
+        public static void SetPersistenceKey(Transform panel,string key,PanelSeat seat=PanelSeat.Auxiliary){var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();anchor.Seat=seat;anchor.SetPersistenceIdentity(PersistenceScope,key);}
         public static bool TryTitleHit(Ray ray,out PanelGrabAnchor panel,out float distance)
         {
             panel=null;distance=float.PositiveInfinity;
@@ -92,10 +93,10 @@ namespace RerunXR.Presentation
         /// <summary>Register a panel anchor once; only its MotionSystem subsequently writes its pose.</summary>
         public static MotionSystem Apply(Transform panel,MotionSystem workspace,Vector3 target,Quaternion rotation,float scale,bool visible,int order=0)
         {
-            var identity=panel.GetComponent<PanelGrabAnchor>()?.PreferenceIdentity??"";var chrome=panel.GetComponent<RerunPanelChrome>();
-            if(chrome!=null){float width=chrome.PanelSize.x*.75f;bool image=identity.IndexOf("image",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("video",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("depth",StringComparison.OrdinalIgnoreCase)>=0;bool graph=identity.IndexOf("plot",StringComparison.OrdinalIgnoreCase)>=0||identity.IndexOf("graph",StringComparison.OrdinalIgnoreCase)>=0;if(image)scale=.625f/width;else if(graph)scale=.625f/width;else if(!identity.Contains("overview")&&!identity.Contains("entities"))scale=.6875f/width;}
-            if(identity.Contains("overview")||identity.Contains("entities"))scale*=1.25f;
-            var placement=panel.GetComponent<PanelGrabAnchor>();if(placement!=null&&(placement.ReservedSlot||placement.DefaultStack==null&&(placement.ContentRole=="image"||placement.ContentRole=="video"||placement.ContentRole=="depth")))scale*=1.25f;
+            var placement=panel.GetComponent<PanelGrabAnchor>();var chrome=panel.GetComponent<RerunPanelChrome>();var seat=placement?.Seat??PanelSeat.Auxiliary;
+            if(chrome!=null){float width=chrome.PanelSize.x*.75f;string role=placement?.ContentRole??"";bool image=role=="image"||role=="video"||role=="depth"||role=="depth-right";bool graph=role=="plot"||role=="graph";if(seat==PanelSeat.Overview)scale=.55f/width;else if(seat!=PanelSeat.Entities)scale=(image||graph?.625f:.6875f)/width;}
+            if(seat==PanelSeat.Overview||seat==PanelSeat.Entities)scale*=1.25f;
+            if(seat==PanelSeat.Overview||seat==PanelSeat.PrimaryImage)scale*=1.25f;
             var motion=panel.GetComponent<MotionSystem>();
             var fresh=motion==null;
             if(fresh)motion=panel.gameObject.AddComponent<MotionSystem>();

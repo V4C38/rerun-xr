@@ -575,5 +575,6 @@
   "Original notice": "Original notice",
   "No recording-specific notice was supplied.": "No recording-specific notice was supplied.",
   "Open source": "Open source",
-  "Open licence": "Open licence"
+  "Open licence": "Open licence",
+  "The assistant model provider is unavailable in this build.": "The assistant model provider is unavailable in this build."
 }

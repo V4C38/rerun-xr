@@ -29,8 +29,7 @@ namespace RerunXR.Presentation
         internal string PersistenceKey=>persistenceKey??"";
         internal Vector3 SourcePosition=>sourcePosition;
         internal bool TargetVisible;
-        public bool ReservedSlot;
-        internal string DefaultStack;internal int DefaultStackOrder;
+        public PanelSeat Seat {get;internal set;}
         internal int ExplicitOrder;
         public string PreferenceApplication=>applicationIdentity??"";
         public string PreferenceIdentity=>panelIdentity??"";
@@ -83,7 +82,7 @@ namespace RerunXR.Presentation
         {
             panel="arc-v2:"+panel;
             if(applicationIdentity==application&&panelIdentity==panel)return;
-            ResetFacing();applicationIdentity=application;panelIdentity=panel;persistenceKey=legacyKey;ReloadSavedOffset();if(!standalone)GetComponent<PanelWindowController>()?.Open();
+            ResetFacing();applicationIdentity=application;panelIdentity=panel;persistenceKey=legacyKey;ReloadSavedOffset();
         }
         public void ReloadSavedOffset()
         {

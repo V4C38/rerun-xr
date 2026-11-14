@@ -72,9 +72,9 @@ namespace RerunXR.Presentation
                 var scene=SceneMatrixFor(lookSceneView);var matrix=CameraMatrix(calibration,scene,out var projection);
                 var world=scene*RoboticsMeshRenderer.Matrix(Array.ConvertAll(calibration.RootFromRdf,value=>(double)value));var origin=world.MultiplyPoint3x4(Vector3.zero);var forward=world.MultiplyVector(Vector3.forward);var up=-world.MultiplyVector(Vector3.up);
                 lookCamera.transform.SetPositionAndRotation(origin,Quaternion.LookRotation(forward,up));lookCamera.nearClipPlane=.01f;lookCamera.farClipPlane=1000;lookCamera.worldToCameraMatrix=matrix;lookCamera.projectionMatrix=projection;lookCamera.targetTexture=lookTarget;
-                owner.depths.RenderPass();owner.volumes?.RenderPass();owner.splats?.RenderPass();owner.points.RenderPass();owner.lines.RenderPass();owner.meshes.RenderPass();owner.instances.RenderPass();owner.grids.RenderPass();owner.voxels.RenderPass();owner.labels.RenderPass();owner.GoalMarker?.RenderPass();lookCamera.Render();
+                SubmitGeometry(lookSceneView,lookCamera,GeometryPass.LookThrough);lookCamera.Render();
             }
-            finally{current=null;cameraPass=false;lookCamera.targetTexture=null;owner.labels.RenderPass();}
+            finally{current=null;cameraPass=false;lookCamera.targetTexture=null;}
         }
         public bool LookRaycastDistance(Ray ray,out float distance)
         {

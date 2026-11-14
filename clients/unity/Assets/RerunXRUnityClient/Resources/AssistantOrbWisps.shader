@@ -1,5 +1,5 @@
 Shader "RerunXR/AssistantOrbWisps" {
- Properties { _Envelope("Voice envelope",Range(0,1))=0 _Activity("Activity",Range(0,1))=0 _Visibility("Visibility",Range(0,1))=1 _Motion("Motion",Range(0,1))=1 _Phase("Deterministic presentation phase",Float)=0 }
+ Properties { _Envelope("Voice envelope",Range(0,1))=0 _Activity("Activity",Range(0,1))=0 _Hover("Hover",Range(0,1))=0 _Visibility("Visibility",Range(0,1))=1 _Motion("Motion",Range(0,1))=1 _Phase("Deterministic presentation phase",Float)=0 }
  SubShader { Tags { "RenderPipeline"="UniversalPipeline" "RenderType"="Transparent" "Queue"="Transparent+26" }
  Pass { Name "NarratorOrb" Tags { "LightMode"="NarratorOrb" } ZWrite Off ZTest Always Cull Off Blend SrcAlpha OneMinusSrcAlpha
  HLSLPROGRAM
@@ -8,7 +8,7 @@ Shader "RerunXR/AssistantOrbWisps" {
  #pragma multi_compile_instancing
  #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
  CBUFFER_START(UnityPerMaterial)
- float _Envelope,_Activity,_Visibility,_Motion,_Phase;
+ float _Envelope,_Activity,_Hover,_Visibility,_Motion,_Phase;
  CBUFFER_END
  struct A {float3 p:POSITION;float3 n:NORMAL;float2 uv:TEXCOORD0;half4 color:COLOR;UNITY_VERTEX_INPUT_INSTANCE_ID};
  struct V {float4 p:SV_POSITION;float2 uv:TEXCOORD0;half3 color:COLOR;UNITY_VERTEX_OUTPUT_STEREO};
@@ -23,6 +23,7 @@ Shader "RerunXR/AssistantOrbWisps" {
  float across=i.uv.y*2-1;float edge=pow(saturate(1-across*across),.85);float ends=smoothstep(0,.12,i.uv.x)*smoothstep(0,.14,1-i.uv.x);
  float shimmer=.92+.08*sin(i.uv.x*11-_Phase*.45*_Motion);
  float crossing=pow(saturate(1-abs(i.uv.x*2-1)),3);float3 color=i.color*shimmer+float3(.04,.10,.11)*crossing+_Envelope*.04+_Activity*float3(.09,.12,.13);
+ color=lerp(color,float3(1,1,1),_Hover*.18);
  return half4(color*(1.5+_Activity*.5),edge*ends*(.55+crossing*.13+_Envelope*.10)*_Visibility);}
  ENDHLSL
  }}

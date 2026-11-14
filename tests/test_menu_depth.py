@@ -11,11 +11,14 @@ DEPTH=RESOURCES/'RerunXR/MenuDepth'
 
 
 class MenuDepthAssets(unittest.TestCase):
+    def test_original_official_brand_hero_is_preserved(self):
+        self.assertEqual(hashlib.sha256((RESOURCES/'RerunXR/Brand/MenuHero.jpg').read_bytes()).hexdigest(),'95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504')
+
     def test_original_source_and_depth_pairs_are_current(self):
         manifest=json.loads((DEPTH/'index.json').read_text())
-        expected={'RerunXR/Brand/MenuHero','RerunXR/Examples/go2-moving','RerunXR/Examples/aist','RerunXR/Examples/pandaset','RerunXR/Examples/hocap','RerunXR/Examples/openneuro-mri','RerunXR/Examples/mast3r-slam'}
+        expected={'RerunXR/Examples/go2-moving','RerunXR/Examples/aist','RerunXR/Examples/pandaset','RerunXR/Examples/hocap','RerunXR/Examples/openneuro-mri','RerunXR/Examples/mast3r-slam'}
         self.assertEqual({p['source_resource'] for p in manifest['images']},expected)
-        self.assertEqual(len(manifest['images']),7)
+        self.assertEqual(len(manifest['images']),6)
         self.assertEqual(manifest['model']['name'],'Authored intro mesh rasterizer')
         for item in manifest['images']:
             source=RESOURCES/(item['source_resource']+('.jpg' if item['source_resource'].endswith('MenuHero') else '.png'))

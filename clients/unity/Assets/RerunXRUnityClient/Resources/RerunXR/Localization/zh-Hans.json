@@ -575,5 +575,6 @@
   "Original notice": "原始声明",
   "No recording-specific notice was supplied.": "未提供此录制数据专属的许可声明。",
   "Open source": "打开来源",
-  "Open licence": "打开许可"
+  "Open licence": "打开许可",
+  "The assistant model provider is unavailable in this build.": "此版本中的助手模型服务不可用。"
 }

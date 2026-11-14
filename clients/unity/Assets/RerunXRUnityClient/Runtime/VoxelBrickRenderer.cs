@@ -84,7 +84,7 @@ namespace RerunXR.Presentation
         {
             foreach(var frame in presented.Values){if(frame.Entity.view_id!=viewId||frame.Parameters.Opacity<=0)continue;foreach(var draw in frame.Draws){var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;var tile=resource.Tile;var lo=new Vector3(tile.Min[0],tile.Min[1],tile.Min[2]);var hi=new Vector3(tile.Max[0],tile.Max[1],tile.Max[2]);yield return new PickDraw{Entity=frame.Entity,BlobId=draw.BlobId,Kind=PickPrimitiveKind.Voxel,Mesh=tile,Buffer=resource.Buffer,Count=tile.Indices/3,RootFromGeometry=draw.RootFromBrick,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo)};}}
         }
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             VisibleDrawCount=0;if(points==null||motion==null)return;ApplyResources();
@@ -94,7 +94,7 @@ namespace RerunXR.Presentation
             {
                 if(!points.Allows(frame.Entity.view_id))continue;
                 var resource=points.Residency.Mesh(draw.BlobId);if(resource==null)continue;
-                var matrix=points.SceneMatrixFor(frame.Entity.view_id)*draw.RootFromBrick;draw.Properties.SetBuffer("_Mesh",resource.Buffer);draw.Properties.SetMatrix("_Scene",matrix);draw.Properties.SetFloat("_Opacity",motion.Opacity*frame.Parameters.Opacity);
+                var matrix=points.SceneMatrixFor(frame.Entity.view_id)*draw.RootFromBrick;draw.Properties.SetBuffer("_Mesh",resource.Buffer);draw.Properties.SetMatrix("_Scene",matrix);draw.Properties.SetFloat("_Opacity",motion.Opacity*frame.Parameters.Opacity);points.BindCircleClip(draw.Properties,RenderCamera);
                 Graphics.RenderPrimitives(new RenderParams(material){matProps=draw.Properties,worldBounds=BoundsFor(resource.Tile,matrix),camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer,shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false},MeshTopology.Triangles,resource.Tile.Indices);VisibleDrawCount++;
             }
         }

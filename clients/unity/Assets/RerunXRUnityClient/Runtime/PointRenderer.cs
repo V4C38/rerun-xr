@@ -23,6 +23,15 @@ namespace RerunXR.Presentation
         public bool Allows(uint viewId) => SpatialViews == null || SpatialViews.Allows(viewId);
         public int DrawLayer => SpatialViews != null && SpatialViews.Offscreen ? SpatialViewPresentation.OffscreenLayer : RenderLayer;
         public Matrix4x4 SceneMatrixFor(uint viewId) => SpatialViews == null ? transform.localToWorldMatrix*wireToUnity*Matrix4x4.Translate(-recordingCenter) : SpatialViews.SceneMatrixFor(viewId);
+        public WorkspaceCircleClipSnapshot CaptureCircleClip(Camera cameraOverride=null)
+        {
+            if(cameraOverride!=null&&cameraOverride!=view)return WorkspaceCircleClipSnapshot.Disabled;
+            if(SpatialViews?.SubmittingGeometry==true)return SpatialViews.SubmissionClip;
+            if(SpatialViews?.Offscreen==true)return WorkspaceCircleClipSnapshot.Disabled;
+            return motion?.SpatialPresentation?.PresentedClip??WorkspaceCircleClipSnapshot.Disabled;
+        }
+        public void BindCircleClip(MaterialPropertyBlock block,Camera cameraOverride=null)=>WorkspaceCircleClipBinding.Bind(block,CaptureCircleClip(cameraOverride));
+
         public MotionSystem motion;
         public Matrix4x4 wireToUnity = Matrix4x4.identity;
         public Vector3 recordingCenter;
@@ -216,7 +225,7 @@ namespace RerunXR.Presentation
             if(GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset pipeline)pipeline.renderScale=Mathf.Min(qualityResolutionCeiling,qualityPolicy.ResolutionScale);
             maxVisiblePoints=qualityPolicy.Points;
         }
-        void LateUpdate() { UpdateHeadsetQuality();if(!PresentationTime.Capturing)RenderPass(); }
+        void LateUpdate() { UpdateHeadsetQuality();if(SpatialViews==null&&!PresentationTime.Capturing)RenderPass(); }
         public void RenderPass()
         {
             if(!motion.requested||!motion.ContentReady||!motion.Interactive||motion.manipulating)highlights.ClearHover();
@@ -251,7 +260,7 @@ namespace RerunXR.Presentation
             var highlightTime=Time.realtimeSinceStartupAsDouble;var rimColor=highlightColor.linear;
             foreach(var group in draws){
                 BindLod(group,GroupScene(group),finalize);lod.Dispatch(finalize,(group.DrawCount+63)/64,1,1);
-                var properties=group.Properties;properties.SetMatrix("_Scene",GroupScene(group)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetFloat("_Highlight",highlights.Index(group.Key,highlightTime));properties.SetVector("_HighlightColor",(Vector4)rimColor);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
+                var properties=group.Properties;BindCircleClip(properties);properties.SetMatrix("_Scene",GroupScene(group)*RoboticsMeshRenderer.Matrix(group.Pose.RootFromGeometry));properties.SetFloat("_Opacity",motion.Opacity);properties.SetFloat("_Highlight",highlights.Index(group.Key,highlightTime));properties.SetVector("_HighlightColor",(Vector4)rimColor);properties.SetInteger("_EyeInstances",eyeInstances);InstancePoseResources.Bind(properties,PoseResources,group.Resource);
                 var parameters=new RenderParams(material){matProps=properties,camera=view,layer=DrawLayer,worldBounds=new Bounds(motion.targetPosition,Vector3.one*10000),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};
                 Graphics.RenderPrimitivesIndirect(parameters,MeshTopology.Triangles,args,group.DrawCount,group.DrawBase);
             }

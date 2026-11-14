@@ -129,7 +129,7 @@ namespace RerunXR.Presentation
                 yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,Depth=p,Count=resource.Tile.Pixels,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*resource.MaximumPositiveDepth/p.intrinsics[1])};
             }
         }
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             DrawnPixels = points.ReservedDepthPoints = 0;
@@ -149,7 +149,7 @@ namespace RerunXR.Presentation
             {
                 var cloud = active[i]; var resource = points.Residency.Depth(cloud.Blob); var quota = quotas[i];
                 if(cloud.ValidatedResource!=resource){cloud.Projection.Validate(resource.Tile);cloud.ValidatedResource=resource;}
-                cloud.Properties.SetMatrix("_Scene",points.SceneMatrixFor(cloud.Entity.ViewId));
+                cloud.Properties.SetMatrix("_Scene",points.SceneMatrixFor(cloud.Entity.ViewId));points.BindCircleClip(cloud.Properties,RenderCamera);
                 DepthGpu.Bind(cloud.Properties,resource); cloud.Properties.SetInteger("_Samples", quota);
                 var registered = cloud.ColorTexture != null && cloud.Projection.sample_stride >= 1 && cloud.Projection.source_resolution != null && cloud.Projection.source_resolution.Length == 2 && cloud.Projection.source_resolution[0] > 0;
                 cloud.Properties.SetFloat("_Registered", registered ? 1 : 0);

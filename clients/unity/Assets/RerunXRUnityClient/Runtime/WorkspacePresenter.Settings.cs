@@ -64,7 +64,7 @@ namespace RerunXR.Presentation
         {
             foreach(var anchor in PanelGrabAnchor.Active)anchor.ReloadSavedOffset();
             // A reset changes scale/arc displacements, never the workspace's room position or recording facts.
-            if(motion!=null&&fittedExtent>0&&!float.IsNaN(fittedExtent)&&!float.IsInfinity(fittedExtent))motion.SetInitialScale(Mathf.Min(theme.grabMaxScale,.6f/fittedExtent));
+            if(motion!=null&&fittedExtent>0&&!float.IsNaN(fittedExtent)&&!float.IsInfinity(fittedExtent)){if(SpatialPresentation?.Initialized==true){SpatialPresentation.RestoreDefaultSizes();SpatialPresentation.ApplyRequested(motion);}else motion.SetInitialScale(Mathf.Min(theme.grabMaxScale,.6f/fittedExtent));}
             restoreSavedPlaybackSpeed=false;
             if(Ready&&Session?.ActiveTimeline!=null&&!Session.Links.Current.HasValue&&!Session.ActiveTimeline.IsNavigation&&Session.Timeline.Current.mode!="follow_live")ExecuteReplayControl((session,cancellation)=>session.SetSpeedAsync(1.0,cancellation));
             Status=UiLocalization.Text("Saved application settings reset. The workspace stays in its current room position.");

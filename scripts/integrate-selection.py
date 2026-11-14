@@ -207,6 +207,9 @@ def materialize(args):
   if semantic['binding']['replay_manifest_sha256']!=verified.identity or semantic['binding']['source_sha256']!=verified.source_sha:raise ValueError('Stale source semantic companion')
   timeline=read(package/'timelines/0000/directory.json');recording=read(package/'metadata/recording.json');clock=next(t for t in recording['timelines'] if t['name']==timeline['timeline_id']);lo,hi=map(int,timeline['range']);rate=1e9 if clock['time_type']=='temporal' else clock['playback_rate'];duration=(hi-lo)/rate
   entry=dict(id=ident,title=row['title'],description=row['description'],display_order=order,thumbnail_resource='RerunXR/Examples/'+ident,archive_file=a['archive_file'],archive_bytes=a['archive_bytes'],archive_sha256=a['archive_sha256'],unpacked_bytes=sum(f['length'] for f in m['files'])+(package/'manifest.json').stat().st_size,manifest_sha256=verified.identity,source_sha256=verified.source_sha,duration_seconds=duration,preview=not m['complete'],true_size_metres=row['metric'],semantic_manifest_sha256=semantic['semantic_revision'],portable_sha256=semantic['sha256'],required_features=m['required_features'])
+  state,_=verified.first_state(verified.timelines[0]);primary=int(row['primary_view_id'])
+  if not any(view['view_id']==primary and view['class'] in {'Spatial2D','Tensor'} for view in state['blueprint']['views']):raise ValueError('Primary presentation view is not recorded image/slice: '+ident)
+  entry['primary_view_id']=primary
   entry['spatial_fit']=spatial_fit(package,verified.source_sha)
   if row.get('initial_offset_seconds') is not None:entry['initial_cursor']=initial_cursor(lo,hi,clock,row['initial_offset_seconds'])
   entry['runtime_qualification']=qualification(entry,proofs.get(ident),rights[ident],semantic)

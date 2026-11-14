@@ -15,6 +15,7 @@ Shader "RerunXR/Lines"
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
+            #include "WorkspaceCircleClip.hlsl"
             ByteAddressBuffer _Lines;
             float4x4 _Scene;
             float _Opacity;
@@ -90,7 +91,7 @@ Shader "RerunXR/Lines"
                 o.color = float4(rgba & 255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.; o.color.rgb = SRGBToLinear(o.color.rgb);
                 return o;
             }
-            float4 Frag(Output input) : SV_Target { UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); clip(input.color.a*_Opacity-1e-6); if(input.capKind==2u)discard;float coverage=1;if(input.capKind==1u){float distance=length(input.cap);coverage=saturate((1-distance)/max(1e-4,fwidth(distance))+.5);clip(coverage-1e-6);}return float4(input.color.rgb,input.color.a*_Opacity*coverage); }
+            float4 Frag(Output input) : SV_Target { UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); RerunClipCircleFragment(input.position,input.position.z); clip(input.color.a*_Opacity-1e-6); if(input.capKind==2u)discard;float coverage=1;if(input.capKind==1u){float distance=length(input.cap);coverage=saturate((1-distance)/max(1e-4,fwidth(distance))+.5);clip(coverage-1e-6);}return float4(input.color.rgb,input.color.a*_Opacity*coverage); }
             ENDHLSL
         }
     }

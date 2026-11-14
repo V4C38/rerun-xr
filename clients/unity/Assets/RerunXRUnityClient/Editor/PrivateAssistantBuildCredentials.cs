@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 using RerunXR.Client.Assistant;
 using UnityEditor;
 using UnityEditor.Build;
+using UnityEditor.Build.Reporting;
 using UnityEngine;
 
 namespace RerunXR.Spikes.Editor
@@ -32,7 +33,7 @@ namespace RerunXR.Spikes.Editor
             if(enabled=="0")return new PrivateAssistantBuildCredentials(false);
             if(enabled!="1")throw new BuildFailedException("Invalid private assistant build mode");
             string keyPath=Environment.GetEnvironmentVariable("RERUN_XR_PRIVATE_OPENAI_KEY_FILE")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".config/rerun-xr/pico-assistant/openai-api-key");
-            if(!File.Exists(keyPath))return new PrivateAssistantBuildCredentials(false);
+            if(!File.Exists(keyPath))throw new BuildFailedException("Private voice was requested but its credential file is missing");
             try
             {
                 string key;using(var input=new FileStream(keyPath,FileMode.Open,FileAccess.Read,FileShare.Read)){if(input.Length<24||input.Length>1024)throw new InvalidDataException();using var reader=new StreamReader(input,new UTF8Encoding(false,true));key=reader.ReadToEnd().Trim();}
@@ -45,6 +46,13 @@ namespace RerunXR.Spikes.Editor
                 return new PrivateAssistantBuildCredentials(true);
             }
             catch{CleanupGeneratedResource();throw new BuildFailedException("Could not prepare the private OpenAI credential for this APK");}
+        }
+        public void VerifyPacked(BuildReport report)
+        {
+            if(!injected)return;
+            foreach(var asset in report.packedAssets)foreach(var entry in asset.contents)
+                if(entry.sourceAssetPath==AssetPath){Debug.Log("RERUN_XR_PRIVATE_ASSISTANT_PACKED "+AssetPath);return;}
+            throw new BuildFailedException("Private voice credential resource is missing from the built player");
         }
         public static void CleanupGeneratedResource()
         {

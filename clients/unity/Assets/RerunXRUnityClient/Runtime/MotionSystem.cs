@@ -15,12 +15,12 @@ namespace RerunXR.Presentation
         public float PresentedScale {get;private set;}=1;
         public float targetYaw, targetScale = 1;
         public float PanelAnchorReferenceScale;public float PanelDiscRadius;
-        public float ScaleGatePreview;
-        public bool HasScalePivot;public Vector3 ScalePivotLocal;bool settlingScalePivot;
+        public WorkspaceSpatialPresentation SpatialPresentation {get;private set;}
+        public WorkspaceSpatialPresentation EnsureSpatialPresentation()=>SpatialPresentation??(SpatialPresentation=new WorkspaceSpatialPresentation());
         public bool HasLayoutCenter;public Vector3 LayoutCenter;
-        public Vector3 PanelOrigin=>HasLayoutCenter?LayoutCenter:transform.position;
+        public Vector3 PanelOrigin=>SpatialPresentation?.Initialized==true?SpatialPresentation.PresentedClip.Center:HasLayoutCenter?LayoutCenter:transform.position;
         public float LayoutYaw;public bool LayoutYawInitialized;
-        public float CircleScaleRatio => PanelAnchorReferenceScale>0 ? (targetScale/PanelAnchorReferenceScale+1)*.5f : 1;
+        public float CircleScaleRatio => SpatialPresentation?.Initialized==true?SpatialPresentation.RadiusMultiplier:1;
         public bool requested, manipulating, reducedMotion;
         bool contentCaptured;
         public void HoldContentPose(bool held){if(held&&!contentCaptured)SnapPose(transform.position,transform.rotation,transform.localScale.x);contentCaptured=held;}
@@ -113,6 +113,7 @@ namespace RerunXR.Presentation
         public void EvaluateAt(double now)
         {
             if(theme==null)return;
+            if(role==MotionRole.Workspace&&SpatialPresentation?.Initialized==true)SpatialPresentation.ApplyRequested(this);
             if(contentCaptured&&!MenuSuspended&&MenuVisibility>=.999f&&requested&&initialized&&Visibility==WorkspaceVisibility.Shown){last=now;return;}
             if(now<last)last=now;
             var elapsed=System.Math.Max(0,now-last);var dt=System.Math.Min(elapsed,.1);last=now;
@@ -139,7 +140,6 @@ namespace RerunXR.Presentation
             }
             x.Target=targetPosition.x+offset.x;y.Target=targetPosition.y+offset.y;z.Target=targetPosition.z+offset.z;
             yaw.Target=yaw.Value+Mathf.DeltaAngle((float)yaw.Value,targetYaw);scale.Target=targetScale*size;
-            if(role==MotionRole.Workspace&&manipulating&&Mathf.Abs((float)scale.Value-targetScale)>.000001f)settlingScalePivot=true;
             if(reducedMotion || manipulating)
             {
                 // Reduced motion removes all decorative pose animation, including retarget easing.
@@ -150,10 +150,13 @@ namespace RerunXR.Presentation
             if(fullRotation){if(reducedMotion || manipulating&&!smoothRotationWhileManipulating)rotation.Reset(targetRotation);else rotation.Step(targetRotation,dt,role==MotionRole.Panel||role==MotionRole.Timeline?theme.panelFacingSettle:response);}
             fade.Step(dt,reducedMotion?theme.motionReduced:requested?theme.settle:theme.exit);
             var poseRotation=fullRotation?rotation.Value:Quaternion.Euler(0,(float)yaw.Value,0);var posePosition=new Vector3((float)x.Value,(float)y.Value,(float)z.Value);
-            if(role==MotionRole.Workspace&&HasScalePivot&&settlingScalePivot){posePosition+=poseRotation*(ScalePivotLocal*(targetScale-(float)scale.Value));if(scale.AtRest)settlingScalePivot=false;}
             if(!reducedMotion&&havePresentedPose&&!manipulating&&(role==MotionRole.Panel||role==MotionRole.Timeline))posePosition=Vector3.MoveTowards(PresentedPosition,posePosition,theme.panelFollowSpeed*(float)dt);havePresentedPose=true;
-            if(role==MotionRole.Workspace&&HasScalePivot)posePosition-=poseRotation*(ScalePivotLocal*((float)scale.Value*ScaleGatePreview));
-            PresentedPosition=posePosition;PresentedRotation=poseRotation;PresentedScale=(float)scale.Value*(1+ScaleGatePreview);
+            float presentedSize=(float)scale.Value;
+            if(role==MotionRole.Workspace&&SpatialPresentation?.Initialized==true){
+                SpatialPresentation.Evaluate(posePosition,poseRotation,(float)scale.Value,(float)dt,reducedMotion||manipulating,requested&&!OpeningHeld&&ContentReady&&Opacity>.001f&&MenuVisibility>.001f,theme.modelGatePreviewRatio,out posePosition,out poseRotation,out presentedSize);
+                LayoutCenter=SpatialPresentation.PresentedClip.Center;HasLayoutCenter=true;PanelDiscRadius=SpatialPresentation.PresentedClip.Radius;
+            }
+            PresentedPosition=posePosition;PresentedRotation=poseRotation;PresentedScale=presentedSize;
             transform.SetPositionAndRotation(posePosition,poseRotation);
             transform.localScale=Vector3.one*PresentedScale;
             if(role==MotionRole.Workspace&&contentReveal>=0){
@@ -161,6 +164,7 @@ namespace RerunXR.Presentation
                 transform.localScale*=Mathf.Max(.00001f,PanelReveal.Ease(contentReveal));
             }
             if(role==MotionRole.Workspace)transform.localScale*=Mathf.Max(.00001f,PanelReveal.Ease(MenuVisibility));
+            if(role==MotionRole.Workspace&&SpatialPresentation?.Initialized==true){transform.position=SpatialPresentation.ContentOriginForScale(transform.localScale.x,poseRotation);PresentedPosition=transform.position;PresentedScale=transform.localScale.x;}
             if(role==MotionRole.Workspace)panelsReady=ContentReady&&requested&&(contentReveal<0||contentReveal>=1)&&Visibility==WorkspaceVisibility.Shown;
             if(role!=MotionRole.Workspace){
                 var canvas=GetComponent<Canvas>();if(canvas==null)canvas=GetComponentInChildren<Canvas>();

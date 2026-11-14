@@ -50,7 +50,7 @@ namespace RerunXR.Presentation
             return found;
         }
         void Awake() { workspace=points!=null?points.GetComponentInParent<WorkspacePresenter>():null;material = Instantiate(material); material.enableInstancing = true; }
-        void LateUpdate(){if(!PresentationTime.Capturing)RenderPass();}
+        void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             if (motion.Visibility == WorkspaceVisibility.Hidden) return;
@@ -61,7 +61,7 @@ namespace RerunXR.Presentation
                 var id=draw.Item2;
                 if(!points.Allows(draw.Item1))continue;
                 var resource = points.Residency.Line(id); if (resource == null) continue;
-                resource.Properties.SetInteger("_AxisArrows",draw.Item6?1:0);var viewScene=points.SceneMatrixFor(draw.Item1);resource.Properties.SetMatrix("_Scene",viewScene*draw.Item3);resource.Properties.SetFloat("_RadiusScale",LineRadiusScale(viewScene,draw.Item3,draw.Item4,draw.Item5));
+                points.BindCircleClip(resource.Properties);resource.Properties.SetInteger("_AxisArrows",draw.Item6?1:0);var viewScene=points.SceneMatrixFor(draw.Item1);resource.Properties.SetMatrix("_Scene",viewScene*draw.Item3);resource.Properties.SetFloat("_RadiusScale",LineRadiusScale(viewScene,draw.Item3,draw.Item4,draw.Item5));
                 var parameters = new RenderParams(material) { camera=points.RenderCamera, layer = points.DrawLayer, matProps = resource.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
                 Graphics.RenderPrimitives(parameters, MeshTopology.Triangles, checked(resource.Tile.Segments * 21));
             }

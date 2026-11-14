@@ -17,6 +17,7 @@ Shader "RerunXR/Points"
             #define UNITY_INDIRECT_DRAW_ARGS IndirectDrawArgs
             #include "UnityIndirect.cginc"
             #include "Poses.hlsl"
+            #include "WorkspaceCircleClip.hlsl"
             uint _EyeInstances;
             ByteAddressBuffer _Arena;
             float4x4 _Scene;
@@ -80,6 +81,7 @@ Shader "RerunXR/Points"
                 #if defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
                 result.depth=result.depth*.5+.5;
                 #endif
+                RerunClipCircleFragment(input.position,result.depth);
                 float3 shaded=input.color.rgb * (.65 + .35 * hemisphere);
                 // Same point pass and alpha: selection never grows geometry or reveals hidden points.
                 float radius=sqrt(r2);float inner=_Highlight>1.5?.76:.86;float feather=max(fwidth(radius),.002);

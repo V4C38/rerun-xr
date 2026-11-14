@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
     {
         const int MaximumDraws=65536,MaximumCandidates=131072;
         [StructLayout(LayoutKind.Sequential,Pack=4)]public struct Candidate {public float Distance;public Vector3 Root;public uint Index,Pose,Valid,Owner;}
-        sealed class Request {public ulong Id,Offer;public bool Hover;public uint View;public string Origin;public Matrix4x4 ViewFromRoot;public Ray Ray;public long Time,Epoch;public Func<bool> Current;public double Deadline;public Vector3 CameraPosition,Forward,Right,Up;public Vector4 Projection;public bool Orthographic;public float PixelSize,Limit;public Vector4 NearFar;public Matrix4x4 WorldToClip;}
+        sealed class Request {public ulong Id,Offer;public bool Hover;public uint View;public string Origin;public Matrix4x4 ViewFromRoot;public Ray Ray;public long Time,Epoch;public Func<bool> Current;public double Deadline;public Vector3 CameraPosition,Forward,Right,Up;public Vector4 Projection;public bool Orthographic;public float PixelSize,Limit;public Vector4 NearFar;public Matrix4x4 WorldToClip;public WorkspaceCircleClipSnapshot Clip;public bool ClipCaptured,Tabletop;}
         sealed class Slot {
             public GraphicsBuffer Candidates,Result,ArgumentCounts;
             public void Initialize(){Candidates=new GraphicsBuffer(GraphicsBuffer.Target.Structured,MaximumCandidates,32);Result=new GraphicsBuffer(GraphicsBuffer.Target.Structured,1,32);ArgumentCounts=new GraphicsBuffer(GraphicsBuffer.Target.Structured,PointRenderer.MaximumDrawPairs,4);}
@@ -62,10 +62,10 @@ namespace RerunXR.Presentation
         public void Clear(){Cancel();colliders?.Clear();}
         static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
         static bool Finite(Vector3 value)=>Finite(value.x)&&Finite(value.y)&&Finite(value.z);
-        void LateUpdate(){if(points!=null&&(points.SpatialViews==null||!points.SpatialViews.Offscreen))RenderPreparedView(points.SpatialViews?.HeroView??0,points.RenderCamera);}
+        void LateUpdate(){if(points!=null&&points.SpatialViews==null)RenderPreparedView(0,points.RenderCamera);}
         /// <summary>Call after a view's renderer passes prepare indirect arguments,
         /// before another view reuses them. SpatialViewPresentation calls this in
-        /// its offscreen pass; LateUpdate handles the normal hero camera.</summary>
+        /// every camera pass. Standalone fixtures retain the LateUpdate fallback.</summary>
         public void RenderPreparedView(uint viewId,Camera camera)
         {
             colliders?.Poll();
@@ -74,9 +74,10 @@ namespace RerunXR.Presentation
             var slot=slots.FirstOrDefault(value=>value.InFlight&&!value.Readback&&value.Request.View==viewId);
             var request=slot?.Request??queued;if(request==null||request.View!=viewId)return;
             if(Time.realtimeSinceStartupAsDouble>request.Deadline){queued=null;if(slot!=null)Drain(slot,"Pick query timed out; narrow visible source density");else ReportFailure(request,"Pick query timed out");return;}
-            if(request.Current!=null&&!request.Current()){queued=null;if(slot!=null){slot.Cancelled=true;Drain(slot,null);}return;}
+            if(!Current(request)){queued=null;if(slot!=null){slot.Cancelled=true;Drain(slot,null);}return;}
             if(slot==null){slot=slots.FirstOrDefault(value=>!value.InFlight);if(slot==null)return;
                 queued=null;slot.Request=request;slot.Cancelled=slot.Readback=slot.TimeoutReported=false;slot.Draws.Clear();slot.InFlight=true;slot.Next=slot.CandidateCount=0;
+                request.Clip=points.CaptureCircleClip(camera);request.ClipCaptured=true;request.Tabletop=camera==points.view&&points.SpatialViews?.Offscreen!=true;
                 request.CameraPosition=camera.transform.position;request.Forward=camera.transform.forward;request.Right=camera.transform.right;request.Up=camera.transform.up;request.Orthographic=camera.orthographic;request.NearFar=new Vector4(camera.nearClipPlane,camera.farClipPlane,0,0);request.WorldToClip=camera.projectionMatrix*camera.worldToCameraMatrix;request.Limit=Vector3.Distance(request.Ray.origin,camera.transform.position);float farRadius=0;for(int corner=0;corner<4;corner++)farRadius=Mathf.Max(farRadius,Vector3.Distance(camera.ViewportToWorldPoint(new Vector3((corner&1)==0?0:1,(corner&2)==0?0:1,camera.farClipPlane)),camera.transform.position));request.Limit+=farRadius;request.PixelSize=2/(Mathf.Abs(camera.projectionMatrix.m11)*camera.scaledPixelHeight);request.Projection=new Vector4(Mathf.Abs(camera.projectionMatrix.m00)*camera.scaledPixelWidth,Mathf.Abs(camera.projectionMatrix.m11)*camera.scaledPixelHeight,camera.scaledPixelWidth,camera.scaledPixelHeight);
                 try{foreach(var draw in Sources(viewId,camera)){if(!Touches(draw,request.Ray,camera))continue;if(slot.Draws.Count>=MaximumDraws){Finish(slot,"Pick draw metadata exceeds bounded query capacity");return;}slot.Draws.Add(draw);}
                 shader.SetInt("_ArgumentCount",points.IndirectArguments.count);shader.SetBuffer(captureKernel,"_PointArguments",points.IndirectArguments);shader.SetBuffer(captureKernel,"_ArgumentCounts",slot.ArgumentCounts);shader.Dispatch(captureKernel,(points.IndirectArguments.count+255)/256,1,1);
@@ -87,6 +88,7 @@ namespace RerunXR.Presentation
                 shader.SetVector("_RayOrigin",request.Ray.origin);shader.SetVector("_RayDirection",request.Ray.direction);shader.SetFloat("_MaxDistance",request.Limit);shader.SetVector("_CameraNearFar",request.NearFar);shader.SetMatrix("_WorldToClip",request.WorldToClip);
                 shader.SetVector("_CameraPosition",request.CameraPosition);shader.SetVector("_CameraForward",request.Forward);shader.SetVector("_CameraRight",request.Right);shader.SetVector("_CameraUp",request.Up);
                 shader.SetInt("_Orthographic",request.Orthographic?1:0);shader.SetFloat("_WorldUnitsPerPixel",request.PixelSize);shader.SetVector("_ProjectionPixelScale",request.Projection);
+                WorkspaceCircleClipBinding.Bind(shader,request.Clip);
                 int count=slot.CandidateCount;var timer=System.Diagnostics.Stopwatch.StartNew();int processed=0;
                 for(;slot.Next<slot.Draws.Count;slot.Next++){
                     if(processed>=128||processed>0&&timer.Elapsed.TotalMilliseconds>=1)break;processed++;
@@ -99,6 +101,7 @@ namespace RerunXR.Presentation
                     if(draw.Texture!=null&&draw.TextureBlobId!=0)images?.Borrow(slot,draw.TextureBlobId);
                     if(draw.Kind==PickPrimitiveKind.Mesh||draw.Kind==PickPrimitiveKind.Voxel||draw.Kind==PickPrimitiveKind.Instance){
                         if(!colliders.TryRaycasts(draw,request.Ray,request.Limit,meshHits))break;
+                        for(int hitIndex=meshHits.Count-1;hitIndex>=0;hitIndex--)if(!request.Clip.ContainsWorldPoint(meshHits[hitIndex].point))meshHits.RemoveAt(hitIndex);
                         if(meshHits.Count==0)continue;
                         groups=meshHits.Count;if(groups>MaximumCandidates-count)throw new InvalidOperationException("Textured mesh pick candidates exceed bounded reduction capacity");
                         for(int hitIndex=0;hitIndex<meshHits.Count;hitIndex++){shader.SetInt("_CandidateOffset",count+hitIndex);BindSurface(slot,draw,meshHits[hitIndex]);shader.SetBuffer(surfaceKernel,"_Candidates",slot.Candidates);shader.Dispatch(surfaceKernel,1,1,1);submitted=true;}
@@ -112,7 +115,7 @@ namespace RerunXR.Presentation
                     count+=groups;
                 }
                 slot.CandidateCount=count;if(slot.Next<slot.Draws.Count){points.Residency.QueuePointDraws();points.Residency.CompletePointDraws();return;}
-                if(count==0){Drain(slot,null,()=>{if(!disposed&&(request.Current==null||request.Current()))ReportMiss(request);});return;}
+                if(count==0){Drain(slot,null,()=>{if(!disposed&&Current(request))ReportMiss(request);});return;}
                 shader.SetInt("_InputCount",count);shader.SetBuffer(reduceKernel,"_InputCandidates",slot.Candidates);shader.SetBuffer(reduceKernel,"_Result",slot.Result);shader.Dispatch(reduceKernel,1,1,1);
                 // Compute commands precede this fence; ring slots can be reused
                 // after it passes, without waiting for the CPU readback callback.
@@ -122,9 +125,16 @@ namespace RerunXR.Presentation
                     var values=result.GetData<Candidate>();if(values.Length!=1){Finish(slot,"GPU pick returned malformed result");return;}
                     var value=values[0];PickResult selected=null;
                     if(value.Valid!=0&&value.Owner<slot.Draws.Count){var draw=slot.Draws[(int)value.Owner];var context=ViewContext.Read(draw.Entity.Parameters);var viewFromRoot=draw.Entity.SelectionOffer.HasValue?RoboticsMeshRenderer.Matrix(context.ViewFromRoot):request.ViewFromRoot;var origin=draw.Entity.SelectionOffer.HasValue?context.Origin:request.Origin;var local=viewFromRoot.MultiplyPoint3x4(value.Root);if(Finite(local)&&Finite(value.Distance)&&value.Distance>=0)selected=new PickResult(request.Id,draw.Entity.Key,(string)draw.Entity.Parameters["entity_path"],origin,draw.Kind,value.Index,value.Pose,draw.BlobId,new[]{(double)local.x,local.y,local.z},value.Distance,draw.Entity.SelectionTime??request.Time,draw.Entity.SelectionOffer??request.Offer);}
-                    bool publish=!disposed&&!slot.Cancelled&&(request.Current==null||request.Current());Finish(slot,null);if(publish){if(selected!=null)ReportHit(request,selected);else ReportMiss(request);}
+                    bool publish=!disposed&&!slot.Cancelled&&Current(request);Finish(slot,null);if(publish){if(selected!=null)ReportHit(request,selected);else ReportMiss(request);}
                 });}catch{slot.Readback=false;throw;}
             }catch(Exception error){if(submitted){Drain(slot,error.Message);}else Finish(slot,error.Message);}
+        }
+        bool Current(Request request)
+        {
+            if(request.Current!=null&&!request.Current())return false;
+            if(!request.ClipCaptured||!request.Tabletop)return true;
+            var current=points.motion?.SpatialPresentation?.PresentedClip??default;
+            return current.Enabled==request.Clip.Enabled&&current.Revision==request.Clip.Revision;
         }
         IEnumerable<PickDraw> Sources(uint view,Camera camera){if(instances!=null)foreach(var draw in instances.PickDraws(view,camera))yield return draw;foreach(var draw in points.PickDraws(view))yield return draw;if(depths!=null)foreach(var draw in depths.PickDraws(view))yield return draw;if(lines!=null)foreach(var draw in lines.PickDraws(view))yield return draw;if(meshes!=null)foreach(var draw in meshes.PickDraws(view))yield return draw;if(voxels!=null)foreach(var draw in voxels.PickDraws(view))yield return draw;}
         static float RadiusScale(Matrix4x4 matrix,bool line){var x=matrix.MultiplyVector(Vector3.right).magnitude;if(line)return new Vector3(matrix.m00,matrix.m01,matrix.m02).magnitude;var y=matrix.MultiplyVector(Vector3.up).magnitude;var z=matrix.MultiplyVector(Vector3.forward).magnitude;return Mathf.Pow(x*y*z,.3333f);}

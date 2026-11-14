@@ -165,7 +165,7 @@ namespace RerunXR.Presentation
                     session.CommitLocalPresentation(session.SceneRevision);ObserveTimelinePresentation();
                     var spatial = (session.Blueprint["views"] as JArray)?.FirstOrDefault(value => (string)value["class"] == "Spatial3D" && value["view_coordinates"] != null);
                     points.wireToUnity = Axes((string)spatial?["view_coordinates"] ?? "RDF");
-                    PanelMotion.SetPreferenceViews(PresentationBlueprint);
+                    PanelMotion.SetPreferenceViews(PresentationBlueprint,activeExample?.PrimaryViewId);
                     Ready = true; dirty = true;
                     if (initial)
                     {

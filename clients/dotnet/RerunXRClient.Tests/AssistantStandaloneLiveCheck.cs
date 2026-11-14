@@ -46,14 +46,18 @@ static class AssistantStandaloneLiveCheck
     }
     public static async Task Run(string resources,string output)
     {
-        var report=new JObject{["scope"]="Live private-APK C# model transport + production standalone source queries; no paired PC, microphone, headset or presentation fixture claims",["model"]="gpt-6.1-sol",["maximum_turns"]=4,["maximum_rounds_per_turn"]=3,["result"]="failed",["cases"]=new JArray()};
+        var report=new JObject{["scope"]="Live uncached production TTS/STT/Responses/TTS + standalone source queries; no microphone, Android or headset claim",["model"]="gpt-6.1-sol",["maximum_turns"]=16,["maximum_rounds_per_turn"]=3,["result"]="failed",["cases"]=new JArray()};
         try
         {
-            string keyPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".config/rerun-xr/pico-assistant/openai-api-key");
+            string keyPath=Environment.GetEnvironmentVariable("RERUN_XR_PRIVATE_OPENAI_KEY_FILE")??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".config/rerun-xr/pico-assistant/openai-api-key");
             if(new FileInfo(keyPath).Length>1024)throw new InvalidDataException("Private configuration exceeds bound");
             string credential=File.ReadAllText(keyPath).Trim();
             using var provider=new OpenAiAssistantModelClient(credential,"gpt-6.1-sol");
+            var voice=OpenAiVoiceSettings.Parse(File.ReadAllText(Path.Combine(resources,"..","OpenAIVoice.json")));
+            using var speech=new OpenAiSpeechClient(credential,voice);using var voiceTimeout=new CancellationTokenSource(TimeSpan.FromMinutes(4));
+            report["voice_chain"]=(await AssistantVoiceLiveProbe.RunAsync(speech,provider,voiceTimeout.Token)).Evidence;
             var registry=JObject.Parse(File.ReadAllText(Path.Combine(resources,"Registry.json")));
+            var recordings=(JArray)registry["recordings"]!;if(recordings.Count<1||recordings.Count>16)throw new InvalidDataException("Live source count exceeds qualification bound");
             var local=new AssistantLocalQueryClient(registry,(resource,cancel)=>{cancel.ThrowIfCancellationRequested();return Task.FromResult(File.ReadAllBytes(Path.Combine(resources,resource.Split('/').Last()+".json")));});
             int index=0;
             foreach(var row in ((JArray)registry["recordings"]!).OfType<JObject>())
@@ -63,12 +67,7 @@ static class AssistantStandaloneLiveCheck
                 var facts=new AssistantRecordingFacts(entry.StoreId,(string)timeline["name"]!,long.Parse((string)timeline["range"]![0]!,CultureInfo.InvariantCulture),entry.SourceSha256,entry.PlaybackSha256,entry.SemanticSha256);
                 var coordinator=new AssistantCoordinator();coordinator.OpenSource(++index,facts);var listening=coordinator.BeginListening();if(!coordinator.TryTranscriptReady(listening))throw new InvalidOperationException("Turn admission failed");
                 var queries=new TrackedQueries(local);var tools=new AssistantToolCatalog();tools.RegisterDefaultQueries(queries,()=>entry.RecordingId);var model=new TrackedModel(provider);
-                string question=example switch{
-                    "go2-moving"=>"Use xr_search to look up lidar in this recording. Briefly explain in plain words what this sensor data represents. Do not claim any visual action happened.",
-                    "arkit-scenes"=>"Use xr_search to look up chair in this recording. Briefly explain what the furniture markings represent; do not assume they are exact segmented mesh surfaces.",
-                    "urdf"=>"Use xr_search to look up URDF. Is this example a measured physical grasp or an authored animation? Give a brief plain-language answer based on the source.",
-                    "dicom-mri"=>"Use xr_search to look up hippocampus. Can you find its regions in this MRI, and are those inferred labels reviewed? Answer briefly; no visualization has been executed.",
-                    _=>throw new InvalidDataException("Unexpected acceptance source")};
+                string question="Use xr_catalog to identify this recording from its source evidence. Briefly explain what its data represents. Do not claim any visual action happened.";
                 var loop=new AssistantModelTurnLoop(model,tools,3);using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(120));
                 string answer=await loop.RunAsync(coordinator,coordinator.Stamp,question,null,timeout.Token);
                 if(queries.Operations.Count==0||queries.InvalidReferences!=0||coordinator.State.Actions.Count!=0)throw new InvalidDataException("Source grounding/action acceptance failed");
@@ -78,7 +77,7 @@ static class AssistantStandaloneLiveCheck
                 ((JArray)report["cases"]!).Add(new JObject{["example_id"]=example,["result"]="passed",["query_operations"]=new JArray(queries.Operations),["model_tools"]=new JArray(model.Tools),["provider_calls"]=model.Calls,["usage"]=model.Usage,["response_status"]=model.Status,["opaque_reasoning_preserved"]=model.OpaqueReasoningPreserved,["unissued_references"]=queries.InvalidReferences,["presentation_actions"]=0,["answer"]=safe});
                 Console.WriteLine("LIVE_STANDALONE_SOURCE_PASS "+example+" provider_calls="+model.Calls);
             }
-            if(((JArray)report["cases"]!).Count!=4)throw new InvalidDataException("All4 sources were not covered");
+            if(((JArray)report["cases"]!).Count!=recordings.Count)throw new InvalidDataException("All registered sources were not covered");
             report["result"]="passed";report["credential_values_or_hashes_saved"]=false;report["paired_host_required"]=false;
         }
         catch(AssistantProviderException error){report["reason"]=error.Code;}

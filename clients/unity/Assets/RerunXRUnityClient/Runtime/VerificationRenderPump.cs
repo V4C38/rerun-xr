@@ -25,7 +25,7 @@ namespace RerunXR.Spikes.Editor
             var camera=owner?.view;if(camera==null)return;
             if(target==null){target=new RenderTexture(320,240,24){name="Batch verification camera frame"};target.Create();}
             var previous=camera.targetTexture;var active=RenderTexture.active;bool builtin=GraphicsSettings.currentRenderPipeline==null;var stereo=StereoTargetEyeMask.None;if(builtin)stereo=camera.stereoTargetEye;
-            try{camera.targetTexture=target;if(builtin)camera.stereoTargetEye=StereoTargetEyeMask.None;camera.Render();RenderedFrames++;}
+            try{camera.targetTexture=target;if(builtin)camera.stereoTargetEye=StereoTargetEyeMask.None;owner.RenderSpatialPresentation();camera.Render();RenderedFrames++;}
             finally{camera.targetTexture=previous;if(builtin)camera.stereoTargetEye=stereo;RenderTexture.active=active;}
         }
         void Release(){if(target==null)return;target.Release();DestroyImmediate(target);target=null;}

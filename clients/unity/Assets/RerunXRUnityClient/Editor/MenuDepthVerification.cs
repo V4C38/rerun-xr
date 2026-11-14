@@ -51,8 +51,14 @@ namespace RerunXR.Spikes.Editor
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"Pin did not restore continuous following");
                 camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);anchor.SendMessage("BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"small head turns still have a follow deadzone");
+                var navigationObject=new GameObject("Menu HUD admission proof");
+                try{
+                    bool expanded=true;var navigation=navigationObject.AddComponent<AppNavigationPanel>();navigation.Initialize(theme,camera,()=>expanded,()=>{},()=>{});navigation.SendMessage("PlaceHud");
+                    Need(!navigation.Interactive&&!navigationObject.transform.Find("Screen menu").GetComponent<Canvas>().enabled,"screen HUD remained beside expanded main menu");
+                    expanded=false;navigation.SendMessage("PlaceHud");Need(navigation.Interactive,"screen recovery HUD did not return after closing menu");
+                }finally{UnityEngine.Object.DestroyImmediate(navigationObject);}
                 string output=Environment.GetEnvironmentVariable("RERUN_XR_MENU_DEPTH_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone/menu-depth");Directory.CreateDirectory(output);
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,expanded_menu_hides_screen_hud=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_MENU_DEPTH_PASS");EditorApplication.Exit(0);
             }
             catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);throw;}

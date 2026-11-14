@@ -13,7 +13,8 @@ RESOURCES=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources'
 OUTPUT=RESOURCES/'RerunXR/MenuDepth'
 ART=RESOURCES/'RerunXR/MenuIllustrations'
 MODELS={'go2-moving':'Go2Robot','aist':'BimanualRig','pandaset':'SensorVehicle','hocap':'HandCaptureRig','openneuro-mri':'MriScanner','mast3r-slam':'ReconstructionCamera'}
-SOURCES=[('MenuHero','RerunXR/Brand/MenuHero','.jpg',.150),*[(name,'RerunXR/Examples/'+name,'.png',.150) for name in MODELS]]
+SOURCES=[(name,'RerunXR/Examples/'+name,'.png',.150) for name in MODELS]
+BRAND_HERO_SHA256='95acc5832b5ec42ce8ca3e8250ef509b69ea7f5c0518e10b181730b78cd7e504'
 def digest(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def meta(path, texture=False):
     path = Path(path)
@@ -117,15 +118,15 @@ def generate(args):
  folder_text=folder_meta.read_text()
  if 'folderAsset:' not in folder_text:folder_meta.write_text(folder_text+'folderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n')
  rendered={};images=[]
- for name,model in [('MenuHero','Go2Robot'),*MODELS.items()]:
+ for name,model in MODELS.items():
   path=RESOURCES/('RerunXR/Brand/'+model+'.bytes')
   if model not in rendered:rendered[model]=render_mesh(path)
   rgb,depth,coverage=rendered[model]
-  resource='RerunXR/Brand/MenuHero' if name=='MenuHero' else 'RerunXR/MenuIllustrations/'+name
-  color=RESOURCES/(resource+('.jpg' if name=='MenuHero' else '.png'));Image.fromarray(rgb).save(color,**({'quality':95,'subsampling':0} if name=='MenuHero' else {}));meta_rgb(color)
+  resource='RerunXR/MenuIllustrations/'+name
+  color=RESOURCES/(resource+'.png');Image.fromarray(rgb).save(color);meta_rgb(color)
   dp=OUTPUT/(name+'.png');Image.fromarray(depth).save(dp);meta(dp,True)
-  source='RerunXR/Brand/MenuHero' if name=='MenuHero' else 'RerunXR/Examples/'+name
-  source_path=RESOURCES/(source+('.jpg' if name=='MenuHero' else '.png'))
+  source='RerunXR/Examples/'+name
+  source_path=RESOURCES/(source+'.png')
   images.append(dict(source_resource=source,source_sha256=digest(source_path),source_size=list(Image.open(source_path).size),presentation_resource=resource,presentation_sha256=digest(color),presentation_size=[512,288],depth_resource='RerunXR/MenuDepth/'+name,depth_sha256=digest(dp),max_depth_metres=.15,mesh_resource='RerunXR/Brand/'+model,mesh_sha256=digest(path),mesh_provenance_sha256=digest(path.with_name(model+'-provenance.json')),covered_pixels=coverage,depth_semantics='Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth'))
   print(name,coverage,'mesh pixels',flush=True)
  manifest=dict(schema=2,model=dict(name='Authored intro mesh rasterizer',implementation='scripts/prepare-menu-depth.py',depth_source='licensed/original hero mesh geometry; no ML or camera photograph inference'),images=images)
@@ -134,16 +135,17 @@ def verify():
  from PIL import Image
  import numpy as np
  manifest=json.loads((OUTPUT/'index.json').read_text())
- if manifest.get('schema')!=2 or manifest['model']['name']!='Authored intro mesh rasterizer' or len(manifest['images'])!=7:raise ValueError('Unexpected authored menu set')
+ if digest(RESOURCES/'RerunXR/Brand/MenuHero.jpg')!=BRAND_HERO_SHA256:raise ValueError('Original official brand hero changed')
+ if manifest.get('schema')!=2 or manifest['model']['name']!='Authored intro mesh rasterizer' or len(manifest['images'])!=6:raise ValueError('Unexpected authored menu set')
  for record,(name,source,suffix,strength) in zip(manifest['images'],SOURCES):
   if record['source_resource']!=source:raise ValueError('Uncurated source identity')
-  original=RESOURCES/(source+suffix);presentation=RESOURCES/(record['presentation_resource']+('.jpg' if name=='MenuHero' else '.png'));depth=RESOURCES/(record['depth_resource']+'.png');mesh=RESOURCES/(record['mesh_resource']+'.bytes')
+  original=RESOURCES/(source+suffix);presentation=RESOURCES/(record['presentation_resource']+'.png');depth=RESOURCES/(record['depth_resource']+'.png');mesh=RESOURCES/(record['mesh_resource']+'.bytes')
   if digest(original)!=record['source_sha256'] or list(Image.open(original).size)!=record['source_size']:raise ValueError('Stale source: '+name)
   if digest(presentation)!=record['presentation_sha256'] or digest(depth)!=record['depth_sha256'] or digest(mesh)!=record['mesh_sha256']:raise ValueError('Stale presentation mesh/depth: '+name)
   if digest(mesh.with_name(mesh.stem+'-provenance.json'))!=record['mesh_provenance_sha256']:raise ValueError('Stale mesh provenance')
   data=np.asarray(Image.open(depth))
   if data.shape!=(288,512) or data.max()<=data.min() or data.max()>65535 or record['max_depth_metres']!=strength:raise ValueError('Invalid bounded authored depth')
-  if name!='MenuHero' and Image.open(presentation).size!=Image.open(depth).size:raise ValueError('Mismatched presentation/depth dimensions')
- print('PASS: seven curated authored mesh RGB/depth pairs, source and geometry hashes')
+  if Image.open(presentation).size!=Image.open(depth).size:raise ValueError('Mismatched presentation/depth dimensions')
+ print('PASS: original brand hero and six curated authored mesh RGB/depth pairs, source and geometry hashes')
 if __name__=='__main__':
  p=argparse.ArgumentParser(description=__doc__);p.add_argument('--generate',action='store_true');p.add_argument('--cache',type=Path,help='Deprecated: no model/cache required');a=p.parse_args();generate(a) if a.generate else verify()

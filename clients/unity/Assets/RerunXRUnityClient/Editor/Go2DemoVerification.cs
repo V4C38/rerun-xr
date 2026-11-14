@@ -79,6 +79,13 @@ namespace RerunXR.Spikes.Editor
             controls.SyncWorkspaceAsync(false,CancellationToken.None).GetAwaiter().GetResult();nav.ClearMarker();nav.SendMessage("LateUpdate");
             var panel=nav.GetComponentsInChildren<RectTransform>(true).First(t=>t.name=="Go2 navigation confirmation");Need(panel.GetComponent<Canvas>().enabled,"hidden workspace removed Resume/Stop service controls");
             CaptureUiOnly(nav,camera,target,Path.Combine(output,"navigation-resume-stop.png"));var proof=VerifyControls(nav,camera,Path.Combine(output,"navigation-resume-stop.png"),false,true,true);
+            nav.ServiceStatus=Go2CameraStatusCopy.Message("Stationary Go2 found");nav.SendMessage("LateUpdate");
+            CaptureUiOnly(nav,camera,target,Path.Combine(output,"navigation-resume-found.png"));
+            var statusText=nav.GetComponentsInChildren<Text>(true).First(t=>t.name=="Go2 navigation status");
+            Need(statusText.cachedTextGenerator.characterCountVisible>=statusText.text.Length,"Combined Stop/Resume/camera status was clipped");
+            Need(statusText.cachedTextGenerator.fontSizeUsedForBestFit>=18,"Combined status shrank below its readable size bound");
+            proof["combined_status_visible_characters"]=statusText.cachedTextGenerator.characterCountVisible;proof["combined_status_characters"]=statusText.text.Length;
+            nav.ServiceStatus=null;nav.SendMessage("LateUpdate");
             var resumeRoot=nav.GetComponentsInChildren<RectTransform>(true).First(t=>t.name=="Go2 Resume control");var point=resumeRoot.TransformPoint(Vector3.zero);var ray=new Ray(point-panel.forward*.3f,panel.forward);int resumes=0,stops=0;
             Action resume=()=>{resumes++;controls.ResumeAsync(CancellationToken.None).GetAwaiter().GetResult();};Action stop=()=>stops++;nav.ResumeRequested+=resume;nav.StopRequested+=stop;
             try

@@ -19,7 +19,7 @@ namespace RerunXR.Spikes.Editor
         static PreferenceVerificationScope preferences;
         static WorkspacePresenter owner;static Go2DemoReviewSequence sequence;
         static bool started,finished,skipRequested,menuCaptured;
-        static double entered,stageEntered,visualReadySince=-1;static int observedStage=-1,screenshotIndex;
+        static double entered,stageEntered,visualReadySince=-1,nextProgress;static int observedStage=-1,screenshotIndex;
         static string pendingStageName;
         static RenderTexture framePumpTarget;static bool renderingPump;static long pumpedFrames,completedPumpFrames;
         static readonly JArray screenshots=new JArray(),chapters=new JArray();
@@ -87,7 +87,7 @@ namespace RerunXR.Spikes.Editor
                     owner.ConnectionWizard.CloseMenu();
                     sequence=new Go2DemoReviewSequence(owner,title=>chapters.Add(new JObject{["title"]=title,["realtime"]=Now}));return;
                 }
-                bool complete=sequence.Tick();var proof=sequence.Proof;int stage=(int)proof["stage"];
+                bool complete=sequence.Tick();int stage=sequence.Stage;
                 if(stage!=observedStage){observedStage=stage;stageEntered=Now;visualReadySince=-1;pendingStageName=sequence.StageName;}
                 bool outlineStage=pendingStageName=="outline"||pendingStageName=="reacquired";
                 bool visualReady=(pendingStageName!="resume"||owner.Session?.Go2Demo.SafetyStopped==true)&&(!outlineStage||owner.Go2Outline?.Eligible==true)
@@ -99,7 +99,10 @@ namespace RerunXR.Spikes.Editor
                     Capture("stage-"+stage.ToString("D2")+"-"+pendingStageName,"Production live Go2 journey: "+pendingStageName);
                     capturedStages.Add(stage);
                 }
-                File.WriteAllText(Path.Combine(Output,"go2-live-progress.json"),new JObject{["stage"]=stage,["stage_name"]=sequence.StageName,["ready"]=owner.Ready,["status"]=owner.Status,["motion_phase"]=owner.Session?.Go2Demo.MotionPhase,["camera"]=owner.GetComponentInChildren<Go2CameraClient>(true)?.Status,["render_pump_frames"]=pumpedFrames,["completed_camera_frames"]=completedPumpFrames,["diagnostics"]=sequence.RuntimeDiagnostics,["proof"]=proof}.ToString(Formatting.Indented));
+                // A growing wire trace is captured once at completion. Serializing it
+                // every render frame can itself starve camera freshness and control IO.
+                if(Now>=nextProgress){nextProgress=Now+1;
+                    File.WriteAllText(Path.Combine(Output,"go2-live-progress.json"),new JObject{["stage"]=stage,["stage_name"]=sequence.StageName,["ready"]=owner.Ready,["status"]=owner.Status,["motion_phase"]=owner.Session?.Go2Demo.MotionPhase,["camera"]=owner.GetComponentInChildren<Go2CameraClient>(true)?.Status,["render_pump_frames"]=pumpedFrames,["completed_camera_frames"]=completedPumpFrames,["diagnostics"]=sequence.RuntimeDiagnostics}.ToString(Formatting.None));}
                 if(complete){if(pumpedFrames==0||completedPumpFrames<pumpedFrames)throw new InvalidOperationException("Production frame pump did not complete actual camera renders");if(owner.Go2Outline?.Eligible!=true)throw new InvalidOperationException("Final live capture requires a currently fresh qualified outline");Capture("complete-reacquired","Fresh detector outline after completed movement and confirmed Stop");Finish(null);}
             }
             catch(Exception error){Finish(error);}

@@ -42,32 +42,32 @@ static class TransportFenceChecks
     }
     static void WithSession(Action<Host,RerunXRSession,Owner> run){using var host=new Host();var old=SynchronizationContext.Current;var owner=new Owner();Set(owner);try{using var session=new RerunXRSession();owner.Complete(session.ConnectAsync(host.Url,"bounded-memory-only-fence-test-token",CancellationToken.None));owner.Complete(session.ReceiveAsync(CancellationToken.None));TransportTestAccess.Set(session,new AsyncReadSocket(TransportTestAccess.Get(session)));run(host,session,owner);}finally{Set(old);}}
     static void Set(SynchronizationContext? context)=>SynchronizationContext.SetSynchronizationContext(context);
-    public static void Run(){PartialCancel();UnknownFutureCancel();DisposeBurst();DisposeDecode();Console.WriteLine("PASS actual WS partial A/cancel A/replacement B; unknown future cancellation rejection; disposed eighth-yield/zstd decode publish nothing and pending reads retire");}
+    public static void Run(){PartialCancel();UnknownFutureCancel();DisposeBurst();DisposeDecode();Console.WriteLine("PASS actual WS partial A/cancel A/replacement B; unknown future cancellation rejection; disposed bounded-yield/zstd decode publish nothing and pending reads retire");}
     static void PartialCancel()=>WithSession((host,session,owner)=>{
         host.Send(Segment(1,new byte[NetworkSegments.ChunkBytes],NetworkSegments.ChunkBytes+1),true);host.Send(Json(new{type="network_cancel",transfer_id=1,started=true}));host.Send(Segment(2,Time(2)),true);
         var read=BeginHeldReceive(session);Wait(()=>FieldTask(session,"resourceTransportRead")?.IsCompleted==true);Thread.Sleep(30);
-        Check(FieldTask(session,"transportLookahead")==null,"Cancellation with partial transfer started replacement before owner cleared A");owner.Complete(read);owner.Complete(session.ReceiveAsync(CancellationToken.None));Check(session.Timeline.Current.t==2,"Replacement B lost original source time");
+        Check(TransportLookaheadChecks.Field<object?>(session,"transportBarrier")!=null,"Cancellation with partial transfer started replacement before owner cleared A");owner.Complete(read);owner.Complete(session.ReceiveAsync(CancellationToken.None));Check(session.Timeline.Current.t==2,"Replacement B lost original source time");
     });
     static void UnknownFutureCancel()=>WithSession((host,session,owner)=>{
         host.Send(Json(new{type="network_cancel",transfer_id=10,started=true}));host.Send(Segment(10,Time(3)),true);
-        var read=BeginHeldReceive(session);Wait(()=>FieldTask(session,"resourceTransportRead")?.IsCompleted==true);Wait(()=>FieldTask(session,"transportLookahead")?.IsCompleted==true);
+        var read=BeginHeldReceive(session);Wait(()=>FieldTask(session,"resourceTransportRead")?.IsCompleted==true);Wait(()=>TransportLookaheadChecks.Pending(session).Frames>=2);
         bool rejected=false;try{owner.Complete(read);}catch(InvalidDataException){rejected=true;}Check(rejected,"Future-prefetched transfer made an unknown cancellation valid");Check(session.SceneRevision==0&&session.Timeline.Current.t!=3,"Rejected cancellation published future source");
     });
     static void DisposeBurst()=>WithSession((host,session,owner)=>{
         host.Send(Time(1));owner.Complete(session.ReceiveAsync(CancellationToken.None));
-        for(int t=2;t<20;t++){
-            var future=FieldTask(session,"transportLookahead")!;host.Send(Time(t));Wait(()=>future.IsCompleted);
+        for(int t=2;t<45;t++){
+            host.Send(Time(t));Wait(()=>TransportLookaheadChecks.Pending(session).Frames>0);
             int burst=(int)typeof(RerunXRSession).GetField("completedReceiveBurst",Private)!.GetValue(session)!;
             var read=session.ReceiveAsync(CancellationToken.None);
-            if(burst==7){Check(!read.IsCompleted,"Eighth ready frame did not yield");var previous=session.Timeline.Current.t;session.Dispose();bool rejected=false;try{owner.Complete(read);}catch(ObjectDisposedException){rejected=true;}Check(rejected&&session.Timeline.Current.t==previous&&session.SceneRevision==0,"Disposed yield published a new source epoch");Check(FieldTask(session,"resourceTransportRead")==null&&FieldTask(session,"transportLookahead")==null,"Dispose retained pending read handles");return;}
+            if(burst==31){Check(!read.IsCompleted,"Thirty-second ready frame did not yield");var previous=session.Timeline.Current.t;session.Dispose();bool rejected=false;try{owner.Complete(read);}catch(ObjectDisposedException){rejected=true;}Check(rejected&&session.Timeline.Current.t==previous&&session.SceneRevision==0,"Disposed yield published a new source epoch");Check(FieldTask(session,"resourceTransportRead")==null&&TransportLookaheadChecks.Pending(session).Frames==0,"Dispose retained pending read handles");return;}
             owner.Complete(read);
         }
-        throw new Exception("Dispose test never reached eighth ready-control yield");
+        throw new Exception("Dispose test never reached thirty-second ready-control yield");
     });
     static void DisposeDecode()=>WithSession((host,session,owner)=>{
         var fixture=JObject.Parse(File.ReadAllText("tests/fixtures/zstd/transport.json"));var valid=fixture["valid"]![1]!;var raw=Convert.FromHexString((string)valid["canonical_hex"]!);var compressed=Convert.FromHexString((string)valid["wire_hex"]!);ulong id=BinaryHeader.Read(raw).BlobId;
         host.Send(Json(new{type="scene",entities=new[]{new{entity_idx=73,kind="points",blob_ids=new[]{id}}}}));owner.Complete(session.ReceiveAsync(CancellationToken.None));
-        var future=FieldTask(session,"transportLookahead")!;
+        var future=FieldTask(session,"transportPump")!;
         var workers=(SemaphoreSlim)typeof(BinaryFrameCompression).GetField("Workers",BindingFlags.Static|BindingFlags.NonPublic)!.GetValue(null)!;Check(workers.Wait(1000)&&workers.Wait(1000),"Codec workers not idle before isolated scheduling test");
         Task read;
         try{

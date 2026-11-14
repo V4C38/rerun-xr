@@ -18,7 +18,7 @@ namespace RerunXR.Presentation
             theme=style;head=camera;session=controls;var go=new GameObject("Go2 navigation confirmation",typeof(RectTransform),typeof(Canvas));go.transform.SetParent(transform,false);panel=go.GetComponent<RectTransform>();panel.sizeDelta=new Vector2(500,160);canvas=go.GetComponent<Canvas>();canvas.renderMode=RenderMode.WorldSpace;
             RerunPanelChrome.Surface(panel,"Go2 controls hairline",new Rect(-252,-82,504,164),theme.stroke,theme.radiusPanel+2);
             RerunPanelChrome.Surface(panel,"Go2 destination controls",new Rect(-250,-80,500,160),theme.panel,theme.radiusPanel);
-            status=RerunPanelChrome.Label(panel,"",new Rect(-230,5,460,65),theme,24);status.alignment=TextAnchor.MiddleCenter;status.gameObject.name="Go2 navigation status";
+            status=RerunPanelChrome.Label(panel,"",new Rect(-230,5,460,65),theme,24);status.alignment=TextAnchor.MiddleCenter;status.resizeTextForBestFit=true;status.resizeTextMinSize=18;status.resizeTextMaxSize=24;status.gameObject.name="Go2 navigation status";
             confirmRoot=Button("Go2 Confirm control",ConfirmRect,UiLocalization.Text("Confirm"),out confirm);
             cancelRoot=Button("Go2 Cancel control",CancelRect,UiLocalization.Text("Cancel"),out cancel);
             stopRoot=Button("Go2 Stop control",StopRect,"STOP",out stop,true);

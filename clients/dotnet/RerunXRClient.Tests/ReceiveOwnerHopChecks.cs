@@ -57,7 +57,7 @@ static class ReceiveOwnerHopChecks
             }
             drain.GetAwaiter().GetResult();finished.TrySetResult();
             Check(session.SceneRevision==0,"Transport mutated source scene outside typed publication");
-            Console.WriteLine($"PASS actual WS {received}/{Frames} controls with one snapshot owner frame per completed transport receive; publication remains owner-only and no queue added");
+            Console.WriteLine($"PASS actual WS {received}/{Frames} controls with one snapshot owner frame per completed transport receive; publication remains owner-only with bounded transport read-ahead");
         }finally{SynchronizationContext.SetSynchronizationContext(old);deadline.Cancel();try{server.GetAwaiter().GetResult();}catch(OperationCanceledException)when(deadline.IsCancellationRequested){}finally{listener.Stop();}}
     }
 }

@@ -34,6 +34,7 @@ namespace RerunXR.Spikes.Editor
         Go2DemoSession outcomeOwner;JObject expectedOutcomeRequest,outcomeReceipt;Go2NavigationOutcome expectedTerminal;
         readonly JArray outcomeReceipts=new JArray();string lastControlDiagnostic;readonly WireLog wireLog;
         public bool Completed=>completed;
+        public int Stage=>stage;
         public string StageName=>stage==4&&p.Session?.Go2Demo.SafetyStopped==true?"resume":stage==2?"outline":stage==7||stage==11?"confirm":stage==8||stage==12?"moving":stage==14?"reacquired":"live";
         public JObject Proof=>new JObject{["completed"]=completed,["stage"]=stage,["software_capture"]=true,["production_paired_wizard"]=true,["physical_headset_verified"]=false,["camera_revision"]=cameraRevision,["moving_camera_oracle"]=movedPoseVerified,["authoritative_outcome_receipts"]=outcomeReceipts.DeepClone(),["explicit_resume_request"]=resumeRequest?.DeepClone(),["canonical_resume_receipt"]=resumeReceipt?.DeepClone(),["wire_trace"]=wireLog.Snapshot(),["events"]=new JArray(events)};
         double Now=>Time.realtimeSinceStartupAsDouble;
@@ -207,6 +208,7 @@ namespace RerunXR.Spikes.Editor
         }
         void InstallWireTrace()
         {
+            wireLog.SampleTransport(p.Session);
             if(p.Session?.VerifiedConnection?.Endpoint!=pairedEndpoint||p.Session.Hello==null)return;
             var transport=DiagnosticField(p.Session,"hostTransport");if(transport==null)return;
             var field=transport.GetType().GetField("socket",BindingFlags.Instance|BindingFlags.NonPublic);var socket=field?.GetValue(transport) as WebSocket;
@@ -217,6 +219,15 @@ namespace RerunXR.Spikes.Editor
         {
             const int MaximumEntries=512,MaximumBytes=1024*1024;
             readonly object gate=new object();readonly Queue<(JObject Value,int Bytes)> entries=new Queue<(JObject,int)>();
+            readonly JArray transportSamples=new JArray();double nextSample;
+            public void SampleTransport(RerunXRSession session)
+            {
+                if(session==null||Seconds<nextSample)return;nextSample=Seconds+.25;
+                var gate=DiagnosticField(session,"transportLookaheadGate");if(gate==null)return;
+                lock(gate){var queue=DiagnosticField(session,"readyTransportFrames") as ICollection;
+                    var sample=new JObject{["realtime"]=Seconds,["ready_frames"]=queue?.Count,["borrowed_frames"]=Convert.ToInt32(DiagnosticField(session,"borrowedTransportFrames")),["queued_bytes"]=Convert.ToInt64(DiagnosticField(session,"queuedTransportBytes")),["serial"]=Convert.ToInt64(DiagnosticField(session,"transportSerial")),["read_status"]=(DiagnosticField(session,"resourceTransportRead")as Task)?.Status.ToString(),["pump_status"]=(DiagnosticField(session,"transportPump")as Task)?.Status.ToString()};
+                    if(transportSamples.Count>=256)transportSamples.RemoveAt(0);transportSamples.Add(sample);}
+            }
             readonly long origin=System.Diagnostics.Stopwatch.GetTimestamp();readonly double originSeconds;int bytes,dropped,installed;long serial;
             public WireLog(double seconds){originSeconds=seconds;}
             double Seconds=>originSeconds+(System.Diagnostics.Stopwatch.GetTimestamp()-origin)/(double)System.Diagnostics.Stopwatch.Frequency;
@@ -229,7 +240,7 @@ namespace RerunXR.Spikes.Editor
                 int size=Encoding.UTF8.GetByteCount(item.ToString(Formatting.None))+32;
                 lock(gate){if(size>MaximumBytes){dropped++;return;}item["sequence"]=++serial;while(entries.Count>=MaximumEntries||bytes+size>MaximumBytes){bytes-=entries.Dequeue().Bytes;dropped++;}entries.Enqueue((item,size));bytes+=size;}
             }
-            public JObject Snapshot(){lock(gate)return new JObject{["installed_connections"]=installed,["bounded_bytes"]=bytes,["dropped_entries"]=dropped,["entries"]=new JArray(entries.Select(v=>v.Value.DeepClone()))};}
+            public JObject Snapshot(){lock(gate)return new JObject{["transport_samples"]=transportSamples.DeepClone(),["installed_connections"]=installed,["bounded_bytes"]=bytes,["dropped_entries"]=dropped,["entries"]=new JArray(entries.Select(v=>v.Value.DeepClone()))};}
         }
         sealed class TextFragments:IDisposable
         {

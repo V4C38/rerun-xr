@@ -280,7 +280,7 @@ namespace RerunXR.Client
             {Kind=kind;Bytes=bytes;Serial=serial;TransferFence=fence;PartialTransfer=partial;Consumed=consumed;Pumped=pumped;}
             public ReplayTransportFrame ForPump(TaskCompletionSource<bool>? consumed)=>new ReplayTransportFrame(Kind,Bytes,Serial,TransferFence,PartialTransfer,consumed,true);
         }
-        const int MaximumReadyTransportFrames=8,MaximumQueuedTransportBytes=1024*1024;
+        const int MaximumReadyTransportFrames=32,MaximumQueuedTransportBytes=1024*1024;
         const int SmallTransportBinaryBytes=64*1024;
         long transportSerial;
         readonly object transportLookaheadGate=new object();
@@ -406,7 +406,7 @@ namespace RerunXR.Client
             // Keep the transport/cache race and typed publication in this one owner-context method.
             // Completing a nested async wrapper must not consume another Unity frame per message.
             resourceTransportRead ??= ReadTransportAsync(connectionLifetime.Token);
-            if(resourceTransportRead.IsCompleted){if(++completedReceiveBurst>=8){completedReceiveBurst=0;await Task.Yield();}}
+            if(resourceTransportRead.IsCompleted){if(++completedReceiveBurst>=MaximumReadyTransportFrames){completedReceiveBurst=0;await Task.Yield();}}
             else completedReceiveBurst=0;
             while (true) {
                 CheckReceiveLifetime(cancellation);

@@ -42,8 +42,8 @@ namespace RerunXR.Presentation
         public bool ReadyForCameraFrame=>socket?.State==WebSocketState.Open&&uploadPacer.CanSubmit(Time.realtimeSinceStartupAsDouble)&&localTrackingValid&&session?.Go2Demo.OutlineEligible==true;
 #if UNITY_EDITOR
         public bool FixtureFramesForVerification{get;set;}
-        JObject lastObservation;long submittedFrames,qualifiedFrames;
-        public JObject DiagnosticsForVerification=>new JObject{["submitted_frames"]=submittedFrames,["qualified_frames"]=qualifiedFrames,["in_flight"]=uploadPacer.InFlight,["upload_not_before"]=uploadPacer.NotBefore==double.NegativeInfinity?JValue.CreateNull():new JValue(uploadPacer.NotBefore),["session_generation"]=source,["reacquisition_generation"]=reacquisition,["tracking_generation"]=localTrackingGeneration,["capture_not_before"]=captureNotBefore==double.NegativeInfinity?JValue.CreateNull():new JValue(captureNotBefore),["last_observation"]=lastObservation?.DeepClone()};
+        JObject lastObservation;long submittedFrames,qualifiedFrames;readonly JArray observationTiming=new JArray();
+        public JObject DiagnosticsForVerification=>new JObject{["observation_timing"]=observationTiming.DeepClone(),["submitted_frames"]=submittedFrames,["qualified_frames"]=qualifiedFrames,["in_flight"]=uploadPacer.InFlight,["upload_not_before"]=uploadPacer.NotBefore==double.NegativeInfinity?JValue.CreateNull():new JValue(uploadPacer.NotBefore),["session_generation"]=source,["reacquisition_generation"]=reacquisition,["tracking_generation"]=localTrackingGeneration,["capture_not_before"]=captureNotBefore==double.NegativeInfinity?JValue.CreateNull():new JValue(captureNotBefore),["last_observation"]=lastObservation?.DeepClone()};
 #endif
         public void Initialize(RerunXRSession controls,Go2RobotOutlinePresenter presenter)
         {
@@ -137,6 +137,8 @@ namespace RerunXR.Presentation
                     if((string)value["type"]=="go2_camera_ready")continue;
 #if UNITY_EDITOR
                     lastObservation=(JObject)value.DeepClone();
+                    if(observationTiming.Count>=128)observationTiming.RemoveAt(0);
+                    observationTiming.Add(new JObject{["capture_id"]=pending?.CaptureId,["captured_at"]=pending?.CapturedAt,["received_at"]=Time.realtimeSinceStartupAsDouble,["qualified"]=value["qualified"]?.DeepClone(),["reason"]=value["reason"]?.DeepClone()});
 #endif
                     bool eligible=RefreshCaptureFence();
                     var frame=pending;pending=null;uploadPacer.ObserveReply(Time.realtimeSinceStartupAsDouble);

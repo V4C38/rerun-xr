@@ -45,6 +45,25 @@ class Packaging(unittest.TestCase):
   self.write('workspace/Cargo.toml',b'[workspace]\nmembers=[]\n');root=self.root/'workspace/crates/child';root.mkdir(parents=True)
   roots=licenses.license_roots({'source':None},root)
   self.assertEqual(roots[-1],self.root/'workspace');self.assertNotIn(self.root,roots)
+ def test_project_mit_scope_excludes_vendored_and_external_path_dependencies(self):
+  pkg={'id':'own','source':None,'manifest_path':str(ROOT/'server/crates/example/Cargo.toml')};metadata={'workspace_members':['own']}
+  self.assertTrue(licenses.project_owned(pkg,metadata,ROOT))
+  self.assertFalse(licenses.project_owned(dict(pkg,manifest_path=str(ROOT/'server/vendor/example/Cargo.toml')),metadata,ROOT))
+  self.assertFalse(licenses.project_owned(dict(pkg,manifest_path=str(self.root/'external/Cargo.toml')),metadata,ROOT))
+  self.assertFalse(licenses.project_owned(pkg,{'workspace_members':[]},ROOT))
+ def test_notice_bundle_keeps_project_mit_separate_from_path_dependency_terms(self):
+  own=dict(name='project-owned',version='1.0.0',id='own',source=None,manifest_path=str(ROOT/'server/crates/rerun-xr-server/Cargo.toml'),license=None)
+  third_manifest=self.write('third-party/Cargo.toml',b'[package]\nname="third-party"\nversion="1.0.0"\n')
+  self.write('third-party/LICENSE',b'original third-party terms')
+  third=dict(name='third-party',version='1.0.0',id='third',source=None,manifest_path=str(third_manifest),license=None)
+  meta=self.write('metadata.json',json.dumps({'packages':[own,third],'workspace_members':['own']}).encode());lock=self.write('Cargo.lock',b'package=[]\n')
+  out=self.root/'notices';result=subprocess.run([sys.executable,str(ROOT/'scripts/build-host-notices.py'),'--metadata',str(meta),'--lock',str(lock),'--output',str(out)],capture_output=True,text=True)
+  self.assertEqual(result.returncode,0,result.stderr)
+  rows={p['name']:p for p in json.loads((out/'host-dependencies.json').read_text())['packages']}
+  self.assertEqual(rows['project-owned']['license_declared'],'MIT');self.assertEqual(rows['third-party']['license_declared'],'NOASSERTION')
+  self.assertIn(hashlib.sha256((ROOT/'LICENSE').read_bytes()).hexdigest(),[p['sha256']for p in rows['project-owned']['license_texts']])
+  self.assertEqual([p['sha256']for p in rows['third-party']['license_texts']],[hashlib.sha256(b'original third-party terms').hexdigest()])
+  self.assertIn('MIT-licensed',(out/'PROJECT_STATUS.txt').read_text())
  def test_registry_missing_terms_fails_even_with_parent_terms(self):
   crate=self.write('cache/crate/Cargo.toml',b'[package]\nname="example"\nversion="1.0.0"\n')
   self.write('cache/LICENSE',b'not the crate terms')
@@ -60,6 +79,7 @@ class Packaging(unittest.TestCase):
  def test_standalone_source_archive_preserves_every_qualification_input(self):
   required=list(build.QUALIFICATION_INPUTS)
   self.assertIn('packaging/host-install-tools.json',required)
+  self.assertIn('LICENSE',required)
   self.assertIn('tests/test_host_distribution.py',required)
   self.assertIn('.github/workflows/host-distribution.yml',required)
   for name in required:self.write(name,('original:'+name).encode())

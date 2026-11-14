@@ -42,7 +42,7 @@ trajectories and available mask surfaces. The current portable format has a
 16 MiB limit; oversized recordings report `local_knowledge: unavailable` and
 need partitioning rather than silently dropping evidence.
 
-`prepare-bundled-examples.py` also invokes this same preparation stage after final
+`prepare-selection-knowledge.py` invokes this same preparation stage after final
 package attachments and fit transforms. Its catalogue includes semantic identity,
 profile, paired-host transport and source verification. `--semantic-mode off` is
 an explicit diagnostic bypass. A future upload service must enqueue through this

@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "openneuro-mri",
+  "source_kind": "Three reviewed slices of original defaced OpenNeuro ds000114 T1; no synthetic anatomy",
+  "source": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/mri-navigation/source-slices.png",
+  "source_sha256": "bb88695e8968927baba3a6eed03c465b0bd81ca2fce9cf56714b065c5c39ebcb",
+  "source_evidence": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/mri-navigation/input.json",
+  "source_evidence_sha256": "02ec7461dfbfa72398e4937475c85d2d3559b089226b305a3bb3e992eeef9fba",
+  "additional_sources": [],
+  "transforms": [
+    "crop reviewed axial/coronal/sagittal source-image rectangles [(12, 114, 341, 375), (406, 80, 735, 409), (818, 59, 1111, 429)]",
+    "contain each plane without left/right reflection; no anatomy synthesis"
+  ],
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "2f1dd28c2afaf255b00169ebaff9e8a7b241b7813cf6d14d9adf6a9f13d2cdcc",
+  "thumbnail_bytes": 85759,
+  "source_license": "CC0-1.0",
+  "attribution": "OpenNeuro ds000114 v1.0.2",
+  "rights_unresolved": false,
+  "application_capture": false
+}

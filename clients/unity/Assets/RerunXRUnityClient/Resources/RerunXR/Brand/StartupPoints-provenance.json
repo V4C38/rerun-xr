@@ -1,0 +1,9 @@
+{
+  "source": "DimOS Hong Kong Go2; source-bound prior map/current scan samples",
+  "source_manifest_sha256": "4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334",
+  "source_excerpt_sha256": "0d1190e7900969e1aa7aade75787442c6d3dd2b3fee802ad2321f3bcc0d0c4a3",
+  "point_buffer_sha256": "00d0a194b93491b9559d9283650833b99e20dbc7d4d727c96c54125338996922",
+  "illustration_sha256": "d8a79ef082c60117a2ec6ad3e653b3538620d62d41da26243785d07414981b6e",
+  "points": 1280,
+  "rights": "local/private development only; recording-specific rights unresolved"
+}

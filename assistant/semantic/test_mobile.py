@@ -42,6 +42,24 @@ class MobileTests(unittest.TestCase):
         self.assertEqual(len(bytes.fromhex(stream['rows'][-1]['original_payload_hex'])), 12)
         self.assertEqual(digest(self.bundle / 'manifest.json'), identity)
 
+    def test_limited_knowledge_search_has_same_order_as_portable_data(self):
+        from .bundle import SemanticStore
+        from .mobile import recording_document
+        from .preparation_specialists import SpecialistRegistry
+        class Knowledge:
+            name='fixture_knowledge'
+            def prepare(self,context,artifact):
+                for reference in ('z-last','a-first'):
+                    context.database.execute('INSERT INTO knowledge VALUES(?,?,?,?,?,?)',
+                        (reference,'Car','Car track','汽车轨迹','fixture','publisher'))
+        bundle=self.root/'ordered-knowledge'
+        prepare_semantics(self.package,bundle,specialist_registry=SpecialistRegistry((Knowledge(),),revision='fixture/1'),specialist_inputs={'fixture_knowledge':'fixture'})
+        with SemanticStore(bundle,self.package) as store:
+            expected=store.search('Car',limit=1)['knowledge']
+        portable=recording_document(bundle,self.package)
+        self.assertEqual(expected,[portable['knowledge'][0]])
+        self.assertEqual(expected[0]['ref'],'a-first')
+
     def test_repeat_export_reuses_bytes_and_does_not_replace_other_recording(self):
         first = export_recording(self.bundle, self.package, self.output)
         before = self.output.stat().st_mtime_ns

@@ -11,7 +11,14 @@ namespace RerunXR.Spikes.Editor
 {
     public static class UiLocalizationVerification
     {
-        public static void Prepare(){RerunXR.Presentation.Editor.RecordedPanelFontAssets.Ensure();AssetDatabase.SaveAssets();}
+        public static void Prepare(){
+            var path=RerunXR.Presentation.Editor.RecordedPanelFontAssets.CjkPath;var prior=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+            var identity=AssetDatabase.AssetPathToGUID(path);var existing=prior?.characterTable?.Select(character=>character.unicode).ToArray()??Array.Empty<uint>();
+            RerunXR.Presentation.Editor.RecordedPanelFontAssets.Ensure();
+            var prepared=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+            if(!string.IsNullOrEmpty(identity)&&identity!=AssetDatabase.AssetPathToGUID(path)||existing.Any(scalar=>!prepared.HasCharacter((int)scalar)))throw new Exception("CJK preparation replaced the existing font or lost retained glyphs");
+            AssetDatabase.SaveAssets();
+        }
         static void VerifyOverlayGlyphs(string output){
             var root=new GameObject("Mixed-script overlay",typeof(RectTransform),typeof(Canvas));root.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;root.transform.position=Vector3.forward;root.transform.localScale=Vector3.one*.001f;
             var cameraObject=new GameObject("Overlay glyph camera",typeof(Camera));var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.orthographic=true;camera.orthographicSize=.14f;camera.aspect=2;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=Color.black;camera.cullingMask=1<<29;
@@ -33,8 +40,10 @@ namespace RerunXR.Spikes.Editor
             foreach(var locale in new[]{"zh","zh-CN","zh-Hans","zh-TW","zh_HK"})if(!UiLocalization.ChineseLocale(locale))throw new Exception("Chinese locale not recognized: "+locale);
             foreach(var locale in new[]{"en","en-US","ja-JP","de-DE","zhx",null})if(UiLocalization.ChineseLocale(locale))throw new Exception("Unsupported locale selected Chinese");
             var font=Resources.Load<TMP_FontAsset>("RerunXR/Fonts/NotoSansCJKsc-SDF");
-            var characters=string.Concat(zh.Properties().Select(p=>(string)p.Value)).Where(c=>c>=0x3400&&c<=0x9fff).Distinct().ToArray();
-            foreach(char c in characters)if(!font.HasCharacter(c))throw new Exception("Chinese UI glyph missing: "+c);
+            var corpus=RerunXR.Presentation.Editor.RecordedPanelFontAssets.CjkPrewarmCorpus();var scalars=new System.Collections.Generic.List<int>();
+            for(int index=0;index<corpus.Length;index++){int scalar=char.ConvertToUtf32(corpus,index);scalars.Add(scalar);if(scalar>0xffff)index++;}
+            var characters=scalars.Where(c=>c>=0x3400&&c<=0x9fff).ToArray();
+            foreach(int scalar in scalars)if(!font.HasCharacter(scalar))throw new Exception("Packaged app glyph missing before qualification: U+"+scalar.ToString("X"));
             foreach(var key in en.Properties()){
                 var pattern=@"\{[0-9]+(?:[^{}]*)\}";
                 var left=System.Text.RegularExpressions.Regex.Matches((string)key.Value,pattern).Cast<System.Text.RegularExpressions.Match>().Select(m=>m.Value).OrderBy(v=>v);
@@ -66,7 +75,7 @@ namespace RerunXR.Spikes.Editor
             }
             var output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit");Directory.CreateDirectory(output);
             VerifyOverlayGlyphs(output);
-            File.WriteAllText(Path.Combine(output,"localization.json"),new JObject{["passed"]=true,["keys"]=en.Count,["chinese_glyphs"]=characters.Length,["speech_lines"]=AuthoredNarrationCatalogue.Current.Lines.Count(),["language"]=UiLocalization.SpeechLanguage,["hardware_verified"]=false}.ToString());
+            File.WriteAllText(Path.Combine(output,"localization.json"),new JObject{["passed"]=true,["keys"]=en.Count,["chinese_glyphs"]=characters.Length,["prewarmed_app_scalars"]=scalars.Count,["speech_lines"]=AuthoredNarrationCatalogue.Current.Lines.Count(),["language"]=UiLocalization.SpeechLanguage,["hardware_verified"]=false}.ToString());
             Debug.Log("RERUN_XR_LOCALIZATION_PASS");
         }
     }

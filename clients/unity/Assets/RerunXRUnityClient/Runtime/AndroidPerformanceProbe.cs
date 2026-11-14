@@ -31,8 +31,11 @@ namespace RerunXR.Presentation
             yield return new WaitForSecondsRealtime(5);
             owner.Onboarding?.Skip();
             while(owner.Onboarding?.Closing==true)yield return null;
-            foreach(var id in string.IsNullOrEmpty(onlyRecording)?new[]{"go2-moving","dicom-mri","arkit-scenes","urdf","go2-moving"}:new[]{onlyRecording})
+            if(!string.IsNullOrEmpty(onlyRecording)&&!SixRecordingRuntimeProof.Ids.Contains(onlyRecording)){Phase="failed:unknown-recording";yield break;}
+            if(isolate&&!string.IsNullOrEmpty(onlyRecording)&&onlyRecording!="openneuro-mri"){Phase="failed:isolation-requires-mri";yield break;}
+            foreach(var id in string.IsNullOrEmpty(onlyRecording)?SixRecordingRuntimeProof.Ids.Concat(new[]{SixRecordingRuntimeProof.Ids[0]}):new[]{onlyRecording})
             {
+                if(isolate&&id!="openneuro-mri")continue;
                 Phase="loading:"+id;
                 var entry=owner.BundledRecordings.Single(value=>value.Id==id);
                 var task=owner.OpenBundledRecordingAsync(entry,lifetime.Token);
@@ -41,6 +44,7 @@ namespace RerunXR.Presentation
                 if(task.IsCanceled)yield break;
                 double deadline=Time.realtimeSinceStartupAsDouble+180;
                 while(!owner.Ready||!owner.motion.ContentReady||owner.Loading){if(Time.realtimeSinceStartupAsDouble>deadline){Phase="failed:readiness:"+id;yield break;}yield return null;}
+                owner.CancelOpeningAutoplay();owner.DiscardMenuPlaybackResume();
                 owner.Onboarding?.CancelSampleIntroduction();
                 while(owner.Onboarding?.Closing==true)yield return null;
                 owner.ConnectionWizard.CloseMenu();
@@ -48,6 +52,8 @@ namespace RerunXR.Presentation
                 yield return null;yield return null;
                 task=owner.Session.SetPlayingAsync(false,lifetime.Token);while(!task.IsCompleted)yield return null;
                 if(task.IsFaulted){Debug.LogException(task.Exception);Phase="failed:pause:"+id;yield break;}
+                if(!owner.Session.ActiveTimeline.IsNavigation){task=owner.Session.SeekAsync(owner.Session.ActiveTimeline.name,owner.Session.ActiveTimeline.Bounds.AtFraction(.03),lifetime.Token,false);while(!task.IsCompleted)yield return null;if(task.IsFaulted){Phase="failed:initial-seek:"+id;yield break;}while(owner.Loading||!owner.Session.LocalPresentationCoversCursor)yield return null;}
+                bool sourceProofPassed=true;try{SixRecordingRuntimeProof.RequirePresentation(owner,id);}catch(Exception error){Debug.LogException(error);Phase="failed:source-proof:"+id;sourceProofPassed=false;}if(!sourceProofPassed)yield break;
                 // The startup/tutorial owns normal interaction; explicitly end it for this opt-in benchmark.
                 Phase="warmup:"+id;yield return new WaitForSecondsRealtime(15);
                 Phase="paused:"+id;yield return new WaitForSecondsRealtime(15);
@@ -69,7 +75,7 @@ namespace RerunXR.Presentation
                     while(!task.IsCompleted)yield return null;
                     if(task.IsFaulted){Debug.LogException(task.Exception);Phase="failed:play:"+id;yield break;}
                 }
-                bool soak=id=="go2-moving"&&completedExamples==4;
+                bool soak=id=="go2-moving"&&completedExamples==SixRecordingRuntimeProof.Ids.Length;
                 double[] rates=soak?new[]{3d}:!canPlay?new[]{1d}:new[]{1d,3d,5d,10d};
                 foreach(double rate in rates){
                 if(canPlay){task=owner.Session.SetSpeedAsync(rate,lifetime.Token);while(!task.IsCompleted)yield return null;if(task.IsFaulted){Debug.LogException(task.Exception);Phase="failed:speed:"+id;yield break;}}
@@ -77,7 +83,7 @@ namespace RerunXR.Presentation
                 double end=Time.realtimeSinceStartupAsDouble+(soak?600:phaseSeconds);
                 while(Time.realtimeSinceStartupAsDouble<end)
                 {
-                    if(owner.LocalPackageIdentity!=entry.ManifestIdentity){Phase="failed:source-changed:"+id;yield break;}
+                    if(owner.ActiveExampleId!=id||owner.LocalPackageIdentity!=entry.ManifestIdentity){Phase="failed:source-changed:"+id;yield break;}
                     if(!owner.Loading&&owner.Session.LocalPresentationCoversCursor&&owner.Session.Timeline.Current.mode=="paused"&&canPlay)
                     {
                         task=owner.Session.SeekAsync(timeline.name,timeline.Bounds.Start,lifetime.Token,false);

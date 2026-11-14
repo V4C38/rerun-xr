@@ -1,5 +1,5 @@
 Official Rerun media kit assets, retrieved 2026-10-24.
 Media kit: https://rerun.io/media
 App icon: https://rerun.io/media/thumbnails/app-icon-rounded.png
-Menu hero (Robot arm): https://rerun.io/media/thumbnails/art-robot-arm-01.jpg
-Downloaded assets are unmodified; the in-app image uses an aspect-fill crop.
+Menu hero: licensed Unitree Go2 model rendered by scripts/prepare-menu-depth.py; model licence, pinned original meshes and hashes are retained in Go2Robot-LICENSE.txt and Go2Robot-provenance.json. RGB and exact mesh z-buffer provenance: RerunXR/MenuDepth/index.json.
+The official icon and wordmark downloads are unmodified. Menu illustrations are authored hardware presentations, not images or depth inferred from recording camera streams; the in-app images use aspect-fill crops.

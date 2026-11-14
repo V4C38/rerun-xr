@@ -264,7 +264,16 @@ namespace RerunXR.Presentation
         {
             if(Residency==null||(!Residency.HasQueuedPointDraws&&!PoseResources.HasQueuedReads)||!SystemInfo.supportsGraphicsFence)return;
             var commands=CommandBufferPool.Get("RerunXR point arena read completion");
-            try{var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);context.ExecuteCommandBuffer(commands);Residency.CompletePointDraws(fence);PoseResources.CompleteReads(fence);}finally{CommandBufferPool.Release(commands);}
+            try{
+                var fence=commands.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);
+                context.ExecuteCommandBuffer(commands);
+                // URP invokes camera/context end after submitting its camera work.
+                // ExecuteCommandBuffer only schedules this new fence: submit it before
+                // publishing it or clearing queued protection. A failed Submit leaves
+                // the queued reads protected for the next retirement attempt.
+                context.Submit();
+                Residency.CompletePointDraws(fence);PoseResources.CompleteReads(fence);
+            }finally{CommandBufferPool.Release(commands);}
         }
         void BindLod(Group group,Matrix4x4 presentation,int kernel)
         {

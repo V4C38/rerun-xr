@@ -220,6 +220,12 @@ def prepare_semantics(package_path, output_path, profile="auto", source_path=Non
             _coverage(db, "anatomical_regions", "unavailable", "No source-aligned, QC-reviewed anatomical segmentation is installed")
             _coverage(db, "joint_kinematics", "unavailable", "Exact source-associated URDF is not installed")
             specialists.prepare(PreparationContext(db, package, selected, pinned, path_refs, staging), inputs)
+            # Trusted specialists can add typed streams after the generic import.
+            # Publish actual final counts, retaining the global row admission bound.
+            stream_count = db.execute("SELECT COUNT(*) FROM streams").fetchone()[0]
+            row_count = db.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
+            if row_count > MAX_ROWS:
+                raise SemanticError("size_limit", "Semantic import exceeds two million component rows")
             meta = {"profile": selected, "pinned_example": pinned, "source_verified": source_verified,
                     "source_sha256": package.source_sha, "replay_manifest_sha256": package.identity,
                     "store_id": package.store_id, "timelines": [
@@ -382,7 +388,7 @@ class SemanticStore:
             expression = " OR ".join('"' + t.replace('"', '""') + '"' for t in tokens[:16])
             for row in self.db.execute("SELECT DISTINCT o.ref,o.entity_idx,o.path,o.label,o.kind FROM search_index f JOIN objects o ON o.ref=f.ref WHERE search_index MATCH ? LIMIT ?", (expression, limit)):
                 found.setdefault(row["ref"], dict(row))
-        concepts = [dict(r) for r in self.db.execute("SELECT * FROM knowledge WHERE concept LIKE ? ESCAPE '\\' OR english LIKE ? ESCAPE '\\' OR chinese LIKE ? ESCAPE '\\' LIMIT ?", (pattern, pattern, pattern, limit))]
+        concepts = [dict(r) for r in self.db.execute("SELECT * FROM knowledge WHERE concept LIKE ? ESCAPE '\\' OR english LIKE ? ESCAPE '\\' OR chinese LIKE ? ESCAPE '\\' ORDER BY ref LIMIT ?", (pattern, pattern, pattern, limit))]
         regions = [r for r in self.anatomy_regions()["regions"] if query.casefold() in
                    (r["label"] + " " + r["chinese"]).casefold()][:limit]
         return {"ok": True, "binding": self._binding(), "matches": list(found.values())[:limit],

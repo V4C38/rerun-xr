@@ -1,6 +1,6 @@
 # Host distribution
 
-`rerun-xr-server 0.39.x` tracks the pinned Rerun 0.39 SDK. The headset wire protocol remains `rerun-xr/1`; internal Rust workspace libraries retain their own development versions. Current host packages are private prereleases (`0.39.0-dev.0`, Python `0.39.0.dev0`). No registry, GitHub release, Homebrew tap or store publication is performed by the build scripts. The project has no assigned open-source redistribution license; third-party components retain their original licenses and notices.
+`rerun-xr-server 0.39.x` tracks the pinned Rerun 0.39 SDK. The headset wire protocol remains `rerun-xr/1`; internal Rust workspace libraries retain their own development versions. Current host packages are private prereleases (`0.39.0-dev.0`, Python `0.39.0.dev0`). No registry, GitHub release, Homebrew tap or store publication is performed by the build scripts. Original Rerun XR project code is MIT-licensed; third-party components and recording data retain their original licences and notices. A host build does not clear arbitrary recordings for redistribution.
 
 ## Build and verify
 

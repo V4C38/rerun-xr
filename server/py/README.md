@@ -1,6 +1,6 @@
 # Rerun XR host
 
-This package installs the `rerun-xr-server` native command-line program. It is a private development build; its source and redistribution rights have not been assigned an open-source license. Dependency licenses and source provenance are bundled in the distribution.
+This package installs the `rerun-xr-server` native command-line program. Original Rerun XR project code is MIT-licensed, copyright 2026 Rerun XR contributors. Dependencies and recording data retain their own terms; dependency notices and source provenance are bundled with host distributions. A local development build does not publish a release or grant rights to arbitrary recordings.
 
 Run `rerun-xr-server --doctor` to inspect the installed host and optional FFmpeg decoder. Run `rerun-xr-server --file recording.rrd` to open an existing recording, or `rerun-xr-server --serve 127.0.0.1:9876` for local Rerun SDK input. The host prints a local authentication token for the XR client. Protocol version1 is independent of host releases, whose0.39 series tracks the pinned Rerun0.39 SDK.
 

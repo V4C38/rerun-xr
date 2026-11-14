@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "go2-moving",
+  "source_kind": "Prepared original HK point cloud + original front JPEG; source illustration, not application capture",
+  "source": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/dimos/source-preview/hongkong-prepared-source-illustration.png",
+  "source_sha256": "4c909e02796fc7cbeb76f84b6643f4281846472e7566cf73b744b9454b8d2b47",
+  "source_evidence": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/dimos/source-preview/hongkong-prepared-source-illustration.json",
+  "source_evidence_sha256": "2888b88ff8a580dc0ac32736ad060317c2e53f38100d200da03400041c67e9c5",
+  "additional_sources": [
+    {
+      "path": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/dimos/source-preview/camera-464s.jpg",
+      "sha256": "d705196ca99538dc640310d944ad1c1409eb8cdcf30074ec18bb009ac23f1bec"
+    }
+  ],
+  "transforms": [
+    "prepared source-map illustration middle state, image rectangle(640,145,1240,680)",
+    "original camera464s portrait centre crop inset; no application-capture claim"
+  ],
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "3b1f53363d1947b18a72682d1707dbfc3d64df8480b6448068b2d6eaa1012ef1",
+  "thumbnail_bytes": 212872,
+  "source_license": "recording-specific grant unresolved",
+  "attribution": "DimensionalOS / DimOS Hong Kong Go2 recording",
+  "rights_unresolved": true,
+  "application_capture": false
+}

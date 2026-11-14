@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "mast3r-slam",
+  "source_kind": "Original recorded RGB frame1900; model-derived reconstruction data, not measured RGB-D",
+  "source": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/vision/mast3r/source-selected-crop.jpg",
+  "source_sha256": "3238a3450eee50d7d435bab0e7c2836289b63ccff2933b552b6be4c56af0d8c3",
+  "source_evidence": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/vision/mast3r/source-selected-crop.json",
+  "source_evidence_sha256": "06d7e8fd2dd3a3b0189c639ddffc55c739ef75a12bd42460e55a96881f8163e4",
+  "additional_sources": [],
+  "transforms": [
+    "extract original frame1900 rectangle(0,32,512,320), removing contact-sheet caption",
+    "centre cover crop to600x400; Lanczos resize, no mirroring or invented pixels beyond resampling"
+  ],
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "9406057159cf2dea3558426f1eaf2c48bde1c5b4483cd477c31e3254f22e5c4c",
+  "thumbnail_bytes": 288666,
+  "source_license": "recording-specific grant unresolved",
+  "attribution": "MASt3R-SLAM recording source; rights unresolved",
+  "rights_unresolved": true,
+  "application_capture": false
+}

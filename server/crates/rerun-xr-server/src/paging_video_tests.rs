@@ -280,8 +280,27 @@ async fn ordinary_file_entity_override_pages_its_grid_and_offered_inspection_rea
         }
     }
     command(&mut peer, json!({"type":"time_request","mode":"paused"})).await?;
-    let paused = control(&mut peer, "time").await?;
-    assert_eq!(paused["mode"], "paused");
+    // A playing clock frame can already be queued behind the advancing scene.
+    // The next time frame is therefore not necessarily this Pause's acknowledgement.
+    // Wait for the actual paused clock within the existing socket deadline; errors
+    // and unexpected modes still fail rather than being treated as acknowledgement.
+    let paused = tokio::time::timeout(Duration::from_secs(30), async {
+        for _ in 0..1024 {
+            let time = control(&mut peer, "time").await?;
+            if time["mode"] == "playing" {
+                continue;
+            }
+            ensure!(time["mode"] == "paused", "Unexpected clock mode: {time}");
+            return Ok::<_, anyhow::Error>(time);
+        }
+        bail!("Missing paused clock acknowledgement")
+    })
+    .await??;
+    assert_eq!(paused["timeline"], "frame");
+    ensure!(
+        paused["t"].as_i64().is_some_and(|time| time > 54),
+        "Pause did not acknowledge the advanced playback cursor: {paused}"
+    );
     command(&mut peer,json!({"type":"select_request","request_id":2,"offer_id":captured["selection_offer"],"entity_idx":entity_id,"view_id":view,"entity_path":"/points","space_origin":"/","sample_time":54,"hit":{"kind":"point","primitive_index":0,"pose_index":0,"blob_id":blob,"pos":[50.,0.,0.]}})).await?;
     let selection = control(&mut peer, "selection").await?;
     assert_eq!(selection["t"], 54);

@@ -491,7 +491,7 @@ namespace RerunXR.Presentation
                 PanelWindowController.PresentCanvas(panelCanvas,panelMotion,Ready||NetworkRecovery);
             }
             UpdatePresentation();
-            openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;ObserveOpeningPlayback();
+            openingStableSeconds=OpeningSurfacesReady?openingStableSeconds+PresentationTime.DeltaTime:0;EnsureRecordedSubjectAnnotations();ObserveOpeningPlayback();
             if(Session?.IsLocal==true)localSceneApply?.RetainCpuInputs(Session);
             UpdateSavedSettings();
         }
@@ -566,7 +566,7 @@ namespace RerunXR.Presentation
             SendReplayControl(LiveSourceCatalog.FollowRequest(Session.Hello,Session.Timeline.Current.mode!="follow_live"));
         }
         long automaticPlaybackSource=-1;RerunXRSession automaticPlaybackOwner;float automaticPlaybackReadyAt=-1;bool automaticPlaybackIssued;
-        void ObserveOpeningPlayback(){if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackReadyAt=-1;automaticPlaybackIssued=false;}if(motion.MenuSuspended||Session==null||automaticPlaybackIssued||ActiveExampleId=="dicom-mri"||Session.ActiveTimeline?.IsNavigation==true||Session.ActiveTimeline==null||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||Session.LiveSources.Sources.Count>0)return;if(Onboarding?.Running==true&&!Onboarding.SampleIntroductionOnly)return;if(!OpeningComplete||Onboarding?.Running==true){automaticPlaybackReadyAt=-1;return;}if(automaticPlaybackReadyAt<0)automaticPlaybackReadyAt=PresentationTime.Now;if(PresentationTime.Now-automaticPlaybackReadyAt<1)return;automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();}
+        void ObserveOpeningPlayback(){if(Session!=automaticPlaybackOwner||Session?.SourceGeneration!=automaticPlaybackSource){automaticPlaybackOwner=Session;automaticPlaybackSource=Session?.SourceGeneration??-1;automaticPlaybackReadyAt=-1;automaticPlaybackIssued=false;}if(motion.MenuSuspended||Session==null||automaticPlaybackIssued||ActiveExampleId=="openneuro-mri"||Session.ActiveTimeline?.IsNavigation==true||Session.ActiveTimeline==null||Session.ActiveTimeline.Bounds.Start>=Session.ActiveTimeline.Bounds.End||Session.LiveSources.Sources.Count>0)return;if(Onboarding?.Running==true&&!Onboarding.SampleIntroductionOnly)return;if(!OpeningComplete||Onboarding?.Running==true){automaticPlaybackReadyAt=-1;return;}if(automaticPlaybackReadyAt<0)automaticPlaybackReadyAt=PresentationTime.Now;if(PresentationTime.Now-automaticPlaybackReadyAt<1)return;automaticPlaybackIssued=true;if(!TimelinePlayingIntent)TogglePlayback();}
         public void CancelOpeningAutoplay(){automaticPlaybackIssued=true;}
         public void TogglePlayback()
         {

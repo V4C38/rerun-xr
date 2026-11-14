@@ -1,80 +1,100 @@
-# Bundled offline examples
+# Bundled offline recordings
 
-The development APK contains four immutable prepared examples. `Show example
-content` changes library presentation; it does not delete installed recordings.
-The examples are expanded once into app-private storage for bounded random reads.
-Archive hashes and original recording manifests remain pinned. Incomplete exports
-remain explicitly labelled previews and are not admitted by the qualified install
-catalogue. The original source RRDs are never bundled alongside prepared data.
+The target catalogue contains six source-verified recordings: Hong Kong Go2,
+AIST towel folding, PandaSet street sensors, HO-Cap hand–object interaction,
+OpenNeuro structural MRI and MASt3R-SLAM reconstruction. Mid360 is absent because
+the publisher's actual source object is unavailable. The former ARKitScenes,
+URDF, apartment Go2 and full-face MRI are retired from this catalogue.
 
-Run `scripts/prepare-bundled-examples.py` through `scripts/dev`. Actions `fetch`,
-`prepare`, `attach-mri-tensor`, `bundle` and `verify-apk` pin source hashes, preserve source-reference
-verification and enforce the selected 500 MiB APK cap. Supply `--preparer` for the
-validated native preparer. Native intermediate output remains external.
+The immutable source preparation remains under `Builds/selection-seven/handoff`.
+App-ready bounded-checkpoint derivatives, canonical RXBA archives and verification
+receipts are under `Builds/selection-six-integration`. Recheckpointing compares
+all original boundary/adjacent states, source-step index bytes and retained
+resources. It preserves original source hashes, clocks, provider omissions and
+`complete=false`. Source RRDs are never included in the APK.
 
-| Example | Original source | Presentation thumbnail |
-| --- | --- | --- |
-| ARKitScenes | Rerun viewer 0.40.0 `arkit_scenes.rrd` | Official viewer catalogue thumbnail |
-| Dicom MRI | Rerun viewer 0.40.0 `dicom_mri.rrd` | Official viewer catalogue thumbnail |
-| URDF | Rerun viewer 0.40.0 `animated_urdf.rrd` | Official viewer catalogue thumbnail |
-| Go2 movement | User-provided `go2-ar-nyboesgade-1.rrd` | Actual original-source Unity rendering |
+Run these worktree-aware commands through the configured environment:
 
-Public example source and thumbnail URLs are recorded in the viewer catalogue:
-<https://app.rerun.io/version/0.40.0/examples_manifest.json>. Source receipts are
-saved beside originals under `Datasets/public-examples/0.40.0`. Rerun example code
-licensing and dataset attribution remain with their upstream projects. The user
-Go2 source has no supplied redistribution license; these are private development
-artifacts, not a public release.
+```sh
+python3 scripts/integrate-selection.py prepare
+python3 scripts/integrate-selection.py archive
+python3 scripts/prepare-selection-knowledge.py
+python3 scripts/integrate-selection.py materialize
+python3 scripts/integrate-selection.py verify-apk --apk /absolute/path/to/build.apk
+```
 
-The selected Go2 range is `1792330200551222000..1792330230551222000` on `log_time`.
-It contains 563 original odometry-x rows and about 4.48 m of recorded x movement,
-within the camera-active interval. Decimal odometry text was used only to select
-the interval; native source/package comparisons retain exact original values,
-clocks and identities. The original full RRD is preserved read-only.
+The native `prepare` step uses the shared release `rerun_xr_package` recheckpoint
+example, which invokes the same current implementation as the desktop preparer.
+It never changes the original prepared package. Semantic specialists regenerate
+their actual companions after recheckpointing, against the final manifest hashes.
+`prepare-bundled-examples.py` remains a compatibility entrypoint; its old four-source
+fetch/re-export implementation has been retired.
 
-The MRI profile (`profiles/pico-mri-example.json`) explicitly requests original
-512x512x212 f16 voxels, the separately admitted large-F16 feature and a 256 MiB
-volume GPU allowance. The normal profile keeps its smaller resource limits.
+The index is mirrored in Resources and StreamingAssets and includes six canonical
+`<id>.rxba.zst` archive names. Each archive is independently round-trip checked
+against every manifest member. The existing one-delta reconstruction limit,
+1 GiB uncompressed content, 4096-file count, safe paths and 8 MiB zstd-window
+bounds remain enforced. The decimal APK cap is **599,000,000 bytes**. Final size
+is checked from the actual APK, including intros, narration and local knowledge.
 
-The ARKitScenes profile (`profiles/pico-arkit-example.json`) retains the source's
-exact 1,119,791 mesh triangles. The RGB and depth frames are both the original
-256x192 pixels. The ordinary app profile remains unchanged. The MRI slice
-catalogue references the original full-F16 volume resource rather than bundling
-a second 111 MB copy of its voxel data.
+## Independent bundled qualification
 
-Prepared archives (`.rxba.zst`), generated Unity archive metadata and catalogue indexes are ignored local build inputs. They are regenerated from pinned original sources and included only in the installed APK; the private Go2 recording is not published to Git. The catalogue is mirrored in StreamingAssets so the final APK verifier can compare the exact index and all four archive hashes to the prepared source manifests.
+An incomplete generic export does not become complete through successful app
+integration. The signed application index carries an independent runtime receipt
+bound to source, playback manifest, archive, semantic revision and portable
+companion hashes. Each software qualification check defaults to false until its
+matching proof is supplied through `--runtime-proof`. Public release requires all
+runtime checks and a separately reviewed, source-bound redistribution clearance.
+Normal imported/downloaded incomplete packages retain their original restrictions.
 
-The lossless RXBA0001 container stores a bounded file count, each UTF-8 relative path, original length, SHA-256 and original bytes inside a checksummed dictionary-free zstd stream. Extraction admits a maximum 8 MiB decoder window, 1 GiB original content, 4096 files and 1024 path bytes, verifies every file against the pinned manifest inventory, and publishes the private package directory atomically. No duplicate raw RRD is bundled.
+Publisher notices and their exact source evidence are copied to StreamingAssets
+under `RerunXRExamples/notices`, with a hash-bound `data-notices.json` catalogue.
+The authored changes describe calibrated HO-Cap depth/cloud/hand/object derivations,
+AIST's nominal clock, sampled PandaSet points, MRI f16 narrowing and the bounded
+MASt3R reconstruction accurately. Data retains its own licence, separately from
+MIT application code.
 
-## Prepared payload sizes
+AIST, PandaSet, HO-Cap and MRI have identified source grants and retained notices.
+Hong Kong and MASt3R recording-specific redistribution grants remain unresolved.
+They can be exercised in local/editor development qualification, but the single
+six-recording public-release gate remains closed until clearance is documented.
+No automatic private/public catalogue split is generated.
 
-The lossless prepared archives measured for this change are 20,837,019 bytes
-(ARKitScenes), 35,522,907 bytes (MRI), 8,802,788 bytes (full 299.97-second
-URDF), and 24,514,258 bytes (30-second Go2). Total bundled replay payload is
-89,676,972 bytes (85.52 MiB), with no duplicate original RRDs. The final APK
-size guard checks the actual built APK against 500 MiB, compares the exact
-four nested archive hashes to the mirrored catalogue, and binds the catalogue
-to the accepted prepared manifests. Generated catalogue mirrors use distinct
-Unity asset GUIDs.
+## Presentation
 
-The source-reference gate compares each scheduled candidate at `t-1`, `t`,
-and `t+1` within the original interval, plus 32 seeded random interior probes.
-It retains the complete authored URDF animation. Geometry delivery timestamps
-and nested draw-pose query timestamps use their independent declared sampling
-policies; original component row times and RGB-D associations remain literal.
-The bounded incremental verifier checks the same targets as random-access
-reconstruction, avoiding repeated application of earlier deltas.
+Hong Kong opens its late, mature-map excerpt. PandaSet begins 0.2 seconds after
+its initial camera-only prefix. AIST uses its explicitly derived nominal clock;
+HO-Cap retains original frame indices with presentation cadence. MRI is static
+navigation with three independent slices. MASt3R retains original frame indices
+without inventing capture FPS or metric scale. True-size controls are offered
+only for source-verified metric recordings. Spatial-fit bounds are derived into
+the application index without modifying source manifests or semantic bindings.
 
-## Development acceptance and limits
+Only the current six archive inventory is accepted in final APK verification;
+obsolete replay archives are rejected rather than silently carried forward.
 
-All four original-source gates passed, including all 54,030 exact URDF
-boundary/interior targets. The accepted manifests match the GPU-tested files
-and the four archives in the actual APK. The final APK measures 181,573,680
-bytes (173.16 MiB), below the 500 MiB cap. Cold extraction, rendered examples,
-source switching and Go2 end/restart were exercised in the Android emulator.
+## Installed cache retirement
 
-These remain explicitly incomplete development previews, not hardware or
-real-time qualified recordings. In the measured Android emulator Go2 run,
-15 source seconds took 64.59 wall seconds, including 31.73 seconds buffered.
-Playback throughput still needs improvement. HMD testing and video recording
-were excluded from this acceptance.
+Once all six runtime qualifications are supplied, the catalogue enables a narrow
+app-owned cache migration. It waits for the replacement scene to become ready,
+then retires only superseded hash directories under known bundled IDs. A source
+request/generation change aborts migration. Current catalogue/active identities,
+unknown IDs, custom imports, linked paths and active package readers are retained.
+Package roots stay leased through disposal until borrowed read/verification jobs
+finish, preventing cache deletion beneath those jobs.
+
+After replacement qualification, materializing into a checkout that previously
+contained the old generated recordings must use `materialize --retire-obsolete`.
+Install the new six-entry AssistantKnowledge registry/resources first. The flag
+validates all six archives, thumbnails, knowledge bindings, credits, notices and
+optional anchors before preflighting any deletion. It removes only the known
+retired ARKitScenes/URDF/old-MRI archives and knowledge JSON/meta files, plus the
+old generated Go2 ZIP alias. Custom files, imports, source datasets, builds and
+tracked presentation assets are preserved. The default remains non-deleting.
+Retirement records removed paths, logical bytes and actual filesystem free-space
+before/after; concurrent build activity can affect the measured free-space delta.
+
+Readable data credits are mirrored into `RerunXR/Examples/DataCredits` for the
+runtime credits view. The mirror retains exact publisher text where supplied,
+including the full PandaSet Dataset Terms, with source credits and a separate
+accurate description of the application-derived presentation changes.

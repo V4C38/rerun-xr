@@ -21,7 +21,7 @@ def files(root:Path):
    if p.is_file()and not p.is_symlink():yield p
 
 QUALIFICATION_INPUTS=(
- 'pyproject.toml','assistant/__init__.py','assistant/broker.py','assistant/errors.py',
+ 'LICENSE','pyproject.toml','assistant/__init__.py','assistant/broker.py','assistant/errors.py',
  'assistant/queries.py','assistant/semantic/bundle.py',
  'server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs',
  'scripts/verify-host-distribution.py','scripts/verify-host-install.py','scripts/verify-host-recording.py',
@@ -40,7 +40,7 @@ def source_inputs(root:Path):
  validate_source_inputs(root)
  for directory in ['server','assistant','docs','packaging/host-license-sources','scripts','tests/fixtures']:
   if(root/directory).is_dir():yield from files(root/directory)
- for name in ['README.md','pyproject.toml','THIRD_PARTY_NOTICES.md',
+ for name in ['LICENSE','README.md','pyproject.toml','THIRD_PARTY_NOTICES.md',
               'packaging/host-install-tools.json','packaging/host-public-source.json',
               'tests/test_host_distribution.py','.github/workflows/host-distribution.yml']:
   if(root/name).is_file():yield root/name
@@ -66,9 +66,9 @@ def main()->None:
  snapshot['pyproject.toml']=digest(root/'pyproject.toml')
  source_hash=hashlib.sha256(json.dumps(snapshot,sort_keys=True,separators=(',',':')).encode()).hexdigest()
  stage=Path(tempfile.mkdtemp(prefix='.host-stage-',dir=out));shutil.copytree(legal,stage/'legal')
- for name in ['THIRD_PARTY_NOTICES.md']:
+ for name in ['LICENSE','THIRD_PARTY_NOTICES.md']:
   if(root/name).is_file():shutil.copy2(root/name,stage/name)
- build=dict(schema=1,name='rerun-xr-server',version=version,rerun_version='0.39.0',protocol='rerun-xr/1',target=triple,profile=args.profile,macos_deployment_target=env.get('MACOSX_DEPLOYMENT_TARGET'),source_date_epoch=args.epoch,native_sha256=native_hash,audio_worker_sha256=worker_hash,audio_worker_heap_limit=33554432,source_tree_sha256=source_hash,cargo_lock_sha256=digest(root/'server/Cargo.lock'),rustc=rust.strip(),license_status='Private development; no project open-source license assigned',ffmpeg_bundled=False,published=False)
+ build=dict(schema=1,name='rerun-xr-server',version=version,rerun_version='0.39.0',protocol='rerun-xr/1',target=triple,profile=args.profile,macos_deployment_target=env.get('MACOSX_DEPLOYMENT_TARGET'),source_date_epoch=args.epoch,native_sha256=native_hash,audio_worker_sha256=worker_hash,audio_worker_heap_limit=33554432,source_tree_sha256=source_hash,cargo_lock_sha256=digest(root/'server/Cargo.lock'),rustc=rust.strip(),license_status='MIT original Rerun XR code; third-party components and data retain their own terms',ffmpeg_bundled=False,published=False)
  (stage/'BUILD.json').write_text(json.dumps(build,sort_keys=True,indent=2)+'\n')
  (stage/'SOURCE_FILES.json').write_text(json.dumps(snapshot,sort_keys=True,indent=2)+'\n')
  native=out/f'rerun-xr-server-{version}-{triple}.tar.gz';native_entries=[('bin/rerun-xr-server',binary),('bin/rerun-xr-audio-worker',worker),*[(str(p.relative_to(stage)),p)for p in files(stage)]];archive(native,native_entries,args.epoch);again=out/'native-repeat.tar.gz';archive(again,native_entries,args.epoch);assert digest(native)==digest(again),'Native archive is not reproducible';again.unlink()
@@ -95,11 +95,11 @@ class RerunXrServer < Formula
   url %s
   version %s
   sha256 %s
-  license :cannot_represent
+  license "MIT"
 %s
   def install
     bin.install "bin/rerun-xr-server", "bin/rerun-xr-audio-worker"
-    pkgshare.install "legal", "BUILD.json"
+    pkgshare.install "legal", "BUILD.json", "LICENSE"
   end
   def caveats
     "Private development artifact; optional FFmpeg: brew install ffmpeg, or set RERUN_XR_FFMPEG. No FFmpeg is bundled."

@@ -31,6 +31,14 @@ var parts=new[]{Part(1,0,10),Part(2,10,1),Part(3,10,2),Part(4,10,10,"meshes"),Pa
 Need(LivePointClassification.Collect(parts,false).Count==0&&LivePointClassification.Collect(parts,true).SetEquals(new ulong[]{3}),"Live mode/rate/source-class threshold fabricated scan activity");
 var defaults=new PointSlotPolicy(64);defaults.Begin(new ulong[]{1000,1},new ulong[]{1});Need(defaults.LiveSlots==32,"Default live region is not32slots");Upload(defaults,1000);Upload(defaults,1);
 var many=Enumerable.Range(1,33).Select(v=>(ulong)v).ToArray();defaults.Begin(many.Append(1000UL),many);Need(defaults.LiveSlots==33,"More than32 visible live tiles were silently evicted");foreach(var id in many)if(!defaults.TrySlot(id,out _))Upload(defaults,id);Need(defaults.ResidentCount==34&&defaults.TrySlot(1000,out _),"Expanded live accumulation displaced static presence");
+// Clearing source ownership does not retire physical GPU reads. Submission alone
+// is also insufficient: a replacement may reuse the slot only after that fence passes.
+var reopened=new PointSlotPolicy(1);reopened.Begin(new ulong[]{500},Array.Empty<ulong>(),1);var oldSlot=Upload(reopened,500);
+var gpuReads=new HashSet<int>{oldSlot};reopened.Clear();reopened.Begin(new ulong[]{501},Array.Empty<ulong>(),1);
+Need(!reopened.TryReserve(501,gpuReads,out _),"Source reset overwrote a queued GPU draw");
+bool submitted=false;Need(!submitted&&!reopened.TryReserve(501,gpuReads,out _),"An unsubmitted fence allowed slot reuse");
+submitted=true;Need(submitted&&!reopened.TryReserve(501,gpuReads,out _),"Submission was mistaken for GPU completion");
+gpuReads.Remove(oldSlot);Need(Upload(reopened,501,gpuReads)==oldSlot,"Passed fence did not release physical slot after source reset");
 Console.WriteLine("PASS: bounded live ring, static LRU, actual-rate/follow classification, exact round-robin, complete accumulation, atomic partition/migration, GPU-read and upload pins, missing-blob waits and cancellation");
 
 }

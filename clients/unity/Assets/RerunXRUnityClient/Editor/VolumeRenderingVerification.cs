@@ -15,6 +15,20 @@ namespace RerunXR.Presentation.Editor
     /// separately; this synthetic supplement proves exact bounded behavior.</summary>
     public static class VolumeRenderingVerification
     {
+        /// <summary>Independent publisher NIfTI RAS+ affine, in millimetres; no anatomical labels inferred.</summary>
+        public static void VerifyOpenNeuroGrid(JObject parameters,int[] dimensions)
+        {
+            Require(dimensions.Length==3&&dimensions[0]==256&&dimensions[1]==156&&dimensions[2]==256,"OpenNeuro source grid differs");
+            var affine=new double[,]{{.9991319179534912,-.05162918195128441,.01251270156353712,-125.26386260986328},{.040772195905447006,1.2920204401016235,-.09811791777610779,-73.13301086425781},{-.00854506902396679,.12804429233074188,.9950961470603943,-177.55429077148438}};
+            var world=(JArray)parameters["world_from_volume"];Require(world!=null&&world.Count==16,"Missing MRI source transform");
+            var probes=new List<int[]>();for(int x=0;x<=1;x++)for(int y=0;y<=1;y++)for(int z=0;z<=1;z++)probes.Add(new[]{x*(dimensions[0]-1),y*(dimensions[1]-1),z*(dimensions[2]-1)});probes.Add(new[]{128,78,128});
+            foreach(var voxel in probes)for(int axis=0;axis<3;axis++){
+                double actual=(double)world[12+axis],expected=affine[axis,3];
+                for(int d=0;d<3;d++){actual+=(double)world[d*4+axis]*(voxel[d]+.5)/dimensions[d];expected+=affine[axis,d]*voxel[d];}
+                Require(Math.Abs(actual-expected*.001)<2e-7,"MRI voxel-centre orientation/laterality differs from original NIfTI RAS+ affine");
+            }
+            Debug.Log("RERUN_XR_OPENNEURO_AFFINE_PASS original_grid=256x156x256 probes=9 units=metres RAS_affine_preserved=true anatomy_inferred=false");
+        }
         public static void Run(){try{var upload=AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute");if(upload==null)throw new InvalidOperationException("Missing volume compute asset");Verify(upload);RenderingRegressionVerification.Verify();WristOverlayVerification.Check();EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
         public static void RunFast(){try{Verify(AssetDatabase.LoadAssetAtPath<ComputeShader>("Assets/RerunXRUnityClient/Shaders/VolumeUpload.compute"),true);Debug.Log("RERUN_XR_FAST_VOLUME_PASS continuous palette lookup, analytic categorical bins, original scalar texture");EditorApplication.Exit(0);}catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);}}
         public static void Verify(ComputeShader upload,bool fastTransfer=false)
@@ -149,7 +163,7 @@ namespace RerunXR.Presentation.Editor
                         }
                         Debug.Log("RERUN_XR_VOLUME_UI_DEPTH_PASS native/reduced, front/intersecting/behind recording panels, rounded corners, menu overlay and spatial window controls");
                     }finally{UnityEngine.Object.DestroyImmediate(ui);UnityEngine.Object.DestroyImmediate(workspaceNode);UnityEngine.Object.DestroyImmediate(theme);}
-                    void ReadAdaptive(){camera.Render();AsyncGPUReadback.WaitAllRequests();var previous=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=previous;var builds=Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");if(!string.IsNullOrEmpty(builds)){var output=Path.Combine(builds,"ui-audit");Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"mri-ui-depth-fixture.png"),capture.EncodeToPNG());}}
+                    void ReadAdaptive(){camera.Render();AsyncGPUReadback.WaitAllRequests();var previous=RenderTexture.active;RenderTexture.active=target;capture.ReadPixels(new Rect(0,0,128,128),0,0);capture.Apply();RenderTexture.active=previous;var builds=Environment.GetEnvironmentVariable("RERUN_XR_BUILDS");if(!string.IsNullOrEmpty(builds)){var output=Environment.GetEnvironmentVariable("RERUN_XR_VOLUME_VERIFY_OUTPUT")??Path.Combine(builds,"ui-audit");Directory.CreateDirectory(output);File.WriteAllBytes(Path.Combine(output,"mri-ui-depth-fixture.png"),capture.EncodeToPNG());}}
                 }finally{VolumeRenderer.Active.Remove(adaptive);UnityEngine.Object.DestroyImmediate(adaptiveObject);}
                 VerifyEpochs(residency,material);
                 var cached=residency.Get(655)??throw new InvalidOperationException("Completed epoch cache missing");var beforeUploads=residency.CompletedUploads;

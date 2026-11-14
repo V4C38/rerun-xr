@@ -1,5 +1,37 @@
 # Third-party source notices
 
+Original Rerun XR application code and documentation are licensed under the
+[MIT License](LICENSE), copyright 2026 Rerun XR contributors. Existing third-party
+code, packages, datasets, models, media, fonts and platform SDKs retain their
+own copyrights and licences. The MIT grant does not relicense those materials.
+The noncommercial intent of this project does not remove their conditions.
+
+## Example recording data
+
+The six-recording selection contains assets governed separately from application
+source code. Source/notice hashes and release decisions are recorded in
+`preparation/selection-six/rights.json`; the integrated catalogue packages the
+corresponding original terms and data notices. A successful build or playable
+recording does not itself establish permission to publish its contents.
+
+| Recording | Creator/source | Applicable data terms |
+| --- | --- | --- |
+| AIST large-towel folding | National Institute of Advanced Industrial Science and Technology (AIST), Motoda et al.; [dataset](https://aistairc.github.io/aist_bimanip_site/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retain creator, source and licence credit and describe episode selection, conversion, authored layout and derived nominal timing. |
+| PandaSet | Scale AI and Hesai Technology; [publisher](https://github.com/scaleapi/pandaset-devkit) | CC BY 4.0 plus the publisher's original Dataset Terms, which remain separate from the Apache-2.0 devkit code licence. Retain terms and attribution and describe selected cameras/point subsets and conversion. |
+| HO-Cap | Jikai Wang, Qifan Zhang, Yu-Wei Chao, Bowen Wen, Xiaohu Guo and Yu Xiang; [release](https://irvlutd.github.io/HOCap/) | Current publisher declaration: CC BY 4.0. Retain source, release-specific licence evidence and attribution; distinguish observations from publisher/model-derived hand/object annotations. |
+| OpenNeuro ds000114 | Gorgolewski KJ, Storkey A, Bastin ME, Whittle IR, Wardlaw JM and Pernet CR; [dataset DOI](https://doi.org/10.18112/openneuro.ds000114.v1.0.2) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/); provenance and scientific citation retained. Original defaced T1 is converted to f16 visualisation and orthogonal slices. |
+| DimOS Go2 Hong Kong office | Dimensional; [recording introduction](https://github.com/dimensionalOS/dimos/pull/1991) | Repository code is Apache-2.0. Recording-specific imagery/data redistribution coverage remains unresolved; public distribution is gated until source-specific permission is established. |
+| MASt3R-SLAM recording | [Rerun recording collection](https://huggingface.co/datasets/pablovela5620/rrd-examples); original clip provenance still required | Input-footage and reconstruction-recording redistribution rights remain unresolved. MASt3R-SLAM and MASt3R code licences do not by themselves establish the licence of this particular RRD or its source footage. Public distribution is gated. |
+
+Dataset notices describe cropping, frame/point selection, numeric conversion,
+derived timing and authored presentation where applicable. No creator endorsement
+is claimed. Model weights used for offline preparation are not bundled merely
+because an inferred result is visualised. Preserve separate model/asset terms if
+such material is distributed. The application and platform SDK dependency notices
+below continue to apply independently of these recording data terms.
+
+## Rendering and decoding dependencies
+
 `clients/unity/Assets/RerunXRUnityClient/Shaders/Depth.shader` adapts the Turbo colormap polynomial from the pinned Rerun renderer's `shader/colormap.wgsl` to HLSL.
 
 Copyright 2019 Google LLC. Licensed under the [Apache License 2.0](licenses/Apache-2.0.txt).

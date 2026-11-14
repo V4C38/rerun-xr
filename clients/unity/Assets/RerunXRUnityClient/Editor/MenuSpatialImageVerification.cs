@@ -1,6 +1,7 @@
 #if UNITY_EDITOR
 using System;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Newtonsoft.Json.Linq;
@@ -58,15 +59,20 @@ namespace RerunXR.Spikes.Editor
                 root.GetComponent<CanvasGroup>().alpha=.5f;Render();var faded=Sample(.7f,.5f);root.GetComponent<CanvasGroup>().alpha=1;Render();Need(faded.r<Sample(.7f,.5f).r*.9f,"canvas fade ignored");
                 maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(200,340);Render("synthetic-clipped");Need(Sample(.8f,.5f).r<.01f,"RectMask2D leaked");maskObject.GetComponent<RectTransform>().sizeDelta=new Vector2(700,340);
                 var uncurated=new GameObject("Uncurated",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));uncurated.transform.SetParent(root.transform,false);uncurated.GetComponent<RawImage>().texture=Texture2D.whiteTexture;MenuSpatialImage.Attach(uncurated.GetComponent<RawImage>());Need(uncurated.GetComponent<MenuSpatialImage>()==null,"unknown thumbnail admitted");uncurated.SetActive(false);
-                foreach(var name in new[]{"MenuHero","go2-moving","arkit-scenes","dicom-mri","urdf"}){
+                foreach(var name in new[]{"MenuHero","go2-moving","aist","pandaset","hocap","openneuro-mri","mast3r-slam"}){
                     var source=Resources.Load<Texture2D>((name=="MenuHero"?"RerunXR/Brand/":"RerunXR/Examples/")+name);Need(source!=null,"source missing "+name);
-                    image.texture=source;image.uvRect=new Rect(0,0,1,1);MenuSpatialImage.Attach(image,()=>reduced);effect=image.GetComponent<MenuSpatialImage>();Need(effect.MaximumDepthMetres>0,"depth missing "+name);
+                    var expectedPresentation=Resources.Load<Texture2D>((name=="MenuHero"?"RerunXR/Brand/":"RerunXR/MenuIllustrations/")+name);
+                    var expectedDepth=Resources.Load<Texture2D>("RerunXR/MenuDepth/"+name);
+                    Need(expectedPresentation!=null&&expectedDepth!=null,"typed presentation/depth resource missing "+name);
+                    image.texture=source;image.uvRect=new Rect(0,0,1,1);MenuSpatialImage.Attach(image,()=>reduced);effect=image.GetComponent<MenuSpatialImage>();Need(effect!=null&&effect.MaximumDepthMetres>0,"depth missing "+name);
+                    // Reusing this image must not let a prior profile hide a failed attachment.
+                    Need(image.texture==expectedPresentation&&image.material.GetTexture("_DepthTex")==expectedDepth,"source did not attach its own matched presentation/depth: "+name);
                     var importer=(TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(Resources.Load<Texture2D>("RerunXR/MenuDepth/"+name)));Need(importer!=null&&!importer.sRGBTexture,"depth imported as colour "+name);
                     camera.transform.position=Vector3.zero;effect.ResetReference();Render(name+"-neutral");camera.transform.position=Vector3.right*.08f;Render(name+"-right");
                 }
                 foreach(var message in ShaderUtil.GetShaderMessages(shader))Need(message.severity!=UnityEditor.Rendering.ShaderCompilerMessageSeverity.Error,message.message);
                 var home=CheckHome(output);
-                File.WriteAllText(Path.Combine(output,"verification.json"),new JObject{["passed"]=true,["reference_view_preserved"]=true,["depth_disparity_sign"]=true,["old_depth_disparity"]=oldDisparity,["strong_depth_disparity"]=strongDisparity,["disparity_gain"]=strongDisparity/Mathf.Max(oldDisparity,.00001f),["actual_home"]=home,["rect_mask"]=true,["canvas_fade"]=true,["reduced_motion"]=true,["overlay_material_preserved"]=true,["curated_images"]=5,["hardware_verified"]=false}.ToString());
+                File.WriteAllText(Path.Combine(output,"verification.json"),new JObject{["passed"]=true,["reference_view_preserved"]=true,["depth_disparity_sign"]=true,["old_depth_disparity"]=oldDisparity,["strong_depth_disparity"]=strongDisparity,["disparity_gain"]=strongDisparity/Mathf.Max(oldDisparity,.00001f),["actual_home"]=home,["rect_mask"]=true,["canvas_fade"]=true,["reduced_motion"]=true,["overlay_material_preserved"]=true,["curated_images"]=7,["hardware_verified"]=false}.ToString());
             }
             finally{if(depthOverride!=null)RenderPipelineManager.beginCameraRendering-=depthOverride;UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(pixels);UnityEngine.Object.DestroyImmediate(gradient);UnityEngine.Object.DestroyImmediate(depth);target.Release();UnityEngine.Object.DestroyImmediate(target);}
         }
@@ -80,11 +86,15 @@ namespace RerunXR.Spikes.Editor
                 var camera=head.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<27;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.fieldOfView=50;camera.aspect=1400f/1200;camera.targetTexture=target;target.Create();
                 var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(_,__)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
                 BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+id);return value;}
-                var examples=new[]{Example("go2-moving","Unitree Go2"),Example("arkit-scenes","ARKitScenes"),Example("dicom-mri","MRI volume"),Example("urdf","URDF robot")};
+                var examples=new[]{Example("go2-moving","Unitree Go2"),Example("aist","Bimanual cloth folding"),Example("pandaset","PandaSet"),Example("hocap","Hand-object interaction"),Example("openneuro-mri","Structural MRI"),Example("mast3r-slam","MASt3R-SLAM")};for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
                 wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});
                 foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;
-                MenuOverlay.Apply(root.transform);var effects=root.GetComponentsInChildren<MenuSpatialImage>();Need(effects.Length==5,"actual Home did not attach all curated images");
+                MenuOverlay.Apply(root.transform);var effects=root.GetComponentsInChildren<MenuSpatialImage>();
+                var imageAudit=new JArray(root.GetComponentsInChildren<RawImage>(true).Select(raw=>new JObject{["name"]=raw.name,["active"]=raw.gameObject.activeInHierarchy,["texture"]=raw.texture==null?null:AssetDatabase.GetAssetPath(raw.texture),["effect"]=raw.GetComponent<MenuSpatialImage>()!=null,["max_depth"]=raw.GetComponent<MenuSpatialImage>()?.MaximumDepthMetres}));
+                File.WriteAllText(Path.Combine(output,"home-image-admission.json"),new JObject{["expected"]=examples.Length+1,["actual"]=effects.Length,["images"]=imageAudit}.ToString());
+                Need(effects.Length==examples.Length+1,"actual Home did not attach all curated images: expected "+(examples.Length+1)+" actual "+effects.Length+"; "+imageAudit.ToString());
+                foreach(var effect in effects){var image=effect.GetComponent<RawImage>();var size=image.rectTransform.rect.size;var uv=image.uvRect;float sampled=image.texture.width*uv.width/(image.texture.height*uv.height);Need(Mathf.Abs(sampled-size.x/size.y)<.0001f,"substituted gallery illustration crop changed its aspect ratio: "+image.name);}
                 bool oldDepth=false;baselineOverride=(context,renderingCamera)=>{if(renderingCamera!=camera||!oldDepth)return;foreach(var effect in effects){var m=effect.GetComponent<RawImage>().material;m.SetFloat("_Depth",m.GetFloat("_Depth")*(effect.MaximumDepthMetres>.1f?.020f/.150f:.008f/.080f));}};
                 RenderPipelineManager.beginCameraRendering+=baselineOverride;
                 Color32[] Render(string name){Canvas.ForceUpdateCanvases();foreach(var effect in effects)effect.PrepareForCamera(camera);camera.Render();var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());return pixels.GetPixels32();}

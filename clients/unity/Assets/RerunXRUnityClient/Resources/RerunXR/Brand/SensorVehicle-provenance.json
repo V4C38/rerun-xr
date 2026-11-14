@@ -1,0 +1,19 @@
+{
+  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
+  "license": "MIT; project-authored illustration",
+  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
+  "vertices": 2448,
+  "features": {
+    "lidar": [
+      0,
+      0.34,
+      0
+    ],
+    "cameras": [
+      0,
+      0.285,
+      -0.12
+    ]
+  },
+  "output_sha256": "1712323ac4fecdaf9bf39b209a23a192952b36cae0b2d47ff674cd99f1e214e1"
+}

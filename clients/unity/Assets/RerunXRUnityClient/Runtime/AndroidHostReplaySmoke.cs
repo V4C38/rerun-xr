@@ -51,7 +51,13 @@ namespace RerunXR.Presentation
         {
             var p=presenter;var session=p.Session;
             Need(session.IsLocal==local&&(local?session.Hello==null:session.Hello!=null),"Unexpected local/host source front");
-            if(local)Need(p.LocalPackageIdentity==go2.ManifestIdentity&&session.LocalPresentationCoversCursor,"Local return identity or cursor differs from original bundled source");
+            if(local)
+            {
+                Need(p.LocalPackageIdentity==go2.ManifestIdentity&&session.LocalPresentationCoversCursor,"Local return identity or cursor differs from original bundled source");
+                var localProof=SixRecordingRuntimeProof.RequirePresentation(p,"go2-moving");localProof["label"]=label;localProof["local"]=true;localProof["host_hello"]=false;return localProof;
+            }
+            // The remote pinned host is a separate generic costmap/live fixture.
+            // Its paths and GPU assertions deliberately do not describe bundled Hong Kong data.
             var entities=session.Scene.Representations.ToArray();var camera=entities.Single(e=>e.kind=="image"&&e.view_id==0&&(string)e.Parameters["entity_path"]=="/world/color_image");
             Need(p.images.TryPresented(camera.Key,out var imageId,out var image,out var snapshot)&&image.Texture.IsCreated()&&p.images.PlaneVisible(snapshot),"Original camera texture/plane is not actually presented");
             var costmap=entities.Single(e=>e.kind=="mesh"&&(string)e.Parameters["entity_path"]=="/world/global_costmap");
@@ -74,12 +80,13 @@ namespace RerunXR.Presentation
                 if(stage==0)
                 {
                     go2=presenter.BundledRecordings.Single(e=>e.Id=="go2-moving");presenter.ConnectionWizard.ShowLocalLibrary();
-                    operation=presenter.OpenBundledRecordingAsync(go2,lifetime.Token);Next(1);return;
+                    operation=OpenLocalSource();Next(1);return;
                 }
                 if(stage==2)
                 {
                     if(!presenter.Ready||presenter.Session?.IsLocal!=false||presenter.Session.Hello==null)return;
                     Need(presenter.Session.Timelines.Any(t=>t.name=="log_time"),"Pinned host original log_time missing");
+                    clipStart=presenter.Session.Timelines.Single(t=>t.name=="log_time").Bounds.Start;
                     operation=presenter.Session.SeekAsync("log_time",clipStart,lifetime.Token,false);Next(3);return;
                 }
                 // Active host playback is observed before the paused/settled gate.
@@ -108,7 +115,7 @@ namespace RerunXR.Presentation
                 if(!Settled()||++stable<4)return;
                 if(stage==1)
                 {
-                    presenter.ConnectionWizard.CloseMenu();clipStart=presenter.Session.Timelines.Single(t=>t.name=="log_time").Bounds.Start;phases.Add(Proof(true,"local_before"));
+                    presenter.ConnectionWizard.CloseMenu();phases.Add(Proof(true,"local_before"));
                     operation=presenter.ConnectVerifiedAsync(credentials,lifetime.Token);credentials=null;Next(2);return;
                 }
                 if(stage==3)
@@ -125,7 +132,7 @@ namespace RerunXR.Presentation
                 if(stage==6)
                 {
                     if(presenter.Session.Timeline.Current.mode!="paused")return;phases.Add(Proof(false,"host_paused"));
-                    operation=presenter.OpenBundledRecordingAsync(go2,lifetime.Token);Next(7);return;
+                    operation=OpenLocalSource();Next(7);return;
                 }
                 if(stage==7)
                 {
@@ -137,6 +144,14 @@ namespace RerunXR.Presentation
             {
                 finished=true;lifetime?.Cancel();try{Write("failed",error);}finally{Debug.LogError("RERUN_XR_HOST_REPLAY_SMOKE_FAILED stage="+stage);enabled=false;}
             }
+        }
+        async Task OpenLocalSource()
+        {
+            await presenter.OpenBundledRecordingAsync(go2,lifetime.Token);
+            presenter.CancelOpeningAutoplay();presenter.DiscardMenuPlaybackResume();presenter.Onboarding?.CancelSampleIntroduction();
+            await presenter.Session.SetPlayingAsync(false,lifetime.Token);
+            var timeline=presenter.Session.ActiveTimeline;
+            await presenter.Session.SeekAsync(timeline.name,timeline.Bounds.AtFraction(.03),lifetime.Token,false);
         }
         void OnDestroy(){credentials=null;lifetime?.Cancel();lifetime?.Dispose();}
 #endif

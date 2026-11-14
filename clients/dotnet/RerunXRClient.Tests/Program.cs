@@ -2,6 +2,9 @@ using System.Globalization;
 using Newtonsoft.Json.Linq;
 using RerunXR.Client;
 
+if(args.Length==2&&args[0]=="initial-cursor-prepared"){await BundledInitialCursorChecks.RunPrepared(args[1]);return;}
+if(args.Length==1&&args[0]=="source-anchors-only"){SourcePoseAnchorChecks.Run();return;}
+if(args.Length==1&&args[0]=="bundled-retirement-only"){BundledRetirementChecks.Run();return;}
 if(args.Length==1&&args[0]=="assistant-speech-only"){await CloudSpeechChecks.Run();return;}
 if(args.Length==2&&args[0]=="assistant-direct-live"){await OpenAiLiveCheck.Run(args[1]);return;}
 if(args.Length==3&&args[0]=="assistant-local-knowledge"){await AssistantLocalQueryChecks.Run(args[1],args[2]);return;}
@@ -47,6 +50,7 @@ await ResourceCacheChecks.Run();
 LineRadiusSceneChecks.Run();
 SpatialParityChecks.Run();
 CameraProjectionChecks.Run();
+SourcePoseAnchorChecks.Run();
 await GoalFeedbackChecks.Run();
 SendReleaseChecks.Run();
 ReceiveOwnerHopChecks.Run();

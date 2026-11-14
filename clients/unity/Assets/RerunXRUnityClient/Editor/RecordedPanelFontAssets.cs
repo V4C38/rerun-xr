@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json;
 using TMPro;
 using UnityEditor;
 using UnityEngine;
@@ -20,7 +21,7 @@ namespace RerunXR.Presentation.Editor
         {
             LabelFontAssets.Ensure();ValidateSources();
             var primary=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(LabelFontAssets.FontPath);
-            var cjk=Create("NotoSansCJKsc-Regular.otf",CjkPath,"Noto Sans CJK SDF",GlyphRenderMode.SDFAA,48,6,"TextMeshPro/Mobile/Distance Field","中文日本語한글"+string.Concat(JObject.Parse(File.ReadAllText(Root+"Localization/zh-Hans.json")).Properties().Select(entry=>((string)entry.Value).Replace("\n","").Replace("\r","").Replace("\t",""))));
+            var cjk=Create("NotoSansCJKsc-Regular.otf",CjkPath,"Noto Sans CJK SDF",GlyphRenderMode.SDFAA,48,6,"TextMeshPro/Mobile/Distance Field",CjkPrewarmCorpus());
             var emoji=Create("NotoColorEmoji.ttf",EmojiPath,"Noto Color Emoji",GlyphRenderMode.COLOR,109,0,"TextMeshPro/Sprite","😀🚀⚠");
             var mono=Create("JetBrainsMono-Regular.ttf",Root+"Fonts/JetBrainsMono-SDF.asset","JetBrains Mono SDF",GlyphRenderMode.SDFAA,48,6,"TextMeshPro/Mobile/Distance Field","0123456789.-+ Pa m/s s tick");mono.fallbackFontAssetTable=new List<TMP_FontAsset>{cjk,emoji};EditorUtility.SetDirty(mono);
             primary.fallbackFontAssetTable=new List<TMP_FontAsset>{cjk,emoji};
@@ -31,6 +32,31 @@ namespace RerunXR.Presentation.Editor
             AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             if(!AssetDatabase.GetDependencies(LabelFontAssets.FontPath,true).Contains(CjkPath)||!AssetDatabase.GetDependencies(LabelFontAssets.FontPath,true).Contains(EmojiPath))throw new InvalidOperationException("Recorded panel fallback fonts are not serialized player dependencies");
         }
+        /// <summary>Prepare authored app text before qualification hashes, including inline labels and bundled AI text.</summary>
+        public static string CjkPrewarmCorpus()
+        {
+            var scalars=new SortedSet<int>(Enumerable.Range(32,95));
+            void Add(string text,bool cjkOnly=false){
+                if(string.IsNullOrEmpty(text))return;
+                for(int index=0;index<text.Length;index++){
+                    int scalar=char.ConvertToUtf32(text,index);if(scalar>0xffff)index++;
+                    if(scalar<32||scalar==127||cjkOnly&&(scalar<0x3400||scalar>0x9fff))continue;
+                    scalars.Add(scalar);
+                }
+            }
+            Add("中文日本語한글");
+            // Stream values rather than materializing the multi-megabyte portable knowledge documents.
+            // This includes localisation, all six introductions/narration, credits, catalogue and AI labels.
+            foreach(var path in Directory.GetFiles(Root,"*.json",SearchOption.AllDirectories).OrderBy(value=>value,StringComparer.Ordinal)){
+                using var input=File.OpenText(path);using var reader=new JsonTextReader(input);
+                while(reader.Read())if(reader.TokenType==JsonToken.String)Add(reader.Value as string);
+            }
+            // Intro profiles and source-backed subject names also contain literal Chinese outside JSON.
+            // No runtime locale change or scene/source instantiation is required to collect them.
+            foreach(var path in Directory.GetFiles("Assets/RerunXRUnityClient/Runtime","*.cs",SearchOption.AllDirectories).OrderBy(value=>value,StringComparer.Ordinal))Add(File.ReadAllText(path),true);
+            return string.Concat(scalars.Select(char.ConvertFromUtf32));
+        }
+
         static TMP_FontAsset Create(string sourceName,string assetPath,string name,GlyphRenderMode mode,int size,int padding,string shaderName,string prewarm)
         {
             var source=AssetDatabase.LoadAssetAtPath<Font>(Root+"Fonts/"+sourceName);if(source==null)throw new InvalidOperationException("Packaged fallback source did not import: "+sourceName);

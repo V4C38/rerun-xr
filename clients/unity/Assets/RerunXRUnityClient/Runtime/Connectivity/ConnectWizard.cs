@@ -115,7 +115,7 @@ namespace RerunXR.Presentation.Connectivity
             }
             chromeRoot.GetComponent<RerunPanelChrome>().Resize(size);panelSize=size;GetComponent<RectTransform>().sizeDelta=size;content.sizeDelta=size;
             float bodyScale=target=="home"||openingLocal?1:target=="manual"||target=="relay"?1.1f:1.35f;content.localScale=Vector3.one*bodyScale;content.anchoredPosition=target=="home"||openingLocal?Vector2.zero:new Vector2(0,35);
-            var title=target switch {"home"=>UiLocalization.Text("Main menu"),"connect"=>UiLocalization.Text("Connect to Rerun XR Desktop"),"local-library"=>UiLocalization.Text("Local replays"),"settings"=>UiLocalization.Text("Settings"),"pin-hosts"=>UiLocalization.Text("Choose computer"),"recent-hosts"=>UiLocalization.Text("Saved hosts"),"panels"=>UiLocalization.Text("Panels"),"resource-cache"=>UiLocalization.Text("Resource cache"),"recording-catalogue"=>UiLocalization.Text("Example catalogue"),"recording-details"=>UiLocalization.Text("Recording details"),"recordings"=>UiLocalization.Text("Host recordings"),"scan"=>UiLocalization.Text("Scan QR code"),"compare"=>UiLocalization.Text("Approve connection"),"manual"=>UiLocalization.Text("Manual connection"),"relay"=>UiLocalization.Text("Find a host"),_=>"Rerun XR"};
+            var title=target switch {"home"=>UiLocalization.Text("Main menu"),"connect"=>UiLocalization.Text("Connect to Rerun XR Desktop"),"local-library"=>UiLocalization.Text("Local replays"),"data-credits"=>UiLocalization.Text("Data credits"),"data-credit"=>UiLocalization.Text("Data credits"),"settings"=>UiLocalization.Text("Settings"),"pin-hosts"=>UiLocalization.Text("Choose computer"),"recent-hosts"=>UiLocalization.Text("Saved hosts"),"panels"=>UiLocalization.Text("Panels"),"resource-cache"=>UiLocalization.Text("Resource cache"),"recording-catalogue"=>UiLocalization.Text("Example catalogue"),"recording-details"=>UiLocalization.Text("Recording details"),"recordings"=>UiLocalization.Text("Host recordings"),"scan"=>UiLocalization.Text("Scan QR code"),"compare"=>UiLocalization.Text("Approve connection"),"manual"=>UiLocalization.Text("Manual connection"),"relay"=>UiLocalization.Text("Find a host"),_=>"Rerun XR"};
             chromeRoot.GetComponent<RerunPanelChrome>().Title.text=title;chromeRoot.GetComponent<RerunPanelChrome>().Title.fontSize=22;
             if(target=="home")
             {
@@ -172,6 +172,8 @@ namespace RerunXR.Presentation.Connectivity
             }
             else if(target=="pin-hosts"){SetMessage(UiLocalization.Text("Choose your computer, then enter its PIN."));Button("manual",UiLocalization.Text("Enter computer address"),new Rect(-330,144,660,64),()=>{input="host";Show("manual");});DrawHosts();}
             else if(target=="local-library")DrawLocalLibrary();
+            else if(target=="data-credits")DrawDataCredits();
+            else if(target=="data-credit")DrawDataCredit();
             else if(target=="recordings")DrawRecordings();
             else if(target=="resource-cache")DrawResourceCache();
             else if(target=="panels")DrawPanels();

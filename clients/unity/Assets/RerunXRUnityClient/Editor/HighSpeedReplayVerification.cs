@@ -21,18 +21,18 @@ namespace RerunXR.Spikes.Editor
         static Task work;static int stage,index,commits;static long phaseCursor,lastRevision;static double started,lastCommit,maximumStall;
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"high-speed-replay");
         static HighSpeedReplayVerification(){EditorApplication.update+=Update;}
-        public static void Run(){Directory.CreateDirectory(Output);EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString());EditorApplication.isPlaying=true;}
+        public static void Run(){Directory.CreateDirectory(Output);Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING","1");Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(5).Ticks.ToString());EditorApplication.isPlaying=true;}
         static void Need(bool value,string reason){if(!value)throw new InvalidOperationException("High speed replay: "+reason);}
         static async Task Begin(WorkspacePresenter p){p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();await p.Session.SetPlayingAsync(false,CancellationToken.None);await p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.Start,CancellationToken.None,false);}
         static async Task Play(WorkspacePresenter p){await p.Session.SetSpeedAsync(rates[index],CancellationToken.None);await p.Session.SetPlayingAsync(true,CancellationToken.None);}
         static void Update(){if(!SessionState.GetBool(Active,false)||!EditorApplication.isPlaying)return;try{
-            Need(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0")),"deadline");var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.points?.Residency==null)return;
+            Need(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0")),"deadline");var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.points?.Residency==null||p.Onboarding==null||p.ConnectionWizard==null||p.NavigationMenu==null||p.AssistantNarrator==null||p.motion==null||p.MapBase==null)return;
             if(work!=null){if(!work.IsCompleted)return;work.GetAwaiter().GetResult();work=null;}
             Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");
-            if(stage==0){RerunXR.Client.ReplayTrace.Enable(true);p.Onboarding?.Skip();work=p.OpenBundledRecordingAsync(p.BundledRecordings.Single(e=>e.Id=="go2-moving"),CancellationToken.None);stage=1;return;}
+            if(stage==0){if(p.Onboarding.Running){p.Onboarding.Skip();return;}if(p.Onboarding.Closing)return;RerunXR.Client.ReplayTrace.Enable(true);work=p.OpenBundledRecordingAsync(p.BundledRecordings.Single(e=>e.Id=="go2-moving"),CancellationToken.None);stage=1;return;}
             if(stage==1){if(!p.Ready||!p.motion.ContentReady)return;p.Onboarding?.CancelSampleIntroduction();p.ConnectionWizard.CloseMenu();stage=2;return;}
             if(stage==2){if(p.ConnectionWizard.PresentationOpen)return;work=Begin(p);stage=3;return;}
-            if(stage==3){if(!p.Ready||p.Loading||!p.Session.LocalPresentationCoversCursor)return;work=Play(p);stage=4;return;}
+            if(stage==3){if(!p.Ready||p.Loading||!p.Session.LocalPresentationCoversCursor)return;SixRecordingProof.RequireBound(p,"go2-moving");work=Play(p);stage=4;return;}
             if(stage==4){RerunXR.Client.ReplayTrace.Enable(true);phaseCursor=p.Session.Timeline.Current.t;started=lastCommit=EditorApplication.timeSinceStartup;lastRevision=p.Session.PresentedRevision;maximumStall=0;commits=0;lags.Clear();stage=5;return;}
             if(stage==5){double now=EditorApplication.timeSinceStartup;
                 Need(p.Session.Scene.Cursor<=p.Session.Timeline.Current.t,"future scene was presented before its clock");
@@ -47,7 +47,7 @@ namespace RerunXR.Spikes.Editor
                 int repeated=decodes.Length==0?0:decodes.Max();Need(repeated<=1,"an image was repeatedly decoded before presentation at "+rates[index]+"x");
                 double effective=(double)((decimal)p.Session.Timeline.Current.t-phaseCursor)/1e9/(now-started);
                 Need(effective>rates[index]*.8&&effective<rates[index]*1.2,"selected source speed was not retained");
-                results.Add(new JObject{["speed"]=rates[index],["commits"]=commits,["maximum_stall_ms"]=maximumStall*1000,["p95_lag_ms"]=p95*1000,["wall_time_targets_met"]=maximumStall<.5&&p95<.25,["effective_clock_speed"]=effective,["maximum_decodes_per_image"]=repeated});
+                results.Add(new JObject{["speed"]=rates[index],["manifest_sha256"]=p.LocalPackageIdentity,["actual_render_frames"]=p.GetComponent<VerificationRenderPump>().RenderedFrames,["commits"]=commits,["maximum_stall_ms"]=maximumStall*1000,["p95_lag_ms"]=p95*1000,["wall_time_targets_met"]=maximumStall<.5&&p95<.25,["effective_clock_speed"]=effective,["maximum_decodes_per_image"]=repeated});
                 if(++index<rates.Length){work=Begin(p);stage=3;return;}
                 SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="passed",["rates"]=results,["observations"]=observations,["scope"]="Functional presentation, exact clock and decode progress. Busy-host wall timings are observations, not HMD performance qualification.",["hardware_verified"]=false}.ToString());EditorApplication.Exit(0);
             }

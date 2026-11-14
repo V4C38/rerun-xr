@@ -64,8 +64,15 @@ namespace RerunXR.Client.Assistant
             void Add(string? reference){if(reference==null||selected.Contains(reference)||matches.Count>=limit)return;var row=catalog.OfType<JObject>().FirstOrDefault(item=>(string?)item["ref"]==reference);if(row!=null){matches.Add(row.DeepClone());selected.Add(reference);}}
             bool Contains(string? text,string word)=>text?.IndexOf(word,StringComparison.OrdinalIgnoreCase)>=0;
             foreach(var row in ((JArray)source["aliases"]!).OfType<JObject>())if(Contains((string?)row["text"],query))Add((string?)row["ref"]);
-            var terms=Regex.Matches(query,@"[\p{L}\p{N}]+").Cast<Match>().Take(16).Select(match=>match.Value).ToArray();
-            if(matches.Count<limit)foreach(var row in ((JArray)source["search_text"]!).OfType<JObject>())if(terms.Any(term=>Contains((string?)row["text"],term)))Add((string?)row["ref"]);
+            // The publisher uses FTS5 unicode61 word/phrase matching after alias substring matching.
+            // A word such as camera must not also match the distinct token cameras.
+            var terms=Regex.Matches(query,@"[\p{L}\p{N}_]+").Cast<Match>().Take(16).Select(match=>Regex.Matches(match.Value,@"[\p{L}\p{N}]+").Cast<Match>().Select(token=>token.Value).ToArray()).Where(term=>term.Length>0).ToArray();
+            bool WordMatch(string? text){
+                var words=Regex.Matches(text??"",@"[\p{L}\p{N}]+").Cast<Match>().Select(token=>token.Value).ToArray();
+                foreach(var term in terms)for(int i=0;i+term.Length<=words.Length;i++)if(term.Select((token,j)=>string.Equals(token,words[i+j],StringComparison.OrdinalIgnoreCase)).All(equal=>equal))return true;
+                return false;
+            }
+            if(matches.Count<limit)foreach(var row in ((JArray)source["search_text"]!).OfType<JObject>())if(WordMatch((string?)row["text"]))Add((string?)row["ref"]);
             var knowledge=new JArray(((JArray)source["knowledge"]!).OfType<JObject>().Where(row=>new[]{"concept","english","chinese"}.Any(key=>Contains((string?)row[key],query))).Take(limit).Select(row=>row.DeepClone()));
             var regions=new JArray(((JArray)source["regions"]!).OfType<JObject>().Where(row=>Contains((string?)row["label"]+" "+(string?)row["chinese"],query)).Take(limit).Select(row=>row.DeepClone()));
             return new JObject{["ok"]=true,["matches"]=matches,["knowledge"]=knowledge,["inferred_regions"]=regions,["coverage"]=source["coverage"]!["capabilities"]!.DeepClone()};

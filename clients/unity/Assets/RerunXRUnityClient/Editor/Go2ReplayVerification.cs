@@ -102,12 +102,15 @@ namespace RerunXR.Spikes.Editor
                     File.WriteAllText(Path.Combine(directory,"verification.json"),JsonConvert.SerializeObject(new {result="passed",recording="go2-ar-nyboesgade-1.rrd",source_camera_and_frustum=true,textured_costmap=true,recorded_scalar_channels=4,instances=true,reverse_identity=true,view_hide_reopen=true,source_visibility=true,plot_window_controls=true,entity_filter=true,camera_focus=true,sustained_playback_seconds=30,bounded_replay_residency=true,hardware_verified=false},Formatting.Indented));
                     Debug.Log("RERUN_XR_GO2_REPLAY_PASS");SessionState.SetBool(Active,false);EditorApplication.Exit(0);
         }
-        public static void Capture(WorkspacePresenter presenter,string path,bool spatial=false)
+        public static int Capture(WorkspacePresenter presenter,string path,bool spatial=false)
         {
             var target=new RenderTexture(1600,1200,24);var old=presenter.view.targetTexture;var active=RenderTexture.active;var image=new Texture2D(1600,1200,TextureFormat.RGB24,false);
             var rotation=presenter.view.transform.rotation;var fov=presenter.view.fieldOfView;
-            try {if(spatial){presenter.view.transform.LookAt(presenter.motion.transform.position);presenter.view.fieldOfView=45;presenter.points.SendMessage("LateUpdate");presenter.lines.SendMessage("LateUpdate");presenter.meshes.SendMessage("LateUpdate");presenter.instances.SendMessage("LateUpdate");}
-                presenter.view.targetTexture=target;presenter.view.Render();RenderTexture.active=target;image.ReadPixels(new Rect(0,0,1600,1200),0,0);image.Apply();File.WriteAllBytes(path,image.EncodeToPNG());}
+            try {if(spatial){presenter.view.transform.LookAt(presenter.motion.transform.position);presenter.view.fieldOfView=45;}
+                // A previous camera render may already have consumed the procedural draws.
+                // Submit the production passes for this capture's actual camera and target.
+                presenter.view.targetTexture=target;presenter.RenderForReview();var pointDrawPairs=presenter.points.LastDrawPairs;
+                presenter.view.Render();RenderTexture.active=target;image.ReadPixels(new Rect(0,0,1600,1200),0,0);image.Apply();File.WriteAllBytes(path,image.EncodeToPNG());return pointDrawPairs;}
             finally {presenter.view.transform.rotation=rotation;presenter.view.fieldOfView=fov;presenter.view.targetTexture=old;RenderTexture.active=active;target.Release();UnityEngine.Object.DestroyImmediate(target);UnityEngine.Object.DestroyImmediate(image);}
         }
     }

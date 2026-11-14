@@ -28,6 +28,7 @@ static class BundledArchiveChecks
     }
     public static void Run()
     {
+        BundledRetirementChecks.Run();
         string root=Path.Combine(Path.GetTempPath(),"rerun-bundles-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
         try
         {

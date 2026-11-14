@@ -27,43 +27,7 @@
     },
     {
       "id": "example.go2-moving.transition",
-      "text": "This is what it sees …",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
-      "id": "example.arkit-scenes.title",
-      "text": "This is an iPad Pro with LiDAR.",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
-      "id": "example.arkit-scenes.transition",
-      "text": "This is what it captured …",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
-      "id": "example.urdf.title",
-      "text": "This is the SO-ARM100 robot arm.",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
-      "id": "example.urdf.transition",
-      "text": "This is how it moves …",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
-      "id": "example.dicom-mri.title",
-      "text": "This is an MRI scanner.",
-      "language": "en",
-      "kind": "screen"
-    },
-    {
-      "id": "example.dicom-mri.transition",
-      "text": "Let’s explore the scan layer by layer …",
+      "text": "Explore its Hong Kong office recording through camera images and an accumulated laser map.",
       "language": "en",
       "kind": "screen"
     },
@@ -92,24 +56,6 @@
       "kind": "label"
     },
     {
-      "id": "label.shoulder",
-      "text": "Shoulder",
-      "language": "en",
-      "kind": "label"
-    },
-    {
-      "id": "label.elbow",
-      "text": "Elbow",
-      "language": "en",
-      "kind": "label"
-    },
-    {
-      "id": "label.gripper",
-      "text": "Gripper",
-      "language": "en",
-      "kind": "label"
-    },
-    {
       "id": "label.scanner-bore",
       "text": "Scanner bore",
       "language": "en",
@@ -124,12 +70,6 @@
     {
       "id": "label.go2-subject",
       "text": "Unitree Go2 robot",
-      "language": "en",
-      "kind": "label"
-    },
-    {
-      "id": "label.ipad-subject",
-      "text": "iPad Camera",
       "language": "en",
       "kind": "label"
     },
@@ -182,8 +122,8 @@
       "kind": "label"
     },
     {
-      "id": "guidance.costmap",
-      "text": "Try hiding the global costmap.",
+      "id": "guidance.accumulated-map",
+      "text": "Try hiding the accumulated LiDAR map.",
       "language": "en",
       "kind": "label"
     },
@@ -211,7 +151,7 @@
     },
     {
       "id": "guidance.robot-playback",
-      "text": "Now you can see the robot move through the environment.",
+      "text": "Watch the Go2 move through the office while its laser scans and camera images change.",
       "language": "en",
       "kind": "label"
     },
@@ -241,43 +181,7 @@
     },
     {
       "id": "example.go2-moving.transition.zh",
-      "text": "这就是它看到的世界…",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "example.arkit-scenes.title.zh",
-      "text": "这是一台配备激光雷达的 iPad Pro。",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "example.arkit-scenes.transition.zh",
-      "text": "这就是它采集到的画面…",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "example.urdf.title.zh",
-      "text": "这是 SO-ARM100 机械臂。",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "example.urdf.transition.zh",
-      "text": "这就是它的运动方式…",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "example.dicom-mri.title.zh",
-      "text": "这是一台磁共振扫描仪。",
-      "language": "zh",
-      "kind": "screen"
-    },
-    {
-      "id": "example.dicom-mri.transition.zh",
-      "text": "让我们逐层探索扫描内容…",
+      "text": "通过相机图像和累计激光地图，探索它在香港办公室中的记录。",
       "language": "zh",
       "kind": "screen"
     },
@@ -306,24 +210,6 @@
       "kind": "label"
     },
     {
-      "id": "label.shoulder.zh",
-      "text": "肩关节",
-      "language": "zh",
-      "kind": "label"
-    },
-    {
-      "id": "label.elbow.zh",
-      "text": "肘关节",
-      "language": "zh",
-      "kind": "label"
-    },
-    {
-      "id": "label.gripper.zh",
-      "text": "夹爪",
-      "language": "zh",
-      "kind": "label"
-    },
-    {
       "id": "label.scanner-bore.zh",
       "text": "扫描孔",
       "language": "zh",
@@ -338,12 +224,6 @@
     {
       "id": "label.go2-subject.zh",
       "text": "宇树 Go2 机器人",
-      "language": "zh",
-      "kind": "label"
-    },
-    {
-      "id": "label.ipad-subject.zh",
-      "text": "iPad 摄像头",
       "language": "zh",
       "kind": "label"
     },
@@ -396,8 +276,8 @@
       "kind": "label"
     },
     {
-      "id": "guidance.costmap.zh",
-      "text": "试着隐藏全局代价地图。",
+      "id": "guidance.accumulated-map.zh",
+      "text": "试着隐藏累计激光雷达地图。",
       "language": "zh",
       "kind": "label"
     },
@@ -425,9 +305,129 @@
     },
     {
       "id": "guidance.robot-playback.zh",
-      "text": "现在您可以看到机器人在环境中移动了。",
+      "text": "观察 Go2 在办公室中移动，同时查看不断变化的激光扫描和相机图像。",
       "language": "zh",
       "kind": "label"
+    },
+    {
+      "id": "example.aist.title",
+      "text": "This is a bimanual robot setup for folding a towel.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.aist.title.zh",
+      "text": "这是用于折叠毛巾的双臂机器人系统。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.aist.transition",
+      "text": "Watch the fold from above and from both wrists, alongside recorded joint measurements.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.aist.transition.zh",
+      "text": "从俯视和两个腕部视角观察折叠过程，同时查看记录的关节测量数据。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.pandaset.title",
+      "text": "This vehicle records the street with cameras and laser sensors.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.pandaset.title.zh",
+      "text": "这辆车通过相机和激光传感器记录街道。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.pandaset.transition",
+      "text": "Explore the street in three dimensions, alongside camera images and annotated road users.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.pandaset.transition.zh",
+      "text": "结合相机图像和道路参与者标注，探索三维街道。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.hocap.title",
+      "text": "This setup records hands interacting with everyday objects.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.hocap.title.zh",
+      "text": "这套系统记录双手与日常物体的交互。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.hocap.transition",
+      "text": "Explore the workbench in three dimensions, with camera views, hand joints and object poses.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.hocap.transition.zh",
+      "text": "结合相机视图、手部关节和物体位姿，探索三维工作台。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.openneuro-mri.title",
+      "text": "This MRI scanner captures images inside the body.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.openneuro-mri.title.zh",
+      "text": "这台 MRI 扫描仪采集身体内部的图像。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.openneuro-mri.transition",
+      "text": "Explore a structural scan through three independent slice views.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.openneuro-mri.transition.zh",
+      "text": "通过三个独立的切片视图探索结构扫描。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.mast3r-slam.title",
+      "text": "This recording reconstructs a scene from camera images.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.mast3r-slam.title.zh",
+      "text": "这段记录通过相机图像重建场景。",
+      "language": "zh",
+      "kind": "screen"
+    },
+    {
+      "id": "example.mast3r-slam.transition",
+      "text": "Follow the estimated camera motion through the reconstructed room.",
+      "language": "en",
+      "kind": "screen"
+    },
+    {
+      "id": "example.mast3r-slam.transition.zh",
+      "text": "沿着估计的相机运动，探索重建的房间。",
+      "language": "zh",
+      "kind": "screen"
     }
   ]
 }

@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "reviewed_on": "2026-11-13",
+  "project_code_license": "MIT",
+  "apk_limit_bytes": 599000000,
+  "public_release_cleared": false,
+  "public_release_blockers": [
+    "go2-moving",
+    "mast3r-slam"
+  ],
+  "handoff_notice_root": "RERUN_XR_BUILDS/selection-seven/handoff",
+  "decision_policy": "No automatic inference of recording permissions from code licence, public hosting, successful playback or noncommercial project intent. All six targets remain one public-release gate.",
+  "external_permission_requests_sent": false,
+  "recordings": {
+    "go2-moving": {
+      "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
+      "replay_manifest_sha256": "4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334",
+      "copyright_license_identified": false,
+      "distribution_cleared": false,
+      "clearance_scope": "Not cleared for public recording redistribution. Local research playback is not a new grant.",
+      "notice_file": "hongkong/rights-pending.json",
+      "evidence_sha256": "2fc6875a150a87f6c47ff1339acc22d7f89a1abf24259b4797fef96f2da49d17",
+      "source_license": "DimOS repository Apache-2.0; recording-specific grant unresolved",
+      "notice_status": "grant unresolved",
+      "remaining_requirements": [
+        "Establish a source-specific grant covering the selected original imagery and stored recording/reconstruction and record required attribution/conditions",
+        "Bind that grant to the actual source content hash before public distribution"
+      ]
+    },
+    "aist": {
+      "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
+      "replay_manifest_sha256": "1dd953d59ce215db04de91039d4b806a360f8db67aaba222991442a878b00f5b",
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
+      "notice_file": "aist/data-notice.json",
+      "evidence_sha256": "dac459d240ced6c706f8250dfc0ed0d79b33b93e30024666c4d4dc832edc05aa",
+      "source_license": "CC BY 4.0 official task declaration; final notice assembly pending",
+      "notice_status": "staged; must be retained in assembled package",
+      "source_url": "https://aistairc.github.io/aist_bimanip_site/",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "conditions": [
+        "Retain creator/title/source/licence credit and original supplied terms",
+        "Identify format conversion, selection and authored/derived presentation changes",
+        "Do not imply publisher endorsement or relicense data as MIT"
+      ],
+      "publisher_evidence": [
+        {
+          "file": "aist/official-license-page.html",
+          "sha256": "0f58a3d218c83ecf5cfa96e0f7538ed536ceadf73f21fbf7d0f975d19ec09f1c"
+        }
+      ]
+    },
+    "pandaset": {
+      "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
+      "replay_manifest_sha256": "9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8",
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
+      "notice_file": "panda/data-notice.json",
+      "evidence_sha256": "99b9ed4fcb923a1d9f8b49057fd5b15d7d49af0a209c285b09e5f535156d39a3",
+      "source_license": "CC BY 4.0 plus original Dataset Terms",
+      "notice_status": "staged; must be retained in assembled package",
+      "source_url": "https://github.com/scaleapi/pandaset-devkit",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "conditions": [
+        "Retain creator/title/source/licence credit and original supplied terms",
+        "Identify format conversion, selection and authored/derived presentation changes",
+        "Do not imply publisher endorsement or relicense data as MIT",
+        "Retain full original PandaSet Dataset Terms, including privacy/no-publicity requirements"
+      ],
+      "publisher_evidence": [
+        {
+          "file": "panda/source-license.txt",
+          "sha256": "b198d2cb6ce184a0cc586ffd4513dd7e9060b0e10686b94768c845f8b94cdcf7"
+        }
+      ]
+    },
+    "hocap": {
+      "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
+      "replay_manifest_sha256": "5a9845f94334a74be763e6938a92ad1dfb74e98ac549dfbc9d8aa51103a016d3",
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
+      "notice_file": "hocap/data-notice.json",
+      "evidence_sha256": "dd43d0c80c120bedef60fd9423d9ab5823416ecc2d3dc1393f0b686a2b723aac",
+      "source_license": "CC BY 4.0 current publisher declaration",
+      "notice_status": "staged; must be retained in assembled package",
+      "source_url": "https://irvlutd.github.io/HOCap/",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "conditions": [
+        "Retain creator/title/source/licence credit and original supplied terms",
+        "Identify format conversion, selection and authored/derived presentation changes",
+        "Do not imply publisher endorsement or relicense data as MIT"
+      ],
+      "publisher_evidence": [
+        {
+          "file": "hocap/official-license-page.html",
+          "sha256": "dc77ec8bbe2fa9820f9b70be7d505761a6dc8c9b792d827a8b3dc681816b1c78"
+        }
+      ]
+    },
+    "openneuro-mri": {
+      "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
+      "replay_manifest_sha256": "637262804e14aee3ef29872b974487f1b43cf23213a03f9917f5948f46c372de",
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
+      "notice_file": "mri/data-notice.json",
+      "evidence_sha256": "4b0e192ea25b32d26b7d2052d6336f0f167580ef918f370fcae953ece0fe4c2d",
+      "source_license": "OpenNeuro ds000114 CC0",
+      "notice_status": "staged; must be retained in assembled package",
+      "source_url": "https://doi.org/10.18112/openneuro.ds000114.v1.0.2",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "conditions": [
+        "Retain creator/title/source/licence credit and original supplied terms",
+        "Identify format conversion, selection and authored/derived presentation changes",
+        "Do not imply publisher endorsement or relicense data as MIT"
+      ],
+      "publisher_evidence": [
+        {
+          "file": "mri/source-license.json",
+          "sha256": "5a4b7bd031bbf57fdab310b99d2327f7338e285baad42f953a59d9c9c4d5df33"
+        }
+      ]
+    },
+    "mast3r-slam": {
+      "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+      "replay_manifest_sha256": "3465caf5765090b0781344b7409dcd3e6eb616ab85a2eecb1bc3434686f17027",
+      "copyright_license_identified": false,
+      "distribution_cleared": false,
+      "clearance_scope": "Not cleared for public recording redistribution. Local research playback is not a new grant.",
+      "notice_file": "mast3r/rights-pending.json",
+      "evidence_sha256": "53ced3dd7038e172fa6869338418d848e018e53d366322d420d06ca30bc720a0",
+      "source_license": "Input recording and reconstruction-output redistribution rights unresolved",
+      "notice_status": "grant unresolved",
+      "remaining_requirements": [
+        "Establish a source-specific grant covering the selected original imagery and stored recording/reconstruction and record required attribution/conditions",
+        "Bind that grant to the actual source content hash before public distribution"
+      ]
+    }
+  },
+  "audit_evidence_index_sha256": "0e85590c42c95eb7471999b7f3785bd58a42bdd5d8899728793b520fb7a354fb"
+}

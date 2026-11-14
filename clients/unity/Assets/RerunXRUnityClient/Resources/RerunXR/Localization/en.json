@@ -561,5 +561,19 @@
   " Scan again to retry.": " Scan again to retry.",
   "{0} seconds": "{0} seconds",
   "Load: rendering detail reduced": "Load: rendering detail reduced",
-  "Measured headset rendering quality": "Measured headset rendering quality"
+  "Measured headset rendering quality": "Measured headset rendering quality",
+  "Data credits": "Data credits",
+  "Data credits are unavailable.": "Data credits are unavailable.",
+  "App code: MIT. Recordings retain their own licences.": "App code: MIT. Recordings retain their own licences.",
+  "Creator: ": "Creator: ",
+  "Not confirmed": "Not confirmed",
+  "Data licence: ": "Data licence: ",
+  "Recording permission is pending.": "Recording permission is pending.",
+  "Source: ": "Source: ",
+  "Licence: ": "Licence: ",
+  "Changes in this app: ": "Changes in this app: ",
+  "Original notice": "Original notice",
+  "No recording-specific notice was supplied.": "No recording-specific notice was supplied.",
+  "Open source": "Open source",
+  "Open licence": "Open licence"
 }

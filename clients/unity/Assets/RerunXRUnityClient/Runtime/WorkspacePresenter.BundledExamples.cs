@@ -16,6 +16,7 @@ namespace RerunXR.Presentation
     public sealed class BundledRecordingInfo
     {
         public string Id {get;internal set;}
+        public int DisplayOrder {get;internal set;}
         public string Title {get;internal set;}
         public string Description {get;internal set;}
         public string ThumbnailResource {get;internal set;}
@@ -26,12 +27,17 @@ namespace RerunXR.Presentation
         public long UnpackedBytes {get;internal set;}
         public double DurationSeconds {get;internal set;}
         public bool Preview {get;internal set;}
+        public bool TrueSizeMetres {get;internal set;}
+        public long? InitialCursor {get;internal set;}
+        public bool RuntimeQualified {get;internal set;}
+        public bool DistributionCleared {get;internal set;}
+        public bool PublicReleaseQualified=>RuntimeQualified&&DistributionCleared;
         public Bounds? SpatialFit {get;internal set;}
     }
     public sealed partial class WorkspacePresenter
     {
         static readonly SemaphoreSlim exampleExtraction=new SemaphoreSlim(1,1);
-        IReadOnlyList<BundledRecordingInfo> bundledRecordings;
+        IReadOnlyList<BundledRecordingInfo> bundledRecordings;bool retireObsoleteBundledContent;
         public IReadOnlyList<BundledRecordingInfo> BundledRecordings
         {
             get
@@ -51,10 +57,22 @@ namespace RerunXR.Presentation
                     if(archive!=id+".rxba.zst"||!ExampleHash(sha)||!ExampleHash(manifest))throw new InvalidDataException("Invalid bundled example archive");
                     long packed=(long?)entry["archive_bytes"]??0,unpacked=(long?)entry["unpacked_bytes"]??0;
                     if(packed<=0||packed>250L*1024*1024||unpacked<=0||unpacked>1024L*1024*1024)throw new InvalidDataException("Bundled example exceeds extraction allowance");
-                    Bounds? fit=null;if(entry["spatial_fit"] is JObject spatial){if((int?)spatial["schema"]!=1||(string)spatial["source_sha256"]!=(string)entry["source_sha256"]||(string)spatial["coordinate_frame"]!="recorded root RFU"||!(spatial["bounds_min"] is JArray lo)||!(spatial["bounds_max"] is JArray hi)||lo.Count!=3||hi.Count!=3)throw new InvalidDataException("Invalid example spatial fit");var min=new Vector3((float)lo[0],(float)lo[1],(float)lo[2]);var max=new Vector3((float)hi[0],(float)hi[1],(float)hi[2]);if(!float.IsFinite(min.sqrMagnitude)||!float.IsFinite(max.sqrMagnitude)||max.x<=min.x||max.y<=min.y||max.z<=min.z)throw new InvalidDataException("Invalid example spatial extent");fit=new Bounds((min+max)/2,max-min);}
-                    result.Add(new BundledRecordingInfo{SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
+                    Bounds? fit=null;if(entry["spatial_fit"] is JObject spatial){if((int?)spatial["schema"]!=1||(string)spatial["source_sha256"]!=(string)entry["source_sha256"]||(string)spatial["coordinate_frame"]!="recording_root"||!(spatial["bounds_min"] is JArray lo)||!(spatial["bounds_max"] is JArray hi)||lo.Count!=3||hi.Count!=3)throw new InvalidDataException("Invalid example spatial fit");var min=new Vector3((float)lo[0],(float)lo[1],(float)lo[2]);var max=new Vector3((float)hi[0],(float)hi[1],(float)hi[2]);if(!float.IsFinite(min.sqrMagnitude)||!float.IsFinite(max.sqrMagnitude)||max.x<=min.x||max.y<=min.y||max.z<=min.z)throw new InvalidDataException("Invalid example spatial extent");fit=new Bounds((min+max)/2,max-min);}
+                    long? initialCursor=null;if(entry["initial_cursor"]!=null){if(entry["initial_cursor"].Type!=JTokenType.String||!long.TryParse((string)entry["initial_cursor"],System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out var cursor))throw new InvalidDataException("Invalid initial recording cursor");initialCursor=cursor;}
+                    var qualification=entry["runtime_qualification"] as JObject;
+                    bool runtimeQualified=false,distributionCleared=false;
+                    if(qualification!=null){
+                        if((int?)qualification["schema"]!=1)throw new InvalidDataException("Unknown bundled runtime qualification");
+                        foreach(var pair in new[]{new[]{"source_sha256","source_sha256"},new[]{"replay_manifest_sha256","manifest_sha256"},new[]{"archive_sha256","archive_sha256"},new[]{"semantic_revision","semantic_manifest_sha256"},new[]{"portable_sha256","portable_sha256"}}){var value=(string)entry[pair[1]];if(!ExampleHash(value)||(string)qualification[pair[0]]!=value)throw new InvalidDataException("Bundled runtime qualification binding differs");}
+                        var checks=qualification["checks"] as JObject;
+                        runtimeQualified=qualification["runtime_qualified"]?.Type==JTokenType.Boolean&&(bool)qualification["runtime_qualified"]&&checks!=null&&new[]{"archive_integrity","bounded_replay","providers","replay","rendering","source_switching","cancellation","assistant_binding"}.All(check=>checks[check]?.Type==JTokenType.Boolean&&(bool)checks[check]);
+                        distributionCleared=qualification["distribution_cleared"]?.Type==JTokenType.Boolean&&(bool)qualification["distribution_cleared"]&&ExampleHash((string)qualification["rights_evidence_sha256"]);
+                        if(!(entry["required_features"] is JArray features)||features.Count>64||features.Any(feature=>feature.Type!=JTokenType.String||!LocalPackageFeatures().Contains((string)feature)))throw new InvalidDataException("Bundled provider requirements are unsupported");
+                    }
+                    result.Add(new BundledRecordingInfo{DisplayOrder=(int?)entry["display_order"]??result.Count,InitialCursor=initialCursor,TrueSizeMetres=(bool?)entry["true_size_metres"]??false,RuntimeQualified=runtimeQualified,DistributionCleared=distributionCleared,SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
                 }
                 if(result.Count!=entries.Count)throw new InvalidDataException("Invalid bundled example entry");
+                retireObsoleteBundledContent=root["retire_obsolete_content"]?.Type==JTokenType.Boolean&&(bool)root["retire_obsolete_content"]&&result.All(entry=>entry.RuntimeQualified);
                 return bundledRecordings=result.AsReadOnly();
             }
         }
@@ -65,17 +83,19 @@ namespace RerunXR.Presentation
         }
         BundledRecordingInfo activeExample;long sourcePresentationRequest;
         internal long SourcePresentationRequest=>sourcePresentationRequest;
-        void ResetExamplePresentation(BundledRecordingInfo example){activeExample=example;if(Manipulator!=null)Manipulator.TrueSizeScale=example!=null&&(example.Id=="urdf"||example.Id=="arkit-scenes"||example.Id=="go2-moving")?(float?)1:null;}
+        void ResetExamplePresentation(BundledRecordingInfo example){activeExample=example;if(Manipulator!=null)Manipulator.TrueSizeScale=example?.TrueSizeMetres==true?(float?)1:null;}
         public string ActiveExampleId=>activeExample?.Id;
         public string ActiveExampleTitle=>UiLocalization.Text(activeExample?.Title);
         public string ActiveExampleDescription=>UiLocalization.Text(activeExample?.Description);
         float FitExtent(Bounds bounds)=>Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
-        public float InitialExampleScale=>activeExample?.Id=="urdf"?1.5f:1;
+        public float InitialExampleScale=>1;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
         {
             var entry=BundledRecordings.SingleOrDefault(e=>e.Id==recording?.Id&&e.ManifestIdentity==recording.ManifestIdentity)??throw new ArgumentException("Unknown bundled example",nameof(recording));
 #if !DEVELOPMENT_BUILD && !UNITY_EDITOR
-            if(entry.Preview)throw new InvalidOperationException("This example requires the development build until its offline providers are qualified");
+            // A complete=false export is admitted only through this pinned bundled receipt.
+            // Ordinary imported/downloaded packages retain their existing completeness gate.
+            if(!entry.PublicReleaseQualified)throw new InvalidOperationException("This recording is awaiting runtime qualification or redistribution clearance");
 #endif
             string root=Path.Combine(Application.persistentDataPath,"BundledRecordings",entry.Id,entry.ManifestIdentity);
             await exampleExtraction.WaitAsync(cancellation);
@@ -86,7 +106,25 @@ namespace RerunXR.Presentation
             }
             finally{exampleExtraction.Release();}
             ConnectionWizard?.ReportOpeningProgress(.4f,UiLocalization.Text("Checking recording"));
-            cancellation.ThrowIfCancellationRequested();await OpenLocalPackageAsync(root,cancellation,entry.Preview,entry);
+            cancellation.ThrowIfCancellationRequested();var opening=OpenLocalPackageAsync(root,cancellation,entry.Preview,entry);long request=sourcePresentationRequest;
+            await opening;cancellation.ThrowIfCancellationRequested();
+            if(request!=sourcePresentationRequest||activeExample!=entry||LocalPackageIdentity!=entry.ManifestIdentity)throw new OperationCanceledException(cancellation);
+            if(retireObsoleteBundledContent)_=RetireInactiveBundledCaches(entry);
+        }
+        async Task RetireInactiveBundledCaches(BundledRecordingInfo entry)
+        {
+            var owner=Session;long generation=owner?.SourceGeneration??-1,request=sourcePresentationRequest;
+            bool Current()=>ReferenceEquals(Session,owner)&&generation==(owner?.SourceGeneration??-1)&&request==sourcePresentationRequest&&activeExample==entry;
+            try{
+                // Wait for the replacement's verified first scene to become usable; a failed/cancelled open never retires caches.
+                for(int wait=0;wait<300&&Current()&&(!Ready||!motion.ContentReady||Loading);wait++)await Task.Delay(100);
+                if(!Current()||!Ready||!motion.ContentReady||Loading)return;
+                var catalogue=BundledRecordings.ToDictionary(row=>row.Id,row=>row.ManifestIdentity);var root=Path.Combine(Application.persistentDataPath,"BundledRecordings");
+                await exampleExtraction.WaitAsync();
+                try{if(Current())await Task.Run(()=>BundledCacheRetirement.Retire(root,catalogue,entry.ManifestIdentity,Current,CancellationToken.None));}
+                finally{exampleExtraction.Release();}
+            }catch(IOException){/* A later qualified opening can retry locked/disappearing obsolete cache entries. */}
+            catch(UnauthorizedAccessException){/* Do not compromise the active replay for optional retirement. */}
         }
         async Task ExtractBundledExample(BundledRecordingInfo entry,string destination,CancellationToken cancellation)
         {

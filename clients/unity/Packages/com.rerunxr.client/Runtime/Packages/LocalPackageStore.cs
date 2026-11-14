@@ -23,6 +23,7 @@ namespace RerunXR.Client.Packages
         readonly Dictionary<uint,ReadHandle> handles=new Dictionary<uint,ReadHandle>();
         long handleUse;
         readonly string root;
+        readonly IDisposable rootLease;int rootLeaseReleased;
         readonly SemaphoreSlim workers = new SemaphoreSlim(2, 2);
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         readonly object admission = new object();
@@ -36,9 +37,12 @@ namespace RerunXR.Client.Packages
         {
             this.root = System.IO.Path.GetFullPath(root);
             Manifest = manifest;
-            RejectLink(this.root);
-            foreach (var file in manifest.Files.Values)
-                if (new FileInfo(Resolve(file.Path)).Length != file.Length) throw new InvalidDataException("Package file length differs from manifest");
+            rootLease=PackageRootLeases.Acquire(this.root);
+            try {
+                RejectLink(this.root);
+                foreach (var file in manifest.Files.Values)
+                    if (new FileInfo(Resolve(file.Path)).Length != file.Length) throw new InvalidDataException("Package file length differs from manifest");
+            } catch {rootLease.Dispose();throw;}
         }
 
         public async Task<byte[]> ReadAsync(uint fileId, ulong offset, int length, CancellationToken cancellation)
@@ -84,7 +88,7 @@ namespace RerunXR.Client.Packages
                     budgetChanged = NewSignal();
                     completed.TrySetResult(true);
                 }
-                workers.Release();
+                workers.Release();ReleaseRootIfIdle();
             }
         }
 
@@ -164,7 +168,7 @@ namespace RerunXR.Client.Packages
                     }
                 }, linked.Token).ConfigureAwait(false);
             }
-            finally { workers.Release(); }
+            finally { workers.Release();ReleaseRootIfIdle(); }
         }
 
         string Resolve(string relative)
@@ -179,6 +183,7 @@ namespace RerunXR.Client.Packages
         {
             if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new InvalidDataException("Linked package entry");
         }
+        void ReleaseRootIfIdle(){if(Volatile.Read(ref disposed)!=0&&workers.CurrentCount==2&&Interlocked.Exchange(ref rootLeaseReleased,1)==0)rootLease.Dispose();}
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
@@ -186,7 +191,8 @@ namespace RerunXR.Client.Packages
             lock(handleGate)foreach(var id in handles.Where(pair=>pair.Value.Users==0).Select(pair=>pair.Key).ToArray()) {
                 handles[id].Stream.Dispose();handles.Remove(id);
             }
-            // Existing jobs retain their semaphore/token until completion; never dispose underneath workers.
+            // Existing jobs retain their semaphore/token and root lease until completion.
+            ReleaseRootIfIdle();
         }
     }
 }

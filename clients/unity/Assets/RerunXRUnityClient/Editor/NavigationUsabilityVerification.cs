@@ -50,19 +50,19 @@ namespace RerunXR.Spikes.Editor
                 Click("back");Need(wizard.Page=="connect","Back skipped the connection page");Click("back");Need(wizard.Page=="home","Back did not return home");
                 Click("preferences");Audit();Click("resource-cache");Audit();Click("back");Need(wizard.Page=="settings","resource cache Back lost its parent");Click("back");
                 var examples=new List<BundledRecordingInfo>();
-                foreach(var name in new[]{"arkit-scenes","dicom-mri","urdf","go2"})
+                foreach(var name in SixRecordingProof.Ids)
                 {
                     var example=new BundledRecordingInfo();void Set(string property,object value)=>typeof(BundledRecordingInfo).GetProperty(property).SetValue(example,value);
-                    Set("Id",name);Set("Title",name);Set("Description","Declared navigation fixture");Set("ThumbnailResource","RerunXR/Brand/AppIcon");Set("DurationSeconds",30d);Set("Preview",true);examples.Add(example);
+                    Set("Id",name);Set("DisplayOrder",examples.Count);Set("Title",name);Set("Description","Declared navigation fixture");Set("ThumbnailResource","RerunXR/Brand/AppIcon");Set("DurationSeconds",30d);Set("Preview",true);examples.Add(example);
                 }
                 string opened=null;wizard.ConfigureLocalLibrary(()=>Array.Empty<InstalledRecording>(),(_,__)=>Task.CompletedTask,(_,__)=>Task.CompletedTask);
                 wizard.ConfigureBundledExamples(()=>examples,(recording,_)=>{opened=recording.Id;wizard.CloseMenu();return Task.CompletedTask;});
-                Click("local-library");Audit();Need(wizard.ShowExampleContent&&wizard.TryControlRect("example-open-arkit-scenes",out _),"default example content is not populated");
-                Click("local-next");Audit();Need(wizard.TryControlRect("example-open-go2",out _),"example pagination lost the fourth entry");
-                Click("show-examples");Need(!wizard.ShowExampleContent&&!wizard.TryControlRect("example-open-go2",out _),"toggle did not hide examples");
-                Click("show-examples");Need(wizard.ShowExampleContent&&wizard.TryControlRect("example-open-arkit-scenes",out _),"toggle did not restore examples");
+                Click("local-library");Audit();Need(wizard.ShowExampleContent&&wizard.TryControlRect("example-open-go2-moving",out _),"default example content is not populated");
+                Click("local-next");Audit();Need(wizard.TryControlRect("example-open-pandaset",out _),"example pagination lost the third entry");
+                Click("show-examples");Need(!wizard.ShowExampleContent&&!wizard.TryControlRect("example-open-pandaset",out _),"toggle did not hide examples");
+                Click("show-examples");Need(wizard.ShowExampleContent&&wizard.TryControlRect("example-open-go2-moving",out _),"toggle did not restore examples");
                 var outside=new Ray(wizard.transform.TransformPoint(new Vector3(1000,0,-400)),wizard.transform.forward);Need(!wizard.RaycastDistance(outside,out _)&&!wizard.Pointer(outside,true,true)&&!wizard.Captured,"menu captured a ray outside its own surface");
-                Click("example-open-arkit-scenes");Need(opened=="arkit-scenes"&&!wizard.Interactive,"example selection did not open/dismiss through callback");
+                Click("example-open-go2-moving");Need(opened=="go2-moving"&&!wizard.Interactive,"example selection did not open/dismiss through callback");
                 wizard.Reopen();Need(wizard.Page=="home"&&wizard.Interactive,"closed menu did not reopen at home");
                 var menuRoot=new GameObject("Screen-edge menu fixture",typeof(RectTransform));var navigation=menuRoot.AddComponent<AppNavigationPanel>();int opens=0,closes=0;bool expanded=false;
                 navigation.Initialize(theme,camera,()=>expanded,()=>{opens++;expanded=true;},()=>{closes++;expanded=false;});
@@ -72,7 +72,7 @@ namespace RerunXR.Spikes.Editor
                 foreach(var graphic in menuRoot.GetComponentsInChildren<Graphic>().Where(g=>g.transform.IsChildOf(menuRoot.transform.GetChild(0))))Need(graphic.material.renderQueue==5000,"recovery button is occluded by scene queue");
                 menuRay=new Ray(navigation.transform.position-navigation.transform.forward*.3f,navigation.transform.forward);
                 Need(navigation.Pointer(menuRay,true,true)&&opens==1,"screen-edge menu did not open");navigation.Pointer(menuRay,false,false);Need(navigation.Pointer(menuRay,true,true)&&closes==1,"screen-edge menu did not dismiss");UnityEngine.Object.DestroyImmediate(menuRoot);
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",checked_controls=checkedControls,single_back_stack=true,minimum_target=60,nonoverlap=true,official_branding=true,default_examples=true,example_card_ui_fixtures=4,examples_toggle=true,outside_menu_does_not_capture=true,screen_edge_open_close=true,actual_recording_content_verified=false,hardware_verified=false},Formatting.Indented));
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{result="passed",checked_controls=checkedControls,single_back_stack=true,minimum_target=60,nonoverlap=true,official_branding=true,default_examples=true,example_card_ui_fixtures=6,examples_toggle=true,outside_menu_does_not_capture=true,screen_edge_open_close=true,actual_recording_content_verified=false,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_NAVIGATION_USABILITY_PASS");EditorApplication.Exit(0);
             }
             catch(Exception error){File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{result="failed",error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);}

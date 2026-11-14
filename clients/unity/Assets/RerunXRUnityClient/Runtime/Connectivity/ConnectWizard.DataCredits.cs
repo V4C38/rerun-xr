@@ -1,0 +1,76 @@
+using System;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace RerunXR.Presentation.Connectivity
+{
+    public sealed partial class ConnectWizard
+    {
+        const string DataCreditsResource="RerunXR/Examples/DataCredits";
+        DataCreditsCatalogue dataCredits;
+        DataRecordingCredit selectedCredit;
+        int creditPage;
+        public int DataCreditPageIndex=>creditPage;
+        public int DataCreditPageCount{get;private set;}
+        public string DataCreditDisplayedText{get;private set;}="";
+        static string CreditValue(string value)=>string.IsNullOrWhiteSpace(value)?UiLocalization.Text("Not confirmed"):value;
+        public void ShowDataCredits()
+        {
+            if(!Visible||menuClosing||openingLocal){CancelOpening();Reopen();}
+            else SetNarrativeSuppressed(false);
+            Show("data-credits");
+        }
+        public bool ShowRecordingCredit(string id)
+        {
+            var catalogue=LoadDataCredits();
+            if(catalogue==null)return false;
+            foreach(var credit in catalogue.recordings)if(credit.id==id){selectedCredit=credit;creditPage=0;Reopen();Show("data-credit");return true;}
+            return false;
+        }
+        DataCreditsCatalogue LoadDataCredits()
+        {
+            if(dataCredits!=null)return dataCredits;
+            var asset=Resources.Load<TextAsset>(DataCreditsResource);
+            if(asset==null)return null;
+            var parsed=JsonUtility.FromJson<DataCreditsCatalogue>(asset.text);
+            if(parsed==null||parsed.schema!=1||parsed.recordings==null)return null;
+            return dataCredits=parsed;
+        }
+        void DrawDataCredits()
+        {
+            SetMessage("");
+            var catalogue=LoadDataCredits();
+            if(catalogue==null){Label(UiLocalization.Text("Data credits are unavailable."),new Rect(-330,40,660,100));return;}
+            for(int index=0;index<catalogue.recordings.Length;index++)
+            {
+                var credit=catalogue.recordings[index];
+                Button("data-credit-"+credit.id,credit.title,new Rect(-330,144-index*68,660,60),()=>{selectedCredit=credit;creditPage=0;Show("data-credit");});
+            }
+            var note=Label(UiLocalization.Text("App code: MIT. Recordings retain their own licences."),new Rect(-330,-316,660,80));note.fontSize=18;
+        }
+        void DrawDataCredit()
+        {
+            SetMessage("");
+            if(selectedCredit==null){DrawDataCredits();return;}
+            var credit=selectedCredit;
+            var title=Label(credit.title,new Rect(-330,152,660,72));title.fontSize=24;
+            string document=UiLocalization.Text("Creator: ")+CreditValue(credit.creator)+"\n\n"+
+                UiLocalization.Text("Data licence: ")+CreditValue(credit.license)+"\n"+
+                (credit.rights?.distribution_cleared==true?"":UiLocalization.Text("Recording permission is pending.")+"\n")+"\n"+
+                UiLocalization.Text("Source: ")+CreditValue(credit.source_url)+"\n"+
+                UiLocalization.Text("Licence: ")+CreditValue(credit.license_url)+"\n\n"+
+                UiLocalization.Text("Changes in this app: ")+(credit.changes??"")+"\n\n"+
+                UiLocalization.Text("Original notice")+"\n"+(string.IsNullOrWhiteSpace(credit.original_notice_text)?UiLocalization.Text("No recording-specific notice was supplied."):credit.original_notice_text);
+            var body=Label("",new Rect(-330,-164,660,304));body.fontSize=20;body.alignment=TextAnchor.UpperLeft;
+            body.horizontalOverflow=HorizontalWrapMode.Wrap;body.verticalOverflow=VerticalWrapMode.Overflow;
+            body.text=document;UiLocalization.BindFont(body,theme.EnglishBodyFont);
+            var pages=DataCreditsText.Split(document,candidate=>{body.text=candidate;return body.preferredHeight<=296;});
+            DataCreditPageCount=pages.Count;creditPage=Mathf.Clamp(creditPage,0,pages.Count-1);body.text=DataCreditDisplayedText=pages[creditPage];
+            Button("credit-previous",UiLocalization.Text("Previous"),new Rect(-330,-240,204,60),()=>{creditPage=Math.Max(0,creditPage-1);Show("data-credit");});
+            var count=Label((creditPage+1)+" / "+pages.Count,new Rect(-118,-240,236,60));count.alignment=TextAnchor.MiddleCenter;
+            Button("credit-next",UiLocalization.Text("Next"),new Rect(126,-240,204,60),()=>{creditPage=Math.Min(pages.Count-1,creditPage+1);Show("data-credit");});
+            if(DataCreditsText.WebLink(credit.source_url))Button("credit-source",UiLocalization.Text("Open source"),new Rect(-330,-316,324,60),()=>Application.OpenURL(credit.source_url));
+            if(DataCreditsText.WebLink(credit.license_url))Button("credit-licence",UiLocalization.Text("Open licence"),new Rect(6,-316,324,60),()=>Application.OpenURL(credit.license_url));
+        }
+    }
+}

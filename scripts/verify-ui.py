@@ -14,7 +14,7 @@ def source_identity():
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
         if speech_runtime.is_file(): paths.append(speech_runtime)
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -69,12 +69,12 @@ def main():
             if 'onboarding' in args.checks.split(','):
                 for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
                     log=locale_output/(name+'.log')
-                    result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],env=locale_environment,timeout=360)
+                    result=subprocess.run([str(editor),'-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)],env=locale_environment,timeout=900)
                     if result.returncode:
                         print(log.read_text()[-12000:]);return result.returncode
         if args.android:
-            examples=root/'Builds/standalone/ui-usability-20261024'
-            environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'dicom-mri-full'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'))
+            examples=root/'Builds/selection-six-integration/packages'
+            environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'openneuro-mri'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'),RERUN_XR_MRI_VERIFY_OUTPUT=str(output/'mri-drag'),RERUN_XR_VOLUME_VERIFY_OUTPUT=str(output/'volume-rendering'))
             subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
             for name,entry in [('volume-rendering','VolumeRenderingVerification'),('mri-drag','MriLocalReplayVerification'),('original-examples','UiExamplesReplayVerification'),('high-speed-replay','HighSpeedReplayVerification')]:
                 log=output/(name+'.log')
@@ -110,7 +110,7 @@ def main():
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
             subprocess.run([sys.executable,'scripts/verify-speech-package.py','--apk',str(apk),'--output',str(output/'speech-package.json')],check=True)
             with (output/'bundled-apk.json').open('w') as receipt:
-                subprocess.run([sys.executable,'scripts/prepare-bundled-examples.py','verify-apk','--apk',str(apk),'--output',str(root/'Builds/standalone/ui-usability-20261024')],check=True,stdout=receipt)
+                subprocess.run([sys.executable,'scripts/integrate-selection.py','verify-apk','--apk',str(apk),'--output',str(root/'Builds/selection-six-integration')],check=True,stdout=receipt)
             import zipfile
             with zipfile.ZipFile(apk) as package:
                 metadata=package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')

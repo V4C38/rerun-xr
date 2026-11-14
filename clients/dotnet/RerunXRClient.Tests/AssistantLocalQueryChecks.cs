@@ -27,7 +27,7 @@ static class AssistantLocalQueryChecks
         checks=0;int reads=0;var registry=JObject.Parse(File.ReadAllText(Path.Combine(resources,"Registry.json")));
         Task<byte[]> Read(string resource,CancellationToken cancellation){cancellation.ThrowIfCancellationRequested();reads++;return Task.FromResult(File.ReadAllBytes(Path.Combine(resources,resource.Split('/').Last()+".json")));}
         var local=new AssistantLocalQueryClient(registry,Read);var stamp=new AssistantStamp(2,3,4,5);
-        var inventory=await local.QueryAsync(stamp,null,"recordings",new JObject(),null,CancellationToken.None);Need(((JArray)inventory["recordings"]!).Count==4&&reads==0,"inventory loads data or requires a host");
+        var inventory=await local.QueryAsync(stamp,null,"recordings",new JObject(),null,CancellationToken.None);Need(((JArray)inventory["recordings"]!).Count==6&&reads==0,"inventory loads data or requires a host");
         var vectors=JObject.Parse(File.ReadAllText(oracles));int cases=0,regions=0,poses=0,rows=0;
         foreach(var entry in local.Recordings)
         {
@@ -58,7 +58,7 @@ static class AssistantLocalQueryChecks
             await Reject(()=>local.QueryAsync(stamp,entry.RecordingId,"catalog",new JObject{["extra"]=true},facts,CancellationToken.None),"unknown argument");
             var corrupt=new AssistantLocalQueryClient(registry,(resource,cancellation)=>{var bytes=Read(resource,cancellation).Result;bytes[0]^=1;return Task.FromResult(bytes);});await Reject(()=>corrupt.QueryAsync(stamp,entry.RecordingId,"catalog",new JObject(),facts,CancellationToken.None),"corrupt local artifact");
         }
-        Need(regions==31&&poses==885,"all inferred surfaces/original trajectories were not tested");
+        Need(regions==0&&poses==0&&rows==15469,"six-source coverage must include every Hong Kong/AIST/HO-Cap component row without fabricated anatomy or native trajectories");
         Console.WriteLine($"ASSISTANT_LOCAL_PASS checks={checks} independent_queries={cases} original_rows={rows} inferred_surfaces={regions} original_pose_vertices={poses} network_calls=0");
     }
 }

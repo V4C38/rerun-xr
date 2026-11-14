@@ -84,7 +84,7 @@ namespace RerunXR.Client
 
         /// <summary>The store is borrowed; its owner closes it after this session and its jobs retire.
         /// Opening stages a candidate, without fabricating host hello/time-sync messages.</summary>
-        public async Task OpenLocalAsync(IPackageStore store, CancellationToken cancellation, IReplayTimeSource? timeSource = null, bool allowDiagnostics = false)
+        public async Task OpenLocalAsync(IPackageStore store, CancellationToken cancellation, IReplayTimeSource? timeSource = null, bool allowDiagnostics = false, long? initialCursor = null)
         {
             if (store == null) throw new ArgumentNullException(nameof(store));
             if (!store.Manifest.Complete && !allowDiagnostics) throw new InvalidDataException("Package is an incomplete development export");
@@ -121,9 +121,14 @@ namespace RerunXR.Client
                 RecordingBrowser.ObserveRecording(store.Manifest.StoreId);
                 Recordings = new JArray(new JObject { ["store_id"] = store.Manifest.StoreId, ["name"] = store.Manifest.ApplicationId });
                 var active = definitions.Single(d => d.name == store.Manifest.DefaultTimeline);
+                long cursor = initialCursor ?? active.Bounds.Start;
+                if (cursor < active.Bounds.Start || cursor > active.Bounds.End) throw new ArgumentOutOfRangeException(nameof(initialCursor), "Initial cursor lies outside the prepared default timeline bounds");
                 localTimeSource = timeSource ?? new MonotonicReplayTimeSource();
                 localClock = new LocalReplayClock(active, localTimeSource);
-                await PrepareLocalAsync(active.name, active.Bounds.Start, null, opening.Token, false);
+                localClock.Seek(cursor);
+                // Stage only the requested initial frame. The presentation-owned ActiveTimeline
+                // remains unset until this candidate is committed; it cannot validate opening.
+                await PrepareLocalAsync(active.name, cursor, null, opening.Token, false);
                 var exportedViews = store.Manifest.Metadata["profile"]?["selected_views"];
                 if (exportedViews is JArray selected) foreach (var view in selected) localViews.Add(PackageManifest.UInt(view));
                 else foreach (var view in PackageManifest.Array(PendingLocalFrame!.Blueprint["views"])) localViews.Add(PackageManifest.UInt(view["view_id"]));
@@ -144,7 +149,7 @@ namespace RerunXR.Client
             LocalCandidateChanging?.Invoke();
             PendingLocalFrame?.Dispose(); PendingLocalFrame = null;
             localPlaybackCandidate=playback;localCandidateCursor=cursor;localUnderrun=playback&&localUnderrun;localCandidateStaged=false;
-            if(!playback)localClock?.BufferAt(presentedLocalFrame?.Cursor??definition.Bounds.Start);
+            if(!playback&&localClock!=null)localClock.BufferAt(presentedLocalFrame?.Cursor??localClock.Cursor);
             localPreparing = true; ApplyLocalTime();
             ReplayTrace.Record(ReplayStage.LocalPrepareStart,SourceGeneration,query,cursor:cursor);
             using var request = CancellationTokenSource.CreateLinkedTokenSource(cancellation, connectionLifetime.Token);

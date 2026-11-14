@@ -24,7 +24,7 @@ namespace RerunXR.Spikes.Editor
         static readonly List<object> frames=new List<object>();
         static readonly List<object> chapters=new List<object>();
         static readonly HashSet<TutorialStep> tutorialSteps=new HashSet<TutorialStep>();
-        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.LocateRobot,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.Costmap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
+        static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.LocateRobot,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
         static PreferenceVerificationScope preferences;static Process encoder;static BinaryWriter audio;static bool audioStarted;
         static ReviewNarrationAudit narration;
         static RenderTexture target;static Texture2D pixels;
@@ -32,7 +32,7 @@ namespace RerunXR.Spikes.Editor
         static bool initialized,dragging,dragReleased,scaling,scaledOnce;static Ray scaleRay;static Ray dragRay;static string clickedTarget;
         static double dragStartedAt,scaleStartedAt;
         static Quaternion stepFacing;static Ray previewRay;static bool previewStarted,previewFinished;static double previewBegan;
-        static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"arkit-scenes","urdf","dicom-mri"};
+        static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"aist","pandaset","hocap","openneuro-mri","mast3r-slam"};
         static TutorialStep observed=(TutorialStep)(-1);
         static bool Short=>Environment.GetEnvironmentVariable("RERUN_XR_SHORT_REVIEW")=="1";
         static bool tutorialCompleted,shortHomeCompleted;
@@ -89,7 +89,7 @@ namespace RerunXR.Spikes.Editor
                 var bytes=pixels.GetRawTextureData<byte>().ToArray();encoder.StandardInput.BaseStream.Write(bytes,0,bytes.Length);
                 var name=index.ToString("D6")+".jpg";
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
-                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
+                frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,example_id=p.ActiveExampleId,manifest_sha256=p.LocalPackageIdentity,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
                 if(audioStarted){int count=AudioRenderer.GetSampleCountForCaptureFrame();using(var samples=new NativeArray<float>(count*2,Allocator.Temp)){if(!AudioRenderer.Render(samples))throw new InvalidOperationException("Unity offline DSP failed at capture frame "+index);foreach(float sample in samples)audio.Write(sample);}}
                 narration.DrainAudio();
                 index++;PresentationTime.CaptureSeconds=index/30.0;
@@ -127,7 +127,7 @@ namespace RerunXR.Spikes.Editor
                     Vector3? look=null;
                     if(observed==TutorialStep.Robot)look=p.view.transform.position+Vector3.forward*.85f-Vector3.up*.15f;
                     else if(observed==TutorialStep.Move||observed==TutorialStep.Scale)look=p.MapBase.Center+Vector3.up*.10f;
-                    else if(observed==TutorialStep.RobotPlayback||observed==TutorialStep.LocateRobot||observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Entities||observed==TutorialStep.Costmap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
+                    else if(observed==TutorialStep.RobotPlayback||observed==TutorialStep.LocateRobot||observed==TutorialStep.Play||observed==TutorialStep.Camera||observed==TutorialStep.Entities||observed==TutorialStep.AccumulatedMap){if(tour.TryCurrentTarget(out var f,out var b))look=f.TransformPoint(b.center);}
                     if(Natural&&age<2&&(observed==TutorialStep.LocateRobot||observed==TutorialStep.Camera||observed==TutorialStep.Entities))look=p.view.transform.position+stepFacing*Vector3.forward;
                     var rotation=look.HasValue?Quaternion.LookRotation(look.Value-p.view.transform.position,Vector3.up):Quaternion.identity;
                     p.view.transform.rotation=Quaternion.Slerp(p.view.transform.rotation,rotation,1-Mathf.Exp(-PresentationTime.DeltaTime*(Natural?2:4)));
@@ -151,7 +151,7 @@ namespace RerunXR.Spikes.Editor
                         if(age>(Natural?2.5f:1.5f)&&!scaledOnce&&!scaling&&!dragging){var scaleInput=p.GetComponent<TimelinePointerInput>();scaleRay=new Ray(p.view.transform.position,(p.MapBase.Center-p.view.transform.position).normalized);scaleInput.SubmitRay(scaleRay,false);scaleInput.SubmitRay(scaleRay,true);scaling=true;scaleStartedAt=now;}
                         break;
                     case TutorialStep.Play:if(age>(Natural?3:1.5f)&&tour.HighlightSeconds>.75f&&p.Timeline.Interactive)Target(p);break;
-                    case TutorialStep.Costmap:if(age>(Natural?3:2))Target(p);break;
+                    case TutorialStep.AccumulatedMap:if(age>(Natural?3:2))Target(p);break;
                     case TutorialStep.Wrist:if(age>(Natural?3:1.8f))Target(p);break;
                     case TutorialStep.Finish:if(age>(Natural?3:1.8f)&&p.ConnectionWizard.Interactive)Target(p);break;
                     case TutorialStep.Explore:if(age>(Natural?3:2)&&tour.Narration.Interactive)Target(p);break;
@@ -181,7 +181,7 @@ namespace RerunXR.Spikes.Editor
                 case 7:advance=Back(p);break;
                 case 8:advance=Control(p,"example-open-go2-moving");if(advance)Chapter("Example: Unitree Go2");break;
                 case 9:if(p.Onboarding.SampleIntroductionOnly&&p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>8)advance=Target(p);break;
-                case 10:if(p.Onboarding.Step==TutorialStep.Done&&p.Ready&&p.OpeningComplete){if(dataShown<0){dataShown=now;if(!p.TimelinePlayingIntent)p.TogglePlayback();}if(now-dataShown>5){dataShown=-1;advance=true;}}break;
+                case 10:if(p.Onboarding.Step==TutorialStep.Done&&p.Ready&&p.OpeningComplete){SixRecordingProof.RequireBound(p,"go2-moving");if(dataShown<0){dataShown=now;if(!p.TimelinePlayingIntent)p.TogglePlayback();}if(now-dataShown>5){dataShown=-1;advance=true;}}break;
                 default:
                     int sample=(menuStage-11)/2;
                     if(sample>=exampleIds.Length){Finish(null);return;}
@@ -190,8 +190,9 @@ namespace RerunXR.Spikes.Editor
                         if(exampleOpening!=null){if(!exampleOpening.IsCompleted)return;exampleOpening.GetAwaiter().GetResult();exampleOpening=null;}
                         if(p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>8){Target(p);return;}
                         if(p.Onboarding.Step!=TutorialStep.Done||!p.OpeningComplete)return;
-                        if(dataShown<0){dataShown=now;if(sample<2&&!p.TimelinePlayingIntent)p.TogglePlayback();}
-                        if(sample==2&&p.TensorPanels.FirstOrDefault() is TensorPanelRenderer layer){layer.SelectLayer(Mathf.Lerp(.95f,.33f,Mathf.Clamp01((float)(now-dataShown-2)/4)));}
+                        SixRecordingProof.RequireBound(p,exampleIds[sample]);
+                        if(dataShown<0){dataShown=now;if(exampleIds[sample]!="openneuro-mri"&&!p.TimelinePlayingIntent)p.TogglePlayback();}
+                        if(exampleIds[sample]=="openneuro-mri"&&p.TensorPanels.FirstOrDefault() is TensorPanelRenderer layer){layer.SelectLayer(Mathf.Lerp(.95f,.33f,Mathf.Clamp01((float)(now-dataShown-2)/4)));}
                         if(now-dataShown>8){dataShown=-1;advance=true;}
                     }
                     break;
@@ -201,18 +202,18 @@ namespace RerunXR.Spikes.Editor
         static void NaturalMenu(WorkspacePresenter p,double now)
         {
             if(now-entered<2)return;
-            if(menuStage==0){if(Control(p,"example-open-arkit-scenes")){Chapter("ARKit scene");menuStage=1;entered=now;}return;}
+            if(menuStage==0){if(Control(p,"example-open-aist")){Chapter("Bimanual cloth folding");menuStage=1;entered=now;}return;}
             if(menuStage==1){if(p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>5.5&&Target(p)){menuStage=2;entered=now;}return;}
             if(p.Onboarding.Step!=TutorialStep.Done||!p.Ready||!p.OpeningComplete)return;
             if(dataShown<0){dataShown=now;if(!p.TimelinePlayingIntent)p.TogglePlayback();}
-            // Real uninterrupted rendering, with time to read each step and explore ARKit.
+            // Real uninterrupted rendering, with time to read each step and explore AIST.
             if(now-dataShown>=8&&now>=90)Finish(null);
         }
         static void Finish(Exception error)
         {
             SessionState.SetBool(Key,false);WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;if(audioStarted)AudioRenderer.Stop();audio?.Dispose();if(encoder!=null){encoder.StandardInput.Close();encoder.WaitForExit();if(encoder.ExitCode!=0&&error==null)error=new Exception("Video encoder failed");}
             if(narration!=null){try{if(error==null)error=narration.CompletionError(index);narration.Save();}catch(Exception auditError){if(error==null)error=auditError;}finally{narration.Dispose();}}
-            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=17,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
+            File.WriteAllText(Path.Combine(Folder,"capture.json"),JsonConvert.SerializeObject(new{result=error==null?"passed":"failed",width=Width,height=Height,audio_sample_rate=AudioSettings.outputSampleRate,frames,chapters,tutorial_completed=tutorialCompleted,tutorial_steps=tutorialSteps.Select(step=>step.ToString()).ToArray(),tutorial_shown=tutorialSteps.Contains(TutorialStep.Welcome),short_preview=Short,natural_motion=Natural,external_menu_hidden_for_capture=Short,normal_menu_completed=Short?shortHomeCompleted:Natural?menuStage>=2:menuStage>=11+exampleIds.Length*2,assistant_activation="Actual sphere ray click after authored PCM completion; microphone startup omitted by the Editor capture fixture",error=error?.ToString(),capture="Unity production rendering with scripted interactions; not headset footage"},Formatting.Indented));
             preferences?.Dispose();if(target!=null){target.Release();UnityEngine.Object.DestroyImmediate(target);}if(pixels!=null)UnityEngine.Object.DestroyImmediate(pixels);
             if(error!=null)Debug.LogException(error);EditorApplication.Exit(error==null?0:1);
         }

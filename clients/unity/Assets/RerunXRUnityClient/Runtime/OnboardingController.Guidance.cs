@@ -23,7 +23,7 @@ namespace RerunXR.Presentation {
     if(guidanceCue!=null)return owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(guidanceCue);
     // Manipulation and gaze can finish before the guidance label appears. Keep
     // the stage alive until its instruction has actually been presented/spoken.
-    return Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Step!=TutorialStep.Camera&&Step!=TutorialStep.Play&&Step!=TutorialStep.Entities&&Step!=TutorialStep.Costmap;
+    return Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Step!=TutorialStep.Camera&&Step!=TutorialStep.Play&&Step!=TutorialStep.Entities&&Step!=TutorialStep.AccumulatedMap;
    }
   }
   void NarratePresentedGuidance(){
@@ -49,7 +49,7 @@ namespace RerunXR.Presentation {
    if(LeavingHighlight||Narration.Visible||owner.AssistantNarrator==null)return;
    // This explicit instruction is independent of the persistent, silent subject label.
    var narrator=owner.AssistantNarrator;var text=AuthoredNarrationCatalogue.Current.Get("guidance.robot-playback").Text;
-   if(narrator.TryNarrateLabel(robotPlaybackNarrationCue,text,()=>owner.TryCameraHighlight(out var point)?point:owner.MapBase.Center)&&narrator.Coordinator.State.ActiveSpeech?.Id==robotPlaybackNarrationCue){robotPlaybackNarrationStarted=true;guidanceCue=robotPlaybackNarrationCue;}
+   if(narrator.TryNarrateLabel(robotPlaybackNarrationCue,text,()=>owner.TryRecordedSubjectHighlight(out var point)?point:owner.MapBase.Center)&&narrator.Coordinator.State.ActiveSpeech?.Id==robotPlaybackNarrationCue){robotPlaybackNarrationStarted=true;guidanceCue=robotPlaybackNarrationCue;}
   }
   float AngularWidth(Vector3 point,float degrees)=>2*Mathf.Max(.05f,Vector3.Distance(owner.view.transform.position,point))*Mathf.Tan(degrees*Mathf.Deg2Rad*.5f);
   void UpdateAssistantHighlight(){

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "pandaset",
+  "source_kind": "Original PandaSet001 front-camera frame39",
+  "source": "/Volumes/M2_EXT_1/Development/Datasets/selection-seven/panda/source/001/camera/front_camera/39.jpg",
+  "source_sha256": "2724d700bc131fd16187a488cef5644844fd3503d318749b951367007903d19a",
+  "source_evidence": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/vision/pandaset/inventory.json",
+  "source_evidence_sha256": "25988292a38f0ab7d6a0ebd106ec69085c6ce0295dbabfd63d5451816a234220",
+  "additional_sources": [],
+  "transforms": [
+    "centre cover crop to600x400; Lanczos resize, no mirroring or invented pixels beyond resampling"
+  ],
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "420adfc1d0f63456a1c911086c253135eb2939bc967ff4ab9719dcd315ad087e",
+  "thumbnail_bytes": 379229,
+  "source_license": "CC-BY-4.0 plus PandaSet Dataset Terms",
+  "attribution": "PandaSet \u2014 Scale AI, Inc. and Hesai Photonics Technology Co., Ltd.",
+  "rights_unresolved": false,
+  "application_capture": false
+}

@@ -1,32 +1,44 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 namespace RerunXR.Presentation
 {
+    /// <summary>Labels follow the exact local source, generation and currently presented payload.</summary>
     public sealed class RecordedSubjectAnnotation:MonoBehaviour
     {
-        WorkspacePresenter owner;object source;FeatureAnnotation annotation;Vector3 point,localPoint;uint sourceView;
-        bool looked,closing,havePoint;float lookSeconds,exitSeconds,age;
-        public bool IsFor(WorkspacePresenter presenter)=>!closing&&owner==presenter&&ReferenceEquals(source,presenter.Session?.Recording);
+        sealed class Label {public RecordedLabelTarget Target;public FeatureAnnotation Annotation;public Vector3 Point;}
+        readonly List<Label> labels=new List<Label>();
+        WorkspacePresenter owner;object source;long generation;string manifest;
+        public bool IsFor(WorkspacePresenter presenter)=>owner==presenter&&ReferenceEquals(source,presenter.Session?.Recording)&&generation==presenter.Session?.SourceGeneration&&manifest==presenter.LocalPackageIdentity;
         public const float GazeDegrees=7,GazeDwellSeconds=.75f;
         public static bool LookingAt(Ray gaze,Vector3 subject)=>Vector3.Dot(gaze.direction,subject-gaze.origin)>0&&Vector3.Angle(gaze.direction,subject-gaze.origin)<GazeDegrees;
-        public bool Visible=>annotation!=null&&annotation.gameObject.activeInHierarchy&&annotation.GetComponentInChildren<Canvas>()?.enabled==true;
+        public bool Visible=>labels.Exists(label=>label.Annotation!=null&&label.Annotation.gameObject.activeInHierarchy&&label.Annotation.IsPresented);
         public void Show(WorkspacePresenter presenter,bool alreadyLooked,Vector3? labelOrigin=null){
-            owner=presenter;source=owner.Session?.Recording;looked=alreadyLooked;
-            var node=new GameObject("Recorded subject highlight");node.transform.SetParent(transform,false);annotation=node.AddComponent<FeatureAnnotation>();annotation.NarrateOnPresentation=false;
-            annotation.Initialize(owner.view,owner.theme,AuthoredNarrationCatalogue.Current.Get(owner.ActiveExampleId=="arkit-scenes"?"label.ipad-subject":"label.go2-subject").Text,null,()=>point,owner.ActiveExampleId=="arkit-scenes"?.015f:.0075f,()=>owner.view.transform.right*.08f+Vector3.up*.08f);annotation.Show();annotation.gameObject.SetActive(false);
+            owner=presenter;source=owner.Session?.Recording;generation=owner.Session?.SourceGeneration??-1;manifest=owner.LocalPackageIdentity;Build();UiLocalization.Changed+=LanguageChanged;
         }
-        Matrix4x4 WorkspacePose=>Matrix4x4.TRS(owner.motion.PresentedPosition,owner.motion.PresentedRotation,Vector3.one*Mathf.Max(.000001f,owner.motion.PresentedScale));
+        void LanguageChanged(){if(owner!=null)Build();}
+        void Build(){
+            foreach(var label in labels)if(label.Annotation!=null){label.Annotation.gameObject.SetActive(false);Destroy(label.Annotation.gameObject);}labels.Clear();
+            foreach(var target in owner.RecordedLabels){if(labels.Count==3)break;Add(target);}
+        }
+        void Add(RecordedLabelTarget target){
+            int index=labels.Count;var label=new Label{Target=target};var node=new GameObject("Recorded label "+target.Path);node.transform.SetParent(transform,false);label.Annotation=node.AddComponent<FeatureAnnotation>();label.Annotation.NarrateOnPresentation=false;
+            label.Annotation.Initialize(owner.view,owner.theme,target.Text,null,()=>label.Point,.009f,()=>owner.view.transform.right*(index%2==0?.10f:-.12f)+owner.view.transform.up*(.09f+index*.045f));
+            label.Annotation.Show();node.SetActive(false);labels.Add(label);
+        }
+        void RefreshSelectedObject(){
+            var desired=owner.RecordedLabels;if(desired.Select(target=>target.Path).SequenceEqual(labels.Select(label=>label.Target.Path)))return;
+            // Switching the selected object must not restart either hand label's reveal animation.
+            while(labels.Count>2){var last=labels[labels.Count-1];last.Annotation.gameObject.SetActive(false);Destroy(last.Annotation.gameObject);labels.RemoveAt(labels.Count-1);}
+            if(desired.Count>2)Add(desired[2]);
+        }
         void LateUpdate(){
-            if(owner==null)return;float dt=PresentationTime.DeltaTime;age+=dt;
-            if(!ReferenceEquals(source,owner.Session?.Recording)||!owner.Ready){if(!closing){closing=true;annotation.gameObject.SetActive(false);annotation.Hide();}}
-            if(!closing){
-                // Buffering and pending presentation work do not hide already visible 3D content.
-                if(owner.TryCameraHighlight(out var current,out var view)){localPoint=WorkspacePose.inverse.MultiplyPoint3x4(current);sourceView=view;havePoint=true;}
-                bool visible=havePoint&&owner.motion.requested&&owner.motion.ContentReady&&!owner.motion.OpeningHeld&&!owner.motion.MenuSuspended&&owner.motion.MenuVisibility>=.999f&&owner.ConnectionWizard?.PresentationOpen!=true&&(owner.WorkspacePanels==null||Array.IndexOf(owner.WorkspacePanels.VisibleViews,sourceView)>=0);
-                annotation.gameObject.SetActive(visible);if(!visible)return;point=WorkspacePose.MultiplyPoint3x4(localPoint);
-                if(!looked&&age>=HighlightAnimation.EntranceSeconds){Ray gaze;var router=owner.GetComponent<TimelinePointerInput>();if(router==null||!router.EyeRay(out gaze))gaze=new Ray(owner.view.transform.position,owner.view.transform.forward);lookSeconds=LookingAt(gaze,point)?lookSeconds+dt:0;if(lookSeconds>=GazeDwellSeconds)looked=true;}
-            }
-            if(closing){exitSeconds+=dt;if(exitSeconds>=.55f)Destroy(gameObject);}
+            if(owner==null||!IsFor(owner)){gameObject.SetActive(false);Destroy(gameObject);return;}
+            if(owner.ActiveExampleId=="hocap")RefreshSelectedObject();
+            bool visible=owner.Ready&&owner.motion.requested&&owner.motion.ContentReady&&!owner.motion.OpeningHeld&&!owner.motion.MenuSuspended&&owner.motion.MenuVisibility>=.999f&&owner.ConnectionWizard?.PresentationOpen!=true;
+            foreach(var label in labels){bool have=visible&&owner.TryRecordedLabelAnchor(label.Target,out label.Point,out _);label.Annotation.gameObject.SetActive(have);}
         }
+        void OnDestroy(){UiLocalization.Changed-=LanguageChanged;}
     }
 }

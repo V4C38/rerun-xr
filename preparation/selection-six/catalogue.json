@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "apk_limit_bytes": 599000000,
+  "baseline_recording_free_bytes": 130731056,
+  "recordings": [
+    {
+      "id": "go2-moving",
+      "handoff": "hongkong",
+      "title": "Unitree Go2 · Hong Kong",
+      "description": "Follow a quadruped through a Hong Kong office with a mature LiDAR map, moving scans and its recorded camera.",
+      "metric": true,
+      "changes": "Late 449–479 second excerpt; prior-only bounded accumulated map; original RGB, poses and sampled LiDAR; format and layout conversion.",
+      "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
+      "source_manifest_sha256": "4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334",
+      "source_url": "https://github.com/dimensionalOS/dimos/pull/1991",
+      "initial_offset_seconds": 0.04
+    },
+    {
+      "id": "aist",
+      "handoff": "aist",
+      "title": "AIST · Towel folding",
+      "description": "Watch two robot arms fold a towel from overhead and wrist cameras, with recorded joint measurements.",
+      "metric": false,
+      "changes": "Selected 1000-frame episode, original camera images and qpos channels; derived nominal 50 Hz clock; reviewed visual bookmarks; no metric depth reconstruction.",
+      "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
+      "source_manifest_sha256": "1dd953d59ce215db04de91039d4b806a360f8db67aaba222991442a878b00f5b",
+      "source_url": "https://aistairc.github.io/aist_bimanip_site/dataset.html"
+    },
+    {
+      "id": "pandaset",
+      "handoff": "panda",
+      "title": "PandaSet · Street sensors",
+      "description": "Explore street LiDAR, three front-facing cameras and publisher object annotations.",
+      "metric": true,
+      "changes": "Scene 001 selected; three default cameras, representative original LiDAR points and publisher cuboids; format and layout conversion.",
+      "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
+      "source_manifest_sha256": "9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8",
+      "source_url": "https://github.com/scaleapi/pandaset-devkit",
+      "initial_offset_seconds": 0.2
+    },
+    {
+      "id": "hocap",
+      "handoff": "hocap",
+      "title": "HO-Cap · Hand–object interaction",
+      "description": "Explore calibrated RGB-D workbench data, hand joints and object poses with three camera views.",
+      "metric": true,
+      "changes": "Selected frames 45–495; original RGB/depth, calibrated derived workbench point clouds, published 3D hands and object poses; three RGB panels; presentation cadence inferred.",
+      "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
+      "source_manifest_sha256": "5a9845f94334a74be763e6938a92ad1dfb74e98ac549dfbc9d8aa51103a016d3",
+      "source_url": "https://irvlutd.github.io/HOCap/"
+    },
+    {
+      "id": "openneuro-mri",
+      "handoff": "mri",
+      "title": "Structural MRI",
+      "description": "Explore a defaced structural MRI volume and three independent orthogonal slices.",
+      "metric": true,
+      "changes": "Original defaced T1 values narrowed to f16; original affine retained; three authored orthogonal slice views; no inferred anatomy.",
+      "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
+      "source_manifest_sha256": "637262804e14aee3ef29872b974487f1b43cf23213a03f9917f5948f46c372de",
+      "source_url": "https://raw.githubusercontent.com/OpenNeuroDatasets/ds000114/master/dataset_description.json"
+    },
+    {
+      "id": "mast3r-slam",
+      "handoff": "mast3r",
+      "title": "MASt3R-SLAM · Reconstruction",
+      "description": "Explore an estimated reconstruction with moving camera views and recorded geometry updates.",
+      "metric": false,
+      "changes": "Frames 1900–2019; six selected original keyframe clouds, five active in crop; retained source camera, reference image, path and transform updates; codec migration and bounded replay encoding; no verified metric scale or source FPS.",
+      "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+      "source_manifest_sha256": "3465caf5765090b0781344b7409dcd3e6eb616ab85a2eecb1bc3434686f17027",
+      "source_url": "https://huggingface.co/datasets/pablovela5620/rrd-examples"
+    }
+  ]
+}

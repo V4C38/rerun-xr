@@ -15,7 +15,7 @@ namespace RerunXR.Spikes.Editor
         {
             PlayerSettings.SplashScreen.show=false;PlayerSettings.SplashScreen.showUnityLogo=false;
             if(report.summary.platform!=BuildTarget.Android)return;
-            foreach(var asset in new[]{"RerunWordmark.png","XRWordmark.png","Startup.wav","go2-moving-intro.bytes","arkit-scenes-intro.bytes"})
+            foreach(var asset in new[]{"RerunWordmark.png","XRWordmark.png","Startup.wav","go2-moving-intro.bytes","pandaset-intro.bytes"})
                 if(!System.IO.File.Exists("Assets/RerunXRUnityClient/Resources/RerunXR/Brand/"+asset))throw new BuildFailedException("Missing onboarding asset: "+asset);
             var startup=AssetDatabase.LoadAssetAtPath<AudioClip>("Assets/RerunXRUnityClient/Resources/RerunXR/Brand/Startup.wav");
             if(startup==null||Math.Abs(startup.length-3.5f)>.01f)throw new BuildFailedException("Startup audio must be 3.5 seconds");

@@ -47,8 +47,8 @@ namespace RerunXR.Spikes.Editor {
    try{
     var camera=cameraObject.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<29;camera.orthographic=true;camera.orthographicSize=.36f;camera.aspect=1400f/1200;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.targetTexture=target;target.Create();
     var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(credentials,cancellation)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
-    BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("DurationSeconds").SetValue(value,30d);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+(id=="mri"?"dicom-mri":id=="arkit"?"arkit-scenes":id=="go2"?"go2-moving":id));return value;}
-    var examples=new[]{Example("mri","MRI volume"),Example("urdf","URDF robot"),Example("go2","Go2 movement"),Example("arkit","ARKitScenes")};
+    BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("DurationSeconds").SetValue(value,30d);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+id);return value;}
+    var examples=new[]{Example("go2-moving","Unitree Go2"),Example("aist","Bimanual cloth folding"),Example("pandaset","PandaSet"),Example("hocap","Hand-object interaction"),Example("openneuro-mri","Structural MRI"),Example("mast3r-slam","MASt3R-SLAM")};for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
     wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
     var show=typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic);var report=new JArray();
     foreach(var page in new[]{"home","connect","pin-hosts","manual","scan","local-library","opening","settings","recent-hosts","panels","resource-cache","recordings","compare","recovery"}){
@@ -62,10 +62,58 @@ namespace RerunXR.Spikes.Editor {
      if(page=="settings"&&(!wizard.TryControlRect("language",out var language)||language.yMin>=-200))throw new Exception("Language control is not at the bottom of Settings");
      if(page=="home"&&!texts.Any(t=>t.text.Contains(UiLocalization.Format("{0} seconds",30))))throw new Exception("Localized recording duration missing");
      if(page=="home"&&!texts.Any(t=>t.text==UiLocalization.Text("Connect to Rerun XR Desktop")))throw new Exception("Home connection label missing");
-     if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-arkit",out var arkit)||!wizard.TryControlRect("example-open-go2",out var go2)||arkit.y<=go2.y))throw new Exception("ARKitScenes and Go2 must share page one in that order");
+     if(page=="local-library"&&wizard.ShowExampleContent&&(!wizard.TryControlRect("example-open-go2-moving",out var go2)||!wizard.TryControlRect("example-open-aist",out var aist)||go2.y<=aist.y))throw new Exception("Go2 and AIST must share page one in that order");
      if(page=="local-library"&&wizard.TryControlRect("browse-examples",out _))throw new Exception("Removed example catalogue route remains");
      if(page=="scan"&&wizard.TryControlRect("scan-hosts",out _))throw new Exception("Redundant scan route remains");
     }
+
+    // Exercise the actual credits routes and pointer actions, including every original notice page.
+    void CreditCapture(string name){
+     HideWindowControls();CheckCaptionFit(root.transform);MenuOverlay.Apply(root.transform);Layer(root.transform,29);Canvas.ForceUpdateCanvases();camera.Render();
+     var previous=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,1400,1200),0,0);pixels.Apply();RenderTexture.active=previous;
+     File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());
+    }
+    void CreditPress(string name){
+     if(name=="back"){
+      var window=PanelWindowController.Windows.Single(w=>w.Standalone&&w.Target==wizard.transform);window.SendMessage("LateUpdate",SendMessageOptions.DontRequireReceiver);
+      var backFrame=window.ControlFrame;var backPoint=backFrame.TransformPoint(window.BackRect.center);var backRay=new Ray(backPoint-backFrame.forward*.2f,backFrame.forward);
+      if(!window.Hit(backRay,out var handle,out _)||handle!=PanelWindowController.Handle.Back||!window.Pointer(backRay,true,true))throw new Exception("Credits window Back action missed");window.Release();return;
+     }
+     if(!wizard.Interactive||!wizard.TryControlRect(name,out var bounds))throw new Exception("Credits control unavailable: "+name);
+     var point=wizard.transform.TransformPoint(bounds.center);var ray=new Ray(point-wizard.transform.forward*.2f,wizard.transform.forward);
+     if(!wizard.Pointer(ray,true,true))throw new Exception("Credits pointer missed: "+name);wizard.Pointer(ray,false,false);wizard.Release();
+    }
+    show.Invoke(wizard,new object[]{"local-library"});CreditPress("data-credits");
+    if(wizard.Page!="data-credits")throw new Exception("Library credits did not navigate through its production handler");
+    var creditsAsset=Resources.Load<TextAsset>("RerunXR/Examples/DataCredits");if(creditsAsset==null)throw new Exception("Dataset credits resource missing");
+    var creditCatalogue=JsonUtility.FromJson<DataCreditsCatalogue>(creditsAsset.text);
+    if(creditCatalogue.recordings.Length!=6||!creditCatalogue.recordings.Select(c=>c.id).OrderBy(x=>x).SequenceEqual(SixRecordingProof.Ids.OrderBy(x=>x)))throw new Exception("Credits list differs from the replacement catalogue");
+    var boundary=UiLocalization.Text("App code: MIT. Recordings retain their own licences.");
+    if(!root.GetComponentsInChildren<Text>().Any(t=>t.text==boundary))throw new Exception("App and dataset license boundary missing");
+    foreach(var credit in creditCatalogue.recordings)if(!wizard.TryControlRect("data-credit-"+credit.id,out _))throw new Exception("Missing dataset credit: "+credit.id);
+    CreditCapture("data-credits");var creditReport=new JArray();
+    foreach(var credit in creditCatalogue.recordings){
+     CreditPress("data-credit-"+credit.id);if(wizard.Page!="data-credit"||wizard.DataCreditPageIndex!=0||wizard.DataCreditPageCount<1)throw new Exception("Dataset detail did not open: "+credit.id);
+     int count=wizard.DataCreditPageCount;string displayed="";string first=wizard.DataCreditDisplayedText;
+     for(int page=0;page<count;page++){
+      if(wizard.DataCreditPageIndex!=page||wizard.DataCreditPageCount!=count)throw new Exception("Credits page skipped or changed count");
+      displayed+=wizard.DataCreditDisplayedText;CreditCapture("data-credit-"+credit.id+"-page-"+page.ToString("D2"));
+      if(page+1<count)CreditPress("credit-next");
+     }
+     foreach(var value in new[]{credit.creator,credit.source_url,credit.license,credit.license_url,credit.changes,credit.original_notice_text})if(!string.IsNullOrEmpty(value)&&!displayed.Contains(value))throw new Exception("Dataset attribution/notice text omitted: "+credit.id);
+     if(string.IsNullOrWhiteSpace(credit.creator)||string.IsNullOrWhiteSpace(credit.license)||string.IsNullOrWhiteSpace(credit.changes))throw new Exception("Dataset attribution fields absent: "+credit.id);
+     if(credit.license.Trim()=="MIT")throw new Exception("Dataset incorrectly presented as app MIT code: "+credit.id);
+     bool pending=credit.rights?.distribution_cleared!=true;
+     if(pending&&!displayed.Contains(UiLocalization.Text("Recording permission is pending.")))throw new Exception("Pending recording permission hidden: "+credit.id);
+     if(DataCreditsText.WebLink(credit.source_url)!=wizard.TryControlRect("credit-source",out _)||DataCreditsText.WebLink(credit.license_url)!=wizard.TryControlRect("credit-licence",out _))throw new Exception("Credits source/licence links differ from safe declared links");
+     if(credit.id=="pandaset"&&(count<2||string.IsNullOrWhiteSpace(credit.original_notice_text)))throw new Exception("Original PandaSet terms were not exercised across pages");
+     for(int page=count-1;page>0;page--)CreditPress("credit-previous");
+     if(wizard.DataCreditPageIndex!=0||wizard.DataCreditDisplayedText!=first)throw new Exception("Credits Previous did not return exact first page");
+     creditReport.Add(new JObject{["id"]=credit.id,["pages"]=count,["exact_original_notice_retained"]=!string.IsNullOrEmpty(credit.original_notice_text),["pending_permission_visible"]=pending,["all_declared_fields_visible"]=true});
+     CreditPress("back");if(wizard.Page!="data-credits")throw new Exception("Credits Back lost the dataset list");
+    }
+    CreditPress("back");if(wizard.Page!="local-library")throw new Exception("Credits Back did not return to the local library");
+    report.Add(new JObject{["page"]="data-credits-production",["dataset_code_licence_boundary"]=true,["source_and_licence_buttons_inspected_without_browser_launch"]=true,["recordings"]=creditReport});
 
     root.SetActive(false);
     foreach(var type in new[]{typeof(TablePanelRenderer),typeof(GraphPanelRenderer),typeof(BarChartPanelRenderer),typeof(StateTimelinePanelRenderer),typeof(RecordedTextPanelRenderer),typeof(AudioPanelRenderer),typeof(SeriesPanelRenderer),typeof(ReplayWorkspacePanels),typeof(TensorPanelRenderer),typeof(PlaybackLinkPanel),typeof(GeoMapPanelRenderer),typeof(SelectionPanelRenderer),typeof(TeleopPad)}){

@@ -65,3 +65,13 @@ clients/unity/Assets/Resources/PXR_PicoDebuggerSO.asset*
 # Source-bound semantic observations/surfaces are generated private APK inputs.
 /clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/AssistantKnowledge/
 /clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/AssistantKnowledge.meta
+
+# Local SDK link for isolated worktrees.
+/.local
+
+# Source-derived local media pending recording-specific redistribution grants.
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/go2-moving-intro.bytes
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/StartupPoints.bytes
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/StartupLidar.png
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/go2-moving.png
+/clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples/mast3r-slam.png

@@ -1,0 +1,19 @@
+{
+  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
+  "license": "MIT; project-authored illustration",
+  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
+  "vertices": 2268,
+  "features": {
+    "camera": [
+      0,
+      0.17,
+      -0.105
+    ],
+    "pose": [
+      0,
+      0.09,
+      0.015
+    ]
+  },
+  "output_sha256": "cffb1027054ceca5994509edeb9d4f60ebc6a9d70532d4d3962749bbd8474653"
+}

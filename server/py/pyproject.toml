@@ -8,8 +8,8 @@ dynamic = ["version"]
 description = "Rerun 0.39 recording and live-stream host for Rerun XR"
 readme = "README.md"
 requires-python = ">=3.9"
-license = "LicenseRef-Proprietary"
-license-files = ["legal/**/*"]
+license = "MIT"
+license-files = ["LICENSE", "legal/**/*"]
 classifiers = ["Development Status :: 2 - Pre-Alpha", "Environment :: Console", "Programming Language :: Rust"]
 
 [project.urls]
@@ -20,4 +20,4 @@ bindings = "bin"
 targets = [{ name = "rerun-xr-server", kind = "bin" }, { name = "rerun-xr-audio-worker", kind = "bin" }]
 manifest-path = "../crates/rerun-xr-server/Cargo.toml"
 locked = true
-include = [{ path = "README.md", format = "sdist" }, { path = "legal/**/*", format = "sdist" }]
+include = [{ path = "README.md", format = "sdist" }, { path = "LICENSE", format = "sdist" }, { path = "legal/**/*", format = "sdist" }]

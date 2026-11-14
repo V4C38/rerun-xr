@@ -26,7 +26,7 @@ namespace RerunXR.Presentation
             if(phase==Phase.Hero&&continuePending&&narration.NarrationComplete)Continue();
             if(phase==Phase.Transition&&seconds>=2.6f&&narration.NarrationComplete){narration.Hide();phase=Phase.Closing;}
             if(phase==Phase.Closing&&!narration.Visible&&!hero.Visible){owner.motion.OpeningHeld=false;owner.motion.PrepareContentReveal();owner.ConnectionWizard.SetNarrativeSuppressed(false);owner.NavigationMenu.gameObject.SetActive(true);if(Standalone)phase=Phase.Content;else{phase=Phase.Hidden;var action=revealed;revealed=null;action?.Invoke();}}
-            if(phase==Phase.Content&&owner.OpeningComplete){if((owner.ActiveExampleId=="go2-moving"||owner.ActiveExampleId=="arkit-scenes"||owner.TryCameraHighlight(out _))&&!Array.Exists(owner.GetComponentsInChildren<RecordedSubjectAnnotation>(true),annotation=>annotation.IsFor(owner))){var node=new GameObject("Recorded subject annotation");node.transform.SetParent(owner.transform,false);node.AddComponent<RecordedSubjectAnnotation>().Show(owner,false);}phase=Phase.Hidden;Standalone=false;}
+            if(phase==Phase.Content&&owner.OpeningComplete){if(owner.RecordedLabels.Count>0&&!Array.Exists(owner.GetComponentsInChildren<RecordedSubjectAnnotation>(true),annotation=>annotation.IsFor(owner))){var node=new GameObject("Recorded subject annotation");node.transform.SetParent(owner.transform,false);node.AddComponent<RecordedSubjectAnnotation>().Show(owner,false);}phase=Phase.Hidden;Standalone=false;}
         }
         void OnDestroy(){revealed=null;}
     }

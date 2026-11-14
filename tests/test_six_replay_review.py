@@ -1,0 +1,99 @@
+"""Review media must show every replacement introduction with its exact package."""
+import importlib.util
+from pathlib import Path
+import unittest
+
+spec = importlib.util.spec_from_file_location('review', Path(__file__).resolve().parents[1] / 'scripts/create-review.py')
+review = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(review)
+
+
+class ReplacementReview(unittest.TestCase):
+    def fixture(self):
+        ids = ('go2-moving', 'aist', 'pandaset', 'hocap', 'openneuro-mri', 'mast3r-slam')
+        index = {'recordings': [dict(id=ident, title=ident+' title', manifest_sha256=str(i)*64) for i,ident in enumerate(ids)]}
+        frames = [dict(menu_stage=9+i*2, step='Robot', example_id=row['id'], example=row['title'], manifest_sha256=row['manifest_sha256']) for i,row in enumerate(index['recordings'])]
+        return frames,index
+
+    def test_golden_tutorial_rejects_old_go2_binding(self):
+        capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,tutorial_steps=review.REQUIRED_TUTORIAL_STEPS,frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST) for step in review.REQUIRED_TUTORIAL_STEPS])
+        review.validate_tutorial_capture(capture,False)
+        capture['frames'][review.REQUIRED_TUTORIAL_STEPS.index('LocateRobot')]['manifest_sha256']='a'*64
+        with self.assertRaisesRegex(AssertionError,'Hong Kong Go2'):
+            review.validate_tutorial_capture(capture,False)
+
+    def test_all_six_and_translated_titles(self):
+        frames,index = self.fixture()
+        review.validate_replay_introductions(frames,index)
+        translated = {row['title']:'translated '+row['id'] for row in index['recordings']}
+        for frame in frames: frame['example'] = translated[frame['example']]
+        review.validate_replay_introductions(frames,index,translated)
+
+    def test_reused_go2_name_cannot_hide_an_old_package(self):
+        frames,index = self.fixture()
+        frames[0]['manifest_sha256'] = 'a'*64
+        with self.assertRaisesRegex(AssertionError,'different recording package'):
+            review.validate_replay_introductions(frames,index)
+
+    def test_missing_intro_and_old_catalogue_fail(self):
+        frames,index = self.fixture()
+        with self.assertRaisesRegex(AssertionError,'missing example introduction'):
+            review.validate_replay_introductions(frames[:-1],index)
+        index['recordings'][-1]['id'] = 'arkit-scenes'
+        with self.assertRaisesRegex(AssertionError,'six replacement'):
+            review.validate_replay_introductions(frames,index)
+
+    def test_tutorial_does_not_count_as_normal_menu_introduction(self):
+        frames,index = self.fixture()
+        frames[0]['menu_stage'] = -1
+        with self.assertRaisesRegex(AssertionError,'missing example introduction'):
+            review.validate_replay_introductions(frames,index)
+
+
+class BoundScreenshotSelection(unittest.TestCase):
+    def fixture(self):
+        ids=('go2-moving','aist','pandaset','hocap','openneuro-mri','mast3r-slam')
+        index={'recordings':[dict(id=ident,title=ident,manifest_sha256=review.GOLDEN_GO2_MANIFEST if ident=='go2-moving' else str(i)*64) for i,ident in enumerate(ids)]}
+        frames=[]
+        def frame(step,stage,ident='go2-moving',page='home'):
+            row=dict(file=str(len(frames))+'.jpg',seconds=len(frames),step=step,menu_stage=stage,example_id=ident,example=ident,manifest_sha256=next(e['manifest_sha256'] for e in index['recordings'] if e['id']==ident),menu_page=page,content_ready=True,opening_held=False,menu_suspended=False,workspace_requested=True,menu_visibility=1,loading=False)
+            frames.append(row)
+        for step in review.REQUIRED_TUTORIAL_STEPS:frame(step,-1)
+        frame('Done',0);frame('Done',6,page='settings')
+        for i,identity in enumerate(ids):frame('Robot',9+i*2,identity);frame('Done',10+i*2,identity)
+        return frames,index
+
+    def test_all_six_intros_and_replays_selected_from_bound_capture(self):
+        frames,index=self.fixture();selected=review.select_review_frames(frames,index)
+        self.assertEqual(len(selected),22)
+        for suffix in ('-intro.png','-replay.png'):
+            actual={r['frame']['example_id'] for r in selected if r['file'].endswith(suffix) and r['frame']['menu_stage']>=0}
+            self.assertEqual(actual,{e['id'] for e in index['recordings']})
+        self.assertTrue(all('Unity capture:' in r['caption'] for r in selected))
+        self.assertFalse(any('graph' in r['file'] for r in selected))
+
+    def test_missing_saved_replay_does_not_use_old_audit_image(self):
+        frames,index=self.fixture()
+        with self.assertRaisesRegex(AssertionError,'hocap-replay'):
+            review.select_review_frames(frames,index,available=lambda f:not(f['example_id']=='hocap' and f['step']=='Done'))
+
+    def test_stale_replay_manifest_rejected(self):
+        frames,index=self.fixture()
+        next(f for f in frames if f['example_id']=='pandaset' and f['step']=='Done')['manifest_sha256']='f'*64
+        with self.assertRaisesRegex(AssertionError,'pandaset-replay'):
+            review.select_review_frames(frames,index)
+
+    def test_buffering_does_not_disqualify_still_presented_scene(self):
+        frames,index=self.fixture()
+        for f in frames:f['loading']=True
+        self.assertEqual(len(review.select_review_frames(frames,index)),22)
+
+    def test_compact_review_preserves_tutorial_and_normal_home(self):
+        frames,index=self.fixture();selected=review.select_review_frames(frames,index,True)
+        self.assertEqual(len(selected),9)
+        self.assertTrue(all(r['file'].startswith('tutorial-') for r in selected))
+        self.assertTrue(any(r['frame']['menu_stage']==0 and r['frame']['step']=='Done' for r in selected))
+
+
+if __name__ == '__main__':
+    unittest.main()

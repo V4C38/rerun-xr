@@ -1,0 +1,243 @@
+{
+  "schema": 2,
+  "status": "partial_external_preparation",
+  "application_modified": false,
+  "uploaded": false,
+  "all_seven_complete": false,
+  "source_date": "2026-11-13",
+  "old_content_retirement": "pending_validated_replacement_integration",
+  "storage_cleanup_actual_recovered_bytes": 11267198976,
+  "recordings": {
+    "hongkong": {
+      "status": "source_checked_prepared_preview",
+      "replay_manifest": {
+        "path": "dimos/prepared/manifest.json",
+        "bytes": 8310,
+        "sha256": "4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334"
+      },
+      "archive": {
+        "path": "dimos/hongkong-late30.rxba.zst",
+        "bytes": 34307473,
+        "sha256": "5d930b131f977e1a5474ee38a5af4495ec8c8a6f6fe3bb029f825f25eb232697"
+      },
+      "portable": {
+        "path": "dimos/source-enriched-semantic-v1.local.json",
+        "bytes": 423858,
+        "sha256": "87fe47d29e6c0860038eee5a561ff70c92a2017fed5c8d3fd9681e41dcb02e9d"
+      },
+      "presentation_duration_seconds": 30,
+      "rights": "recording_specific_rights_unresolved",
+      "qualified_for_apk": false,
+      "headset_qualified": false
+    },
+    "aist": {
+      "status": "source_checked_prepared_preview",
+      "replay_manifest": {
+        "path": "manipulation/aist/prepared/manifest.json",
+        "bytes": 4119,
+        "sha256": "1dd953d59ce215db04de91039d4b806a360f8db67aaba222991442a878b00f5b"
+      },
+      "archive": {
+        "path": "manipulation/aist/aist.rxba.zst",
+        "bytes": 8791884,
+        "sha256": "bfb86f97118aa5807366e35272625bd9ec5a317622bb929f2efa5561ee1d7fcf"
+      },
+      "portable": {
+        "path": "manipulation/aist/semantic-source-enriched-v2.local.json",
+        "bytes": 2360559,
+        "sha256": "04bc2b8acda9f0f78e1c15899ea8ac9bd9c6889a943550b73ce40535a958e904"
+      },
+      "presentation_duration_seconds": 19.98,
+      "rights": "CC_BY_4_0_with_attribution",
+      "qualified_for_apk": false,
+      "headset_qualified": false
+    },
+    "panda": {
+      "status": "source_checked_prepared_preview",
+      "replay_manifest": {
+        "path": "vision/pandaset/prepared/manifest.json",
+        "bytes": 5986,
+        "sha256": "9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8"
+      },
+      "archive": {
+        "path": "vision/pandaset/pandaset-001.rxr",
+        "bytes": 106818764,
+        "sha256": "60e6d72d0e2492bbe2b45cafe3451e5a3b2a8d4371ac125a62cc397cec3b07d0"
+      },
+      "portable": {
+        "path": "vision/pandaset/semantics-publisher-v1.local.json",
+        "bytes": 3266612,
+        "sha256": "ff8ebb2fe879ec45406b07082c60f9401e55ee0f0ac1dfbf1aa61a97739fd422"
+      },
+      "presentation_duration_seconds": 7.9612,
+      "rights": "CC_BY_4_0_and_dataset_terms",
+      "qualified_for_apk": false,
+      "headset_qualified": false
+    },
+    "hocap": {
+      "status": "source_checked_prepared_preview",
+      "replay_manifest": {
+        "path": "manipulation/hocap/prepared-rgb-only/manifest.json",
+        "bytes": 6811,
+        "sha256": "5a9845f94334a74be763e6938a92ad1dfb74e98ac549dfbc9d8aa51103a016d3"
+      },
+      "archive": {
+        "path": "manipulation/hocap/hocap-rgb-only.rxba.zst",
+        "bytes": 146646779,
+        "sha256": "8b975f8e67b709915a22a9be8798a0a58a227ec4af6ef186185ef351db82ff10"
+      },
+      "portable": {
+        "path": "manipulation/hocap/semantic-source-enriched.local.json",
+        "bytes": 864402,
+        "sha256": "498dd4c88ff4c0ffcbbe4b1cfe52f79f7354fbd2de7a72c4fcf05cc766481067"
+      },
+      "presentation_duration_seconds": 15,
+      "rights": "CC_BY_4_0_with_attribution",
+      "qualified_for_apk": false,
+      "headset_qualified": false,
+      "typed_streams": 6,
+      "measurement_rows": 906,
+      "source_annotation_frames": 151
+    },
+    "mri": {
+      "status": "source_checked_prepared_preview",
+      "replay_manifest": {
+        "path": "mri-tensors-v2/prepared/manifest.json",
+        "bytes": 4305,
+        "sha256": "637262804e14aee3ef29872b974487f1b43cf23213a03f9917f5948f46c372de"
+      },
+      "archive": {
+        "path": "mri-tensors-v2/openneuro-t1.rxba.zst",
+        "bytes": 6587393,
+        "sha256": "4ba6fc78777f02ab927824e0bfd0e257574c26568fdf9ac1a5f60fc8cdad4e77"
+      },
+      "portable": {
+        "path": "mri-tensors-v2/recording.local.json",
+        "bytes": 10816,
+        "sha256": "49644542614c8a52cb60e398ffcdf8701b6d2c4d8af05f033f56625200c94978"
+      },
+      "presentation_duration_seconds": null,
+      "rights": "CC0_provenance_retained",
+      "qualified_for_apk": false,
+      "headset_qualified": false
+    },
+    "mid360": {
+      "status": "blocked_missing_publisher_object",
+      "evidence": [
+        "dimos/mid360-probe.json",
+        "dimos/mid360-lfs-resolution.json"
+      ],
+      "rights": "recording_specific_rights_unresolved"
+    },
+    "mast3r": {
+      "status": "source_checked_prepared_preview",
+      "rights": "input_and_output_recording_rights_unresolved",
+      "replay_manifest": {
+        "path": "vision/mast3r/prepared/manifest.json",
+        "sha256": "3465caf5765090b0781344b7409dcd3e6eb616ab85a2eecb1bc3434686f17027"
+      },
+      "native_source_reference_targets": 390,
+      "peak_charged_memory_bytes": 789536728,
+      "frame_start": 1900,
+      "frame_end": 2019,
+      "archive": {
+        "path": "vision/mast3r/mast3r-preview.rxr",
+        "bytes": 5140099,
+        "sha256": "c4289c304946dcf1af44b8ff9e598d2eca00b2405cac7a5bf3aed069646e2258"
+      },
+      "qualified_for_apk": false,
+      "headset_qualified": false,
+      "portable": {
+        "path": "vision/mast3r/source-concepts-semantic-v1.local.json",
+        "bytes": 68154,
+        "sha256": "222f47b941e95f8e8b93476d5e08f22188952939d83eeddcfbf6ad1b89f3ce65"
+      },
+      "active_clouds": 5,
+      "active_original_points": 414722,
+      "retained_states": 41,
+      "source_steps": 120,
+      "new_clouds_in_crop": false,
+      "temporal_changes": [
+        "both RGB streams",
+        "estimated camera and frustum",
+        "trajectory",
+        "four existing cloud transforms"
+      ]
+    }
+  },
+  "size": {
+    "hard_apk_limit_bytes": 500000000,
+    "recording_free_baseline_bytes": 130731056,
+    "baseline_commit": "72b5dc58d6bdd8d63ae81afceb1bf404e58abfbb",
+    "subtotal_bytes": 446017849,
+    "actual_final_apk_measured": false,
+    "six_archives_bytes": 308292392,
+    "measured_six_companions_bytes": 6994401,
+    "remaining_before_notices_metadata_and_packaging_bytes": 53982151,
+    "subtotal_with_staged_notices_and_presentation_bytes": 446051156,
+    "remaining_after_staged_notices_and_presentation_bytes": 53948844
+  },
+  "limitations": [
+    "Native source/reference checks are not physical-headset qualification",
+    "MRI anatomy inference unavailable; original voxels and slice queries verified",
+    "AIST depth-shaped uint8 images are not calibrated metric depth; no physical gripper anchors",
+    "Panda UUIDs inspectable; individual UUID highlighting unavailable",
+    "Hong Kong native pose-trajectory adapter unavailable; source pose history and derived motion events are inspectable",
+    "App baseline declares LicenseRef-Proprietary with no root MIT LICENSE; owner reconciliation remains necessary"
+  ],
+  "tests": {
+    "selection_stdlib": {
+      "attempted": 88,
+      "passed": 60,
+      "skipped": 28
+    },
+    "selection_full_dependencies": {
+      "attempted": 89,
+      "passed": 85,
+      "skipped": 4,
+      "evidence": "selection-tests-final.log"
+    },
+    "core_semantic_registry_mobile": {
+      "passed": 27
+    },
+    "note": "Skipped capabilities retain separate specialist evidence; no Unity, Android emulator or headset qualification run in this external preparation phase.",
+    "manipulation_all_dependencies": {
+      "passed": 14,
+      "skipped": 0,
+      "evidence": "manipulation-tests-final.log"
+    },
+    "vision_final": {
+      "passed": 16,
+      "skipped": 0,
+      "evidence": "vision/vision-tests.json"
+    },
+    "hocap_semantic_sdk": {
+      "passed": 2,
+      "skipped": 0,
+      "evidence": "manipulation/source-ready.json"
+    },
+    "mast3r_semantic_binding": {
+      "passed": 1,
+      "skipped": 0
+    }
+  },
+  "storage_cleanup_followup_measured_bytes": 1016381440,
+  "handoff_directory": "handoff",
+  "release_ready": false,
+  "all_available_previews_prepared": true,
+  "remaining_work": [
+    "Mid360 publisher source missing",
+    "Hong Kong and MASt3R recording-specific redistribution clearance",
+    "Reconcile application MIT metadata mismatch; preserve assembled dataset-specific attribution and notices during integration",
+    "Runtime label binding and visual qualification on final app",
+    "Integrate and measure actual APK below500000000bytes",
+    "Retire superseded app content only after replacement integration passes"
+  ],
+  "handoff_audit": {
+    "path": "handoff/readiness.json",
+    "sha256": "97d642c9a4b494d206335f37f8e3ea30346169d24e0752d56172857e789725d6",
+    "baseline_plus_six_runtime_payloads_notices_and_presentation_bytes": 446051156,
+    "actual_apk_verified": false,
+    "missing_source": "mid360"
+  }
+}

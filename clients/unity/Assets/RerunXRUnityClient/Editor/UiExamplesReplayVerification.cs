@@ -1,51 +1,92 @@
 #if UNITY_EDITOR
-using System;using System.IO;using System.Linq;using System.Threading;using System.Threading.Tasks;using Newtonsoft.Json.Linq;using RerunXR.Client;using RerunXR.Presentation;using UnityEditor;using UnityEditor.SceneManagement;using UnityEngine;
-namespace RerunXR.Spikes.Editor {
- [InitializeOnLoad] public static class UiExamplesReplayVerification {
-  const string Active="rerunxr.ui.examples.active",Deadline="rerunxr.ui.examples.deadline";
-  static int source,stage,stable;static Task operation;static double refreshAt;static long originalCursor,plotRevision;static uint plotId;static bool motionTest,observedPlaybackAdvance;static long maximumPlaybackCursor;static double nextProgress;
-  static readonly string[] sources={"go2-moving","arkit-scenes","urdf"};static readonly JArray results=new JArray();
-  static string Root=>Environment.GetEnvironmentVariable("RERUN_XR_UI_EXAMPLE_ROOT");static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit","examples");
-  static UiExamplesReplayVerification(){EditorApplication.update+=Update;}
-  static async Task StartPlayback(WorkspacePresenter p){p.CancelOpeningAutoplay();await p.Session.SetPlayingAsync(false,CancellationToken.None);var timeline=p.Session.ActiveTimeline;// Cross the initial fixed ten-second follow window during the timed observation.
-   long start=source==0?(long)Math.Min((decimal)timeline.Bounds.End,(decimal)timeline.Bounds.Start+9000000000m):timeline.Bounds.Start;
-   await p.Session.SeekAsync(timeline.name,start,CancellationToken.None,false);originalCursor=start;observedPlaybackAdvance=false;maximumPlaybackCursor=originalCursor;plotRevision=p.Session.LocalPlotRevision;await p.Session.SetPlayingAsync(true,CancellationToken.None);refreshAt=EditorApplication.timeSinceStartup;}
-  public static void Run(){Directory.CreateDirectory(Output);Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(10).Ticks.ToString());EditorApplication.isPlaying=true;}
-  static void Need(bool value,string why){if(!value)throw new InvalidOperationException("UI original examples: "+why);}
-  static void Capture(WorkspacePresenter p,string name){Go2ReplayVerification.Capture(p,Path.Combine(Output,name+".png"));}
-  static void Update(){if(!SessionState.GetBool(Active,false)||!EditorApplication.isPlaying)return;
-   try{
-    Need(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0")),"deadline");var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.points?.Residency==null)return;
-    if(EditorApplication.timeSinceStartup>=nextProgress){nextProgress=EditorApplication.timeSinceStartup+2;File.WriteAllText(Path.Combine(Output,"progress.json"),new JObject{["source_index"]=source,["stage"]=stage,["ready"]=p.Ready,["loading"]=p.Loading,["content_ready"]=p.motion.ContentReady,["scene_revision"]=p.Session?.SceneRevision,["presented_revision"]=p.Session?.PresentedRevision,["plot_revision"]=p.Session?.LocalPlotRevision,["mode"]=p.Session?.Timeline.Current.mode,["local"]=p.Session?.LocalReplayDiagnostics,["status"]=p.Status,["error"]=p.PresentationError}.ToString());}
-    if(operation!=null){if(!operation.IsCompleted)return;operation.GetAwaiter().GetResult();operation=null;}
-    Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");
-    // Observe the clock during loading too: a continuous replay can stay busy until it wraps to its exact start.
-    if((stage==2||stage==8)&&p.Session!=null){maximumPlaybackCursor=Math.Max(maximumPlaybackCursor,p.Session.Timeline.Current.t);observedPlaybackAdvance|=p.Session.Timeline.Current.t>originalCursor;}
-    if(stage==0){var example=p.BundledRecordings.Single(entry=>entry.Id==sources[source]);operation=p.OpenBundledRecordingAsync(example,CancellationToken.None);stage=1;stable=0;return;}
-    // Inspect initial panels at an explicit paused cursor. Opening autoplay can
-    // otherwise keep the idle-frame gate busy before the timed playback stage.
-    if(stage==1&&p.Ready&&p.Session!=null){p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();if(p.TimelinePlayingIntent){operation=p.Session.SetPlayingAsync(false,CancellationToken.None);return;}}
-    if(stage==7){Next();return;}
-    if(source<2&&stage>=2&&stage!=7&&p.Ready&&p.OpeningComplete&&p.motion.ContentReady&&p.motion.requested&&!p.motion.OpeningHeld&&!p.motion.MenuSuspended&&p.motion.MenuVisibility>=.999f)Need(p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Any(label=>label.IsFor(p)&&label.Visible),"playback or a pending frame hid the persistent label for "+sources[source]);
-    if(!p.Ready||p.Loading||!p.motion.ContentReady||p.Session.PresentedRevision!=p.Session.SceneRevision||++stable<8)return;
-    if(stage==1){
-     if(p.motion.Opacity<.9999f||!p.OpeningComplete)return;
-     if(source<2){var label=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).FirstOrDefault(value=>value.IsFor(p));if(label==null){var node=new GameObject("Original replay persistent label");node.transform.SetParent(p.transform,false);label=node.AddComponent<RecordedSubjectAnnotation>();label.Show(p,false);return;}if(!label.Visible)return;}
-     p.GetComponent<TimelinePointerInput>().enabled=false;var browser=p.WorkspacePanels;Need(browser!=null&&browser.BrowserVisible,"default browser missing for "+sources[source]);var anchor=browser.Chrome.GetComponent<PanelGrabAnchor>();Need(anchor.FreePosition==Vector3.zero,"default entity browser has free placement");Need(browser.Chrome.transform.position.x<p.motion.PanelOrigin.x,"entity browser not in left column");Capture(p,sources[source]+"-initial");Go2ReplayVerification.Capture(p,Path.Combine(Output,sources[source]+"-spatial.png"),true);
-     if(source==0){WristMotionVerification.Check(p,Output);ProjectionOcclusionVerification.Check(Output);Need(p.PlotPanels.Count()==2,"Go2 must retain two recorded plot views");var plot=p.PlotPanels.First();plotId=plot.ViewId;originalCursor=p.Session.Timeline.Current.t;plotRevision=p.Session.LocalPlotRevision;operation=StartPlayback(p);stage=2;return;}
-     if(source==1){Need(p.ArkitExtraPresentation&&p.PlotPanels.Count()==1&&p.PlotPanels.Single().SampleCount>0,"ARKit temporal right column missing");Need(p.RecordedCanvases.CanvasCount==1&&!p.WorkspacePanels.VisibleViews.Contains(3u),"ARKit retained an empty depth panel or lost its colour canvas");Need(p.TextPanels.Count()==1,"ARKit duplicate README");var cameraPlot=p.PlotPanels.Single();var originalWindowSpan=cameraPlot.Window.End-cameraPlot.Window.Start;var sceneCursor=p.Session.Timeline.Current.t;var zoomArea=SeriesPanelRenderer.AllButtonRect;var zoomPoint=cameraPlot.transform.TransformPoint(zoomArea.center);cameraPlot.Pointer(new Ray(zoomPoint-cameraPlot.transform.forward*.1f,cameraPlot.transform.forward),true,true);cameraPlot.Release();Need(!cameraPlot.FollowCursor&&p.Session.Timeline.Current.t==sceneCursor,"ARKit All action did not preserve geometry cursor");cameraPlot.SetFollow(true);var plotWindow=PanelWindowController.Windows.Single(window=>window.Target==cameraPlot.transform);plotWindow.Close();Need(!p.WorkspacePanels.VisibleViews.Contains(cameraPlot.ViewId),"ARKit plot close did not update browser");p.WorkspacePanels.SetViewVisible(cameraPlot.ViewId,true);var depth=p.depths.Visible.First();Need(depth.Projection.intrinsics.Length==4&&((double?)depth.Source.Parameters["source_meter"]??0)>0,"ARKit projection calibration missing");results.Add(new JObject{["source"]="arkit-scenes",["source_calibration"]="original pinhole/extrinsics/depth units",["registered_rgb"]=depth.ColorBlob!=0,["mesh_draws"]=p.meshes.LastRenderedDraws});operation=StartPlayback(p);stage=8;stable=0;return;}
-     var initial=p.motion.targetScale;p.Manipulator.SetScaleLimits(.000001f,p.theme.grabMaxScale);p.Manipulator.ApplyTrackedHands(new Vector3(-.05f,0,0),true,new Vector3(.05f,0,0),true);p.Manipulator.ApplyTrackedHands(new Vector3(-1.5f,0,0),true,new Vector3(1.5f,0,0),true);Need(p.motion.targetScale>1&&p.motion.targetScale>initial*2,"URDF retained previous absolute scale ceiling");p.Manipulator.Release();results.Add(new JObject{["source"]="urdf",["initial_scale"]=initial,["expanded_scale"]=p.motion.targetScale});operation=RecordingCancellationVerification.Check(p,Root,Output);stage=7;return;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using RerunXR.Presentation;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+namespace RerunXR.Spikes.Editor
+{
+    [InitializeOnLoad]
+    public static class UiExamplesReplayVerification
+    {
+        const string Active="rerunxr.ui.examples.active",Deadline="rerunxr.ui.examples.deadline";
+        static readonly double[] Fractions={.03,.5,1,.03};
+        static readonly int[] Cameras={1,3,3,3,0,2};
+        static readonly JArray results=new JArray();
+        static int source,stage,seek,stable;static Task operation;static double playingAt;
+        static DateTime labelDeadline;
+        static long playingCursor;static bool advanced;static string firstCamera,firstPose;static JArray samples;
+        static string Root=>Environment.GetEnvironmentVariable("RERUN_XR_UI_EXAMPLE_ROOT");
+        static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit","examples");
+        static UiExamplesReplayVerification(){EditorApplication.update+=Update;}
+        public static void Run(){Directory.CreateDirectory(Output);Environment.SetEnvironmentVariable("RERUN_XR_TOKEN",null);Environment.SetEnvironmentVariable("RERUN_XR_CONNECT_CODE",null);Environment.SetEnvironmentVariable("RERUN_XR_VERIFY_ONBOARDING","1");EditorSceneManager.OpenScene(WalkingSkeletonBuild.ScenePath);var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();p.token="";p.endpoint="ws://127.0.0.1:1/ws";VerificationRenderPump.Install(p);SessionState.SetBool(Active,true);SessionState.SetString(Deadline,DateTime.UtcNow.AddMinutes(15).Ticks.ToString());EditorApplication.isPlaying=true;}
+        static void Need(bool condition,string reason){if(!condition)throw new InvalidOperationException("Six source replay proof: "+reason);}
+        static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.OpeningComplete&&p.Session?.PresentedRevision==p.Session?.SceneRevision;
+        static Task Seek(WorkspacePresenter p)=>p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.AtFraction(Fractions[seek]),CancellationToken.None,false);
+        static object Field(object target,string name)=>target?.GetType().GetField(name,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(target);
+        static JObject LabelDiagnostics(WorkspacePresenter p)=>new JObject{
+            ["source_generation"]=p.Session?.SourceGeneration,["manifest_sha256"]=p.LocalPackageIdentity,["ready"]=p.Ready,["opening_complete"]=p.motion!=null&&p.OpeningComplete,["opening_held"]=p.motion?.OpeningHeld,["requested"]=p.motion?.requested,["menu_suspended"]=p.motion?.MenuSuspended,["menu_visibility"]=p.motion?.MenuVisibility,["tutorial_running"]=p.Onboarding?.Running,
+            ["components"]=new JArray(p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Select(annotation=>new JObject{
+                ["is_for_current_source"]=annotation.IsFor(p),["visible"]=annotation.Visible,["active"]=annotation.gameObject.activeInHierarchy,["owner_matches"]=ReferenceEquals(Field(annotation,"owner"),p),["source_reference_matches"]=ReferenceEquals(Field(annotation,"source"),p.Session?.Recording),["generation"]=Convert.ToString(Field(annotation,"generation")),["manifest"]=Convert.ToString(Field(annotation,"manifest")),
+                ["features"]=new JArray(annotation.GetComponentsInChildren<FeatureAnnotation>(true).Select(feature=>new JObject{["title"]=feature.Title,["presented"]=feature.IsPresented,["active"]=feature.gameObject.activeInHierarchy,["alpha"]=feature.GetComponentInChildren<CanvasGroup>(true)?.alpha,["canvas_enabled"]=feature.GetComponentInChildren<Canvas>(true)?.enabled}))}))};
+        static bool Go2LabelPresented(WorkspacePresenter p)=>p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Where(annotation=>annotation.IsFor(p)).SelectMany(annotation=>annotation.GetComponentsInChildren<FeatureAnnotation>(true)).Any(feature=>feature.Title==(UiLocalization.SpeechLanguage=="zh"?"宇树 Go2":"Unitree Go2")&&feature.IsPresented);
+        static RecordedLabelTarget[] AvailableLabelTargets(WorkspacePresenter p){
+            var method=typeof(WorkspacePresenter).GetMethod("TryRecordedLabelAnchor",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+            Need(method!=null,"actual source label anchor resolver is unavailable");
+            return p.RecordedLabels.Take(3).Where(target=>(bool)method.Invoke(p,new object[]{target,Vector3.zero,(uint)0})).ToArray();
+        }
+        static FeatureAnnotation[] PresentedLabels(WorkspacePresenter p)=>p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Where(annotation=>annotation.IsFor(p)).SelectMany(annotation=>annotation.GetComponentsInChildren<FeatureAnnotation>(true)).Where(feature=>feature.IsPresented&&feature.gameObject.activeInHierarchy).ToArray();
+        static bool AllAvailableLabelsPresented(WorkspacePresenter p,RecordedLabelTarget[] targets)=>targets.All(target=>PresentedLabels(p).Any(feature=>feature.Title==target.Text));
+        static string[] AistPresentedCameraTitles(WorkspacePresenter p)=>p.GetComponentsInChildren<RerunPanelChrome>(true).Where(chrome=>chrome.name=="Recorded pixel canvas"&&chrome.TitleVisible&&chrome.Title!=null&&chrome.Title.isActiveAndEnabled&&chrome.GetComponent<Canvas>().enabled&&chrome.GetComponent<CanvasGroup>().alpha>=.99f).Select(chrome=>chrome.Title.text).OrderBy(title=>title,StringComparer.Ordinal).ToArray();
+        static bool AistCameraTitlesPresented(WorkspacePresenter p)=>AistPresentedCameraTitles(p).SequenceEqual(new[]{"Left wrist","Overhead cloth folding","Right wrist"});
+        static JObject LabelReceipt(WorkspacePresenter p,RecordedLabelTarget[] targets)=>new JObject{
+            ["source_bound"]=true,["source_sha256"]=(string)typeof(WorkspacePresenter).GetProperty("RecordedSourceIdentity",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(p),["manifest_sha256"]=p.LocalPackageIdentity,["source_generation"]=p.Session.SourceGeneration,
+            ["metric_labels_expected"]=p.RecordedLabels.Count>0,["available_anchor_paths"]=new JArray(targets.Select(target=>target.Path)),
+            ["expected_titles"]=new JArray(targets.Select(target=>target.Text)),["presented_titles"]=new JArray(PresentedLabels(p).Select(feature=>feature.Title)),
+            ["presented_count"]=PresentedLabels(p).Length,["camera_panel_titles_instead_of_metric_labels"]=p.ActiveExampleId=="aist",["presented_camera_panel_titles"]=p.ActiveExampleId=="aist"?new JArray(AistPresentedCameraTitles(p)):new JArray()};
+        static string CameraSignature(WorkspacePresenter p)=>string.Join(";",p.Session.Scene.Representations.Where(e=>e.kind=="image").Select(e=>string.Join(",",e.blob_ids)));
+        static string RobotPose(WorkspacePresenter p)=>JsonConvert.SerializeObject(p.Session.Scene.Representations.Where(e=>(string)e.Parameters["entity_path"]=="/world/go2/body_axes").Select(e=>new{e.pos,e.quat,e.Parameters}));
+        static void Update(){if(!SessionState.GetBool(Active,false)||!EditorApplication.isPlaying)return;try{
+            Need(DateTime.UtcNow.Ticks<long.Parse(SessionState.GetString(Deadline,"0")),"deadline");
+            var p=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>();if(p?.points?.Residency==null||p.Onboarding==null||p.ConnectionWizard==null||p.NavigationMenu==null||p.AssistantNarrator==null||p.motion==null||p.MapBase==null)return;
+            if(stage==4&&p.Session!=null)advanced|=p.Session.Timeline.Current.t>playingCursor;
+            if(operation!=null){if(!operation.IsCompleted)return;operation.GetAwaiter().GetResult();operation=null;}
+            Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");
+            if(stage==0){if(p.Onboarding.Running){p.Onboarding.Skip();return;}if(p.Onboarding.Closing)return;operation=p.OpenBundledRecordingAsync(p.BundledRecordings.Single(e=>e.Id==SixRecordingProof.Ids[source]),CancellationToken.None);stage=1;return;}
+            if(stage==1){if(!p.Ready||!p.motion.ContentReady)return;p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();p.Onboarding.CancelSampleIntroduction();p.ConnectionWizard.CloseMenu();operation=p.Session.SetPlayingAsync(false,CancellationToken.None);seek=0;samples=new JArray();stage=2;return;}
+            if(stage==2){if(!Settled(p))return;operation=Seek(p);stable=0;labelDeadline=DateTime.UtcNow.AddSeconds(15);stage=3;return;}
+            if(stage==3){if(!Settled(p)||++stable<6)return;SixRecordingProof.RequireBound(p,SixRecordingProof.Ids[source]);
+                Need(p.Session.IsLocal&&p.Session.Hello==null,"recording opened a socket");Need(p.RecordedCanvases.CanvasCount==Cameras[source],"wrong camera panel count: "+SixRecordingProof.Ids[source]);
+                Need(p.WorkspacePanels.BrowserVisible,"entity browser missing");
+                if(source==0){Need(p.TryRecordedSubjectHighlight(out _),"recorded Go2 pose missing");Need(p.Session.Scene.Representations.Any(e=>(string)e.Parameters["entity_path"]=="/world/prior_map"),"mature map missing");if(!Go2LabelPresented(p)){File.WriteAllText(Path.Combine(Output,"recorded-label-state.json"),LabelDiagnostics(p).ToString());Need(DateTime.UtcNow<labelDeadline,"persistent Go2 label did not become presented within15seconds; see recorded-label-state.json");return;}}
+                if(source==3)Need(p.Session.Scene.Representations.Count(e=>((string)e.Parameters["entity_path"]??"").Contains("/hands/"))>=2,"published hand geometry missing");
+                if(source==4)Need(p.TensorPanels.Count()==3&&p.volumes.Visible.Count()==1,"MRI needs one volume and three independent slices");
+                var labelTargets=AvailableLabelTargets(p);Need(p.RecordedLabels.Count<=3,"recorded labels exceeded the three-label cap");
+                if(source==1)Need(p.RecordedLabels.Count==0,"AIST claimed an unqualified metric subject anchor");
+                else Need(labelTargets.Length>0,"no verified source label anchor is available for "+SixRecordingProof.Ids[source]);
+                if(seek<2&&(!AllAvailableLabelsPresented(p,labelTargets)||source==1&&!AistCameraTitlesPresented(p))){
+                    File.WriteAllText(Path.Combine(Output,SixRecordingProof.Ids[source]+"-label-state.json"),LabelDiagnostics(p).ToString());
+                    Need(DateTime.UtcNow<labelDeadline,"source-bound labels did not become presented within15seconds for "+SixRecordingProof.Ids[source]+"; see label-state diagnostics");return;}
+                string camera=CameraSignature(p),pose=RobotPose(p);
+                if(seek==0){firstCamera=camera;firstPose=pose;}else if(seek==1){if(source!=4)Need(camera!=firstCamera,"camera pixels did not change at middle cursor");if(source==0)Need(pose!=firstPose,"recorded Go2 pose did not move");}
+                var captureDrawPairs=Go2ReplayVerification.Capture(p,Path.Combine(Output,SixRecordingProof.Ids[source]+"-"+seek+".png"));
+                if(source==0||source==2||source==3||source==5)Need(captureDrawPairs>0,"capture submitted no point draws for "+SixRecordingProof.Ids[source]);
+                samples.Add(new JObject{["fraction"]=Fractions[seek],["cursor"]=p.Session.Timeline.Current.t.ToString(),["manifest_sha256"]=p.LocalPackageIdentity,["camera_signature"]=camera,["robot_pose"]=source==0?pose:null,["capture_point_draw_pairs"]=captureDrawPairs,["capture_production_passes_resubmitted"]=true,["recorded_labels"]=LabelReceipt(p,labelTargets)});
+                if(++seek<Fractions.Length){stage=2;return;}
+                if(source==4){stage=6;return;}
+                playingCursor=p.Session.Timeline.Current.t;advanced=false;operation=p.Session.SetPlayingAsync(true,CancellationToken.None);playingAt=EditorApplication.timeSinceStartup;stage=4;return;
+            }
+            if(stage==4){if(EditorApplication.timeSinceStartup-playingAt<1.5)return;Need(advanced,"playback clock did not advance");operation=p.Session.SetPlayingAsync(false,CancellationToken.None);stage=6;return;}
+            if(stage==6){results.Add(new JObject{["id"]=SixRecordingProof.Ids[source],["manifest_sha256"]=p.LocalPackageIdentity,["source_cursors"]=samples,["playback_advanced"]=source==4?(JToken)JValue.CreateNull():advanced,["camera_panels"]=p.RecordedCanvases.CanvasCount,["labels_after_skipped_intro"]=source==0?(JToken)LabelDiagnostics(p):JValue.CreateNull()});
+                if(++source<SixRecordingProof.Ids.Length){stage=0;stable=0;return;}operation=RecordingCancellationVerification.Check(p,Root,Output);stage=7;return;}
+            if(stage==7){SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="passed",["sources"]=results,["hardware_verified"]=false}.ToString());EditorApplication.Exit(0);}
+        }catch(Exception error){SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="failed",["source_index"]=source,["stage"]=stage,["error"]=error.ToString(),["labels"]=UnityEngine.Object.FindFirstObjectByType<WorkspacePresenter>() is WorkspacePresenter failedPresenter?LabelDiagnostics(failedPresenter):null}.ToString());Debug.LogException(error);EditorApplication.Exit(1);}}
     }
-    if(stage==8){if(EditorApplication.timeSinceStartup-refreshAt<1.5)return;Need(observedPlaybackAdvance,"ARKit playback clock did not advance");operation=p.Session.SetPlayingAsync(false,CancellationToken.None);stage=9;return;}
-    if(stage==9){var bounds=p.Session.ActiveTimeline.Bounds;operation=p.Session.SeekAsync(p.Session.ActiveTimeline.name,(long)(((decimal)bounds.Start+bounds.End)/2),CancellationToken.None,false);stage=4;stable=0;return;}
-    if(stage==2){if(EditorApplication.timeSinceStartup-refreshAt<3)return;Need(observedPlaybackAdvance,"Go2 playback clock did not advance");Need(p.Session.LocalPlotRevision>plotRevision,"following plot did not query changing original source windows");Need(p.PlotPanels.All(plot=>plot.SampleCount>0&&plot.TraceVertexCount>0&&plot.AllTracesPopulated),"Go2 plots have empty GPU traces");Capture(p,"go2-playing-plots");DocumentationCapture.Capture(p,Path.Combine(Output,"documentation","rerun-xr-go2.jpg"));operation=p.Session.SetPlayingAsync(false,CancellationToken.None);stage=3;stable=0;return;}
-    if(stage==3){var plot=p.PlotPanels.First(panel=>panel.ViewId==plotId);if(!plot.Interactive)return;long cursor=p.Session.Timeline.Current.t;originalCursor=cursor;plot.SetFollow(false);var before=plot.Window.End-plot.Window.Start;var area=SeriesPanelRenderer.AllButtonRect;var point=plot.transform.TransformPoint(area.center);var ray=new Ray(point-plot.transform.forward*.1f,plot.transform.forward);plotRevision=p.Session.LocalPlotRevision;plot.Pointer(ray,true,true);plot.Release();refreshAt=EditorApplication.timeSinceStartup;motionTest=true;stage=5;return;}
-    if(stage==5){if(p.Session.LocalPlotRevision<=plotRevision){Need(EditorApplication.timeSinceStartup-refreshAt<15,"plot query did not complete within 15 seconds");return;}Need(p.Session.Timeline.Current.t==originalCursor,"All action sought recording geometry");Need(!p.PlotPanels.First(panel=>panel.ViewId==plotId).FollowCursor,"All action did not suspend tracking");Need(p.Session.LocalPlotRevision>plotRevision,"All control did not publish a queried window");Capture(p,"go2-queried-plots");results.Add(new JObject{["source"]="go2-moving",["moving_recorded_plots"]=true,["maximum_observed_playback_cursor"]=maximumPlaybackCursor,["playback_advance_observed_during_loading"]=observedPlaybackAdvance,["actual_all_input"]=motionTest,["geometry_cursor_preserved"]=true});Next();return;}
-    if(stage==4){Capture(p,"arkit-scenes-middle");DocumentationCapture.Capture(p,Path.Combine(Output,"documentation","rerun-xr-arkit.jpg"));Go2ReplayVerification.Capture(p,Path.Combine(Output,"arkit-scenes-middle-spatial.png"),true);operation=p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.End,CancellationToken.None,false);stage=6;stable=0;return;}
-    if(stage==6){Capture(p,"arkit-scenes-late");Go2ReplayVerification.Capture(p,Path.Combine(Output,"arkit-scenes-late-spatial.png"),true);Next();return;}
-   }catch(Exception e){SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="failed",["source_index"]=source,["stage"]=stage,["error"]=e.ToString()}.ToString());Debug.LogException(e);EditorApplication.Exit(1);}
-  }
-  static void Next(){source++;stable=0;stage=0;if(source==sources.Length){SessionState.SetBool(Active,false);File.WriteAllText(Path.Combine(Output,"verification.json"),new JObject{["result"]="passed",["sources"]=results,["hardware_verified"]=false}.ToString());EditorApplication.Exit(0);}}
- }
 }
 #endif

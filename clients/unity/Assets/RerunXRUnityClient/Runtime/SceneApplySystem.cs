@@ -16,6 +16,8 @@ namespace RerunXR.Presentation
         readonly ImagePanelRenderer images;
         PreparedLocalFrame prepared;
         bool preparedReady;
+        public long StageCallCount {get;private set;}
+        public string LastBlockers {get;private set;}="not staged";
         public bool IsStaging(PreparedLocalFrame candidate)=>ReferenceEquals(prepared,candidate);
         BlobCache preparedCache;
         Dictionary<string,List<ulong>> preparedTypes;
@@ -36,6 +38,8 @@ namespace RerunXR.Presentation
         public bool Stage(RerunXRSession session, PreparedLocalFrame candidate, int uploadBytes)
         {
             if (uploadBytes < 0) throw new ArgumentOutOfRangeException(nameof(uploadBytes));
+            StageCallCount++;LastBlockers="";
+            bool Observe(string provider,bool result){if(!result)LastBlockers+=(LastBlockers.Length==0?"":",")+provider;return result;}
             if(ReferenceEquals(prepared,candidate)&&preparedReady)return true;
             if(prepared!=candidate){
                 Reset(session);
@@ -56,18 +60,18 @@ namespace RerunXR.Presentation
             int Allow(int requested)=>Math.Min(uploadBytes,requested);
             void Charge(int used){uploadBytes=Math.Max(0,uploadBytes-used);}
             bool ready = true;
-            ready &= points.PoseResources.Apply(Of("POSE"), preparedCache, Allow(256 * 1024));
+            ready &= Observe("poses",points.PoseResources.Apply(Of("POSE"), preparedCache, Allow(256 * 1024)));
             Charge(points.PoseResources.LastUploadedBytes);
             // Keep front point groups untouched; their slot lookups remain valid in the union.
-            ready &= points.Residency.ApplyPoints(Of("PNTS"), Array.Empty<ulong>(), preparedCache, Allow(1024 * 1024));
-            Charge(points.Residency.LastUploadBytes);
-            ready &= instances.Apply(Of("INST"), preparedCache, Allow(256 * 1024));
+            ready &= Observe("points",points.Residency.ApplyPoints(Of("PNTS"), Array.Empty<ulong>(), preparedCache, Allow(1024 * 1024)));
+            int pointUploadBytes=points.Residency.LastUploadBytes;Charge(pointUploadBytes);
+            ready &= Observe("instances",instances.Apply(Of("INST"), preparedCache, Allow(256 * 1024)));
             Charge(instances.LastUploadBytes);
-            ready &= points.Residency.ApplyLines(Of("LINE"), preparedCache, Allow(256 * 1024));
+            ready &= Observe("lines",points.Residency.ApplyLines(Of("LINE"), preparedCache, Allow(256 * 1024)));
             Charge(points.Residency.LastUploadBytes);
-            ready &= points.Residency.ApplyMeshes(Of("MESH"), preparedCache, Allow(256 * 1024));
+            ready &= Observe("meshes",points.Residency.ApplyMeshes(Of("MESH"), preparedCache, Allow(256 * 1024)));
             Charge(points.Residency.LastUploadBytes);
-            ready &= points.Residency.ApplyDepth(Of("DPTH"), preparedCache, Allow(256 * 1024));
+            ready &= Observe("depth",points.Residency.ApplyDepth(Of("DPTH"), preparedCache, Allow(256 * 1024)));
             Charge(points.Residency.LastUploadBytes);
             var volumeIds=Of("VOLM").ToArray();
             if(volumeIds.Length>0)
@@ -82,7 +86,7 @@ namespace RerunXR.Presentation
                     if(!residency.Admit(tile,out var reason))throw new InvalidOperationException(reason??"Local volume admission failed");
                 }
                 Charge(residency.Pump(Allow(4*1024*1024),owner.motion.manipulating?.5:1.5));
-                ready&=volumeIds.All(id=>residency.Get(id)!=null);
+                ready&=Observe("volumes",volumeIds.All(id=>residency.Get(id)!=null));
             }
             var scalarIds=Of("IMG ").Where(id=>preparedCache.Get(id)[BinaryHeader.Size+4]==ScalarImageTile.Format).ToArray();
             if(scalarIds.Length>0)
@@ -96,10 +100,11 @@ namespace RerunXR.Presentation
                     if(!residency.Admit(tile))throw new InvalidOperationException("Local tensor admission exceeds the bounded GPU cache");
                 }
                 Charge(residency.Pump(Allow(1024*1024),owner.motion.manipulating?.5:1.5));
-                ready&=scalarIds.All(id=>residency.Get(id)!=null);
+                ready&=Observe("tensors",scalarIds.All(id=>residency.Get(id)!=null));
             }
             // Scalar IMG is a separate typed provider; sending it to RGBA decoding corrupts its values.
-            ready &= images.Apply(Of("IMG ").Except(scalarIds), preparedCache, uploadBytes);
+            ready &= Observe("images",images.Apply(Of("IMG ").Except(scalarIds), preparedCache, uploadBytes));
+            if(LastBlockers.Contains("points"))LastBlockers+=$" [point_pending_gpu_slots={points.Residency.PointPendingGpuSlots},point_queued_draws={points.Residency.HasQueuedPointDraws},point_capacity={points.Residency.PointCapacity},point_resident={points.Residency.PointResidentCount},point_required={Of("PNTS").Count()},point_active={points.Residency.Count},point_upload_bytes={pointUploadBytes}]";
             RetainCpuInputs(session);
             preparedReady=ready;return ready;
         }

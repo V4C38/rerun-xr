@@ -20,7 +20,9 @@ import shutil
 import subprocess
 import sys
 
-REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','LocateRobot','Move','Scale','Camera','Play','RobotPlayback','Entities','Costmap','Wrist','Finish','Explore','Assistant','Done')
+GOLDEN_GO2_MANIFEST = '2ad434c159b65c90daff818e47a49ef3ecd701e88b79b85d939bd89d4c836ea8'
+
+REQUIRED_TUTORIAL_STEPS = ('Boot','Welcome','Introduction','Go2','Robot','Sees','LocateRobot','Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist','Finish','Explore','Assistant','Done')
 
 
 def validate_tutorial_capture(capture, short):
@@ -32,6 +34,8 @@ def validate_tutorial_capture(capture, short):
     missing=set(REQUIRED_TUTORIAL_STEPS)-observed
     assert not missing, f'Complete tutorial steps missing: {sorted(missing)}'
     assert set(capture.get('tutorial_steps',()))>=set(REQUIRED_TUTORIAL_STEPS), 'Tutorial completion metadata is incomplete'
+    recorded_lessons=[frame for frame in tutorial_frames if frame['step'] in {'LocateRobot','Play','RobotPlayback','AccumulatedMap'}]
+    assert recorded_lessons and all(frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST for frame in recorded_lessons), 'Golden path did not demonstrate the source-qualified Hong Kong Go2'
     if short:
         assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Compact preview must include startup, the complete tutorial and normal home menu'
         assert capture.get('natural_motion') and capture.get('external_menu_hidden_for_capture'), 'Tutorial preview must use paced motion and hide the editor recovery button'
@@ -39,6 +43,68 @@ def validate_tutorial_capture(capture, short):
         assert [chapter['title'] for chapter in capture['chapters'][:3]]==['Startup / launch screen','Complete tutorial','Main menu outside tutorial'], 'Compact preview chapters are missing or out of order'
         home=[frame for frame in capture['frames'] if frame.get('menu_page')=='home' and frame.get('menu_stage')==0 and frame['step']=='Done']
         assert len(home)>=90, 'Compact preview must finish with at least three seconds of the normal home menu'
+
+
+
+def validate_replay_introductions(frames, example_index, translations=None):
+    """Bind every demonstrated 3D introduction to the replacement replay manifest."""
+    identities=('go2-moving','aist','pandaset','hocap','openneuro-mri','mast3r-slam')
+    entries={entry['id']:entry for entry in example_index['recordings']}
+    assert set(entries)==set(identities), 'Review catalogue differs from the six replacement recordings'
+    translations=translations or {}
+    for identity in identities:
+        entry=entries[identity]
+        title=translations.get(entry['title'],entry['title'])
+        introductions=[frame for frame in frames if frame.get('menu_stage',-1)>=0 and frame.get('example_id')==identity and frame.get('step')=='Robot']
+        assert introductions and all(frame.get('example')==title for frame in introductions), 'Wrong or missing example introduction: '+identity
+        assert all(frame.get('manifest_sha256')==entry['manifest_sha256'] for frame in introductions), 'Introduction captured a different recording package: '+identity
+
+
+
+def select_review_frames(frames, example_index, short=False, available=lambda frame: True):
+    """Select only source-bound saved frames from this actual application capture."""
+    entries={entry['id']:entry for entry in example_index['recordings']}
+    selected=[]
+    def choose(name,caption,predicate,fraction=.65,at_seconds=None):
+        candidates=[frame for frame in frames if available(frame) and predicate(frame)]
+        assert candidates, 'Bound capture screenshot missing: '+name
+        frame=min(candidates,key=lambda row:abs(row['seconds']-at_seconds)) if at_seconds is not None else candidates[min(len(candidates)-1,int(len(candidates)*fraction))]
+        selected.append(dict(file=('tutorial-'+name if short else name),caption=caption,frame=frame))
+    tutorial=lambda frame:frame.get('menu_stage',-1)<0
+    def lesson(step):
+        return lambda frame:tutorial(frame) and frame['step']==step and (step not in {'Robot','LocateRobot','Scale','Play','RobotPlayback','AccumulatedMap','Explore'} or frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST)
+    choose('01-launch.png','Unity capture: startup / launch screen',lesson('Boot'),at_seconds=1.8)
+    choose('02-tutorial-welcome.png','Unity capture: tutorial invitation',lesson('Welcome'))
+    choose('03-go2-sensors.png','Unity capture: rotatable Go2 model and sensor callouts',lesson('Robot'))
+    choose('04-main-menu.png','Unity capture: main menu outside the tutorial',lambda f:f.get('menu_stage')==0 and f.get('menu_page')=='home' and f['step']=='Done')
+    choose('05-3d-data.png','Unity capture: moving and scaling the Hong Kong recording',lesson('Scale'))
+    choose('07-recorded-robot.png','Unity capture: locating the Go2 at its recorded pose',lesson('LocateRobot'))
+    choose('08-accumulated-map.png','Unity capture: accumulated LiDAR map visibility lesson',lesson('AccumulatedMap'),fraction=.35)
+    choose('09-explore-freely.png','Unity capture: tutorial completion and free exploration',lesson('Explore'))
+    choose('10-immersive-intro.png','Unity capture: immersive introduction',lesson('Introduction'))
+    if short:return selected
+    choose('06-settings.png','Unity capture: settings',lambda f:f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings')
+    descriptions=(
+        ('go2-moving','Hong Kong Go2','office LiDAR, recorded pose and RGB'),
+        ('aist','AIST bimanual folding','overhead and wrist RGB folding views'),
+        ('pandaset','PandaSet','street LiDAR, cameras and annotated boxes'),
+        ('hocap','HO-Cap','calibrated workbench, hand joints and three RGB panels'),
+        ('openneuro-mri','MRI','defaced structural volume and orthogonal slices'),
+        ('mast3r-slam','MASt3R-SLAM','estimated scene reconstruction and RGB'))
+    for number,(identity,title,description) in enumerate(descriptions):
+        manifest=entries[identity]['manifest_sha256']
+        bound=lambda f,identity=identity,manifest=manifest:f.get('menu_stage',-1)>=0 and f.get('example_id')==identity and f.get('manifest_sha256')==manifest
+        choose(f'{11+number*2:02d}-{identity}-intro.png',f'Unity capture: {title} 3D introduction',lambda f,bound=bound:bound(f) and f['step']=='Robot')
+        choose(f'{12+number*2:02d}-{identity}-replay.png',f'Unity capture: {title} — {description}',lambda f,bound=bound:bound(f) and f['step']=='Done' and f.get('content_ready') is True and f.get('opening_held') is False and f.get('menu_suspended') is False and f.get('workspace_requested') is True and f.get('menu_visibility',0)>=.999)
+    return selected
+
+
+def export_review_frames(stage,output,frames,example_index,short):
+    from PIL import Image
+    selected=select_review_frames(frames,example_index,short,available=lambda frame:(stage/'frames'/frame['file']).is_file())
+    for row in selected:
+        with Image.open(stage/'frames'/row['frame']['file']) as im:im.save(screenshot_path(output,row['file']))
+    return [(row['file'],row['caption']) for row in selected]
 
 
 def digest(path):
@@ -327,6 +393,7 @@ def main():
     capture = json.loads((stage / 'capture.json').read_text())
     validate_tutorial_capture(capture,args.short)
     frames = capture['frames']
+    example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
     assert sum(f['step']=='Boot' for f in frames)>=100, 'Startup animation frames missing'
     assert all(abs(f['seconds']-i/30)<1e-6 for i,f in enumerate(frames)), 'Capture skipped a simulation frame'
     if not args.short:
@@ -334,12 +401,8 @@ def main():
         menu_pages={frame.get('menu_page') for frame in frames if frame.get('menu_stage',-1)>=0}
         assert {'home','local-library','connect','settings'}<=menu_pages, f'Menu walkthrough pages missing: {menu_pages}'
         assert len(frames) >= 100 and len(capture['chapters']) >= 7, 'Walkthrough sections are incomplete'
-        example_index=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Examples/index.json').read_text())
         translations=json.loads((project/'Assets/RerunXRUnityClient/Resources/RerunXR/Localization/zh-Hans.json').read_text()) if args.language=='zh-Hans' else {}
-        titles={entry['id']:translations.get(entry['title'],entry['title']) for entry in example_index['recordings']}
-        for intro_stage,identity in [(9,'go2-moving'),(12,'arkit-scenes'),(14,'urdf'),(16,'dicom-mri')]:
-            introductions=[frame for frame in frames if frame.get('menu_stage')==intro_stage and frame.get('step')=='Robot']
-            assert introductions and all(frame.get('example')==titles[identity] for frame in introductions), 'Wrong or missing example introduction: '+identity
+        validate_replay_introductions(frames,example_index,translations)
     total=len(frames)/30.0
     chapters=[dict(title=c['title'],seconds=round(c['seconds'],2)) for c in capture['chapters']]
     video=output/Path(names['video']).with_suffix('.pending.mp4')
@@ -360,22 +423,7 @@ def main():
         review.update(video_file=names['video'],runtime_metadata=names['runtime'],capture_profile='paced-complete-tutorial/1' if args.short else 'extended-review/1')
         if tutorial is not None:review['tutorial_video_sha256']=tutorial['video_sha256']
         write_review_json(output,names['runtime'],original_runtime);write_review_json(output,names['review'],review)
-        from PIL import Image
-        selected=[]
-        for name,step in [('01-launch.png','Boot'),('02-invitation.png','Welcome'),('03-go2-sensors.png','Robot'),('04-3d-data.png','Scale')]:
-            if args.short:name='tutorial-'+name
-            candidates=[frame for frame in frames if frame['step']==step and frame.get('menu_stage',-1)<0 and (stage/'frames'/frame['file']).exists()]
-            if candidates:
-                frame=candidates[min(len(candidates)-1,int(len(candidates)*.7))]
-                with Image.open(stage/'frames'/frame['file']) as im:im.save(screenshot_path(output,name))
-                selected.append((name,step))
-        data_frames=[f for f in frames if f.get('menu_stage')==10 and f['step']=='Done' and (stage/'frames'/f['file']).exists()]
-        if data_frames:
-            with Image.open(stage/'frames'/data_frames[-1]['file']) as im:im.save(screenshot_path(output,'08-replay-data.png'))
-            selected.append(('08-replay-data.png','Replay data without tutorial highlighting'))
-        if not args.short:
-            for name,source in [('05-readme.png','go2-readme.png'),('06-graph.png','go2-graph.png'),('07-entities.png','recorded-entities.png')]:
-                shutil.copy2(audit/'onboarding'/source,screenshot_path(output,name));selected.append((name,name[3:-4]))
+        selected=export_review_frames(stage,output,frames,example_index,args.short)
         review['screenshots']=[dict(file=screenshot_reference(name),caption=caption) for name,caption in selected]
         write_review_json(output,names['review'],review)
         for name in ['capture.log','capture.json']:shutil.copy2(stage/name,review_meta_path(output,names[name],write=True))
@@ -385,31 +433,7 @@ def main():
         if args.keep_staging:return 0
         raise RuntimeError('Raw frames retained for visual inspection; use --keep-staging')
     audit = builds / 'ui-audit'
-    selected = [('01-launch.png', 'onboarding/boot.png', 'Startup / launch screen'),
-                ('02-tutorial-welcome.png', 'onboarding/welcome.png', 'Reusable tour invitation'),
-                ('03-go2-sensors.png', 'onboarding/robot-sensors.png', 'Go2 model and persistent sensor callouts'),
-                ('04-main-menu.png', 'home.png', 'Main menu gallery'),
-                ('05-3d-data.png', 'onboarding/scale-highlight.png', 'Guided 3D data interaction'),
-                ('06-settings.png', 'settings.png', 'Settings'),
-                ('07-go2-readme.png', 'onboarding/go2-readme.png', 'Illustrated Go2 document'),
-                ('08-entities.png', 'onboarding/recorded-entities.png', 'Recorded entities and Windows subsection'),
-                ('09-graph.png', 'onboarding/go2-graph.png', 'Track time and All graph controls'),
-                ('10-robot-gaze.png', 'onboarding/robot-gaze.png', 'Look at the recorded robot before grabbing'),
-                ('11-explore-freely.png', 'onboarding/explore-freely.png', 'Tour completion screen'),
-                ('12-immersive-intro.png', 'onboarding/intro.png', 'Narration with black brush backdrops')]
-    for name, source, _ in selected:
-        shutil.copy2(audit / source, screenshot_path(output,name))
-    from PIL import Image
-    for name,step in [('01-launch.png','Boot'),('02-tutorial-welcome.png','Welcome'),('03-go2-sensors.png','Robot'),('05-3d-data.png','Scale'),('10-robot-gaze.png','LocateRobot'),('11-explore-freely.png','Explore'),('12-immersive-intro.png','Introduction')]:
-        candidates=[f for f in frames if f['step']==step and f.get('menu_stage',-1)<0 and (stage/'frames'/f['file']).exists()]
-        assert candidates, 'Review step missing: '+step
-        frame=min(candidates,key=lambda f:abs(f['seconds']-1.8)) if step=='Boot' else candidates[min(len(candidates)-1,int(len(candidates)*.65))]
-        with Image.open(stage/'frames'/frame['file']) as im:im.save(screenshot_path(output,name))
-    menu_frames=[f for f in frames if f.get('menu_stage')==0 and f.get('menu_page')=='home' and (stage/'frames'/f['file']).exists()]
-    settings_frames=[f for f in frames if f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings' and (stage/'frames'/f['file']).exists()]
-    assert menu_frames and settings_frames, 'Real menu review frames missing'
-    for name,frame in [('04-main-menu.png',menu_frames[-1]),('06-settings.png',settings_frames[len(settings_frames)//2])]:
-        with Image.open(stage/'frames'/frame['file']) as im:im.save(screenshot_path(output,name))
+    selected=export_review_frames(stage,output,frames,example_index,False)
     apk = audit / 'android/audio/rerun-xr-replay.apk'
     qualification = json.loads((audit / 'bundled-apk.json').read_text())
     assert digest(apk) == qualification['apk_sha256']
@@ -417,12 +441,12 @@ def main():
     review = dict(language=args.language,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),capture='Unity production rendering with scripted interactions; not physical-headset footage',
                   commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), apk=str(apk),
                   apk_sha256=qualification['apk_sha256'], duration_seconds=round(total, 2), frame_count=len(frames),
-                  chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, _, caption in selected],
+                  chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, caption in selected],
                   video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Deferred until explicitly requested')
     review.update(review_layout(output))
     review.update(video_file=names['video'],runtime_metadata='qualified-runtime.json',tutorial_video_sha256=tutorial['video_sha256'])
     write_review_json(output,'review.json',review)
-    links = ''.join(f'<figure><a href="{screenshot_reference(name)}"><img src="{screenshot_reference(name)}" alt="{html.escape(caption)}"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name, _, caption in selected)
+    links = ''.join(f'<figure><a href="{screenshot_reference(name)}"><img src="{screenshot_reference(name)}" alt="{html.escape(caption)}"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name, caption in selected)
     chapter_list = ''.join(f'<li><button onclick="const v=document.querySelector(\'video\');v.currentTime={item["seconds"]};v.play()">{int(item["seconds"]) // 60:02d}:{int(item["seconds"]) % 60:02d} — {html.escape(item["title"])}</button></li>' for item in chapters)
     (output / 'index.html').write_text(f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rerun XR — Review Data</title>
 <style>body{{margin:40px auto;padding:0 24px;max-width:1200px;background:#171616;color:#f1efeb;font:16px system-ui}}h1{{font-size:32px}}p{{color:#bbb}}video{{width:100%;max-height:75vh;background:black;border-radius:12px}}section{{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:20px}}figure{{margin:0}}img{{width:100%;border-radius:8px}}figcaption{{padding:10px 0}}button{{background:#292828;color:#f1efeb;border:1px solid #555;padding:10px;border-radius:6px;cursor:pointer}}ul{{display:flex;gap:12px;list-style:none;padding:0;flex-wrap:wrap}}a{{color:#b58cff}}</style>
@@ -431,7 +455,7 @@ def main():
 <p><a href="{html.escape(os.path.relpath(apk, output))}">Qualified APK — install when requested</a></p>
 <p>Build: <code>{qualification['apk_sha256'][:16]}</code> · Source: <code>{review['commit'][:8]}</code> · HMD installation deferred.</p></html>''')
     write_review_index(output)
-    remove_old_review(output,[name for name,_,_ in selected],False)
+    remove_old_review(output,[name for name,_ in selected],False)
     shutil.copy2(stage / 'capture.log', review_meta_path(output,'capture.log',write=True))
     shutil.copy2(stage / 'capture.json', review_meta_path(output,'capture.json',write=True))
     print(json.dumps(review, indent=2), flush=True)

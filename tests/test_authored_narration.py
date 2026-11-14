@@ -28,12 +28,13 @@ class AuthoredNarrationTests(unittest.TestCase):
     def test_complete_real_pcm_inventory(self):
         result = authored.verify(self.catalogue, self.manifest)
         self.assertEqual(result['result'], 'passed')
-        self.assertEqual(result['lines'], 72)
+        self.assertEqual(result['lines'], len(self.catalogue['lines']))
+        self.assertGreaterEqual(result['lines'], 24)
         english={r['id'] for r in self.catalogue['lines'] if r['language']=='en'}
         chinese={r['id'][:-3] for r in self.catalogue['lines'] if r['language']=='zh'}
         self.assertEqual(english,chinese)
         self.assertLess(result['wav_bytes'], 16 * 1024 * 1024)
-        for example in ['go2-moving', 'arkit-scenes', 'urdf', 'dicom-mri', 'local']:
+        for example in ['go2-moving', 'aist', 'pandaset', 'hocap', 'openneuro-mri', 'mast3r-slam', 'local']:
             for kind in ['title', 'transition']:
                 self.assertIn('example.' + example + '.' + kind, {r['id'] for r in self.catalogue['lines']})
 

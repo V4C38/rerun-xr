@@ -561,5 +561,19 @@
   " Scan again to retry.": " 请重新扫描以重试。",
   "{0} seconds": "{0} 秒",
   "Load: rendering detail reduced": "负载：已降低渲染细节",
-  "Measured headset rendering quality": "已测量头显渲染质量"
+  "Measured headset rendering quality": "已测量头显渲染质量",
+  "Data credits": "数据致谢",
+  "Data credits are unavailable.": "数据致谢暂不可用。",
+  "App code: MIT. Recordings retain their own licences.": "应用代码采用 MIT 许可。各录制数据保留其各自的许可。",
+  "Creator: ": "创作者：",
+  "Not confirmed": "尚未确认",
+  "Data licence: ": "数据许可：",
+  "Recording permission is pending.": "录制数据的使用许可尚待确认。",
+  "Source: ": "来源：",
+  "Licence: ": "许可：",
+  "Changes in this app: ": "本应用中的修改：",
+  "Original notice": "原始声明",
+  "No recording-specific notice was supplied.": "未提供此录制数据专属的许可声明。",
+  "Open source": "打开来源",
+  "Open licence": "打开许可"
 }

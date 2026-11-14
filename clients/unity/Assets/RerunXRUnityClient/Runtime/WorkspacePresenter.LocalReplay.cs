@@ -29,6 +29,10 @@ namespace RerunXR.Presentation
 
         static HashSet<string> LocalPackageFeatures() => new HashSet<string>(new[] { "tensor_rows_v1", "large_volume_f16", "table_rows_v1", "bar_rows_v1", "text_rows_v1", "component_rows_v1", "query_anchors_v1", "entity_attachments", "multi_view", "recorded_blueprint", "retained_placements", "instance_poses", "typed_depth", "rich_series", "capsule_dimensions", "line_radii", "transform_axes", "arrow_radii", "tensor_slices", "graph_panels", "geo_maps", "state_timelines", "bar_charts", "component_mappings", "table_panels", "splats", "volumes", "volume_f16" });
 
+#if UNITY_EDITOR
+        // Qualification observes the actual session before preparation; no alternate playback path.
+        public event Action<RerunXRSession> EditorLocalSourceConfigured;
+#endif
         public async Task OpenLocalPackageAsync(string path, CancellationToken cancellation, bool allowDiagnostics = false,BundledRecordingInfo example=null)
         {
             long request=++sourcePresentationRequest;Onboarding?.SourceRequested();Onboarding?.BeginSampleIntroduction();
@@ -73,8 +77,11 @@ namespace RerunXR.Presentation
                 localSceneApply = new SceneApplySystem(this);
                 owner.LocalCandidateChanging+=()=>localSceneApply?.Reset(owner);
                 localPresentationFailed = false; stoppingRecovery = false;
+#if UNITY_EDITOR
+                EditorLocalSourceConfigured?.Invoke(owner);
+#endif
                 // Borrowed store stays owned here until jobs and renderer input loans retire.
-                localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, timeSource: PresentationTime.Capturing?new CaptureReplayTimeSource():null, allowDiagnostics: allowDiagnostics);
+                localPreparationTask = owner.OpenLocalAsync(localPackageStore, lifetime.Token, timeSource: PresentationTime.Capturing?new CaptureReplayTimeSource():null, allowDiagnostics: allowDiagnostics, initialCursor: example?.InitialCursor);
                 await localPreparationTask;
                 if (Session != owner) throw new OperationCanceledException(opening.Token);
                 UpdateLocalSuspension();

@@ -2,56 +2,88 @@
   "format": "rerun-xr-bundled-local-inputs/1",
   "recordings": [
     {
+      "recording_id": "rec-2ad434c159b65c90daff818e47a49ef3",
+      "binding": {
+        "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
+        "replay_manifest_sha256": "2ad434c159b65c90daff818e47a49ef3ecd701e88b79b85d939bd89d4c836ea8",
+        "store_id": "Recording:rerun-xr-hongkong-authentic-source:5ffe5d617abe44cc93cae6cb182a65ee"
+      },
+      "semantic_revision": "e10c9af3b198b8176325e7196ddf07a426196676e91868f098e4d6acb638b472",
+      "sha256": "76d60b3640587a8a27acc8eccb38bac687505e3c02ddb8affef1ab6af26f1bb9",
+      "bytes": 423861,
       "example_id": "go2-moving",
-      "semantic_bundle": "ai-assistant/semantic/go2-world-path",
-      "playback_package": "standalone/ui-usability-20261024/go2-moving",
-      "binding": {
-        "source_sha256": "af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864",
-        "replay_manifest_sha256": "62d113b7fe895768434015c9fcbe43d8fb6ab9fee5a2c7f44bd964428ae1a826",
-        "store_id": "Recording:dimos:4f8fe84a2b9f4af4a73c449977ab3511"
-      },
-      "semantic_revision": "6c271358ddd372fe901678fb671976999d48461b718a21dd664aaa1318cfbee4",
-      "sha256": "cf9d07ca6e4ab798ccd259f51e46ad674a7c81cfa3e9d7a6b5d6b98343f1f0ac",
-      "bytes": 1092184
+      "semantic_bundle": "selection-six-integration/semantic/go2-moving",
+      "playback_package": "selection-six-integration/packages/go2-moving"
     },
     {
-      "example_id": "arkit-scenes",
-      "semantic_bundle": "ai-assistant/semantic/arkit-world-path",
-      "playback_package": "standalone/ui-usability-20261024/arkit-scenes",
+      "recording_id": "rec-94ae984b559a785be2a01195dde95ded",
       "binding": {
-        "source_sha256": "3460e6d41abaf6f65800d93b99cd9c78f86256f66a4a124acaa9c3275f9222a0",
-        "replay_manifest_sha256": "4b66b8360abf14ea1127758518ef0ec0b599964ad7720c554985e53981fc3204",
-        "store_id": "Recording:rerun_example_arkit_scenes:d454ea3a0cf148439557dbf564bbf45e"
+        "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
+        "replay_manifest_sha256": "94ae984b559a785be2a01195dde95deda8334d3717aa9906b1bf446404c11973",
+        "store_id": "Recording:selection-aist-fold-big-towel:d0d83af4c17d4c349ce76931803abb10"
       },
-      "semantic_revision": "6533e3e73385e1d6216c7dff742be7bf7f91973da0fbb95540fed313d512013d",
-      "sha256": "7031bac304c3465b78c65964a6753988dc875e4517f91dafab194451aa7e550b",
-      "bytes": 316536
+      "semantic_revision": "d451e2b32686d2c640eec4e5a4ce5ca974dad9f2e2c6488fcc0640b6c1b6c44b",
+      "sha256": "e392cd5608e2e972ecabb7eecef7c0ad632b7cffb1430e0aef0ffcbdd64de159",
+      "bytes": 2360562,
+      "example_id": "aist",
+      "semantic_bundle": "selection-six-integration/semantic/aist",
+      "playback_package": "selection-six-integration/packages/aist"
     },
     {
-      "example_id": "urdf",
-      "semantic_bundle": "ai-assistant/semantic/urdf",
-      "playback_package": "standalone/ui-usability-20261024/urdf",
+      "recording_id": "rec-2d12224d79941dba8f34c3cbf889931f",
       "binding": {
-        "source_sha256": "8dd5357c769256f3090ff783556ff3177192c2a529d179277b03efc46726859d",
-        "replay_manifest_sha256": "058f6cf02a1f37514103e8b14b38cd5dae5797dcb71acd65ee13fefe87559c0c",
-        "store_id": "Recording:rerun_example_animated_urdf:d059f2190a624690b9fb647706970b81"
+        "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
+        "replay_manifest_sha256": "2d12224d79941dba8f34c3cbf889931f477ac6bffbec841543813f8c1fdf2459",
+        "store_id": "Recording:rerun_xr_selection_pandaset_001:441cb02fde324f39ac9c1445f1eb2066"
       },
-      "semantic_revision": "00844fa17d718e0153108645038fd3c6e26f64c489cbe2374285f657ec641c1d",
-      "sha256": "b46e828cfe319550866218ff4e3a6c443373a2bfbfe42acb0771d38a5714edec",
-      "bytes": 107453
+      "semantic_revision": "472dcfb7d16a3a5aec9da9937a205c59691fad0f40a0963d2ff34fd01d977b90",
+      "sha256": "7465233d20a407a05e35577f6c8b0249782513cecccde54d9659224660c86433",
+      "bytes": 3266616,
+      "example_id": "pandaset",
+      "semantic_bundle": "selection-six-integration/semantic/pandaset",
+      "playback_package": "selection-six-integration/packages/pandaset"
     },
     {
-      "example_id": "dicom-mri",
-      "semantic_bundle": "ai-assistant/semantic/dicom-mri-all-regions",
-      "playback_package": "standalone/ui-usability-20261024/dicom-mri-full",
+      "recording_id": "rec-8c973297f5805b84049fc15b65edd44a",
       "binding": {
-        "source_sha256": "2708bcd418de378be401f97d2b6c41b7956bb672e1f9a61775ccf1e9f4e4233a",
-        "replay_manifest_sha256": "f27742273334ed6ff5819e23fc9da7093cda77a0ccd75be773d52e6f5d9bcfaf",
-        "store_id": "Recording:rerun_example_dicom_mri:cd36bd9b87344915a8d29af781be94d6"
+        "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
+        "replay_manifest_sha256": "8c973297f5805b84049fc15b65edd44aae8ffd2ab0424f3b5b27904d1e5e7258",
+        "store_id": "Recording:selection-hocap-hand-object-interaction:ee01046938e44a64b009269daf3b6bbf"
       },
-      "semantic_revision": "aafae196b2fb83daec9901e820d15e7657d43fdb31afbace9fda54283f7eb447",
-      "sha256": "90a96e1bc3e6bbaf0a4a26844f91740eb57399289afadc9be1c6c1697e22d63f",
-      "bytes": 5058157
+      "semantic_revision": "4cc2423ccf4fb16b2fa49397a175fd1a465b27442c7e3f99879e37ca98b019a6",
+      "sha256": "fcc2a3163ba8701b84bc5f38ea0e7af82a54c088e5a9089242151f4a3244d098",
+      "bytes": 864418,
+      "example_id": "hocap",
+      "semantic_bundle": "selection-six-integration/semantic/hocap",
+      "playback_package": "selection-six-integration/packages/hocap"
+    },
+    {
+      "recording_id": "rec-db661fa62570ecfca32dcb72dc70900c",
+      "binding": {
+        "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
+        "replay_manifest_sha256": "db661fa62570ecfca32dcb72dc70900c2703046ae3401bec915c3d8a1556f66e",
+        "store_id": "Recording:rerun_xr_openneuro_defaced_t1:04cfdac3f0894452ab94c9cdcb9988b6"
+      },
+      "semantic_revision": "45a6d3b098ddef18051cef92cf5392e82816dae52a2567b1dd5e07e8740d5b5c",
+      "sha256": "f4daaa6b3939c6fcf8741c38618a56dc2a2a0609846fe85dba16dfeb4a9ed00c",
+      "bytes": 11483,
+      "example_id": "openneuro-mri",
+      "semantic_bundle": "selection-six-integration/semantic/openneuro-mri",
+      "playback_package": "selection-six-integration/packages/openneuro-mri"
+    },
+    {
+      "recording_id": "rec-046a11cdc41751fc8bb21b05d0e4c2b2",
+      "binding": {
+        "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+        "replay_manifest_sha256": "046a11cdc41751fc8bb21b05d0e4c2b24292b0e5b8a0a6d9c618a1caae7dd828",
+        "store_id": "Recording:mast3r_slam_inference:f452245a-39ce-4ac6-ba44-c81c2305eda4"
+      },
+      "semantic_revision": "8643fdfc11fa1dc265d8e35aa4daae30758b86e3bc1a236f7340247d236c3ff4",
+      "sha256": "4d4e30b9a506937761a381271283190c2bd772a3453a51b8012b2bf85101c599",
+      "bytes": 68164,
+      "example_id": "mast3r-slam",
+      "semantic_bundle": "selection-six-integration/semantic/mast3r-slam",
+      "playback_package": "selection-six-integration/packages/mast3r-slam"
     }
   ]
 }

@@ -1,40 +1,20 @@
 #!/usr/bin/env python3
-"""Bake/verify curated menu depth. Run with the external menu-depth Python environment through scripts/dev.
+"""Bake matched RGB/depth directly from licensed intro meshes; no RGB depth inference.
 
-Inference uses only the pinned Apache-2.0 Small model; no model or inference dependency ships in the app.
-Use Python 3.12 with scripts/menu-depth-requirements.txt in Development/Caches/python/menu-depth.
-Clone https://github.com/DepthAnything/Depth-Anything-V2 into --cache/Depth-Anything-V2 at CODE_REVISION.
-Download depth_anything_v2_vits.pth from
-https://huggingface.co/depth-anything/Depth-Anything-V2-Small/resolve/MODEL_REVISION/depth_anything_v2_vits.pth
-into --cache (replace MODEL_REVISION with the constant below). Both identities are verified before inference.
-Then scripts/dev run -- <environment>/bin/python scripts/prepare-menu-depth.py --generate.
-Without --generate, only source/asset verification runs; no torch/model/network access is required.
+Gallery photographs remain original catalogue thumbnails. Only curated menu relief
+uses separate, explicitly authored hardware illustrations and their actual z-buffer.
+No source camera calibration or measured scene depth is inferred from photographs.
 """
 from __future__ import annotations
-import argparse
-import hashlib
-import json
-import os
+import argparse,hashlib,json,struct,uuid
 from pathlib import Path
-import subprocess
-import sys
-import uuid
-
-ROOT = Path(__file__).resolve().parents[1]
-RESOURCES = ROOT / 'clients/unity/Assets/RerunXRUnityClient/Resources'
-OUTPUT = RESOURCES / 'RerunXR/MenuDepth'
-CODE_REVISION = 'a561b849ebae10a6f5ef49e26c83cbbcd36c71bf'
-MODEL_REVISION = '03876f8651c73a60fe4c2c48294e09fcb6838fcf'
-WEIGHT_SHA256 = '715fade13be8f229f8a70cc02066f656f2423a59effd0579197bbf57860e1378'
-SOURCES = [('MenuHero', 'RerunXR/Brand/MenuHero', '.jpg', .150),
-           *[(name, 'RerunXR/Examples/' + name, '.png', .150)
-             for name in ('go2-moving', 'arkit-scenes', 'dicom-mri', 'urdf')]]
-
-
-def digest(path):
-    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
-
-
+ROOT=Path(__file__).resolve().parents[1]
+RESOURCES=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources'
+OUTPUT=RESOURCES/'RerunXR/MenuDepth'
+ART=RESOURCES/'RerunXR/MenuIllustrations'
+MODELS={'go2-moving':'Go2Robot','aist':'BimanualRig','pandaset':'SensorVehicle','hocap':'HandCaptureRig','openneuro-mri':'MriScanner','mast3r-slam':'ReconstructionCamera'}
+SOURCES=[('MenuHero','RerunXR/Brand/MenuHero','.jpg',.150),*[(name,'RerunXR/Examples/'+name,'.png',.150) for name in MODELS]]
+def digest(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def meta(path, texture=False):
     path = Path(path)
     target = path.with_name(path.name + '.meta')
@@ -72,96 +52,98 @@ def meta(path, texture=False):
 '''
     target.write_text(text)
 
-
-def verify():
-    manifest = json.loads((OUTPUT / 'index.json').read_text())
-    if len(manifest['images']) != 5 or manifest['model']['weights_sha256'] != WEIGHT_SHA256:
-        raise ValueError('Unexpected curated set or model')
-    from PIL import Image
-    import numpy as np
-    for record, (name, source, suffix, strength) in zip(manifest['images'], SOURCES):
-        original = RESOURCES / (source + suffix)
-        depth = RESOURCES / (record['depth_resource'] + '.png')
-        if record['source_resource'] != source or record['source_sha256'] != digest(original):
-            raise ValueError('Stale source depth: ' + name)
-        if record['depth_sha256'] != digest(depth) or record['max_depth_metres'] != strength:
-            raise ValueError('Stale depth/profile: ' + name)
-        data = np.asarray(Image.open(depth))
-        if data.ndim != 2 or data.max() <= data.min() or data.max() > 65535:
-            raise ValueError('Invalid depth: ' + name)
-        if Image.open(original).size != tuple(record['source_size']):
-            raise ValueError('Source dimensions changed: ' + name)
-    print('PASS: five original images and baked depth hashes/profiles')
-
-
+def meta_rgb(path):
+    """Declare PNG presentation assets as textures, not default-imported files."""
+    path=Path(path);target=path.with_name(path.name+'.meta')
+    guid=next((line.split(':',1)[1].strip() for line in target.read_text().splitlines() if line.startswith('guid:')),None) if target.exists() else None
+    guid=guid or uuid.uuid5(uuid.NAMESPACE_URL,'rerunxr/menu-illustration/'+path.name).hex
+    target.write_text('fileFormatVersion: 2\nguid: '+guid+'''
+TextureImporter:
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    enableMipMap: 0
+  sRGBTexture: 1
+  isReadable: 0
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 0
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 1
+  maxTextureSize: 512
+  textureCompression: 0
+  alphaSource: 0
+  textureType: 0
+  textureShape: 1
+''')
+def read_mesh(path):
+ import numpy as np
+ raw=path.read_bytes();magic,version,n,count=struct.unpack_from('<4I',raw)
+ if (magic,version)!=(0x31525854,1) or not 0<n<=600000 or count!=n or len(raw)!=16+20*n:raise ValueError('Invalid bounded intro mesh')
+ return np.frombuffer(raw,dtype='<f4',count=n*3,offset=16).reshape(-1,3).astype('float64'),np.frombuffer(raw,dtype='u1',count=n*4,offset=16+n*12).reshape(-1,4),np.frombuffer(raw,dtype='<u4',count=n,offset=16+n*16).reshape(-1,3)
+def render_mesh(path,width=512,height=288):
+ import numpy as np
+ vertices,colors,triangles=read_mesh(path)
+ # Orthographic educational product view; this transform is authored, not sensor calibration.
+ yaw,pitch=np.deg2rad([145 if path.stem=='Go2Robot' else -30,-18])
+ ry=np.array([[np.cos(yaw),0,np.sin(yaw)],[0,1,0],[-np.sin(yaw),0,np.cos(yaw)]])
+ rx=np.array([[1,0,0],[0,np.cos(pitch),-np.sin(pitch)],[0,np.sin(pitch),np.cos(pitch)]])
+ p=(vertices-(vertices.min(0)+vertices.max(0))/2)@ry.T@rx.T
+ span=np.ptp(p,axis=0);scale=min(width*.74/span[0],height*.80/span[1]);screen=p[:,:2]*[scale,-scale]+[width*.5,height*.51]
+ lo,hi=p[:,2].min(),p[:,2].max();z=(p[:,2]-lo)/max(hi-lo,1e-9)*.68+.10
+ # Uniform matte background is the far plane; all depth comes from the same mesh rasterization.
+ yy=np.linspace(0,1,height)[:,None,None];rgb=np.broadcast_to(np.array([[[28.,37.,48.]]])+yy*np.array([[[15.,19.,23.]]]),(height,width,3)).copy()
+ depth=np.ones((height,width),dtype='float64');covered=np.zeros((height,width),dtype=bool)
+ for ids in triangles:
+  q=screen[ids];left=max(0,int(np.floor(q[:,0].min())));right=min(width-1,int(np.ceil(q[:,0].max())));top=max(0,int(np.floor(q[:,1].min())));bottom=min(height-1,int(np.ceil(q[:,1].max())))
+  if left>right or top>bottom:continue
+  a,b,c=q;den=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1])
+  if abs(den)<1e-7:continue
+  x,y=np.meshgrid(np.arange(left,right+1)+.5,np.arange(top,bottom+1)+.5)
+  u=((b[1]-c[1])*(x-c[0])+(c[0]-b[0])*(y-c[1]))/den;v=((c[1]-a[1])*(x-c[0])+(a[0]-c[0])*(y-c[1]))/den;w=1-u-v
+  candidate=u*z[ids[0]]+v*z[ids[1]]+w*z[ids[2]];region=depth[top:bottom+1,left:right+1];keep=(u>=-1e-8)&(v>=-1e-8)&(w>=-1e-8)&(candidate<region)
+  if not keep.any():continue
+  normal=np.cross(p[ids[1]]-p[ids[0]],p[ids[2]]-p[ids[0]]);normal/=max(np.linalg.norm(normal),1e-12);light=.70+.30*abs(normal@np.array([-.35,.6,-.72]))
+  color=(u[...,None]*colors[ids[0],:3]+v[...,None]*colors[ids[1],:3]+w[...,None]*colors[ids[2],:3])*light
+  rgb[top:bottom+1,left:right+1][keep]=color[keep];region[keep]=candidate[keep];covered[top:bottom+1,left:right+1][keep]=True
+ return np.clip(np.round(rgb),0,255).astype('uint8'),np.round(depth*65535).astype('uint16'),int(covered.sum())
 def generate(args):
-    import cv2
-    import numpy as np
-    import torch
-    from PIL import Image
-    checkout = args.cache / 'Depth-Anything-V2'
-    checkpoint = args.cache / 'depth_anything_v2_vits.pth'
-    revision = subprocess.check_output(['git', '-C', str(checkout), 'rev-parse', 'HEAD'], text=True).strip()
-    if revision != CODE_REVISION or digest(checkpoint) != WEIGHT_SHA256:
-        raise ValueError('Model checkout or checkpoint differs from the pinned identity')
-    sys.path.insert(0, str(checkout))
-    from depth_anything_v2.dpt import DepthAnythingV2
-    device = 'mps' if torch.backends.mps.is_available() else 'cpu'
-    model = DepthAnythingV2(encoder='vits', features=64, out_channels=[48, 96, 192, 384])
-    model.load_state_dict(torch.load(checkpoint, map_location='cpu', weights_only=True))
-    model.to(device).eval()
-    OUTPUT.mkdir(parents=True, exist_ok=True)
-    images = []
-    for name, resource, suffix, strength in SOURCES:
-        path = RESOURCES / (resource + suffix)
-        rgb = cv2.imread(str(path))
-        with torch.inference_mode():
-            raw = model.infer_image(rgb, input_size=518)
-        lo, hi = np.percentile(raw, [2, 98])
-        # Relative disparity (near=large) becomes shallow recession (near=0, far=1).
-        depth = 1 - np.clip((raw - lo) / max(hi - lo, 1e-6), 0, 1)
-        depth = cv2.bilateralFilter(depth.astype('float32'), 7, .10, 3)
-        h, w = depth.shape
-        x, y = np.meshgrid(np.linspace(0, 1, w), np.linspace(0, 1, h))
-        correction = 'bilateral edge preservation; 2/98 percentile relative-depth normalization'
-        if name == 'go2-moving':
-            # Keep the captured surrounding app chrome fixed; only the central scene has depth.
-            mask = np.clip((x-.17)/.08, 0, 1)*np.clip((.77-x)/.08, 0, 1)
-            mask *= np.clip((y-.34)/.08, 0, 1)*np.clip((.75-y)/.08, 0, 1)
-            depth *= mask
-            correction += '; zero depth on captured chrome; feathered central scene mask'
-        elif name == 'dicom-mri':
-            # The volume is transparent: use a soft envelope, not inferred internal brain folds.
-            mask = np.exp(-(((x-.51)/.36)**4+((y-.47)/.47)**4))
-            depth = cv2.GaussianBlur(depth, (0, 0), 9)*mask
-            correction += '; broad volume envelope, smoothed transparent interior'
-        elif name == 'arkit-scenes':
-            # Flatten the small captured annotation labels; preserve the surrounding scene.
-            for left, top, right, bottom in ((.64,.40,.84,.49),(.27,.59,.40,.65),(.0,.64,.13,.70),(.76,.53,.94,.58),(.70,.62,.87,.68),(.48,.81,.60,.88)):
-                mask=np.clip(np.maximum.reduce([(left-x)/.008,(x-right)/.008,(top-y)/.008,(y-bottom)/.008]),0,1)
-                depth *= mask
-            correction += '; zero-depth feathered captured annotation rectangles'
-        max_side = 512 if name == 'MenuHero' else 256
-        scale = min(1, max_side / max(w, h))
-        depth = cv2.resize(depth, (round(w*scale), round(h*scale)), interpolation=cv2.INTER_AREA)
-        output = OUTPUT / (name + '.png')
-        Image.fromarray(np.round(depth*65535).astype('uint16')).save(output)
-        meta(output, True)
-        images.append(dict(source_resource=resource, source_sha256=digest(path), source_size=[w,h],
-                           depth_resource='RerunXR/MenuDepth/'+name, depth_sha256=digest(output),
-                           max_depth_metres=strength, corrections=correction))
-        print(name, 'depth', output.stat().st_size, 'bytes', flush=True)
-    manifest = dict(schema=1, model=dict(name='Depth Anything V2 Small', code_revision=CODE_REVISION,
-                    model_revision=MODEL_REVISION, weights_sha256=WEIGHT_SHA256, license='Apache-2.0',
-                    input_size=518, torch=torch.__version__, device=device), images=images)
-    (OUTPUT/'index.json').write_text(json.dumps(manifest,indent=2)+'\n')
-    meta(OUTPUT/'index.json')
-    verify()
-
-
-if __name__ == '__main__':
-    parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--generate',action='store_true')
-    parser.add_argument('--cache',type=Path,default=Path(os.environ.get('RERUN_XR_DEVELOPMENT_ROOT','/Volumes/M2_EXT_1/Development'))/'Caches/menu-depth')
-    args=parser.parse_args()
-    generate(args) if args.generate else verify()
+ from PIL import Image
+ OUTPUT.mkdir(parents=True,exist_ok=True);ART.mkdir(parents=True,exist_ok=True);meta(ART)
+ folder_meta=ART.with_name(ART.name+'.meta')
+ folder_text=folder_meta.read_text()
+ if 'folderAsset:' not in folder_text:folder_meta.write_text(folder_text+'folderAsset: yes\nDefaultImporter:\n  externalObjects: {}\n')
+ rendered={};images=[]
+ for name,model in [('MenuHero','Go2Robot'),*MODELS.items()]:
+  path=RESOURCES/('RerunXR/Brand/'+model+'.bytes')
+  if model not in rendered:rendered[model]=render_mesh(path)
+  rgb,depth,coverage=rendered[model]
+  resource='RerunXR/Brand/MenuHero' if name=='MenuHero' else 'RerunXR/MenuIllustrations/'+name
+  color=RESOURCES/(resource+('.jpg' if name=='MenuHero' else '.png'));Image.fromarray(rgb).save(color,**({'quality':95,'subsampling':0} if name=='MenuHero' else {}));meta_rgb(color)
+  dp=OUTPUT/(name+'.png');Image.fromarray(depth).save(dp);meta(dp,True)
+  source='RerunXR/Brand/MenuHero' if name=='MenuHero' else 'RerunXR/Examples/'+name
+  source_path=RESOURCES/(source+('.jpg' if name=='MenuHero' else '.png'))
+  images.append(dict(source_resource=source,source_sha256=digest(source_path),source_size=list(Image.open(source_path).size),presentation_resource=resource,presentation_sha256=digest(color),presentation_size=[512,288],depth_resource='RerunXR/MenuDepth/'+name,depth_sha256=digest(dp),max_depth_metres=.15,mesh_resource='RerunXR/Brand/'+model,mesh_sha256=digest(path),mesh_provenance_sha256=digest(path.with_name(model+'-provenance.json')),covered_pixels=coverage,depth_semantics='Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth'))
+  print(name,coverage,'mesh pixels',flush=True)
+ manifest=dict(schema=2,model=dict(name='Authored intro mesh rasterizer',implementation='scripts/prepare-menu-depth.py',depth_source='licensed/original hero mesh geometry; no ML or camera photograph inference'),images=images)
+ (OUTPUT/'index.json').write_text(json.dumps(manifest,indent=2)+'\n');meta(OUTPUT/'index.json');verify()
+def verify():
+ from PIL import Image
+ import numpy as np
+ manifest=json.loads((OUTPUT/'index.json').read_text())
+ if manifest.get('schema')!=2 or manifest['model']['name']!='Authored intro mesh rasterizer' or len(manifest['images'])!=7:raise ValueError('Unexpected authored menu set')
+ for record,(name,source,suffix,strength) in zip(manifest['images'],SOURCES):
+  if record['source_resource']!=source:raise ValueError('Uncurated source identity')
+  original=RESOURCES/(source+suffix);presentation=RESOURCES/(record['presentation_resource']+('.jpg' if name=='MenuHero' else '.png'));depth=RESOURCES/(record['depth_resource']+'.png');mesh=RESOURCES/(record['mesh_resource']+'.bytes')
+  if digest(original)!=record['source_sha256'] or list(Image.open(original).size)!=record['source_size']:raise ValueError('Stale source: '+name)
+  if digest(presentation)!=record['presentation_sha256'] or digest(depth)!=record['depth_sha256'] or digest(mesh)!=record['mesh_sha256']:raise ValueError('Stale presentation mesh/depth: '+name)
+  if digest(mesh.with_name(mesh.stem+'-provenance.json'))!=record['mesh_provenance_sha256']:raise ValueError('Stale mesh provenance')
+  data=np.asarray(Image.open(depth))
+  if data.shape!=(288,512) or data.max()<=data.min() or data.max()>65535 or record['max_depth_metres']!=strength:raise ValueError('Invalid bounded authored depth')
+  if name!='MenuHero' and Image.open(presentation).size!=Image.open(depth).size:raise ValueError('Mismatched presentation/depth dimensions')
+ print('PASS: seven curated authored mesh RGB/depth pairs, source and geometry hashes')
+if __name__=='__main__':
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--generate',action='store_true');p.add_argument('--cache',type=Path,help='Deprecated: no model/cache required');a=p.parse_args();generate(a) if a.generate else verify()

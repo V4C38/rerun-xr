@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "id": "aist",
+  "source_kind": "Original AIST episode23 overhead RGB, frame50",
+  "source": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/aist-actual-overhead-frame-0050.jpg",
+  "source_sha256": "f044219b33c5e544ceca2e97419ee667ef33b04a6fe92f944f48aa2290354565",
+  "source_evidence": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/aist/source-inventory.json",
+  "source_evidence_sha256": "00d64faf87307a8b2eee855738dd2d1f2ded360310e7ed589520b73f16ac8fd8",
+  "additional_sources": [],
+  "transforms": [
+    "centre cover crop to600x400; Lanczos resize, no mirroring or invented pixels beyond resampling"
+  ],
+  "dimensions": [
+    600,
+    400
+  ],
+  "thumbnail_sha256": "4119eefd5dd8bd4308eedf85e28d466826c42564427aa26b0564712281f447a7",
+  "thumbnail_bytes": 165069,
+  "source_license": "CC-BY-4.0",
+  "attribution": "AIST / MOTODA Tomohiro, AIST Bimanual Manipulation Dataset",
+  "rights_unresolved": false,
+  "application_capture": false
+}

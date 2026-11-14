@@ -1,0 +1,19 @@
+{
+  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
+  "license": "MIT; project-authored illustration",
+  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
+  "vertices": 3996,
+  "features": {
+    "grippers": [
+      -0.085,
+      0.19,
+      -0.06
+    ],
+    "wrist_cameras": [
+      0.085,
+      0.25,
+      -0.086
+    ]
+  },
+  "output_sha256": "e8f53e1a1ff993976cfc038d9d80ce9f96ff6c7fbb25ac59da83d94e3417eec3"
+}

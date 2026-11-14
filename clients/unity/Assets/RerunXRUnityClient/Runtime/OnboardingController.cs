@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 namespace RerunXR.Presentation
 {
-    public enum TutorialStep { Boot,Welcome,Introduction,Library,Go2,Preparing,Robot,Sees,Loading,LocateRobot,Move,Scale,Play,RobotPlayback,Camera,Entities,Costmap,Wrist,Finish,Explore,Assistant,Done }
+    public enum TutorialStep { Boot,Welcome,Introduction,Library,Go2,Preparing,Robot,Sees,Loading,LocateRobot,Move,Scale,Play,RobotPlayback,Camera,Entities,AccumulatedMap,Wrist,Finish,Explore,Assistant,Done }
     /// <summary>One session-owned tour. Input is intercepted before any ordinary hover or capture.</summary>
     [DefaultExecutionOrder(50)]
     public sealed partial class OnboardingController : MonoBehaviour
@@ -16,12 +16,13 @@ namespace RerunXR.Presentation
         public bool Paused {get;private set;}
         public float StepSeconds=>SampleIntroductionOnly?exampleIntroduction.Seconds:elapsed;public float HighlightSeconds=>highlightAge;
         public bool Restricted=>!SampleIntroductionOnly&&Step!=TutorialStep.Done&&!Paused;
-        public bool TimelineEligible=>!Restricted||Step==TutorialStep.Play||Step==TutorialStep.RobotPlayback||Step==TutorialStep.Entities||Step==TutorialStep.Costmap||Step==TutorialStep.Wrist||Step==TutorialStep.Finish||Step==TutorialStep.Explore||Step==TutorialStep.Assistant;
+        public bool TimelineEligible=>!Restricted||Step==TutorialStep.Play||Step==TutorialStep.RobotPlayback||Step==TutorialStep.Entities||Step==TutorialStep.AccumulatedMap||Step==TutorialStep.Wrist||Step==TutorialStep.Finish||Step==TutorialStep.Explore||Step==TutorialStep.Assistant;
         public bool AllowsWorkspace=>!Restricted||owner!=null&&owner.Ready&&!owner.motion.OpeningHeld&&Step>=TutorialStep.LocateRobot;
         public void CancelPreviewInteraction()=>robotIntroduction?.CancelInteraction();
         public bool PreviewCaptured=>robotIntroduction!=null&&robotIntroduction.Captured;
         public bool Running=>Step!=TutorialStep.Done;
         public bool Closing {get;private set;}
+        Task initialSubjectSeek;object initialSubjectSession;
         bool applicationPaused,bootStarted;Vector3 startupVelocity;
         WorkspacePresenter owner;TimelinePointerInput router;RerunTheme theme;Transform anchor,overlay;
         public NarrativeScreen Narration{get;private set;}
@@ -95,7 +96,7 @@ namespace RerunXR.Presentation
             narrationPendingStep=null;CancelHighlightExit();ResetGuidanceNarration();
             bool preserveWorkspace=(next==TutorialStep.Scale||next==TutorialStep.Camera)&&(owner.Manipulator.Grabbed||owner.Manipulator.PointerWorkspaceCaptured);if(!preserveWorkspace){router?.CancelCapturedInput();owner.Manipulator?.Release();}owner.ClearPointHover();ControlHover.UpdateAll(default,false,float.NegativeInfinity);PanelWindowController.UpdateHover(default,float.NegativeInfinity);
             foreach(var window in PanelWindowController.Windows)if(window!=null)window.TutorialEmphasis=false;
-            if(next==TutorialStep.Move||next==TutorialStep.Play||next==TutorialStep.Camera||next==TutorialStep.Entities||next==TutorialStep.Costmap||next==TutorialStep.Wrist||next==TutorialStep.Finish)UiSound.Play(true);Step=next;lookSeconds=playbackFocusSeconds=0;elapsed=stageWait=highlightAge=0;labelPlaced=false;releaseRequired=!preserveWorkspace;if(!preserveWorkspace)heldBefore=false;outlineFrame=null;playRequested=false;
+            if(next==TutorialStep.Move||next==TutorialStep.Play||next==TutorialStep.Camera||next==TutorialStep.Entities||next==TutorialStep.AccumulatedMap||next==TutorialStep.Wrist||next==TutorialStep.Finish)UiSound.Play(true);Step=next;lookSeconds=playbackFocusSeconds=0;elapsed=stageWait=highlightAge=0;labelPlaced=false;releaseRequired=!preserveWorkspace;if(!preserveWorkspace)heldBefore=false;outlineFrame=null;playRequested=false;
             if(next==TutorialStep.Done){Complete(false);return;}
             if(next==TutorialStep.Explore)ShowExplore();
             if(next==TutorialStep.Assistant)ShowAssistant();
@@ -103,7 +104,7 @@ namespace RerunXR.Presentation
             if(next==TutorialStep.RobotPlayback){ShowSubjectAnnotation(true);BeginRobotPlaybackNarration();}
             if(next==TutorialStep.Move){owner.NavigationMenu.gameObject.SetActive(true);restoreWorkspace=false;grabOrigin=owner.motion.targetPosition;moveObserved=false;recording=owner.LocalPackageIdentity;tutorialOwnsSource=true;silhouette.SourceEntity=owner.Session.Scene.Representations.FirstOrDefault(e=>(string)e.Parameters["entity_path"]=="/world/lidar")?.entity_idx;}
             if(next==TutorialStep.Scale){UiSound.PlayScale();scaleOrigin=owner.motion.targetScale;scaleObserved=false;}
-            if(next==TutorialStep.Costmap)owner.WorkspacePanels.SetFilter("3D");
+            if(next==TutorialStep.AccumulatedMap)owner.WorkspacePanels.SetFilter("3D");
             if(next==TutorialStep.Welcome)owner.NavigationMenu.gameObject.SetActive(true);
             if(next==TutorialStep.Welcome)ShowTourInvitation();
             if(next==TutorialStep.Library)owner.ConnectionWizard.ShowNormalHome();
@@ -147,7 +148,13 @@ namespace RerunXR.Presentation
             if(Step==TutorialStep.Preparing&&owner.Ready&&owner.motion.ContentReady&&!owner.Loading&&!owner.ConnectionWizard.Visible){Enter(TutorialStep.Robot);}
             if(Step==TutorialStep.Library&&owner.ConnectionWizard.Page=="local-library")Enter(TutorialStep.Go2);
             if(Step==TutorialStep.Go2&&owner.ConnectionWizard.OpeningRecording){ResetGuidanceNarration();tutorialOwnsSource=true;Enter(TutorialStep.Preparing);}
-            if(Step==TutorialStep.Loading){if(owner.Ready&&owner.motion.ContentReady&&!owner.Loading&&(SampleIntroductionOnly?owner.OpeningComplete:owner.motion.PanelsReady&&owner.motion.PoseAtRest)&&!owner.ConnectionWizard.Visible){if(SampleIntroductionOnly)FinishSampleIntroduction();else Enter(TutorialStep.LocateRobot);}else if(elapsed>90||owner.ConnectionWizard.LastFailure!=null){Fail(UiLocalization.Text("Replay could not open."));return;}}
+            if(Step==TutorialStep.Loading){
+                if(!ReferenceEquals(initialSubjectSession,owner.Session)){initialSubjectSession=owner.Session;initialSubjectSeek=null;}
+                if(initialSubjectSeek!=null){if(!initialSubjectSeek.IsCompleted)return;try{initialSubjectSeek.GetAwaiter().GetResult();}catch(Exception error){Debug.LogException(error);Fail(UiLocalization.Text("Replay could not open."));return;}initialSubjectSeek=null;}
+                // The first checkpoint may contain static body axes before the first recorded pose.
+                // A paused tutorial must seek the source-backed first subject sample before asking for gaze.
+                if(owner.Ready&&!owner.Loading&&owner.TryRecordedSubjectStart(out var firstSubject)&&owner.Session.Timeline.Current.t<firstSubject){initialSubjectSeek=owner.Session.SeekAsync(owner.Session.ActiveTimeline.name,firstSubject,System.Threading.CancellationToken.None,false);return;}
+                if(owner.Ready&&owner.motion.ContentReady&&!owner.Loading&&(SampleIntroductionOnly?owner.OpeningComplete:owner.motion.PanelsReady&&owner.motion.PoseAtRest)&&!owner.ConnectionWizard.Visible){if(SampleIntroductionOnly)FinishSampleIntroduction();else Enter(TutorialStep.LocateRobot);}else if(elapsed>90||owner.ConnectionWizard.LastFailure!=null){Fail(UiLocalization.Text("Replay could not open."));return;}}
             if(recording!=null&&owner.LocalPackageIdentity!=recording&&Step>=TutorialStep.Move){tutorialOwnsSource=false;Complete(false);return;}
             if(Step==TutorialStep.Move&&(moveObserved||owner.Manipulator.Grabbed||owner.Manipulator.PointerWorkspaceCaptured))Enter(TutorialStep.Scale);
             if(Step==TutorialStep.Scale&&(scaleObserved||owner.Manipulator.Scaling||Mathf.Abs(owner.motion.targetScale/Mathf.Max(.000001f,scaleOrigin)-1)>.005f)){scaleCorrectionPending=true;Enter(TutorialStep.Camera);}
@@ -155,8 +162,8 @@ namespace RerunXR.Presentation
             if(Step==TutorialStep.Play&&playRequested&&owner.Session?.Timeline.Current.mode=="playing")Enter(TutorialStep.RobotPlayback);
             if(Step==TutorialStep.RobotPlayback){AdvanceRobotPlaybackNarration();if(highlightAge>=1.05f&&owner.Session?.Timeline.Current.mode=="playing"){playbackFocusSeconds+=dt;if(playbackFocusSeconds>=5&&RobotPlaybackNarrationFinished)Enter(TutorialStep.Entities);}}
             if(Step==TutorialStep.LocateRobot){if(TryTarget(out var rf,out var rb,out _)&&HighlightReady(rf)&&highlightAge>=theme.tutorialOutlineSeconds){Ray gaze;if(router==null||!router.EyeRay(out gaze))gaze=new Ray(owner.view.transform.position,owner.view.transform.forward);lookSeconds=RecordedSubjectAnnotation.LookingAt(gaze,rf.TransformPoint(rb.center))?lookSeconds+dt:0;if(lookSeconds>=RecordedSubjectAnnotation.GazeDwellSeconds){Enter(TutorialStep.Move);}}else lookSeconds=0;}
-            if(Step==TutorialStep.Camera||Step==TutorialStep.Entities){bool looking=false;if(TryTarget(out var lookFrame,out var lookBounds,out _)&&HighlightReady(lookFrame)&&highlightAge>=theme.tutorialOutlineSeconds){Ray lookRay;if(router==null||!router.EyeRay(out lookRay))lookRay=new Ray(owner.view.transform.position,owner.view.transform.forward);looking=Hit(lookFrame,lookBounds,lookRay,out _);}lookSeconds=looking?lookSeconds+dt:0;if(lookSeconds>=.75f)Enter(Step==TutorialStep.Camera?TutorialStep.Play:TutorialStep.Costmap);}
-            if(Step==TutorialStep.Costmap&&TryTarget(out _,out _,out var source)&&!owner.WorkspacePanels.SourceVisible(source))Enter(TutorialStep.Wrist);
+            if(Step==TutorialStep.Camera||Step==TutorialStep.Entities){bool looking=false;if(TryTarget(out var lookFrame,out var lookBounds,out _)&&HighlightReady(lookFrame)&&highlightAge>=theme.tutorialOutlineSeconds){Ray lookRay;if(router==null||!router.EyeRay(out lookRay))lookRay=new Ray(owner.view.transform.position,owner.view.transform.forward);looking=Hit(lookFrame,lookBounds,lookRay,out _);}lookSeconds=looking?lookSeconds+dt:0;if(lookSeconds>=.75f)Enter(Step==TutorialStep.Camera?TutorialStep.Play:TutorialStep.AccumulatedMap);}
+            if(Step==TutorialStep.AccumulatedMap&&TryTarget(out _,out _,out var source)&&!owner.WorkspacePanels.SourceVisible(source))Enter(TutorialStep.Wrist);
             if(Step==TutorialStep.Finish&&owner.ConnectionWizard?.Visible!=true){ResetGuidanceNarration();Enter(TutorialStep.Explore);return;}
             UpdateOverlay();if(!LeavingHighlight)UpdateTarget();
         }
@@ -183,17 +190,17 @@ namespace RerunXR.Presentation
             if(Step==TutorialStep.Introduction)return Narration.TryPrimary(out frame,out bounds);
             if(Step==TutorialStep.Library)return owner.ConnectionWizard.TryTutorialControl("local-library",out frame,out bounds);
             if(Step==TutorialStep.Go2)return owner.ConnectionWizard.TryTutorialControl("example-open-go2-moving",out frame,out bounds);
-            if(Step==TutorialStep.LocateRobot||Step==TutorialStep.RobotPlayback){if(!owner.TryCameraHighlight(out var point))return false;if(robotTarget==null){robotTarget=new GameObject("Tutorial robot gaze target").transform;robotTarget.SetParent(transform,false);}var camera=owner.view;robotTarget.SetPositionAndRotation(point,Quaternion.LookRotation(point-camera.transform.position,Vector3.up));float radius=Mathf.Max(.0175f,Vector3.Distance(camera.transform.position,point)*.03f);bounds=new Rect(-radius,-radius,radius*2,radius*2);frame=robotTarget;return true;}
+            if(Step==TutorialStep.LocateRobot||Step==TutorialStep.RobotPlayback){if(!owner.TryRecordedSubjectHighlight(out var point))return false;if(robotTarget==null){robotTarget=new GameObject("Tutorial robot gaze target").transform;robotTarget.SetParent(transform,false);}var camera=owner.view;robotTarget.SetPositionAndRotation(point,Quaternion.LookRotation(point-camera.transform.position,Vector3.up));float radius=Mathf.Max(.0175f,Vector3.Distance(camera.transform.position,point)*.03f);bounds=new Rect(-radius,-radius,radius*2,radius*2);frame=robotTarget;return true;}
             if(Step==TutorialStep.Move||Step==TutorialStep.Scale){frame=owner.MapBase.transform;float radius=owner.MapBase.WorldRadius;bounds=new Rect(-radius,-radius,radius*2,radius*2);return true;}
             if(Step==TutorialStep.Play){frame=owner.Timeline.transform;bounds=TimelinePanel.PlayRect;return true;}
             if(Step==TutorialStep.Camera){var panel=PanelWindowController.Windows.FirstOrDefault(w=>!w.Standalone&&w.Target!=null&&w.ContentInteractive&&(w.Target.GetComponent<Canvas>()?.enabled??true)&&(w.Title.IndexOf("camera",StringComparison.OrdinalIgnoreCase)>=0||w.Title.IndexOf("color_image",StringComparison.OrdinalIgnoreCase)>=0));frame=panel?.Target;if(frame==null)return false;var rect=frame.GetComponent<RectTransform>();if(rect==null||rect.rect.width<1||rect.rect.height<1)return false;bounds=rect.rect;return true;}
             if(Step==TutorialStep.Entities){frame=owner.WorkspacePanels.Chrome.transform;bounds=RerunPanelChrome.Bounds(owner.WorkspacePanels.Chrome.PanelSize);return owner.WorkspacePanels.BrowserVisible;}
-            if(Step==TutorialStep.Costmap)return owner.WorkspacePanels.TutorialSourceControl("/world/global_costmap",out frame,out bounds,out source);
+            if(Step==TutorialStep.AccumulatedMap)return owner.WorkspacePanels.TutorialSourceControl("/world/prior_map",out frame,out bounds,out source);
             if(Step==TutorialStep.Wrist){frame=owner.NavigationMenu.TutorialSurface;if(frame!=null){bounds=frame.name=="Screen menu"?AppNavigationPanel.ButtonRect:new Rect(-45,-45,90,90);return true;}return false;}
             if(Step==TutorialStep.Finish){var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Standalone&&w.Target==owner.ConnectionWizard.transform);if(window!=null){frame=window.ControlFrame;bounds=window.CloseRect;return true;}}
             return false;
         }
-        static string GuidanceId(TutorialStep step)=>step switch {TutorialStep.Welcome=>"guidance.welcome",TutorialStep.Library=>"guidance.library",TutorialStep.Go2=>"guidance.go2",TutorialStep.Move=>"guidance.move",TutorialStep.Scale=>"guidance.scale",TutorialStep.Play=>"guidance.play",TutorialStep.Camera=>"guidance.camera",TutorialStep.Entities=>"guidance.entities",TutorialStep.Costmap=>"guidance.costmap",TutorialStep.Wrist=>"guidance.wrist",TutorialStep.Finish=>"guidance.finish",_=>null};
+        static string GuidanceId(TutorialStep step)=>step switch {TutorialStep.Welcome=>"guidance.welcome",TutorialStep.Library=>"guidance.library",TutorialStep.Go2=>"guidance.go2",TutorialStep.Move=>"guidance.move",TutorialStep.Scale=>"guidance.scale",TutorialStep.Play=>"guidance.play",TutorialStep.Camera=>"guidance.camera",TutorialStep.Entities=>"guidance.entities",TutorialStep.AccumulatedMap=>"guidance.accumulated-map",TutorialStep.Wrist=>"guidance.wrist",TutorialStep.Finish=>"guidance.finish",_=>null};
         static string Copy(TutorialStep step){var id=GuidanceId(step);return id!=null?AuthoredNarrationCatalogue.Current.Get(id).Text:"";}
         void UpdateTarget(){
             if(SampleIntroductionOnly){outlineRoot.SetActive(false);calloutRoot.SetActive(false);circleOutline.enabled=false;silhouette.Visible=false;return;}
@@ -240,12 +247,12 @@ namespace RerunXR.Presentation
             var nav=owner.NavigationMenu;if(nav.RaycastDistance(ray,out _)){nav.Pointer(ray,pressed,held);return true;}nav.Release();
             bool hit=TryTarget(out var frame,out var bounds,out _)&&Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Hit(frame,bounds,ray,out _);
             if(Step==TutorialStep.Move||Step==TutorialStep.Scale)return false;
-            if(hit&&pressed&&highlightAge>0){var actionStep=Step;long actionRevision=guidanceRevision;var localOrigin=frame.InverseTransformPoint(ray.origin);var localDirection=frame.InverseTransformDirection(ray.direction);afterHighlight=()=>{if(frame==null||Step!=actionStep||guidanceRevision!=actionRevision)return;heldBefore=false;var deferredRay=new Ray(frame.TransformPoint(localOrigin),frame.TransformDirection(localDirection));router.SubmitRay(deferredRay,true,source);router.SubmitRay(deferredRay,false,source);};if((Step!=TutorialStep.Play&&Step!=TutorialStep.Costmap)||GuidanceNarrationFinished)BeginHighlightExit();return true;}
+            if(hit&&pressed&&highlightAge>0){var actionStep=Step;long actionRevision=guidanceRevision;var localOrigin=frame.InverseTransformPoint(ray.origin);var localDirection=frame.InverseTransformDirection(ray.direction);afterHighlight=()=>{if(frame==null||Step!=actionStep||guidanceRevision!=actionRevision)return;heldBefore=false;var deferredRay=new Ray(frame.TransformPoint(localOrigin),frame.TransformDirection(localDirection));router.SubmitRay(deferredRay,true,source);router.SubmitRay(deferredRay,false,source);};if((Step!=TutorialStep.Play&&Step!=TutorialStep.AccumulatedMap)||GuidanceNarrationFinished)BeginHighlightExit();return true;}
             if(Step==TutorialStep.Welcome||Step==TutorialStep.Introduction||Step==TutorialStep.Robot||Step==TutorialStep.Explore||Step==TutorialStep.Assistant){Narration.Pointer(ray,hit&&pressed);return true;}
             if(Step==TutorialStep.Welcome&&owner.ConnectionWizard.TryControlRect("tour-skip",out var skipRect)&&Hit(owner.ConnectionWizard.transform,skipRect,ray,out _)){if(pressed)Skip();return true;}
             if(Step==TutorialStep.Library||Step==TutorialStep.Go2){if(hit&&pressed)ResetGuidanceNarration();owner.ConnectionWizard.Pointer(hit?ray:default,hit&&pressed,hit&&held);if(hit&&pressed&&Step==TutorialStep.Go2){tutorialOwnsSource=true;Enter(TutorialStep.Preparing);}return true;}
             if(Step==TutorialStep.Play){owner.Timeline.Pointer(hit?ray:default,hit&&pressed,hit&&held);if(hit&&pressed)playRequested=true;return true;}
-            if(Step==TutorialStep.Costmap){owner.WorkspacePanels.Pointer(hit?ray:default,hit&&pressed,hit&&held);return true;}
+            if(Step==TutorialStep.AccumulatedMap){owner.WorkspacePanels.Pointer(hit?ray:default,hit&&pressed,hit&&held);return true;}
             if(Step==TutorialStep.Finish&&hit){var window=PanelWindowController.Windows.FirstOrDefault(w=>w.Standalone&&w.Target==owner.ConnectionWizard.transform);window?.Pointer(ray,pressed,held);}
             return true;
         }

@@ -1,6 +1,0 @@
-{
-  "source": "Original authored geometry; scripts/prepare-ipad-model.py",
-  "description": "iPad Pro 11-inch style enclosure with rear camera and LiDAR",
-  "output_sha256": "55aa265f164c45b68b68ce3c66e2b095077549d16b7fa186beba316adaa24d3b",
-  "vertices": 4320
-}

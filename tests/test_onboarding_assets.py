@@ -14,6 +14,19 @@ class OnboardingAssets(unittest.TestCase):
     def test_animated_surround_excerpt(self):
         provenance = json.loads((BRAND / 'go2-moving-intro-provenance.json').read_text())
         self.assertEqual((provenance['source_start_seconds'], provenance['duration_seconds'], provenance['fps']), (12, 6, 10))
+        self.assertEqual(provenance['source_manifest_sha256'], '4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334')
+        self.assertEqual(provenance['source_rrd_sha256'], 'bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760')
+        self.assertEqual(provenance['source_paths'], ['/world/prior_map', '/world/instantaneous_lidar'])
+        self.assertEqual(provenance['frame_count'], 60)
+        data=(BRAND / 'go2-moving-intro.bytes').read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(), provenance['output_sha256'])
+        self.assertEqual(provenance['output_sha256'], '0d1190e7900969e1aa7aade75787442c6d3dd2b3fee802ad2321f3bcc0d0c4a3')
+        targets=[row['target_ns'] for row in provenance['current_samples']]
+        self.assertEqual(len(targets),60)
+        self.assertEqual(targets[0],1778055591584232192)
+        self.assertEqual(targets[-1]-targets[0],5_900_000_000)
+        self.assertTrue(all(b-a==100_000_000 for a,b in zip(targets,targets[1:])))
+
         hashes = set()
         with (BRAND / 'go2-moving-intro.bytes').open('rb') as stream:
             magic, frames = struct.unpack('<II', stream.read(8))
@@ -30,7 +43,7 @@ class OnboardingAssets(unittest.TestCase):
                     self.assertTrue(all(math.isfinite(v) for v in (x, y, z)))
                     if y > .25 and .4 < math.hypot(x, z) < 8:
                         sectors[min(7, int((math.atan2(x, z) + math.pi) / (math.pi / 4)))] += 1
-                self.assertGreater(min(sectors), 100, sectors)
+                self.assertGreater(min(sectors), 1000, sectors)
                 hashes.add(hashlib.sha256(vertices + colors).digest())
             self.assertFalse(stream.read(1))
         self.assertGreater(len(hashes), 20, 'Excerpt must animate authentic changing scans; repeated source samples are valid')
@@ -49,8 +62,27 @@ class OnboardingAssets(unittest.TestCase):
                     visible+=1;cells.add((int((x/z/(.625*4/3)+1)*20),int((y/z/.625+1)*15)))
                     depth[0 if z<1.5 else 1 if z<3 else 2]+=1
             self.assertGreater(visible,5000,frame)
-            self.assertGreater(len(cells),300,frame)
-            self.assertGreater(min(depth),250,frame)
+            self.assertGreater(len(cells),500,frame)
+            # This Hong Kong observer has fewer near points than the former apartment.
+            # Keep all three depth layers populated without modifying source geometry.
+            self.assertGreater(min(depth),200,frame)
+
+    def test_second_excerpt_uses_pandaset_and_no_old_arkit_data_remains(self):
+        self.assertFalse(list(BRAND.glob('arkit-scenes-intro*')))
+        provenance=json.loads((BRAND/'pandaset-intro-provenance.json').read_text())
+        self.assertEqual(provenance['source_manifest_sha256'],'9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8')
+        self.assertEqual(provenance['source_rrd_sha256'],'a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f')
+        self.assertEqual((provenance['frame_count'],provenance['fps'],provenance['duration_seconds']),(1,0,0))
+        data=(BRAND/'pandaset-intro.bytes').read_bytes()
+        self.assertEqual(hashlib.sha256(data).hexdigest(),provenance['output_sha256'])
+        magic,frames,count,indices=struct.unpack_from('<IIII',data)
+        self.assertEqual((magic,frames,count,indices),(0x31525854,1,40000,0))
+        self.assertEqual(len(data),16+count*16)
+        points=list(struct.iter_unpack('<fff',data[16:16+count*12]))
+        self.assertTrue(all(math.isfinite(v) for point in points for v in point))
+        spans=[max(p[axis] for p in points)-min(p[axis] for p in points) for axis in range(3)]
+        self.assertAlmostEqual(max(spans),.32,places=6)
+        self.assertGreater(sum(span>.1 for span in spans),1)
 
     def test_individually_revealed_startup_points(self):
         data = (BRAND / 'StartupPoints.bytes').read_bytes()
@@ -63,7 +95,7 @@ class OnboardingAssets(unittest.TestCase):
 
     def test_document_illustration_cutouts(self):
         import zlib
-        for name in ('Go2RobotIllustration','arkit-scenesIllustration','urdfIllustration','dicom-mriIllustration'):
+        for name in ('Go2RobotIllustration',):
             data=(BRAND/(name+'.png')).read_bytes()
             self.assertEqual(data[:8],b'\x89PNG\r\n\x1a\n')
             width,height,depth,kind=struct.unpack_from('>IIBB',data,16)

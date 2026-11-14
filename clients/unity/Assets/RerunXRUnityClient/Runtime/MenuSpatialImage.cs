@@ -6,16 +6,16 @@ using UnityEngine.UI;
 
 namespace RerunXR.Presentation
 {
-    /// <summary>Curated RGB-D photographs in the existing UI aperture. Never alters the source texture or hit geometry.</summary>
+    /// <summary>Curated source illustrations with matched baked depth in the existing UI aperture. Never alters the source texture or hit geometry.</summary>
     [DisallowMultipleComponent]
     public sealed class MenuSpatialImage : MonoBehaviour
     {
         [Serializable] sealed class Catalog { public Profile[] images; }
         [Serializable] sealed class Profile
         {
-            public string source_resource,depth_resource;
+            public string source_resource,presentation_resource,depth_resource;
             public float max_depth_metres;
-            [NonSerialized] public Texture2D source,depth;
+            [NonSerialized] public Texture2D source,presentation,depth;
         }
         sealed class MenuReference {public Vector3 Eye;}
         static readonly ConditionalWeakTable<Transform,MenuReference> references=new ConditionalWeakTable<Transform,MenuReference>();
@@ -34,11 +34,14 @@ namespace RerunXR.Presentation
             if(catalog?.images==null)return;
             foreach(var entry in catalog.images){
                 if(entry.source==null)entry.source=Resources.Load<Texture2D>(entry.source_resource);
-                if(target.texture!=entry.source)continue;
+                if(entry.presentation==null&&!string.IsNullOrEmpty(entry.presentation_resource))entry.presentation=Resources.Load<Texture2D>(entry.presentation_resource);
+                if(!string.IsNullOrEmpty(entry.presentation_resource)&&entry.presentation==null)continue;
+                if(target.texture!=entry.source&&target.texture!=entry.presentation)continue;
                 if(entry.depth==null)entry.depth=Resources.Load<Texture2D>(entry.depth_resource);
                 if(entry.depth==null)return;
                 var shader=Resources.Load<Shader>("MenuSpatialImage");if(shader==null||!shader.isSupported)return;
                 var effect=target.GetComponent<MenuSpatialImage>()??target.gameObject.AddComponent<MenuSpatialImage>();
+                if(entry.presentation!=null)target.texture=entry.presentation;
                 effect.image=target;effect.profile=entry;effect.reducedMotion=reduced;
                 if(effect.owned==null){effect.owned=new Material(shader);var owner=target.GetComponent<OwnedUiMaterial>()??target.gameObject.AddComponent<OwnedUiMaterial>();owner.Value=effect.owned;}
                 effect.owned.SetTexture("_DepthTex",entry.depth);target.material=effect.owned;return;

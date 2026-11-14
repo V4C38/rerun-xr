@@ -1,0 +1,192 @@
+{
+  "schema": 1,
+  "source_date": "2026-11-13",
+  "hard_apk_limit_bytes": 599000000,
+  "baseline_apk_bytes": 130731056,
+  "portable_allowance_bytes": 10000000,
+  "retirement_after": "replacement_library_integrated_and_validated",
+  "recordings": [
+    {
+      "id": "hongkong",
+      "title": "Go2 / Hong Kong office",
+      "source_url": "https://github.com/dimensionalOS/dimos/pull/1991",
+      "reference_url": "https://github.com/dimensionalOS/dimos/blob/main/LICENSE",
+      "budget_bytes": 35000000,
+      "labels": [
+        {
+          "text": "Unitree Go2",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Accumulated LiDAR map",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "Apache-2.0 repository; data coverage unresolved",
+      "distribution_status": "needs_review",
+      "known_blocker": "Source preview verified; recording-specific imagery/data redistribution rights unresolved. Native trajectory adapter unavailable."
+    },
+    {
+      "id": "aist",
+      "title": "AIST / large-towel folding",
+      "source_url": "https://aistairc.github.io/aist_bimanip_site/dataset.html",
+      "reference_url": "https://aistairc.github.io/aist_bimanip_site/",
+      "budget_bytes": 12000000,
+      "labels": [
+        {
+          "text": "Left gripper",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Right gripper",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Towel",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "CC BY 4.0 declaration on official task site",
+      "distribution_status": "license_documentation_required",
+      "known_blocker": "Prepared source RGB and qpos verified. Depth-shaped uint8 arrays lack metric scale/calibration. Continuous cloth/gripper anchors unavailable."
+    },
+    {
+      "id": "panda",
+      "title": "PandaSet / street sensor fusion",
+      "source_url": "https://github.com/scaleapi/pandaset-devkit",
+      "reference_url": "https://huggingface.co/datasets/georghess/pandaset/tree/e2e123aea3b3132c67f4b395ec6120f63e190271",
+      "budget_bytes": 111000000,
+      "labels": [
+        {
+          "text": "Recording vehicle",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Selected tracked object",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "CC BY 4.0 + original Dataset Terms",
+      "distribution_status": "license_documentation_required",
+      "known_blocker": "Scene 001 source/package/archive verified. Initial camera-only prefix should be skipped for presentation. UUID inspection available; individual instance highlight unavailable."
+    },
+    {
+      "id": "hocap",
+      "title": "HO-Cap / hand-object interaction",
+      "source_url": "https://irvlutd.github.io/HOCap/",
+      "reference_url": "https://github.com/rerun-io/examples-monorepo/blob/main/packages/dataforge/docs/hocap.md",
+      "budget_bytes": 150000000,
+      "labels": [
+        {
+          "text": "Left hand",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Right hand",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Active object",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "CC BY 4.0 in current publisher release",
+      "distribution_status": "license_documentation_required",
+      "known_blocker": "Annotated RGB-only package and six-stream source semantic/mobile companion verified. Frame cadence is presentation-derived. Pixel-mask queries, 2D annotation rendering and runtime label anchors remain unqualified. No MANO assets included."
+    },
+    {
+      "id": "mri",
+      "title": "MRI / defaced OpenNeuro",
+      "source_url": "https://raw.githubusercontent.com/OpenNeuroDatasets/ds000114/master/dataset_description.json",
+      "reference_url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3641991/",
+      "budget_bytes": 7000000,
+      "labels": [
+        {
+          "text": "Structural MRI",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Selected anatomical region",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "CC0; cite Gorgolewski et al. and dataset DOI",
+      "distribution_status": "license_documentation_required",
+      "known_blocker": "Defaced CC0 source, original voxel narrowing and independent three-slice queries verified. No anatomy inference produced; no diagnostic claims."
+    },
+    {
+      "id": "mid360",
+      "title": "Mid360 / denser Go2 navigation",
+      "source_url": "https://github.com/dimensionalOS/dimos/blob/main/dimos/mapping/relocalization/lidar/tune.md",
+      "reference_url": "https://github.com/dimensionalOS/dimos/pull/2811",
+      "budget_bytes": 0,
+      "labels": [
+        {
+          "text": "LiDAR sensor",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Accumulated map",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "Dataset-specific coverage unresolved",
+      "distribution_status": "needs_review",
+      "known_blocker": "Direct request and official Git LFS batch both report missing source. Zero allocation while blocked; any later recovery requires rebudgeting."
+    },
+    {
+      "id": "mast3r",
+      "title": "MASt3R-SLAM / evolving reconstruction",
+      "source_url": "https://huggingface.co/datasets/pablovela5620/rrd-examples",
+      "reference_url": "https://rerun.io/examples/3d-reconstruction/mast3r_slam",
+      "budget_bytes": 7000000,
+      "labels": [
+        {
+          "text": "Estimated camera pose",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        },
+        {
+          "text": "Reconstructed scene",
+          "reference": null,
+          "anchor": null,
+          "status": "requires_source_binding"
+        }
+      ],
+      "source_license": "Recording source-data rights unestablished",
+      "distribution_status": "needs_review",
+      "known_blocker": "Bounded six-cloud preview passed 390 source checks under 1 GiB; archive roundtrip verified. Full originals preserved. Original input/output redistribution rights unresolved."
+    }
+  ],
+  "baseline_commit": "72b5dc58d6bdd8d63ae81afceb1bf404e58abfbb",
+  "budget_note": "Per-recording allocations include archives and companions. Mid360 excluded while missing; six archives measured. Global 10MB allowance preserves room for notices/additional metadata; actual APK must be measured after later integration."
+}

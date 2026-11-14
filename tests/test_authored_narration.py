@@ -34,7 +34,7 @@ class AuthoredNarrationTests(unittest.TestCase):
         chinese={r['id'][:-3] for r in self.catalogue['lines'] if r['language']=='zh'}
         self.assertEqual(english,chinese)
         self.assertLess(result['wav_bytes'], 16 * 1024 * 1024)
-        for example in ['go2-moving', 'aist', 'pandaset', 'hocap', 'openneuro-mri', 'mast3r-slam', 'local']:
+        for example in ['go2-moving', 'ur5-hanoi', 'nuscenes', 'hocap', 'openneuro-mri', 'mast3r-slam', 'local']:
             for kind in ['title', 'transition']:
                 self.assertIn('example.' + example + '.' + kind, {r['id'] for r in self.catalogue['lines']})
 

@@ -41,8 +41,9 @@ def main():
                     cases.append(dict(operation=operation, arguments=arguments, expected_error=error.code))
             for operation in ('catalog','coverage','measurement_streams','anatomy_regions'):
                 add(operation)
-            terms = {'go2-moving': ('Go2','机器狗'), 'aist': ('Overhead camera','俯视相机'), 'pandaset': ('Car','汽车'), 'hocap': ('Right hand','右手'), 'openneuro-mri': ('t1','磁共振'), 'mast3r-slam': ('Estimated camera pose','估计相机位姿')}[example]
+            terms = {'go2-moving': ('Go2','机器狗'), 'ur5-hanoi': ('RGB-D workbench','彩色深度工作台'), 'nuscenes': ('Car','汽车'), 'hocap': ('Right hand','右手'), 'openneuro-mri': ('t1','磁共振'), 'mast3r-slam': ('Estimated camera pose','估计相机位姿')}[example]
             for term in terms:add('search',dict(query=term,limit=8))
+            if example=='go2-moving':add('search',dict(query='Is 931 recorded camera calibration?',limit=8))
             catalog = store.catalog()
             for row in catalog['entities']:add('inspect',dict(ref=row['ref']))
             valid = []

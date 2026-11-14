@@ -41,8 +41,8 @@ impl ReplayProfile {
         );
         for (name, value) in self.rates.as_object().unwrap() {
             let maximum = match name.as_str() {
-                "points" | "images" => 10.,
-                "depth" | "graphs" | "geo" | "splats" | "video_transcoded" => 5.,
+                "points" | "images" | "depth" => 10.,
+                "graphs" | "geo" | "splats" | "video_transcoded" => 5.,
                 "meshes" | "volumes" => 2.,
                 "transforms" => 30.,
                 _ => anyhow::bail!("Unknown frozen rate: {name}"),
@@ -78,6 +78,17 @@ impl ReplayProfile {
                         | "volume_storage_bytes_per_voxel"
                 ),
                 "Unknown or network-only frozen budget: {name}"
+            );
+        }
+        if let Some(value) = self.budgets.get("max_depth_px") {
+            let maximum = if self.supports("typed_depth") {
+                rerun_xr_protocol::depth::MAX_SCALAR_DEPTH_PIXELS
+            } else {
+                rerun_xr_protocol::depth::MAX_DEPTH_PIXELS
+            };
+            ensure!(
+                value.as_u64().is_some_and(|pixels| pixels > 0 && pixels <= maximum as u64),
+                "Invalid frozen depth pixel budget"
             );
         }
         for (name, value) in self.resource_limits.as_object().unwrap() {
@@ -158,6 +169,65 @@ impl ReplayProfile {
     }
     pub fn supports(&self, feature: &str) -> bool {
         self.extensions.iter().any(|value| value == feature)
+    }
+}
+
+#[cfg(test)]
+mod profile_depth_tests {
+    use super::ReplayProfile;
+
+    fn default_profile() -> ReplayProfile {
+        serde_json::from_str(include_str!("../../../../profiles/pico-replay-v1.json"))
+            .expect("checked-in replay profile")
+    }
+
+    #[test]
+    fn offline_depth_can_match_ten_hertz_rgb_without_changing_defaults() {
+        let mut profile = default_profile();
+        assert_eq!(profile.rates["depth"], 5);
+        profile.rates["depth"] = 10.into();
+        profile.validate().expect("10 Hz frozen depth is admitted");
+        assert_eq!(default_profile().rates["depth"], 5);
+    }
+
+    #[test]
+    fn offline_depth_rejects_rates_above_ten_hertz() {
+        let mut profile = default_profile();
+        profile.rates["depth"] = 11.into();
+        let error = profile
+            .validate()
+            .expect_err("11 Hz exceeds offline depth admission");
+        assert!(error.to_string().contains("Invalid frozen rate: depth"));
+    }
+
+    #[test]
+    fn ten_hertz_depth_survives_the_frozen_profile_serialization_contract() {
+        let mut profile = default_profile();
+        profile.rates["depth"] = 10.into();
+        let encoded = serde_json::to_vec(&profile).expect("serialize profile");
+        let restored: ReplayProfile = serde_json::from_slice(&encoded).expect("read profile");
+        restored.validate().expect("round-trip admission");
+        assert_eq!(restored.rates["depth"], 10);
+        assert_eq!(restored.rates, profile.rates);
+    }
+    #[test]
+    fn full_depth_pixel_budget_is_offline_typed_only_and_defaults_stay_unchanged() {
+        let mut profile = default_profile();
+        assert_eq!(profile.budgets["max_depth_px"], 76_800);
+        profile.budgets["max_depth_px"] = 230_400.into();
+        profile.validate().expect("opt-in full scalar depth grid");
+        let encoded = serde_json::to_vec(&profile).unwrap();
+        let restored: ReplayProfile = serde_json::from_slice(&encoded).unwrap();
+        restored.validate().unwrap();
+        assert_eq!(restored.budgets["max_depth_px"], 230_400);
+        profile.budgets["max_depth_px"] = 230_401.into();
+        assert!(profile.validate().is_err());
+        profile.budgets["max_depth_px"] = 230_400.into();
+        profile.extensions.retain(|feature| feature != "typed_depth");
+        assert!(profile.validate().is_err());
+        profile.budgets["max_depth_px"] = 76_800.into();
+        assert!(profile.validate().is_ok());
+        assert_eq!(default_profile().budgets["max_depth_px"], 76_800);
     }
 }
 

@@ -110,7 +110,7 @@ namespace RerunXR.Client
             foreach (var name in new[] { "points", "images", "depth", "meshes", "splats", "volumes", "transforms", "video_transcoded", "graphs", "geo" })
             {
                 var value = snapshot.class_rates[name]; if (value == null) continue;
-                var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "depth" || name == "splats" || name == "graphs" || name=="geo" || name == "video_transcoded") ? 5 : 10;
+                var maximum = name == "transforms" ? 30 : (name == "meshes" || name=="volumes") ? 2 : (name == "splats" || name == "graphs" || name=="geo" || name == "video_transcoded") ? 5 : 10;
                 if (value.Type != JTokenType.Integer || !int.TryParse(value.ToString(Formatting.None), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cap) || cap < snapshot.min_rate || cap > maximum) throw new InvalidDataException("Invalid scene class rate");
                 caps[name] = cap;
             }

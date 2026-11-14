@@ -7,7 +7,7 @@ namespace RerunXR.Presentation
     /// <summary>Labels follow the exact local source, generation and currently presented payload.</summary>
     public sealed class RecordedSubjectAnnotation:MonoBehaviour
     {
-        sealed class Label {public RecordedLabelTarget Target;public FeatureAnnotation Annotation;public Vector3 Point;}
+        sealed class Label {public RecordedLabelTarget Target;public FeatureAnnotation Annotation;public Vector3 SourcePoint;public uint SourceView;}
         readonly List<Label> labels=new List<Label>();
         WorkspacePresenter owner;object source;long generation;string manifest;
         public bool IsFor(WorkspacePresenter presenter)=>owner==presenter&&ReferenceEquals(source,presenter.Session?.Recording)&&generation==presenter.Session?.SourceGeneration&&manifest==presenter.LocalPackageIdentity;
@@ -24,7 +24,8 @@ namespace RerunXR.Presentation
         }
         void Add(RecordedLabelTarget target){
             int index=labels.Count;var label=new Label{Target=target};var node=new GameObject("Recorded label "+target.Path);node.transform.SetParent(transform,false);label.Annotation=node.AddComponent<FeatureAnnotation>();label.Annotation.NarrateOnPresentation=false;
-            label.Annotation.Initialize(owner.view,owner.theme,target.Text,null,()=>label.Point,.009f,()=>owner.view.transform.right*(index%2==0?.10f:-.12f)+owner.view.transform.up*(.09f+index*.045f));
+            label.Annotation.Initialize(owner.view,owner.theme,target.Text,null,()=>owner.points.SceneMatrixFor(label.SourceView).MultiplyPoint3x4(label.SourcePoint),.009f,()=>owner.view.transform.right*(index%2==0?.10f:-.12f)+owner.view.transform.up*(.09f+index*.045f));
+            label.Annotation.VisualScale=target.Compact?.7f:1f;label.Annotation.MaximumLeaderWorldLength=target.Compact?.03f:float.PositiveInfinity;
             label.Annotation.Show();node.SetActive(false);labels.Add(label);
         }
         void RefreshSelectedObject(){
@@ -37,7 +38,15 @@ namespace RerunXR.Presentation
             if(owner==null||!IsFor(owner)){gameObject.SetActive(false);Destroy(gameObject);return;}
             if(owner.ActiveExampleId=="hocap")RefreshSelectedObject();
             bool visible=owner.Ready&&owner.motion.requested&&owner.motion.ContentReady&&!owner.motion.OpeningHeld&&!owner.motion.MenuSuspended&&owner.motion.MenuVisibility>=.999f&&owner.ConnectionWizard?.PresentationOpen!=true;
-            foreach(var label in labels){bool have=visible&&owner.TryRecordedLabelAnchor(label.Target,out label.Point,out _);label.Annotation.gameObject.SetActive(have);}
+            foreach(var label in labels){
+                bool have=false;
+                if(visible&&owner.TryRecordedLabelAnchor(label.Target,out var world,out var view)){
+                    // Resolve source identity/cursor here; rendering only recomposes the accepted
+                    // source point through the latest presented workspace/view transform.
+                    label.SourceView=view;label.SourcePoint=owner.points.SceneMatrixFor(view).inverse.MultiplyPoint3x4(world);have=true;
+                }
+                label.Annotation.gameObject.SetActive(have);
+            }
         }
         void OnDestroy(){UiLocalization.Changed-=LanguageChanged;}
     }

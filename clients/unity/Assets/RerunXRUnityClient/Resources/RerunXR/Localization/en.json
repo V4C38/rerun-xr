@@ -576,5 +576,10 @@
   "No recording-specific notice was supplied.": "No recording-specific notice was supplied.",
   "Open source": "Open source",
   "Open licence": "Open licence",
-  "The assistant model provider is unavailable in this build.": "The assistant model provider is unavailable in this build."
+  "The assistant model provider is unavailable in this build.": "The assistant model provider is unavailable in this build.",
+  "Reset slices": "Reset slices",
+  "Model credits": "Model credits",
+  "Source SHA-256: ": "Source SHA-256: ",
+  "UR5e · RGB-D manipulation": "UR5e · RGB-D manipulation",
+  "nuScenes · Street sensors": "nuScenes · Street sensors"
 }

@@ -32,8 +32,8 @@ Shader "RerunXR/Depth"
                 UNITY_SETUP_INSTANCE_ID(input);
                 Output o = (Output)0; UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o); InitIndirectDrawArgs(0);
                 uint vertex = GetIndirectVertexID_Base(input.vertex);
-                uint q=vertex/6, n=DepthCount();
-                uint pixel=q*(n/_Samples)+q*(n%_Samples)/_Samples;
+                uint q=vertex/6;
+                uint pixel=DepthSamplePixel(q,_Samples);
                 float z = DepthValue(pixel);
                 if (!(z > 0) || !isfinite(z)) { o.position=float4(0,0,0,1); return o; }
                 float3 world = mul(_Scene,float4(BackprojectDepth(pixel,z),1)).xyz;
@@ -56,6 +56,7 @@ Shader "RerunXR/Depth"
             float4 Frag(Output input) : SV_Target
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); RerunClipCircle(input.world); float r2=dot(input.uv,input.uv); clip(1-r2);
+                float coverage=saturate((1-r2)/max(fwidth(r2),1e-6));
                 float4 color = input.color;
                 if (_Registered > 0.5)
                 {
@@ -63,7 +64,7 @@ Shader "RerunXR/Depth"
                     color = float4(texel.rgb, texel.a);
                 }
                 clip(color.a-0.000001);
-                return float4(color.rgb,color.a*_Opacity);
+                return float4(color.rgb,color.a*_Opacity*coverage);
             }
             ENDHLSL
         }

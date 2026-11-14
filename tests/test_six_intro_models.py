@@ -1,4 +1,4 @@
-"""Original intro geometry and semantic feature placement stay bounded/reproducible."""
+"""Sourced intro geometry remains bounded and keeps smooth normals/provenance."""
 import hashlib
 import importlib.util
 import json
@@ -10,29 +10,23 @@ ROOT=Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('six_intro_models',ROOT/'scripts/prepare-six-intro-models.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class OriginalIntroModelTests(unittest.TestCase):
- def test_baked_assets_match_original_builder_and_feature_bounds(self):
+ def test_sourced_assets_have_bounded_indexed_meshes_and_locked_provenance(self):
   folder=ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand'
-  expected={'BimanualRig','SensorVehicle','HandCaptureRig','ReconstructionCamera'}
-  models=list(m.models());self.assertEqual({x[0] for x in models},expected)
-  with tempfile.TemporaryDirectory() as scratch:
-   for name,model,features in models:
-    generated=Path(scratch)/(name+'.bytes');model.save(generated,features)
-    raw=(folder/(name+'.bytes')).read_bytes();self.assertEqual(raw,generated.read_bytes())
-    magic,version,n,indices=struct.unpack_from('<4I',raw);self.assertEqual((magic,version),(0x31525854,1));self.assertEqual(n,indices);self.assertLess(n,600000);self.assertEqual(len(raw),16+20*n)
-    vertices=list(struct.iter_unpack('<3f',raw[16:16+12*n]));self.assertTrue(all(abs(v)<1 for p in vertices for v in p))
-    self.assertEqual(list(struct.unpack_from('<'+'I'*n,raw,16+16*n)),list(range(n)))
-    self.assertEqual(len(features),2)
-    lo=[min(p[i] for p in vertices) for i in range(3)];hi=[max(p[i] for p in vertices) for i in range(3)]
-    for feature in features.values():
-     for i in range(3):self.assertGreaterEqual(feature[i],lo[i]-.001);self.assertLessEqual(feature[i],hi[i]+.001)
-    provenance=json.loads((folder/(name+'-provenance.json')).read_text());self.assertEqual(provenance['output_sha256'],hashlib.sha256(raw).hexdigest());self.assertIn('not recording calibration',provenance['presentation'])
+  for name in ['BimanualRig','SensorVehicle','HandCaptureRig','ReconstructionCamera']:
+   raw=(folder/(name+'.bytes')).read_bytes();magic,version,n,count=struct.unpack_from('<4I',raw)
+   self.assertEqual((magic,version),(0x32525854,2));self.assertGreater(n,1000);self.assertLessEqual(n,600000);self.assertEqual(count%3,0);self.assertLessEqual(count,1800000);self.assertEqual(len(raw),16+28*n+4*count)
+   vertices=list(struct.iter_unpack('<3f',raw[16:16+12*n]));self.assertTrue(all(abs(v)<1 for p in vertices for v in p))
+   normals=list(struct.iter_unpack('<3f',raw[16+12*n:16+24*n]));self.assertTrue(all(abs(sum(c*c for c in normal)-1)<.001 for normal in normals))
+   indices=struct.unpack_from('<'+'I'*count,raw,16+28*n);self.assertLess(max(indices),n)
+   provenance=json.loads((folder/(name+'-provenance.json')).read_text());self.assertEqual(provenance['output_sha256'],hashlib.sha256(raw).hexdigest());self.assertIn('source_sha256',provenance);self.assertEqual(provenance['license'],{'BimanualRig':'BSD-3-Clause AND BSD-2-Clause','HandCaptureRig':'CC-BY-3.0','ReconstructionCamera':'CC0-1.0','SensorVehicle':'CC-BY-4.0'}[name]);self.assertNotIn('Original authored geometry',provenance['source']);self.assertTrue((folder/(name+'-LICENSE.txt')).is_file())
+   self.assertEqual(provenance['vertices'],n);self.assertEqual(provenance['triangles'],count//3)
  def test_six_profiles_have_matching_narration_in_both_languages(self):
   source=(ROOT/'clients/unity/Assets/RerunXRUnityClient/Runtime/ExampleIntroduction.cs').read_text()
   catalogue=json.loads((ROOT/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Narration/Catalogue.json').read_text())
   lines={x['id']:x for x in catalogue['lines']}
   self.assertEqual(len(lines),len(catalogue['lines']))
   self.assertEqual(len({(x['language'],x['text']) for x in lines.values()}),len(lines))
-  for id in ['go2-moving','aist','pandaset','hocap','openneuro-mri','mast3r-slam']:
+  for id in ['go2-moving','ur5-hanoi','nuscenes','hocap','openneuro-mri','mast3r-slam']:
    self.assertIn('case "'+id+'":',source)
    for kind in ['title','transition']:
     for locale in ['', '.zh']:

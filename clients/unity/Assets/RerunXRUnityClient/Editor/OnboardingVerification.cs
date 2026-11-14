@@ -23,7 +23,7 @@ namespace RerunXR.Spikes.Editor
         static string skippedCue,interruptedMapCue;
         static bool offlineAudio;
         static Task reopenTask,focusedPlaybackTask;static long reopenDeadline,focusedDeadline,focusedPlaybackCursor,focusedRenderStart;static bool focusedSetupFinished;static double focusedPlaybackStarted;static readonly JArray focusedMotionReceipts=new JArray();static double reopenStarted;static int reopenIndex;static long titleRevision,transitionRevision,completionBefore;
-        static readonly string[] reopenSources={"go2-moving","go2-moving","aist","pandaset","hocap","openneuro-mri","mast3r-slam","go2-moving"};static readonly JArray reopenReceipts=new JArray();
+        static readonly string[] reopenSources={"go2-moving","go2-moving","ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam","go2-moving"};static readonly JArray reopenReceipts=new JArray();
         static string ScreenCue(NarrativeScreen screen,long revision)=>"screen:"+screen.GetInstanceID()+":"+revision;
         static bool StaticFocusedSource(WorkspacePresenter presenter){var timeline=presenter.Session.ActiveTimeline;return timeline.IsNavigation||timeline.Bounds.Start==timeline.Bounds.End;}
         static async Task PrepareFocusedPlayback(WorkspacePresenter presenter){await presenter.Session.SetPlayingAsync(false,CancellationToken.None);if(StaticFocusedSource(presenter))return;await presenter.Session.SeekAsync(presenter.Session.ActiveTimeline.name,presenter.Session.ActiveTimeline.Bounds.AtFraction(.25),CancellationToken.None,false);await presenter.Session.SetPlayingAsync(true,CancellationToken.None);}
@@ -137,11 +137,11 @@ namespace RerunXR.Spikes.Editor
                     if(focusedPlaybackTask!=null){if(!focusedPlaybackTask.IsCompleted)return;focusedPlaybackTask.GetAwaiter().GetResult();focusedPlaybackTask=null;focusedSetupFinished=true;focusedPlaybackCursor=p.Session.Timeline.Current.t;focusedPlaybackStarted=now;focusedRenderStart=p.GetComponent<VerificationRenderPump>().RenderedFrames;}
                     bool staticScene=StaticFocusedSource(p);
                     if(now-focusedPlaybackStarted<1.25||p.GetComponent<VerificationRenderPump>().RenderedFrames<=focusedRenderStart||!staticScene&&p.Session.Timeline.Current.t<=focusedPlaybackCursor)return;
-                    var identity=ReopenSourceAt(reopenIndex);int expectedCameras=identity=="go2-moving"?1:identity=="mast3r-slam"?2:identity=="openneuro-mri"?0:3;
+                    var identity=ReopenSourceAt(reopenIndex);int expectedCameras=identity=="go2-moving"?1:identity=="ur5-hanoi"||identity=="mast3r-slam"?2:identity=="openneuro-mri"?0:3;
                     Need(p.Ready&&p.motion.ContentReady&&p.RecordedCanvases.CanvasCount==expectedCameras,"focused replay did not deliver its expected camera panels: "+identity);
                     if(identity=="go2-moving")Need(p.Session.Scene.Representations.Any(e=>(string)e.Parameters["entity_path"]=="/world/instantaneous_lidar"),"focused playback has no current LiDAR");
                     if(identity=="openneuro-mri")Need(p.TensorPanels.Count()==3&&p.volumes.Visible.Count()==1,"focused MRI did not stage its original volume and three slices");
-                    if(identity!="aist"&&identity!="openneuro-mri"&&p.points.LastDrawPairs<=0)return;
+                    if(identity!="ur5-hanoi"&&identity!="openneuro-mri"&&p.points.LastDrawPairs<=0)return;
                     SixRecordingProof.RequireBound(p,identity);Capture(p,"repeat-moving-"+reopenIndex);
                     bool hidMap=false;
                     if(identity=="go2-moving"){

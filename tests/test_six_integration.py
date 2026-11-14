@@ -8,6 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('six_integration',Path(__file__).parents[1]/'scripts/integrate-selection.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
@@ -39,6 +40,27 @@ class IntegrationQualificationTests(unittest.TestCase):
   self.assertFalse(m.qualification(self.entry,self.proof,self.rights,self.portable)['distribution_cleared'])
 
 class SpatialFitFrameTests(unittest.TestCase):
+ def depth_fixture(self,root,entities):
+  (root/'blobs').mkdir();(root/'timelines/0000').mkdir(parents=True)
+  m.write(root/'blobs/directory.json',dict(pages=[]));m.write(root/'manifest.json',dict(files=[]))
+  for index,batch in enumerate(entities):(root/f'timelines/0000/state-{index:04d}.pack').write_text(json.dumps(dict(scene=dict(entities=batch))))
+ def test_depth_root_bounds_cover_history_and_frames_without_reapplying_camera(self):
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td)
+   camera=[0,1,0,-1,0,0,0,0,1,100,200,300]
+   self.depth_fixture(root,[[dict(kind='depth',params=dict(bounds_min=[1,2,3],bounds_max=[4,5,6],root_from_rdf=camera))],
+    [dict(kind='depth',params=dict(depth_samples=[dict(projection=dict(bounds_min=[-3,0,2],bounds_max=[2,9,8],root_from_rdf=camera)),dict(projection=dict(bounds_min=[1000,1000,1000],bounds_max=[1000,1000,1000]))]))]])
+   result=m.spatial_fit(root,'a'*64)
+   self.assertEqual(result['bounds_min'],[-3,0,2]);self.assertEqual(result['bounds_max'],[4,9,8])
+   self.assertEqual(result['coordinate_frame'],'recording_root')
+ def test_invalid_depth_bounds_are_rejected_and_empty_depth_has_no_fit(self):
+  for lo,hi in [([0,0,0],[1,float('nan'),1]),([2,0,0],[1,1,1]),([True,0,0],[1,1,1]),([0,0],[1,1,1])]:
+   with self.subTest(lo=lo,hi=hi),tempfile.TemporaryDirectory() as td:
+    root=Path(td);self.depth_fixture(root,[[dict(kind='depth',params=dict(bounds_min=lo,bounds_max=hi))]])
+    with self.assertRaisesRegex(ValueError,'depth extent'):m.spatial_fit(root,'a'*64)
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);self.depth_fixture(root,[[dict(kind='depth',params=dict(bounds_min=[1,2,3],bounds_max=[1,2,3]))]])
+   self.assertIsNone(m.spatial_fit(root,'a'*64))
  def test_bounds_are_recording_root_before_view_pose_or_recorded_rdf_axes(self):
   import struct
   with tempfile.TemporaryDirectory() as td:
@@ -53,14 +75,37 @@ class SpatialFitFrameTests(unittest.TestCase):
    result=m.spatial_fit(root,'a'*64)
    self.assertEqual(result['coordinate_frame'],'recording_root');self.assertEqual(result['bounds_min'],[5,21,33]);self.assertEqual(result['bounds_max'],[8,24,36]);self.assertEqual(result['placements'],1)
    self.assertIn('before view_from_root',result['frame_description']);self.assertIn('no gravity',result['frame_description'])
+   m.write(root/'timelines/0000/state-0001.pack',dict(replace_entities=[dict(kind='depth',params=dict(bounds_min=[-1,-2,-3],bounds_max=[1,1,1],root_from_rdf=[1,0,0,0,1,0,0,0,1,1000,2000,3000]))]))
+   combined=m.spatial_fit(root,'a'*64)
+   self.assertEqual(combined['bounds_min'],[-1,-2,-3]);self.assertEqual(combined['bounds_max'],[8,24,36])
 
 class InitialOffsetTests(unittest.TestCase):
+ def test_exact_zero_cursor_preserves_negative_camera_preroll(self):
+  clock=dict(time_type='temporal')
+  self.assertEqual(m.authored_initial_cursor(dict(initial_cursor='0'),-25516987,103272745850,clock),'0')
+  for row in (dict(initial_cursor=0),dict(initial_cursor='00'),dict(initial_cursor='-1',initial_offset_seconds=.1),dict(initial_cursor='104000000000')):
+   with self.subTest(row=row),self.assertRaises(ValueError):m.authored_initial_cursor(row,-25516987,103272745850,clock)
  def test_exact_large_source_clock_and_invalid_offsets(self):
   start=1778055579584232192;clock=dict(time_type='temporal')
   self.assertEqual(m.initial_cursor(start,start+1000000000,clock,.04),'1778055579624232192')
   for invalid in (-.1,2,True,float('nan'),.0000000001):
    with self.assertRaises(ValueError):m.initial_cursor(start,start+1000000000,clock,invalid)
   with self.assertRaises(ValueError):m.initial_cursor(0,100,dict(time_type='sequence'),.04)
+
+class ReviewedFloorAlignmentTests(unittest.TestCase):
+ def test_only_bound_reviewed_source_transform_is_embedded(self):
+  source='70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52'
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);descriptor=root/'floor.json'
+   value=dict(schema=1,source_sha256=source,coordinate_frame='unity_after_view_axes',rotation_xyzw=[0,0,0,1],floor_height=-1.4770775802575926,source_view_origin='/world',source_view_from_root=[1,0,0,0,1,0,0,0,1,0,0,0],evidence=dict(package='/private/source/evidence'))
+   m.write(descriptor,value);row=dict(id='mast3r-slam',floor_alignment_descriptor='floor.json',floor_alignment_sha256=m.digest(descriptor))
+   result=m.reviewed_floor_alignment(row,source,root)
+   self.assertEqual(result['coordinate_frame'],'unity_after_view_axes');self.assertNotIn('evidence',result)
+   with self.assertRaisesRegex(ValueError,'Unqualified source'):m.reviewed_floor_alignment(row,'a'*64,root)
+   value['rotation_xyzw']=[0,0,0,2];m.write(descriptor,value)
+   with self.assertRaisesRegex(ValueError,'evidence differs'):m.reviewed_floor_alignment(row,source,root)
+   row['floor_alignment_sha256']=m.digest(descriptor)
+   with self.assertRaisesRegex(ValueError,'Invalid reviewed'):m.reviewed_floor_alignment(row,source,root)
 
 class SourceAnchorBindingTests(unittest.TestCase):
  def test_matching_pose_resource_is_hashed_and_stale_bindings_fail(self):
@@ -72,6 +117,34 @@ class SourceAnchorBindingTests(unittest.TestCase):
    for key in ('source_sha256','replay_manifest_sha256','store_id'):
     changed=copy.deepcopy(value);changed['binding'][key]='wrong';path.write_text(json.dumps(changed))
     with self.assertRaisesRegex(ValueError,'binding differs'):m.anchor_descriptor(root,entry,'store')
+
+class HeroCreditBindingTests(unittest.TestCase):
+ def setUp(self):
+  self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup);self.root=Path(self.temp.name)
+  self.handoff=self.root/'handoff';self.handoff.mkdir()
+  self.assets=self.root/'clients/unity/Assets/StreamingAssets/RerunXRExamples'
+  self.model=self.root/'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/SensorVehicle.bytes';self.model.parent.mkdir(parents=True);self.model.write_bytes(b'independently qualified real vehicle mesh')
+  self.notice=self.handoff/'car.json';m.write(self.notice,dict(title='Vehicle model',creator='Original artist',license='CC BY 4.0',license_url='https://creativecommons.org/licenses/by/4.0/',source_url='https://example.org/original-model',changes='Simplified and rescaled',original_publisher_notice='Exact original model attribution'))
+  self.grant=dict(id='hero-car',recording_ids=['nuscenes'],source_sha256='a'*64,output_sha256=m.digest(self.model),resource='RerunXR/Brand/SensorVehicle',notice_file='car.json',evidence_sha256=m.digest(self.notice),distribution_cleared=True)
+ def credits(self):return m.asset_credit_rows(dict(assets=[self.grant]),self.handoff,self.assets,lambda path:None,[dict(id='nuscenes')],self.root)
+ def test_asset_notice_is_bound_to_actual_packaged_model_and_recording_links(self):
+  credits,files=self.credits()
+  self.assertEqual(credits[0]['original_notice_text'],'Exact original model attribution')
+  self.assertEqual(credits[0]['recording_ids'],['nuscenes']);self.assertEqual(credits[0]['output_sha256'],m.digest(self.model))
+  self.assertEqual(files[0]['path'],'notices/hero-car/car.json')
+  self.assertEqual(m.digest(self.assets/files[0]['path']),m.digest(self.notice))
+ def test_changed_model_or_notice_cannot_reuse_asset_grant(self):
+  self.model.write_bytes(b'changed mesh')
+  with self.assertRaisesRegex(ValueError,'output binding differs'):self.credits()
+  self.grant['output_sha256']=m.digest(self.model);self.notice.write_text('modified notice')
+  with self.assertRaisesRegex(ValueError,'copyright evidence changed'):self.credits()
+ def test_unknown_recording_or_unsafe_resource_and_notice_paths_fail(self):
+  self.grant['recording_ids']=['pandaset']
+  with self.assertRaisesRegex(ValueError,'coverage differs'):self.credits()
+  self.grant['recording_ids']=['nuscenes'];self.grant['resource']='../SensorVehicle'
+  with self.assertRaisesRegex(ValueError,'asset resource'):self.credits()
+  self.grant['resource']='RerunXR/Brand/SensorVehicle';self.grant['notice_file']='../car.json'
+  with self.assertRaisesRegex(ValueError,'Unsafe rights'):self.credits()
 
 class ExistingDerivativeReceiptTests(unittest.TestCase):
  def test_existing_derivative_without_exact_native_receipt_is_not_promoted(self):
@@ -100,15 +173,25 @@ class GeneratedAssetRetirementTests(unittest.TestCase):
    portable=json.dumps(dict(recording_id=ident,binding=dict(source_sha256='a'*64))).encode();(self.knowledge/(ident+'.json')).write_bytes(portable)
    semantic=dict(example_id=ident,recording_id=ident,binding=dict(source_sha256='a'*64),semantic_revision='b'*64,sha256=hashlib.sha256(portable).hexdigest(),bytes=len(portable));self.semantics[ident]=semantic
    registered.append(dict(**semantic,resource='RerunXR/AssistantKnowledge/'+ident))
-   self.entries.append(dict(id=ident,archive_file=archive_file,archive_bytes=len(archive),archive_sha256=hashlib.sha256(archive).hexdigest()))
+   self.entries.append(dict(id=ident,archive_file=archive_file,archive_bytes=len(archive),archive_sha256=hashlib.sha256(archive).hexdigest(),runtime_qualification=dict(runtime_qualified=True,checks={check:True for check in m.CHECKS})))
   m.write(self.knowledge/'Registry.json',dict(format='rerun-xr-local-knowledge/1',recordings=registered))
   m.write(self.assets/'data-notices.json',dict(recordings=[dict(id=i) for i in m.IDS],files=[]));(self.resources/'DataCredits.json').write_bytes((self.assets/'data-notices.json').read_bytes())
   m.write(self.resources/'index.json',dict(schema=1,recordings=self.entries,data_notices_sha256=m.digest(self.assets/'data-notices.json')));(self.assets/'index.json').write_bytes((self.resources/'index.json').read_bytes())
   self.obsolete=[]
-  for ident in ('arkit-scenes','urdf','dicom-mri'):
+  for ident in ('arkit-scenes','urdf','dicom-mri','aist','pandaset'):
    for directory,suffix in ((self.assets,'.rxba.zst'),(self.knowledge,'.json')):
     for meta in ('','.meta'):
      path=directory/(ident+suffix+meta);path.write_text('old generated content');self.obsolete.append(path)
+  for ident in ('aist','pandaset'):
+   for suffix in ('.png','.png.meta','-anchors.json','-anchors.json.meta','.provenance.json','.provenance.json.meta'):
+    path=self.resources/(ident+suffix);path.write_text('old source artwork/anchor');self.obsolete.append(path)
+   for folder in ('MenuIllustrations','MenuDepth'):
+    directory=self.resources.parent/folder;directory.mkdir(exist_ok=True)
+    for suffix in ('.png','.png.meta','.json','.json.meta','.depth','.depth.meta'):
+     path=directory/(ident+suffix);path.write_text('old source illustration/depth');self.obsolete.append(path)
+   brand=self.resources.parent/'Brand';brand.mkdir(exist_ok=True)
+   for suffix in ('-intro.bytes','-intro.bytes.meta','-intro-provenance.json','-intro-provenance.json.meta'):
+    path=brand/(ident+suffix);path.write_text('old recorded source intro');self.obsolete.append(path)
   for suffix in ('','.meta'):
    path=self.assets/('go2-moving.zip'+suffix);path.write_text('old generated zip');self.obsolete.append(path)
   self.custom=self.assets/'my-import.rxba.zst';self.custom.write_text('preserve custom import')
@@ -123,6 +206,17 @@ class GeneratedAssetRetirementTests(unittest.TestCase):
   (self.assets/self.entries[-1]['archive_file']).write_bytes(b'changed')
   with self.assertRaisesRegex(ValueError,'archive is incomplete or changed'):m.retire_generated(self.root,self.entries,self.semantics,enabled=True)
   self.assertTrue(all(p.exists() for p in self.obsolete))
+ def test_runtime_qualification_must_cover_every_replacement_before_retirement(self):
+  self.entries[-1]['runtime_qualification']['checks']['rendering']=False
+  with self.assertRaisesRegex(ValueError,'completed runtime qualifications'):m.retire_generated(self.root,self.entries,self.semantics,enabled=True)
+  self.assertTrue(all(p.exists() for p in self.obsolete))
+ def test_explicit_development_candidate_prune_preserves_runtime_cache_gate(self):
+  for entry in self.entries:entry['runtime_qualification']=dict(runtime_qualified=False,checks={})
+  m.write(self.resources/'index.json',dict(schema=1,recordings=self.entries,data_notices_sha256=m.digest(self.assets/'data-notices.json'),retire_obsolete_content=False));(self.assets/'index.json').write_bytes((self.resources/'index.json').read_bytes())
+  result=m.retire_generated(self.root,self.entries,self.semantics,enabled=True,development=True)
+  self.assertTrue(result['development_candidate_prune']);self.assertEqual(result['runtime_qualification'],'not_claimed')
+  self.assertTrue(all(not path.exists() for path in self.obsolete));self.assertFalse(m.read(self.resources/'index.json')['retire_obsolete_content'])
+  self.assertEqual(self.custom.read_text(),'preserve custom import');self.assertEqual(self.original.read_text(),'preserve original source')
  def test_missing_replacement_knowledge_prevents_any_retirement(self):
   (self.knowledge/'mast3r-slam.json').unlink()
   with self.assertRaisesRegex(ValueError,'regular generated asset'):m.retire_generated(self.root,self.entries,self.semantics,enabled=True)
@@ -157,4 +251,23 @@ class FinalApkInventoryTests(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'undeclared'):m.verify_apk(args)
    args.apk=apk(alter=True)
    with self.assertRaisesRegex(ValueError,'length differs'):m.verify_apk(args)
+
+class DevelopmentArtifactStagingTests(unittest.TestCase):
+ def test_archive_generation_defers_roundtrip_and_bounded_audits(self):
+  from assistant.semantic.test_semantic import fixture
+  with tempfile.TemporaryDirectory() as td:
+   root=Path(td);output=root/'output';(output/'packages').mkdir(parents=True)
+   recipe=root/'recipe.json';m.write(recipe,dict(schema=1,apk_limit_bytes=599000000,recordings=[dict(id=identity) for identity in m.IDS]))
+   for identity in m.IDS:fixture(output/'packages'/identity)
+   def generate(package,archive):archive.write_bytes(b'generated development archive')
+   args=argparse.Namespace(recipe=recipe,output=output,development=True)
+   with patch.object(m,'archive_prepared',side_effect=generate),patch.object(m,'verify_archive') as roundtrip,patch.object(m,'bounded') as bounded:
+    rows=m.archive(args)
+   roundtrip.assert_not_called();bounded.assert_not_called()
+   self.assertTrue(m.read(output/'archives.json')['development_staged'])
+   self.assertTrue(all(row['archive_roundtrip_verified'] is False and row['bounded_replay_verified'] is False for row in rows))
+ def test_development_materialization_cannot_consume_runtime_or_public_approval(self):
+  for arguments in (dict(runtime_proof=Path('proof.json')),dict(public_release=True)):
+   with self.subTest(arguments=arguments),self.assertRaisesRegex(ValueError,'runtime/public qualification'):
+    m.materialize(argparse.Namespace(development=True,**arguments))
 if __name__=='__main__':unittest.main()

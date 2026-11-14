@@ -51,10 +51,13 @@ async fn indexed_preparation_uses_original_rows_and_shared_extraction_without_a_
         )?;
         recording.flush_blocking()?;
     }
+    let mut offline_profile = profile();
+    offline_profile.rates["depth"] = json!(10);
+    offline_profile.budgets["max_depth_px"] = json!(230_400);
     let mut prepared = PreparationSource::open(
         &source,
         None,
-        profile(),
+        offline_profile,
         PreparationOptions {
             cache: temporary.path().join("index"),
             memory_bytes: 512 * 1024 * 1024,
@@ -63,6 +66,7 @@ async fn indexed_preparation_uses_original_rows_and_shared_extraction_without_a_
         },
     )
     .await?;
+    assert_eq!(prepared.resolved_profile().budgets["max_depth_px"], 230_400);
     let mut times = vec![];
     prepared.visit_source_times("frame", |time| {
         times.push(time);
@@ -70,6 +74,7 @@ async fn indexed_preparation_uses_original_rows_and_shared_extraction_without_a_
     })?;
     assert_eq!(times, [0, 10]);
     let initial = prepared.frame("frame", 0).await?;
+    assert_eq!(initial.scene["class_rates"]["depth"], 10);
     let initial_scene = initial.scene.clone();
     let (canonical, anchors) = rerun_xr_replay::provenance::normalize_scene(&initial.scene, false)?;
     assert_eq!(

@@ -846,7 +846,8 @@ namespace RerunXR.Presentation
                 var local=new Bounds();
                 for(int i=0;i<8;i++){var q=basis.MultiplyPoint3x4(new Vector3((i&1)==0?sourceBounds.min.x:sourceBounds.max.x,(i&2)==0?sourceBounds.min.y:sourceBounds.max.y,(i&4)==0?sourceBounds.min.z:sourceBounds.max.z));if(i==0)local=new Bounds(q,Vector3.zero);else local.Encapsulate(q);}
                 minimumScale=Mathf.Min(minimumScale,.12f/Mathf.Max(.01f,local.size.magnitude));
-                pivot=new Vector3(local.center.x,local.min.y-.003f,local.center.z);
+                var floor=local.min.y-.003f;if(points.SpatialViews!=null&&points.SpatialViews.TrySourceFloorInCenteredView(out var sourceFloor))floor=sourceFloor;
+                pivot=new Vector3(local.center.x,floor,local.center.z);
                 radius=Mathf.Max(.01f,Mathf.Max(local.size.x,local.size.z)*.55f*motion.targetScale);
             }
             spatial.Initialize(circle,yaw,radius,pivot,motion.targetScale);spatial.ApplyRequested(motion);

@@ -15,7 +15,23 @@ static class VolumeChecks
         var invalid=(JObject)parameters.DeepClone();((JArray)invalid["world_from_volume"]!)[0]=0;entity.Parameters=invalid;Reject(()=>scene.Apply(new SceneSnapshot{entities=new[]{entity}},cache));Require(ReferenceEquals(accepted,scene.Representations),"Invalid volume transform mutated scene");
         invalid=(JObject)parameters.DeepClone();invalid["source_dimensions"]=new JArray(1,1,1);invalid["source_voxels"]=1;entity.Parameters=invalid;Reject(()=>scene.Apply(new SceneSnapshot{entities=new[]{entity}},cache));Require(ReferenceEquals(accepted,scene.Representations),"Upsampled volume mutated scene");
         LargeF16Boundaries();
+        SourceAxisCuts();
         Console.WriteLine("PASS: VOLM independent minors/u64/truncations and atomic affine/source validation");
+    }
+    static void SourceAxisCuts()
+    {
+        var axial=VolumeSliceClip.ForSourceDimension(0,2,5);var coronal=VolumeSliceClip.ForSourceDimension(1,1,4);var sagittal=VolumeSliceClip.ForSourceDimension(2,0,3);
+        Require(axial.X==0&&axial.Y==0&&axial.Z==1&&axial.W==-.5f,"Axial source k dimension did not cut texture z through exact voxel center");
+        Require(coronal.Y==1&&coronal.W==-.375f&&sagittal.X==1&&Math.Abs(sagittal.W+1f/6)<1e-7,"Anisotropic coronal/sagittal cut mapped wrong source axis/index");
+        float start=0,end=1;Require(axial.ClipRay(.1f,.1f,0,0,0,1,ref start,ref end)&&end==.5f,"Positive ray did not terminate at axial cut");
+        start=0;end=1;Require(axial.ClipRay(.1f,.1f,1,0,0,-1,ref start,ref end)&&start==.5f,"Negative ray did not enter retained axial halfspace");
+        start=0;end=1;Require(!axial.ClipRay(.1f,.1f,.75f,1,0,0,ref start,ref end),"Parallel ray above cut was retained");
+        start=0;end=1;Require(axial.ClipRay(.1f,.1f,.25f,1,0,0,ref start,ref end)&&end==1,"Parallel ray below cut was rejected");
+        start=0;end=2;foreach(var plane in new[]{axial,coronal,sagittal})Require(plane.ClipRay(0,0,0,1,1,1,ref start,ref end),"Orthogonal cuts incorrectly emptied retained intersection");Require(Math.Abs(end-1f/6)<1e-7,"Three source-axis cuts did not retain the intersection");
+        foreach(int dimension in new[]{0,1,2}){var first=VolumeSliceClip.ForSourceDimension(dimension,0,1);Require(first.W==-.5f,"Singleton dimension lost its voxel center");}
+        try{VolumeSliceClip.ForSourceDimension(3,0,2);throw new Exception("Invalid source dimension accepted");}catch(ArgumentOutOfRangeException){}
+        try{VolumeSliceClip.ForSourceDimension(1,3,3);throw new Exception("Out-of-volume cut index accepted");}catch(ArgumentOutOfRangeException){}
+        Console.WriteLine("PASS: original kji-to-xyz cuts, exact voxel centers, parallel and reversed rays, and three-plane intersection");
     }
     static byte[] Frame(int width,int height,int depth,int format,bool withValues=true)
     {

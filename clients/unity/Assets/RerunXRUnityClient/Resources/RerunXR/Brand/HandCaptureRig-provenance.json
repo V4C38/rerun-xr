@@ -1,19 +1,28 @@
 {
-  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
-  "license": "MIT; project-authored illustration",
-  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
-  "vertices": 4572,
+  "source": "Hand by Artec Group inc. / Artec 3D",
+  "source_url": "https://www.artec3d.com/3d-models/hand",
+  "source_archive_url": "https://cdn.artec3d.com/content-hub-3dmodels/hand-ply.7z?VersionId=dpiGMk34fv5g.2GjC3Ug__Rwflh3B12W",
+  "source_archive_sha256": "5ca94832cd2963f22e697401bff79d83384bcf93e6c585fff2e96aced0fb2a8f",
+  "source_sha256": "66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109",
+  "license": "CC-BY-3.0",
+  "license_url": "https://creativecommons.org/licenses/by/3.0/",
+  "changes": "Quadric decimation from 800000 to 50000 triangles; scale, coordinate reflection, smooth normals and illustrative warm material",
+  "license_note": "The downloaded archive explicitly supplies CC BY 3.0; its current web page separately states CC BY 4.0. This asset uses the archive grant.",
+  "format": "TXR2",
+  "vertices": 25002,
+  "triangles": 50000,
   "features": {
-    "rgbd_cameras": [
-      0.25,
-      0.37,
-      0.115
+    "hand_surface": [
+      0,
+      0.22,
+      -0.015
     ],
-    "hands": [
-      -0.1,
-      0.145,
-      -0.02
+    "joint_annotations": [
+      0.07,
+      0.33,
+      -0.01
     ]
   },
-  "output_sha256": "d863bc3270eb187ec7c6ddd72f9acc40935d55b357f36b7ceb390513eac6614f"
+  "output_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+  "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

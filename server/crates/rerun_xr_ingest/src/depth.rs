@@ -720,7 +720,7 @@ impl StoreHub {
         excluded: &BTreeSet<String>,
     ) -> Result<Vec<CameraEntity>> {
         ensure!(
-            (1..=5).contains(&cap)
+            (1..=10).contains(&cap)
                 && (1..=rerun_xr_protocol::depth::MAX_DEPTH_PIXELS).contains(&max_pixels),
             "Invalid depth cap or pixel budget"
         );

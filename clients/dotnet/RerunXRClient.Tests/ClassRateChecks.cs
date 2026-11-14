@@ -21,7 +21,7 @@ static class ClassRateChecks
         }
         foreach(var raw in new[]{"9.0","9.5","\"9\"","true","null","[]","{}","-1","0","11","2147483648","9223372036854775808","999999999999999999999999999999999999999999999999999999999"})
         {var invalid=JObject.Parse(golden);invalid["class_rates"]!["points"]=JToken.Parse(raw);Reject(invalid.ToObject<SceneSnapshot>()!);}
-        foreach(var pair in new[]{("images",11),("depth",6),("meshes",3)})
+        foreach(var pair in new[]{("images",11),("depth",11),("meshes",3)})
         {var invalid=JObject.Parse(golden);invalid["class_rates"]![pair.Item1]=pair.Item2;Reject(invalid.ToObject<SceneSnapshot>()!);}
         foreach(var floor in new[]{double.NaN,double.NegativeInfinity,double.PositiveInfinity,0.0,0.99,2.01,3.0})
         {var invalid=Read(golden);invalid.min_rate=floor;Reject(invalid);}
@@ -35,6 +35,9 @@ static class ClassRateChecks
         Check(scene.ClassRates.Count==0&&scene.MinimumRate==1&&scene.Entities.ContainsKey(new PresentationKey(0,8)),"Legacy scene retained stale caps or failed default floor");
         scene.Apply(Read("{\"class_rates\":{\"images\":9,\"future_class\":77}}"));
         Check(scene.ClassRates.Count==1&&scene.ClassRates["images"]==9,"Optional and future class metadata compatibility failed");
+        var offline=Read("{\"class_rates\":{\"depth\":10}}");
+        var restored=Read(JsonConvert.SerializeObject(offline));scene.Apply(restored);
+        Check(scene.ClassRates["depth"]==10,"10 Hz offline depth cap failed scene serialization/admission");
         Console.WriteLine("PASS: independent scene class cap goldens, legacy omission, numeric bounds and transactional entity/cap rollback");
     }
 }

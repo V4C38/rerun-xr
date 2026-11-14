@@ -1,39 +1,43 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using Newtonsoft.Json.Linq;
-using RerunXR.Presentation;
+using RerunXR.Client;
+using System.Security.Cryptography;
 using UnityEngine;
 namespace RerunXR.Presentation
 {
     // Runtime-only independent qualification pins; never read these from the catalogue under test.
     public static class SixRecordingRuntimeProof
     {
-        public static readonly string[] Ids={"go2-moving","aist","pandaset","hocap","openneuro-mri","mast3r-slam"};
+        public static readonly string[] Ids={"go2-moving","ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"};
         static readonly Dictionary<string,string> SourcePins=new Dictionary<string,string>{
-            {"go2-moving","bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760"},
-            {"aist","a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85"},
-            {"pandaset","a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f"},
-            {"hocap","b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4"},
-            {"openneuro-mri","989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e"},
+            {"go2-moving","0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992"},
+            {"ur5-hanoi","2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0"},
+            {"nuscenes","92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5"},
+            {"hocap","f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a"},
+            {"openneuro-mri","1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8"},
             {"mast3r-slam","70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52"},
         };
         static readonly Dictionary<string,string> ManifestPins=new Dictionary<string,string>{
-            {"go2-moving","2ad434c159b65c90daff818e47a49ef3ecd701e88b79b85d939bd89d4c836ea8"},
-            {"aist","94ae984b559a785be2a01195dde95deda8334d3717aa9906b1bf446404c11973"},
-            {"pandaset","2d12224d79941dba8f34c3cbf889931f477ac6bffbec841543813f8c1fdf2459"},
-            {"hocap","8c973297f5805b84049fc15b65edd44aae8ffd2ab0424f3b5b27904d1e5e7258"},
-            {"openneuro-mri","db661fa62570ecfca32dcb72dc70900c2703046ae3401bec915c3d8a1556f66e"},
-            {"mast3r-slam","046a11cdc41751fc8bb21b05d0e4c2b24292b0e5b8a0a6d9c618a1caae7dd828"},
+            {"go2-moving","4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872"},
+            {"ur5-hanoi","2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719"},
+            {"nuscenes","405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a"},
+            {"hocap","ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832"},
+            {"openneuro-mri","7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5"},
+            {"mast3r-slam","a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09"},
         };
         public static int CameraCount(string id)
         {
-            switch(id){case "go2-moving":return 1;case "aist":case "pandaset":case "hocap":return 3;case "openneuro-mri":return 0;case "mast3r-slam":return 2;default:throw new InvalidOperationException("Unknown six-recording source: "+id);}
+            switch(id){case "go2-moving":return 1;case "ur5-hanoi":return 2;case "nuscenes":case "hocap":return 3;case "openneuro-mri":return 0;case "mast3r-slam":return 2;default:throw new InvalidOperationException("Unknown six-recording source: "+id);}
         }
         public static string CameraPath(string id)
         {
-            switch(id){case "go2-moving":return "/camera/front";case "aist":return "/cameras/cam_high/rgb";case "pandaset":return "/world/cameras/front_camera/image";case "hocap":return "/world/cameras/105322251564/rgb";case "mast3r-slam":return "/world/current_camera/pinhole/image";default:throw new InvalidOperationException("Source has no RGB playback camera: "+id);}
+            switch(id){case "go2-moving":return "/world/go2_camera/image";case "ur5-hanoi":return "/world/cameras/side/rgb";case "nuscenes":return "/world/cameras/CAM_FRONT/image";case "hocap":return "/world/cameras/105322251564/rgb";case "mast3r-slam":return "/world/current_camera/pinhole/image";default:throw new InvalidOperationException("Source has no RGB playback camera: "+id);}
         }
+        static readonly string[] HoCapDepthCameras={"105322251564","043422252387","037522251142","105322251225","108222250342","117222250549","046122250168","115422250549"};
+        static bool Registered(PickDraw draw)=>draw.Texture!=null&&draw.TextureBlobId!=0&&draw.Depth.sample_stride>=1&&draw.Depth.source_resolution!=null&&draw.Depth.source_resolution.Length==2&&draw.Depth.source_resolution.All(size=>size>0);
         static void Need(bool value,string message){if(!value)throw new InvalidOperationException(message);}
         public static JObject RequirePresentation(WorkspacePresenter p,string id)
         {
@@ -43,6 +47,11 @@ namespace RerunXR.Presentation
             p.points.RenderPass();p.lines.RenderPass();p.meshes.RenderPass();p.depths.RenderPass();p.volumes?.RenderPass();
             var points=session.Layout.Views.Keys.SelectMany(view=>p.points.PickDraws(view)).Where(draw=>draw.Buffer!=null&&draw.Buffer.IsValid()&&draw.Count>0).ToArray();
             var lines=session.Layout.Views.Keys.SelectMany(view=>p.lines.PickDraws(view)).Where(draw=>draw.Buffer!=null&&draw.Buffer.IsValid()&&draw.Count>0).ToArray();
+            var depths=session.Layout.Views.Keys.SelectMany(view=>p.depths.PickDraws(view)).Where(draw=>draw.Buffer!=null&&draw.Buffer.IsValid()&&draw.SampleCount>0).ToArray();
+            var readyDepths=p.depths.Visible.Where(cloud=>cloud.ColorTexture!=null&&cloud.ColorBlob!=0&&cloud.Projection.sample_stride>=1&&cloud.Projection.source_resolution?.Length==2&&cloud.Projection.source_resolution.All(size=>size>0)&&cloud.ValidatedResource!=null&&cloud.ValidatedResource.Buffer!=null&&cloud.ValidatedResource.Buffer.IsValid()&&ReferenceEquals(p.points.Residency.Depth(cloud.Blob),cloud.ValidatedResource)).ToArray();
+            var meaningfulDepth=depths.Where(draw=>Registered(draw)&&ValidDepthPixels(draw)>=256).ToArray();
+            long staticHistoryPoints=points.Where(draw=>PathOf(draw)=="/world/lidar/static").GroupBy(draw=>new{draw.BlobId,draw.PoseIndex}).Sum(group=>(long)group.First().Count);
+            int paletteColors=id=="go2-moving"||id=="nuscenes"?PaletteColors(points.Where(draw=>PathOf(draw).Contains("lidar")||PathOf(draw)=="/world/prior_map")):0;
             int rgb=entities.Count(e=>e.kind=="image"&&p.images.TryPresented(e.Key,out _,out var resource,out var shown)&&resource.Texture.IsCreated()&&p.images.PlaneVisible(shown));
             Need(p.RecordedCanvases.CanvasCount==CameraCount(id),"Wrong independent RGB panel count for "+id);
             if(CameraCount(id)>0){Need(rgb>=CameraCount(id),"Original RGB panels have not reached actual GPU presentation: "+id);Need(entities.Any(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]==CameraPath(id)),"Canonical camera missing: "+id);}
@@ -51,22 +60,96 @@ namespace RerunXR.Presentation
             {
                 case "go2-moving":
                     Need(hasPoints("/world/prior_map")&&hasPoints("/world/instantaneous_lidar")&&p.points.LastDrawPairs>0,"Hong Kong original map/LiDAR GPU draws missing");
-                    Need(entities.Any(e=>(string)e.Parameters["entity_path"]=="/world/go2/body_axes"),"Hong Kong recorded Go2 pose axes missing");break;
-                case "aist":
-                    foreach(string camera in new[]{"cam_high","cam_left_wrist","cam_right_wrist"})Need(entities.Any(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]=="/cameras/"+camera+"/rgb"),"Original AIST overhead/wrist camera missing");break;
-                case "pandaset":Need(hasPoints("/world/lidar")&&p.points.LastDrawPairs>0,"PandaSet original LiDAR GPU draw missing");break;
+                    Need(entities.Any(e=>(string)e.Parameters["entity_path"]=="/world/go2/body_axes"),"Hong Kong recorded Go2 pose axes missing");
+                    Need(paletteColors>16,"Hong Kong GPU LiDAR has lost its source-height palette");
+                    Need(entities.Any(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]=="/world/go2_camera/image"&&session.Layout.Views.TryGetValue(e.view_id,out var imageView)&&imageView.Class=="Spatial3D"&&p.images.TryPresented(e.Key,out _,out _,out var shown)&&p.images.PlaneVisible(shown)),"Hong Kong pose-following 3D camera image plane missing");
+                    Need(session.Scene.Pinholes.OfType<JObject>().Any(e=>(string)e["entity_path"]=="/world/go2_camera/image")&&lines.Any(draw=>PathOf(draw)=="/world/go2_camera/image"&&(string)draw.Entity.Parameters["role"]=="pinhole_frustum"),"Hong Kong illustrative camera frustum GPU draw missing");
+                    if(session.Timeline.Current.t>=session.ActiveTimeline.Bounds.AtFraction(.01))Need(lines.Any(draw=>PathOf(draw)=="/world/recorded_trajectory"),"Hong Kong recorded prefix trajectory GPU draw missing");break;
+                case "ur5-hanoi":
+                    Need(meaningfulDepth.Any(draw=>PathOf(draw)=="/world/cameras/side/depth"),"UR5 needs actual calibrated registered-color depth geometry");
+                    Need(entities.Any(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]=="/panels/wrist/rgb"),"UR5 original wrist camera missing");break;
+                case "nuscenes":
+                    Need(hasPoints("/world/lidar/static")&&hasPoints("/world/lidar/moving")&&p.points.LastDrawPairs>0,"nuScenes causal static history and latest moving LiDAR draws missing");
+                    foreach(var camera in new[]{"CAM_FRONT_LEFT","CAM_FRONT","CAM_FRONT_RIGHT","CAM_BACK_RIGHT","CAM_BACK","CAM_BACK_LEFT"})
+                    {
+                        var pinhole=session.Scene.Pinholes.OfType<JObject>().SingleOrDefault(e=>(string)e["entity_path"]=="/world/cameras/"+camera+"/image");
+                        Need(pinhole!=null,"Original nuScenes calibrated camera missing: "+camera);
+                        var calibration=CameraProjection.Read(pinhole["projection"]);Need(calibration.Resolution.SequenceEqual(new float[]{640,360}),"nuScenes camera did not retain qualified source resolution");
+                    }
+                    Need(paletteColors>16,"nuScenes GPU LiDAR has lost its source distance palette");
+                    if(session.Timeline.Current.t>=session.ActiveTimeline.Bounds.AtFraction(.03))Need(staticHistoryPoints>35000,"nuScenes must present multiple causal static sweeps, not only one latest LiDAR frame");break;
                 case "hocap":
-                    Need(hasPoints("/world/workbench/points")&&p.points.LastDrawPairs>0,"HO-Cap calibrated workbench GPU draw missing");
-                    foreach(string side in new[]{"right","left"}){Need(hasPoints("/world/workbench/annotations/hands/"+side+"/joints"),"Published HO-Cap "+side+" hand joints missing");Need(lines.Any(draw=>(string)draw.Entity.Parameters["entity_path"]=="/world/workbench/annotations/hands/"+side+"/bones"),"Published HO-Cap "+side+" hand skeleton missing");}
+                    Need(SourcePins[id]==HoCapDepthSourceProof.SourceSha256&&session.Scene.Timeline=="frame_index"&&session.Scene.Cursor.HasValue&&session.ActiveTimeline.name=="frame_index"&&session.ActiveTimeline.Bounds.Start==0&&session.ActiveTimeline.Bounds.End==790,"HO-Cap independent source-positive witness does not match source/timeline/cursor");
+                    foreach(string camera in HoCapDepthCameras)
+                    {
+                        string path="/world/cameras/"+camera+"/depth";
+                        var clouds=readyDepths.Where(cloud=>(string)cloud.Source.Parameters["entity_path"]==path).ToArray();
+                        int expected=HoCapDepthSourceProof.ExpectedAt(camera,session.Scene.Cursor.Value);
+                        Need(expected==0||clouds.Length>0,"HO-Cap source-positive registered depth GPU resource missing for "+camera);
+                        bool primary=camera=="105322251564"||camera=="105322251225"||camera=="108222250342";
+                        foreach(var cloud in clouds)
+                        {
+                            Need(cloud.Projection.source_resolution.SequenceEqual(primary?new[]{640,480}:new[]{320,240}),"HO-Cap depth camera source resolution changed: "+camera);
+                            // Only independently witnessed source-zero samples may be absent or
+                            // empty-ready. Match original native samples before testing real draws.
+                            Need(cloud.ValidatedResource.PositiveCount==expected,"HO-Cap ready positive rays differ from independent original source witness: "+camera);
+                            if(expected>0)Need(depths.Any(draw=>PathOf(draw)==path&&draw.BlobId==cloud.Blob&&Registered(draw)&&ValidDepthPixels(draw)>0),"HO-Cap positive camera perspective disappeared: "+camera);
+                        }
+                    }
+                    foreach(string camera in new[]{"105322251564","108222250342"})Need(meaningfulDepth.Any(draw=>PathOf(draw)=="/world/cameras/"+camera+"/depth"),"HO-Cap meaningful registered-color depth missing for "+camera);
+                    foreach(string camera in new[]{"105322251564","105322251225","108222250342"})Need(entities.Any(e=>e.kind=="image"&&(string)e.Parameters["entity_path"]=="/world/cameras/"+camera+"/rgb"),"HO-Cap original RGB camera missing: "+camera);
+                    foreach(string side in new[]{"right","left"}){Need(hasPoints("/world/workbench/annotations/hands/"+side+"/joints"),"Published HO-Cap "+side+" hand joints missing");Need(lines.Any(draw=>PathOf(draw)=="/world/workbench/annotations/hands/"+side+"/bones"),"Published HO-Cap "+side+" hand skeleton missing");}
                     Need(!entities.Any(e=>e.kind=="depth_panel"),"HO-Cap RGB-only blueprint unexpectedly includes duplicate depth panels");break;
-                case "mast3r-slam":Need(points.Any(draw=>((string)draw.Entity.Parameters["entity_path"]??"").StartsWith("/world/keyframes/",StringComparison.Ordinal))&&p.points.LastDrawPairs>0,"MASt3R original reconstructed keyframe pointcloud GPU draw missing");break;
+                case "mast3r-slam":
+                    Need(points.Any(draw=>PathOf(draw).StartsWith("/world/keyframes/",StringComparison.Ordinal))&&p.points.LastDrawPairs>0,"MASt3R original reconstructed keyframe pointcloud GPU draw missing");
+                    long cursor=session.Timeline.Current.t;
+                    foreach(var keyframe in new[]{new[]{60,1533},new[]{75,1898},new[]{80,2050}})
+                        Need(points.Any(draw=>PathOf(draw).Contains("/keyframes/keyframe-"+keyframe[0]+"/"))==(cursor>=keyframe[1]),"MASt3R keyframe creation lifetime differs from original source: "+keyframe[0]);
+                    Need(session.ActiveTimeline.Bounds.Start==1200&&session.ActiveTimeline.Bounds.End==2522,"MASt3R preview must include evolving reconstruction frames1200–2522");break;
                 case "openneuro-mri":
                     var volume=p.volumes.Visible.Single();var resource=p.volumes.Residency.Get(volume.Blob);
                     Need(resource!=null&&resource.Complete&&resource.Texture.IsCreated()&&resource.Texture.width==256&&resource.Texture.height==156&&resource.Texture.volumeDepth==256&&p.volumes.DrawnVolumes>0,"Original OpenNeuro MRI volume GPU draw missing");
                     var panels=p.TensorPanels.ToArray();Need(panels.Length==3&&panels.All(panel=>panel.Interactive&&panel.Resource?.Complete==true&&panel.Pixels.enabled),"MRI requires three actual original-value GPU slice panels");
                     Need(panels.Select(panel=>(int)panel.Parameters.Selection["sliders"][0]).OrderBy(axis=>axis).SequenceEqual(new[]{0,1,2}),"MRI slice views are not independent orthogonal axes");break;
             }
-            return new JObject{["id"]=id,["manifest_sha256"]=p.LocalPackageIdentity,["source_sha256"]=SourcePins[id],["rgb_planes"]=rgb,["camera_panels"]=p.RecordedCanvases.CanvasCount,["point_draws"]=points.Length,["point_draw_pairs"]=p.points.LastDrawPairs,["line_draws"]=lines.Length,["volume_draws"]=p.volumes?.DrawnVolumes??0,["tensor_panels"]=p.TensorPanels.Count(),["socket_free"]=true};
+            return new JObject{["id"]=id,["manifest_sha256"]=p.LocalPackageIdentity,["source_sha256"]=SourcePins[id],["rgb_planes"]=rgb,["camera_panels"]=p.RecordedCanvases.CanvasCount,["point_draws"]=points.Length,["point_draw_pairs"]=p.points.LastDrawPairs,["line_draws"]=lines.Length,["volume_draws"]=p.volumes?.DrawnVolumes??0,["tensor_panels"]=p.TensorPanels.Count(),["socket_free"]=true,["static_history_points"]=staticHistoryPoints,["source_depth_expected_positives"]=id=="hocap"?JObject.FromObject(HoCapDepthCameras.ToDictionary(camera=>camera,camera=>HoCapDepthSourceProof.ExpectedAt(camera,session.Scene.Cursor.Value))):null,["ready_registered_depth_paths"]=new JArray(readyDepths.Select(cloud=>(string)cloud.Source.Parameters["entity_path"]).Distinct().OrderBy(path=>path,StringComparer.Ordinal)),["registered_depth_paths"]=new JArray(depths.Where(Registered).Select(PathOf).Distinct().OrderBy(path=>path,StringComparer.Ordinal)),["depth_draws"]=depths.Length,["meaningful_registered_depth_draws"]=meaningfulDepth.Length,["depth_geometry_signature"]=DepthSignature(meaningfulDepth),["palette_distinct_colors"]=paletteColors,["stereo_verified"]=false,["presentation_scope"]="single-camera GPU presentation; two-eye MRI qualification is separate"};
+        }
+        static string PathOf(PickDraw draw)=>(string)draw.Entity.Parameters["entity_path"]??"";
+        static int ValidDepthPixels(PickDraw draw)
+        {
+            var tile=draw.DepthResource?.Tile;var projection=draw.Depth;
+            if(tile==null||projection==null||draw.DepthResource.Buffer==null||!draw.DepthResource.Buffer.IsValid())return 0;
+            projection.Validate(tile);int valid=0;
+            var positive=draw.DepthResource.PositivePixels;
+            Need(positive!=null&&draw.SampleCount>0&&draw.SampleCount<=positive.Length,"Submitted depth has no matching ready-uploaded positive-index mirror");
+            for(int q=0;q<draw.SampleCount;q++)
+            {
+                int ordinal=DepthGpu.SampleOrdinal(q,positive.Length,draw.SampleCount);int pixel=checked((int)positive[ordinal]);
+                double z=tile.Scalar(pixel)/tile.Meter;
+                if(!double.IsNaN(z)&&!double.IsInfinity(z)&&z>0&&projection.Backproject(tile,pixel).All(value=>!float.IsNaN(value)&&!float.IsInfinity(value))){valid++;if(valid>=256)return valid;}
+            }
+            return valid;
+        }
+        static string DepthSignature(IEnumerable<PickDraw> draws)
+        {
+            // Hash actual original scalar samples, excluding blob IDs/timestamps/headers.
+            using(var hash=SHA256.Create())using(var stream=new MemoryStream())using(var writer=new BinaryWriter(stream))
+            {
+                foreach(var draw in draws.OrderBy(PathOf,StringComparer.Ordinal))
+                {var tile=draw.DepthResource.Tile;writer.Write(PathOf(draw));writer.Write(tile.Pixels);for(int i=0;i<tile.Pixels;i++)writer.Write(tile.Scalar(i)/tile.Meter);}
+                writer.Flush();stream.Position=0;return BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","").ToLowerInvariant();
+            }
+        }
+        static int PaletteColors(IEnumerable<PickDraw> draws)
+        {
+            var colors=new HashSet<uint>();
+            foreach(var draw in draws.GroupBy(value=>value.BlobId).Select(group=>group.First()))
+            {
+                // Read the actual uploaded PNTS RGBA words, not a declared palette name.
+                var rgba=new uint[draw.Count];draw.Buffer.GetData(rgba,0,(draw.BaseOffset+48+draw.Count*8)/4,draw.Count);
+                foreach(uint color in rgba){colors.Add(color);if(colors.Count>16)return colors.Count;}
+            }
+            return colors.Count;
         }
         public static void RequireBound(WorkspacePresenter presenter,string id)
         {

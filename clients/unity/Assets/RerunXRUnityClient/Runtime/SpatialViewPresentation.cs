@@ -101,6 +101,9 @@ namespace RerunXR.Presentation
         // replacement is ready; camera/workspace placement remains current.
         public Matrix4x4 SceneMatrixFor(uint id,Matrix4x4 presentedBasis)
         {
+            // Retained groups store the authored Axes * ViewFromRoot basis.
+            // Apply the same source-bound orientation as newly admitted geometry.
+            presentedBasis=SourceOrientationFor(id)*presentedBasis;
             var points=owner.points;
             if(Offscreen&&!cameraPass&&views.TryGetValue(id,out var view))return view.FitFromView*presentedBasis;
             var center=presentedBasis.MultiplyPoint3x4(points.recordingCenter);
@@ -110,10 +113,34 @@ namespace RerunXR.Presentation
         {
             var points=owner.points;var legacy=points.transform.localToWorldMatrix*points.wireToUnity*Matrix4x4.Translate(-points.recordingCenter);
             if(!contexts.TryGetValue(id,out var context)&&(!hero.HasValue||!contexts.TryGetValue(hero.Value,out context)))return legacy;
-            var basis=WorkspacePresenter.Axes(context.Coordinates)*RoboticsMeshRenderer.Matrix(context.ViewFromRoot);
+            var basis=FitBasisFor(id);
             if(Offscreen&&!cameraPass&&views.TryGetValue(id,out var view))return view.Matrix;
             var center=basis.MultiplyPoint3x4(points.recordingCenter);
             return points.transform.localToWorldMatrix*Matrix4x4.Translate(-center)*basis;
+        }
+        // The authored floor fit is in Unity coordinates AFTER the original
+        // recorded view transform and RDF axes. Source geometry/poses stay intact.
+        Matrix4x4 SourceOrientationFor(uint id)
+        {
+            var floor=owner.ActiveSourceFloorFit;if(floor==null)return Matrix4x4.identity;
+            if(!contexts.TryGetValue(id,out var context)&&(!hero.HasValue||!contexts.TryGetValue(hero.Value,out context)))throw new InvalidDataException("Floor fit requires its recorded view context");
+            floor.ValidateContext(context);
+            return Matrix4x4.Rotate(floor.Rotation);
+        }
+        public Matrix4x4 FitBasisFor(uint id)
+        {
+            if(!contexts.TryGetValue(id,out var context)&&(!hero.HasValue||!contexts.TryGetValue(hero.Value,out context)))return owner.points.wireToUnity;
+            return SourceOrientationFor(id)*WorkspacePresenter.Axes(context.Coordinates)*RoboticsMeshRenderer.Matrix(context.ViewFromRoot);
+        }
+        internal bool TrySourceFloorInCenteredView(out float floor)
+        {
+            floor=0;var fit=owner.ActiveSourceFloorFit;if(fit==null)return false;
+            var basis=FitBasisFor(hero??0);
+            // Translating source vertices and then fitting would cancel the offset.
+            // Instead provide the actual rotated floor relative to the fit centre
+            // to WorkspaceSpatialPresentation's existing BottomPivot contract.
+            floor=fit.FloorHeight-basis.MultiplyPoint3x4(owner.points.recordingCenter).y;
+            return true;
         }
         void EnsurePanel(View view)
         {
@@ -145,7 +172,7 @@ namespace RerunXR.Presentation
                 PanelMotion.ResolveSlot(owner.motion,offset,out var position,out var rotation);var scale=Mathf.Min(rect.width*1.6f/640,rect.height*.9f/480)*.94f;
                 PanelMotion.SetViewPersistenceKey(view.Canvas.transform,view.Definition.Id,"canvas3d",null,"recorded3d:"+view.Definition.Id);var animated=PanelMotion.Apply(view.Canvas.transform,owner.motion,position,rotation,scale,owner.motion.requested&&rect.width>0&&rect.height>0,(int)id);PanelWindowController.PresentCanvas(view.Canvas,animated);view.Group.alpha=animated.Opacity;
                 if(!owner.motion.ContentReady||!view.Canvas.enabled)continue;
-                var basis=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates)*RoboticsMeshRenderer.Matrix(view.Context.ViewFromRoot);
+                var basis=FitBasisFor(id);
                 var fitted=new Bounds();var first=true;if(RootBounds(view,out var bounds))for(var corner=0;corner<8;corner++){var point=basis.MultiplyPoint3x4(bounds.center+Vector3.Scale(bounds.extents,new Vector3((corner&1)==0?-1:1,(corner&2)==0?-1:1,(corner&4)==0?-1:1)));if(first){fitted=new Bounds(point,Vector3.zero);first=false;}else fitted.Encapsulate(point);}
                 var extent=first?1:Mathf.Max(.001f,Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z)));view.FitFromView=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center);view.Matrix=view.FitFromView*basis;view.GridMatrix=Matrix4x4.Scale(Vector3.one*(2/extent))*Matrix4x4.Translate(-fitted.center)*(view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates));var gridAxes=view.Context==null?owner.points.wireToUnity:WorkspacePresenter.Axes(view.Context.Coordinates);view.GridCenter=gridAxes.inverse.MultiplyPoint3x4(fitted.center);
                 renderCamera.transform.SetPositionAndRotation(new Vector3(2,1.6f,-3),Quaternion.LookRotation(new Vector3(-2,-1.6f,3),Vector3.up));renderCamera.targetTexture=view.Target;renderCamera.backgroundColor=Background(view.Definition.Settings);

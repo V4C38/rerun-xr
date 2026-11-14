@@ -62,7 +62,28 @@ class OriginalGridTests(unittest.TestCase):
                 mri.qualified_image(source)
 
 
+class OrthogonalWorkbenchTests(unittest.TestCase):
+    def test_each_source_dimension_has_exactly_one_orthogonal_slice(self):
+        definitions = mri.orthogonal_slices()
+        self.assertEqual([row[4] for row in definitions], [0, 1, 2])
+        for _, _, width, height, hidden in definitions:
+            self.assertEqual({width, height, hidden}, {0, 1, 2})
+
+    def test_top_is_full_height_in_middle_and_sides_stack_at_right(self):
+        layout = mri.orthogonal_layout()
+        rects = {row["view_id"]: row["rect"] for row in layout["layout_rects"]}
+        self.assertEqual(rects, {1: [0, 0, .5, 1], 0: [.5, 0, .25, 1], 2: [.75, 0, .25, .5], 3: [.75, .5, .25, .5]})
+        self.assertEqual(layout["containers"][0]["children"], [{"view_id": 1, "share": 2}, {"view_id": 0, "share": 1}, {"container_id": 1, "share": 1}])
+        self.assertEqual([row["view_id"] for row in layout["containers"][1]["children"]], [2, 3])
+        self.assertEqual(sum(r[2] * r[3] for r in rects.values()), 1)
+
+
 class ArchiveAdmissionTests(unittest.TestCase):
+    def test_invalid_compression_level_rejected_before_reading_package(self):
+        for level in (0, 20, True, 1.5, "19"):
+            with self.assertRaisesRegex(ValueError, "Compression level"):
+                mri.archive_prepared("missing", "unused.zst", compression_level=level)
+
     def test_archive_rejects_manifest_escape_before_compression(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

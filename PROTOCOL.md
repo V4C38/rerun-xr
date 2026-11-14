@@ -145,7 +145,10 @@ height; uint8 format=2; uint8 datatype; uint16 optional-field flags; float64 met
 Then come `width*height` little-endian scalar values, zero padding to a four-byte
 boundary, and optionally `width*height` uint32 original source-pixel indices (flag 1).
 Unknown flags/types, bad padding/length/counts and nonpositive/nonfinite meters are
-rejected. Limits remain 4,096 per delivered dimension and 76,800 delivered pixels.
+rejected. Each delivered dimension remains bounded to 4,096. Live/default budgets
+remain 76,800 pixels at at most 5 Hz. Explicit offline preparation profiles with
+`typed_depth` may admit up to 230,400 pixels and 10 Hz; format 2 readers enforce
+that bounded pixel ceiling. Legacy format 1 retains its 76,800-pixel ceiling.
 Datatype codes follow the pinned SDK: U8/I8/U16/I16/U32/I32/U64/I64=6–13 and
 F16/F32/F64=33–35. Format 1 bytes and readers remain unchanged. Independent wire and
 malformed-input goldens: [typed-depth fixtures](tests/fixtures/typed-depth/ABI.md).

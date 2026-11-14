@@ -36,22 +36,25 @@ namespace RerunXR.Presentation
         public int LivePointSlotCount=>pointPolicy.LiveSlots;
         public int PointResidentCount=>pointPolicy.ResidentCount;
         public int PointPendingGpuSlots{get{int count=pointReads.Count;foreach(var slot in queuedPointReads)if(!pointReads.ContainsKey(slot))count++;return count;}}
-        public bool HasQueuedPointDraws=>queuedPointReads.Count!=0;
+        public bool HasQueuedPointDraws=>queuedPointReads.Count!=0||queuedDepthReads.Count!=0;
         public long PointEvictions=>pointPolicy.Evictions;
         public int ConfiguredLivePointSlots{get;private set;}=32;
         public void ConfigureLivePointSlots(int slots){if(slots<1||slots>capacity)throw new ArgumentOutOfRangeException(nameof(slots));ConfiguredLivePointSlots=slots;}
         // RenderPrimitivesIndirect schedules camera work. Protect immediately,
         // then insert its fence only after that camera has actually rendered.
         public void QueuePointDraws(){if(!SystemInfo.supportsGraphicsFence)return;foreach(var id in activePoints)if(pointPolicy.TrySlot(id,out var slot))queuedPointReads.Add(slot);}
-        public void CompletePointDraws()
+        public void CompletePointDraws(bool includeDepthDraws=true)
         {
-            if(queuedPointReads.Count==0||!SystemInfo.supportsGraphicsFence)return;
+            if((queuedPointReads.Count==0&&(!includeDepthDraws||queuedDepthReads.Count==0))||!SystemInfo.supportsGraphicsFence)return;
             var fence=Graphics.CreateGraphicsFence(GraphicsFenceType.CPUSynchronisation,SynchronisationStageFlags.AllGPUOperations);
-            CompletePointDraws(fence);
+            CompletePointDraws(fence,includeDepthDraws);
         }
-        public void CompletePointDraws(GraphicsFence fence)
+        public void CompletePointDraws(GraphicsFence fence,bool includeDepthDraws=true)
         {
             foreach(var slot in queuedPointReads)pointReads[slot]=fence;queuedPointReads.Clear();
+            // A pick compute fence precedes camera-scheduled depth draws. Only
+            // camera/context completion may retire their queued protection.
+            if(includeDepthDraws){foreach(var depth in queuedDepthReads){depth.ReadFence=fence;depth.HasReadFence=true;}queuedDepthReads.Clear();CollectRetiredDepths();}
         }
         void CollectPointReads()
         {
@@ -83,13 +86,29 @@ namespace RerunXR.Presentation
         public sealed class DepthResource
         {
             public float MaximumPositiveDepth;
-            public GraphicsBuffer Buffer;
+            public GraphicsBuffer Buffer,PositiveBuffer;
             public DepthTile Tile;
-            public int Uploaded;
+            // Immutable mirror of the exact tile-pixel IDs uploaded to PositiveBuffer.
+            public readonly uint[] PositivePixels;
+            public int PositiveCount=>PositivePixels.Length;
+            public int Uploaded,PositiveUploaded;
+            public long ResidentBytes=>Tile.Header.PayloadLength+Math.Max(1,PositiveCount)*4L;
+            internal GraphicsFence ReadFence;internal bool HasReadFence;internal int PickPins;
+            public DepthResource(DepthTile tile){Tile=tile;PositivePixels=tile.PositivePixelIndices();}
+            internal void Dispose(){Buffer?.Dispose();PositiveBuffer?.Dispose();}
         }
         readonly Dictionary<ulong, DepthResource> depths = new Dictionary<ulong, DepthResource>();
         readonly LinkedList<ulong> depthLru = new LinkedList<ulong>();
         readonly Dictionary<DepthSampleKey, GraphicsBuffer> depthDraws = new Dictionary<DepthSampleKey, GraphicsBuffer>();
+        readonly HashSet<DepthResource> queuedDepthReads=new HashSet<DepthResource>();
+        readonly List<DepthResource> retiredDepths=new List<DepthResource>();
+        public long DepthResidentBytes=>depthBytes;
+        public long DepthPositiveMirrorBytes=>depths.Values.Sum(resource=>resource.PositiveCount*4L)+retiredDepths.Sum(resource=>resource.PositiveCount*4L);
+        public void QueueDepthDraw(DepthResource resource){if(!SystemInfo.supportsGraphicsFence)throw new InvalidOperationException("Depth draws require GPU fences");queuedDepthReads.Add(resource);}
+        public void PinDepth(DepthResource resource){checked{resource.PickPins++;}}
+        public void UnpinDepth(DepthResource resource){if(resource.PickPins<=0)throw new InvalidOperationException("Unbalanced depth pin");resource.PickPins--;CollectRetiredDepths();}
+        bool CanRelease(DepthResource resource)=>resource.PickPins==0&&!queuedDepthReads.Contains(resource)&&(!resource.HasReadFence||resource.ReadFence.passed);
+        void CollectRetiredDepths(){for(int i=retiredDepths.Count-1;i>=0;i--)if(CanRelease(retiredDepths[i])){var resource=retiredDepths[i];depthBytes-=resource.ResidentBytes;resource.Dispose();retiredDepths.RemoveAt(i);}}
         long depthBytes;
         long lineBytes;
         readonly int capacity;
@@ -212,10 +231,11 @@ namespace RerunXR.Presentation
             }
             return required.All(id => Mesh(id) != null);
         }
-        public DepthResource Depth(ulong id) => depths.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength ? value : null;
+        public DepthResource Depth(ulong id) => depths.TryGetValue(id, out var value) && value.Uploaded == value.Tile.Header.PayloadLength && value.PositiveUploaded==value.PositiveCount ? value : null;
         public bool ApplyDepth(IEnumerable<ulong> references, BlobCache cache, int uploadBytes)
         {
             LastUploadBytes=0;
+            CollectRetiredDepths();
             const long limit = 16 * 1024 * 1024;
             var required = new HashSet<ulong>(references);
             foreach (var id in required)
@@ -223,16 +243,21 @@ namespace RerunXR.Presentation
                 if (!depths.ContainsKey(id))
                 {
                     var bytes = cache.Get(id); if (bytes == null) continue;
-                    var tile = new DepthTile(bytes); var size = tile.Header.PayloadLength;
+                    var tile = new DepthTile(bytes);var resource=new DepthResource(tile);var size=resource.ResidentBytes;
                     while (depthBytes + size > limit)
                     {
                         var victim = depthLru.First;
-                        while (victim != null && required.Contains(victim.Value)) victim = victim.Next;
-                        if (victim == null) throw new InvalidOperationException("Visible depth exceeds GPU budget");
-                        var entry = depths[victim.Value]; depthBytes -= entry.Tile.Header.PayloadLength; entry.Buffer.Dispose(); depths.Remove(victim.Value); depthLru.Remove(victim);
+                        while (victim != null && (required.Contains(victim.Value)||!CanRelease(depths[victim.Value]))) victim = victim.Next;
+                        if (victim == null) throw new InvalidOperationException("Visible or GPU-pinned depth exceeds GPU budget");
+                        var entry = depths[victim.Value]; depthBytes -= entry.ResidentBytes; entry.Dispose(); depths.Remove(victim.Value); depthLru.Remove(victim);
                     }
                     float maximum=0;for(int pixel=0;pixel<tile.Pixels;pixel++){float z=(float)tile.Scalar(pixel)/(float)tile.Meter;if(z>0&&!float.IsInfinity(z))maximum=Mathf.Max(maximum,z);}
-                    depths.Add(id, new DepthResource { MaximumPositiveDepth=maximum*1.00001f,Tile = tile, Buffer = new GraphicsBuffer(GraphicsBuffer.Target.Raw, GraphicsBuffer.UsageFlags.LockBufferForWrite, size / 4, 4) }); depthBytes += size;
+                    resource.MaximumPositiveDepth=maximum*1.00001f;
+                    try{
+                        resource.Buffer=new GraphicsBuffer(GraphicsBuffer.Target.Raw,GraphicsBuffer.UsageFlags.LockBufferForWrite,tile.Header.PayloadLength/4,4);
+                        resource.PositiveBuffer=new GraphicsBuffer(GraphicsBuffer.Target.Structured,Math.Max(1,resource.PositiveCount),4);
+                    }catch{resource.Dispose();throw;}
+                    depths.Add(id,resource);depthBytes+=size;
                 }
                 var pending = depths[id]; var copy = Math.Min(pending.Tile.Header.PayloadLength - pending.Uploaded, uploadBytes / 4 * 4);
                 if (copy > 0)
@@ -241,6 +266,10 @@ namespace RerunXR.Presentation
                     NativeArray<byte>.Copy(pending.Tile.Frame, BinaryHeader.Size + pending.Uploaded, mapped.Reinterpret<byte>(4), 0, copy);
                     pending.Buffer.UnlockBufferAfterWrite<uint>(copy / 4); pending.Uploaded += copy; uploadBytes -= copy;LastUploadBytes+=copy;
                 }
+                // Publish only after both immutable buffers are complete; index uploads
+                // consume the same frame budget as the original scalar bytes.
+                var indices=Math.Min(pending.PositiveCount-pending.PositiveUploaded,uploadBytes/4);
+                if(indices>0){pending.PositiveBuffer.SetData(pending.PositivePixels,pending.PositiveUploaded,pending.PositiveUploaded,indices);pending.PositiveUploaded+=indices;uploadBytes-=indices*4;LastUploadBytes+=indices*4;}
                 depthLru.Remove(id); depthLru.AddLast(id);
             }
             return required.All(id => Depth(id) != null);
@@ -269,7 +298,7 @@ namespace RerunXR.Presentation
             // Keep outstanding point read fences; new slots cannot overwrite a previous GPU draw.
             foreach(var line in lines.Values)line.Buffer.Dispose();lines.Clear();lineLru.Clear();lineBytes=0;
             foreach(var mesh in meshes.Values)mesh.Buffer.Dispose();meshes.Clear();meshLru.Clear();meshBytes=0;
-            foreach(var depth in depths.Values)depth.Buffer.Dispose();depths.Clear();depthLru.Clear();depthBytes=0;
+            foreach(var depth in depths.Values)retiredDepths.Add(depth);depths.Clear();depthLru.Clear();CollectRetiredDepths();
             foreach(var draw in depthDraws.Values)draw.Dispose();depthDraws.Clear();
         }
         public void Dispose() { ResetSource();Splats?.Dispose(); Volumes?.Dispose(); Arena.Dispose(); Slots.Dispose(); }

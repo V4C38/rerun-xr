@@ -27,7 +27,7 @@
     },
     {
       "id": "example.go2-moving.transition",
-      "text": "Explore its Hong Kong office recording through camera images and an accumulated laser map.",
+      "text": "Follow a longer office traverse through the height-coloured laser map, alongside the robot’s camera view.",
       "language": "en",
       "kind": "screen"
     },
@@ -181,7 +181,7 @@
     },
     {
       "id": "example.go2-moving.transition.zh",
-      "text": "通过相机图像和累计激光地图，探索它在香港办公室中的记录。",
+      "text": "结合机器人的相机视图，沿着按高度着色的激光地图，跟随它穿行办公室。",
       "language": "zh",
       "kind": "screen"
     },
@@ -310,74 +310,74 @@
       "kind": "label"
     },
     {
-      "id": "example.aist.title",
-      "text": "This is a bimanual robot setup for folding a towel.",
+      "id": "example.ur5-hanoi.title",
+      "text": "This robot manipulates coloured rings using depth cameras.",
       "language": "en",
       "kind": "screen"
     },
     {
-      "id": "example.aist.title.zh",
-      "text": "这是用于折叠毛巾的双臂机器人系统。",
+      "id": "example.ur5-hanoi.title.zh",
+      "text": "这个机器人利用深度相机操作彩色圆环。",
       "language": "zh",
       "kind": "screen"
     },
     {
-      "id": "example.aist.transition",
-      "text": "Watch the fold from above and from both wrists, alongside recorded joint measurements.",
+      "id": "example.ur5-hanoi.transition",
+      "text": "Explore the measured 3D workbench alongside the side and wrist camera views.",
       "language": "en",
       "kind": "screen"
     },
     {
-      "id": "example.aist.transition.zh",
-      "text": "从俯视和两个腕部视角观察折叠过程，同时查看记录的关节测量数据。",
+      "id": "example.ur5-hanoi.transition.zh",
+      "text": "结合侧面和腕部相机视图，探索通过测量得到的三维工作台。",
       "language": "zh",
       "kind": "screen"
     },
     {
-      "id": "example.pandaset.title",
-      "text": "This vehicle records the street with cameras and laser sensors.",
+      "id": "example.nuscenes.title",
+      "text": "This vehicle records a street with LiDAR, radar and six cameras.",
       "language": "en",
       "kind": "screen"
     },
     {
-      "id": "example.pandaset.title.zh",
-      "text": "这辆车通过相机和激光传感器记录街道。",
+      "id": "example.nuscenes.title.zh",
+      "text": "这辆车通过激光雷达、雷达和六台相机记录街道。",
       "language": "zh",
       "kind": "screen"
     },
     {
-      "id": "example.pandaset.transition",
-      "text": "Explore the street in three dimensions, alongside camera images and annotated road users.",
+      "id": "example.nuscenes.transition",
+      "text": "Explore the changing 3D street, moving traffic and synchronized camera views.",
       "language": "en",
       "kind": "screen"
     },
     {
-      "id": "example.pandaset.transition.zh",
-      "text": "结合相机图像和道路参与者标注，探索三维街道。",
+      "id": "example.nuscenes.transition.zh",
+      "text": "探索不断变化的三维街道、行驶中的车辆和同步的相机视图。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.hocap.title",
-      "text": "This setup records hands interacting with everyday objects.",
+      "text": "This hand model introduces recorded hand–object interaction.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.hocap.title.zh",
-      "text": "这套系统记录双手与日常物体的交互。",
+      "text": "这个手部模型帮助我们了解记录中的手物交互。",
       "language": "zh",
       "kind": "screen"
     },
     {
       "id": "example.hocap.transition",
-      "text": "Explore the workbench in three dimensions, with camera views, hand joints and object poses.",
+      "text": "Explore the measured workbench, camera views, hand joints and object poses.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.hocap.transition.zh",
-      "text": "结合相机视图、手部关节和物体位姿，探索三维工作台。",
+      "text": "探索测量得到的工作台、相机视图、手部关节和物体位姿。",
       "language": "zh",
       "kind": "screen"
     },
@@ -395,13 +395,13 @@
     },
     {
       "id": "example.openneuro-mri.transition",
-      "text": "Explore a structural scan through three independent slice views.",
+      "text": "Explore three perpendicular slices. Move each cut independently, or adjust their colours and contrast together.",
       "language": "en",
       "kind": "screen"
     },
     {
       "id": "example.openneuro-mri.transition.zh",
-      "text": "通过三个独立的切片视图探索结构扫描。",
+      "text": "探索三个相互垂直的切片。独立移动各个切面，或同步调整它们的颜色和对比度。",
       "language": "zh",
       "kind": "screen"
     },

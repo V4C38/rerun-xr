@@ -1,19 +1,26 @@
 {
-  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
-  "license": "MIT; project-authored illustration",
-  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
-  "vertices": 2268,
+  "source": "Compact camera by Innerscene",
+  "source_url": "https://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504",
+  "source_download_url": "https://files.innerscene.com/library/compact-camera-f5cb8504/a1ee17f830e3b692d62d/compact-camera.glb",
+  "source_sha256": "4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102",
+  "license": "CC0-1.0",
+  "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "changes": "Coordinate reflection and illustrative scale; two indexed subdivision rounds; source UV base-colour sampled to vertices; optical glass given opaque dark-blue illustrative finish; source smooth normals retained",
+  "format": "TXR2",
+  "vertices": 93937,
+  "triangles": 160128,
   "features": {
     "camera": [
       0,
       0.17,
-      -0.105
+      -0.12
     ],
-    "pose": [
-      0,
-      0.09,
-      0.015
+    "estimated_pose": [
+      0.17,
+      0.2,
+      0
     ]
   },
-  "output_sha256": "cffb1027054ceca5994509edeb9d4f60ebc6a9d70532d4d3962749bbd8474653"
+  "output_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+  "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

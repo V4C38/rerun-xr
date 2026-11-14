@@ -5,3 +5,5 @@
 *.mat whitespace=-blank-at-eol
 # Preserve original Unity package resource bytes.
 "clients/unity/Assets/TextMesh Pro/**" -whitespace
+# Retain the publisher-supplied Artec licence byte-for-byte, including its line endings.
+clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand/HandCaptureRig-LICENSE.txt -text -whitespace

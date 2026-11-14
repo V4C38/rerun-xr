@@ -11,15 +11,48 @@ namespace RerunXR.Presentation
     public sealed class RecordedLabelTarget
     {
         public readonly string Path,English,Chinese;
-        public readonly bool Origin;
+        public readonly bool Origin,Compact;
         public readonly long? Start,End;
-        public RecordedLabelTarget(string path,string english,string chinese,bool origin=false,long? start=null,long? end=null){Path=path;English=english;Chinese=chinese;Origin=origin;Start=start;End=end;}
+        public RecordedLabelTarget(string path,string english,string chinese,bool origin=false,long? start=null,long? end=null,bool compact=true){Path=path;English=english;Chinese=chinese;Origin=origin;Start=start;End=end;Compact=compact;}
+        internal const string HoCapSource="f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a";
+        internal static IReadOnlyList<RecordedLabelTarget> ForSource(string source){
+            switch(source){
+                case "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992":return new[]{new RecordedLabelTarget("/world/go2/body_axes","Unitree Go2","宇树 Go2",true,1778055579617328896,1778055669577433088)};
+                case "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0":return new[]{new RecordedLabelTarget("/world/cameras/side/depth","RGB-D workbench","RGB-D 工作台")};
+                case "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5":return new[]{new RecordedLabelTarget("/world/ego","Recording vehicle","采集车辆",true,1532402927647951000,1532402946797517000)};
+                case HoCapSource:return new[]{
+                    new RecordedLabelTarget("/world/workbench/annotations/hands/right/joints","Right hand","右手",false,0,790,compact:false),
+                    new RecordedLabelTarget("/world/workbench/annotations/hands/left/joints","Left hand","左手",false,0,790,compact:false)};
+                case "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8":return new[]{new RecordedLabelTarget("/mri/t1","Structural MRI","结构磁共振影像")};
+                case "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52":return new[]{new RecordedLabelTarget("/world/current_camera/pinhole","Estimated camera pose","估计相机位姿",true,1200,2522)};
+                default:return Array.Empty<RecordedLabelTarget>();
+            }
+        }
         public string Text=>UiLocalization.SpeechLanguage=="zh"?Chinese:English;
         public bool Contains(long time)=>(!Start.HasValue||time>=Start.Value)&&(!End.HasValue||time<=End.Value);
         public static bool TryOrigin(JToken token,out Vector3 origin){
             origin=default;if(!(token is JArray values)||values.Count!=12)return false;
             for(int i=0;i<12;i++){if(values[i].Type!=JTokenType.Float&&values[i].Type!=JTokenType.Integer)return false;double value=values[i].Value<double>();if(double.IsNaN(value)||double.IsInfinity(value)||Math.Abs(value)>float.MaxValue)return false;}
             origin=new Vector3(values[9].Value<float>(),values[10].Value<float>(),values[11].Value<float>());return true;
+        }
+    }
+    /// <summary>Load only the active catalogue's independently source-, manifest- and store-bound original poses.</summary>
+    internal static class RecordedSourceAnchors
+    {
+        const int MaximumResourceBytes=1024*1024;
+        static bool IsSha(string value)=>value!=null&&value.Length==64&&value.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
+        internal static SourcePoseAnchorTrack Load(byte[] catalogueBytes,string exampleId,string sourceSha,string manifestSha,string storeId,Func<string,byte[]> loadResource){
+            if(catalogueBytes==null||catalogueBytes.Length>MaximumResourceBytes||string.IsNullOrEmpty(exampleId)||exampleId.Length>64||exampleId.Any(c=>!(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='-'))||!IsSha(sourceSha)||!IsSha(manifestSha)||string.IsNullOrEmpty(storeId))throw new InvalidDataException("Active recording anchor identity missing");
+            var catalogue=JObject.Parse(System.Text.Encoding.UTF8.GetString(catalogueBytes));
+            if((int?)catalogue["schema"]!=1||!(catalogue["recordings"] is JArray rows)||rows.Count>16)throw new InvalidDataException("Recording anchor catalogue format differs");
+            var matches=rows.OfType<JObject>().Where(row=>(string)row["id"]==exampleId).ToArray();
+            if(matches.Length!=1)throw new InvalidDataException("Active recording catalogue identity is not unique");
+            var active=matches[0];string resource=(string)active["source_anchor_resource"],expectedSha=(string)active["source_anchor_sha256"];
+            if((string)active["source_sha256"]!=sourceSha||(string)active["manifest_sha256"]!=manifestSha||resource!="RerunXR/Examples/"+exampleId+"-anchors"||!IsSha(expectedSha))throw new InvalidDataException("Active recording anchor descriptor differs");
+            var bytes=loadResource(resource);
+            if(bytes==null||bytes.Length>MaximumResourceBytes)throw new InvalidDataException("Original recording anchors missing or oversized");
+            using(var hash=SHA256.Create()){string sha=BitConverter.ToString(hash.ComputeHash(bytes)).Replace("-","").ToLowerInvariant();if(sha!=expectedSha)throw new InvalidDataException("Recording anchor content hash differs");}
+            return new SourcePoseAnchorTrack(JObject.Parse(System.Text.Encoding.UTF8.GetString(bytes)),sourceSha,manifestSha,storeId);
         }
     }
     public sealed partial class WorkspacePresenter
@@ -30,46 +63,36 @@ namespace RerunXR.Presentation
         }
         public IReadOnlyList<RecordedLabelTarget> RecordedLabels {
             get {
-                switch(RecordedSourceIdentity){
-                    case "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760":return new[]{
-                        new RecordedLabelTarget("/world/go2/body_axes","Unitree Go2","宇树 Go2",true,1778055579617328896,1778055609548052736),
-                        new RecordedLabelTarget("/world/prior_map","Accumulated LiDAR map","累计激光雷达地图",false,1778055579584232192,1778055609548052736)};
-                    case "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f":return new[]{
-                        new RecordedLabelTarget("/world/ego","Recording vehicle","采集车辆",true,1557539924499810048,1557539932400371200),
-                        new RecordedLabelTarget("/world/boxes","Publisher object annotations","发布者物体标注",false,1557539924499810048,1557539932400371200)};
-                    case "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4":return HoCapLabelTargets();
-                    case "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e":return new[]{new RecordedLabelTarget("/mri/t1","Structural MRI","结构磁共振影像")};
-                    case "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52":return new[]{
-                        new RecordedLabelTarget("/world/current_camera/pinhole","Estimated camera pose","估计相机位姿",true,1900,2019),
-                        new RecordedLabelTarget("/world/keyframes/keyframe-0/pointcloud","Reconstructed scene","重建场景",false,1900,2019)};
-                    default:return Array.Empty<RecordedLabelTarget>(); // AIST uses camera panel titles; metric subject anchors are unqualified.
-                }
+                return RecordedSourceIdentity==RecordedLabelTarget.HoCapSource?HoCapLabelTargets():RecordedLabelTarget.ForSource(RecordedSourceIdentity);
             }
         }
         IReadOnlyList<RecordedLabelTarget> HoCapLabelTargets(){
             const string prefix="/world/workbench/annotations/objects/";
-            var result=new List<RecordedLabelTarget>{new RecordedLabelTarget("/world/workbench/annotations/hands/right/joints","Right hand","右手",false,45,495),new RecordedLabelTarget("/world/workbench/annotations/hands/left/joints","Left hand","左手",false,45,495)};
+            var result=new List<RecordedLabelTarget>(RecordedLabelTarget.ForSource(RecordedLabelTarget.HoCapSource));
             string selected=SelectedEntity.HasValue?(string)Session?.Scene.Representations.FirstOrDefault(entity=>entity.entity_idx==SelectedEntity.Value.EntityIndex)?.Parameters["entity_path"]:null;
             var ids=new[]{"G18_1","G18_2","G18_3","G18_4"}.OrderBy(id=>selected!=null&&(selected==prefix+id||selected.StartsWith(prefix+id+"/",StringComparison.Ordinal))?0:1);
-            foreach(var id in ids){var target=new RecordedLabelTarget(prefix+id+"/identity","Publisher object "+id,"发布者物体 "+id,true,45,495);if(TryRecordedLabelAnchor(target,out _,out _)){result.Add(target);break;}}
+            foreach(var id in ids){var target=new RecordedLabelTarget(prefix+id+"/identity","Object "+id,"物体 "+id,true,0,790);if(TryRecordedLabelAnchor(target,out _,out _)){result.Add(target);break;}}
             return result;
         }
-        SourcePoseAnchorTrack pandaAnchors;string pandaAnchorManifest;bool pandaAnchorAttempted;
-        bool TryPandaPoseAnchor(out Vector3 center,out uint sourceView){
+        SourcePoseAnchorTrack recordedPoseAnchors;string recordedAnchorIdentity;bool recordedAnchorAttempted;
+        bool TryRecordedPoseAnchor(out Vector3 center,out uint sourceView){
             center=default;sourceView=0;
-            if(pandaAnchorManifest!=LocalPackageIdentity){pandaAnchorManifest=LocalPackageIdentity;pandaAnchorAttempted=false;pandaAnchors=null;}
-            if(!pandaAnchorAttempted){
-                pandaAnchorAttempted=true;
-                var asset=Resources.Load<TextAsset>("RerunXR/Examples/pandaset-anchors");var catalogue=Resources.Load<TextAsset>("RerunXR/Examples/index");
-                if(asset!=null&&catalogue!=null&&asset.bytes.Length<=128*1024){try{
-                    var row=(JObject)((JArray)JObject.Parse(catalogue.text)["recordings"]).FirstOrDefault(value=>(string)value["id"]=="pandaset");
-                    using(var hash=SHA256.Create()){var sha=BitConverter.ToString(hash.ComputeHash(asset.bytes)).Replace("-","").ToLowerInvariant();if(row==null||(string)row["source_anchor_sha256"]!=sha)throw new InvalidDataException("Vehicle anchor content hash differs");}
-                    pandaAnchors=new SourcePoseAnchorTrack(JObject.Parse(asset.text),RecordedSourceIdentity,LocalPackageIdentity,localPackageStore.Manifest.StoreId);
-                }catch(Exception error)when(error is InvalidDataException||error is ArgumentException||error is Newtonsoft.Json.JsonException){Debug.LogWarning("Recording vehicle label unavailable: "+error.Message);}}
+            string identity=LocalPackageIdentity+"|"+RecordedSourceIdentity+"|"+localPackageStore.Manifest.StoreId+"|"+ActiveExampleId+"|"+Session.SourceGeneration;
+            if(recordedAnchorIdentity!=identity){recordedAnchorIdentity=identity;recordedAnchorAttempted=false;recordedPoseAnchors=null;}
+            if(!recordedAnchorAttempted){
+                recordedAnchorAttempted=true;
+                try{
+                    var catalogue=Resources.Load<TextAsset>("RerunXR/Examples/index");
+                    recordedPoseAnchors=RecordedSourceAnchors.Load(catalogue?.bytes,ActiveExampleId,RecordedSourceIdentity,LocalPackageIdentity,localPackageStore.Manifest.StoreId,resource=>Resources.Load<TextAsset>(resource)?.bytes);
+                }catch(Exception error)when(error is InvalidDataException||error is ArgumentException||error is Newtonsoft.Json.JsonException||error is InvalidCastException||error is FormatException||error is OverflowException){Debug.LogWarning("Recording vehicle label unavailable: "+error.Message);}
             }
-            if(pandaAnchors==null||Session.Scene.Timeline!=pandaAnchors.Timeline||!pandaAnchors.TryAt(Session.Scene.Cursor.Value,out var pose))return false;
-            // The original ego pose is in /world. Use an actually visible LiDAR representation's view transform, never a camera origin.
-            foreach(var entity in Session.Scene.Representations){if((string)entity.Parameters["entity_path"]!="/world/lidar"||!TryAssistantSourceBounds(entity.entity_idx,entity.view_id,out _)||!points.Allows(entity.view_id))continue;center=points.SceneMatrixFor(entity.view_id).MultiplyPoint3x4(new Vector3(pose[0],pose[1],pose[2]));sourceView=entity.view_id;return true;}
+            if(recordedPoseAnchors==null||Session.Scene.Timeline!=recordedPoseAnchors.Timeline||!recordedPoseAnchors.TryAt(Session.Scene.Cursor.Value,out var pose))return false;
+            // The original ego pose is in /world. Use an actually visible LiDAR view transform, never a camera origin.
+            foreach(var entity in Session.Scene.Representations){
+                string path=(string)entity.Parameters["entity_path"];
+                if((path!="/world/lidar/static"&&path!="/world/lidar/moving")||!TryAssistantSourceBounds(entity.entity_idx,entity.view_id,out _)||!points.Allows(entity.view_id)||WorkspacePanels?.SourceVisible(entity.entity_idx)==false||WorkspacePanels!=null&&!WorkspacePanels.VisibleViews.Contains(entity.view_id))continue;
+                center=points.SceneMatrixFor(entity.view_id).MultiplyPoint3x4(new Vector3(pose[0],pose[1],pose[2]));sourceView=entity.view_id;return true;
+            }
             return false;
         }
         void EnsureRecordedSubjectAnnotations(){
@@ -91,7 +114,7 @@ namespace RerunXR.Presentation
         internal bool TryRecordedLabelAnchor(RecordedLabelTarget target,out Vector3 center,out uint sourceView){
             center=default;sourceView=0;
             if(Session==null||!Ready||localPackageStore==null||LocalPackageIdentity!=labelManifestIdentity||Session.Scene.Cursor==null||!target.Contains(Session.Scene.Cursor.Value))return false;
-            if(target.Path=="/world/ego")return TryPandaPoseAnchor(out center,out sourceView);
+            if(target.Path=="/world/ego")return TryRecordedPoseAnchor(out center,out sourceView);
             foreach(var entity in Session.Scene.Representations){
                 if((string)entity.Parameters["entity_path"]!=target.Path||!points.Allows(entity.view_id)||WorkspacePanels?.SourceVisible(entity.entity_idx)==false||WorkspacePanels!=null&&!WorkspacePanels.VisibleViews.Contains(entity.view_id))continue;
                 if(!TryAssistantSourceBounds(entity.entity_idx,entity.view_id,out var bounds))continue;

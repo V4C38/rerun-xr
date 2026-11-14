@@ -1,19 +1,172 @@
 {
-  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
-  "license": "MIT; project-authored illustration",
-  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
-  "vertices": 3996,
-  "features": {
-    "grippers": [
-      -0.085,
-      0.19,
-      -0.06
+  "source": "Official Universal Robots UR5e visual meshes and Robotiq 2F-85 visual meshes from MuJoCo Menagerie",
+  "creator": "Universal Robots/ROS-Industrial; Robotiq/ROS-Industrial and MuJoCo Menagerie contributors",
+  "source_url": "https://github.com/UniversalRobots/Universal_Robots_ROS2_Description",
+  "source_revision": "0eb1a861f7772fceb38510d90fa2f98ec668070c",
+  "source_sha256": "f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de",
+  "source_indexes": {
+    "ur5e": "48d42fe5d15071c40b94525254adea658387d6f70ffd1d5091ce9f3daf0363f8",
+    "robotiq_2f85": "e6a3a2c2e6253fc2c8f87371474ca0b818b9da8145433897c7cd547c7d39cc08"
+  },
+  "source_files": {
+    "ur5e": [
+      {
+        "path": "LICENSE",
+        "bytes": 1459,
+        "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8"
+      },
+      {
+        "path": "package.xml",
+        "bytes": 4341,
+        "sha256": "499a313e6c6f4561d9186df9a0ab268397b718a4a0c915c88ee960b461760d9c"
+      },
+      {
+        "path": "config/ur5e/default_kinematics.yaml",
+        "bytes": 649,
+        "sha256": "4ffc6086bb0118a5a8e4a3576ef41de878de946710799ea4835789063fa9c0bc"
+      },
+      {
+        "path": "config/ur5e/visual_parameters.yaml",
+        "bytes": 2393,
+        "sha256": "87e8adba0d4e40cc9a994e7ca2264671cc6b6c732649b675b553639cb275a16d"
+      },
+      {
+        "path": "config/ur5e/physical_parameters.yaml",
+        "bytes": 2428,
+        "sha256": "0e58b89069d8d87b24cce0c2c02832d88de0f3229baf42916953ce1c71f0fa2d"
+      },
+      {
+        "path": "urdf/ur_macro.xacro",
+        "bytes": 21122,
+        "sha256": "5e496360ce0f5c7e7302a49e93f65ae9f52a4a433689d2c08298ff0e9d1648bc"
+      },
+      {
+        "path": "meshes/ur5e/visual/base.dae",
+        "bytes": 358056,
+        "sha256": "c30e4d7228ef633dca2a02c26df2316741f6642cb6333e8289dba6e6d0b22819"
+      },
+      {
+        "path": "meshes/ur5e/visual/shoulder.dae",
+        "bytes": 1797083,
+        "sha256": "c581bfa55b86061d9b99d315ed53817b6b693e6a500643bbf9bbb783322d585d"
+      },
+      {
+        "path": "meshes/ur5e/visual/upperarm.dae",
+        "bytes": 3082486,
+        "sha256": "c040a05bb224f14cfab6aa6704d70cbb773ada940eca9a3e34e6ce486c4c4c29"
+      },
+      {
+        "path": "meshes/ur5e/visual/forearm.dae",
+        "bytes": 1140937,
+        "sha256": "04694bf57dac46e9b8bc7c30f2eec75a1bc762e1f1a879ea30c944f24cacbad8"
+      },
+      {
+        "path": "meshes/ur5e/visual/wrist1.dae",
+        "bytes": 1334663,
+        "sha256": "a07a3d96d2540f9be12e4a07bcb8577d9f1e36005920c396a407804343a3b588"
+      },
+      {
+        "path": "meshes/ur5e/visual/wrist2.dae",
+        "bytes": 1554839,
+        "sha256": "982fa42933c6f81629882ad7975e9ba5dac5d474a6b56694e233708376cf840e"
+      },
+      {
+        "path": "meshes/ur5e/visual/wrist3.dae",
+        "bytes": 66077,
+        "sha256": "7a7664ac4adcd53b0870fe6a2b8b975693d846dd4d07a5f44194c7d16f4890ba"
+      }
     ],
-    "wrist_cameras": [
-      0.085,
-      0.25,
-      -0.086
+    "robotiq_2f85": [
+      {
+        "path": "LICENSE",
+        "bytes": 1297,
+        "sha256": "3d5edd18d1e22a17666e9bb84270171ed5ac90b192d24e0177fd171708ea2316"
+      },
+      {
+        "path": "README.md",
+        "bytes": 1367,
+        "sha256": "a10f34027d417f8f7b9102b74b42976031f0246f3090444728ab322bc4632aaf"
+      },
+      {
+        "path": "2f85.xml",
+        "bytes": 9540,
+        "sha256": "d48aca5f9151798ffd38111ce4e8b2081f3ec2d4f525161b33643451580010de"
+      },
+      {
+        "path": "assets/base.stl",
+        "bytes": 1712484,
+        "sha256": "1c7b9f2bd92d705fc4e897c94e905973a3c05f406845e942229433deb7041453"
+      },
+      {
+        "path": "assets/base_mount.stl",
+        "bytes": 1091784,
+        "sha256": "87971dfdd6e5311b5a723e7b73c4701ebf5c2364df671500f30dfc1c53c8e61a"
+      },
+      {
+        "path": "assets/coupler.stl",
+        "bytes": 89084,
+        "sha256": "d5ee95e62f8415bf5b6e503c831a958f5fc1990bf9b2865329ec38a28932727c"
+      },
+      {
+        "path": "assets/driver.stl",
+        "bytes": 67084,
+        "sha256": "bbd6e868b1778bead60d2516c7ede581d7ad4e431744b1828757d6ea5129c112"
+      },
+      {
+        "path": "assets/follower.stl",
+        "bytes": 110484,
+        "sha256": "633793332c081641ce200df27a40643cc293b29956e3cb5cb29cb811c33ef1c7"
+      },
+      {
+        "path": "assets/pad.stl",
+        "bytes": 15084,
+        "sha256": "4af1fa8d9bb285abecbf5dfc88e74cb30f059a7a074c2030dc35e9ee4316019d"
+      },
+      {
+        "path": "assets/silicone_pad.stl",
+        "bytes": 15084,
+        "sha256": "ca20c0fa61e6d3ce7b04bed25360e048e31dfd88ace04187aa6d9e8f4ca3fd0f"
+      },
+      {
+        "path": "assets/spring_link.stl",
+        "bytes": 84884,
+        "sha256": "4fb74a8a0d76c0e471cf19fd48bc676fd5b19123798e7a39eb6aa56869354283"
+      }
     ]
   },
-  "output_sha256": "e8f53e1a1ff993976cfc038d9d80ce9f96ff6c7fbb25ac59da83d94e3417eec3"
+  "gripper_source_url": "https://github.com/google-deepmind/mujoco_menagerie/tree/71f066ad0be9cd271f7ed58c030243ef157af9f4/robotiq_2f85",
+  "gripper_source_revision": "71f066ad0be9cd271f7ed58c030243ef157af9f4",
+  "license": "BSD-3-Clause AND BSD-2-Clause",
+  "license_urls": [
+    "https://opensource.org/license/bsd-3-clause",
+    "https://opensource.org/license/bsd-2-clause"
+  ],
+  "changes": "Published visual mesh geometry and hierarchy, source URDF kinematic and visual offsets; authored illustrative six-joint pose and gripper attachment; published zero-joint open gripper pose; authored scale and silver/blue material palette, smooth source normals retained; no collision primitives",
+  "illustrative_joint_angles_radians": [
+    0,
+    -1.2,
+    1.6,
+    -1.97,
+    -1.57,
+    0
+  ],
+  "gripper_joint_angles": "All published joints zero, open resting pose; no simulated dynamics",
+  "calibration_claim": "Static explanatory illustration; neither the posed joints nor the tool attachment are a recovered sensor/robot calibration or a replay of the recording",
+  "format": "TXR2",
+  "vertices": 372533,
+  "triangles": 193119,
+  "features": {
+    "robot_arm": [
+      -0.18125611917717158,
+      0.3193912340104902,
+      0.05669122888497203
+    ],
+    "gripper": [
+      0.27273793727046136,
+      0.17220044484773223,
+      -0.05599118715744953
+    ]
+  },
+  "output_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+  "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

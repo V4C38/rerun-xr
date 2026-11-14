@@ -34,6 +34,7 @@ namespace RerunXR.Presentation
         public bool DistributionCleared {get;internal set;}
         public bool PublicReleaseQualified=>RuntimeQualified&&DistributionCleared;
         public Bounds? SpatialFit {get;internal set;}
+        internal SourceFloorFit FloorFit {get;set;}
     }
     public sealed partial class WorkspacePresenter
     {
@@ -59,6 +60,7 @@ namespace RerunXR.Presentation
                     long packed=(long?)entry["archive_bytes"]??0,unpacked=(long?)entry["unpacked_bytes"]??0;
                     if(packed<=0||packed>250L*1024*1024||unpacked<=0||unpacked>1024L*1024*1024)throw new InvalidDataException("Bundled example exceeds extraction allowance");
                     Bounds? fit=null;if(entry["spatial_fit"] is JObject spatial){if((int?)spatial["schema"]!=1||(string)spatial["source_sha256"]!=(string)entry["source_sha256"]||(string)spatial["coordinate_frame"]!="recording_root"||!(spatial["bounds_min"] is JArray lo)||!(spatial["bounds_max"] is JArray hi)||lo.Count!=3||hi.Count!=3)throw new InvalidDataException("Invalid example spatial fit");var min=new Vector3((float)lo[0],(float)lo[1],(float)lo[2]);var max=new Vector3((float)hi[0],(float)hi[1],(float)hi[2]);if(!float.IsFinite(min.sqrMagnitude)||!float.IsFinite(max.sqrMagnitude)||max.x<=min.x||max.y<=min.y||max.z<=min.z)throw new InvalidDataException("Invalid example spatial extent");fit=new Bounds((min+max)/2,max-min);}
+                    var floorFit=SourceFloorFit.Read(entry["spatial_fit"]?["floor_alignment"],(string)entry["source_sha256"]);
                     long? initialCursor=null;if(entry["initial_cursor"]!=null){if(entry["initial_cursor"].Type!=JTokenType.String||!long.TryParse((string)entry["initial_cursor"],System.Globalization.NumberStyles.Integer,System.Globalization.CultureInfo.InvariantCulture,out var cursor))throw new InvalidDataException("Invalid initial recording cursor");initialCursor=cursor;}
                     var qualification=entry["runtime_qualification"] as JObject;
                     bool runtimeQualified=false,distributionCleared=false;
@@ -70,7 +72,7 @@ namespace RerunXR.Presentation
                         distributionCleared=qualification["distribution_cleared"]?.Type==JTokenType.Boolean&&(bool)qualification["distribution_cleared"]&&ExampleHash((string)qualification["rights_evidence_sha256"]);
                         if(!(entry["required_features"] is JArray features)||features.Count>64||features.Any(feature=>feature.Type!=JTokenType.String||!LocalPackageFeatures().Contains((string)feature)))throw new InvalidDataException("Bundled provider requirements are unsupported");
                     }
-                    result.Add(new BundledRecordingInfo{PrimaryViewId=(uint?)entry["primary_view_id"],DisplayOrder=(int?)entry["display_order"]??result.Count,InitialCursor=initialCursor,TrueSizeMetres=(bool?)entry["true_size_metres"]??false,RuntimeQualified=runtimeQualified,DistributionCleared=distributionCleared,SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
+                    result.Add(new BundledRecordingInfo{PrimaryViewId=(uint?)entry["primary_view_id"],DisplayOrder=(int?)entry["display_order"]??result.Count,InitialCursor=initialCursor,TrueSizeMetres=(bool?)entry["true_size_metres"]??false,RuntimeQualified=runtimeQualified,DistributionCleared=distributionCleared,FloorFit=floorFit,SpatialFit=fit,Id=id,Title=(string)entry["title"]??id,Description=(string)entry["description"]??"",ThumbnailResource=(string)entry["thumbnail_resource"]??"",ArchiveFile=archive,ArchiveSha256=sha,ManifestIdentity=manifest,ArchiveBytes=packed,UnpackedBytes=unpacked,DurationSeconds=(double?)entry["duration_seconds"]??0,Preview=(bool?)entry["preview"]??false});
                 }
                 if(result.Count!=entries.Count)throw new InvalidDataException("Invalid bundled example entry");
                 retireObsoleteBundledContent=root["retire_obsolete_content"]?.Type==JTokenType.Boolean&&(bool)root["retire_obsolete_content"]&&result.All(entry=>entry.RuntimeQualified);
@@ -88,7 +90,13 @@ namespace RerunXR.Presentation
         public string ActiveExampleId=>activeExample?.Id;
         public string ActiveExampleTitle=>UiLocalization.Text(activeExample?.Title);
         public string ActiveExampleDescription=>UiLocalization.Text(activeExample?.Description);
-        float FitExtent(Bounds bounds)=>Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
+        float FitExtent(Bounds bounds)
+        {
+            if(ActiveSourceFloorFit==null||points.SpatialViews==null)return Mathf.Max(bounds.size.x,Mathf.Max(bounds.size.y,bounds.size.z));
+            var basis=points.SpatialViews.FitBasisFor(points.SpatialViews.HeroView??0);var fitted=new Bounds();
+            for(int i=0;i<8;i++){var q=basis.MultiplyPoint3x4(new Vector3((i&1)==0?bounds.min.x:bounds.max.x,(i&2)==0?bounds.min.y:bounds.max.y,(i&4)==0?bounds.min.z:bounds.max.z));if(i==0)fitted=new Bounds(q,Vector3.zero);else fitted.Encapsulate(q);}
+            return Mathf.Max(fitted.size.x,Mathf.Max(fitted.size.y,fitted.size.z));
+        }
         public float InitialExampleScale=>1;
         public async Task OpenBundledRecordingAsync(BundledRecordingInfo recording,CancellationToken cancellation)
         {

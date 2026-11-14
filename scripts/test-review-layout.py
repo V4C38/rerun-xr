@@ -24,7 +24,7 @@ class ReviewLayoutFixtures(unittest.TestCase):
         self.source.write_text('// Synthetic identity fixture; no Unity execution.\n')
         self.recorder=self.project/'Assets/RerunXRUnityClient/Editor'
         self.recorder.mkdir(parents=True)
-        for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewNarrationAudit','PreferenceVerificationScope'):
+        for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
             for suffix in ('.cs','.cs.meta'):
                 (self.recorder/(name+suffix)).write_text('Synthetic recorder identity: '+name+suffix)
 

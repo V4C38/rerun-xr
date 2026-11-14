@@ -1,6 +1,9 @@
 //! Aligned DPTH: raw u16 depth, zero invalid, meter in depth units per world unit.
 use anyhow::{Result, ensure};
 pub const MAX_DEPTH_PIXELS: usize = 76_800;
+/// Bounded minor-1 scalar resources used by opt-in offline RGB-D profiles.
+/// Legacy format-1 resources and live session defaults retain MAX_DEPTH_PIXELS.
+pub const MAX_SCALAR_DEPTH_PIXELS: usize = 230_400;
 #[derive(Clone, Debug, PartialEq)]
 pub struct DepthTile {
     pub width: u16,
@@ -160,7 +163,7 @@ impl ScalarDepthTile {
                 && self.height > 0
                 && self.width <= 4096
                 && self.height <= 4096
-                && count <= MAX_DEPTH_PIXELS,
+                && count <= MAX_SCALAR_DEPTH_PIXELS,
             "Invalid scalar DPTH dimensions"
         );
         ensure!(
@@ -206,7 +209,7 @@ impl ScalarDepthTile {
         let height = u16::from_le_bytes(bytes[2..4].try_into()?);
         let count = width as usize * height as usize;
         ensure!(
-            width > 0 && height > 0 && width <= 4096 && height <= 4096 && count <= MAX_DEPTH_PIXELS,
+            width > 0 && height > 0 && width <= 4096 && height <= 4096 && count <= MAX_SCALAR_DEPTH_PIXELS,
             "Invalid scalar DPTH dimensions"
         );
         ensure!(bytes[4] == 2, "Invalid scalar DPTH format");
@@ -286,6 +289,38 @@ mod scalar_tests {
             .step_by(2)
             .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
             .collect()
+    }
+    #[test]
+    fn full_offline_scalar_grid_is_bounded_without_expanding_legacy_resources() -> Result<()> {
+        assert_eq!(MAX_DEPTH_PIXELS, 76_800);
+        let mut tile = ScalarDepthTile {
+            width: 640,
+            height: 360,
+            datatype: ScalarDatatype::U16,
+            meter: 1000.,
+            values: vec![0; MAX_SCALAR_DEPTH_PIXELS * 2],
+            source_indices: None,
+        };
+        let encoded = tile.encode()?;
+        assert_eq!(ScalarDepthTile::decode(&encoded, 1)?, tile);
+        assert!(ScalarDepthTile::decode(&encoded, 0).is_err());
+        tile.width = 641;
+        tile.values.resize(641 * 360 * 2, 0);
+        assert!(tile.encode().is_err());
+        let mut oversized = encoded;
+        oversized[0..2].copy_from_slice(&641_u16.to_le_bytes());
+        assert!(ScalarDepthTile::decode(&oversized, 1).is_err());
+        let mut legacy = DepthTile {
+            width: 320,
+            height: 240,
+            meter: 1000.,
+            values: vec![0; MAX_DEPTH_PIXELS],
+        };
+        assert!(legacy.encode().is_ok());
+        legacy.width = 321;
+        legacy.values.resize(321 * 240, 0);
+        assert!(legacy.encode().is_err());
+        Ok(())
     }
     #[test]
     fn independent_original_scalar_goldens_and_malformed_inputs() -> Result<()> {

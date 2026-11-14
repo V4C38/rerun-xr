@@ -4,7 +4,7 @@ This is an independent pre-implementation contract/golden corpus. It does not im
 
 Negotiation requires wire minor 1 AND the `typed_depth` extension. Declining either preserves historical minor-0 DPTH format 1; format 2 must never reach legacy peers. Binary outer header is the unchanged 24-byte `<4sHHQII` header (fourcc DPTH, minor, flags=0, u64 blob ID, u32 source entity index, u32 payload length).
 
-Payload prefix is 16 bytes: offset 0 u16 width, 2 u16 height, 4 u8 format=2, 5 u8 datatype, 6 u16 optional-field flags, 8 f64 meter (native scalar units per metre). All multibyte fields and samples are little-endian. Width/height are 1..4096 and total samples <=76,800. Meter must be finite and positive. Known datatype codes are U8=6,I8=7,U16=8,I16=9,U32=10,I32=11,U64=12,I64=13,F16=33,F32=34,F64=35.
+Payload prefix is 16 bytes: offset 0 u16 width, 2 u16 height, 4 u8 format=2, 5 u8 datatype, 6 u16 optional-field flags, 8 f64 meter (native scalar units per metre). All multibyte fields and samples are little-endian. Width/height are 1..4096 and total samples <=230,400. The larger scalar ceiling supports full 640×360 offline rasters; live/default budgets and the legacy format-1 ceiling remain 76,800. Meter must be finite and positive. Known datatype codes are U8=6,I8=7,U16=8,I16=9,U32=10,I32=11,U64=12,I64=13,F16=33,F32=34,F64=35.
 
 Original scalar sample bytes follow at offset16 in row-major order. NaN, infinities, negative values and signed zero are legal samples: 2D retains scalar semantics, while 3D uses only finite positive depth. The raw wire preserves U64/I64/F64 values exactly; do not validate these by a lossy float conversion.
 

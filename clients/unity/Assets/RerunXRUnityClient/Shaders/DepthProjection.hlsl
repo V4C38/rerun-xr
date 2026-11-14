@@ -1,6 +1,16 @@
 #ifndef RERUN_XR_DEPTH_PROJECTION
 #define RERUN_XR_DEPTH_PROJECTION
 ByteAddressBuffer _Depth;
+StructuredBuffer<uint> _PositivePixels;
+uint _PositiveCount;
+// q<samples<=count<=230400. Splitting q into base-256 digits keeps
+// every intermediate below118M while exactly computing floor(q*count/samples).
+uint DepthSampleOrdinal(uint q,uint count,uint samples)
+{
+    uint r=count%samples,a=(q>>8u)*r;
+    return q*(count/samples)+(a/samples)*256u+((a%samples)*256u+(q&255u)*r)/samples;
+}
+uint DepthSamplePixel(uint q,uint samples){return _PositivePixels[DepthSampleOrdinal(q,_PositiveCount,samples)];}
 float4 _Intrinsics;
 float4x4 _CameraToRoot;
 uint _DepthFormat, _DepthDataType, _DepthValuesOffset;

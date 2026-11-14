@@ -1,5 +1,12 @@
 # Seven-recording source and rights qualification
 
+Current copyright correction: the selected DimOS Hong Kong recording is now
+identified under its Apache-2.0 repository contribution grant, using the exact
+versioned Git LFS archive and GitHub D.6 terms. A separate private CLA or
+recording-only grant is not required as an extra gate. Earlier HK unresolved
+findings below are historical; see [the current six-recording audit](SIX_RECORDINGS_RIGHTS.md).
+MASt3R recording rights remain unresolved.
+
 This is the historical preparation selection. The active six-recording
 integration and source-bound release audit are documented in
 [SIX_RECORDINGS_RIGHTS.md](SIX_RECORDINGS_RIGHTS.md).

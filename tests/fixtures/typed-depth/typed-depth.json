@@ -746,8 +746,8 @@
       "expected_error": "padding"
     },
     {
-      "name": "pixel_count_over76800",
-      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000004001f10002060100000000000088b340007fff000a0000000d0000000e000000",
+      "name": "pixel_count_over230400",
+      "frame_hex": "4450544801000000ebffffffffffffff0c000000200000008002690102060100000000000088b340007fff000a0000000d0000000e000000",
       "expected_error": "pixel_budget"
     },
     {

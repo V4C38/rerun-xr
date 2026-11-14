@@ -167,7 +167,25 @@ impl PreparationSource {
             profile.budgets.get("max_bitrate_mbps").is_none(),
             "Prepared quality cannot contain a network bitrate limit"
         );
-        client.budget(Some(profile.rates.clone()), Some(profile.budgets.clone()))?;
+        // Offline admission is validated above independently of live/network
+        // shaping. Keep the live endpoint's 5 Hz / 76,800-pixel limits unchanged.
+        let mut delivery_rates = profile.rates.clone();
+        let offline_depth_rate = delivery_rates
+            .as_object_mut()
+            .expect("validated rate object")
+            .remove("depth");
+        let mut delivery_budgets = profile.budgets.clone();
+        let offline_depth_pixels = delivery_budgets
+            .as_object_mut()
+            .expect("validated budget object")
+            .remove("max_depth_px");
+        client.budget(Some(delivery_rates), Some(delivery_budgets))?;
+        if let Some(rate) = offline_depth_rate {
+            client.depth_cap = rate.as_f64().expect("validated offline depth rate") as u32;
+        }
+        if let Some(pixels) = offline_depth_pixels {
+            client.depth_pixels = pixels.as_u64().expect("validated offline depth pixels") as usize;
+        }
         let frames = owner.with_metadata(|hub| client.activate(hub, store))?;
         let recording = frames
             .into_iter()

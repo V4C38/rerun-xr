@@ -59,6 +59,178 @@ def table_cloud(depth, rgb, camera, stride=2):
     return positions[keep].astype(np.float32), colors[keep]
 
 
+def frame_selection(count, start=0, stop=None, step=3, include_last=True):
+    stop = count if stop is None else stop
+    if step < 1 or start < 0 or not start < stop <= count:
+        raise ValueError('Invalid original frame selection')
+    indices = list(range(start, stop, step))
+    if include_last and indices[-1] != stop - 1:
+        indices.append(stop - 1)
+    return indices
+
+
+def table_depth(depth, camera):
+    """Original full-grid scalar samples, zero outside the calibrated table ROI.
+
+    Keep the original pixel grid and K so native registered RGB-D pairing can
+    reduce samples while preserving the original pixel index for every point.
+    """
+    import numpy as np
+    depth = np.asarray(depth)
+    if depth.ndim != 2 or depth.dtype.kind not in 'ui' or depth.min() < 0 or depth.max() > 65535:
+        raise ValueError('Expected original uint16 metric depth grid')
+    intr = camera['intrinsics']['color']
+    v, u = np.mgrid[:depth.shape[0], :depth.shape[1]]
+    z = depth.astype(np.float64) / 1000
+    positions = np.stack(((u - intr['ppx']) * z / intr['fx'],
+                          (v - intr['ppy']) * z / intr['fy'], z), axis=-1)
+    transform = np.asarray(camera['camera_to_world'])
+    positions = positions @ transform[:3, :3].T + transform[:3, 3]
+    keep = depth > 0
+    for axis in range(3):
+        keep &= (positions[:, :, axis] > TABLE_BOUNDS[axis * 2]) & (positions[:, :, axis] < TABLE_BOUNDS[axis * 2 + 1])
+    keep &= np.isfinite(positions).all(axis=2)
+    return np.where(keep, depth, 0).astype(np.uint16)
+
+
+def presentation_jpeg(path, quality=85, stride=1):
+    from PIL import Image
+    with Image.open(path) as image:
+        output = io.BytesIO()
+        image = image.convert('RGB')
+        if stride != 1:
+            import numpy as np
+            image = Image.fromarray(np.asarray(image)[::stride, ::stride])
+        image.save(output, format='JPEG', quality=quality, optimize=True)
+    return output.getvalue()
+
+
+def convert_rgbd(root, output, start=0, stop=None, step=3, include_last=True, all_cameras=True):
+    """Full-span registered RGB-D: genuine depth, no baked PNTS duplication."""
+    import numpy as np
+    from PIL import Image
+    import rerun as rr
+    import rerun.blueprint as rrb
+    report = inventory(root)
+    indices = frame_selection(int(report['metadata']['num_frames']), start, stop, step, include_last)
+    output = Path(output)
+    temporary = output.with_name(output.name + '.part')
+    if output.exists() or temporary.exists():
+        raise ValueError('Output or unfinished output already exists')
+    output.parent.mkdir(parents=True, exist_ok=True)
+    require_space(output, 512 * 1024**2)
+    sequence = Path(root) / SEQUENCE
+    serials = list(report['cameras']) if all_cameras else list(PANEL_CAMERAS)
+    recording = rr.RecordingStream('selection-hocap-hand-object-interaction')
+    recording.save(str(temporary))
+    completed = False
+    try:
+        recording.send_blueprint(rrb.Blueprint(rrb.Horizontal(
+            rrb.Spatial3DView(name='Calibrated RGB-D workbench', origin='/world',
+                contents=[f'/world/cameras/{s}/depth' for s in serials]),
+            rrb.Vertical(*[rrb.Spatial2DView(name=f'RGB camera {s}', origin=f'/world/cameras/{s}',
+                contents=[f'/world/cameras/{s}/rgb']) for s in PANEL_CAMERAS]), column_shares=[2, 1])))
+        recording.log('/world', rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
+        recording.log('/provenance', rr.TextDocument(json.dumps(report, indent=2)), static=True)
+        for serial in serials:
+            camera = report['cameras'][serial]
+            transform, intr = np.asarray(camera['camera_to_world']), camera['intrinsics']['color']
+            stride = 1 if serial in PANEL_CAMERAS else 2
+            path = '/world/cameras/' + serial
+            recording.log(path, rr.Transform3D(translation=transform[:3, 3], mat3x3=transform[:3, :3]), static=True)
+            recording.log(path, rr.Pinhole(focal_length=[intr['fx']/stride, intr['fy']/stride], principal_point=[intr['ppx']/stride, intr['ppy']/stride],
+                resolution=[intr['width']//stride, intr['height']//stride], camera_xyz=rr.ViewCoordinates.RDF), static=True)
+        for index in indices:
+            recording.set_time('frame_index', sequence=index)
+            for serial in serials:
+                path = '/world/cameras/' + serial
+                stride = 1 if serial in PANEL_CAMERAS else 2
+                recording.log(path + '/rgb', rr.EncodedImage(contents=presentation_jpeg(sequence / serial / f'color_{index:06d}.jpg', stride=stride), media_type='image/jpeg'))
+                with Image.open(sequence / serial / f'depth_{index:06d}.png') as source:
+                    depth = table_depth(np.asarray(source), report['cameras'][serial])[::stride, ::stride]
+                recording.log(path + '/depth', rr.DepthImage(depth, meter=1000, point_fill_ratio=.6))
+        recording.flush()
+        recording.disconnect()
+        temporary.rename(output)
+        completed = True
+    finally:
+        if not completed:
+            recording.disconnect()
+            temporary.unlink(missing_ok=True)
+    report.update(output=str(output.resolve()), output_sha256=digest(output), output_bytes=output.stat().st_size,
+        source_selection=dict(start=indices[0], stop_exclusive=indices[-1] + 1, step=step, frame_indices=indices),
+        selected_rgb_panels=list(PANEL_CAMERAS), selected_depth_cameras=serials, rerun_sdk=rr.__version__,
+        presentation_cadence=dict(source_fps=None, inferred_nominal_fps=30, duration_seconds=(indices[-1]-indices[0])/30),
+        derived_workbench=dict(representation='native registered scalar depth', table_bounds_m=list(TABLE_BOUNDS),
+            depth_source_resolutions={s:[report['metadata']['realsense']['width']//(1 if s in PANEL_CAMERAS else 2),report['metadata']['realsense']['height']//(1 if s in PANEL_CAMERAS else 2)] for s in serials},
+            recommended_max_depth_px=76800, recommended_depth_rate=10,
+            original_uint16_values_retained_inside_bounds=True, outside_bounds=0, baked_point_clouds=False),
+        modifications='All eight source camera perspectives retained when all_cameras enabled. Three visible RGB streams re-encoded JPEG quality85 optimize at original 640x480. Five supplemental hidden RGB/depth streams sample exact source pixels [::2,::2] at320x240 with K divided by2 and unchanged calibrated world poses. RGB is not masked. Calibrated table ROI masks depth outside bounds to zero; native sample reduction is declared separately; original source files retained externally')
+    write_json(output.with_suffix('.provenance.json'), report)
+    return report
+
+
+def verify_rgbd(root, recording, start=0, stop=None, step=3, include_last=True, all_cameras=True):
+    """Compare every scalar and encoded RGB sample to the declared source recipe."""
+    import numpy as np
+    from PIL import Image
+    from rerun.chunk import RrdReader
+    root, recording = Path(root), Path(recording)
+    sequence = root / SEQUENCE
+    meta = load_yaml(sequence / 'meta.yaml')
+    cameras = calibration(root, meta)
+    indices = frame_selection(int(meta['num_frames']), start, stop, step, include_last)
+    expected = set(indices)
+    serials = list(cameras) if all_cameras else list(PANEL_CAMERAS)
+    seen = {f'/world/cameras/{s}/{kind}':set() for s in serials for kind in ('rgb','depth')}
+    seen_pinholes = set()
+    identity = digest(recording)
+    for chunk in RrdReader(recording).stream():
+        batch = chunk.to_record_batch()
+        path = batch.schema.metadata[b'rerun:entity_path'].decode()
+        if path.rsplit('/', 1)[-1] in serials and 'Pinhole:image_from_camera' in batch.schema.names:
+            serial = path.rsplit('/', 1)[-1]
+            stride = 1 if serial in PANEL_CAMERAS else 2
+            intr = cameras[serial]['intrinsics']['color']
+            expected_k = np.asarray([intr['fx']/stride,0,0,0,intr['fy']/stride,0,intr['ppx']/stride,intr['ppy']/stride,1],dtype=np.float32)
+            actual_k = np.asarray(batch.column('Pinhole:image_from_camera')[0].as_py(),dtype=np.float32).reshape(-1)
+            actual_size = np.asarray(batch.column('Pinhole:resolution')[0].as_py()).reshape(-1)
+            if serial in seen_pinholes or not np.array_equal(actual_k,expected_k) or actual_size.tolist() != [intr['width']//stride,intr['height']//stride]:
+                raise ValueError('Source-calibrated pinhole does not match the declared pixel grid')
+            seen_pinholes.add(serial)
+        if path == '/world/workbench/points':
+            raise ValueError('Baked point clouds must not duplicate registered depth')
+        if path not in seen:
+            continue
+        serial, kind = path.split('/')[-2:]
+        stride = 1 if serial in PANEL_CAMERAS else 2
+        for row in range(batch.num_rows):
+            index = batch.column('frame_index')[row].as_py()
+            if index not in expected or index in seen[path]:
+                raise ValueError('Unexpected or duplicate source sample')
+            seen[path].add(index)
+            component = 'EncodedImage:blob' if kind == 'rgb' else 'DepthImage:buffer'
+            actual = batch.column(component)[row].values[0].values.to_numpy(zero_copy_only=False).tobytes()
+            if kind == 'rgb':
+                correct = presentation_jpeg(sequence / serial / f'color_{index:06d}.jpg', stride=stride)
+            else:
+                if batch.column('DepthImage:meter')[row].as_py() != [1000.0]:
+                    raise ValueError('Metric depth scale differs')
+                formats = batch.column('DepthImage:format')[row].as_py()
+                if len(formats) != 1 or (formats[0]['width'], formats[0]['height'], formats[0]['channel_datatype']) != (meta['realsense']['width']//stride, meta['realsense']['height']//stride, 8):
+                    raise ValueError('Original depth grid or uint16 datatype differs')
+                with Image.open(sequence / serial / f'depth_{index:06d}.png') as image:
+                    correct = table_depth(np.asarray(image), cameras[serial])[::stride, ::stride].tobytes()
+            if actual != correct:
+                raise ValueError(f'RGB-D payload differs from declared recipe: {path}/{index}')
+    if seen_pinholes != set(serials) or any(found != expected for found in seen.values()) or digest(recording) != identity:
+        raise ValueError('Missing sample or recording changed during verification')
+    return dict(result='passed', output_sha256=identity, selected_indices=indices, samples_per_stream=len(indices),
+        streams={path:len(found) for path,found in seen.items()}, baked_point_clouds=False,
+        fidelity='Every JPEG equals deterministic quality85 encoding of its declared source pixel grid (full primary; stride2 supplemental); every retained depth uint16 equals its original source value; only calibrated outside-table depth pixels become zero',
+        sensor_timestamps=False, sensor_fps=None, qualification='source-to-RRD recipe fidelity; runtime/device qualification separate')
+
+
 def artifact_url(kind):
     return f'https://huggingface.co/datasets/{REPOSITORY}/resolve/{REVISION}/{ARTIFACTS[kind][0]}'
 
@@ -410,7 +582,7 @@ def verify_rrd(root, recording, start=0, stop=None, step=1):
                 qualification='source-to-RRD fidelity only; application/device rendering not qualified')
 
 
-def append_variant(source, output, annotation_root=None, annotation_archive=None, start=45, stop=496, step=3):
+def append_variant(source, output, annotation_root=None, annotation_archive=None, start=45, stop=496, step=3, include_last=False, native_rgbd=False):
     """APFS-clone the immutable source, append a complete SDK overlay container.
 
     The original RRD prefix, StoreID and every original RowId/chunk remain
@@ -424,7 +596,7 @@ def append_variant(source, output, annotation_root=None, annotation_archive=None
     if output.exists() or source == output: raise ValueError('Variant must be a new immutable file')
     if (annotation_root is None) != (annotation_archive is None):
         raise ValueError('Supply both annotation root and original label archive')
-    if start < 0 or stop <= start or step < 1: raise ValueError('Invalid annotation frame selection')
+    indices = frame_selection(stop, start, stop, step, include_last)
     entries = RrdReader(source).recordings()
     if len(entries) != 1: raise ValueError('Expected one original sensor recording')
     original = entries[0]
@@ -437,15 +609,20 @@ def append_variant(source, output, annotation_root=None, annotation_archive=None
     annotations = None
     annotated_frames = 0
     try:
+        depth_cameras = list(PANEL_CAMERAS)
+        provenance = source.with_suffix('.provenance.json')
+        if native_rgbd and provenance.is_file():
+            depth_cameras = json.loads(provenance.read_text()).get('selected_depth_cameras', depth_cameras)
         recording.send_blueprint(rrb.Blueprint(rrb.Horizontal(
-            rrb.Spatial3DView(name='Calibrated workbench and publisher annotations', origin='/world/workbench'),
+            rrb.Spatial3DView(name='Calibrated workbench and publisher annotations', origin='/world' if native_rgbd else '/world/workbench',
+                **(dict(contents=[f'/world/cameras/{s}/depth' for s in depth_cameras]+['/world/workbench/**']) if native_rgbd else {})),
             rrb.Vertical(*[rrb.Spatial2DView(name=f'RGB camera {serial}', origin=f'/world/cameras/{serial}',
                 contents=[f'/world/cameras/{serial}/rgb']) for serial in PANEL_CAMERAS]),
             column_shares=[2, 1])))
         if annotation_root is not None:
             from selection_hocap_annotations import AnnotationSource, log_annotation_frame
             annotations = AnnotationSource(annotation_root, annotation_archive, verify_pin=True)
-            for index in range(start, stop, step):
+            for index in indices:
                 for camera_index, serial in enumerate(PANEL_CAMERAS):
                     frame = annotations.frame(index, serial)
                     log_annotation_frame(recording, frame, log_world=camera_index == 0, log_camera=True, log_mask=False)
@@ -490,7 +667,7 @@ def append_variant(source, output, annotation_root=None, annotation_archive=None
                    container_validation='source and overlay SDK containers independently checked; combined-container admission requires native indexed loader',
                    python_sdk_concatenated_reader_supported=False,
                    clone_method='APFS cp -c; no full-copy fallback',
-                   annotation_frames=annotated_frames, original_indices=dict(start=start, stop_exclusive=stop, step=step),
+                   annotation_frames=annotated_frames, original_indices=dict(start=start, stop_exclusive=stop, step=step, frame_indices=indices),
                    rgb_panels=list(PANEL_CAMERAS), depth_panels_in_blueprint=False,
                    camera_annotation_rendering=False,
                    camera_annotation_reason='Published 2D data retained; cursor-dependent native overlay metadata has not passed reference qualification',
@@ -513,6 +690,8 @@ def main():
     variant_parser.add_argument('--start', type=int, default=45)
     variant_parser.add_argument('--stop', type=int, default=496)
     variant_parser.add_argument('--step', type=int, default=3)
+    variant_parser.add_argument('--include-last', action='store_true')
+    variant_parser.add_argument('--native-rgbd', action='store_true')
     acquire_parser = sub.add_parser('acquire')
     acquire_parser.add_argument('--artifact', choices=ARTIFACTS, required=True)
     acquire_parser.add_argument('--output', type=Path, required=True, help='External source staging directory')
@@ -520,15 +699,17 @@ def main():
     unpack_parser.add_argument('archive', type=Path)
     unpack_parser.add_argument('--artifact', choices=ARTIFACTS, required=True)
     unpack_parser.add_argument('--output', type=Path, required=True, help='Canonical raw dataset root')
-    for command in ('inventory', 'convert', 'verify'):
+    for command in ('inventory', 'convert', 'verify', 'convert-rgbd', 'verify-rgbd'):
         p = sub.add_parser(command)
         p.add_argument('source', type=Path, help='Canonical raw dataset root containing calibration and subject_5')
         p.add_argument('--output', type=Path, required=True)
-        if command in ('convert', 'verify'):
+        if command != 'inventory':
             p.add_argument('--start', type=int, default=0)
             p.add_argument('--stop', type=int)
-            p.add_argument('--step', type=int, default=1)
-        if command == 'verify':
+            p.add_argument('--step', type=int, default=3 if command.endswith('rgbd') else 1)
+        if command.endswith('rgbd'):
+            p.add_argument('--panel-cameras-only', action='store_true', help='Comparison only: omit the five supplemental 3D camera perspectives')
+        if command.startswith('verify'):
             p.add_argument('--rrd', type=Path, required=True)
     args = parser.parse_args()
     if args.command == 'probe':
@@ -536,12 +717,17 @@ def main():
         write_json(args.output, report)
     elif args.command == 'variant':
         report = append_variant(args.source, args.output, args.annotation_root, args.annotation_archive,
-                                args.start, args.stop, args.step)
+                                args.start, args.stop, args.step, args.include_last, args.native_rgbd)
     elif args.command == 'acquire': report = acquire(args.artifact, args.output)
     elif args.command == 'unpack': report = unpack(args.archive, args.artifact, args.output)
     elif args.command == 'inventory':
         report = inventory(args.source)
         write_json(args.output, report)
+    elif args.command == 'verify-rgbd':
+        report = verify_rgbd(args.source, args.rrd, args.start, args.stop, args.step, all_cameras=not args.panel_cameras_only)
+        write_json(args.output, report)
+    elif args.command == 'convert-rgbd':
+        report = convert_rgbd(args.source, args.output, args.start, args.stop, args.step, all_cameras=not args.panel_cameras_only)
     elif args.command == 'verify':
         report = verify_rrd(args.source, args.rrd, args.start, args.stop, args.step)
         write_json(args.output, report)

@@ -16,11 +16,11 @@ recording does not itself establish permission to publish its contents.
 
 | Recording | Creator/source | Applicable data terms |
 | --- | --- | --- |
-| AIST large-towel folding | National Institute of Advanced Industrial Science and Technology (AIST), Motoda et al.; [dataset](https://aistairc.github.io/aist_bimanip_site/) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retain creator, source and licence credit and describe episode selection, conversion, authored layout and derived nominal timing. |
-| PandaSet | Scale AI and Hesai Technology; [publisher](https://github.com/scaleapi/pandaset-devkit) | CC BY 4.0 plus the publisher's original Dataset Terms, which remain separate from the Apache-2.0 devkit code licence. Retain terms and attribution and describe selected cameras/point subsets and conversion. |
+| UR5e Hanoi RGB-D manipulation | Texas A&M University; published by ChangChrisLiu; [pinned dataset card](https://huggingface.co/datasets/ChangChrisLiu/GNN_Disassembly_WorldModel/blob/25acbbffa280702cc321be51c965b847f0924b13/README.md) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Retain original source card, attribution, source/version and accurate selection, stride, compression, depth-mask and authored alignment changes. |
+| nuScenes v1.0-mini, scene-0061 | Motional AD Inc. and affiliates; [publisher Dataset Terms](https://www.nuscenes.org/terms-of-use) | **CC BY-NC-SA 4.0 plus Dataset Terms**. Noncommercial use only; retain original terms and attribution. Project copyright in nuScenes Adapted Material, to the extent created, is CC BY-NC-SA 4.0; the separate app code remains MIT. Respect privacy, labelled third-party exceptions, no endorsement/association and downstream rights. |
 | HO-Cap | Jikai Wang, Qifan Zhang, Yu-Wei Chao, Bowen Wen, Xiaohu Guo and Yu Xiang; [release](https://irvlutd.github.io/HOCap/) | Current publisher declaration: CC BY 4.0. Retain source, release-specific licence evidence and attribution; distinguish observations from publisher/model-derived hand/object annotations. |
 | OpenNeuro ds000114 | Gorgolewski KJ, Storkey A, Bastin ME, Whittle IR, Wardlaw JM and Pernet CR; [dataset DOI](https://doi.org/10.18112/openneuro.ds000114.v1.0.2) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/); provenance and scientific citation retained. Original defaced T1 is converted to f16 visualisation and orthogonal slices. |
-| DimOS Go2 Hong Kong office | Dimensional; [recording introduction](https://github.com/dimensionalOS/dimos/pull/1991) | Repository code is Apache-2.0. Recording-specific imagery/data redistribution coverage remains unresolved; public distribution is gated until source-specific permission is established. |
+| DimOS Go2 Hong Kong office | Dimensional Inc.; recording contributed by leshy; [exact versioned recording](https://github.com/dimensionalOS/dimos/blob/85935339895e254088ff359e19d9e6713c9a9d9f/data/.lfs/go2_hongkong_office.db.tar.gz) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), Copyright 2025 Dimensional Inc. Normal repository/contributor licence coverage of the actual Git LFS recording; no selected-asset exception found. Retain copyright, licence and selected-data/crop/colour/pose/illustrative display changes. Full source/version/hash evidence is retained separately from runtime qualification. |
 | MASt3R-SLAM recording | [Rerun recording collection](https://huggingface.co/datasets/pablovela5620/rrd-examples); original clip provenance still required | Input-footage and reconstruction-recording redistribution rights remain unresolved. MASt3R-SLAM and MASt3R code licences do not by themselves establish the licence of this particular RRD or its source footage. Public distribution is gated. |
 
 Dataset notices describe cropping, frame/point selection, numeric conversion,
@@ -29,6 +29,32 @@ is claimed. Model weights used for offline preparation are not bundled merely
 because an inferred result is visualised. Preserve separate model/asset terms if
 such material is distributed. The application and platform SDK dependency notices
 below continue to apply independently of these recording data terms.
+
+## Hero model and illustration notices
+
+These materials keep their source grants. The Hanoi hero uses official UR5e
+visual meshes under BSD-3-Clause and Robotiq 2F-85 meshes under BSD-2-Clause;
+both publisher notices are retained. Its static illustrative pose and attachment
+are authored. The live Hanoi RGB-D dataset remains separately CC BY 4.0. Full original notices, source versions,
+archive/selected-file hashes, prepared-model hashes and changes are retained in
+`preparation/selection-six/rights.json`, adjacent `Brand/*-provenance.json` and
+`Brand/*-LICENSE.txt`, and the assembled application Data credits. The Artec
+Hand uses the **archive-supplied BY3** grant, even though its current web page
+states BY4. Car Concept excludes logo-bearing licence-plate geometry and all
+branded texture decals; original trademark exceptions are retained and no
+trademark permission or endorsement is asserted. A permitted hero model does not
+license unrelated recording footage. The nuScenes data are noncommercial and
+ShareAlike, so an APK containing them is not wholly MIT-licensed or unrestricted
+open-source content.
+
+| Model | Creator / source | Licence and modifications | Selected source SHA-256 |
+| --- | --- | --- | --- |
+| Unitree Go2 standing-pose model | HangZhou YuShu TECHNOLOGY CO., LTD. (Unitree Robotics); [source](https://github.com/unitreerobotics/unitree_ros) | [BSD-3-Clause](https://opensource.org/license/bsd-3-clause). URDF standing pose; 3mm vertex clustering; baked diffuse material/light | `7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e` |
+| UR5e with Robotiq 2F-85 | Universal Robots/ROS-Industrial; Robotiq/ROS-Industrial and MuJoCo Menagerie contributors; [source](https://github.com/UniversalRobots/Universal_Robots_ROS2_Description); [gripper source](https://github.com/google-deepmind/mujoco_menagerie/tree/71f066ad0be9cd271f7ed58c030243ef157af9f4/robotiq_2f85) | [BSD-3-Clause AND BSD-2-Clause](https://opensource.org/license/bsd-3-clause); [BSD-2-Clause](https://opensource.org/license/bsd-2-clause). Published visual mesh geometry and hierarchy, source URDF kinematic and visual offsets; authored illustrative six-joint pose and gripper attachment; published zero-joint open gripper pose; authored scale and silver/blue material palette, smooth source normals retained; no collision primitives | `f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de` |
+| Car Concept | Eric Chadwick; Darmstadt Graphics Group GmbH; [source](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig | `c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b` |
+| Hand | Artec Group inc. / Artec 3D; [source](https://www.artec3d.com/3d-models/hand) | [CC BY 3.0 (archive-supplied grant)](https://creativecommons.org/licenses/by/3.0/). Quadric decimation from 800000 to 50000 triangles; scale, coordinate reflection, smooth normals and illustrative warm material | `66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109` |
+| MRI scanner | Innerscene; [source](https://www.innerscene.com/api/library/mri-scanner-d575e68d/download) | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/). Original source geometry converted to bounded presentation mesh; authored illustrative scale. | `2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0` |
+| Compact camera | Innerscene; [source](https://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504) | [CC0-1.0](https://creativecommons.org/publicdomain/zero/1.0/). Coordinate reflection and illustrative scale; two indexed subdivision rounds; source UV base-colour sampled to vertices; optical glass given opaque dark-blue illustrative finish; source smooth normals retained | `4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102` |
 
 ## Rendering and decoding dependencies
 

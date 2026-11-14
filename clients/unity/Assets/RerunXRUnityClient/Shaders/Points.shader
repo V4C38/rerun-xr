@@ -70,7 +70,8 @@ Shader "RerunXR/Points"
             Fragment Frag(Output input)
             {
                 UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
-                float r2 = dot(input.uv, input.uv); clip(1 - r2);clip(input.color.a*_Opacity-0.000001);
+                float r2 = dot(input.uv, input.uv); clip(1 - r2);
+                float coverage=saturate((1-r2)/max(fwidth(r2),1e-6));clip(input.color.a*_Opacity-0.000001);
                 float hemisphere=sqrt(saturate(1-r2));
                 // Shaded spheres must write their curved surface, not a coplanar disc.
                 // Preserve the projected footprint and evaluate depth on its view ray.
@@ -87,7 +88,7 @@ Shader "RerunXR/Points"
                 float radius=sqrt(r2);float inner=_Highlight>1.5?.76:.86;float feather=max(fwidth(radius),.002);
                 float rim=smoothstep(inner-feather,inner+feather,radius)*(_Highlight>0?1:0);
                 rim*=_Highlight>1.5?1:.75;
-                result.color=float4(lerp(shaded,_HighlightColor.rgb,rim),input.color.a * _Opacity);return result;
+                result.color=float4(lerp(shaded,_HighlightColor.rgb,rim),input.color.a * _Opacity * coverage);return result;
             }
             ENDHLSL
         }

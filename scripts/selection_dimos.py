@@ -284,7 +284,35 @@ def source_rows(db, stream, start, end):
     return db.execute(f'SELECT m.id,m.ts,b.data,m.pose_x,m.pose_y,m.pose_z,m.pose_qx,m.pose_qy,m.pose_qz,m.pose_qw FROM {quote(stream)} m JOIN {quote(stream+"_blob")} b ON b.id=m.id WHERE m.ts>=? AND m.ts<=? ORDER BY m.ts,m.id', (start, end))
 
 
-def export_excerpt(source, output, *, offset_seconds=449.0, seconds=30.0, voxel_m=0.08, max_map_points=150000):
+def height_turbo(points, height_range=(-0.5, 1.5)):
+    """Fixed world-height display colors, independent of cursor/sample bounds.
+
+    Piecewise interpolation of Turbo's published color ramp; display color only,
+    never a claim that an RGB camera measured these LiDAR colors.
+    """
+    import numpy as np
+    low, high = height_range
+    if not math.isfinite(low+high) or high <= low:
+        raise ValueError('Finite increasing height range required')
+    stops = np.array([[48,18,59],[69,89,203],[62,155,254],[24,213,204],
+                      [70,248,132],[164,252,60],[225,221,55],[254,155,45],
+                      [240,91,18],[196,38,3],[122,4,3]], dtype=float)
+    t = np.clip((np.asarray(points)[:,2]-low)/(high-low),0,1)*10
+    i = np.minimum(t.astype(int),9)
+    return np.rint(stops[i]*(1-(t-i)[:,None])+stops[i+1]*(t-i)[:,None]).astype(np.uint8)
+
+
+def recorded_camera_pose(row):
+    """Read the source camera_optical pose stored beside this exact image row."""
+    values = list(row[3:10])
+    if len(values) != 7 or any(v is None or not math.isfinite(v) for v in values):
+        raise ValueError('Original RGB row lacks a finite recorded optical pose')
+    if not .99 <= sum(v*v for v in values[3:]) <= 1.01:
+        raise ValueError('Original optical quaternion is not normalized')
+    return values[:3], values[3:]
+
+
+def export_excerpt(source, output, *, offset_seconds=449.0, seconds=90.0, voxel_m=0.05, max_map_points=400000):
     """Export real source rows plus a clearly derived prior-only map, without WAL.
 
     Generated LCM classes suffice; full DimOS/Open3D/Torch are not imported.
@@ -341,11 +369,11 @@ def export_excerpt(source, output, *, offset_seconds=449.0, seconds=30.0, voxel_
         def clock(t): rr.set_time('recording', timestamp=np.datetime64(int(round(t*1e9)), 'ns'))
         rr.log('world', rr.ViewCoordinates.RIGHT_HAND_Z_UP, static=True)
         rr.log('world/go2/body_axes', rr.Arrows3D(origins=[[0,0,0]]*3, vectors=[[0.5,0,0],[0,0.3,0],[0,0,0.3]], colors=[[255,100,80],[100,255,150],[100,180,255]], radii=0.025), static=True)
+        rr.log('world/go2_camera/image', rr.Pinhole(focal_length=[931,931], principal_point=[640,360], resolution=[1280,720], image_plane_distance=1.8), static=True)
         rr.log('motion/speed', rr.SeriesLines(names='Derived speed (m/s)', colors=[255,180,70]), static=True)
-        rr.send_blueprint(rrb.Horizontal(rrb.Spatial3DView(name='Hong Kong office • recorded LiDAR + prior map', origin='world'), rrb.Vertical(rrb.Spatial2DView(name='Go2 front camera • original JPEG', origin='camera'),rrb.TimeSeriesView(name='Motion from recorded odometry', origin='motion')), column_shares=[3,1]))
+        rr.send_blueprint(rrb.Horizontal(rrb.Spatial3DView(name='Hong Kong office • recorded LiDAR + prior map', origin='world'), rrb.Vertical(rrb.Spatial2DView(name='Go2 front camera • original JPEG', origin='world/go2_camera/image'),rrb.TimeSeriesView(name='Motion from recorded odometry', origin='motion')), column_shares=[3,1]))
         clock(start)
-        z = np.clip((map_points[:,2]+0.5)/3.0,0,1)
-        colors = np.column_stack((70+185*z, 190-60*z, 245-200*z)).astype(np.uint8)
+        colors = height_turbo(map_points)
         rr.log('world/prior_map', rr.Points3D(map_points, colors=colors, radii=0.025))
         iterators = []
         for name in expected:
@@ -363,14 +391,22 @@ def export_excerpt(source, output, *, offset_seconds=449.0, seconds=30.0, voxel_
                     msg = PointCloud2.lcm_decode(row[2])
                     if msg.header.frame_id != 'world': raise ValueError('Cloud frame changed')
                     points = decode_cloud(msg)
-                    rr.log('world/instantaneous_lidar', rr.Points3D(points, colors=[90,240,245], radii=0.03))
+                    rr.log('world/instantaneous_lidar', rr.Points3D(points, colors=height_turbo(points), radii=0.03))
                     item.update(frame_id=msg.header.frame_id, points=len(points), positions_sha256=hashlib.sha256(points.tobytes()).hexdigest())
                 elif name == 'color_image':
                     msg = Image.lcm_decode(row[2])
                     if msg.encoding != 'jpeg' or not bytes(msg.data).startswith(b'\xff\xd8'):
                         raise ValueError('Expected original JPEG image envelope')
                     jpeg = bytes(msg.data)
-                    rr.log('camera/front', rr.EncodedImage(contents=jpeg, media_type='image/jpeg'))
+                    if msg.header.frame_id != 'camera_optical':
+                        raise ValueError('RGB optical frame differs from inspected source')
+                    xyz, xyzw = recorded_camera_pose(row)
+                    rr.log('world/go2_camera', rr.Transform3D(translation=xyz, rotation=rr.Quaternion(xyzw=xyzw)))
+                    # Display projection: exact optical pose, authored field of view.
+                    # No source CameraInfo/intrinsics exist in this SQLite recording.
+                    if (msg.width,msg.height) != (1280,720): raise ValueError('Recorded image resolution changed')
+                    rr.log('world/go2_camera/image', rr.EncodedImage(contents=jpeg, media_type='image/jpeg'))
+                    item.update(camera_pose_translation=xyz, camera_pose_quaternion_xyzw=xyzw)
                     item.update(frame_id=msg.header.frame_id, width=msg.width, height=msg.height, jpeg_sha256=hashlib.sha256(jpeg).hexdigest())
                 else:
                     msg = PoseStamped.lcm_decode(row[2])
@@ -395,11 +431,12 @@ def export_excerpt(source, output, *, offset_seconds=449.0, seconds=30.0, voxel_
         raise ValueError('Source changed during conversion')
     report.update(crop=crop, output=str(output), output_bytes=output.stat().st_size, output_sha256=digest(output), exported_counts=counts,
         largest_gap_seconds=maxima, rerun_sdk=rr.__version__, decoder_package='dimos-lcm==0.1.6', decoder_reference_commit='f3bf5943c76a97733e8e6dfbb512256f786f969b',
-        prior_map=dict(derived=True, points=len(map_points), voxel_m=voxel_m, max_points=max_map_points, selected_prior_scans=selected, warmup_sampling='first original scan at least one second after previous selected scan', latest_contributing_ts=map_acc.last_ts, emitted_at=start, positions_sha256=hashlib.sha256(map_points.tobytes()).hexdigest(), color='authored height gradient; no RGB projection'),
+        prior_map=dict(derived=True, points=len(map_points), voxel_m=voxel_m, max_points=max_map_points, selected_prior_scans=selected, warmup_sampling='first original scan at least one second after previous selected scan', latest_contributing_ts=map_acc.last_ts, emitted_at=start, positions_sha256=hashlib.sha256(map_points.tobytes()).hexdigest(), color='fixed source-height Turbo ramp; source z range [-0.5,1.5]m; no RGB projection'),
         row_evidence=evidence, conversion_status='exported; native reference gate and rendered review pending',
-        original_source_read='mode=ro&immutable=1; no private database copy', source_specific_calibration='none supplied; no camera pinhole invented',
+        original_source_read='mode=ro&immutable=1; no private database copy', source_specific_calibration='Recorded RGB-row optical poses; source intrinsics absent; authored 931px display focal length, 1.8m image-plane display distance; not calibrated projection',
+        camera_display=dict(source_pose='Original RGB-row world pose in camera_optical frame',projection_source='authored display, not measured source calibration',focal_length_px=[931,931],principal_point_px=[640,360],resolution_px=[1280,720],image_plane_distance=1.8,calibrated_registration=False),
         data_rights='repository Apache-2.0; recording-specific scope/imagery redistribution unresolved',
-        authored_display=['height color for prior context, cyan current scans, orange prior-only trajectory, robot pose axes, blueprint, derived speed'],
+        authored_display=['fixed Turbo height color for prior and live scans, recorded optical-pose image plane with authored display intrinsics, orange prior-only trajectory, robot pose axes, blueprint, derived speed'],
         omitted_source_fields=['color_image_embedded duplicate image stream','original intensity FLOAT32 field not displayed'])
     output.with_suffix('.provenance.json').write_text(json.dumps(report,indent=2)+'\n')
     return {k:v for k,v in report.items() if k not in ('row_evidence','streams','prior_map')}
@@ -419,8 +456,10 @@ def verify_excerpt(source, output):
         raise ValueError('Original source or emitted RRD identity changed')
     crop = receipt['crop']
     expected, seen, totals = {}, set(), {}
-    paths = {'/world/instantaneous_lidar':'lidar','/camera/front':'color_image','/world/go2':'odom'}
+    paths = {'/world/instantaneous_lidar':'lidar','/world/go2_camera/image':'color_image','/world/go2':'odom'}
     map_verified = False
+    camera_poses_seen = set()
+    display_projection_verified = False
     with closing(sqlite3.connect(source.as_uri()+'?mode=ro&immutable=1', uri=True)) as db:
         for stream in paths.values():
             for row in db.execute(f'SELECT id,ts FROM {quote(stream)} WHERE ts>=? AND ts<=? ORDER BY ts', (crop['start_ts'],crop['end_ts'])):
@@ -431,10 +470,31 @@ def verify_excerpt(source, output):
         trajectory_rows = 0
         for chunk in RrdReader(output).stream():
             path = chunk.entity_path
-            if path not in paths and path not in ('/world/prior_map','/world/recorded_trajectory'): continue
+            if path not in paths and path not in ('/world/prior_map','/world/recorded_trajectory','/world/go2_camera'): continue
             batch = chunk.to_record_batch()
+            if path == '/world/go2_camera/image' and 'EncodedImage:blob' not in batch.schema.names:
+                if 'Pinhole:image_from_camera' not in batch.schema.names: continue
+                if display_projection_verified or batch.num_rows != 1:
+                    raise ValueError('Authored camera display projection must be a single static definition')
+                projection = batch.column('Pinhole:image_from_camera')[0].as_py()[0]
+                resolution = batch.column('Pinhole:resolution')[0].as_py()[0]
+                distance = batch.column('Pinhole:image_plane_distance')[0].as_py()[0]
+                contract = receipt.get('camera_display',{})
+                if projection != [931.,0.,0.,0.,931.,0.,640.,360.,1.] or resolution != [1280.,720.] or abs(distance-1.8)>1e-6 or contract.get('calibrated_registration') is not False or contract.get('image_plane_distance') != 1.8:
+                    raise ValueError('Authored display projection differs from its declared display-only contract')
+                display_projection_verified = True
+                continue
             times = batch.column('recording').cast('int64').to_pylist()
             for i, ns in enumerate(times):
+                if path == '/world/go2_camera':
+                    rowid, _ = expected[('color_image',ns)]
+                    values = db.execute('SELECT pose_x,pose_y,pose_z,pose_qx,pose_qy,pose_qz,pose_qw FROM color_image WHERE id=?',(rowid,)).fetchone()
+                    translation = np.asarray(batch.column('Transform3D:translation')[i].as_py()[0],dtype=np.float32)
+                    quaternion = np.asarray(batch.column('Transform3D:quaternion')[i].as_py()[0],dtype=np.float32)
+                    if ns in camera_poses_seen or not np.array_equal(translation,np.asarray(values[:3],dtype=np.float32)) or not np.array_equal(quaternion,np.asarray(values[3:],dtype=np.float32)):
+                        raise ValueError('Emitted optical pose differs from its exact original RGB row')
+                    camera_poses_seen.add(ns)
+                    continue
                 if path == '/world/prior_map':
                     points = np.asarray(batch.column('Points3D:positions')[i].as_py(),dtype=np.float32)
                     if map_verified or ns != int(round(crop['start_ts']*1e9)) or hashlib.sha256(points.tobytes()).hexdigest() != receipt['prior_map']['positions_sha256']:
@@ -481,21 +541,21 @@ def verify_excerpt(source, output):
                         raise ValueError('Emitted transform differs from source float32 representation')
                 seen.add(key)
                 totals[stream] = totals.get(stream,0)+1
-    if seen != set(expected) or not map_verified or trajectory_rows != totals.get('odom'):
+    if seen != set(expected) or not map_verified or trajectory_rows != totals.get('odom') or len(camera_poses_seen) != totals.get('color_image') or not display_projection_verified:
         raise ValueError('Missing source samples, trajectory samples or map context')
     return dict(result='passed',source_sha256=receipt['source_sha256'],rrd_sha256=receipt['output_sha256'],verified_counts=totals,
         verified_trajectory_rows=trajectory_rows,all_source_timestamps_exact=True,all_original_xyz_exact=True,all_original_jpeg_bytes_exact=True,
-        all_pose_components_float32_exact=True,prior_map_hash_and_original_contributors_verified=True,trajectory_has_no_future_rows=True,
+        all_pose_components_float32_exact=True,all_rgb_optical_poses_float32_exact=True,authored_display_projection_verified=True,camera_registration_calibrated=False,verified_rgb_pose_rows=len(camera_poses_seen),prior_map_hash_and_original_contributors_verified=True,trajectory_has_no_future_rows=True,
         rendering='not_run',native_preparation='separate gate',data_rights='recording-specific scope unresolved')
 
 
-def recipe(source, seconds=40):
+def recipe(source, seconds=90):
     report = inventory(source)
     report['crop'] = crop_plan(report, seconds)
     missing = [name for name in ('dimos_lcm', 'numpy', 'rerun') if importlib.util.find_spec(name) is None]
     report.update(missing_dependencies=missing, ready_for_conversion=not missing,
                   conversion_status='not_run', mature_map_status='integrated prior-only world-frame accumulator in export subcommand',
-                  converter=['<minimal decoder Python>', 'scripts/selection_dimos.py', 'export', str(Path(source).resolve()), '--rrd', '<external-datasets>/selection-seven/dimos/hongkong-late30.rrd', '--seconds', '30', '--offset-seconds', '449'],
+                  converter=['<minimal decoder Python>', 'scripts/selection_dimos.py', 'export', str(Path(source).resolve()), '--rrd', '<external-datasets>/selection-seven/dimos/hongkong-late90-dense.rrd', '--seconds', str(seconds), '--offset-seconds', '449', '--voxel-m', '0.05', '--max-map-points', '400000'],
                   limitations=['export command admits only pinned Hong Kong source identity', 'no fabricated map/costmap/cmd_vel', 'source-specific decoding and frame registration require inspection', 'recording-specific redistribution grant unresolved'])
     return report
 
@@ -507,9 +567,9 @@ def main():
     q = sub.add_parser('resolve-lfs'); q.add_argument('source', choices=SOURCES)
     q = sub.add_parser('fetch'); q.add_argument('source', choices=SOURCES); q.add_argument('--directory', type=Path, required=True)
     q = sub.add_parser('inventory'); q.add_argument('source', type=Path)
-    q = sub.add_parser('export'); q.add_argument('source', type=Path); q.add_argument('--rrd', type=Path, required=True); q.add_argument('--offset-seconds', type=float, default=449.0); q.add_argument('--seconds', type=float, default=30.0)
+    q = sub.add_parser('export'); q.add_argument('source', type=Path); q.add_argument('--rrd', type=Path, required=True); q.add_argument('--offset-seconds', type=float, default=449.0); q.add_argument('--seconds', type=float, default=90.0); q.add_argument('--voxel-m', type=float, default=0.05); q.add_argument('--max-map-points', type=int, default=400000)
     q = sub.add_parser('verify-export'); q.add_argument('source', type=Path); q.add_argument('--rrd', type=Path, required=True)
-    q = sub.add_parser('recipe'); q.add_argument('source', type=Path); q.add_argument('--seconds', type=float, default=40)
+    q = sub.add_parser('recipe'); q.add_argument('source', type=Path); q.add_argument('--seconds', type=float, default=90)
     p.add_argument('--output', type=Path)
     a = p.parse_args()
     if a.output and a.command in ('inventory', 'recipe', 'export', 'verify-export') and a.output.resolve() == a.source.resolve():
@@ -520,7 +580,7 @@ def main():
     elif a.command == 'resolve-lfs': result = resolve_lfs(a.source)
     elif a.command == 'fetch': result = fetch(a.source, a.directory)
     elif a.command == 'inventory': result = inventory(a.source)
-    elif a.command == 'export': result = export_excerpt(a.source, a.rrd, offset_seconds=a.offset_seconds, seconds=a.seconds)
+    elif a.command == 'export': result = export_excerpt(a.source, a.rrd, offset_seconds=a.offset_seconds, seconds=a.seconds, voxel_m=a.voxel_m, max_map_points=a.max_map_points)
     elif a.command == 'verify-export': result = verify_excerpt(a.source,a.rrd)
     else: result = recipe(a.source, a.seconds)
     rendered = json.dumps(result, indent=2) + '\n'

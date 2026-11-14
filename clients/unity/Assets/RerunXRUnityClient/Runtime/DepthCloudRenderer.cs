@@ -126,23 +126,26 @@ namespace RerunXR.Presentation
         {
             foreach(var cloud in Visible){if(cloud.Entity.ViewId!=viewId||cloud.Arguments[0]==0)continue;var resource=points.Residency.Depth(cloud.Blob);if(resource==null)continue;
                 var p=cloud.Projection;var lo=new Vector3(p.bounds_min[0],p.bounds_min[1],p.bounds_min[2]);var hi=new Vector3(p.bounds_max[0],p.bounds_max[1],p.bounds_max[2]);
-                yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,Depth=p,Count=resource.Tile.Pixels,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*resource.MaximumPositiveDepth/p.intrinsics[1])};
+                yield return new PickDraw{Entity=cloud.Source,BlobId=cloud.Blob,Kind=PickPrimitiveKind.Depth,Buffer=resource.Buffer,Texture=cloud.ColorTexture,TextureBlobId=cloud.ColorBlob,DepthResource=resource,Depth=p,Count=resource.PositiveCount,SampleCount=(int)(cloud.Arguments[0]/6),RootFromGeometry=Matrix4x4.identity,Scene=points.SceneMatrixFor(viewId),LocalBounds=new Bounds((lo+hi)*.5f,hi-lo),MaxWorldRadius=Mathf.Abs(p.point_fill_ratio*p.point_radius_scale*resource.MaximumPositiveDepth/p.intrinsics[1])};
             }
         }
         void LateUpdate(){if(points?.SpatialViews==null&&!PresentationTime.Capturing)RenderPass();}
         public void RenderPass()
         {
             DrawnPixels = points.ReservedDepthPoints = 0;
+            // Each pass owns only its presented view. Keep other rendered views
+            // available for picking through their actual offscreen camera.
+            foreach(var cloud in Visible)if(points.Allows(cloud.Entity.ViewId))cloud.Arguments[0]=0;
             if (!motion.ContentReady || motion.Visibility == WorkspaceVisibility.Hidden) return;
-            var active = Visible.Where(c => points.Allows(c.Entity.ViewId) && points.Residency.Depth(c.Blob) != null).ToArray();
+            var active = Visible.Where(c => points.Allows(c.Entity.ViewId) && points.Residency.Depth(c.Blob)?.PositiveCount > 0).ToArray();
             if (active.Length == 0) return;
-            var total = active.Sum(c => points.Residency.Depth(c.Blob).Tile.Pixels);
+            var total = active.Sum(c => points.Residency.Depth(c.Blob).PositiveCount);
             var depthLimit = points.Residency.Count > 0 ? points.maxVisiblePoints / 2 : points.maxVisiblePoints;
             var budget = Math.Min(total, Math.Max(0, depthLimit));
             if (budget < active.Length) throw new InvalidOperationException("Visible point budget cannot preserve depth entities");
-            var quotas = active.Select(c => total == active.Length ? 1 : 1 + (int)((long)(points.Residency.Depth(c.Blob).Tile.Pixels - 1) * (budget - active.Length) / (total - active.Length))).ToArray();
+            var quotas = active.Select(c => total == active.Length ? 1 : 1 + (int)((long)(points.Residency.Depth(c.Blob).PositiveCount - 1) * (budget - active.Length) / (total - active.Length))).ToArray();
             var spare = budget - quotas.Sum();
-            for (var i = 0; spare > 0 && i < active.Length; i++) if (quotas[i] < points.Residency.Depth(active[i].Blob).Tile.Pixels) { quotas[i]++; spare--; }
+            for (var i = 0; spare > 0 && i < active.Length; i++) if (quotas[i] < points.Residency.Depth(active[i].Blob).PositiveCount) { quotas[i]++; spare--; }
             material.SetMatrix("_Scene", transform.localToWorldMatrix * points.wireToUnity * Matrix4x4.Translate(-points.recordingCenter));
             material.SetFloat("_Opacity", motion.Opacity);
             for (var i = 0; i < active.Length; i++)
@@ -158,6 +161,7 @@ namespace RerunXR.Presentation
                 var eyeInstances = ((RenderCamera!=null?RenderCamera:points.RenderCamera)).stereoEnabled && XRSettings.stereoRenderingMode == XRSettings.StereoRenderingMode.SinglePassInstanced ? 2u : 1u;
                 cloud.Arguments[0]=(uint)quota*6;cloud.Arguments[1]=eyeInstances;args.SetData(cloud.Arguments);
                 var parameters = new RenderParams(material) { camera=(RenderCamera!=null?RenderCamera:points.RenderCamera),layer=RenderCamera!=null?RenderLayer:points.DrawLayer, matProps = cloud.Properties, worldBounds = new Bounds(motion.targetPosition, Vector3.one * 10000), shadowCastingMode = ShadowCastingMode.Off, receiveShadows = false };
+                points.Residency.QueueDepthDraw(resource);
                 Graphics.RenderPrimitivesIndirect(parameters, MeshTopology.Triangles, args);
                 DrawnPixels += quota;
             }

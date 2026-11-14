@@ -424,6 +424,11 @@ impl StoreHub {
             4096.min(max_points),
         )?;
         let selected_rows = plan.samples.len();
+        let selected_instances = plan.samples.iter().try_fold(0usize, |total, sample| {
+            total
+                .checked_add(sample.source_instances)
+                .context("Selected history point demand overflow")
+        })?;
         let mut frames = Vec::new();
         let visible = BTreeSet::from([path.to_owned()]);
         for (ordinal, sample) in plan.samples.iter().enumerate() {
@@ -444,7 +449,10 @@ impl StoreHub {
                 entity.source_hz = plan.source_hz;
                 entity.delivered_hz = plan.delivered_hz;
                 let original = entity.points.len();
-                if original > quota {
+                // An admitted full window must retain each original row, even
+                // when row sizes differ. Equal-row caps otherwise change a
+                // shared sample's payload as the surrounding window advances.
+                if selected_instances > max_points && original > quota {
                     let indices = (0..quota).map(|i| i * original / quota).collect::<Vec<_>>();
                     entity.points = indices.iter().map(|&i| entity.points[i]).collect();
                     entity.radii = indices.iter().map(|&i| entity.radii[i]).collect();

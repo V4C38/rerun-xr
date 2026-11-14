@@ -10,7 +10,7 @@ spec.loader.exec_module(review)
 
 class ReplacementReview(unittest.TestCase):
     def fixture(self):
-        ids = ('go2-moving', 'aist', 'pandaset', 'hocap', 'openneuro-mri', 'mast3r-slam')
+        ids = ('go2-moving', 'ur5-hanoi', 'nuscenes', 'hocap', 'openneuro-mri', 'mast3r-slam')
         index = {'recordings': [dict(id=ident, title=ident+' title', manifest_sha256=str(i)*64) for i,ident in enumerate(ids)]}
         frames = [dict(menu_stage=9+i*2, step='Robot', example_id=row['id'], example=row['title'], manifest_sha256=row['manifest_sha256']) for i,row in enumerate(index['recordings'])]
         return frames,index
@@ -43,6 +43,13 @@ class ReplacementReview(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError,'six replacement'):
             review.validate_replay_introductions(frames,index)
 
+    def test_previous_camera_only_and_street_selection_cannot_qualify(self):
+        frames,index = self.fixture()
+        index['recordings'][1]['id']='aist'
+        index['recordings'][2]['id']='pandaset'
+        with self.assertRaisesRegex(AssertionError,'six replacement'):
+            review.validate_replay_introductions(frames,index)
+
     def test_tutorial_does_not_count_as_normal_menu_introduction(self):
         frames,index = self.fixture()
         frames[0]['menu_stage'] = -1
@@ -52,7 +59,7 @@ class ReplacementReview(unittest.TestCase):
 
 class BoundScreenshotSelection(unittest.TestCase):
     def fixture(self):
-        ids=('go2-moving','aist','pandaset','hocap','openneuro-mri','mast3r-slam')
+        ids=('go2-moving','ur5-hanoi','nuscenes','hocap','openneuro-mri','mast3r-slam')
         index={'recordings':[dict(id=ident,title=ident,manifest_sha256=review.GOLDEN_GO2_MANIFEST if ident=='go2-moving' else str(i)*64) for i,ident in enumerate(ids)]}
         frames=[]
         def frame(step,stage,ident='go2-moving',page='home'):
@@ -79,8 +86,8 @@ class BoundScreenshotSelection(unittest.TestCase):
 
     def test_stale_replay_manifest_rejected(self):
         frames,index=self.fixture()
-        next(f for f in frames if f['example_id']=='pandaset' and f['step']=='Done')['manifest_sha256']='f'*64
-        with self.assertRaisesRegex(AssertionError,'pandaset-replay'):
+        next(f for f in frames if f['example_id']=='nuscenes' and f['step']=='Done')['manifest_sha256']='f'*64
+        with self.assertRaisesRegex(AssertionError,'nuscenes-replay'):
             review.select_review_frames(frames,index)
 
     def test_buffering_does_not_disqualify_still_presented_scene(self):

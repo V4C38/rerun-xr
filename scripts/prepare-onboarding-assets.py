@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """Reproducible official branding, original sound, and authentic offline 3D excerpts."""
-import argparse, hashlib, json, math, struct, wave
+import argparse, hashlib, json, math, struct, sys, wave
 from pathlib import Path
 from urllib.request import urlopen
+
+# Independent source qualification pins; nuScenes remains closed until source fidelity passes.
+SOURCE_PINS={'go2-moving':'0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992',
+             'nuscenes':'92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5'}
 
 def branding(output):
     import cairosvg
@@ -27,7 +31,10 @@ def branding(output):
 class PreparedSource:
     def __init__(self,path):
         import numpy as np
-        self.path=Path(path);self.manifest=json.loads((self.path/'manifest.json').read_text())
+        sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+        from assistant.semantic.package import VerifiedPackage
+        verified=VerifiedPackage(path)
+        self.path=verified.root;self.manifest=verified.manifest
         self.files={f['id']:self.path/f['path'] for f in self.manifest['files']}
         self.timeline=json.loads((self.path/'timelines/0000/directory.json').read_text());self.blobs={}
         for page in json.loads((self.path/'blobs/directory.json').read_text())['pages']:
@@ -57,7 +64,7 @@ class PreparedSource:
         points=[];colors=[];witnesses=[]
         for entity in entities:
             if entity['kind']!='points' or entity['params'].get('entity_path')!=path:continue
-            transform=np.asarray(entity['params']['root_from_geometry']).reshape(4,3).T
+            transform=np.asarray(entity['params'].get('root_from_geometry',[1,0,0,0,1,0,0,0,1,0,0,0])).reshape(4,3).T
             for identity in entity['blob_ids']:
                 file,length,offset=self.blobs[identity]
                 with self.files[file].open('rb') as stream:stream.seek(offset);data=stream.read(length)
@@ -95,21 +102,32 @@ def excerpt(root,name,output,package=None):
     import numpy as np
     output=Path(output);output.mkdir(parents=True,exist_ok=True)
     source=PreparedSource(package or (Path(root)/name))
-    expected={'go2-moving':'bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760',
-              'pandaset':'a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f'}
-    if name not in expected or source.manifest['source_sha256']!=expected[name]:raise ValueError('Only selected qualified Hong Kong / PandaSet sources are admitted')
+    if name not in SOURCE_PINS or SOURCE_PINS[name]=='0'*64 or source.manifest['source_sha256']!=SOURCE_PINS[name]:
+        raise ValueError('Only independently qualified corrected Hong Kong / nuScenes sources are admitted')
     first,last=map(int,source.timeline['range'])
     manifest_sha=hashlib.sha256((source.path/'manifest.json').read_bytes()).hexdigest()
-    provenance=dict(source=name,source_manifest_sha256=manifest_sha,source_rrd_sha256=expected[name],source_package=str(source.path),
+    provenance=dict(source=name,source_manifest_sha256=manifest_sha,source_rrd_sha256=SOURCE_PINS[name],source_package=str(source.path),
         coordinate_conversion='Original prepared root transform then source XYZ -> Unity(-X,Z,Y); no synthetic geometry',
-        rights='HK recording-specific redistribution unresolved; local development only' if name=='go2-moving' else 'PandaSet CC-BY-4.0 plus Dataset Terms; preserve attribution')
-    if name=='pandaset':
-        target=(first+last)//2;points,colors,witness=source.points(source.scene(target),'/world/lidar')
-        points,colors=thin(points,colors,40000);low=points.min(0);high=points.max(0)
+        rights='HK recording-specific redistribution unresolved; local development only' if name=='go2-moving' else 'nuScenes CC BY-NC-SA 4.0 plus publisher Dataset Terms (Motional AD Inc. and affiliates); source excerpt/presentation adaptation remains CC BY-NC-SA 4.0, separate from MIT application code; retain Dataset Terms privacy, no-endorsement/association and third-party exceptions')
+    if name=='nuscenes':
+        target=(first+last)//2;paths=['/world/lidar/static','/world/lidar/moving'];scene=source.scene(target)
+        samples=[source.points(scene,path) for path in paths]
+        points,colors=thin(np.vstack([row[0] for row in samples]),np.vstack([row[1] for row in samples]),40000)
+        low=points.min(0);high=points.max(0)
         points=(points-(low+high)/2)*(.32/max(high-low))
         provenance.update(source_start_seconds=(target-first)/1e9,duration_seconds=0,fps=0,source_target_ns=target,
-            origin='normalized bounds centre',presentation='single authentic street LiDAR source illustration, normalized display scale',source_blobs=witness)
-        write_excerpt(output,name,[(points,colors)],provenance);return provenance
+            origin='normalized bounds centre',presentation='single authentic nuScenes static-history and moving LiDAR source illustration, normalized display scale',
+            source_paths=paths,source_blobs=[dict(entity_path=path,blobs=row[2]) for path,row in zip(paths,samples)])
+        write_excerpt(output,name,[(points,colors)],provenance)
+        # Preserve Unity import identities while moving the retired resource to its actual source name.
+        for suffix in ('.bytes.meta','-provenance.json.meta'):
+            previous=output/('pandaset-intro'+suffix);replacement=output/(name+'-intro'+suffix)
+            if previous.is_file() and not replacement.exists():replacement.write_bytes(previous.read_bytes())
+        # Retire legacy data only after replacement geometry passed finite/bounds validation.
+        for legacy in ('pandaset-intro','arkit-scenes-intro'):
+            for suffix in ('.bytes','.bytes.meta','-provenance.json','-provenance.json.meta'):
+                (output/(legacy+suffix)).unlink(missing_ok=True)
+        return provenance
     targets=[first+int(round((12+frame*.1)*1e9)) for frame in range(60)]
     if targets[-1]>last:raise ValueError('Selected HK source segment is too short')
     map_points,map_colors,map_witness=source.points(source.scene(targets[0]),'/world/prior_map')
@@ -161,12 +179,12 @@ def excerpt(root,name,output,package=None):
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--examples',type=Path)
-    parser.add_argument('--go2-package',type=Path);parser.add_argument('--pandaset-package',type=Path)
+    parser.add_argument('--go2-package',type=Path);parser.add_argument('--nuscenes-package',type=Path)
     parser.add_argument('--output',type=Path,default=Path('clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand'))
     parser.add_argument('--skip-branding',action='store_true')
     args=parser.parse_args()
-    if not args.examples and not (args.go2_package and args.pandaset_package):parser.error('Supply --examples or both explicit selected packages')
+    if not args.examples and not (args.go2_package and args.nuscenes_package):parser.error('Supply --examples or both explicit selected packages')
     args.output.mkdir(parents=True,exist_ok=True)
     if not args.skip_branding:branding(args.output)
-    for name,package in [('go2-moving',args.go2_package),('pandaset',args.pandaset_package)]:excerpt(args.examples,name,args.output,package)
+    for name,package in [('go2-moving',args.go2_package),('nuscenes',args.nuscenes_package)]:excerpt(args.examples,name,args.output,package)
 if __name__=='__main__':main()

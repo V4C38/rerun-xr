@@ -119,7 +119,12 @@ def prepare(source, output, *, rrd=False):
         recording.set_time("navigation", sequence=0)
         recording.log("description", rr.TextDocument(f"# Defaced anatomical MRI\n{DATASET}; CC0. Source NIfTI RAS+ affine preserved. Original subject T1, not a clinical diagnosis.\n{DOI}\nThe single navigation tick is authored UI metadata, not a recorded scan timestamp."))
         tensor = rr.Tensor.from_fields().visualizer(mappings=[VisualizerComponentMapping(target="Tensor:data", source_kind=ComponentSourceKind.SourceComponent, source_component="Volume3D:values")])
-        recording.send_blueprint(rrb.Horizontal(rrb.Spatial3DView(name="MRI volume", origin="/mri"), rrb.TensorView(name="MRI slices", origin="/mri/t1", overrides={"/mri/t1": tensor})))
+        from rerun.encodings import TensorDimensionSelection, TensorDimensionIndexSelection
+        slices = []
+        for _, name, width, height, hidden in orthogonal_slices():
+            selection = rrb.TensorSliceSelection(width=TensorDimensionSelection(width), height=TensorDimensionSelection(height, invert=True), indices=[TensorDimensionIndexSelection(hidden, voxels.shape[hidden]//2)], slider=[hidden])
+            slices.append(rrb.TensorView(name=name, origin="/mri/t1", overrides={"/mri/t1": tensor}, slice_selection=selection))
+        recording.send_blueprint(rrb.Horizontal(rrb.Spatial3DView(name="MRI volume", origin="/mri"), slices[0], rrb.Vertical(slices[1], slices[2], row_shares=[1, 1]), column_shares=[2, 1, 1]))
         recording.flush()
         recording.disconnect()
         receipt["rrd"] = {"file": target.name, "sha256": digest(target), "bytes": target.stat().st_size, "sdk": rr.__version__, "timeline": "navigation", "authored_navigation_tick": 0, "recorded_temporal_data": False}
@@ -230,8 +235,10 @@ def verify_prepared(source, package, output):
     return result
 
 
-def archive_prepared(package, output):
+def archive_prepared(package, output, compression_level=10):
     """Create the bounded RXBA0001/Zstandard container used by bundled examples."""
+    if not isinstance(compression_level, int) or isinstance(compression_level, bool) or not 1 <= compression_level <= 19:
+        raise ValueError("Compression level must be an integer from 1 through 19")
     package, output = Path(package).resolve(), Path(output).resolve()
     manifest = json.loads((package / "manifest.json").read_text())
     files = {"manifest.json": package / "manifest.json"}
@@ -248,7 +255,7 @@ def archive_prepared(package, output):
     if output.exists():
         raise ValueError("Archive output already exists")
     with output.open("xb") as stream:
-        process = subprocess.Popen(["zstd", "-10", "-T1", "--check", "--zstd=wlog=23", "-c"], stdin=subprocess.PIPE, stdout=stream)
+        process = subprocess.Popen(["zstd", f"-{compression_level}", "-T1", "--check", "--zstd=wlog=23", "-c"], stdin=subprocess.PIPE, stdout=stream)
         try:
             process.stdin.write(b"RXBA0001" + struct.pack("<I", len(files)))
             for name, path in sorted(files.items()):
@@ -267,6 +274,7 @@ def archive_prepared(package, output):
     receipt = {"schema": 1, "format": "RXBA0001", "bytes": output.stat().st_size, "sha256": digest(output),
                "package_manifest_sha256": digest(package / "manifest.json"), "files": len(files),
                "package_complete": manifest["complete"], "qualified_for_apk": False,
+               "compression_level": compression_level,
                "scope": "Measured container only; final runtime rendering and APK admission remain separate"}
     write_json(output.with_suffix(".json"), receipt)
     return receipt
@@ -319,6 +327,23 @@ def atomic_bytes(path, body):
     """Break a cloned package's hard link before modifying metadata."""
     path = Path(path); temporary = path.with_name(path.name + ".selection-tmp")
     temporary.write_bytes(body); os.replace(temporary, path)
+
+
+def orthogonal_slices():
+    """view id, anatomical name, source width/height dimensions, hidden dimension."""
+    return [(0, "T1 axial", 2, 1, 0), (2, "T1 coronal", 2, 0, 1), (3, "T1 sagittal", 1, 0, 2)]
+
+
+def orthogonal_layout():
+    """Authored MRI workbench: volume, top slice, then two side slices."""
+    return {
+        "root_container": 0,
+        "containers": [
+            {"container_id": 0, "kind": "Horizontal", "children": [{"view_id": 1, "share": 2}, {"view_id": 0, "share": 1}, {"container_id": 1, "share": 1}], "col_shares": [2, 1, 1], "visible": True},
+            {"container_id": 1, "kind": "Vertical", "children": [{"view_id": 2, "share": 1}, {"view_id": 3, "share": 1}], "row_shares": [1, 1], "visible": True},
+        ],
+        "layout_rects": [{"view_id": 1, "rect": [0, 0, .5, 1]}, {"view_id": 0, "rect": [.5, 0, .25, 1]}, {"view_id": 2, "rect": [.75, 0, .25, .5]}, {"view_id": 3, "rect": [.75, .5, .25, .5]}],
+    }
 
 
 def attach_tensors(package, rrd, identity_path, output):
@@ -377,16 +402,24 @@ def attach_tensors(package, rrd, identity_path, output):
         raise ValueError("Original tensor volume header differs")
     low, high = struct.unpack_from("<2f", header, 44)
     templates = [view for view in state["blueprint"]["views"] if view["class"] == "Tensor"]
-    if len(templates) != 1:
-        raise ValueError("Expected original authored tensor mapping")
+    if len(templates) not in (1, 3):
+        raise ValueError("Expected one template or three original orthogonal tensor views")
     template = templates[0]
     maps = template.get("settings", {}).get("$entities", {}).values()
     if not any(v.get("VisualizerInstruction", {}).get("component_map", {}).get("source_component") == "Volume3D:values" for v in maps):
         raise ValueError("Original Tensor view does not map this volume component")
-    definition = [(0, "T1 axial", 2, 1, 0), (2, "T1 coronal", 2, 0, 1), (3, "T1 sagittal", 1, 0, 2)]
+    definition = orthogonal_slices()
     sources, views = [], [view for view in state["blueprint"]["views"] if view["class"] != "Tensor"]
-    if len(views) != 1 or views[0]["view_id"] != 1:
+    if len(views) != 1 or views[0]["class"] != "Spatial3D":
         raise ValueError("Expected the one original volume view")
+    # Rerun source view UUID ordering can assign different integer ids between
+    # exports. Normalize only authored presentation ids, retaining source UUIDs
+    # and original geometry/texels and recording the previous source blueprint.
+    original_volume_view = volume["view_id"]
+    views[0]["view_id"] = volume["view_id"] = 1
+    for anchor in state["provenance"].get("query_anchors", []):
+        if anchor["view_id"] == original_volume_view and anchor["entity_idx"] == volume["entity_idx"]:
+            anchor["view_id"] = 1
     dims = identity["dimensions_zyx"]
     for view_id, name, width, height, hidden in definition:
         view = json.loads(json.dumps(template)); view.update(view_id=view_id, name=name, entity_idx=[volume["entity_idx"]], source_uuid=str(uuid.uuid5(uuid.NAMESPACE_URL, manifest["source_sha256"]+":"+name)))
@@ -398,10 +431,7 @@ def attach_tensors(package, rrd, identity_path, output):
                                                            "indices": {str(hidden): dims[hidden]//2}, "sliders": [hidden]}, "colormap": "Grayscale", "gamma": 1, "filter": "Nearest", "value_range": None}})
     blueprint = state["blueprint"]
     original_blueprint_store = blueprint.get("source_store_id")
-    blueprint.update(source="authored_package_presentation", source_store_id=None, views=sorted(views, key=lambda v: v["view_id"]), active_views=[0,1,2,3], root_container=0,
-                     containers=[{"container_id":0,"kind":"Horizontal","children":[{"view_id":1,"share":2},{"container_id":1,"share":1}],"col_shares":[2,1],"visible":True},
-                                 {"container_id":1,"kind":"Vertical","children":[{"view_id":i,"share":1} for i in [0,2,3]],"row_shares":[1,1,1],"visible":True}],
-                     layout_rects=[{"view_id":1,"rect":[0,0,2/3,1]}]+[{"view_id":i,"rect":[2/3,n/3,1/3,1/3]} for n,i in enumerate([0,2,3])])
+    blueprint.update(source="authored_package_presentation", source_store_id=None, views=sorted(views, key=lambda v: v["view_id"]), active_views=[0,1,2,3], **orthogonal_layout())
     state["provenance"]["authored_tensor_presentation"] = {"source_package_manifest_sha256": original_manifest_sha, "recorded_blueprint_store_id": original_blueprint_store,
         "description": "Three independent source-array orthogonal slices; authored layout and anatomical view names; original static volume row reused"}
     body = json.dumps(state, sort_keys=True, separators=(",", ":")).encode()

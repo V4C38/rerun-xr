@@ -18,6 +18,7 @@ class Mast3rSemanticsTests(unittest.TestCase):
    manifest['source_sha256']=m.digest(source);(package/'manifest.json').write_bytes(m.canonical(manifest))
    output=root/'semantic';r=m.prepare(source,package,output)
    self.assertTrue(all(r['bilingual_search'].values()));self.assertFalse(r['metric_geometry_qualified']);self.assertFalse(r['distribution_cleared'])
+   self.assertEqual([label['names']['en'] for label in r['labels']],['Estimated camera pose'])
    for label in r['labels']:self.assertEqual(label['validity'],dict(timeline='frame',start=str(lo),end=str(hi)))
    source.write_bytes(b'changed')
    with self.assertRaisesRegex(ValueError,'Source/package mismatch'):m.prepare(source,package,root/'stale')

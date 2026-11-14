@@ -1,30 +1,8 @@
 {
-  "schema": 1,
-  "id": "hocap",
-  "source_kind": "Original HO-Cap RGB frame270 with released 2D hand joints",
-  "source": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/hocap/raw/subject_5/20231027_113202/105322251564/color_000270.jpg",
-  "source_sha256": "0f47f0c2c947d1f02194e733498b157633c8920389c7d7f3f61ebd5cafa45d10",
-  "source_evidence": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/hocap/annotations-validation.json",
-  "source_evidence_sha256": "0d8198c61d23335d6717f543906fbfaa3f3cb966ab1b1dd0a346e9f163ddb8bb",
-  "additional_sources": [
-    {
-      "path": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/hocap/annotations/labels/105322251564/000270.npz",
-      "sha256": "b9d9e2abcb51c6c427b3d745075f11ceca49dee7b9a0015820df66b9c7c9ffb2",
-      "key": "hand_joints_2d"
-    }
-  ],
-  "transforms": [
-    "draw only original released hand_joints_2d; hand rows follow verified publisher mano_sides[right,left]",
-    "centre cover crop to600x400; Lanczos resize, no mirroring or invented pixels beyond resampling"
-  ],
-  "dimensions": [
-    600,
-    400
-  ],
-  "thumbnail_sha256": "a4c1fc16578270ce1baaffe4a92fe3c4e93ce007295e97ef75b3182d5ddd1f9a",
-  "thumbnail_bytes": 294867,
-  "source_license": "CC-BY-4.0",
-  "attribution": "Wang, Zhang, Chao, Wen, Guo, Xiang. HO-Cap, 2025.",
-  "rights_unresolved": false,
-  "application_capture": false
+  "source": "Licensed illustrative intro model render",
+  "mesh_resource": "RerunXR/Brand/HandCaptureRig",
+  "mesh_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+  "mesh_provenance_sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1",
+  "output_sha256": "56bd9f122e0cb1307bf4407773e7bdf3f3d3caf5d7fdddce8ac3ff94996a1464",
+  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
 }

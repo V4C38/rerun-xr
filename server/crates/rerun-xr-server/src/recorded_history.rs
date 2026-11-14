@@ -54,6 +54,25 @@ pub fn quotas(demand: &[usize], minimum: &[usize], budget: usize) -> Result<Vec<
     Ok(out)
 }
 
+/// Preserve source row payloads when the entire history fits. Otherwise retain
+/// the existing equal-row cap, including its deterministic remainder order.
+fn row_quotas(demand: &[usize], budget: usize) -> Result<Vec<usize>> {
+    let total = demand.iter().try_fold(0usize, |sum, &count| {
+        sum.checked_add(count)
+            .context("History row demand overflow")
+    })?;
+    if total <= budget || demand.is_empty() {
+        return Ok(demand.to_vec());
+    }
+    let per_row = budget / demand.len();
+    let remainder = budget % demand.len();
+    Ok(demand
+        .iter()
+        .enumerate()
+        .map(|(index, &count)| count.min(per_row + usize::from(index < remainder)))
+        .collect())
+}
+
 /// Call with uncoalesced **actual view-ID** parts after recorded projection, before the single
 /// SceneParts::prepare(due)/resource-retention/aggregate-cap transaction. `parts` must contain
 /// retained non-due point parts too, or the caller must subtract their costs from `point_budget`.
@@ -236,18 +255,15 @@ pub fn points(
         let mut rows = Vec::new();
         let mut delivered = 0usize;
         let mut reasons = Vec::new();
-        let per_row = if frames.is_empty() {
-            0
-        } else {
-            quota / frames.len()
-        };
-        let remainder = if frames.is_empty() {
-            0
-        } else {
-            quota % frames.len()
-        };
+        let row_limits = row_quotas(
+            &frames
+                .iter()
+                .map(|frame| frame.points.len())
+                .collect::<Vec<_>>(),
+            quota,
+        )?;
         for (ordinal, frame) in frames.into_iter().enumerate() {
-            let keep = (per_row + usize::from(ordinal < remainder)).min(frame.points.len());
+            let keep = row_limits[ordinal];
             let mut row_ids = Vec::new();
             let tiles = if client.wire_minor >= 1 {
                 frame.encoded_tiles(keep)?
@@ -338,6 +354,80 @@ fn window(plan: &ViewPlan, part: &Value) -> Option<[i64; 2]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn full_history_keeps_unequal_source_rows_and_constrained_policy() -> Result<()> {
+        assert_eq!(row_quotas(&[2, 8], 10)?, vec![2, 8]);
+        assert_eq!(row_quotas(&[8, 4], 12)?, vec![8, 4]);
+        assert_eq!(row_quotas(&[2, 8], 7)?, vec![2, 3]);
+        assert_eq!(row_quotas(&[], 0)?, Vec::<usize>::new());
+        Ok(())
+    }
+
+    #[test]
+    fn overlapping_full_windows_reuse_original_unequal_row_blob_ids() -> Result<()> {
+        use re_sdk_types::archetypes as a;
+        let (recording, storage) =
+            re_sdk::RecordingStreamBuilder::new("unequal_history_blob_reuse").memory()?;
+        // Sequence sampling uses a 30 Hz clock; align rows to the 10 Hz cap
+        // so this density/identity regression does not discard a partial bucket.
+        for (time, count) in [(0i64, 2usize), (3, 8), (6, 4)] {
+            recording.set_time_sequence("frame", time);
+            recording.log(
+                "world/points",
+                &a::Points3D::new(
+                    (0..count).map(|index| [time as f32 * 10. + index as f32 * 0.1, 1., 2.]),
+                )
+                .with_radii([0.02f32]),
+            )?;
+        }
+        recording.flush_blocking()?;
+        let mut hub = StoreHub::default();
+        for message in storage.take() {
+            hub.ingest(&message)?;
+        }
+        let store = hub
+            .catalog()
+            .into_iter()
+            .find(|entry| entry.recording)
+            .context("Missing unequal history fixture store")?
+            .store_id;
+        let mut common = Vec::new();
+        for (cursor, window, budget, expected) in
+            [(3, [0, 3], 10, vec![2, 8]), (6, [3, 6], 12, vec![8, 4])]
+        {
+            let history =
+                hub.point_history(&store, "frame", cursor, "/world/points", window, 10, budget)?;
+            let counts = history
+                .frames
+                .iter()
+                .map(|frame| frame.points.len())
+                .collect::<Vec<_>>();
+            assert_eq!(counts, expected);
+            let limits = row_quotas(&counts, budget)?;
+            assert_eq!(limits, expected);
+            let mut ids = Vec::new();
+            for (frame, keep) in history.frames.into_iter().zip(limits) {
+                if frame.sample_time == 3 {
+                    for (_, payload) in frame.encoded_tiles(keep)? {
+                        ids.push(blob_id(*b"PNTS", &payload));
+                    }
+                }
+            }
+            assert!(!ids.is_empty());
+            common.push(ids);
+        }
+        assert_eq!(common[0], common[1]);
+        let constrained = hub.point_history(&store, "frame", 3, "/world/points", [0, 3], 10, 7)?;
+        assert_eq!(
+            constrained
+                .frames
+                .iter()
+                .map(|frame| frame.points.len())
+                .collect::<Vec<_>>(),
+            vec![2, 3]
+        );
+        Ok(())
+    }
     #[test]
     fn history_presence_is_reserved_before_proportional_density() -> Result<()> {
         assert_eq!(quotas(&[300, 20], &[3, 2], 10)?, vec![8, 2]);

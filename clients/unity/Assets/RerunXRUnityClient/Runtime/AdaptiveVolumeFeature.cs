@@ -56,6 +56,7 @@ namespace RerunXR.Presentation
                     builder.SetRenderAttachment(uiDepth,0);builder.AllowGlobalStateModification(true);builder.SetGlobalTextureAfterPass(uiDepth,Shader.PropertyToID("_VolumePanelDepth"));builder.AllowPassCulling(false);
                     builder.SetRenderFunc((DepthData d,RasterGraphContext context)=>{context.cmd.SetViewport(new Rect(0,0,d.Size.x,d.Size.y));context.cmd.DisableScissorRect();foreach(var draw in d.Draws)context.cmd.DrawMesh(draw.Mesh,draw.Matrix,d.Material,0,0,draw.Properties);});
                 }
+                VolumeStereoCapture.Record(graph,uiDepth,"panel-depth",descriptor,camera.xr.enabled);
                 var colorDescriptor=CreateColorTargetDescriptor(descriptor,width,height,GraphicsFormat.R16G16B16A16_SFloat);colorDescriptor.name="Adaptive MRI color";var texture=graph.CreateTexture(colorDescriptor);
                 using(var builder=graph.AddRasterRenderPass<DrawData>("Adaptive MRI ray march",out var data)){// RenderGraph pools pass data; replace the snapshot instead of accumulating old draws.
                     data.Draws=draws;data.Size=new Vector4(width,height,1f/width,1f/height);builder.SetRenderAttachment(texture,0);builder.UseTexture(uiDepth);builder.AllowPassCulling(false);if(resources.cameraDepthTexture.IsValid())builder.UseTexture(resources.cameraDepthTexture);builder.AllowGlobalStateModification(true);builder.SetRenderFunc((DrawData d,RasterGraphContext context)=>{context.cmd.SetGlobalFloat("_VolumePanelDepthAvailable",1);context.cmd.SetGlobalFloat("_VolumeLowResPass",1);context.cmd.SetGlobalVector("_VolumeTargetSize",d.Size);foreach(var draw in d.Draws){
@@ -63,6 +64,8 @@ namespace RerunXR.Presentation
 if(DiagnosticSkipRaymarch)continue;
 #endif
 Drawn++;context.cmd.DrawMesh(draw.Mesh,Matrix4x4.identity,draw.Material,0,0,draw.Properties);}context.cmd.SetGlobalFloat("_VolumeLowResPass",0);context.cmd.SetGlobalFloat("_VolumePanelDepthAvailable",0);});}
+                var reducedDescriptor=descriptor;reducedDescriptor.width=width;reducedDescriptor.height=height;
+                VolumeStereoCapture.Record(graph,texture,"raymarch",reducedDescriptor,camera.xr.enabled);
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
                 if(DiagnosticSkipComposite)return;
 #endif
@@ -70,6 +73,7 @@ Drawn++;context.cmd.DrawMesh(draw.Mesh,Matrix4x4.identity,draw.Material,0,0,draw
                     int count=0;foreach(var draw in draws){if(count>=MaximumCompositeVolumes)throw new System.InvalidOperationException("Volume circle coverage exceeds the bounded composite inventory");data.FromWorld[count]=draw.WorldFromVolume.inverse;var clip=draw.Clip;data.Circles[count]=new Vector4(clip.Center.x,clip.Center.y,clip.Center.z,clip.Radius*clip.Radius);data.Axes[count]=new Vector4(clip.Normal.x,clip.Normal.y,clip.Normal.z,clip.Enabled?1:0);count++;}
                     data.Properties.SetInteger("_CircleVolumeCount",count);data.Properties.SetMatrixArray("_CircleVolumeFromWorld",data.FromWorld);data.Properties.SetVectorArray("_CircleVolumes",data.Circles);data.Properties.SetVectorArray("_CircleVolumeAxes",data.Axes);data.Properties.SetVector("_VolumeTargetSize",new Vector4(width,height,1f/width,1f/height));data.Properties.SetVector("_BlitScaleBias",new Vector4(1,1,0,0));data.Properties.SetVector("_BlitTexture_TexelSize",new Vector4(1f/width,1f/height,width,height));
                     builder.UseTexture(texture);builder.UseTexture(uiDepth);if(resources.cameraDepthTexture.IsValid())builder.UseTexture(resources.cameraDepthTexture);builder.SetRenderAttachment(resources.activeColorTexture,0,AccessFlags.ReadWrite);builder.AllowPassCulling(false);builder.SetRenderFunc((CompositeData d,RasterGraphContext context)=>{Composited++;context.cmd.SetViewport(new Rect(0,0,d.Size.x,d.Size.y));RTHandle source=d.Source;d.Properties.SetTexture("_BlitTexture",source.rt);context.cmd.DrawProcedural(Matrix4x4.identity,d.Material,0,MeshTopology.Triangles,3,1,d.Properties);});}
+                VolumeStereoCapture.Record(graph,resources.activeColorTexture,"composite",descriptor,camera.xr.enabled);
             }
         }
     }

@@ -16,7 +16,7 @@ static class LocalTensorChecks
         public int SourceReads;
         public JObject Catalogue{get;}
         public ulong Blob{get;}
-        public TensorStore()
+        public TensorStore(bool orthogonal=false)
         {
             var raw=new byte[VolumeTile.ValuesOffset+24*2];Encoding.ASCII.GetBytes("VOLM").CopyTo(raw,0);BinaryPrimitives.WriteUInt16LittleEndian(raw.AsSpan(4),1);BinaryPrimitives.WriteUInt32LittleEndian(raw.AsSpan(20),(uint)(raw.Length-24));
             BinaryPrimitives.WriteUInt16LittleEndian(raw.AsSpan(24),4);BinaryPrimitives.WriteUInt16LittleEndian(raw.AsSpan(26),3);BinaryPrimitives.WriteUInt16LittleEndian(raw.AsSpan(28),2);raw[30]=VolumeTile.F16;raw[31]=1;
@@ -27,12 +27,14 @@ static class LocalTensorChecks
             var index=Index(PackageIndexKind.Blobs,1);BinaryPrimitives.WriteUInt64LittleEndian(index.AsSpan(32),Blob);BinaryPrimitives.WriteUInt32LittleEndian(index.AsSpan(40),pack);BinaryPrimitives.WriteUInt32LittleEndian(index.AsSpan(44),(uint)raw.Length);Encoding.ASCII.GetBytes("VOLM").CopyTo(index,56);BinaryPrimitives.WriteUInt16LittleEndian(index.AsSpan(60),1);Convert.FromHexString(PackageManifest.ComputeHash(raw)).CopyTo(index,64);
             uint blobIndex=Add("blobs/index.bin",index);Json("blobs/directory.json",new JObject{["pages"]=new JArray(new JObject{["file_id"]=blobIndex,["count"]=1,["first"]=Blob.ToString("x16"),["last"]=Blob.ToString("x16")})});
             var blueprint=new JObject{["views"]=new JArray(new JObject{["view_id"]=0,["class"]="Tensor",["name"]="Original slices"},new JObject{["view_id"]=1,["class"]="Spatial3D",["name"]="Volume"})};
+            if(orthogonal)foreach(uint view in new uint[]{2,3})((JArray)blueprint["views"]!).Add(new JObject{["view_id"]=view,["class"]="Tensor",["name"]="Orthogonal "+view});
             var state=new JObject{["timeline_id"]="clock",["t"]=7,["next_ordinal"]=0,["provenance"]=new JObject(),["blueprint"]=blueprint,["scene"]=new JObject{["timeline"]="clock",["t"]=7,["entities"]=new JArray(new JObject{["view_id"]=1,["entity_idx"]=1,["kind"]="volume",["blob_ids"]=new JArray(Blob),["params"]=new JObject{["entity_path"]="/volume",["world_from_volume"]=new JArray(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1),["source_dimensions"]=new JArray(4,3,2),["source_sample_time"]=7,["sample_time"]=7,["static_data"]=false}})}};
             uint stateFile=Json("timelines/0000/state.pack",state);var checkpoint=Index(PackageIndexKind.Checkpoints,1);BinaryPrimitives.WriteInt64LittleEndian(checkpoint.AsSpan(32),7);BinaryPrimitives.WriteUInt32LittleEndian(checkpoint.AsSpan(48),stateFile);BinaryPrimitives.WriteUInt32LittleEndian(checkpoint.AsSpan(52),(uint)data[stateFile].Length);uint checkpoints=Add("timelines/0000/checkpoints.idx",checkpoint);
             var steps=Index(PackageIndexKind.Steps,1);BinaryPrimitives.WriteInt64LittleEndian(steps.AsSpan(32),7);uint stepFile=Add("timelines/0000/steps.idx",steps);
             Json("timelines/0000/directory.json",new JObject{["timeline_id"]="clock",["range"]=new JArray("7","7"),["checkpoints"]=new JArray(new JObject{["file_id"]=checkpoints,["count"]=1,["first"]="7",["last"]="7"}),["steps"]=new JArray(new JObject{["file_id"]=stepFile,["count"]=1,["first"]="7",["last"]="7"}),["transitions"]=new JArray()});
             Json("metadata/recording.json",new JObject{["store_id"]="Recording:tensor:source",["application_id"]="tensor-source",["timelines"]=new JArray(new JObject{["name"]="clock",["time_type"]="sequence",["range"]=new JArray(7,7),["playback_rate"]=1}),["entities"]=new JArray(new JObject{["entity_idx"]=1,["path"]="/volume"})});
             Catalogue=new JObject{["schema"]=1,["store_id"]="Recording:tensor:source",["sources"]=new JArray(new JObject{["view_id"]=0,["entity_idx"]=1,["entity_path"]="/volume",["timeline"]="clock",["sample_time"]="7",["static_data"]=false,["row_id"]="00000000000000000000000000000042",["component"]="Volume3D:values",["encoding"]="volume_f16",["blob_id"]=Blob.ToString(CultureInfo.InvariantCulture),["dimensions"]=new JArray(new JObject{["size"]=2,["name"]="up"},new JObject{["size"]=3,["name"]="back"},new JObject{["size"]=4,["name"]="right"}),["value_range"]=new JArray(0,23),["default_controls"]=Controls(1)})};
+            if(orthogonal)foreach(uint view in new uint[]{2,3}){var sibling=(JObject)Catalogue["sources"]![0]!.DeepClone();sibling["view_id"]=view;((JArray)Catalogue["sources"]!).Add(sibling);}
             Json("queries/tensors.json",Catalogue);uint report=Json("metadata/report.json",new JObject{["complete"]=true});
             var metadata=JObject.Parse((string)JObject.Parse(File.ReadAllText("tests/fixtures/package-v1.json"))["manifest_json"]!);
             metadata["application_id"]="tensor-source";metadata["store_id"]="Recording:tensor:source";metadata["default_timeline"]="clock";metadata["timelines"]=new JArray("clock");metadata["extensions"]=new JArray("tensor_slices","volume_f16","volumes");metadata["required_features"]=new JArray("tensor_rows_v1","tensor_slices","volume_f16","volumes");metadata["files"]=files;metadata["report_file"]=report;
@@ -65,7 +67,27 @@ static class LocalTensorChecks
         await session.SetViewsAsync(new uint[]{0},default);session.MarkPresented(session.SceneRevision);CheckOriginalPlane(Image(session),2);Need(store.SourceReads==2,"Tensor view reopen did not reacquire its released original resource");
         session.SetLocalSuspended(true);try{await session.SetTensorControlsAsync(key,Controls(0),default);throw new Exception("Suspended tensor query accepted");}catch(OperationCanceledException){}session.SetLocalSuspended(false);
         await session.StopLocalQueriesAsync();Need(session.LocalReplayDiagnostics["retained_framed_bytes"]!.Value<long>()<=4096,"Small original tensor query exceeded charged resource admission");
+        await CheckBatch();
         Console.WriteLine("PASS: exact original-f16 tensor planes, axis/index/style controls, coherent commit, supersession, source sharing, hide/reopen and socket-free lifecycle");
+    }
+    static async Task CheckBatch()
+    {
+        using var store=new TensorStore(true);using var session=new RerunXRSession();await session.OpenLocalAsync(store,default);session.MarkPresented(session.SceneRevision);
+        var keys=new[]{new PresentationKey(0,1),new PresentationKey(2,1),new PresentationKey(3,1)};
+        JObject Current(PresentationKey key)=>new TensorParameters(session.Scene.Representations.Single(e=>e.Key.Equals(key)&&e.kind=="tensor_panel").Parameters).Controls();
+        ulong Scalar(PresentationKey key)=>session.Scene.Representations.Single(e=>e.Key.Equals(key)&&e.kind=="tensor_panel").blob_ids.Single();
+        var previous=keys.ToDictionary(key=>key,Current);var scalars=keys.ToDictionary(key=>key,Scalar);long cursor=session.Timeline.Current.t,revision=session.SceneRevision;
+        var batch=keys.ToDictionary(key=>key,key=>{var c=Current(key);c["colormap"]="Magma";c["gamma"]=2;return c;});
+        await session.SetTensorControlsBatchAsync(batch,default);
+        Need(session.SceneRevision==revision+1,"Three related tensor styles were not one coherent scene update");
+        foreach(var key in keys)Need(JToken.DeepEquals(Current(key),previous[key]),"Batch published an individual tensor before the presentation boundary");
+        session.MarkPresented(session.SceneRevision);
+        foreach(var key in keys){Need((string?)Current(key)["colormap"]=="Magma"&&Current(key)["gamma"]!.Value<int>()==2,"Batch lost a sibling style");Need(JToken.DeepEquals(Current(key)["selection"],previous[key]["selection"])&&Scalar(key)==scalars[key],"Style batch changed independent source selection or scalars");}
+        revision=session.SceneRevision;var invalid=keys.ToDictionary(key=>key,Current);invalid[keys[0]]["gamma"]=3;invalid[keys[2]]["selection"]!["indices"]!["1"]=3;
+        try{await session.SetTensorControlsBatchAsync(invalid,default);throw new Exception("Partly invalid tensor batch was accepted");}catch(InvalidDataException){}
+        Need(session.SceneRevision==revision&&keys.All(key=>Current(key)["gamma"]!.Value<int>()==2),"Invalid batch partly changed a sibling");
+        using var cancelled=new CancellationTokenSource();cancelled.Cancel();try{await session.SetTensorControlsBatchAsync(batch,cancelled.Token);throw new Exception("Cancelled batch was accepted");}catch(OperationCanceledException){}
+        Need(session.SceneRevision==revision&&session.Timeline.Current.t==cursor&&store.SourceReads==1,"Rejected batch changed timeline, revision or original source admission");
     }
     public static async Task RunPrepared(string root)
     {

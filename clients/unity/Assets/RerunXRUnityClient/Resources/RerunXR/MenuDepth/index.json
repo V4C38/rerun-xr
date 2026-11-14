@@ -8,19 +8,19 @@
   "images": [
     {
       "source_resource": "RerunXR/Examples/go2-moving",
-      "source_sha256": "3b1f53363d1947b18a72682d1707dbfc3d64df8480b6448068b2d6eaa1012ef1",
+      "source_sha256": "4c05e15a1507fa66b64e3fbebffa8c8ccf040e4a66833a06b67cf18248be5936",
       "source_size": [
-        600,
-        400
+        512,
+        288
       ],
       "presentation_resource": "RerunXR/MenuIllustrations/go2-moving",
-      "presentation_sha256": "fb2d05fb8a1d25fd6c0af281de83d323bc9dd7484f2514d36eff71f5fa5cfbec",
+      "presentation_sha256": "4c05e15a1507fa66b64e3fbebffa8c8ccf040e4a66833a06b67cf18248be5936",
       "presentation_size": [
         512,
         288
       ],
       "depth_resource": "RerunXR/MenuDepth/go2-moving",
-      "depth_sha256": "c3e9ebdc4288f5cafb1cf91333d943b42ca443c8f3d39e1fe174f93645b23ed8",
+      "depth_sha256": "45955b71f79f003223df21c2f77404e05f04bbdbaec7937c896fb058610c43de",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/Go2Robot",
       "mesh_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
@@ -29,86 +29,86 @@
       "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
     },
     {
-      "source_resource": "RerunXR/Examples/aist",
-      "source_sha256": "4119eefd5dd8bd4308eedf85e28d466826c42564427aa26b0564712281f447a7",
+      "source_resource": "RerunXR/Examples/ur5-hanoi",
+      "source_sha256": "ab873a8a196bfa8352e6919736662eef1ba87de9682ba66395144b8dd31668f8",
       "source_size": [
-        600,
-        400
+        512,
+        288
       ],
-      "presentation_resource": "RerunXR/MenuIllustrations/aist",
-      "presentation_sha256": "6ee8a52f4ae346410a4b81833f97da5bcfbdf6a2ec884a3a6a93764f2aa6deb6",
+      "presentation_resource": "RerunXR/MenuIllustrations/ur5-hanoi",
+      "presentation_sha256": "ab873a8a196bfa8352e6919736662eef1ba87de9682ba66395144b8dd31668f8",
       "presentation_size": [
         512,
         288
       ],
-      "depth_resource": "RerunXR/MenuDepth/aist",
-      "depth_sha256": "e97c47ac529cff821816056c407bd5dec61ccf149abd2649428e06204103f2f2",
+      "depth_resource": "RerunXR/MenuDepth/ur5-hanoi",
+      "depth_sha256": "d162ef50ace1e072a182f5b5b0aebaf895d721a1edaae07d8519e6a4d4829505",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/BimanualRig",
-      "mesh_sha256": "e8f53e1a1ff993976cfc038d9d80ce9f96ff6c7fbb25ac59da83d94e3417eec3",
-      "mesh_provenance_sha256": "d0dcc0956e51671a1e00053c871e59621f106c640941268a8ca376879da84086",
-      "covered_pixels": 25567,
+      "mesh_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+      "mesh_provenance_sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e",
+      "covered_pixels": 18018,
       "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
     },
     {
-      "source_resource": "RerunXR/Examples/pandaset",
-      "source_sha256": "420adfc1d0f63456a1c911086c253135eb2939bc967ff4ab9719dcd315ad087e",
+      "source_resource": "RerunXR/Examples/nuscenes",
+      "source_sha256": "3e96055def0073f2b15219c35a79f3fc55d608e1a973d09bd0e3df981ad6406b",
       "source_size": [
-        600,
-        400
+        512,
+        288
       ],
-      "presentation_resource": "RerunXR/MenuIllustrations/pandaset",
-      "presentation_sha256": "d0cdaca0570369d34a2113400c8e97a583bacfd96af7ba162177ce9ddc148f37",
+      "presentation_resource": "RerunXR/MenuIllustrations/nuscenes",
+      "presentation_sha256": "3e96055def0073f2b15219c35a79f3fc55d608e1a973d09bd0e3df981ad6406b",
       "presentation_size": [
         512,
         288
       ],
-      "depth_resource": "RerunXR/MenuDepth/pandaset",
-      "depth_sha256": "e5c469bf9e557502052883e8c7ba483218299a465f16812e474717ef018443f5",
+      "depth_resource": "RerunXR/MenuDepth/nuscenes",
+      "depth_sha256": "f779c15abc4ab20c9d27a699e5dc01b30d92c28087e845892ec1c821db1e5fdb",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/SensorVehicle",
-      "mesh_sha256": "1712323ac4fecdaf9bf39b209a23a192952b36cae0b2d47ff674cd99f1e214e1",
-      "mesh_provenance_sha256": "249d83191290cda0e22d2fe305aecea7f7c41b87d25f7923fa5c0266577ab47f",
-      "covered_pixels": 40555,
+      "mesh_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+      "mesh_provenance_sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f",
+      "covered_pixels": 54087,
       "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
     },
     {
       "source_resource": "RerunXR/Examples/hocap",
-      "source_sha256": "a4c1fc16578270ce1baaffe4a92fe3c4e93ce007295e97ef75b3182d5ddd1f9a",
+      "source_sha256": "56bd9f122e0cb1307bf4407773e7bdf3f3d3caf5d7fdddce8ac3ff94996a1464",
       "source_size": [
-        600,
-        400
+        512,
+        288
       ],
       "presentation_resource": "RerunXR/MenuIllustrations/hocap",
-      "presentation_sha256": "56b07bdb5253944c3506e571d5559a4b9a8a35d7608370f069be62e982bdefb7",
+      "presentation_sha256": "56bd9f122e0cb1307bf4407773e7bdf3f3d3caf5d7fdddce8ac3ff94996a1464",
       "presentation_size": [
         512,
         288
       ],
       "depth_resource": "RerunXR/MenuDepth/hocap",
-      "depth_sha256": "1afa7445cc5b498584e890c1ec8e4a341337507c17e20a67cb18218cf3230878",
+      "depth_sha256": "b503272a2bfd42be0aa2f71128c431b44df70e99406fd96b75fbad045d54d1d2",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/HandCaptureRig",
-      "mesh_sha256": "d863bc3270eb187ec7c6ddd72f9acc40935d55b357f36b7ceb390513eac6614f",
-      "mesh_provenance_sha256": "5b3c4e3514d7e94dbb7a1ad87bd12d689578b036cd83136d37378a78e004fde0",
-      "covered_pixels": 23543,
+      "mesh_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+      "mesh_provenance_sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1",
+      "covered_pixels": 18776,
       "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
     },
     {
       "source_resource": "RerunXR/Examples/openneuro-mri",
-      "source_sha256": "2f1dd28c2afaf255b00169ebaff9e8a7b241b7813cf6d14d9adf6a9f13d2cdcc",
+      "source_sha256": "5664ee0a5de24fedecafb071cbf47a26ce3e7dd0fb048b14fc91017c0228a822",
       "source_size": [
-        600,
-        400
+        512,
+        288
       ],
       "presentation_resource": "RerunXR/MenuIllustrations/openneuro-mri",
-      "presentation_sha256": "92867a7800c83ff181ccc612a9f9864d43257795935392531ca32638fdb6e725",
+      "presentation_sha256": "5664ee0a5de24fedecafb071cbf47a26ce3e7dd0fb048b14fc91017c0228a822",
       "presentation_size": [
         512,
         288
       ],
       "depth_resource": "RerunXR/MenuDepth/openneuro-mri",
-      "depth_sha256": "eaca7279b63b26cc73a155d6f966d1b4cd0916574527a9972893e4707cad2655",
+      "depth_sha256": "08a925f4ae5c9c3533d5d75bc15c1ee020b7157b118535812d782a56f9ed538e",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/MriScanner",
       "mesh_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
@@ -118,24 +118,24 @@
     },
     {
       "source_resource": "RerunXR/Examples/mast3r-slam",
-      "source_sha256": "9406057159cf2dea3558426f1eaf2c48bde1c5b4483cd477c31e3254f22e5c4c",
+      "source_sha256": "391e183c623785caf9e18bdecf5420ba0131ac15589cb7f2be3db6130deb87a6",
       "source_size": [
-        600,
-        400
+        512,
+        288
       ],
       "presentation_resource": "RerunXR/MenuIllustrations/mast3r-slam",
-      "presentation_sha256": "5f12030321040d0d16192ffd8ed2c2b6f884e32e133e239827c15f25e05dc56e",
+      "presentation_sha256": "391e183c623785caf9e18bdecf5420ba0131ac15589cb7f2be3db6130deb87a6",
       "presentation_size": [
         512,
         288
       ],
       "depth_resource": "RerunXR/MenuDepth/mast3r-slam",
-      "depth_sha256": "2d0129dd647d7937bd702425ad399f6320160802265ef8c7529d462e99dba72c",
+      "depth_sha256": "a01dc803b684e73ca1703c8323d85641496e6ef75c9351c1002969956b3bae1c",
       "max_depth_metres": 0.15,
       "mesh_resource": "RerunXR/Brand/ReconstructionCamera",
-      "mesh_sha256": "cffb1027054ceca5994509edeb9d4f60ebc6a9d70532d4d3962749bbd8474653",
-      "mesh_provenance_sha256": "497059ee9155d5678206fb36c9e809194072589d1be219bc8cd21d59e375f2a8",
-      "covered_pixels": 28273,
+      "mesh_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+      "mesh_provenance_sha256": "ece92d0dc851da318fd86433fd886d44e9feaadd4c8d05e06542722047459665",
+      "covered_pixels": 57003,
       "depth_semantics": "Exact orthographic z-buffer of the presentation mesh; background=far plane; authored shallow relief, not recording depth"
     }
   ]

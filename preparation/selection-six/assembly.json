@@ -1,0 +1,98 @@
+{
+  "schema": 1,
+  "recordings": [
+    {
+      "id": "go2-moving",
+      "native_package": "hongkong/prepared",
+      "expected_source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late90-final.rrd",
+      "semantic_inputs": {
+        "provenance": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/hongkong-late90-final.provenance.json",
+        "gate": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hongkong/source-gate-final.json"
+      },
+      "primary_view_id": 2,
+      "generation_receipt": "receipts/assembly/go2-moving.json",
+      "source_reference_receipt": "receipts/source-reference/go2-moving.json",
+      "package_equivalence_receipt": "receipts/recheckpoint/go2-moving.json"
+    },
+    {
+      "id": "ur5-hanoi",
+      "native_package": "hanoi/prepared",
+      "expected_source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hanoi/ur5-hanoi.rrd",
+      "semantic_inputs": {
+        "episode_root": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hanoi/source",
+        "provenance": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hanoi/ur5-hanoi.manifest.json"
+      },
+      "primary_view_id": 2,
+      "generation_receipt": "receipts/assembly/ur5-hanoi.json",
+      "source_reference_receipt": "receipts/source-reference/ur5-hanoi.json",
+      "package_equivalence_receipt": "receipts/recheckpoint/ur5-hanoi.json"
+    },
+    {
+      "id": "nuscenes",
+      "native_package": "nuscenes/prepared",
+      "expected_source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/nuscenes/source.rrd",
+      "semantic_inputs": {
+        "source_root": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/nuscenes",
+        "provenance": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/nuscenes/source.provenance.json"
+      },
+      "primary_view_id": 3,
+      "generation_receipt": "receipts/assembly/nuscenes.json",
+      "source_reference_receipt": "receipts/source-reference/nuscenes.json",
+      "package_equivalence_receipt": "receipts/recheckpoint/nuscenes.json"
+    },
+    {
+      "id": "hocap",
+      "native_package": "hocap/prepared",
+      "expected_source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hocap/hocap-eight-full-span.rrd",
+      "semantic_inputs": {
+        "variant": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/hocap/hocap-eight-full-span.variant.json",
+        "rawroot": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/hocap/raw",
+        "archive": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/manipulation/hocap/artifacts/subject_5-20231027_113202.tar"
+      },
+      "primary_view_id": 3,
+      "generation_receipt": "receipts/assembly/hocap.json",
+      "source_reference_receipt": "receipts/source-reference/hocap.json",
+      "package_equivalence_receipt": "receipts/recheckpoint/hocap.json"
+    },
+    {
+      "id": "openneuro-mri",
+      "reuse_package": "packages/openneuro-mri",
+      "expected_source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+      "reuse_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+      "reuse_archive": {
+        "path": "mri/openneuro-mri.rxba.zst",
+        "bytes": 6587437,
+        "sha256": "8fd6d1860329ca69f20384eea61e32c03c3829dd62a2be0c9f64e2c9aa6aefdb"
+      },
+      "reuse_semantic_bundle": "semantic/openneuro-mri",
+      "reuse_semantic_revision": "63ee25c8fec51a1dd8eb71b49b4bd277948e0c5ab8c6a3dfc3be4b109969a62d",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/mri/source/openneuro-t1.rrd",
+      "semantic_inputs": {},
+      "primary_view_id": 0
+    },
+    {
+      "id": "mast3r-slam",
+      "reuse_package": "mast3r/bounded",
+      "expected_source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+      "reuse_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
+      "reuse_archive": {
+        "path": "mast3r/mast3r-slam.rxba.zst",
+        "bytes": 15301040,
+        "sha256": "8bde83ee379fce93f078055ec2b8872bb03999d235ea3394aa92da0b544fa6e3"
+      },
+      "reuse_semantic_bundle": "mast3r/semantic",
+      "reuse_semantic_revision": "98b4fc108b5c093ad1bd2a4ad4441acf504694548a3ec59151f429a9f3205e02",
+      "source": "/Volumes/M2_EXT_1/Development/Builds/selection-seven/vision/mast3r/mast3r-native-layout.rrd",
+      "semantic_inputs": {},
+      "primary_view_id": 2
+    }
+  ],
+  "native_tool": "tools/rerun-xr-prepare-cli-e71c61ecde71b475",
+  "native_tool_sha256": "e71c61ecde71b47560454d6d0edfaced7bc809731673769ed9e1a4d58028948e",
+  "verification_tool": "tools/rerun-xr-prepare-cli-e71c61ecde71b475",
+  "verification_tool_sha256": "e71c61ecde71b47560454d6d0edfaced7bc809731673769ed9e1a4d58028948e"
+}

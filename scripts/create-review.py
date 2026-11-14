@@ -48,7 +48,7 @@ def validate_tutorial_capture(capture, short):
 
 def validate_replay_introductions(frames, example_index, translations=None):
     """Bind every demonstrated 3D introduction to the replacement replay manifest."""
-    identities=('go2-moving','aist','pandaset','hocap','openneuro-mri','mast3r-slam')
+    identities=('go2-moving','ur5-hanoi','nuscenes','hocap','openneuro-mri','mast3r-slam')
     entries={entry['id']:entry for entry in example_index['recordings']}
     assert set(entries)==set(identities), 'Review catalogue differs from the six replacement recordings'
     translations=translations or {}
@@ -86,10 +86,10 @@ def select_review_frames(frames, example_index, short=False, available=lambda fr
     choose('06-settings.png','Unity capture: settings',lambda f:f.get('menu_stage',-1)>=0 and f.get('menu_page')=='settings')
     descriptions=(
         ('go2-moving','Hong Kong Go2','office LiDAR, recorded pose and RGB'),
-        ('aist','AIST bimanual folding','overhead and wrist RGB folding views'),
-        ('pandaset','PandaSet','street LiDAR, cameras and annotated boxes'),
-        ('hocap','HO-Cap','calibrated workbench, hand joints and three RGB panels'),
-        ('openneuro-mri','MRI','defaced structural volume and orthogonal slices'),
+        ('ur5-hanoi','UR5e RGB-D manipulation','changing registered-color 3D workbench and side/wrist RGB'),
+        ('nuscenes','nuScenes','one-second LiDAR history, moving points and calibrated cameras'),
+        ('hocap','HO-Cap','registered-color depth from two cameras, hand skeletons and three RGB panels'),
+        ('openneuro-mri','MRI','single-camera rendering of the defaced volume and orthogonal slices'),
         ('mast3r-slam','MASt3R-SLAM','estimated scene reconstruction and RGB'))
     for number,(identity,title,description) in enumerate(descriptions):
         manifest=entries[identity]['manifest_sha256']
@@ -128,7 +128,7 @@ def walkthrough_recorder_identity(project):
     """Bind capture behavior separately from the runtime shipped in the APK."""
     project=Path(project)
     identity={}
-    for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewNarrationAudit','PreferenceVerificationScope'):
+    for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
         for suffix in ('.cs','.cs.meta'):
             relative='Assets/RerunXRUnityClient/Editor/'+name+suffix
             path=project/relative

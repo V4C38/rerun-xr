@@ -11,8 +11,8 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / 'clients/unity/Assets/RerunXRUnityClient'
 RUNTIME = CLIENT / 'Runtime'
-PACKAGES = Path('/Volumes/M2_EXT_1/Development/Builds/selection-six-integration')
-IDS = ['go2-moving','aist','pandaset','hocap','openneuro-mri','mast3r-slam']
+PACKAGES = Path('/Volumes/M2_EXT_1/Development/Builds/recording-corrections')
+IDS = ['go2-moving','ur5-hanoi','nuscenes','hocap','openneuro-mri','mast3r-slam']
 
 
 def pins(source, name):
@@ -33,6 +33,26 @@ class RuntimeProbeCatalogueTests(unittest.TestCase):
             self.assertEqual(pins(runtime,name),pins(editor,name))
         self.assertIn('presenter.ActiveExampleId!=id',runtime)
         self.assertIn('presenter.LocalPackageIdentity!=ManifestPins[id]',runtime)
+
+    def test_independent_ho_depth_witness_executes_latest_at_zero_and_endpoint_policy(self):
+        from tests.csharp_harness import execute
+        source=(RUNTIME/'HoCapDepthSourceProof.cs').read_text()
+        execute(source+r'''
+class Program {
+ static void Need(bool value,string message){if(!value)throw new Exception(message);}
+ static void Main(){
+  const string weak="105322251225";
+  Need(RerunXR.Presentation.HoCapDepthSourceProof.SourceSha256=="f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a","Witness must bind final eight-camera source");
+  foreach(var sample in new[]{new[]{0,26},new[]{3,8},new[]{8,4},new[]{9,0},new[]{11,0},new[]{12,3},new[]{789,8},new[]{790,12}})
+   Need(RerunXR.Presentation.HoCapDepthSourceProof.ExpectedAt(weak,sample[0])==sample[1],"Original source positivity/latest-at/irregular endpoint differs");
+  foreach(var camera in new[]{"105322251564","043422252387","037522251142","108222250342","117222250549","046122250168","115422250549"})
+   for(int t=0;t<=790;t++)Need(RerunXR.Presentation.HoCapDepthSourceProof.ExpectedAt(camera,t)>0,"Qualified source-positive perspective unexpectedly optional");
+  foreach(long cursor in new[]{-1L,791L,long.MaxValue}){bool rejected=false;try{RerunXR.Presentation.HoCapDepthSourceProof.ExpectedAt(weak,cursor);}catch(InvalidOperationException){rejected=true;}Need(rejected,"Out-of-source cursor must fail closed");}
+  bool unknown=false;try{RerunXR.Presentation.HoCapDepthSourceProof.ExpectedAt("unknown",0);}catch(InvalidOperationException){unknown=true;}Need(unknown,"Unknown source camera must fail closed");
+  Console.WriteLine("PASS independent source-positive depth witness: real zero samples, latest-at clocks, final irregular endpoint, all seven always-positive cameras and closed bounds");
+ }
+}
+''')
 
     def test_bundled_and_performance_probes_use_new_catalogue_and_runtime_assertions(self):
         bundled=(RUNTIME/'AndroidBundledReplaySmoke.cs').read_text()
@@ -73,14 +93,23 @@ class ActualPreparedSourceTests(unittest.TestCase):
             self.assertEqual(row['manifest_sha256'],manifests[ident])
             self.assertEqual(row['source_sha256'],sources[ident])
 
-    def test_hocap_draw_targets_and_mri_three_axes_exist_in_actual_package(self):
+    def test_registered_depth_targets_hands_and_mri_axes_exist_in_actual_packages(self):
         from assistant.semantic.package import VerifiedPackage
         runtime=(RUNTIME/'SixRecordingRuntimeProof.cs').read_text()
         package=VerifiedPackage(PACKAGES/'packages/hocap')
         state,_=package.first_state(package.timelines[0])
         entities=state['scene']['entities'];paths={e['params'].get('entity_path'):e['kind'] for e in entities}
-        self.assertEqual(paths['/world/workbench/points'],'points')
-        self.assertIn('hasPoints("/world/workbench/points")',runtime)
+        self.assertNotIn('/world/workbench/points',paths)
+        for camera in ('105322251564','043422252387','037522251142','105322251225','108222250342','117222250549','046122250168','115422250549'):
+            self.assertEqual(paths[f'/world/cameras/{camera}/depth'],'depth')
+            if camera in ('105322251564','105322251225','108222250342'):
+                self.assertEqual(paths[f'/world/cameras/{camera}/rgb'],'image')
+        hanoi=VerifiedPackage(PACKAGES/'packages/ur5-hanoi')
+        hanoi_state,_=hanoi.first_state(hanoi.timelines[0])
+        hanoi_paths={e['params'].get('entity_path'):e['kind'] for e in hanoi_state['scene']['entities']}
+        self.assertEqual(hanoi_paths['/world/cameras/side/depth'],'depth')
+        self.assertEqual(hanoi_paths['/world/cameras/side/rgb'],'image')
+        self.assertEqual(hanoi_paths['/panels/wrist/rgb'],'image')
         for side in ('right','left'):
             self.assertEqual(paths[f'/world/workbench/annotations/hands/{side}/joints'],'points')
             self.assertEqual(paths[f'/world/workbench/annotations/hands/{side}/bones'],'lines')

@@ -27,6 +27,7 @@ namespace RerunXR.Spikes.Editor
         static readonly TutorialStep[] requiredTutorialSteps={TutorialStep.Boot,TutorialStep.Welcome,TutorialStep.Introduction,TutorialStep.Go2,TutorialStep.Robot,TutorialStep.Sees,TutorialStep.Move,TutorialStep.Scale,TutorialStep.Camera,TutorialStep.Play,TutorialStep.RobotPlayback,TutorialStep.Entities,TutorialStep.AccumulatedMap,TutorialStep.Wrist,TutorialStep.Finish,TutorialStep.Explore,TutorialStep.Assistant,TutorialStep.Done};
         static PreferenceVerificationScope preferences;static Process encoder;static ReviewFrameEncoder encoderFrames;static BinaryWriter audio;static bool audioStarted;
         static bool finishing,finalized,encoderStarted,encoderKillRequested;static Exception finishError;static double drainDeadline,encoderExitDeadline,killDeadline;static long skippedCaptureFrames;
+        static bool captureFrameAdmitted;static Exception captureAdmissionError;
         const double EncoderStallSeconds=30,EncoderDrainSeconds=30,EncoderExitSeconds=30,EncoderKillSeconds=5;
         static double RealSeconds=>Stopwatch.GetTimestamp()/(double)Stopwatch.Frequency;
         static ReviewNarrationAudit narration;
@@ -35,7 +36,7 @@ namespace RerunXR.Spikes.Editor
         static bool initialized,dragging,dragReleased,scaling,scaledOnce;static Ray scaleRay;static Ray dragRay;static string clickedTarget;
         static double dragStartedAt,scaleStartedAt;
         static Quaternion stepFacing;static Ray previewRay;static bool previewStarted,previewFinished;static double previewBegan;
-        static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"aist","pandaset","hocap","openneuro-mri","mast3r-slam"};
+        static System.Threading.Tasks.Task exampleOpening;static readonly string[] exampleIds={"ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"};
         static TutorialStep observed=(TutorialStep)(-1);
         static bool Short=>Environment.GetEnvironmentVariable("RERUN_XR_SHORT_REVIEW")=="1";
         static bool tutorialCompleted,shortHomeCompleted;
@@ -81,16 +82,24 @@ namespace RerunXR.Spikes.Editor
         static void Chapter(string title){chapters.Add(new{title,seconds=index/30.0,frame=index});}
         static void Bootstrap(){if(finishing)PollFinish();else if(!initialized)Update();}
         public static void Tick(){if(initialized)Update();}
+        static bool AdmitCaptureFrame()
+        {
+            captureFrameAdmitted=false;
+            if(!initialized||finishing)return false;
+            try{captureFrameAdmitted=encoderFrames.CanAcceptFrame;}
+            catch(Exception error){captureAdmissionError=error;}
+            return captureFrameAdmitted;
+        }
         static bool Record(WorkspacePresenter p,double now)
         {
-            if(!encoderFrames.CanAcceptFrame){skippedCaptureFrames++;return false;}
+            if(!captureFrameAdmitted){skippedCaptureFrames++;return false;}
             var camera=p.view;var previous=camera.targetTexture;var active=RenderTexture.active;
             // Hide only the editor recovery HUD in the compact capture, without changing navigation state.
             var navigation=Short?p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>():null;bool navigationEnabled=navigation!=null&&navigation.enabled;
             var wristOutline=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial target outline"):null;bool outlineEnabled=wristOutline!=null&&wristOutline.gameObject.activeSelf;
             var wristLeader=Natural&&p.Onboarding.Step==TutorialStep.Wrist?p.transform.Find("Tutorial annotation")?.GetComponent<LineRenderer>():null;bool leaderEnabled=wristLeader!=null&&wristLeader.enabled;
             try{if(navigation!=null)navigation.enabled=false;if(wristOutline!=null)wristOutline.gameObject.SetActive(false);if(wristLeader!=null)wristLeader.enabled=false;Canvas.ForceUpdateCanvases();camera.targetTexture=target;p.RenderForReview();camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Width,Height),0,0);pixels.Apply();
-                var bytes=pixels.GetRawTextureData<byte>().ToArray();if(!encoderFrames.TryEnqueue(index,bytes)){skippedCaptureFrames++;return false;}
+                var bytes=pixels.GetRawTextureData<byte>().ToArray();if(!encoderFrames.TryEnqueue(index,bytes))throw new InvalidOperationException("A pre-admitted capture lost its encoder slot");
                 var name=index.ToString("D6")+".jpg";
                 if(index%15==0)File.WriteAllBytes(Path.Combine(Folder,"frames",name),pixels.EncodeToJPG(94));
                 frames.Add(new{file=name,seconds=index/30.0,chapter=menuStage>=0?"Main menu":observed==TutorialStep.Boot?"Startup":"Tutorial",step=observed.ToString(),example=p.ActiveExampleTitle,example_id=p.ActiveExampleId,manifest_sha256=p.LocalPackageIdentity,menu_page=p.ConnectionWizard.Page,menu_stage=menuStage,external_menu_visible=p.NavigationMenu.transform.Find("Screen menu")?.GetComponent<Canvas>()?.enabled==true,point_draws=p.points.LastDrawPairs,persistent_labels=p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Count(annotation=>annotation.IsFor(p)&&annotation.Visible),loading=p.Loading,content_ready=p.motion.ContentReady,opening_held=p.motion.OpeningHeld,menu_suspended=p.motion.MenuSuspended,menu_visibility=p.motion.MenuVisibility,workspace_requested=p.motion.requested,workspace_scale=p.motion.targetScale,rendered_scale=p.motion.transform.localScale.x,workspace_position=p.motion.transform.position.ToString(),map_center=p.MapBase.Center.ToString(),narrator=narration.ObserveFrame()});
@@ -110,8 +119,9 @@ namespace RerunXR.Spikes.Editor
                     p.view.transform.SetPositionAndRotation(new Vector3(0,1.3f,-2),Quaternion.identity);p.view.fieldOfView=64;p.view.aspect=Width/(float)Height;p.view.stereoTargetEye=StereoTargetEyeMask.None;WorkspacePassthrough.CaptureGradient=true;narration=new ReviewNarrationAudit(p,Folder);p.Onboarding.SendMessage("PlaceAnchor");p.Onboarding.RestartForLaunch();p.GetComponentInChildren<StartupArtwork>(true)?.Boot(0);
                     target=new RenderTexture(Width,Height,24);target.Create();pixels=new Texture2D(Width,Height,TextureFormat.RGB24,false);start=0;PresentationTime.Capturing=true;PresentationTime.CaptureSeconds=0;Time.captureDeltaTime=1f/30;
                     encoder=new Process{StartInfo=new ProcessStartInfo("/opt/homebrew/bin/ffmpeg","-hide_banner -loglevel error -y -f rawvideo -pixel_format rgb24 -video_size 1440x1080 -framerate 30 -i pipe:0 -vf vflip -c:v h264_videotoolbox -b:v 8000000 -pix_fmt yuv420p \""+Path.Combine(Folder,"rendered.mp4")+"\""){UseShellExecute=false,RedirectStandardInput=true}};if(!encoder.Start())throw new InvalidOperationException("Video encoder did not start");encoderStarted=true;encoderFrames=new ReviewFrameEncoder(encoder.StandardInput.BaseStream,Width*Height*3,closeInput:encoder.StandardInput.Close);audio=new BinaryWriter(File.Create(Path.Combine(Folder,"audio.f32")));audioStarted=AudioRenderer.Start();if(!audioStarted)throw new InvalidOperationException("Real Unity offline DSP capture did not start");
-                    p.gameObject.AddComponent<ReviewCaptureFrameDriver>().CaptureTick=Tick;initialized=true;Chapter("Startup / launch screen");return;
+                    ReviewCaptureClock.Install(AdmitCaptureFrame);p.gameObject.AddComponent<ReviewCaptureFrameDriver>().CaptureTick=Tick;initialized=true;Chapter("Startup / launch screen");return;
                 }
+                if(captureAdmissionError!=null)throw new IOException("Review capture admission failed",captureAdmissionError);
                 encoderFrames.ThrowIfFailed();
                 if(encoderFrames.Inspect().pending_without_progress_ms>EncoderStallSeconds*1000)throw new TimeoutException("Review encoder made no pipe progress for "+EncoderStallSeconds+" seconds");
                 var tour=p.Onboarding;
@@ -209,11 +219,11 @@ namespace RerunXR.Spikes.Editor
         static void NaturalMenu(WorkspacePresenter p,double now)
         {
             if(now-entered<2)return;
-            if(menuStage==0){if(Control(p,"example-open-aist")){Chapter("Bimanual cloth folding");menuStage=1;entered=now;}return;}
+            if(menuStage==0){if(Control(p,"example-open-ur5-hanoi")){Chapter("UR5e RGB-D manipulation");menuStage=1;entered=now;}return;}
             if(menuStage==1){if(p.Onboarding.Step==TutorialStep.Robot&&p.Onboarding.StepSeconds>5.5&&Target(p)){menuStage=2;entered=now;}return;}
             if(p.Onboarding.Step!=TutorialStep.Done||!p.Ready||!p.OpeningComplete)return;
             if(dataShown<0){dataShown=now;if(!p.TimelinePlayingIntent)p.TogglePlayback();}
-            // Real uninterrupted rendering, with time to read each step and explore AIST.
+            // Real uninterrupted rendering, with time to read each step and explore the UR5e recording.
             if(now-dataShown>=8&&now>=90)Finish(null);
         }
         static void Finish(Exception error)
@@ -221,6 +231,7 @@ namespace RerunXR.Spikes.Editor
             if(finishing){RememberFinishError(error);return;}
             finishing=true;finishError=error;drainDeadline=RealSeconds+EncoderDrainSeconds;
             WorkspacePassthrough.CaptureGradient=false;PresentationTime.Capturing=false;Time.captureDeltaTime=0;
+            try{ReviewCaptureClock.Uninstall();}catch(Exception clockError){RememberFinishError(clockError);}
             // Seal DSP receipts at the last admitted frame, before the application resumes
             // normal time during the asynchronous encoder drain. No new capture is admitted.
             try{if(audioStarted)AudioRenderer.Stop();}catch(Exception audioError){RememberFinishError(audioError);}finally{audioStarted=false;}

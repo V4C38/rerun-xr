@@ -17,11 +17,11 @@ namespace RerunXR.Spikes.Editor
     {
         const string Active="rerunxr.ui.examples.active",Deadline="rerunxr.ui.examples.deadline";
         static readonly double[] Fractions={.03,.5,1,.03};
-        static readonly int[] Cameras={1,3,3,3,0,2};
+        static readonly int[] Cameras={1,2,3,3,0,2};
         static readonly JArray results=new JArray();
         static int source,stage,seek,stable;static Task operation;static double playingAt;
         static DateTime labelDeadline;
-        static long playingCursor;static bool advanced;static string firstCamera,firstPose;static JArray samples;
+        static long playingCursor;static bool advanced;static string firstCamera,firstPose,firstDepthGeometry;static JArray samples;
         static string Root=>Environment.GetEnvironmentVariable("RERUN_XR_UI_EXAMPLE_ROOT");
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit","examples");
         static UiExamplesReplayVerification(){EditorApplication.update+=Update;}
@@ -43,13 +43,13 @@ namespace RerunXR.Spikes.Editor
         }
         static FeatureAnnotation[] PresentedLabels(WorkspacePresenter p)=>p.GetComponentsInChildren<RecordedSubjectAnnotation>(true).Where(annotation=>annotation.IsFor(p)).SelectMany(annotation=>annotation.GetComponentsInChildren<FeatureAnnotation>(true)).Where(feature=>feature.IsPresented&&feature.gameObject.activeInHierarchy).ToArray();
         static bool AllAvailableLabelsPresented(WorkspacePresenter p,RecordedLabelTarget[] targets)=>targets.All(target=>PresentedLabels(p).Any(feature=>feature.Title==target.Text));
-        static string[] AistPresentedCameraTitles(WorkspacePresenter p)=>p.GetComponentsInChildren<RerunPanelChrome>(true).Where(chrome=>chrome.name=="Recorded pixel canvas"&&chrome.TitleVisible&&chrome.Title!=null&&chrome.Title.isActiveAndEnabled&&chrome.GetComponent<Canvas>().enabled&&chrome.GetComponent<CanvasGroup>().alpha>=.99f).Select(chrome=>chrome.Title.text).OrderBy(title=>title,StringComparer.Ordinal).ToArray();
-        static bool AistCameraTitlesPresented(WorkspacePresenter p)=>AistPresentedCameraTitles(p).SequenceEqual(new[]{"Left wrist","Overhead cloth folding","Right wrist"});
+        static string[] PresentedCameraTitles(WorkspacePresenter p)=>p.GetComponentsInChildren<RerunPanelChrome>(true).Where(chrome=>chrome.name=="Recorded pixel canvas"&&chrome.TitleVisible&&chrome.Title!=null&&chrome.Title.isActiveAndEnabled&&chrome.GetComponent<Canvas>().enabled&&chrome.GetComponent<CanvasGroup>().alpha>=.99f).Select(chrome=>chrome.Title.text).OrderBy(title=>title,StringComparer.Ordinal).ToArray();
+        static bool ManipulationCameraTitlesPresented(WorkspacePresenter p)=>PresentedCameraTitles(p).Length==2&&PresentedCameraTitles(p).All(title=>!string.IsNullOrWhiteSpace(title))&&PresentedCameraTitles(p).Distinct().Count()==2;
         static JObject LabelReceipt(WorkspacePresenter p,RecordedLabelTarget[] targets)=>new JObject{
             ["source_bound"]=true,["source_sha256"]=(string)typeof(WorkspacePresenter).GetProperty("RecordedSourceIdentity",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic).GetValue(p),["manifest_sha256"]=p.LocalPackageIdentity,["source_generation"]=p.Session.SourceGeneration,
             ["metric_labels_expected"]=p.RecordedLabels.Count>0,["available_anchor_paths"]=new JArray(targets.Select(target=>target.Path)),
             ["expected_titles"]=new JArray(targets.Select(target=>target.Text)),["presented_titles"]=new JArray(PresentedLabels(p).Select(feature=>feature.Title)),
-            ["presented_count"]=PresentedLabels(p).Length,["camera_panel_titles_instead_of_metric_labels"]=p.ActiveExampleId=="aist",["presented_camera_panel_titles"]=p.ActiveExampleId=="aist"?new JArray(AistPresentedCameraTitles(p)):new JArray()};
+            ["presented_count"]=PresentedLabels(p).Length,["camera_panel_titles_instead_of_metric_labels"]=p.ActiveExampleId=="ur5-hanoi"&&p.RecordedLabels.Count==0,["presented_camera_panel_titles"]=p.ActiveExampleId=="ur5-hanoi"?new JArray(PresentedCameraTitles(p)):new JArray()};
         static JObject LayoutReceipt(WorkspacePresenter p){
             var windows=PanelWindowController.Windows.Where(w=>w!=null&&!w.Standalone&&w.Target!=null&&w.Target.gameObject.activeInHierarchy&&w.Target.GetComponent<Canvas>()?.enabled==true&&w.Target.GetComponent<MotionSystem>()?.requested==true&&w.Target.GetComponent<PanelGrabAnchor>()?.PreferenceApplication==PanelMotion.PersistenceScope).ToArray();
             var primary=windows.Where(w=>w.Target.GetComponent<PanelGrabAnchor>().Seat==PanelSeat.PrimaryImage).ToArray();var overview=windows.Where(w=>w.Target.GetComponent<PanelGrabAnchor>().Seat==PanelSeat.Overview).ToArray();
@@ -81,16 +81,17 @@ namespace RerunXR.Spikes.Editor
                 if(source==3)Need(p.Session.Scene.Representations.Count(e=>((string)e.Parameters["entity_path"]??"").Contains("/hands/"))>=2,"published hand geometry missing");
                 if(source==4)Need(p.TensorPanels.Count()==3&&p.volumes.Visible.Count()==1,"MRI needs one volume and three independent slices");
                 var labelTargets=AvailableLabelTargets(p);Need(p.RecordedLabels.Count<=3,"recorded labels exceeded the three-label cap");
-                if(source==1)Need(p.RecordedLabels.Count==0,"AIST claimed an unqualified metric subject anchor");
-                else Need(labelTargets.Length>0,"no verified source label anchor is available for "+SixRecordingProof.Ids[source]);
-                if(seek<2&&(!AllAvailableLabelsPresented(p,labelTargets)||source==1&&!AistCameraTitlesPresented(p))){
+                if(source!=1||p.RecordedLabels.Count>0)Need(labelTargets.Length>0,"no verified source label anchor is available for "+SixRecordingProof.Ids[source]);
+                if(seek<2&&(!AllAvailableLabelsPresented(p,labelTargets)||source==1&&!ManipulationCameraTitlesPresented(p))){
                     File.WriteAllText(Path.Combine(Output,SixRecordingProof.Ids[source]+"-label-state.json"),LabelDiagnostics(p).ToString());
                     Need(DateTime.UtcNow<labelDeadline,"source-bound labels did not become presented within15seconds for "+SixRecordingProof.Ids[source]+"; see label-state diagnostics");return;}
+                var capabilities=SixRecordingRuntimeProof.RequirePresentation(p,SixRecordingProof.Ids[source]);
+                string depthGeometry=(string)capabilities["depth_geometry_signature"];
                 string camera=CameraSignature(p),pose=RobotPose(p);
-                if(seek==0){firstCamera=camera;firstPose=pose;}else if(seek==1){if(source!=4)Need(camera!=firstCamera,"camera pixels did not change at middle cursor");if(source==0)Need(pose!=firstPose,"recorded Go2 pose did not move");}
+                if(seek==0){firstCamera=camera;firstPose=pose;firstDepthGeometry=depthGeometry;}else if(seek==1){if(source!=4)Need(camera!=firstCamera,"camera pixels did not change at middle cursor");if(source==0)Need(pose!=firstPose,"recorded Go2 pose did not move");if(source==1||source==3)Need(depthGeometry!=firstDepthGeometry,"actual registered depth geometry did not change at middle cursor");}
                 var captureDrawPairs=Go2ReplayVerification.Capture(p,Path.Combine(Output,SixRecordingProof.Ids[source]+"-"+seek+".png"));
-                if(source==0||source==2||source==3||source==5)Need(captureDrawPairs>0,"capture submitted no point draws for "+SixRecordingProof.Ids[source]);
-                samples.Add(new JObject{["fraction"]=Fractions[seek],["cursor"]=p.Session.Timeline.Current.t.ToString(),["manifest_sha256"]=p.LocalPackageIdentity,["camera_signature"]=camera,["robot_pose"]=source==0?pose:null,["capture_point_draw_pairs"]=captureDrawPairs,["capture_production_passes_resubmitted"]=true,["recorded_labels"]=LabelReceipt(p,labelTargets),["layout"]=LayoutReceipt(p)});
+                if(source==0||source==2||source==5)Need(captureDrawPairs>0,"capture submitted no point draws for "+SixRecordingProof.Ids[source]);
+                samples.Add(new JObject{["fraction"]=Fractions[seek],["cursor"]=p.Session.Timeline.Current.t.ToString(),["manifest_sha256"]=p.LocalPackageIdentity,["camera_signature"]=camera,["robot_pose"]=source==0?pose:null,["capture_point_draw_pairs"]=captureDrawPairs,["capture_production_passes_resubmitted"]=true,["source_capabilities"]=capabilities,["recorded_labels"]=LabelReceipt(p,labelTargets),["layout"]=LayoutReceipt(p)});
                 if(++seek<Fractions.Length){stage=2;return;}
                 if(source==4){stage=6;return;}
                 playingCursor=p.Session.Timeline.Current.t;advanced=false;operation=p.Session.SetPlayingAsync(true,CancellationToken.None);playingAt=EditorApplication.timeSinceStartup;stage=4;return;

@@ -1,144 +1,415 @@
 {
   "schema": 1,
-  "reviewed_on": "2026-11-13",
+  "reviewed_on": "2026-11-14",
   "project_code_license": "MIT",
   "apk_limit_bytes": 599000000,
   "public_release_cleared": false,
   "public_release_blockers": [
-    "go2-moving",
     "mast3r-slam"
   ],
-  "handoff_notice_root": "RERUN_XR_BUILDS/selection-seven/handoff",
-  "decision_policy": "No automatic inference of recording permissions from code licence, public hosting, successful playback or noncommercial project intent. All six targets remain one public-release gate.",
+  "handoff_notice_root": "RERUN_XR_BUILDS/recording-corrections/handoff",
   "external_permission_requests_sent": false,
+  "decision_policy": "Six targets remain one public-release gate. MIT covers project code, not data/model grants. nuScenes is noncommercial/sharealike; MASt recording rights remain unresolved. HK uses the repository Apache-2.0 grant for the exact versioned Git LFS content, supported by contributor licensing terms and no selected-asset exception.",
   "recordings": {
-    "go2-moving": {
-      "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
-      "replay_manifest_sha256": "4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334",
-      "copyright_license_identified": false,
-      "distribution_cleared": false,
-      "clearance_scope": "Not cleared for public recording redistribution. Local research playback is not a new grant.",
-      "notice_file": "hongkong/rights-pending.json",
-      "evidence_sha256": "2fc6875a150a87f6c47ff1339acc22d7f89a1abf24259b4797fef96f2da49d17",
-      "source_license": "DimOS repository Apache-2.0; recording-specific grant unresolved",
-      "notice_status": "grant unresolved",
-      "remaining_requirements": [
-        "Establish a source-specific grant covering the selected original imagery and stored recording/reconstruction and record required attribution/conditions",
-        "Bind that grant to the actual source content hash before public distribution"
-      ]
-    },
-    "aist": {
-      "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
-      "replay_manifest_sha256": "1dd953d59ce215db04de91039d4b806a360f8db67aaba222991442a878b00f5b",
-      "copyright_license_identified": true,
-      "distribution_cleared": true,
-      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-      "notice_file": "aist/data-notice.json",
-      "evidence_sha256": "dac459d240ced6c706f8250dfc0ed0d79b33b93e30024666c4d4dc832edc05aa",
-      "source_license": "CC BY 4.0 official task declaration; final notice assembly pending",
-      "notice_status": "staged; must be retained in assembled package",
-      "source_url": "https://aistairc.github.io/aist_bimanip_site/",
-      "license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "conditions": [
-        "Retain creator/title/source/licence credit and original supplied terms",
-        "Identify format conversion, selection and authored/derived presentation changes",
-        "Do not imply publisher endorsement or relicense data as MIT"
-      ],
-      "publisher_evidence": [
-        {
-          "file": "aist/official-license-page.html",
-          "sha256": "0f58a3d218c83ecf5cfa96e0f7538ed536ceadf73f21fbf7d0f975d19ec09f1c"
-        }
-      ]
-    },
-    "pandaset": {
-      "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
-      "replay_manifest_sha256": "9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8",
-      "copyright_license_identified": true,
-      "distribution_cleared": true,
-      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-      "notice_file": "panda/data-notice.json",
-      "evidence_sha256": "99b9ed4fcb923a1d9f8b49057fd5b15d7d49af0a209c285b09e5f535156d39a3",
-      "source_license": "CC BY 4.0 plus original Dataset Terms",
-      "notice_status": "staged; must be retained in assembled package",
-      "source_url": "https://github.com/scaleapi/pandaset-devkit",
-      "license_url": "https://creativecommons.org/licenses/by/4.0/",
-      "conditions": [
-        "Retain creator/title/source/licence credit and original supplied terms",
-        "Identify format conversion, selection and authored/derived presentation changes",
-        "Do not imply publisher endorsement or relicense data as MIT",
-        "Retain full original PandaSet Dataset Terms, including privacy/no-publicity requirements"
-      ],
-      "publisher_evidence": [
-        {
-          "file": "panda/source-license.txt",
-          "sha256": "b198d2cb6ce184a0cc586ffd4513dd7e9060b0e10686b94768c845f8b94cdcf7"
-        }
-      ]
-    },
     "hocap": {
-      "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
-      "replay_manifest_sha256": "5a9845f94334a74be763e6938a92ad1dfb74e98ac549dfbc9d8aa51103a016d3",
       "copyright_license_identified": true,
       "distribution_cleared": true,
-      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-      "notice_file": "hocap/data-notice.json",
-      "evidence_sha256": "dd43d0c80c120bedef60fd9423d9ab5823416ecc2d3dc1393f0b686a2b723aac",
       "source_license": "CC BY 4.0 current publisher declaration",
-      "notice_status": "staged; must be retained in assembled package",
-      "source_url": "https://irvlutd.github.io/HOCap/",
-      "license_url": "https://creativecommons.org/licenses/by/4.0/",
+      "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+      "notice_status": "Staged; retain in assembled package and accessible credits",
       "conditions": [
-        "Retain creator/title/source/licence credit and original supplied terms",
-        "Identify format conversion, selection and authored/derived presentation changes",
-        "Do not imply publisher endorsement or relicense data as MIT"
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
       ],
+      "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+      "replay_manifest_sha256": "ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832",
+      "binding_status": "source_and_package_bound",
+      "notice_file": "hocap/data-notice.json",
+      "evidence_sha256": "57a625fa809be9cfbead606bba2f5f40180272708ba0263edc014aa6d83770f2",
       "publisher_evidence": [
         {
           "file": "hocap/official-license-page.html",
           "sha256": "dc77ec8bbe2fa9820f9b70be7d505761a6dc8c9b792d827a8b3dc681816b1c78"
         }
-      ]
+      ],
+      "source_url": "https://irvlutd.github.io/HOCap/",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/"
     },
     "openneuro-mri": {
-      "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
-      "replay_manifest_sha256": "637262804e14aee3ef29872b974487f1b43cf23213a03f9917f5948f46c372de",
       "copyright_license_identified": true,
       "distribution_cleared": true,
-      "clearance_scope": "Identified copyright grant and staged original notice; final package must preserve notices and accurately describe modifications. No runtime or complete-public-release certification.",
-      "notice_file": "mri/data-notice.json",
-      "evidence_sha256": "4b0e192ea25b32d26b7d2052d6336f0f167580ef918f370fcae953ece0fe4c2d",
       "source_license": "OpenNeuro ds000114 CC0",
-      "notice_status": "staged; must be retained in assembled package",
-      "source_url": "https://doi.org/10.18112/openneuro.ds000114.v1.0.2",
-      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+      "notice_status": "Staged; retain in assembled package and accessible credits",
       "conditions": [
-        "Retain creator/title/source/licence credit and original supplied terms",
-        "Identify format conversion, selection and authored/derived presentation changes",
-        "Do not imply publisher endorsement or relicense data as MIT"
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
       ],
+      "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+      "replay_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+      "binding_status": "source_and_package_bound",
+      "notice_file": "mri/data-notice.json",
+      "evidence_sha256": "3118c5219f3aa31dc1e5945008cf177aad6e4f159982bd78dd1a57d0ce76cb70",
       "publisher_evidence": [
         {
           "file": "mri/source-license.json",
           "sha256": "5a4b7bd031bbf57fdab310b99d2327f7338e285baad42f953a59d9c9c4d5df33"
         }
-      ]
+      ],
+      "source_url": "https://doi.org/10.18112/openneuro.ds000114.v1.0.2",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
     },
     "mast3r-slam": {
-      "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
-      "replay_manifest_sha256": "3465caf5765090b0781344b7409dcd3e6eb616ab85a2eecb1bc3434686f17027",
       "copyright_license_identified": false,
       "distribution_cleared": false,
-      "clearance_scope": "Not cleared for public recording redistribution. Local research playback is not a new grant.",
-      "notice_file": "mast3r/rights-pending.json",
-      "evidence_sha256": "53ced3dd7038e172fa6869338418d848e018e53d366322d420d06ca30bc720a0",
       "source_license": "Input recording and reconstruction-output redistribution rights unresolved",
-      "notice_status": "grant unresolved",
+      "clearance_scope": "Public redistribution not cleared; local preparation is not a new grant.",
+      "notice_status": "Grant unresolved",
       "remaining_requirements": [
         "Establish a source-specific grant covering the selected original imagery and stored recording/reconstruction and record required attribution/conditions",
         "Bind that grant to the actual source content hash before public distribution"
-      ]
+      ],
+      "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
+      "replay_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
+      "binding_status": "source_and_package_bound",
+      "notice_file": "mast3r/data-notice.json",
+      "evidence_sha256": "5d7ceee1f1803a392e7b8dee3a4af248f7ab6434f8427b13e9ca34b020293e40",
+      "publisher_evidence": [],
+      "source_url": "https://huggingface.co/datasets/pablovela5620/rrd-examples",
+      "license_url": ""
+    },
+    "go2-moving": {
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "Apache-2.0, exact versioned repository recording",
+      "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+      "notice_status": "Staged; retain in assembled package and accessible credits",
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence.",
+        "Retain Copyright 2025 Dimensional Inc., the Apache-2.0 licence and the source revision/archive identity.",
+        "Prominently identify original-data selection, crop, colour mapping, pose conversion and illustrative image-plane/display changes."
+      ],
+      "license_basis": "Normal repository licence coverage of the actual versioned Git LFS recording. GitHub Terms of Service A.6 includes data/images in Content; D.6 licenses contributed Content under the repository notice unless a different agreement applies. No selected-asset exception was found. Private CLA acceptance evidence is not imposed as an extra requirement. This is ordinary open-source reliance, not a separate signed recording-only grant or a guarantee about all third-party rights.",
+      "source_revision": "85935339895e254088ff359e19d9e6713c9a9d9f",
+      "source_archive_sha256": "d1bb7de9a090b4053ba1ee4f36d776e439d970cba08ebb489f9311f26946f56c",
+      "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
+      "replay_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
+      "binding_status": "source_and_package_bound",
+      "notice_file": "hongkong/data-notice.json",
+      "evidence_sha256": "f6151f8a19482e58f4119ccdb2e54bbdc4890aaef01b359752a0dcffc0e0649a",
+      "publisher_evidence": [
+        {
+          "file": "hongkong/source-repository-LICENSE.txt",
+          "sha256": "ab463ad5ae0dcd7a4fc55871e64d061d6b40ceffe3faaa2b7037e08b2b28b21f"
+        },
+        {
+          "file": "hongkong/source-lfs-pointer.txt",
+          "sha256": "4f76e8fab85e8faea50ac4e38e89ee3bcbf77041faa0f5df54ff51c11e3f5a6b"
+        },
+        {
+          "file": "hongkong/repository-license-basis.json",
+          "sha256": "9a30e9f9239b1270a032c2c9791d325dc7545265595af3aa23845d46220ebcb5"
+        },
+        {
+          "file": "hongkong/Apache-2.0.txt",
+          "sha256": "8173d5c29b4f956d532781d2b86e4e30f83e6b7878dce18c919451d6ba707c90"
+        }
+      ],
+      "source_url": "https://github.com/dimensionalOS/dimos/blob/85935339895e254088ff359e19d9e6713c9a9d9f/data/.lfs/go2_hongkong_office.db.tar.gz",
+      "license_url": "https://www.apache.org/licenses/LICENSE-2.0"
+    },
+    "ur5-hanoi": {
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "CC BY 4.0, pinned dataset card",
+      "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+      "notice_status": "Staged; retain in assembled package and accessible credits",
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ],
+      "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+      "replay_manifest_sha256": "2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719",
+      "binding_status": "source_and_package_bound",
+      "notice_file": "hanoi/data-notice.json",
+      "evidence_sha256": "837deffac02146271308b7d584cd327c4cf39a51fbe29f72c6310877bd58356f",
+      "publisher_evidence": [
+        {
+          "file": "hanoi/source-card.md",
+          "sha256": "10b9870d041a824009449a46e7d2c2bb774b4f2426ba98292a4c529840be9964"
+        }
+      ],
+      "source_url": "https://huggingface.co/datasets/ChangChrisLiu/GNN_Disassembly_WorldModel/tree/25acbbffa280702cc321be51c965b847f0924b13",
+      "license_url": "https://creativecommons.org/licenses/by/4.0/"
+    },
+    "nuscenes": {
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "CC BY-NC-SA 4.0 plus publisher Dataset Terms",
+      "clearance_scope": "Source-specific copyright grant identified for the stated noncommercial project. Source/package binding, notices, runtime and complete public release are separate checks.",
+      "notice_status": "Staged; retain in assembled package and accessible credits",
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence.",
+        "Noncommercial use only; no claim that data is MIT or unrestricted open-source.",
+        "To the extent app data/presentations are Adapted Material, project contributions to that nuScenes adaptation are CC BY-NC-SA 4.0.",
+        "Retain complete Dataset Terms, no-endorsement/no-association conditions, privacy obligations and labelled third-party exceptions.",
+        "No additional downstream restrictions or effective technological measures limiting licensed nuScenes rights."
+      ],
+      "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+      "replay_manifest_sha256": "405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a",
+      "binding_status": "source_and_package_bound",
+      "notice_file": "nuscenes/data-notice.json",
+      "evidence_sha256": "b52e20482ae3408ce8eac2b0a99e0c57e55cad5e062dbc5f7172200983f56e1a",
+      "publisher_evidence": [
+        {
+          "file": "nuscenes/official-terms.js",
+          "sha256": "16004e67a806af07ef913d269de0f2a835476b25fa1c585642f1fa1fe1bfeedf"
+        },
+        {
+          "file": "nuscenes/terms-extraction.json",
+          "sha256": "105165bc4bf54072f58d4134ef4c0cbb806945cc34ffc99a2dd33b59990dedba"
+        },
+        {
+          "file": "nuscenes/metadata-rights-review.json",
+          "sha256": "505c9daa22e8e9093dd834c03417d6f0b72a39df1cb5d6bf9b7c9ad9401e5391"
+        }
+      ],
+      "source_url": "https://www.nuscenes.org/nuscenes",
+      "license_url": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
     }
   },
-  "audit_evidence_index_sha256": "0e85590c42c95eb7471999b7f3785bd58a42bdd5d8899728793b520fb7a354fb"
+  "assets": [
+    {
+      "id": "hero-go2",
+      "resource": "RerunXR/Brand/Go2Robot",
+      "recording_ids": [
+        "go2-moving"
+      ],
+      "source_sha256": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+      "output_sha256": "f1521406acc82f04e9675ce28a5a91e5551aa075bde2ca981a69994cb95b3f00",
+      "source_archive_sha256": null,
+      "source_files_sha256": {
+        "robots/go2_description/urdf/go2_description.urdf": "7d19fe48e2e689ee1a032ab99f2a4a8b671d87e73de48d3e65811682a5b48b9e",
+        "LICENSE": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d",
+        "robots/go2_description/dae/base.dae": "e52bebbb5c7ff1f6aedee620c9b5b349f6e965360ecc63a9bb743eeff2d0be64",
+        "robots/go2_description/dae/hip.dae": "8735e10617afe252cef0844c1d139d15bc6d4c653660d742fea9fe05c2704d8f",
+        "robots/go2_description/dae/thigh.dae": "a622381ae308897ff143b8bbf02f075457c342b22984205040424a5a983246fa",
+        "robots/go2_description/dae/calf.dae": "29872fa1a435b92bc2b395fdfa7f0aee26101db3c494681896bd4ef24ee7883c",
+        "robots/go2_description/dae/foot.dae": "ffbd95fd641866ce9bd277aa249b92dafc9148d70131fa2c52709a35ce5b710b",
+        "robots/go2_description/dae/thigh_mirror.dae": "c7bae0b0565c2aa4b7cc15a538d795e9153e0f10c821cc18429e92693172bdc6",
+        "robots/go2_description/dae/calf_mirror.dae": "79c66be7ed06760bd5001c067a1fb0ac517f639d8b1a5f89be471903b3f359e1"
+      },
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "BSD-3-Clause",
+      "notice_file": "assets/hero-go2/data-notice.json",
+      "evidence_sha256": "2911e050076539d1eae06a56bc40cdeaddbda68024a45fadeedb3b194e612612",
+      "publisher_evidence": [
+        {
+          "file": "assets/hero-go2/source-provenance.json",
+          "sha256": "f640ca51b30f777ef3b6c80a7e21b3d1e16a904f8515aacdf30d6726926973c7"
+        },
+        {
+          "file": "assets/hero-go2/source-license.txt",
+          "sha256": "84aac59fd3246e3ddc49d1387644e8fcf43b0def4f0b9fe687f372e90446df2d"
+        }
+      ],
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ]
+    },
+    {
+      "id": "hero-workbench",
+      "resource": "RerunXR/Brand/BimanualRig",
+      "recording_ids": [
+        "ur5-hanoi"
+      ],
+      "source_sha256": "f9fcf2983f27e9b673e5721378202c51d706049d7187e9b3196efe77b25652de",
+      "output_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+      "source_archive_sha256": null,
+      "source_files_sha256": null,
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "BSD-3-Clause AND BSD-2-Clause",
+      "notice_file": "assets/hero-workbench/data-notice.json",
+      "evidence_sha256": "075e58485483fede6de0c4e32ab7a7bc0e6c842dd178177095dfcb3e97504f6c",
+      "publisher_evidence": [
+        {
+          "file": "assets/hero-workbench/source-provenance.json",
+          "sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e"
+        },
+        {
+          "file": "assets/hero-workbench/source-license.txt",
+          "sha256": "67d90bdc966b348fb68b7cafccc3a7cc5ef7f70b1c119ee1df7909121f54d623"
+        },
+        {
+          "file": "assets/hero-workbench/ur5e-official-source-pins.json",
+          "sha256": "48d42fe5d15071c40b94525254adea658387d6f70ffd1d5091ce9f3daf0363f8"
+        },
+        {
+          "file": "assets/hero-workbench/ur5e-official-LICENSE.txt",
+          "sha256": "143077f9f6a8de5a99f78c2c2472801fb53cf240277ef661642f079b9acdfff8"
+        },
+        {
+          "file": "assets/hero-workbench/robotiq-2f85-source-pins.json",
+          "sha256": "e6a3a2c2e6253fc2c8f87371474ca0b818b9da8145433897c7cd547c7d39cc08"
+        },
+        {
+          "file": "assets/hero-workbench/robotiq-2f85-LICENSE.txt",
+          "sha256": "3d5edd18d1e22a17666e9bb84270171ed5ac90b192d24e0177fd171708ea2316"
+        },
+        {
+          "file": "assets/hero-workbench/robotiq-source-README.md",
+          "sha256": "a10f34027d417f8f7b9102b74b42976031f0246f3090444728ab322bc4632aaf"
+        }
+      ],
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ]
+    },
+    {
+      "id": "hero-car",
+      "resource": "RerunXR/Brand/SensorVehicle",
+      "recording_ids": [
+        "nuscenes"
+      ],
+      "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
+      "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+      "source_archive_sha256": null,
+      "source_files_sha256": null,
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "CC BY 4.0",
+      "notice_file": "assets/hero-car/data-notice.json",
+      "evidence_sha256": "99d230c6ef3fd8dd67e5ca15fb185231a47f1c8d5ebc45954240d7d9ae454cfe",
+      "publisher_evidence": [
+        {
+          "file": "assets/hero-car/source-provenance.json",
+          "sha256": "7bbdc98ea6cdba5f690b4a476f8f0e3af1b5fa634696c1a40e12246480727a2f"
+        },
+        {
+          "file": "assets/hero-car/source-license.txt",
+          "sha256": "d5b3c7204bc0e0647e10887d1eb942d147fbfd0621a83a8ac6d24cbdf72775ac"
+        },
+        {
+          "file": "assets/hero-car/CarConcept-LICENSE.md",
+          "sha256": "e11477f29eab33d1a5c9fc8534f931556faeb2e11a7fee9e4723d917fcfaee50"
+        },
+        {
+          "file": "assets/hero-car/CarConcept-trademark.txt",
+          "sha256": "2ea9821de870cf8d3faaa115ffc47f56632bf9f98d54d2ac1ce61592040b765c"
+        },
+        {
+          "file": "assets/hero-car/original-metadata.json",
+          "sha256": "89555a6cb9dc0a4f300abe3cc6476c2d8d77c6f3f2cbde9bf790c1bd320027ed"
+        }
+      ],
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ]
+    },
+    {
+      "id": "hero-hand",
+      "resource": "RerunXR/Brand/HandCaptureRig",
+      "recording_ids": [
+        "hocap"
+      ],
+      "source_sha256": "66d3291d5285a05fbaa9137972cc80c38cb42f640cb96fd59377beea23465109",
+      "output_sha256": "069d588075cc14a2b11d06bd1c8e99209fe9d56882805271cc3d6b381d6bf9ae",
+      "source_archive_sha256": "5ca94832cd2963f22e697401bff79d83384bcf93e6c585fff2e96aced0fb2a8f",
+      "source_files_sha256": null,
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "CC BY 3.0 (archive-supplied grant)",
+      "notice_file": "assets/hero-hand/data-notice.json",
+      "evidence_sha256": "9d06248f144c179280ff011d7f2c95e22b17dec68db0901c39c4778a19b023d3",
+      "publisher_evidence": [
+        {
+          "file": "assets/hero-hand/source-provenance.json",
+          "sha256": "884a3138a4567ed8d590ee6f9815f423db721ab912a237151872faeb746405a1"
+        },
+        {
+          "file": "assets/hero-hand/source-license.txt",
+          "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+        },
+        {
+          "file": "assets/hero-hand/original-archive-license.txt",
+          "sha256": "4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc"
+        }
+      ],
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ]
+    },
+    {
+      "id": "hero-mri",
+      "resource": "RerunXR/Brand/MriScanner",
+      "recording_ids": [
+        "openneuro-mri"
+      ],
+      "source_sha256": "2ffdb2c45e4aa9d4b7d33619082116c45c438a4fc80e9d7b83e7784cea0bd4a0",
+      "output_sha256": "69278809c873a29fd757c5c13c0b928e2381707cb92bf57364f2bab802dc7bce",
+      "source_archive_sha256": null,
+      "source_files_sha256": null,
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "CC0-1.0",
+      "notice_file": "assets/hero-mri/data-notice.json",
+      "evidence_sha256": "1b5eb3b2bea6508e2831861e419682ae5f3357a3362d4a0924fec3afc591b544",
+      "publisher_evidence": [
+        {
+          "file": "assets/hero-mri/source-provenance.json",
+          "sha256": "82e1dd20990583c2f2bf2a262084505cf97f90f6fad60c4c0790ec37a70f659b"
+        },
+        {
+          "file": "assets/hero-mri/source-license.txt",
+          "sha256": "0cea46ecee64a0c5b697ac33796b51aeddb2c711b58f7bfe20bb3302ba684084"
+        }
+      ],
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ]
+    },
+    {
+      "id": "hero-camera",
+      "resource": "RerunXR/Brand/ReconstructionCamera",
+      "recording_ids": [
+        "mast3r-slam"
+      ],
+      "source_sha256": "4b804e4fe57632b1263c3017be2f330910bd586a70b4a60fa2dfec3a2a98e102",
+      "output_sha256": "0f4695e2695debf6a70ea577c9f12939a05f2b923124154ab3a03d8763e5b894",
+      "source_archive_sha256": null,
+      "source_files_sha256": null,
+      "copyright_license_identified": true,
+      "distribution_cleared": true,
+      "source_license": "CC0-1.0",
+      "notice_file": "assets/hero-camera/data-notice.json",
+      "evidence_sha256": "57b7267270e9a2ff4c1d0a247cb9b44432ae7e450b90e62df37d03ce4679ceb9",
+      "publisher_evidence": [
+        {
+          "file": "assets/hero-camera/source-provenance.json",
+          "sha256": "ece92d0dc851da318fd86433fd886d44e9feaadd4c8d05e06542722047459665"
+        },
+        {
+          "file": "assets/hero-camera/source-license.txt",
+          "sha256": "d596e8c3f2e01355234efe5e697abf347bd863ec240a293f9f78cad21a693b69"
+        },
+        {
+          "file": "assets/hero-camera/official-source-page.html",
+          "sha256": "2936e4ff9be2a3686da62cad8b086d970f28e1226e4d94f476564198e4c20fef"
+        }
+      ],
+      "conditions": [
+        "Retain creator/title/source/licence credit, original supplied notices and accurate changes; no endorsement.",
+        "Keep data/model grants separate from the application MIT licence."
+      ]
+    }
+  ]
 }

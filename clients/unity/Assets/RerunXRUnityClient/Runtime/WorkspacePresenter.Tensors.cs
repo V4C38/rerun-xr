@@ -21,7 +21,7 @@ namespace RerunXR.Presentation
         public IEnumerable<ulong> TensorRequiredIds=>tensorPanels.Values.Where(p=>p.Resource!=null).Select(p=>p.Resource.Tile.Header.BlobId).Concat(tensorPending.Values.Select(p=>p.Blob)).Distinct();
         void ResetTensors()
         {
-            queuedTensorControl=null;queuedTensorSettings=null;sendingTensorControl=false;
+            queuedTensorControls.Clear();desiredTensorControls.Clear();mriPendingCuts.Clear();mriEnabledCuts.Clear();mriResetSelections.Clear();mriSharedStyle.Clear();sendingTensorControl=false;
             foreach(var panel in tensorPanels.Values)Destroy(panel.gameObject);tensorPanels.Clear();tensorPending.Clear();tensorRequested.Clear();tensorFailed.Clear();tensorDiagnostics.Clear();TensorResources?.Clear();tensorRevision=-1;Session?.ReleasePresentationResources("tensor");
         }
         void CancelObsoleteTensors()
@@ -47,7 +47,7 @@ namespace RerunXR.Presentation
                 tensorFailed.IntersectWith(tensorRequested.Values.Select(v=>v.Blob));foreach(var id in tensorDiagnostics.Keys.Where(id=>!tensorFailed.Contains(id)).ToArray())tensorDiagnostics.Remove(id);
                 foreach(var pair in tensorRequested){
                     if(tensorFailed.Contains(pair.Value.Blob))continue;
-                    if(tensorPanels.TryGetValue(pair.Key,out var panel)&&panel.Resource!=null&&panel.Resource.Tile.Header.BlobId==pair.Value.Blob){panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,panel.Resource);tensorPending.Remove(pair.Key);continue;}
+                    if(tensorPanels.TryGetValue(pair.Key,out var panel)&&panel.Resource!=null&&panel.Resource.Tile.Header.BlobId==pair.Value.Blob){panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,panel.Resource);EnsureMriStyle(panel);tensorPending.Remove(pair.Key);continue;}
                     if(!playing||!tensorPending.TryGetValue(pair.Key,out var pending)||pending.Blob==pair.Value.Blob){tensorPending[pair.Key]=pair.Value;}
                 }
             }
@@ -57,36 +57,85 @@ namespace RerunXR.Presentation
             foreach(var pair in tensorPending.ToArray()){
                 var resource=TensorResources.Get(pair.Value.Blob);if(resource==null)continue;
                 if(!tensorPanels.TryGetValue(pair.Key,out var panel)){
-                    var root=new GameObject("Tensor slice panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);panel=root.AddComponent<TensorPanelRenderer>();panel.Initialize(theme,labels.font,tensorMaterial);var sourceSession=Session;panel.ControlsRequested+=(key,controls)=>{if(Session==sourceSession)RequestTensorControls(key,controls);};panel.SelectionRequested+=key=>SetSelection(key);tensorPanels.Add(pair.Key,panel);
+                    var root=new GameObject("Tensor slice panel",typeof(Canvas),typeof(CanvasGroup));root.transform.SetParent(transform,false);panel=root.AddComponent<TensorPanelRenderer>();panel.Initialize(theme,labels.font,tensorMaterial);var sourceSession=Session;panel.ControlsRequested+=(key,controls)=>{if(Session==sourceSession)RequestTensorControls(key,controls);};panel.ResetSlicesRequested+=()=>{if(Session==sourceSession)ResetMriSlices(panel.Entity.entity_idx);};panel.SelectionRequested+=key=>SetSelection(key);tensorPanels.Add(pair.Key,panel);
                     PanelMotion.SetViewPersistenceKey(root.transform,pair.Key.ViewId,"tensor",null,"tensor:"+(string)Session.Recording?["store_id"]+":"+pair.Key);
                 }
-                panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,resource);panel.SetSelected(SelectedEntity);tensorPending.Remove(pair.Key);tensorDiagnostics.Remove(pair.Value.Blob);
+                panel.SetPresentation(pair.Value.Entity,pair.Value.Parameters,resource);EnsureMriStyle(panel);panel.SetSelected(SelectedEntity);tensorPending.Remove(pair.Key);tensorDiagnostics.Remove(pair.Value.Blob);
             }
             foreach(var pair in tensorRequested)if(!tensorFailed.Contains(pair.Value.Blob)&&!tensorPending.ContainsKey(pair.Key)&&(!tensorPanels.TryGetValue(pair.Key,out var panel)||panel.Resource==null||panel.Resource.Tile.Header.BlobId!=pair.Value.Blob))tensorPending[pair.Key]=pair.Value;
             TensorResources.Retain(TensorRequiredIds);Session.RetainPresentationResources("tensor",TensorRequiredIds);return uploaded;
         }
-        PresentationKey? queuedTensorControl;JObject queuedTensorSettings;bool sendingTensorControl;
+        readonly Dictionary<PresentationKey,JObject> queuedTensorControls=new Dictionary<PresentationKey,JObject>(),desiredTensorControls=new Dictionary<PresentationKey,JObject>();bool sendingTensorControl;
+        readonly Dictionary<PresentationKey,JObject> mriPendingCuts=new Dictionary<PresentationKey,JObject>();
+        readonly Dictionary<uint,int> mriEnabledCuts=new Dictionary<uint,int>();
+        readonly Dictionary<uint,Dictionary<PresentationKey,JObject>> mriResetSelections=new Dictionary<uint,Dictionary<PresentationKey,JObject>>();
+        readonly Dictionary<uint,JObject> mriSharedStyle=new Dictionary<uint,JObject>();
+        static readonly string[] MriStyleFields={"colormap","gamma","filter","value_range"};
+        bool IsMriPanel(TensorPanelRenderer panel)=>ActiveExampleId=="openneuro-mri"&&panel?.Entity!=null&&(string)panel.Entity.Parameters["source_component"]=="Volume3D:values";
+        JObject DesiredTensorControls(TensorPanelRenderer panel)=>desiredTensorControls.TryGetValue(panel.Entity.Key,out var queued)?(JObject)queued.DeepClone():panel.Parameters.Controls();
+        void QueueTensorControls(TensorPanelRenderer panel,JObject controls)
+        {
+            RememberRecoveryIntent("tensor",(string)panel.Entity.Parameters["entity_path"],panel.ViewId,controls);
+            desiredTensorControls[panel.Entity.Key]=(JObject)controls.DeepClone();if(Session.SubscribedViews.Contains(panel.ViewId))queuedTensorControls[panel.Entity.Key]=(JObject)controls.DeepClone();
+        }
+        void EnsureMriStyle(TensorPanelRenderer panel)
+        {
+            if(!IsMriPanel(panel)||!mriSharedStyle.TryGetValue(panel.Entity.entity_idx,out var style)||MriStyleFields.All(field=>JToken.DeepEquals(panel.Parameters.Raw[field],style[field])))return;
+            var controls=DesiredTensorControls(panel);foreach(var field in MriStyleFields)controls[field]=style[field]?.DeepClone();QueueTensorControls(panel,controls);if(!sendingTensorControl)SendTensorControls();
+        }
         void RequestTensorControls(PresentationKey key,JObject controls)
         {
-            RememberRecoveryIntent("tensor",(string)Session?.Scene.Representations.FirstOrDefault(e=>e.Key.Equals(key)&&e.kind=="tensor_panel")?.Parameters["entity_path"],key.ViewId,controls);
-            queuedTensorControl=key;queuedTensorSettings=(JObject)controls.DeepClone();if(!sendingTensorControl)SendTensorControls();
+            if(!tensorPanels.TryGetValue(key,out var panel))return;
+            if(IsMriPanel(panel)){
+                var accepted=panel.Parameters.Controls();bool style=MriStyleFields.Any(field=>!JToken.DeepEquals(accepted[field],controls[field]));
+                if(style){mriSharedStyle[panel.Entity.entity_idx]=new JObject(MriStyleFields.Select(field=>new JProperty(field,controls[field]?.DeepClone())));foreach(var sibling in tensorPanels.Values.Where(peer=>IsMriPanel(peer)&&peer.Entity.entity_idx==panel.Entity.entity_idx)){var desired=DesiredTensorControls(sibling);foreach(var field in MriStyleFields)desired[field]=controls[field]?.DeepClone();QueueTensorControls(sibling,desired);}}
+                else{var desired=DesiredTensorControls(panel);desired["selection"]=controls["selection"].DeepClone();QueueTensorControls(panel,desired);mriPendingCuts[key]=(JObject)controls["selection"].DeepClone();mriResetSelections.Remove(panel.Entity.entity_idx);}
+            }else QueueTensorControls(panel,controls);
+            if(!sendingTensorControl)SendTensorControls();
+        }
+        void ResetMriSlices(uint entity)
+        {
+            var expected=new Dictionary<PresentationKey,JObject>();
+            foreach(var panel in tensorPanels.Values.Where(peer=>IsMriPanel(peer)&&peer.Entity.entity_idx==entity)){
+                var controls=DesiredTensorControls(panel);var selection=(JObject)controls["selection"];
+                foreach(var dimension in ((JArray)selection["sliders"]).Values<int>())selection["indices"][dimension.ToString()]=panel.Parameters.Dimensions[dimension]["size"].Value<long>()/2;
+                QueueTensorControls(panel,controls);expected[panel.Entity.Key]=(JObject)selection.DeepClone();mriPendingCuts.Remove(panel.Entity.Key);
+            }
+            if(expected.Count==0)return;mriResetSelections[entity]=expected;if(!sendingTensorControl)SendTensorControls();
         }
         async void SendTensorControls()
         {
-            sendingTensorControl=true;var session=Session;var cancellation=lifetime?.Token??System.Threading.CancellationToken.None;
-            try{while(queuedTensorControl.HasValue&&Session==session&&!cancellation.IsCancellationRequested){var key=queuedTensorControl.Value;var controls=queuedTensorSettings;queuedTensorControl=null;queuedTensorSettings=null;CancelObsoleteTensors();await session.SetTensorControlsAsync(key,controls,cancellation);}}
+            sendingTensorControl=true;var session=Session;var generation=session.SourceGeneration;var cancellation=lifetime?.Token??System.Threading.CancellationToken.None;
+            try{while(queuedTensorControls.Count>0&&Session==session&&session.SourceGeneration==generation&&!cancellation.IsCancellationRequested){var controls=queuedTensorControls.Where(pair=>session.SubscribedViews.Contains(pair.Key.ViewId)).ToDictionary(pair=>pair.Key,pair=>(JObject)pair.Value.DeepClone());queuedTensorControls.Clear();if(controls.Count==0)continue;CancelObsoleteTensors();await session.SetTensorControlsBatchAsync(controls,cancellation);}}
             catch(OperationCanceledException){}catch(Exception error){if(Session==session&&!cancellation.IsCancellationRequested)Status=error.Message;}
-            finally{if(Session==session)sendingTensorControl=false;}
+            finally{if(Session==session&&session.SourceGeneration==generation)sendingTensorControl=false;}
+        }
+        void ObserveMriCuts()
+        {
+            foreach(var pending in mriPendingCuts.ToArray())if(tensorPanels.TryGetValue(pending.Key,out var panel)&&JToken.DeepEquals(panel.Parameters.Selection,pending.Value)){
+                int axis=((JArray)panel.Parameters.Selection["sliders"])[0].Value<int>();mriEnabledCuts.TryGetValue(panel.Entity.entity_idx,out var mask);mriEnabledCuts[panel.Entity.entity_idx]=mask|(1<<axis);mriPendingCuts.Remove(pending.Key);
+            }
+            foreach(var reset in mriResetSelections.ToArray())if(reset.Value.All(pair=>tensorPanels.TryGetValue(pair.Key,out var panel)&&JToken.DeepEquals(panel.Parameters.Selection,pair.Value))){mriEnabledCuts.Remove(reset.Key);mriResetSelections.Remove(reset.Key);}
+        }
+        public VolumeSliceClip[] VolumeSourceCuts(PresentationKey volume)
+        {
+            if(ActiveExampleId!="openneuro-mri"||!mriEnabledCuts.TryGetValue(volume.EntityIndex,out var mask))return Array.Empty<VolumeSliceClip>();
+            return tensorPanels.Values.Where(panel=>IsMriPanel(panel)&&panel.Entity.entity_idx==volume.EntityIndex&&panel.HasLayers)
+                .Where(panel=>(mask&(1<<((JArray)panel.Parameters.Selection["sliders"])[0].Value<int>()))!=0)
+                .Select(panel=>VolumeSliceClip.ForSourceDimension(((JArray)panel.Parameters.Selection["sliders"])[0].Value<int>(),panel.LayerIndex,panel.LayerCount)).ToArray();
         }
         internal TensorPanelRenderer VolumeLayers{get{var sources=Session?.Scene.Representations.Where(e=>e.kind=="volume").Select(e=>e.entity_idx).Distinct().ToArray();return sources==null?null:tensorPanels.Values.Where(panel=>panel.HasLayers&&sources.Contains(panel.Entity.entity_idx)).OrderBy(panel=>panel.ViewId).FirstOrDefault();}}
         float VolumeVisibleHeight(PresentationKey volume)
         {
+            if(ActiveExampleId=="openneuro-mri")return 1;
             var layer=tensorPanels.Values.Where(panel=>panel.Entity.entity_idx==volume.EntityIndex&&panel.HasLayers).OrderBy(panel=>panel.ViewId).FirstOrDefault();
             return layer==null||layer.LayerCount<=1?1:layer.LayerIndex/(float)(layer.LayerCount-1);
         }
         void UpdateTensorPanels()
         {
+            ObserveMriCuts();
             if(volumes!=null&&volumes.VisibleHeightFractionProvider==null)volumes.VisibleHeightFractionProvider=VolumeVisibleHeight;
+            if(volumes!=null&&volumes.SourceSliceClipsProvider==null)volumes.SourceSliceClipsProvider=VolumeSourceCuts;
             int order=0;foreach(var panel in tensorPanels.Values.OrderBy(p=>p.ViewId)){
                 bool visible=motion.Visibility!=WorkspaceVisibility.Hidden&&(WorkspacePanels==null||WorkspacePanels.VisibleViews.Contains(panel.ViewId));float scale=.000625f*theme.xrScale;var position=new Vector3(.4f,.35f,0);
                 if(WorkspacePanels!=null&&WorkspacePanels.TryGetViewRect(panel.ViewId,out var rect)){visible&=rect.width>0&&rect.height>0;position=new Vector3((rect.center.x-.5f)*1.6f,.35f+(.5f-rect.center.y)*.9f,0);scale=Mathf.Min(rect.width*1.6f/720,rect.height*.9f/580)*.94f;}

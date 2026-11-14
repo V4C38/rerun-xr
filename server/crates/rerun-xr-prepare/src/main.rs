@@ -2,6 +2,7 @@
 mod bar_export;
 mod plot_export;
 mod pose_export;
+mod reference_verification;
 mod semantic_job;
 mod table_export;
 mod text_export;
@@ -17,7 +18,7 @@ use rerun_xr_package::{
 use rerun_xr_replay::{
     preparation::ReplayProfile,
     provenance::{self, SceneAnchor},
-    schedule::{self, Sampling},
+    schedule,
 };
 use rerun_xr_server::preparation::{PreparationOptions, PreparationSource};
 use serde_json::{Value, json};
@@ -38,12 +39,22 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     Export(Box<Export>),
+    /// Verify an existing immutable package against its original source, writing external evidence.
+    VerifyReference(Box<ReferenceVerification>),
+    /// Verify a recheckpointed package against its immutable native input.
+    VerifyRecheckpoint(RecheckpointVerification),
     /// Losslessly bound reconstruction work in an existing prepared recording.
     Recheckpoint {
         #[arg(long)]
         package: PathBuf,
         #[arg(long)]
         output: PathBuf,
+        /// Generate identical bounded bytes; defer full state equivalence to verify-recheckpoint.
+        #[arg(long)]
+        defer_verification: bool,
+        /// Free MiB to preserve if APFS cloning needs a physical-copy fallback.
+        #[arg(long, default_value_t = 0)]
+        copy_reserve_mib: u64,
     },
     PoseTrajectory(Box<PoseExport>),
     Inspect {
@@ -56,6 +67,39 @@ enum Command {
         #[arg(long)]
         deep: bool,
     },
+}
+#[derive(clap::Args)]
+struct ReferenceVerification {
+    #[arg(long)]
+    file: PathBuf,
+    #[arg(long)]
+    package: PathBuf,
+    /// Optional original profile; its resolved effective value must match the frozen manifest.
+    #[arg(long)]
+    profile: Option<PathBuf>,
+    #[arg(long)]
+    cache: PathBuf,
+    #[arg(long)]
+    scratch: PathBuf,
+    #[arg(long)]
+    receipt: PathBuf,
+    #[arg(long, default_value_t = 2048)]
+    memory_mib: u64,
+    #[arg(long, default_value_t = 64)]
+    chunk_mib: u64,
+    #[arg(long, default_value_t = 32)]
+    random_probes: u32,
+    #[arg(long, default_value_t = 17)]
+    verification_seed: u64,
+}
+#[derive(clap::Args)]
+struct RecheckpointVerification {
+    #[arg(long)]
+    source: PathBuf,
+    #[arg(long)]
+    package: PathBuf,
+    #[arg(long)]
+    receipt: PathBuf,
 }
 #[derive(clap::Args)]
 struct PoseExport {
@@ -458,24 +502,8 @@ async fn export(args: Export) -> Result<()> {
             }
         }
         let first = source.frame(name, range[0]).await?;
-        let caps = first.scene["class_rates"]
-            .as_object()
-            .context("Missing fixed caps")?
-            .values()
-            .map(|v| {
-                v.as_u64()
-                    .context("Invalid sampling cap")
-                    .and_then(|v| Ok(u32::try_from(v)?))
-            })
-            .collect::<Result<BTreeSet<_>>>()?;
+        let policies = reference_verification::sampling_policies(&first.scene, temporal)?;
         drop(first);
-        let policies = caps.into_iter().map(|cap| {
-            if temporal {
-                Sampling::Temporal(cap)
-            } else {
-                Sampling::Sequence(u64::from(30_u32.div_ceil(cap.max(1)).max(1)))
-            }
-        });
         let mut count = 0_u64;
         let mut probes = tempfile::NamedTempFile::new_in(&args.scratch)?;
         let mut probe_output = BufWriter::new(probes.as_file_mut());
@@ -657,48 +685,22 @@ async fn export(args: Export) -> Result<()> {
     let mut reference_targets = 0_u64;
     if args.verify_reference {
         eprintln!("Checking original-source candidate boundaries and random interiors");
-        let mut random = args.verification_seed;
+        let mut checks = reference_verification::ReferenceChecks::new(
+            args.random_probes,
+            args.verification_seed,
+        )?;
         for (number, path) in reference_paths.iter().enumerate() {
             let dir = timeline::read_directory(
                 &package,
                 file_by_path(&package, &format!("timelines/{number:04}/directory.json"))?,
             )?;
-            let bounds = dir.validate()?;
-            let mut cursor = timeline::TimelineCursor::new(&package, &dir)?;
-            for boundary in Times::open(path)? {
-                let boundary = boundary?;
-                for target in [
-                    boundary.checked_sub(1),
-                    Some(boundary),
-                    boundary.checked_add(1),
-                ]
-                .into_iter()
-                .flatten()
-                .filter(|t| *t >= bounds[0] && *t <= bounds[1])
-                {
-                    verify_target(&mut source, &mut cursor, &dir, target).await?;
-                    reference_targets += 1;
-                    if reference_targets.is_multiple_of(256) {
-                        eprintln!(
-                            "Verified {reference_targets} original-source targets; elapsed={:.1}s",
-                            started.elapsed().as_secs_f64()
-                        );
-                    }
-                }
-            }
-            for _ in 0..args.random_probes {
-                // Full i64-span arithmetic without floating point or overflowing signed subtraction.
-                random = random
-                    .wrapping_mul(6364136223846793005)
-                    .wrapping_add(1442695040888963407);
-                let span = (i128::from(bounds[1]) - i128::from(bounds[0])) as u128 + 1;
-                let offset = (u128::from(random) * span) >> 64;
-                let target = i64::try_from(i128::from(bounds[0]) + i128::try_from(offset)?)?;
-                verify_target(&mut source, &mut cursor, &dir, target).await?;
-                reference_targets += 1;
-            }
+            checks
+                .timeline(&mut source, &package, &dir, Times::open(path)?)
+                .await?;
         }
+        reference_targets = checks.targets;
     }
+
     fs::rename(&root, &args.output)?;
     let semantic_job = semantic_job::enqueue(
         &args.output,
@@ -720,10 +722,24 @@ async fn export(args: Export) -> Result<()> {
 async fn main() -> Result<()> {
     match Args::parse().command {
         Command::Export(args) => export(*args).await,
-        Command::Recheckpoint { package, output } => {
+        Command::VerifyReference(args) => reference_verification::verify_reference(*args).await,
+        Command::VerifyRecheckpoint(args) => reference_verification::verify_recheckpoint(args),
+        Command::Recheckpoint {
+            package,
+            output,
+            defer_verification,
+            copy_reserve_mib,
+        } => {
             println!(
                 "{}",
-                rerun_xr_package::recheckpoint::recheckpoint(&package, &output)?
+                rerun_xr_package::recheckpoint::recheckpoint_with_options(
+                    &package,
+                    &output,
+                    !defer_verification,
+                    copy_reserve_mib
+                        .checked_mul(1024 * 1024)
+                        .context("Copy reserve overflow")?
+                )?
             );
             Ok(())
         }

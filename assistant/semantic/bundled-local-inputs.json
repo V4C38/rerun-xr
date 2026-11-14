@@ -2,88 +2,88 @@
   "format": "rerun-xr-bundled-local-inputs/1",
   "recordings": [
     {
-      "recording_id": "rec-2ad434c159b65c90daff818e47a49ef3",
+      "recording_id": "rec-4163902a92046b5918ec5cd6d21f415e",
       "binding": {
-        "source_sha256": "bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760",
-        "replay_manifest_sha256": "2ad434c159b65c90daff818e47a49ef3ecd701e88b79b85d939bd89d4c836ea8",
-        "store_id": "Recording:rerun-xr-hongkong-authentic-source:5ffe5d617abe44cc93cae6cb182a65ee"
+        "source_sha256": "0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992",
+        "replay_manifest_sha256": "4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872",
+        "store_id": "Recording:rerun-xr-hongkong-authentic-source:c93e8c74a54340e9a525285262cec3b1"
       },
-      "semantic_revision": "e10c9af3b198b8176325e7196ddf07a426196676e91868f098e4d6acb638b472",
-      "sha256": "76d60b3640587a8a27acc8eccb38bac687505e3c02ddb8affef1ab6af26f1bb9",
-      "bytes": 423861,
+      "semantic_revision": "ae9dd370715ace5facb903024131e8d357ab07122f9b7ff30738bfa210931efe",
+      "sha256": "a15ea36fc6c7393ee38ff68c878b6f8323dbf7c0474f1dbf161daf8fcb002b8b",
+      "bytes": 1249992,
       "example_id": "go2-moving",
-      "semantic_bundle": "selection-six-integration/semantic/go2-moving",
-      "playback_package": "selection-six-integration/packages/go2-moving"
+      "semantic_bundle": "recording-corrections/semantic/go2-moving",
+      "playback_package": "recording-corrections/packages/go2-moving"
     },
     {
-      "recording_id": "rec-94ae984b559a785be2a01195dde95ded",
+      "recording_id": "rec-2bff207210c35a978c04e75073de0bfb",
       "binding": {
-        "source_sha256": "a7d51b27b1df4f22dcc22b48eced77fe852b32febbde914461476dafed959c85",
-        "replay_manifest_sha256": "94ae984b559a785be2a01195dde95deda8334d3717aa9906b1bf446404c11973",
-        "store_id": "Recording:selection-aist-fold-big-towel:d0d83af4c17d4c349ce76931803abb10"
+        "source_sha256": "2e6d40ac15c80e6ceb3ae78788f34df10ea159c5608669b9c08410bb90c60ec0",
+        "replay_manifest_sha256": "2bff207210c35a978c04e75073de0bfbcf6c958aed5b1894662b3a9191ebc719",
+        "store_id": "Recording:ur5-hanoi-rgbd:93a4c680bcb34ebc802f6cfce7e6b4fa"
       },
-      "semantic_revision": "d451e2b32686d2c640eec4e5a4ce5ca974dad9f2e2c6488fcc0640b6c1b6c44b",
-      "sha256": "e392cd5608e2e972ecabb7eecef7c0ad632b7cffb1430e0aef0ffcbdd64de159",
-      "bytes": 2360562,
-      "example_id": "aist",
-      "semantic_bundle": "selection-six-integration/semantic/aist",
-      "playback_package": "selection-six-integration/packages/aist"
+      "semantic_revision": "7fe38056ce24d08c52ce560ad68778447f08c80f2975fc5653588eeba07cb792",
+      "sha256": "daa68922433ab33dadf1a5323c133be96d11ccf7e7308c4bd736f3c268455b55",
+      "bytes": 2238931,
+      "example_id": "ur5-hanoi",
+      "semantic_bundle": "recording-corrections/semantic/ur5-hanoi",
+      "playback_package": "recording-corrections/packages/ur5-hanoi"
     },
     {
-      "recording_id": "rec-2d12224d79941dba8f34c3cbf889931f",
+      "recording_id": "rec-405dcc164291d586db5d61523e187871",
       "binding": {
-        "source_sha256": "a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f",
-        "replay_manifest_sha256": "2d12224d79941dba8f34c3cbf889931f477ac6bffbec841543813f8c1fdf2459",
-        "store_id": "Recording:rerun_xr_selection_pandaset_001:441cb02fde324f39ac9c1445f1eb2066"
+        "source_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+        "replay_manifest_sha256": "405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a",
+        "store_id": "Recording:rerun_xr_nuscenes_scene-0061:a7505fb4c4ee44e192f4c9a4874680bc"
       },
-      "semantic_revision": "472dcfb7d16a3a5aec9da9937a205c59691fad0f40a0963d2ff34fd01d977b90",
-      "sha256": "7465233d20a407a05e35577f6c8b0249782513cecccde54d9659224660c86433",
-      "bytes": 3266616,
-      "example_id": "pandaset",
-      "semantic_bundle": "selection-six-integration/semantic/pandaset",
-      "playback_package": "selection-six-integration/packages/pandaset"
+      "semantic_revision": "0d25ed517279741cf96b5da29685a44439dc8a797d4eb3e2cbb717ad02c0a8b7",
+      "sha256": "d1c7bda00894213c510e89c3072de198534cb69fafffecf058f5f9aeea8af17c",
+      "bytes": 11366857,
+      "example_id": "nuscenes",
+      "semantic_bundle": "recording-corrections/semantic/nuscenes",
+      "playback_package": "recording-corrections/packages/nuscenes"
     },
     {
-      "recording_id": "rec-8c973297f5805b84049fc15b65edd44a",
+      "recording_id": "rec-ced7947b083ba11b1acac77559a9c20b",
       "binding": {
-        "source_sha256": "b208901744f29b91aad4ab994d7c88dda47fdd6d112ff1150f800628e0dce5e4",
-        "replay_manifest_sha256": "8c973297f5805b84049fc15b65edd44aae8ffd2ab0424f3b5b27904d1e5e7258",
-        "store_id": "Recording:selection-hocap-hand-object-interaction:ee01046938e44a64b009269daf3b6bbf"
+        "source_sha256": "f268f4e39ffcfce345ff00d505952842b042514d8152021be47a579134ea312a",
+        "replay_manifest_sha256": "ced7947b083ba11b1acac77559a9c20bfc1603bcf296565d48a9b3e24f76e832",
+        "store_id": "Recording:selection-hocap-hand-object-interaction:aa7acd88f19e4dafb0a75603c200f49f"
       },
-      "semantic_revision": "4cc2423ccf4fb16b2fa49397a175fd1a465b27442c7e3f99879e37ca98b019a6",
-      "sha256": "fcc2a3163ba8701b84bc5f38ea0e7af82a54c088e5a9089242151f4a3244d098",
-      "bytes": 864418,
+      "semantic_revision": "0bb7a2f38aa6ff53e58bf4d4e25115c03bfa25f9bb31e718df203bf393d145f3",
+      "sha256": "9331260117751c371098431c5c03f324a59b1caf810205f9d1938b32eead08cd",
+      "bytes": 1429191,
       "example_id": "hocap",
-      "semantic_bundle": "selection-six-integration/semantic/hocap",
-      "playback_package": "selection-six-integration/packages/hocap"
+      "semantic_bundle": "recording-corrections/semantic/hocap",
+      "playback_package": "recording-corrections/packages/hocap"
     },
     {
-      "recording_id": "rec-db661fa62570ecfca32dcb72dc70900c",
+      "recording_id": "rec-7d4c6b073f7e8d8a716ca0d7c656ddf8",
       "binding": {
-        "source_sha256": "989268004859852fcf94fa632a9283c52586f68cfb3ac4274fa28e9d7561427e",
-        "replay_manifest_sha256": "db661fa62570ecfca32dcb72dc70900c2703046ae3401bec915c3d8a1556f66e",
-        "store_id": "Recording:rerun_xr_openneuro_defaced_t1:04cfdac3f0894452ab94c9cdcb9988b6"
+        "source_sha256": "1c23af46415586a85ce8d5ffd139c3d025b9765282cb486c0072dfffffd9dbe8",
+        "replay_manifest_sha256": "7d4c6b073f7e8d8a716ca0d7c656ddf8a1e0381ee6c65ea51e8b9f6c5196b7d5",
+        "store_id": "Recording:rerun_xr_openneuro_defaced_t1:94d727897e224d27a05b5f15e003d8b6"
       },
-      "semantic_revision": "45a6d3b098ddef18051cef92cf5392e82816dae52a2567b1dd5e07e8740d5b5c",
-      "sha256": "f4daaa6b3939c6fcf8741c38618a56dc2a2a0609846fe85dba16dfeb4a9ed00c",
-      "bytes": 11483,
+      "semantic_revision": "63ee25c8fec51a1dd8eb71b49b4bd277948e0c5ab8c6a3dfc3be4b109969a62d",
+      "sha256": "de30c838acc34c7e8a3f72dba4f633d103f725c2f13fc2c70c4c5d1d0e9e35d6",
+      "bytes": 11482,
       "example_id": "openneuro-mri",
-      "semantic_bundle": "selection-six-integration/semantic/openneuro-mri",
-      "playback_package": "selection-six-integration/packages/openneuro-mri"
+      "semantic_bundle": "recording-corrections/semantic/openneuro-mri",
+      "playback_package": "recording-corrections/packages/openneuro-mri"
     },
     {
-      "recording_id": "rec-046a11cdc41751fc8bb21b05d0e4c2b2",
+      "recording_id": "rec-a03863828922097985d170821442532f",
       "binding": {
         "source_sha256": "70b08eaa8698467549d979074f4e668363cc0d00e2d94def13a118a322972f52",
-        "replay_manifest_sha256": "046a11cdc41751fc8bb21b05d0e4c2b24292b0e5b8a0a6d9c618a1caae7dd828",
+        "replay_manifest_sha256": "a03863828922097985d170821442532ff61005de6231dad2d01f3f40f97b9b09",
         "store_id": "Recording:mast3r_slam_inference:f452245a-39ce-4ac6-ba44-c81c2305eda4"
       },
-      "semantic_revision": "8643fdfc11fa1dc265d8e35aa4daae30758b86e3bc1a236f7340247d236c3ff4",
-      "sha256": "4d4e30b9a506937761a381271283190c2bd772a3453a51b8012b2bf85101c599",
-      "bytes": 68164,
+      "semantic_revision": "98b4fc108b5c093ad1bd2a4ad4441acf504694548a3ec59151f429a9f3205e02",
+      "sha256": "c56a6c73f13b663cdd4695e26c0d107209545611bf57c55c9f69f6457fc89e60",
+      "bytes": 62250,
       "example_id": "mast3r-slam",
-      "semantic_bundle": "selection-six-integration/semantic/mast3r-slam",
-      "playback_package": "selection-six-integration/packages/mast3r-slam"
+      "semantic_bundle": "recording-corrections/semantic/mast3r-slam",
+      "playback_package": "recording-corrections/packages/mast3r-slam"
     }
   ]
 }

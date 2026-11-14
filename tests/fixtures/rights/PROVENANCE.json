@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "source": "dimensionalOS/dimos",
+  "revision": "85935339895e254088ff359e19d9e6713c9a9d9f",
+  "files": [
+    {
+      "file": "hk-exact-version-license.txt",
+      "sha256": "ab463ad5ae0dcd7a4fc55871e64d061d6b40ceffe3faaa2b7037e08b2b28b21f"
+    },
+    {
+      "file": "hk-current-pointer-pinned.txt",
+      "sha256": "4f76e8fab85e8faea50ac4e38e89ee3bcbf77041faa0f5df54ff51c11e3f5a6b"
+    }
+  ],
+  "license": "Apache-2.0; original Dimensional copyright retained; pointer contains archive identity only"
+}

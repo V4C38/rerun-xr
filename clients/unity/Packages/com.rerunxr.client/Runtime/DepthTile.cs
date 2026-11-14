@@ -7,6 +7,10 @@ namespace RerunXR.Client
     /// <summary>Immutable DPTH bytes: legacy U16 or negotiated minor-1 original scalar samples.</summary>
     public sealed class DepthTile
     {
+        public const int MaximumLegacyPixels = 76_800;
+        // Larger original rasters are admitted only by the negotiated minor-1
+        // scalar layout. Live/default budgets and legacy wire bounds stay small.
+        public const int MaximumTypedPixels = 230_400;
         public BinaryHeader Header { get; }
         public byte[] Frame { get; }
         public int Width { get; }
@@ -25,7 +29,8 @@ namespace RerunXR.Client
             if (Header.FourCC != "DPTH" || Header.PayloadLength < 12) throw new InvalidDataException("Expected DPTH tile");
             using var reader = new BinaryReader(new MemoryStream(frame, false)); reader.BaseStream.Position = BinaryHeader.Size;
             Width = reader.ReadUInt16(); Height = reader.ReadUInt16(); Format = reader.ReadByte();
-            if (Width == 0 || Height == 0 || Width > 4096 || Height > 4096 || Pixels > 76800) throw new InvalidDataException("Invalid DPTH dimensions");
+            var maximumPixels = Format == 2 && Header.Minor == 1 ? MaximumTypedPixels : MaximumLegacyPixels;
+            if (Width == 0 || Height == 0 || Width > 4096 || Height > 4096 || Pixels > maximumPixels) throw new InvalidDataException("Invalid DPTH dimensions");
             if (Format == 1)
             {
                 if (reader.ReadByte()!=0 || reader.ReadUInt16()!=0) throw new InvalidDataException("Invalid legacy DPTH reserved bytes");
@@ -67,6 +72,31 @@ namespace RerunXR.Client
             return exponent==31?(mantissa==0?sign*double.PositiveInfinity:double.NaN):exponent==0?sign*(mantissa/1024.0)*Math.Pow(2,-14):sign*(1+mantissa/1024.0)*Math.Pow(2,exponent-15);
         }
         public ushort Value(int pixel) {if(DataType!=8)throw new InvalidOperationException("Depth sample is not U16");return (ushort)UnsignedValue(pixel);}
+        /// <summary>
+        /// Row-ordered tile-pixel addresses whose rendered float depth is positive
+        /// and finite. These are NOT original SourceIndex values. Float conversion
+        /// occurs before division, matching scalar GPU rendering; an unrenderable
+        /// float meter yields no draws. Original values and source rays stay intact.
+        /// The framed input must remain immutable, as for all DepthTile readers.
+        /// </summary>
+        public uint[] PositivePixelIndices()
+        {
+            var meter=(float)Meter;
+            if(!(meter>0)||float.IsNaN(meter)||float.IsInfinity(meter))return Array.Empty<uint>();
+            bool Positive(int pixel)
+            {
+                var depth=(float)Scalar(pixel)/meter;
+                return depth>0&&!float.IsNaN(depth)&&!float.IsInfinity(depth);
+            }
+            var count=0;
+            for(var pixel=0;pixel<Pixels;pixel++)if(Positive(pixel))count++;
+            if(count==0)return Array.Empty<uint>();
+            // Two passes allocate exactly the retained addresses, avoiding a full
+            // raw-raster temporary allocation when most sensor pixels are invalid.
+            var result=new uint[count];var next=0;
+            for(var pixel=0;pixel<Pixels;pixel++)if(Positive(pixel))result[next++]=(uint)pixel;
+            return result;
+        }
         public uint SourceIndex(int pixel)
         {
             _=At(pixel);if(!HasSourceIndices)throw new InvalidOperationException("Depth tile has no source indices");

@@ -8,15 +8,18 @@ using UnityEngine;
 using UnityEngine.UI;
 namespace RerunXR.Presentation
 {
-    /// <summary>Functional tensor slice panel. Recycles four dimension controls; styles are view-local.</summary>
+    /// <summary>Functional tensor slice panel. Recycles four dimension controls; MRI styles are coordinated by the workspace.</summary>
     public sealed class TensorPanelRenderer:MonoBehaviour
     {
         public static readonly Vector2 PanelSize=new Vector2(1040,960);
         public static readonly Rect PanelRect=new Rect(-520,-480,1040,960);
         public static readonly Rect GammaDecreaseRect=new Rect(178,78,156,60),GammaIncreaseRect=new Rect(342,78,156,60);
+        public static readonly Rect MriPaletteRect=new Rect(-340,-422,335,60),MriResetRect=new Rect(15,-422,335,60);
+        int resetButtonIndex;TMP_Text resetLabel;
+        public event Action ResetSlicesRequested;
         public static readonly Rect SliceRect=new Rect(-340,-350,690,80);RoundedPanelGraphic sliceThumb,sliceFill;Rect activeSliceRect;JObject pendingSlice;
         public static Rect SliderTrackRect(int row)=>new Rect(246,10-row*68,184,60);
-        public IReadOnlyList<Rect> ControlBounds=>MriLayout?new[]{SliceRect,new Rect(-340,-422,690,60)}:buttons;
+        public IReadOnlyList<Rect> ControlBounds=>MriLayout?new[]{SliceRect,MriPaletteRect,MriResetRect}:buttons.Take(resetButtonIndex).ToArray();
         public SceneEntity Entity{get;private set;}public TensorParameters Parameters{get;private set;}
         public TensorResidency.Resource Resource{get;private set;}
         public uint ViewId=>Entity.view_id;public bool Captured{get;private set;}
@@ -50,6 +53,7 @@ namespace RerunXR.Presentation
             ControlHover.Bind(RerunPanelChrome.Surface(transform,"Slice slider",SliceRect,theme.title,theme.radiusChip),theme);sliceFill=RerunPanelChrome.Surface(transform,"Slice progress",new Rect(-330,-315,0,10),theme.selection,4);sliceThumb=RerunPanelChrome.Surface(transform,"Slice thumb",new Rect(-337,-338,14,56),theme.text,7);
             string[] ranges={UiLocalization.Text("Min −"),UiLocalization.Text("Min +"),UiLocalization.Text("Max −"),UiLocalization.Text("Max +"),UiLocalization.Text("Auto range")};
             for(int i=0;i<ranges.Length;i++){int slot=i;Button(new Rect(-340+i*138,-422,130,60),ranges[i],c=>{if(slot==4){c["value_range"]=JValue.CreateNull();return;}var range=c["value_range"] as JArray??new JArray(Parameters.Low,Parameters.High);double span=range[1].Value<double>()-range[0].Value<double>();int endpoint=slot<2?0:1;range[endpoint]=range[endpoint].Value<double>()+span*(slot%2==0?-.1:.1);c["value_range"]=range;});}
+            resetButtonIndex=buttons.Count;Button(MriResetRect,UiLocalization.Text("Reset slices"),c=>ResetSlicesRequested?.Invoke());resetLabel=labels[labels.Count-1];controlGraphics[resetButtonIndex].gameObject.SetActive(false);resetLabel.gameObject.SetActive(false);
         }
         TMP_Text Text(string name,Rect rect)
         {
@@ -76,7 +80,7 @@ namespace RerunXR.Presentation
             float scale=MriLayout?Mathf.Min(960f/parameters.Width,680f/parameters.Height):Mathf.Min(500f/parameters.Width,360f/parameters.Height);Pixels.rectTransform.anchoredPosition=MriLayout?new Vector2(0,55):new Vector2(-90,50);Pixels.rectTransform.sizeDelta=new Vector2(parameters.Width*scale,parameters.Height*scale);Pixels.enabled=true;Chrome.Title.text=(string)entity.Parameters["entity_path"];Chrome.Metadata.text=$"{(string)entity.Parameters["source_dtype"]} · {parameters.Width}×{parameters.Height} · {entity.rate.delivered_hz:0.#}/{entity.rate.source_hz:0.#} Hz";
             Redraw();ApplyMriLayout();
         }
-        void ApplyMriLayout(){if(!MriLayout)return;dimensions.gameObject.SetActive(false);status.gameObject.SetActive(false);for(int i=0;i<controlGraphics.Count;i++)controlGraphics[i].gameObject.SetActive(i==4);foreach(var label in labels)label.gameObject.SetActive(false);var paletteLabel=labels[6];paletteLabel.gameObject.SetActive(true);var area=new Rect(-340,-422,690,60);var fill=controlGraphics[4].rectTransform;fill.anchoredPosition=area.center;fill.sizeDelta=area.size;paletteLabel.rectTransform.anchoredPosition=area.center;paletteLabel.rectTransform.sizeDelta=area.size;}
+        void ApplyMriLayout(){if(!MriLayout)return;dimensions.gameObject.SetActive(false);status.gameObject.SetActive(false);for(int i=0;i<controlGraphics.Count;i++)controlGraphics[i].gameObject.SetActive(i==4||i==resetButtonIndex);foreach(var label in labels)label.gameObject.SetActive(false);var paletteLabel=labels[6];paletteLabel.gameObject.SetActive(true);resetLabel.gameObject.SetActive(true);var area=MriPaletteRect;var fill=controlGraphics[4].rectTransform;fill.anchoredPosition=area.center;fill.sizeDelta=area.size;paletteLabel.rectTransform.anchoredPosition=area.center;paletteLabel.rectTransform.sizeDelta=area.size;}
         string AxisLabel(string axis){var selected=Parameters.Selection[axis];if(selected==null||selected.Type==JTokenType.Null)return UiLocalization.Text(axis=="width"?"Width":"Height")+": —";int d=selected["dimension"].Value<int>();return UiLocalization.Text(axis=="width"?"Width":"Height")+": "+((string)Parameters.Dimensions[d]["name"]??"dim "+d)+(selected["invert"].Value<bool>()?" ←":" →");}
         void Redraw()
         {
@@ -91,7 +95,7 @@ namespace RerunXR.Presentation
         public void Pointer(Ray ray,bool pressed,bool held)
         {
             bool hit=RaycastDistance(ray,out var distance);Chrome.SetState(hit,selectedSource);var point=(Vector2)transform.InverseTransformPoint(ray.GetPoint(distance));if(!held){GetComponent<MotionSystem>()?.HoldContentPose(false);if(dragDimension>=0&&Parameters!=null&&distance>=0){var final=(JObject)displayed.DeepClone();long size=Parameters.Dimensions[dragDimension]["size"].Value<long>();final["selection"]["indices"][dragDimension.ToString()]=(long)Math.Round(Mathf.Clamp01((point.x-activeSliceRect.x)/activeSliceRect.width)*(double)(size-1));pendingSlice=final;}if(pendingSlice!=null){ControlsRequested?.Invoke(Entity.Key,pendingSlice);pendingSlice=null;}Captured=false;dragDimension=-1;return;}if(!hit||Parameters==null)return;
-            if(pressed){GetComponent<MotionSystem>()?.HoldContentPose(true);Captured=true;SelectionRequested?.Invoke(Entity.Key);for(int i=0;i<buttons.Count;i++)if((!MriLayout&&buttons[i].Contains(point)||MriLayout&&i==4&&new Rect(-340,-422,690,60).Contains(point))){var controls=(JObject)displayed.DeepClone();actions[i](controls);if(!JToken.DeepEquals(controls,displayed))ControlsRequested?.Invoke(Entity.Key,controls);else Redraw();return;}
+            if(pressed){GetComponent<MotionSystem>()?.HoldContentPose(true);Captured=true;SelectionRequested?.Invoke(Entity.Key);for(int i=0;i<buttons.Count;i++)if((!MriLayout&&i!=resetButtonIndex&&buttons[i].Contains(point)||MriLayout&&(i==4&&MriPaletteRect.Contains(point)||i==resetButtonIndex&&MriResetRect.Contains(point)))){var controls=(JObject)displayed.DeepClone();actions[i](controls);if(!JToken.DeepEquals(controls,displayed))ControlsRequested?.Invoke(Entity.Key,controls);else Redraw();return;}
                 var sliders=Sliders();if(SliceRect.Contains(point)&&sliders.Length>0){dragDimension=sliders[0];activeSliceRect=new Rect(SliceRect.x+10,SliceRect.y,SliceRect.width-20,SliceRect.height);nextDrag=0;}if(!MriLayout)for(int row=0;row<4;row++)if(SliderTrackRect(row).Contains(point)&&firstSlider+row<sliders.Length){dragDimension=sliders[firstSlider+row];activeSliceRect=SliderTrackRect(row);nextDrag=0;break;}}
             if(dragDimension>=0){var controls=(JObject)displayed.DeepClone();long size=Parameters.Dimensions[dragDimension]["size"].Value<long>();double index=Math.Round(Mathf.Clamp01((point.x-activeSliceRect.x)/activeSliceRect.width)*(double)(size-1));controls["selection"]["indices"][dragDimension.ToString()]=(long)index;pendingSlice=controls;if(Time.unscaledTimeAsDouble>=nextDrag){nextDrag=Time.unscaledTimeAsDouble+.1;ControlsRequested?.Invoke(Entity.Key,controls);}}
         }

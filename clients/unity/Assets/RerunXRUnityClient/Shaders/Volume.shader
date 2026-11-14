@@ -24,6 +24,8 @@ Shader "RerunXR/Volume"
             float4x4 _WorldFromVolume, _VolumeFromWorld;
             float4 _Dimensions, _Range, _VolumeHeightPlane;
             float _VisibleHeightFraction;
+            float4 _VolumeSourceCut0,_VolumeSourceCut1,_VolumeSourceCut2;
+            uint _VolumeSourceCutMask;
             TEXTURE2D_X(_VolumePanelDepth);float _VolumePanelDepthAvailable;
             float _Gamma, _OpticalDensity, _Opacity,_VolumeRenderResolution,_VolumeLowResPass;float4 _VolumeTargetSize;
             uint _Colormap, _MaximumSteps;
@@ -36,6 +38,16 @@ Shader "RerunXR/Volume"
                 output.volumePosition=input.position;
                 output.position=TransformWorldToHClip(mul(_WorldFromVolume,float4(input.position,1)).xyz);
                 return output;
+            }
+            // Retain dot(plane,float4(position,1)) <= 0 in original normalized
+            // texture space. World fit, source affine and UI flips cannot change it.
+            bool IntersectSourceCut(float4 plane,float3 origin,float3 direction,inout float start,inout float end)
+            {
+                float height=dot(plane,float4(origin,1)),slope=dot(plane.xyz,direction);
+                if(abs(slope)<1e-7)return height<=0&&end>start;
+                float cut=-height/slope;
+                if(slope>0)end=min(end,cut);else start=max(start,cut);
+                return end>start;
             }
             float4 Frag(Output input) : SV_Target
             {
@@ -94,6 +106,9 @@ Shader "RerunXR/Volume"
                         if(slope>0)end=min(end,cut);else start=max(start,cut);
                     }
                 }
+                if((_VolumeSourceCutMask&1u)!=0u&&!IntersectSourceCut(_VolumeSourceCut0,origin,direction,start,end))return 0;
+                if((_VolumeSourceCutMask&2u)!=0u&&!IntersectSourceCut(_VolumeSourceCut1,origin,direction,start,end))return 0;
+                if((_VolumeSourceCutMask&4u)!=0u&&!IntersectSourceCut(_VolumeSourceCut2,origin,direction,start,end))return 0;
                 float lengthInVolume=end-start;if(lengthInVolume<=0)return 0;
                 uint steps=min(max((uint)ceil(lengthInVolume*length(direction*_Dimensions.xyz)),1u),min(_MaximumSteps,128u));
                 float stepSize=lengthInVolume/steps;

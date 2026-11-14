@@ -397,6 +397,92 @@ def author_bounded_layout(source, destination, keyframes, include_edges=False):
     return report
 
 
+def derive_floor_alignment(source, package, samples_path):
+    """Reproduce a presentation-only floor fit from exact packaged source points.
+
+    Source geometry and camera poses are never edited. The descriptor is applied
+    after declared view axes, before fitting/pedestal placement. Units remain
+    unqualified monocular reconstruction units.
+    """
+    import math
+    import struct
+    import numpy as np
+    source, package, samples_path = map(Path, (source, package, samples_path))
+    def sha(path):
+        with path.open('rb') as stream: return hashlib.file_digest(stream, 'sha256').hexdigest()
+    manifest = json.loads((package/'manifest.json').read_text())
+    evidence = json.loads(samples_path.read_text())
+    if manifest['source_sha256'] != sha(source) or evidence['manifest_sha256'] != sha(package/'manifest.json'):
+        raise ValueError('Floor evidence does not bind the supplied source/package')
+    sample = next(s for s in evidence['samples'] if s['frame'] == 1900)
+    files = {f['id']: package/f['path'] for f in manifest['files']}
+    blobs = {}
+    for page in json.loads((package/'blobs/directory.json').read_text())['pages']:
+        raw = files[page['file_id']].read_bytes()
+        for offset in range(32,len(raw),64):
+            bid,fid,length,pos = struct.unpack_from('<QIIQ',raw,offset)
+            blobs[bid] = fid,length,pos
+    clouds = []
+    view_context = None
+    for entity in sample['entities']:
+        if entity['kind'] != 'points': continue
+        if entity['params'].get('view_coordinates') != 'RDF':
+            raise ValueError('Floor descriptor requires inspected source RDF view axes')
+        params = entity['params']
+        context = (params.get('view_origin','/'),tuple(params.get('view_from_root',[1,0,0,0,1,0,0,0,1,0,0,0])))
+        if view_context is not None and context != view_context:
+            raise ValueError('Floor evidence spans inconsistent recorded view transforms')
+        view_context = context
+        matrix = np.asarray(params['root_from_geometry']).reshape(4,3)
+        view_from_root = np.asarray(context[1]).reshape(4,3)
+        for bid in entity['blob_ids']:
+            fid,length,pos = blobs[bid]
+            with files[fid].open('rb') as stream:
+                stream.seek(pos); raw = stream.read(length)
+            if raw[:4] != b'PNTS': raise ValueError('Non-point floor evidence')
+            lo = np.asarray(struct.unpack_from('<3f',raw,24))
+            scale = np.asarray(struct.unpack_from('<3f',raw,48))
+            count = struct.unpack_from('<I',raw,60)[0]
+            quantized = np.ndarray((count,4),dtype='<u2',buffer=raw,offset=72)[:,:3]
+            root_points = (lo+quantized*scale)@matrix[:3]+matrix[3]
+            # Runtime composes Axes(view_coordinates) * view_from_root.
+            # Fitting root points alone would double-apply the author's world
+            # rotation when this view has a nonidentity origin transform.
+            clouds.append(root_points@view_from_root[:3]+view_from_root[3])
+    points = np.concatenate(clouds)
+    rng = np.random.default_rng(11)
+    points = points[rng.choice(len(points),min(30000,len(points)),replace=False)]
+    best = None
+    for _ in range(400):
+        three = points[rng.choice(len(points),3,replace=False)]
+        normal = np.cross(three[1]-three[0],three[2]-three[0])
+        normal /= max(np.linalg.norm(normal),1e-12)
+        distance = -normal@three[0]
+        mask = np.abs(np.einsum('ij,j->i',points,normal)+distance) < .035
+        if best is None or mask.sum() > best.sum(): best = mask
+    floor = points[best]; center = floor.mean(0)
+    _,_,vt = np.linalg.svd(floor-center,full_matrices=False)
+    normal = vt[-1]; distance = -normal@center
+    # Camera zero is above the floor in source RGB. Its signed distance must
+    # be negative for the downward normal, disambiguating the plane sign.
+    if distance > 0: normal=-normal; distance=-distance
+    upward = -normal*np.array([1,-1,1]) # declared RDF to Unity axes
+    quaternion = np.r_[np.cross(upward,[0,1,0]),1+upward[1]]
+    quaternion /= np.linalg.norm(quaternion)
+    return dict(schema=1,source_sha256=manifest['source_sha256'],
+        coordinate_frame='unity_after_view_axes',rotation_xyzw=quaternion.tolist(),
+        floor_height=float(distance),reconstruction_units=True,
+        source_plane_normal=normal.tolist(),source_plane_d=float(distance),
+        source_plane_coordinate_frame='recorded_view_before_axes',
+        source_view_origin=view_context[0],source_view_from_root=list(view_context[1]),
+        fitting=dict(reference_frame=1900,sampled_points=len(points),inliers=int(best.sum()),
+                     seed=11,iterations=400,threshold=.035,residual_sigma=float(np.std(floor@normal+distance))),
+        evidence=dict(package_manifest_sha256=sha(package/'manifest.json'),samples_sha256=sha(samples_path),
+                      package=str(package),samples=str(samples_path)),
+        interpretation='Authored fixed floor alignment from original model-derived geometry, RGB reviewed; not measured gravity, metric scale or a source-pose modification',
+        runtime_contract='Fit uses view_from_root, then RDF axes. Rotate after ViewCoordinates before source-fit centering; transform all geometry/cameras/picking/labels consistently. Pedestal uses floor_height relative to rotated fitted center; no translation canceled by recentering.')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path)
@@ -410,15 +496,25 @@ def main():
     parser.add_argument('--index-to', type=Path, help='Write a compared current indexed derivative of --native-source')
     parser.add_argument('--native-profile', type=Path, help='Write bounded local-review profile and recipe; does not run export')
     parser.add_argument('--profile-template', type=Path, default=Path(__file__).resolve().parents[1]/'profiles/pico-replay-v1.json')
-    parser.add_argument('--frame-start', type=int, default=1900)
-    parser.add_argument('--frame-end', type=int, default=2019)
+    parser.add_argument('--frame-start', type=int, default=1200)
+    parser.add_argument('--frame-end', type=int, default=2522)
     parser.add_argument('--max-points', type=int, default=500000)
     parser.add_argument('--layout-to',type=Path,help='Append a bounded authored layout to unchanged --native-source bytes')
     parser.add_argument('--filter-to',type=Path,help='Create indexed preview retaining complete rows only for selected original entities')
     parser.add_argument('--keyframes',type=int,nargs='+',default=[0,20,40,60,75,80],help='Original cloud IDs admitted to the authored 3D view')
     parser.add_argument('--include-edges',action='store_true',help='Also show the recorded graph edges; increases conversion memory')
+    parser.add_argument('--floor-evidence-package',type=Path)
+    parser.add_argument('--floor-evidence-samples',type=Path)
+    parser.add_argument('--floor-alignment-to',type=Path,help='Write a source-bound display-only floor descriptor from verified original point evidence')
     parser.add_argument('--output', type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
+    if any((args.floor_evidence_package,args.floor_evidence_samples,args.floor_alignment_to)):
+        if not all((args.native_source,args.floor_evidence_package,args.floor_evidence_samples,args.floor_alignment_to)) or not args.floor_alignment_to.resolve().is_relative_to(Path('/Volumes/M2_EXT_1/Development')):
+            parser.error('Floor fitting requires --native-source, both evidence inputs, and an external --floor-alignment-to')
+        descriptor=derive_floor_alignment(args.native_source,args.floor_evidence_package,args.floor_evidence_samples)
+        args.floor_alignment_to.parent.mkdir(parents=True,exist_ok=True)
+        args.floor_alignment_to.write_text(json.dumps(descriptor,indent=2)+'\n')
+        print(json.dumps(descriptor,indent=2));return
     if not args.output.resolve().is_relative_to(Path('/Volumes/M2_EXT_1/Development')):
         parser.error('--output must be beneath /Volumes/M2_EXT_1/Development')
     if args.rerun and not args.source:

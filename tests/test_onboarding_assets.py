@@ -10,17 +10,24 @@ import wave
 BRAND = Path(__file__).resolve().parents[1] / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand'
 
 
+# Exact generated-byte identity pins; qualification is recorded separately by the pipeline.
+HK_SOURCE_SHA='0634afa8e2d9844154a2022230556812e97dc4a970f01b1c106de5d33be01992'
+HK_MANIFEST_SHA='4163902a92046b5918ec5cd6d21f415e9b87a189ab5c9ce35587925d00551872'
+HK_EXCERPT_SHA='8e832568061215cbf748663c981d45d1249e6e719a647cace8fcb1331c6e7cd6'
+NUSCENES_SOURCE_SHA='92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5'
+NUSCENES_MANIFEST_SHA='405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a'
+
 class OnboardingAssets(unittest.TestCase):
     def test_animated_surround_excerpt(self):
         provenance = json.loads((BRAND / 'go2-moving-intro-provenance.json').read_text())
         self.assertEqual((provenance['source_start_seconds'], provenance['duration_seconds'], provenance['fps']), (12, 6, 10))
-        self.assertEqual(provenance['source_manifest_sha256'], '4ff171f38c10c24a8335323d093157fcedb924887d0adff95249b293af1c0334')
-        self.assertEqual(provenance['source_rrd_sha256'], 'bbdf60b7ccdd1ba9b4062c49b59e45b9c05910835d3350808158230f09713760')
+        self.assertEqual(provenance['source_manifest_sha256'], HK_MANIFEST_SHA)
+        self.assertEqual(provenance['source_rrd_sha256'], HK_SOURCE_SHA)
         self.assertEqual(provenance['source_paths'], ['/world/prior_map', '/world/instantaneous_lidar'])
         self.assertEqual(provenance['frame_count'], 60)
         data=(BRAND / 'go2-moving-intro.bytes').read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), provenance['output_sha256'])
-        self.assertEqual(provenance['output_sha256'], '0d1190e7900969e1aa7aade75787442c6d3dd2b3fee802ad2321f3bcc0d0c4a3')
+        self.assertEqual(provenance['output_sha256'], HK_EXCERPT_SHA)
         targets=[row['target_ns'] for row in provenance['current_samples']]
         self.assertEqual(len(targets),60)
         self.assertEqual(targets[0],1778055591584232192)
@@ -67,13 +74,15 @@ class OnboardingAssets(unittest.TestCase):
             # Keep all three depth layers populated without modifying source geometry.
             self.assertGreater(min(depth),200,frame)
 
-    def test_second_excerpt_uses_pandaset_and_no_old_arkit_data_remains(self):
-        self.assertFalse(list(BRAND.glob('arkit-scenes-intro*')))
-        provenance=json.loads((BRAND/'pandaset-intro-provenance.json').read_text())
-        self.assertEqual(provenance['source_manifest_sha256'],'9223000997355f03f64adcd9a85481eff7ac533f045c51897aaaa014b77801d8')
-        self.assertEqual(provenance['source_rrd_sha256'],'a517330420d9923a863bd1862531c35c653fb8e737bf0f9a4fafcabe29ffed7f')
+    def test_second_excerpt_uses_nuscenes_and_no_retired_data_remains(self):
+        for retired in ('arkit-scenes-intro*','pandaset-intro*'):
+            self.assertFalse(list(BRAND.glob(retired)))
+        provenance=json.loads((BRAND/'nuscenes-intro-provenance.json').read_text())
+        self.assertEqual(provenance['source_manifest_sha256'],NUSCENES_MANIFEST_SHA)
+        self.assertEqual(provenance['source_rrd_sha256'],NUSCENES_SOURCE_SHA)
+        self.assertEqual(provenance['source_paths'],['/world/lidar/static','/world/lidar/moving'])
         self.assertEqual((provenance['frame_count'],provenance['fps'],provenance['duration_seconds']),(1,0,0))
-        data=(BRAND/'pandaset-intro.bytes').read_bytes()
+        data=(BRAND/'nuscenes-intro.bytes').read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(),provenance['output_sha256'])
         magic,frames,count,indices=struct.unpack_from('<IIII',data)
         self.assertEqual((magic,frames,count,indices),(0x31525854,1,40000,0))

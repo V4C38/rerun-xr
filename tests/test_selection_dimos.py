@@ -28,6 +28,23 @@ class SelectionDimosTests(unittest.TestCase):
                 db.execute(f'CREATE TABLE {name}(ts REAL, value BLOB)')
                 db.executemany(f'INSERT INTO {name} VALUES (?,?)', ((t, b'original') for t in times))
 
+    def test_optical_pose_comes_from_the_image_row_and_rejects_missing_data(self):
+        row = [17,123,b'jpeg',1,2,3,0,0,0,1]
+        self.assertEqual(m.recorded_camera_pose(row),([1,2,3],[0,0,0,1]))
+        for values in [[None,2,3,0,0,0,1],[1,2,3,0,0,0,0],[1,2,3,float('nan'),0,0,1]]:
+            with self.assertRaises(ValueError):m.recorded_camera_pose(row[:3]+values)
+
+    def test_height_colors_are_stable_across_temporal_cloud_bounds(self):
+        try:import numpy as np
+        except ImportError:self.skipTest('numpy installed in source-export environment')
+        shared = np.array([[0,0,.5]])
+        first = m.height_turbo(np.vstack([shared,[[0,0,-10]]]))[0]
+        second = m.height_turbo(np.vstack([shared,[[0,0,50]]]))[0]
+        self.assertTrue(np.array_equal(first,second))
+        ramp=m.height_turbo(np.array([[0,0,z] for z in [-.5,0,.5,1,1.5]]))
+        self.assertEqual(len(set(map(tuple,ramp))),5)
+        self.assertGreater(int(ramp.max())-int(ramp.min()),180)
+
     def test_inventory_preserves_bytes_and_creates_no_sidecars(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / 'source.db'

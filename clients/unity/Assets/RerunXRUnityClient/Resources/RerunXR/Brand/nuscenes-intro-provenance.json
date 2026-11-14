@@ -1,0 +1,1160 @@
+{
+  "source": "nuscenes",
+  "source_manifest_sha256": "405dcc164291d586db5d61523e1878711551843b86b7283d5204651f9f2f8a9a",
+  "source_rrd_sha256": "92603b3a6507141af3e9de1bbf8779efcb574ae07f849d1eec37888adc49b4e5",
+  "source_package": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/packages/nuscenes",
+  "coordinate_conversion": "Original prepared root transform then source XYZ -> Unity(-X,Z,Y); no synthetic geometry",
+  "rights": "nuScenes CC BY-NC-SA 4.0 plus publisher Dataset Terms (Motional AD Inc. and affiliates); source excerpt/presentation adaptation remains CC BY-NC-SA 4.0, separate from MIT application code; retain Dataset Terms privacy, no-endorsement/association and third-party exceptions",
+  "source_start_seconds": 9.574783,
+  "duration_seconds": 0,
+  "fps": 0,
+  "source_target_ns": 1532402937222734000,
+  "origin": "normalized bounds centre",
+  "presentation": "single authentic nuScenes static-history and moving LiDAR source illustration, normalized display scale",
+  "source_paths": [
+    "/world/lidar/static",
+    "/world/lidar/moving"
+  ],
+  "source_blobs": [
+    {
+      "entity_path": "/world/lidar/static",
+      "blobs": [
+        {
+          "blob_id": 15108301622560293865,
+          "payload_sha256": "e50381eb43f978e19a20af8fcb9dc8b00a8e984d3b627aad194a079c6510c6c3",
+          "points": 1226
+        },
+        {
+          "blob_id": 16324812473005919010,
+          "payload_sha256": "1eb5b9af7213707499a79c9474000155bd4478fecc4dd5bd479d86902e5646ab",
+          "points": 21
+        },
+        {
+          "blob_id": 12499491637545133312,
+          "payload_sha256": "9d13e24f1e808378ced05e2e0fb5771e0cbb80e91ecd351ec3c518b46b0acf27",
+          "points": 5
+        },
+        {
+          "blob_id": 11173134460051970225,
+          "payload_sha256": "344007c38aa7897cd07f70d218ba4006dbe4fb19cf5033f74912132bc7438334",
+          "points": 13
+        },
+        {
+          "blob_id": 6611070106236485441,
+          "payload_sha256": "7d0bb53fe2998e4dab54613e740668b778e8562afd4c3ae51a725f1d403e3b72",
+          "points": 45
+        },
+        {
+          "blob_id": 814454472251736723,
+          "payload_sha256": "a38cbde5ee6b3a0046dd53807b21af87479c371d50867bf61cb37b116136c096",
+          "points": 30
+        },
+        {
+          "blob_id": 4069755918999839848,
+          "payload_sha256": "4085d2114be2b27307f471d7cc9144e665fafb6cae3ba55f84c5cd0375f10a9f",
+          "points": 497
+        },
+        {
+          "blob_id": 2048960548120320471,
+          "payload_sha256": "eb3dd63e12812434f0719ced322f0a3cdfd3dac798bb4f2fc9f5138cb42043e7",
+          "points": 306
+        },
+        {
+          "blob_id": 11360175720770479477,
+          "payload_sha256": "6749ddef5655ba41f975e6cd4d8ac8f69bbf113c2054d1e7520970d97623d416",
+          "points": 4662
+        },
+        {
+          "blob_id": 13920524546556882764,
+          "payload_sha256": "0ed65da193440317610a4e3b2178f49c874a94b2cfaf9e593de9605c57d1c989",
+          "points": 3246
+        },
+        {
+          "blob_id": 10374848442965022661,
+          "payload_sha256": "0edfbf5baa72ad1ce5c84f582e724ea6672e9544bc71ac4508965e808d315ce3",
+          "points": 195
+        },
+        {
+          "blob_id": 17641226286780151473,
+          "payload_sha256": "bfc2cc17199627e750f67bc84687f6169500d5c22987f3ab7ed809ed8e5dd630",
+          "points": 43
+        },
+        {
+          "blob_id": 9914829311040272548,
+          "payload_sha256": "b3d84d87f12eb23cb5398d2d58b04eb8419b2eb517588acec79deb873ee1e57f",
+          "points": 8911
+        },
+        {
+          "blob_id": 12859582524921491017,
+          "payload_sha256": "a00f255bd8bc25c129f9c59be098996d0c39ef9b8c31b3bc0767e7bd6862017f",
+          "points": 103
+        },
+        {
+          "blob_id": 1661941948152844945,
+          "payload_sha256": "bf5a889dc70fd4aabe712fe4f87ee06c9c7469db8e2a6c73bf446d177771a53d",
+          "points": 245
+        },
+        {
+          "blob_id": 1456423807175225185,
+          "payload_sha256": "7fb69b6fc2427b37849d96f64e13c0245ef6fa7d013583d1ad96ee6786696009",
+          "points": 9
+        },
+        {
+          "blob_id": 15157935920352406555,
+          "payload_sha256": "3b15837d8b963c6ba15403d467741806a9d6fcefdc0af05a530be896db338fb2",
+          "points": 145
+        },
+        {
+          "blob_id": 8982703978382572068,
+          "payload_sha256": "2183e89ef30729d43d518019e73c0a220e3efef2e82d415a1c0e5e36a8b896a8",
+          "points": 25
+        },
+        {
+          "blob_id": 12183938728174599113,
+          "payload_sha256": "439f1d820da37d23dc8e5e02fdef5f5443d9672892f45b227248ef0fc98578c6",
+          "points": 1462
+        },
+        {
+          "blob_id": 13104337516257054935,
+          "payload_sha256": "785b648ec6daa7411ba9774b64949206ad418dfe9067bbf88c4ec7bdafa7e36a",
+          "points": 4
+        },
+        {
+          "blob_id": 11140345639597693571,
+          "payload_sha256": "da564a4dce96039bca8abacf63c6f4ae8d3e99f850b5ae9e798d336883e936a4",
+          "points": 1856
+        },
+        {
+          "blob_id": 17172299985871278661,
+          "payload_sha256": "8e1ce017cd779318d90b83852249ba0971f97e1a8d0b7ddb58b6b002ed1b23ca",
+          "points": 9280
+        },
+        {
+          "blob_id": 16665097612222229197,
+          "payload_sha256": "35124ea5ef5bbd9509573e1e5db4e50cc247f6182d987321be94dda2da1d0509",
+          "points": 501
+        },
+        {
+          "blob_id": 13748244989825811753,
+          "payload_sha256": "97d9e1eecf30058c0e7cbd85bba736ac8244fac49d3caae66887cf33f8c8fc2b",
+          "points": 87
+        },
+        {
+          "blob_id": 10328389016766191883,
+          "payload_sha256": "e1a897953e4902cee6b047934b33366adaf2edaa5fbc2a05b95a3c8a9f5f2d46",
+          "points": 213
+        },
+        {
+          "blob_id": 15528275817981724029,
+          "payload_sha256": "b549bdb40face4381f259a1d08aa48d156cd06b47e44f3bcdc1689b553c53307",
+          "points": 59
+        },
+        {
+          "blob_id": 5759159852730019593,
+          "payload_sha256": "051f556b5872a7003d7787c90d5f2193e979bb78a411c15ed840ec7f43c0e676",
+          "points": 758
+        },
+        {
+          "blob_id": 6225710603459203614,
+          "payload_sha256": "4bb4f286c03592addb9d7bd688130ccea2ea9c9c2cf4f923808cb35dd9a34fa4",
+          "points": 21
+        },
+        {
+          "blob_id": 4355118585129422981,
+          "payload_sha256": "3df445465a8ff7944f6c1223441d1f4c6b7055bc45e69f8dd63d4161f66d35cb",
+          "points": 11
+        },
+        {
+          "blob_id": 11879703652306615017,
+          "payload_sha256": "8cac19c3aa09f1b8e61745fd563f173067d9cf223926578de95cee972034f8c0",
+          "points": 4
+        },
+        {
+          "blob_id": 14074648993976185725,
+          "payload_sha256": "e7aeecaeb55d3c3410ecc8f3e021117a32e7add6ca22bd7e05d5012de2122dbe",
+          "points": 149
+        },
+        {
+          "blob_id": 9443037740697602754,
+          "payload_sha256": "413593ff881c38d7d2f9ecd3eaba09d22475acd431f76f827939c85ff5feb220",
+          "points": 96
+        },
+        {
+          "blob_id": 8811319457309882188,
+          "payload_sha256": "8eef5f958981ba38d977ffc246ba27e03adc4f3925f141449b6aa1258c0fd2ad",
+          "points": 847
+        },
+        {
+          "blob_id": 12022555914810542864,
+          "payload_sha256": "4bf2a3e0a7b27d3454e216e7d960c2429f150144216eea549d3f62d2278e31ac",
+          "points": 3346
+        },
+        {
+          "blob_id": 9477573837383671362,
+          "payload_sha256": "e6589723c499b2c114f5328fa2e6d5e6af8fd2bc57d769c631d1e1dbb8d7fed8",
+          "points": 1889
+        },
+        {
+          "blob_id": 13167603894800673778,
+          "payload_sha256": "0816cfb1db5dba03d31c4d35132996c42a845980d8a952073cc9c9689aa596fc",
+          "points": 6603
+        },
+        {
+          "blob_id": 8332564221284544518,
+          "payload_sha256": "b3ae82f144ff5ec43b27b5e987887c68619c6d02726c361648315349d678d66c",
+          "points": 35
+        },
+        {
+          "blob_id": 5542982050478444611,
+          "payload_sha256": "c7dcdcda7ef99312f25a96a049b865e268ba719125057d278567c72100be9fbd",
+          "points": 222
+        },
+        {
+          "blob_id": 2608589781813786642,
+          "payload_sha256": "d3479171297cfe4c6f3f5bb5cd81a2e05ed7040a503a53428e92d96ca545df29",
+          "points": 40
+        },
+        {
+          "blob_id": 12869646554990653555,
+          "payload_sha256": "22c70adc43285bad88927b6c0cd4b9d15c9b3a3b4dd8774b277e6686b8363ea2",
+          "points": 4113
+        },
+        {
+          "blob_id": 7788412513637940260,
+          "payload_sha256": "aa44e4a783ce43cdf8a75ead1ba278eec6b39ad4c855e378f11e6ed5c9de86a8",
+          "points": 1885
+        },
+        {
+          "blob_id": 16828640555121066307,
+          "payload_sha256": "27fbdc6b8eda6a723a12de92216b904e4eca9bcf1d10582274c44ed92f0654ed",
+          "points": 11
+        },
+        {
+          "blob_id": 7383805926870567364,
+          "payload_sha256": "a16ab35a56f99094321a82fa0827c10dd0eff7bac9ee69ee3e89dae448a71e39",
+          "points": 224
+        },
+        {
+          "blob_id": 14948407141919310562,
+          "payload_sha256": "5c33de5e756bccc47a48e3d1f0454233b2e65fa98a7b7b663649990631d8e207",
+          "points": 45
+        },
+        {
+          "blob_id": 8431847353709169722,
+          "payload_sha256": "c92a84686bfbc0634a412631b5bcdbd77e6564e26ee6454d6a8753750d7c4479",
+          "points": 6738
+        },
+        {
+          "blob_id": 4147303718045840095,
+          "payload_sha256": "28a4093db64cff8247eb3f77b33b796d8911744f4a770b5c83f94c3f6a3c5f2a",
+          "points": 40
+        },
+        {
+          "blob_id": 10355552055662419247,
+          "payload_sha256": "42307758832cbc5f474923c3cf1628a58b9f89c777a6f38cd44f97376e34a4b6",
+          "points": 915
+        },
+        {
+          "blob_id": 6544427268705770543,
+          "payload_sha256": "c041808aa769c03a4e6ce186c2d44ff7e8b63f12758a8c9fdc9975d5be1ebe95",
+          "points": 4167
+        },
+        {
+          "blob_id": 4353023471210768975,
+          "payload_sha256": "6c93e415c4859d256d618760c8ae2df170479c13dc1f183c2a48dae5bea4c072",
+          "points": 547
+        },
+        {
+          "blob_id": 12866764347077748452,
+          "payload_sha256": "c21b8d1e4501d10cdfed5a0839495143b763369aaab52f719e70487d82f5e6cb",
+          "points": 94
+        },
+        {
+          "blob_id": 8767442200678042284,
+          "payload_sha256": "488b5b8d10517cd02ea6d79dc2bb39fe551aee5a67c1ad3fc88c9979918d5045",
+          "points": 203
+        },
+        {
+          "blob_id": 5405504388324078368,
+          "payload_sha256": "a4037946e35209e68a5f59157686ffc1f9a7df2e39203c31c8a815493cf55dbf",
+          "points": 85
+        },
+        {
+          "blob_id": 12470514806684883629,
+          "payload_sha256": "85000a1047c473a3d00a8c4613df8737f0c018d7f10964586f5504da46c6b838",
+          "points": 1859
+        },
+        {
+          "blob_id": 244826314603533607,
+          "payload_sha256": "5378606a27684fe4067e7b667c5bc8cfac28bf0582f2547e7be157d296be41a3",
+          "points": 17
+        },
+        {
+          "blob_id": 12014850764878332813,
+          "payload_sha256": "16d3a49babe38fb4147b231a0b61e50fee9a783a001c0a52edc9f642b82ac660",
+          "points": 8
+        },
+        {
+          "blob_id": 2443604012076179854,
+          "payload_sha256": "1fbed4328db3382ce24d3cf49ac46e73416782a5bd34226925338247722bdd12",
+          "points": 2
+        },
+        {
+          "blob_id": 14182292337518910196,
+          "payload_sha256": "70401fc810fa916f7c4a62779bc1a713e6c15363ad1e74a505341eac2e101542",
+          "points": 80
+        },
+        {
+          "blob_id": 3014738193904490166,
+          "payload_sha256": "5e63863e5c5523700cf275d41efc17ff8a4227abcdf79a35014446f71c3dcd10",
+          "points": 37
+        },
+        {
+          "blob_id": 5454216063417123851,
+          "payload_sha256": "ba2720c50fb5a97529c21f62c5d83f8c2abe5a3fc6ad3711da4314d7b5566e0e",
+          "points": 1260
+        },
+        {
+          "blob_id": 5525564252843749619,
+          "payload_sha256": "923a8876cb27acd5360a9a5d3d3aa247b84754784a72e39748c67b293db801f7",
+          "points": 375
+        },
+        {
+          "blob_id": 16844654424190281821,
+          "payload_sha256": "38a318d0867283cb9fd8e822f3edaa2fccefaa360a35074440ba13d9b2b37d75",
+          "points": 7517
+        },
+        {
+          "blob_id": 15504682749985918457,
+          "payload_sha256": "cd8d35af15b68d4bbc04c02726c513204dc7248a302f546994a6211af507f2d6",
+          "points": 2043
+        },
+        {
+          "blob_id": 2513272211327143990,
+          "payload_sha256": "70d30f966aa033a63d4c2ae3928def8afa31596d14dc593d40c7c1533fe79954",
+          "points": 260
+        },
+        {
+          "blob_id": 16403391288331763638,
+          "payload_sha256": "96faca0bd73d4e0ee87f433c6d48ca2ae77536dfb1895ed18e10d75e3cd383ae",
+          "points": 64
+        },
+        {
+          "blob_id": 7375122425672902185,
+          "payload_sha256": "0c81781a905f1eaef5e6e44d7890afbf3c99c048e9e9a5cfd08447edde3530f4",
+          "points": 9008
+        },
+        {
+          "blob_id": 10492658122506267277,
+          "payload_sha256": "1b5209851c56cebd02842d1490be04a075c811833b67d8ce1082cc5992dd575d",
+          "points": 241
+        },
+        {
+          "blob_id": 12313811464360271239,
+          "payload_sha256": "4d1d2a106c02c5852167bc5c32445ec49bf82f70e699dc8930e891c511331e99",
+          "points": 53
+        },
+        {
+          "blob_id": 10091008009078241568,
+          "payload_sha256": "e330e523a44a5a7f70ce1b2a8240536f7b8bed4a432c5525fb9f146bba6fe30d",
+          "points": 6
+        },
+        {
+          "blob_id": 16647913651778108416,
+          "payload_sha256": "ce2f63f1e7061d64fc94b9144ce13cd53f5583f47d096f9985403894ee4eb30d",
+          "points": 165
+        },
+        {
+          "blob_id": 5553528123819004820,
+          "payload_sha256": "4333be49b7cec11e7bce44d355d680eac03fc088d7d3849826a62e09c0ed9928",
+          "points": 25
+        },
+        {
+          "blob_id": 5706902347235972584,
+          "payload_sha256": "4a45f11fcd7a25ed4bdfc1e72b944fc301c0e099c0426c56f017d0bda1b87254",
+          "points": 1587
+        },
+        {
+          "blob_id": 11356944516441058996,
+          "payload_sha256": "7ace8466cc6483bacaa84be41187566e15cb60bc1a51764ec4d8e011d1371131",
+          "points": 5
+        },
+        {
+          "blob_id": 1982831827666409644,
+          "payload_sha256": "c171b88037fa2b4df0b2388891ff5e065583cd4dc5d2761d8de97ae6c6130af0",
+          "points": 1736
+        },
+        {
+          "blob_id": 16837801400274543445,
+          "payload_sha256": "02e1140d40595573e07c4cd8dedd966aa400815e4c7d34a5a6d49b842b783c19",
+          "points": 5820
+        },
+        {
+          "blob_id": 12496336306833836404,
+          "payload_sha256": "f835d8559180fb0e2881956ef09fdc0044412b2b34316b2a3e93ac7fb74e7db7",
+          "points": 511
+        },
+        {
+          "blob_id": 17332685431746799390,
+          "payload_sha256": "66915a3b48268ddec45f625d091103eb5a45f140bb2cbc8972d5c75464b419ac",
+          "points": 72
+        },
+        {
+          "blob_id": 17094249843996079457,
+          "payload_sha256": "de8fb18c7578825ce1555e9b845f946a52f3869de07dfd181b4cae33d5b7808b",
+          "points": 232
+        },
+        {
+          "blob_id": 2623706512689610271,
+          "payload_sha256": "485df11bcee957e61be70d54c72ef1cb542649012ff8c358882c54af0528f622",
+          "points": 35
+        },
+        {
+          "blob_id": 13540229851386688201,
+          "payload_sha256": "62e6b33421c71a51bdf9ac2ff80830bde5c912c1018f72d98cd6e9dc5208ba90",
+          "points": 3554
+        },
+        {
+          "blob_id": 190155087348688160,
+          "payload_sha256": "9567b20c2c39740120c9f57ae6aa4a5dbf58ba67aab663e8c70a5501b2ac6eb0",
+          "points": 27
+        },
+        {
+          "blob_id": 4526065455178601893,
+          "payload_sha256": "3420d37363f3966401e74bbf7b0dc88c26fd4c1ae4418d686fe606a302340390",
+          "points": 4
+        },
+        {
+          "blob_id": 13813638163055227403,
+          "payload_sha256": "69dfd7546c9a71033437e94dc832408224b420e1431b1cf05ec834d4b0ffda69",
+          "points": 2
+        },
+        {
+          "blob_id": 16847293675248389229,
+          "payload_sha256": "ac9e7bb65fdd469a4170326ce76372d3a601716dbbe1f96da0ce8c916b36a33d",
+          "points": 83
+        },
+        {
+          "blob_id": 4819118512736480338,
+          "payload_sha256": "17c8d926881ef0264cb3005d00402e8807ae8e5e1ba3a4de7e531c239bcfed71",
+          "points": 22
+        },
+        {
+          "blob_id": 10430079851484205639,
+          "payload_sha256": "7c8834b810af4475075a5e200c748a43c8674cc290c6df08031d60e637a91b8c",
+          "points": 1543
+        },
+        {
+          "blob_id": 2846596740620454926,
+          "payload_sha256": "6e5ce0818e34f8678dceea6ad7dff5e8c966e4e19418fe67fcd16e1408bd0028",
+          "points": 197
+        },
+        {
+          "blob_id": 749980452204898863,
+          "payload_sha256": "8f04ba1cdc61c21e0b6a269712c280a7d59499d6220293ad8b213f61325d3a5f",
+          "points": 7360
+        },
+        {
+          "blob_id": 9305521332464108256,
+          "payload_sha256": "fc41d803c491f2e768e6d30429a546aa9ce992fb5d53f6fbc8d75182bed8297b",
+          "points": 823
+        },
+        {
+          "blob_id": 14283446757900403537,
+          "payload_sha256": "71842b697e65d0fe9173e4515e845398552a44ef824c7eefc2cac1fdb5a27ab4",
+          "points": 213
+        },
+        {
+          "blob_id": 8518623339545937913,
+          "payload_sha256": "804e887f5a7e0e10aeb93336d1e8be844a9791490859342ff51d40a6b8071e28",
+          "points": 53
+        },
+        {
+          "blob_id": 846741941608326479,
+          "payload_sha256": "59ae05434aab46d1a7d00dd940d1bee6edc934b02434ad885ed14fe86ed71003",
+          "points": 9095
+        },
+        {
+          "blob_id": 303726986440297620,
+          "payload_sha256": "9804b5ea430af26b35d9d160d00349b360af3c8dca99ed05ea8434add43b5fcb",
+          "points": 217
+        },
+        {
+          "blob_id": 17668437996452282848,
+          "payload_sha256": "57cba2926bf1cf547abb03398c6a04b0218288292b54d45617fc488da38d9635",
+          "points": 52
+        },
+        {
+          "blob_id": 18169042877661095617,
+          "payload_sha256": "1390c274b33ec1dc5e67309cffe95c486a38dca6d34269cf51fecc32c6be8e8e",
+          "points": 12
+        },
+        {
+          "blob_id": 628671126654765626,
+          "payload_sha256": "3c78cea4c1d20be130bf75cf957e9b87b2cb0de0596753e2605107fc6e559dad",
+          "points": 200
+        },
+        {
+          "blob_id": 1665887157843279842,
+          "payload_sha256": "8dd943f942fdc827aca4d63cee2f30e9c453eb0c3bf7f3ae8d999e776c393379",
+          "points": 21
+        },
+        {
+          "blob_id": 2860915978497201195,
+          "payload_sha256": "3cf710685afe45654a41ca2143c1e7735fd040b57b12d7da9ad96e84f64e6c2c",
+          "points": 1378
+        },
+        {
+          "blob_id": 18446229586016998778,
+          "payload_sha256": "5166d21aae540b4376630c90d9c3b373256d03643bc836ffe9cd32aa47ed33d2",
+          "points": 6
+        },
+        {
+          "blob_id": 13664662849394681826,
+          "payload_sha256": "211d46f1fec9ef49b30a4cc250ec368969248bdb5396d2d3ff128bebc0edd2d6",
+          "points": 2218
+        },
+        {
+          "blob_id": 9997632350019461933,
+          "payload_sha256": "f29524511cf03a71d56df80a7c2d30c9266cf1d2ced265b02ef897e7d049cd60",
+          "points": 5110
+        },
+        {
+          "blob_id": 6123290495046729009,
+          "payload_sha256": "9b270bd932d32d72c1720800524b22a7ef948980997d11839c1e79123f3e016b",
+          "points": 495
+        },
+        {
+          "blob_id": 8186938483059962533,
+          "payload_sha256": "7b985114c7e1a0a7b7a1ee30caff6c7753b05edbd63b4afa112d417a5a6e688f",
+          "points": 72
+        },
+        {
+          "blob_id": 18289377557196178973,
+          "payload_sha256": "d114c55973127d19b3381acf10757898e76a39f5f18c5a8a61171cc32869780d",
+          "points": 181
+        },
+        {
+          "blob_id": 8171340105198965578,
+          "payload_sha256": "321d574af2585e7af6e8e4150aa67ea035a11425fea7b886129f4a0b801a2f3f",
+          "points": 26
+        },
+        {
+          "blob_id": 9624998018434049282,
+          "payload_sha256": "c60592f5db120a4c3a18998929085dc93698c66369ddf8801a2b0e754e3e04c4",
+          "points": 932
+        },
+        {
+          "blob_id": 5118310939371844101,
+          "payload_sha256": "88dd8df01292f59a0b697e5fe155890250f53e816f81a73c1524698dadb57e33",
+          "points": 6
+        },
+        {
+          "blob_id": 14060592002142677240,
+          "payload_sha256": "600aec0a8ae5e0c9ad3601fa0ec11da6bfb57d788217abc9792a8f675d8327da",
+          "points": 10
+        },
+        {
+          "blob_id": 11637991065651324886,
+          "payload_sha256": "420d502881d30bbe38990d92200fb5079b720967e6841a6906fc8550362870ab",
+          "points": 14
+        },
+        {
+          "blob_id": 10695048569878210175,
+          "payload_sha256": "659eead3be129f1b5cb7c8f422b80a1ca5f88765fe75dfc5a657cd860a13206c",
+          "points": 38
+        },
+        {
+          "blob_id": 6655779753223261258,
+          "payload_sha256": "014e8cdb52e6a1cb29cb4258b23cf7b0c43aa4a17e9f948f4f18596bb4940228",
+          "points": 60
+        },
+        {
+          "blob_id": 7178123237439288346,
+          "payload_sha256": "1cbae6f75804ae542cf427c9b4a26abfdb59fd98267c8debb060a32426ee058a",
+          "points": 288
+        },
+        {
+          "blob_id": 12409401174195421173,
+          "payload_sha256": "7be9326f54327e18013b869fa6517a57598f158b204b0234d2113a5beb6aa04f",
+          "points": 775
+        },
+        {
+          "blob_id": 4085455138671279887,
+          "payload_sha256": "4ebd7c6e99f2651cf5e33dabcb93ff54e4b70f262ecc8c672bdea25378c9d8e6",
+          "points": 3519
+        },
+        {
+          "blob_id": 9145390627493423124,
+          "payload_sha256": "3011750483907f3a71c61882899912aae630a9a8b9f3ff9672cbab38b5e36099",
+          "points": 5839
+        },
+        {
+          "blob_id": 1019193747219328530,
+          "payload_sha256": "7aedac8953e819f163c1f1edb776a808926d5c83a3df2d086b6b5c1b23d90390",
+          "points": 111
+        },
+        {
+          "blob_id": 12423024036793264813,
+          "payload_sha256": "75edc56db95ce319249f7979f3f4bb7b7c1ade25c1c451d2dbbf0fe169c993b2",
+          "points": 85
+        },
+        {
+          "blob_id": 320470381711145614,
+          "payload_sha256": "8bc3eb81b0863e85d3e5da781d22441c4ad17e66cece4c49d845c58ee07e5d58",
+          "points": 96
+        },
+        {
+          "blob_id": 14774826384970542172,
+          "payload_sha256": "3477854e086649f5c51459415aed56c2506a6f200d9f963335b72dc301706b24",
+          "points": 8965
+        },
+        {
+          "blob_id": 1585386989326619328,
+          "payload_sha256": "99ed8bbaa30568438d69227ddba4ee6079078688cd78040c4c4692fbdeb5900a",
+          "points": 1337
+        },
+        {
+          "blob_id": 16562433917125782017,
+          "payload_sha256": "7922d7a2991689659d66db8ac64209646721cc97c8b978c13665490235ceeb11",
+          "points": 35
+        },
+        {
+          "blob_id": 11387110118805564448,
+          "payload_sha256": "5e8b1a902f082e91e93e2450d917dec192cb259f2a8ee6c7a39c8d13531680f7",
+          "points": 11
+        },
+        {
+          "blob_id": 16957953873122192061,
+          "payload_sha256": "f1ecd0bd73f45f85b7c1963c2c5ce7c5f359a7c0a15a150ed5ed9315da47c2fd",
+          "points": 36
+        },
+        {
+          "blob_id": 12404107495925922871,
+          "payload_sha256": "c6f45d7ebb4c689185e2e9f54405ae744909b6daa3609660fe9548fc64ae3e90",
+          "points": 1560
+        },
+        {
+          "blob_id": 16360093557468167002,
+          "payload_sha256": "6f5b13244bfd4ccc7f5675ba4e4726a67a8d8e0946c08f5675d94445a0ace424",
+          "points": 23
+        },
+        {
+          "blob_id": 5411613389139473544,
+          "payload_sha256": "e3bce79532b0de16e568cf3f2db524faffb9a8c73a2a054a9d8bab6f6fab43be",
+          "points": 1164
+        },
+        {
+          "blob_id": 6229148135540863830,
+          "payload_sha256": "d854723ca69f33bdcb1e3c96047832184e1fac9351379e8c9acf0e1b828181ff",
+          "points": 7357
+        },
+        {
+          "blob_id": 1448110137816748739,
+          "payload_sha256": "87659a89fccabdebc67771c0866c2a50695533b0aeb0db3159ef325bfc1bbdea",
+          "points": 398
+        },
+        {
+          "blob_id": 18084457761235700857,
+          "payload_sha256": "b86e6cc0da5de7589bc33513eedc519ac16f35cc01b6b99f8006c1637f822938",
+          "points": 45
+        },
+        {
+          "blob_id": 6343855463084880115,
+          "payload_sha256": "7f40c15186e06ec2a222f030fb9c19b8c606032eec9e7191190aa2315fa53ee4",
+          "points": 140
+        },
+        {
+          "blob_id": 5834827954671736301,
+          "payload_sha256": "b358e0a23a09706fa75a17fd83fb67ae7ce3b33db73c5ca577cdbb3b3668ba83",
+          "points": 20
+        },
+        {
+          "blob_id": 4445507814379337745,
+          "payload_sha256": "4aef36e0bd1d227c73ecd77a39e585fca816874237a29c5cba02afd4a9d44c78",
+          "points": 2275
+        },
+        {
+          "blob_id": 15809738706233892105,
+          "payload_sha256": "ae4ab7227ff19138044bef12a6f9d38ceabf30dfddcd7d9b1308ab881675e439",
+          "points": 34
+        },
+        {
+          "blob_id": 1358719000163121235,
+          "payload_sha256": "3cc411ad0c2fd56a15d707a47c487b6477d0bd4fab69f1d1878caec2aa96a456",
+          "points": 9
+        },
+        {
+          "blob_id": 18323454430882809161,
+          "payload_sha256": "c70de16a7e0caa66a9c0be54e592cc14b2245618bff6c6c452486cf38924db28",
+          "points": 3
+        },
+        {
+          "blob_id": 9691361005826095838,
+          "payload_sha256": "c87bbbbd70a0048dab75f3b0408b85c569a8ecc3b096caa2a0b4d4453b313071",
+          "points": 118
+        },
+        {
+          "blob_id": 16346903958028294036,
+          "payload_sha256": "22b933b6dcff6953d42a0287adafd2b54f6db513ec5f2021b1eb721c21bc9d43",
+          "points": 40
+        },
+        {
+          "blob_id": 5042887221015601567,
+          "payload_sha256": "bf62fd23625bacff3cf2d9a3519ac6ef0cf1641e18f1a06cebaab6ab088f6005",
+          "points": 1490
+        },
+        {
+          "blob_id": 17146382034077056590,
+          "payload_sha256": "2fdc842400797e83c131e43cbc81d1af130be9a64bec7d80092ae381a94b9b55",
+          "points": 313
+        },
+        {
+          "blob_id": 7155846685697682622,
+          "payload_sha256": "7c3c2cf8f7f5df7aba6bf0cab2711f3a60a05e830501a6199a0d1e8038e18686",
+          "points": 7447
+        },
+        {
+          "blob_id": 1294426984652168153,
+          "payload_sha256": "471ab62489f91b0dd99d724950e75bab4c9b048b174632a5322f105837b84a35",
+          "points": 1575
+        },
+        {
+          "blob_id": 7355925173535942871,
+          "payload_sha256": "409dd91590d160b2991508e73a7c58636f795a925e3a9f56dc03454825187f23",
+          "points": 260
+        },
+        {
+          "blob_id": 2635345477467694236,
+          "payload_sha256": "432e333530085a1b4a2291890bb052aabe41295a2d01ac1cdbde8d771f1494a0",
+          "points": 50
+        },
+        {
+          "blob_id": 17377146297109857728,
+          "payload_sha256": "abf215a0741643dae5100a449fbbb4f51e0066e7d0ffa1874a6e7bb4ca50cb4f",
+          "points": 9050
+        },
+        {
+          "blob_id": 10775737331759940329,
+          "payload_sha256": "4c829ed144f68094ab74896f84b25de684497d6af4317b2438cb460e06b44650",
+          "points": 273
+        },
+        {
+          "blob_id": 2794842912229825660,
+          "payload_sha256": "1d4fe609d74051d445efdddc6468f218ab13647939b784843433facde74cff2f",
+          "points": 79
+        },
+        {
+          "blob_id": 8010548862037481615,
+          "payload_sha256": "c4501a9f2034bfb2707fbbef662371d53b69f26dcb7838c939fc84be24413150",
+          "points": 3
+        },
+        {
+          "blob_id": 11062651363640019706,
+          "payload_sha256": "7234f2fba1d2ed1ee122f30252b99287e083d452957fd361669f6bc309864c5c",
+          "points": 177
+        },
+        {
+          "blob_id": 3935963727540378127,
+          "payload_sha256": "4480e22215b9c537764ee5827422a2107f10ed74c9f92835e8549dd6e6ae16e8",
+          "points": 25
+        },
+        {
+          "blob_id": 215771002023290723,
+          "payload_sha256": "00bcfbda9147ae65879bc3fa027584a67db39b16bdcd8f04d57839c60d6a0633",
+          "points": 1351
+        },
+        {
+          "blob_id": 1394224215122077017,
+          "payload_sha256": "681d0464098c6edec4e0d53622af99c7cc7b756ad0fd0f3bf4165aae421e9428",
+          "points": 3
+        },
+        {
+          "blob_id": 9276082116488012270,
+          "payload_sha256": "d648e7ee7c45d368900d29de379d8a24f3d8701f399cd32460a2a9c0852d700d",
+          "points": 1838
+        },
+        {
+          "blob_id": 12008831411269478673,
+          "payload_sha256": "6ad7a8007b29fc60662faee28cc1738d5cfd37ba6b748e21005c248cb9217c2f",
+          "points": 5798
+        },
+        {
+          "blob_id": 8600790876381783227,
+          "payload_sha256": "16bf6e5167cba7e84cf99a8aad7f3fd24578c7cb877fdc4ced30640344566632",
+          "points": 406
+        },
+        {
+          "blob_id": 8401307245709756967,
+          "payload_sha256": "bc0324eff793c553b7d442805e85cbbc154e3d7f6d748d7e703337274717a2ba",
+          "points": 61
+        },
+        {
+          "blob_id": 3462673434299849810,
+          "payload_sha256": "fe159a6b5308055baea0453d3cb2629e336169025a22ed88ab276b43098ebeb3",
+          "points": 154
+        },
+        {
+          "blob_id": 9950637070177635258,
+          "payload_sha256": "e0fcdfddb9ec3dc5ed3bca497de73075253cb6f3a3f1896c4d3fb0f9da71e43f",
+          "points": 25
+        },
+        {
+          "blob_id": 8447722832254175806,
+          "payload_sha256": "a2df6ab706c474fcfbda3e58a656359a6c3909c53b703a871d49fdf5dd4b4375",
+          "points": 1295
+        },
+        {
+          "blob_id": 2124463614345784168,
+          "payload_sha256": "74251ef07755531d9db9565b94f8eb7f19381f4779ec6d4749514472bd67e59e",
+          "points": 7163
+        },
+        {
+          "blob_id": 3473876907355018668,
+          "payload_sha256": "beff8f32833c4a429760d31834e2e38d53102e74f5dc1c12d77bda0bf13a906b",
+          "points": 2370
+        },
+        {
+          "blob_id": 17282279401355287883,
+          "payload_sha256": "ded87b37e57ac7638ad2004814e34100aa685020fdc49cd9eae1a3404e07ca81",
+          "points": 3840
+        },
+        {
+          "blob_id": 16524079172993838044,
+          "payload_sha256": "f7eb0207f96f8cdcee2821663feb5c31ca323447e2dc20b22ae55d633f779c9e",
+          "points": 1750
+        },
+        {
+          "blob_id": 5743589467047513435,
+          "payload_sha256": "6362fda1ef80856ca11a21ba1215234ef85ebd69405493a2b3d0929a4c173d0b",
+          "points": 11190
+        },
+        {
+          "blob_id": 13310798050442574026,
+          "payload_sha256": "1c54bcc35c196e09cd6f0ecf5652ab1f0e6b03c9e687db95f552d647b4a02e2e",
+          "points": 2807
+        },
+        {
+          "blob_id": 3310191723943953424,
+          "payload_sha256": "de094656fd600aa16ba15a766d44018aa4d6b2ca3b941330c49f8276144eeace",
+          "points": 139
+        },
+        {
+          "blob_id": 5256108130134839880,
+          "payload_sha256": "8ddf8864bb19b570803934ed18856e14e268794bc78f545c10d8659ceb140267",
+          "points": 81
+        },
+        {
+          "blob_id": 6911555183282624361,
+          "payload_sha256": "0f97d4d989bd78e492016cf07f5d25a8ecf6249aebc920d2b6d7a58e78ccb882",
+          "points": 477
+        },
+        {
+          "blob_id": 15622393612217848366,
+          "payload_sha256": "b3397ce780b4682813f411ee4277494e2b61029723b243be83227b3c783cbe28",
+          "points": 14
+        },
+        {
+          "blob_id": 2447256112990261247,
+          "payload_sha256": "5e9bc0c2abe194a4227a04ca91da51acdf8c570c3ab4863a34898824051b28d4",
+          "points": 14
+        },
+        {
+          "blob_id": 1325365056310136053,
+          "payload_sha256": "419c2b640f63d2050e84aed9152c7c0ebd0e83e4382f7aba4d07886d69319ab2",
+          "points": 570
+        },
+        {
+          "blob_id": 781171831451335557,
+          "payload_sha256": "4adbebae821dcb502574c4e574a308fdaca56485a94a0bc885749a7524382a9a",
+          "points": 430
+        },
+        {
+          "blob_id": 4820584241997029222,
+          "payload_sha256": "d3b9680766459cd586a44ee9ef58cad227c50ad61069460b48c649a084f9224e",
+          "points": 19
+        },
+        {
+          "blob_id": 11888627617857762231,
+          "payload_sha256": "59a72d15c110f1abd9b1559de7d9a19809923284dfc54773f38421a096e8e2c8",
+          "points": 7
+        },
+        {
+          "blob_id": 13351987919533719899,
+          "payload_sha256": "f0957cf96cad891840fb2d491d31a74f58bdb2c758b3617643ae56c43704e19b",
+          "points": 344
+        },
+        {
+          "blob_id": 6685496531045845611,
+          "payload_sha256": "36bc8ecc4739e824d48c08073a84695e5d7453a1ebe2601e3dac2658f9551e8f",
+          "points": 58
+        },
+        {
+          "blob_id": 2776187809918104653,
+          "payload_sha256": "92a633a3e0726f3d853aac2dbae34ce37e64c5a4e70aa6090b0a593941258933",
+          "points": 214
+        },
+        {
+          "blob_id": 9959835168441834709,
+          "payload_sha256": "5cea8cd060c55245065aefaca6e70d9bb421e6b514b85ed1ca9503095e02f354",
+          "points": 23
+        },
+        {
+          "blob_id": 14751593910835773159,
+          "payload_sha256": "7375a5b2486f68fb59d40090127832fc9032310d738743310fc577164a15836d",
+          "points": 2882
+        },
+        {
+          "blob_id": 1044708978051752851,
+          "payload_sha256": "9300d3b5d244eae7789a2676171a81cbe7a895d87cce13d3068c5d9d4874066a",
+          "points": 32
+        },
+        {
+          "blob_id": 13297723882047670089,
+          "payload_sha256": "69caf7e8251cd305d0159d9cafe9cab69050970871995daf1377847387eb0953",
+          "points": 10
+        },
+        {
+          "blob_id": 15659623747362575509,
+          "payload_sha256": "2edd340007fb80254f3322ca936c9fb1c3cc26bf09e6be50a1415766f6bc395a",
+          "points": 13757
+        },
+        {
+          "blob_id": 10638619113881043639,
+          "payload_sha256": "fd0ff20b505728f4b01906cc560521cee27cc1e517939a04c06c0f27ce2069eb",
+          "points": 3
+        },
+        {
+          "blob_id": 608612933826555018,
+          "payload_sha256": "7f74dede6665e05b43e4294cfdd14ef85ad104e6c928e76091a1ed9b4d1c79ba",
+          "points": 263
+        },
+        {
+          "blob_id": 2663663413733752191,
+          "payload_sha256": "fff73626cd14ba9547cf679081b5f6908ab4cc389c29dea70874420e38e597d0",
+          "points": 36
+        },
+        {
+          "blob_id": 9362046471794315828,
+          "payload_sha256": "3b5dd61f84d0acebf88b61d76cd2905c7e336d4c24ff1203b025d8a18593b61a",
+          "points": 10539
+        },
+        {
+          "blob_id": 5764863238353230461,
+          "payload_sha256": "86224b7b15cd616e79022a5fc20aa668b6218a0bd08bc20b33cfbc59515bab30",
+          "points": 12
+        },
+        {
+          "blob_id": 3008982243897931689,
+          "payload_sha256": "a9952ad4b4895ff0838df708dec16564b803594bf68b9292d44ec5245c7655c2",
+          "points": 1475
+        },
+        {
+          "blob_id": 8620629631516042278,
+          "payload_sha256": "7c41b0c16d87d353ced54b5a0a0ec8ef38c2326c69030bdd655d910b06e124b4",
+          "points": 2910
+        },
+        {
+          "blob_id": 734770027679912635,
+          "payload_sha256": "b7350bfdb976330c250d3816a0be753b0e58740f695172f2f4b33a1f299362d8",
+          "points": 460
+        },
+        {
+          "blob_id": 14677763700971225798,
+          "payload_sha256": "3c22023007de88cf029195825f648cbb42df9f254050a2b8b73e6d1758e03ef5",
+          "points": 63
+        },
+        {
+          "blob_id": 5881672461045149780,
+          "payload_sha256": "eff83b3834e939db540716bf86e7825f44e3dd26f64c4f9088e5e9e09b98035f",
+          "points": 180
+        },
+        {
+          "blob_id": 14757970372567496715,
+          "payload_sha256": "37220f03552c0c6c11da74f210db86ddbdaef88f5b071a80ea34c2bb9ca93705",
+          "points": 21
+        },
+        {
+          "blob_id": 11963814558614017703,
+          "payload_sha256": "ad3f5661315a42c5d5e89003983148ace11557c978aaa75395e20ae9f051ad74",
+          "points": 3540
+        },
+        {
+          "blob_id": 11021579983193014248,
+          "payload_sha256": "500e0b93d09cd1731149f6c3aac4a1b73af0a191e4f98a07a3b08cd1c86a1698",
+          "points": 52
+        },
+        {
+          "blob_id": 15190115204868121621,
+          "payload_sha256": "e51167ca120d994cddf594eada3fae9b36dcbfc64bac773a58fac4d12f148e94",
+          "points": 5
+        },
+        {
+          "blob_id": 2972043409820694376,
+          "payload_sha256": "d0b9dc4a87429a9a85df10725118f7eebd772d1b314cc2a42439bbfbcdf65595",
+          "points": 4
+        },
+        {
+          "blob_id": 12960051888699756792,
+          "payload_sha256": "35e5febe0305cbe944512547e67b839f53c8025cc08d347ea2a4ffccdf913aa8",
+          "points": 179
+        },
+        {
+          "blob_id": 8441764758530028354,
+          "payload_sha256": "d39a74f39b9bab410c221d7339d9cdfaef7566ce53a367afc15cad7579ed5128",
+          "points": 37
+        },
+        {
+          "blob_id": 9622282491213947510,
+          "payload_sha256": "f10bbba33ebcf00f80ce58e190f0201e1ff86bf21ce8bea95207fda3b07d940b",
+          "points": 3549
+        },
+        {
+          "blob_id": 2391240473354187035,
+          "payload_sha256": "d92c0aa1d79c5e5cf06360155bd03ec47f18a7fe346cb4a6f39a134b5c311025",
+          "points": 331
+        },
+        {
+          "blob_id": 5676098745684698317,
+          "payload_sha256": "2163809d96ac34a3c99ab51fef9ff2e0702cfbdcf2dbd3cf74ac67b91c134d0a",
+          "points": 6812
+        },
+        {
+          "blob_id": 14524088123456057122,
+          "payload_sha256": "70624004468e6ef7cb4440167a9bed37e0186c2c04eafe1c1a3eaf304e0ad179",
+          "points": 872
+        },
+        {
+          "blob_id": 5301464738694237455,
+          "payload_sha256": "2fda6b691a3817b043adcc09ceada3d289b05914efa4a0166e81bcb271ce5881",
+          "points": 257
+        },
+        {
+          "blob_id": 3318076051916863819,
+          "payload_sha256": "7858c773a8fac94dcceaa85d9782ccb95454e3ebd0b99a75fa1ea78ecbdb686b",
+          "points": 101
+        },
+        {
+          "blob_id": 15344249318624645453,
+          "payload_sha256": "9da2714e634031c53e8d09c39b9da8645be54e4de955a94a1b66543bbb66ad44",
+          "points": 9214
+        },
+        {
+          "blob_id": 11462339359390809686,
+          "payload_sha256": "43698c40cc91f08b27cc94197f64d6f7365edfd2d43429cce05637b92586388e",
+          "points": 232
+        },
+        {
+          "blob_id": 3665933352992834242,
+          "payload_sha256": "53f62f0f6e96da1e3df5edd169170d952ff255841c964a5368a581b93d9bd929",
+          "points": 45
+        },
+        {
+          "blob_id": 10613929862033739462,
+          "payload_sha256": "973e366e7dc0d3fca50c6ebbe5df72b4c58e3947854872cf282202ebae0087f3",
+          "points": 5
+        },
+        {
+          "blob_id": 17511304716618239758,
+          "payload_sha256": "72eafde6603da3cd3e91275b1330d82b31ded07e5f00ce997499e482099c5094",
+          "points": 204
+        },
+        {
+          "blob_id": 4173375835918966023,
+          "payload_sha256": "715fd9fffa508b6cf94182e7ff5e1c644da8a2337de264b681672a2b28e18b5e",
+          "points": 29
+        },
+        {
+          "blob_id": 17720957144842800212,
+          "payload_sha256": "3501e0225f0d6cb28be710f3bd89d743d273e0636170dd423857f5a8d15357a3",
+          "points": 1412
+        },
+        {
+          "blob_id": 2501405740162472439,
+          "payload_sha256": "a8d9eb2c87ddd1dca6d535760fb1ca4cacffaa39e34a000fe04ce8113cbcfa90",
+          "points": 20
+        },
+        {
+          "blob_id": 2649244140226416759,
+          "payload_sha256": "44fe656e7c440c741c24a2677174faf6dc6da0aba934f03273c4b2e2de4a076d",
+          "points": 1670
+        },
+        {
+          "blob_id": 7027779842176337915,
+          "payload_sha256": "16666efcbfba8d0672bb7449167a68732ff6eab5894638bd280af5d8550179c2",
+          "points": 3313
+        },
+        {
+          "blob_id": 3864835048880074265,
+          "payload_sha256": "00c9ba5df651fc3ca52b147f5d0f7f48dab2146bc6b7d750a605bb6afd1ece65",
+          "points": 411
+        },
+        {
+          "blob_id": 12031995788993185530,
+          "payload_sha256": "8af658773bf413b46bc15e6b9da76af8e64e7e1e1a9ee298ed762e9c24471779",
+          "points": 64
+        },
+        {
+          "blob_id": 17389801369851280820,
+          "payload_sha256": "1a9033396955615c6823735d7df68165838fcda53f917ebe6130f315cb2b3124",
+          "points": 157
+        },
+        {
+          "blob_id": 983922459505771946,
+          "payload_sha256": "630900ebfdb6435a9f904a8b559a3b4f18edf8b8263b43d8f1d223b516338a4a",
+          "points": 18
+        },
+        {
+          "blob_id": 15442979479842080523,
+          "payload_sha256": "c76a2826c47a8f1e66eb817db588cfe1ab3087d0f37bfb669bd5fae5eed60a82",
+          "points": 5
+        },
+        {
+          "blob_id": 4088820929789826748,
+          "payload_sha256": "d7ded29f89135f382eb8dca72111099bb521bd8fc240f1d71ad0a7c99adb0f79",
+          "points": 25
+        },
+        {
+          "blob_id": 9133713811064224582,
+          "payload_sha256": "70e26a73f80ff8a2b4064aa542c41051a6895d1da0756d18331414609fe9f957",
+          "points": 1
+        },
+        {
+          "blob_id": 17404566982060474536,
+          "payload_sha256": "aab3c77671429e98d275fc016bf0ee5aeb391982cca289367e03f718b3cddf86",
+          "points": 5938
+        },
+        {
+          "blob_id": 13033727155625015124,
+          "payload_sha256": "819dc6de5be957855302882323c8af75a52e8ac978fb999c3bcc5d035bac2a6e",
+          "points": 16318
+        },
+        {
+          "blob_id": 15378544889199595201,
+          "payload_sha256": "3095f6f10d6775093fbcf6ee4e33a323abd024e6548ae1e964c3027a733c0166",
+          "points": 3808
+        },
+        {
+          "blob_id": 17188375756994755211,
+          "payload_sha256": "6f50da5ec82e4dcf241e125f54375a909ef003fe3ad165c7f5713b865c52cdc3",
+          "points": 6394
+        }
+      ]
+    },
+    {
+      "entity_path": "/world/lidar/moving",
+      "blobs": [
+        {
+          "blob_id": 15997438575397741582,
+          "payload_sha256": "3ca73858ad6390bf9ae0acd4fafceff8c2aebac333f2328d23971d53f726cce8",
+          "points": 2199
+        }
+      ]
+    }
+  ],
+  "output_sha256": "335f2d5d9a227391808533782dd677ba56e7a38647c1ea8263ece3cbe2d45a20",
+  "frame_count": 1,
+  "points_per_frame": [
+    40000
+  ]
+}

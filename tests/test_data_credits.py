@@ -9,6 +9,33 @@ STREAMING = ROOT / 'clients/unity/Assets/StreamingAssets/RerunXRExamples'
 
 
 class DataCreditsTests(unittest.TestCase):
+    def test_production_document_keeps_model_grants_separate_from_pending_recording(self):
+        from csharp_harness import execute
+        from test_connection_dialog_completion import method
+        source = (APP / 'Runtime/Connectivity/DataCreditsDocument.cs').read_text()
+        formatter = method(APP / 'Runtime/Connectivity/ConnectWizard.DataCredits.cs', 'static string CreditDocument(')
+        execute(source + r'''
+namespace RerunXR.Presentation {static class UiLocalization {public static string Text(string value)=>value;}}
+namespace RerunXR.Presentation.Connectivity {
+partial class ConnectWizard {
+ static string CreditValue(string value)=>string.IsNullOrWhiteSpace(value)?"Not confirmed":value;
+ /*FORMATTER*/
+ public static string Render(DataRecordingCredit credit)=>CreditDocument(credit);
+}}
+class Program {
+ static void Need(bool value,string message){if(!value)throw new Exception(message);}
+ static void Main(){
+  var model=new RerunXR.Presentation.Connectivity.DataRecordingCredit{id="hero-hand",title="Hand",creator="Artec Group inc.",source_url="https://example.org/model",license="CC BY 3.0",license_url="https://creativecommons.org/licenses/by/3.0/",changes="Decimated and rescaled",original_notice_text="Full original notice\r\nNo endorsement.\n许可",source_sha256=new string('b',64),rights=new RerunXR.Presentation.Connectivity.DataRecordingRights{distribution_cleared=true}};
+  var recording=new RerunXR.Presentation.Connectivity.DataRecordingCredit{creator="Recording creator",license="Unresolved recording licence",changes="Selected original frames",original_notice_text="Original recording notice",rights=new RerunXR.Presentation.Connectivity.DataRecordingRights{distribution_cleared=false},asset_credits=new[]{model}};
+  string text=RerunXR.Presentation.Connectivity.ConnectWizard.Render(recording);
+  foreach(var value in new[]{recording.creator,recording.license,recording.changes,recording.original_notice_text,model.title,model.creator,model.source_url,model.license,model.license_url,model.changes,model.original_notice_text,model.source_sha256,"Model credits","Source SHA-256: "})Need(text.Contains(value),"Full nested attribution must be visible: "+value);
+  Need(text.Split("Recording permission is pending.").Length==2,"Permitted hero must not clear unresolved recording or add a false hero warning");
+  var pages=RerunXR.Presentation.Connectivity.DataCreditsText.Split(text,p=>p.Length<=173);Need(string.Concat(pages)==text,"All nested original terms survive pagination");
+  Console.WriteLine("PASS production nested-model credits, full original notice/hash, distinct pending recording and pagination");
+ }
+}
+'''.replace('/*FORMATTER*/', formatter))
+
     def test_credits_preserve_library_back_history_and_reopen_only_when_needed(self):
         from csharp_harness import execute
         from test_connection_dialog_completion import method
@@ -74,11 +101,24 @@ class Program {
                 if key in notice:
                     self.assertEqual(credit[key], notice[key], (credit['id'], key))
             self.assertIsInstance(credit['original_notice_text'], str)
-        self.assertFalse(credits['go2-moving']['rights']['distribution_cleared'])
+        self.assertTrue(credits['go2-moving']['rights']['distribution_cleared'])
+        self.assertIn('Apache-2.0', credits['go2-moving']['license'])
+        self.assertIn('Copyright 2025 Dimensional Inc.', credits['go2-moving']['original_notice_text'])
         self.assertFalse(credits['mast3r-slam']['rights']['distribution_cleared'])
-        panda = credits['pandaset']['original_notice_text']
-        for section in ('Dataset Terms of Use', 'Privacy', 'No Publicity Rights', 'Dispute Resolution', 'Miscellaneous'):
-            self.assertIn(section, panda)
+        nuscenes = credits['nuscenes']['original_notice_text']
+        for section in ('Terms of Use', 'Privacy', 'No endorsement', 'No association', 'Miscellaneous'):
+            self.assertIn(section, nuscenes)
+        assets = {item['id']: item for item in runtime['assets']}
+        self.assertEqual(set(assets), {item['id'] for item in ledger['assets']})
+        self.assertEqual(len(assets), 6)
+        for asset_grant in ledger['assets']:
+            asset = assets[asset_grant['id']]
+            self.assertEqual(asset['rights'], asset_grant)
+            notice = json.loads((STREAMING / asset['original_notice_files'][0]).read_text())
+            self.assertEqual(asset['original_notice_text'], notice['original_publisher_notice'])
+            self.assertEqual(asset['source_sha256'], asset_grant['source_sha256'])
+            for ident in asset_grant['recording_ids']:
+                self.assertIn(asset, credits[ident]['asset_credits'])
 
     def test_production_pagination_preserves_full_unicode_notice_and_bounds(self):
         from csharp_harness import execute

@@ -58,23 +58,41 @@ static class AssistantStandaloneLiveCheck
             report["voice_chain"]=(await AssistantVoiceLiveProbe.RunAsync(speech,provider,voiceTimeout.Token)).Evidence;
             var registry=JObject.Parse(File.ReadAllText(Path.Combine(resources,"Registry.json")));
             var recordings=(JArray)registry["recordings"]!;if(recordings.Count<1||recordings.Count>16)throw new InvalidDataException("Live source count exceeds qualification bound");
+            // Qualification follows the canonical app selection, not an independently maintained source roster.
+            var selection=(JArray)JObject.Parse(File.ReadAllText(Path.Combine("preparation","selection-six","catalogue.json")))["recordings"]!;
+            var expectedSources=selection.OfType<JObject>().ToDictionary(row=>(string)row["id"]!,row=>(string)row["source_sha256"]!,StringComparer.Ordinal);
+            var expectedIds=expectedSources.Keys.ToHashSet(StringComparer.Ordinal);
+            var actualIds=recordings.OfType<JObject>().Select(row=>(string)row["example_id"]!).ToHashSet(StringComparer.Ordinal);
+            if(expectedIds.Count!=selection.Count||actualIds.Count!=recordings.Count||!actualIds.SetEquals(expectedIds))throw new InvalidDataException("Live knowledge registry differs from the canonical recording selection");
+            report["expected_sources"]=new JArray(expectedIds.OrderBy(id=>id,StringComparer.Ordinal));
             var local=new AssistantLocalQueryClient(registry,(resource,cancel)=>{cancel.ThrowIfCancellationRequested();return Task.FromResult(File.ReadAllBytes(Path.Combine(resources,resource.Split('/').Last()+".json")));});
             int index=0;
             foreach(var row in ((JArray)registry["recordings"]!).OfType<JObject>())
             {
                 string example=(string)row["example_id"]!;var entry=local.Recordings.First(item=>item.RecordingId==(string)row["recording_id"]!);
+                if(!string.Equals(entry.SourceSha256,expectedSources[example],StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Live knowledge source differs from its canonical recording identity");
                 var raw=JObject.Parse(File.ReadAllText(Path.Combine(resources,example+".json")));var timeline=(JObject)raw["catalog"]!["timelines"]![0]!;
                 var facts=new AssistantRecordingFacts(entry.StoreId,(string)timeline["name"]!,long.Parse((string)timeline["range"]![0]!,CultureInfo.InvariantCulture),entry.SourceSha256,entry.PlaybackSha256,entry.SemanticSha256);
                 var coordinator=new AssistantCoordinator();coordinator.OpenSource(++index,facts);var listening=coordinator.BeginListening();if(!coordinator.TryTranscriptReady(listening))throw new InvalidOperationException("Turn admission failed");
                 var queries=new TrackedQueries(local);var tools=new AssistantToolCatalog();tools.RegisterDefaultQueries(queries,()=>entry.RecordingId);var model=new TrackedModel(provider);
-                string question="Use xr_catalog to identify this recording from its source evidence. Briefly explain what its data represents. Do not claim any visual action happened.";
+                string topic=example switch{
+                    "go2-moving"=>"Use xr_search to find LiDAR. Explain how the recorded accumulated map and latest sensor scans differ.",
+                    "ur5-hanoi"=>"Use xr_search to find depth. Explain what the RGB-D workbench recording shows and whether a camera-to-robot registration is verified.",
+                    "nuscenes"=>"Use xr_search to find LiDAR. Explain the recorded street sensors and how static history differs from moving scene data.",
+                    "hocap"=>"Use xr_search to find hand. Explain the camera, hand-joint and object-pose data using only supplied source evidence.",
+                    "openneuro-mri"=>"Use xr_search to find MRI. Explain the structural scan and its slice views without inventing inferred anatomy labels.",
+                    "mast3r-slam"=>"Use xr_search to find camera. Explain the estimated reconstruction and whether verified metric scale is supplied.",
+                    _=>throw new InvalidDataException("Missing live grounding question for an admitted recording")};
+                string responseMarker="["+example+"]";
+                string question="Start your answer with exactly "+responseMarker+". "+topic+" Keep the explanation brief and do not claim any visual action happened.";
                 var loop=new AssistantModelTurnLoop(model,tools,3);using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(120));
                 string answer=await loop.RunAsync(coordinator,coordinator.Stamp,question,null,timeout.Token);
                 if(queries.Operations.Count==0||queries.InvalidReferences!=0||coordinator.State.Actions.Count!=0)throw new InvalidDataException("Source grounding/action acceptance failed");
+                if(!answer.TrimStart().StartsWith(responseMarker,StringComparison.Ordinal))throw new InvalidDataException("Live answer did not retain its recording marker");
                 string[] unsupportedClaims={"I've highlighted","I have highlighted","I highlighted","I've opened","I have opened","I moved the","I've shown"};
                 if(unsupportedClaims.Any(claim=>answer.IndexOf(claim,StringComparison.OrdinalIgnoreCase)>=0))throw new InvalidDataException("Unacknowledged presentation claim");
                 string safe=answer.Contains(credential,StringComparison.Ordinal)?"[credential-redacted]":answer;
-                ((JArray)report["cases"]!).Add(new JObject{["example_id"]=example,["result"]="passed",["query_operations"]=new JArray(queries.Operations),["model_tools"]=new JArray(model.Tools),["provider_calls"]=model.Calls,["usage"]=model.Usage,["response_status"]=model.Status,["opaque_reasoning_preserved"]=model.OpaqueReasoningPreserved,["unissued_references"]=queries.InvalidReferences,["presentation_actions"]=0,["answer"]=safe});
+                ((JArray)report["cases"]!).Add(new JObject{["example_id"]=example,["source_sha256"]=entry.SourceSha256,["source_identity_verified_against_catalogue"]=true,["playback_sha256"]=entry.PlaybackSha256,["expected_response_marker"]=responseMarker,["response_marker_preserved"]=true,["result"]="passed",["query_operations"]=new JArray(queries.Operations),["model_tools"]=new JArray(model.Tools),["provider_calls"]=model.Calls,["usage"]=model.Usage,["response_status"]=model.Status,["opaque_reasoning_preserved"]=model.OpaqueReasoningPreserved,["unissued_references"]=queries.InvalidReferences,["presentation_actions"]=0,["answer"]=safe});
                 Console.WriteLine("LIVE_STANDALONE_SOURCE_PASS "+example+" provider_calls="+model.Calls);
             }
             if(((JArray)report["cases"]!).Count!=recordings.Count)throw new InvalidDataException("All registered sources were not covered");

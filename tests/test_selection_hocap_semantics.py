@@ -9,6 +9,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import selection_hocap_semantics as hocap
 
 
+class HocapExplicitSelectionTests(unittest.TestCase):
+    def test_final_unaligned_frame_is_preserved_without_changing_previous_clock(self):
+        regular = list(range(0, 791, 3))
+        selection = dict(start=0, stop_exclusive=791, step=3)
+        self.assertEqual(hocap.selected_indices(selection), regular)
+        selection['frame_indices'] = regular + [790]
+        self.assertEqual(hocap.selected_indices(selection), regular + [790])
+        self.assertEqual(len(hocap.selected_indices(selection)), 265)
+
+    def test_explicit_frames_cannot_add_duplicate_missing_or_outside_rows(self):
+        for indices in ([0,3,3,6], [0,6,9], [0,3,6,10], [0,3,6,True]):
+            with self.subTest(indices=indices), self.assertRaises(ValueError):
+                hocap.selected_indices(dict(start=0, stop_exclusive=10, step=3, frame_indices=indices))
+
+
 @unittest.skipUnless(importlib.util.find_spec('numpy') and importlib.util.find_spec('rerun'), 'actual SDK and NumPy required')
 class HocapSemanticSourceTests(unittest.TestCase):
     def test_invalid_joint_slots_are_omitted_and_source_rows_are_checked(self):

@@ -4,7 +4,9 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using RerunXR.Presentation;
 using UnityEditor;
+using UnityEngine.LowLevel;
 
 namespace RerunXR.Spikes.Editor
 {
@@ -20,6 +22,7 @@ namespace RerunXR.Spikes.Editor
 
         internal static void Verify()
         {
+            VerifyCaptureClock();
             var sink = new ControlledSink();
             var writer = new ReviewFrameEncoder(sink, 3);
             try
@@ -56,6 +59,69 @@ namespace RerunXR.Spikes.Editor
             try { failed.ThrowIfFailed(); } catch (IOException) { observed = true; }
             Require(observed && failed.Inspect().written_frames == 0 && failed.Inspect().failure != null && failedSink.Closed,
                 "Encoder failure could be mistaken for successful/truncated output");
+        }
+
+        static void VerifyCaptureClock()
+        {
+            var originalLoop = PlayerLoop.GetCurrentPlayerLoop();
+            bool originalCapturing = PresentationTime.Capturing;
+            double originalSeconds = PresentationTime.CaptureSeconds;
+            float originalDelta = PresentationTime.CaptureFrameDeltaTime;
+            bool admitted = false;
+            try
+            {
+                PresentationTime.Capturing = true;
+                PresentationTime.CaptureSeconds = 0;
+                ReviewCaptureClock.Install(() => admitted);
+                var beforeUpdate = ClockCallback(PlayerLoop.GetCurrentPlayerLoop());
+                Require(beforeUpdate != null, "Capture admission is missing before presentation Update");
+                int captured = 0, skipped = 0, serviceTicks = 0;
+                double bootElapsed = 0;
+                // Reproduce sustained encoder backpressure. The actual PresentationTime
+                // getter used by Onboarding must reach its 3.5s threshold only after at
+                // least 100 real captures, while independent application ticks continue.
+                while (bootElapsed < 3.5 && serviceTicks < 2000)
+                {
+                    admitted = serviceTicks % 17 < 4;
+                    beforeUpdate();
+                    Require(PresentationTime.DeltaTime == (admitted ? 1f / 30 : 0), "A skipped capture advanced presentation delta");
+                    Require(PresentationTime.Seconds == captured / 30.0, "Capture absolute time advanced before admission");
+                    bootElapsed += PresentationTime.DeltaTime;
+                    if (admitted) { captured++; PresentationTime.CaptureSeconds = captured / 30.0; }
+                    else skipped++;
+                    serviceTicks++;
+                }
+                Require(captured >= 100 && captured <= 106 && skipped > 200 && serviceTicks == captured + skipped,
+                    "Encoder backpressure truncated Boot or stopped independent application ticks");
+                ReviewCaptureClock.Uninstall();
+                Require(ClockCallback(PlayerLoop.GetCurrentPlayerLoop()) == null, "Capture clock leaked into later application updates");
+            }
+            finally
+            {
+                ReviewCaptureClock.Uninstall();
+                PlayerLoop.SetPlayerLoop(originalLoop);
+                PresentationTime.Capturing = originalCapturing;
+                PresentationTime.CaptureSeconds = originalSeconds;
+                PresentationTime.CaptureFrameDeltaTime = originalDelta;
+            }
+        }
+
+        static PlayerLoopSystem.UpdateFunction ClockCallback(PlayerLoopSystem system)
+        {
+            var children = system.subSystemList;
+            if (children == null) return null;
+            for (int index = 0; index < children.Length; index++)
+            {
+                if (children[index].type == typeof(ReviewCaptureClock))
+                {
+                    Require(index + 1 < children.Length && children[index + 1].type == typeof(UnityEngine.PlayerLoop.Update.ScriptRunBehaviourUpdate),
+                        "Capture admission must precede MonoBehaviour Update");
+                    return children[index].updateDelegate;
+                }
+                var callback = ClockCallback(children[index]);
+                if (callback != null) return callback;
+            }
+            return null;
         }
 
         static void Require(bool condition, string reason) { if (!condition) throw new InvalidOperationException(reason); }

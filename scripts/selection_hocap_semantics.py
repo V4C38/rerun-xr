@@ -22,6 +22,23 @@ WORLD = '/world/workbench/annotations'
 CAMERA = '105322251564'
 
 
+def selected_indices(selection):
+    """Validate the explicit source selection, including an unaligned last frame."""
+    fields = [selection.get(key) for key in ('start', 'stop_exclusive', 'step')]
+    if any(type(value) is not int for value in fields):
+        raise ValueError('Invalid original annotation selection')
+    start, stop, step = fields
+    if start < 0 or stop <= start or step < 1:
+        raise ValueError('Invalid original annotation selection')
+    regular = list(range(start, stop, step))
+    indices = selection.get('frame_indices', regular)
+    with_last = regular if regular[-1] == stop - 1 else regular + [stop - 1]
+    if (not isinstance(indices, list) or any(type(value) is not int for value in indices)
+            or indices not in (regular, with_last)):
+        raise ValueError('Explicit annotation frames differ from original selection')
+    return indices
+
+
 def expected_vectors(frame):
     """Keep source validity masks: a missing joint never becomes a zero vector."""
     import numpy as np
@@ -77,7 +94,7 @@ def payload(values):
     return struct.pack('<I' + 'f' * len(values), len(values), *values)
 
 
-def prepare(source, package_path, variant_path, rawroot, archive, output):
+def prepare(source, package_path, variant_path, rawroot, archive, output, *, development=False, source_reference_qualified=False):
     source, package_path, variant_path, rawroot, archive, output = map(Path,
         (source, package_path, variant_path, rawroot, archive, output))
     package = VerifiedPackage(package_path)
@@ -87,12 +104,12 @@ def prepare(source, package_path, variant_path, rawroot, archive, output):
     report = json.loads((package.root / 'metadata/report.json').read_bytes())
     if (source_sha != package.source_sha or variant['output_sha256'] != source_sha
             or digest(overlay) != variant['overlay_sha256'] or not variant['original_rowids_preserved']
-            or not report.get('reference_verified')):
+            or (report.get('reference_verified') is not True and not development and not source_reference_qualified)):
         raise ValueError('Immutable source/overlay/native reference proof binding differs')
     timeline = next(t for t in package.timelines if t['name'] == 'frame_index')
     lo, hi = map(int, timeline['range'])
     selection = variant['original_indices']
-    indices = list(range(selection['start'], selection['stop_exclusive'], selection['step']))
+    indices = selected_indices(selection)
     if not indices or indices[0] != lo or indices[-1] != hi:
         raise ValueError('Original annotation selection differs from replay boundaries')
     expected, evidence_frames = {}, []
@@ -196,7 +213,9 @@ def prepare(source, package_path, variant_path, rawroot, archive, output):
         typed_streams=len(rows), measurement_rows=sum(map(len,rows.values())), source_frames=len(indices),
         source_range_inclusive=[lo,hi], source_step=selection['step'],
         all_typed_rows_verified_against_original_source=True, bilingual_search=searches, coverage=coverage,
-        pixel_mask_queries_qualified=False, runtime_label_presentation_qualified=False, application_modified=False)
+        pixel_mask_queries_qualified=False, runtime_label_presentation_qualified=False,
+        native_reference_qualification='Separate source-bound artifact pipeline; not certified by semantic preparation',
+        application_modified=False)
     output.with_name(output.name+'.verification.json').write_bytes(canonical(receipt))
     return receipt
 
@@ -205,8 +224,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('source','package','variant','rawroot','archive','output'):
         parser.add_argument('--'+name, type=Path, required=True)
+    parser.add_argument('--development',action='store_true',help='Compile source annotations before final native reference qualification without qualifying the package')
     args = parser.parse_args()
-    print(json.dumps(prepare(args.source,args.package,args.variant,args.rawroot,args.archive,args.output), indent=2))
+    print(json.dumps(prepare(args.source,args.package,args.variant,args.rawroot,args.archive,args.output,development=args.development), indent=2))
 
 
 if __name__ == '__main__': main()

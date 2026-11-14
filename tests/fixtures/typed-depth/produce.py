@@ -54,7 +54,7 @@ for name,offset,fmt,value,reason in [
  ('zero_meter',8,'d',0.0,'meter'),('negative_meter',8,'d',-1.0,'meter'),('nan_meter',8,'d',math.nan,'meter'),('infinite_meter',8,'d',math.inf,'meter'),
  ('nonzero_value_padding',19,'B',1,'padding')]:
  data=base.copy();struct.pack_into('<'+fmt,data,offset,value);bad(name,data,reason)
-data=base.copy();struct.pack_into('<HH',data,0,320,241);bad('pixel_count_over76800',data,'pixel_budget')
+data=base.copy();struct.pack_into('<HH',data,0,640,361);bad('pixel_count_over230400',data,'pixel_budget')
 bad('format2_without_minor1',base,'requires_minor1',minor=0)
 bad('missing_source_index',base[:-4],'length')
 bad('extra_source_index',base+struct.pack('<I',0),'length')

@@ -8,10 +8,30 @@ use anyhow::{Context, Result, ensure};
 use std::{collections::BTreeSet, path::Path};
 
 pub fn recheckpoint(source: &Path, destination: &Path) -> Result<String> {
+    recheckpoint_with_verification(source, destination, true)
+}
+
+/// Deferred mode emits the same immutable package bytes without claiming state equivalence.
+/// Call `verify_recheckpoint` later to qualify those exact bytes independently.
+pub fn recheckpoint_with_verification(
+    source: &Path,
+    destination: &Path,
+    verify_source: bool,
+) -> Result<String> {
+    recheckpoint_with_options(source, destination, verify_source, 0)
+}
+
+/// Optional physical-copy reserve; ordinary library callers retain a zero reserve.
+pub fn recheckpoint_with_options(
+    source: &Path,
+    destination: &Path,
+    verify_source: bool,
+    copy_reserve_bytes: u64,
+) -> Result<String> {
     ensure!(!destination.exists(), "Destination already exists");
     let staging = destination.with_extension(format!("recheckpoint-{}", std::process::id()));
     ensure!(!staging.exists(), "Re-encoding staging already exists");
-    match recheckpoint_inner(source, &staging) {
+    match recheckpoint_inner(source, &staging, verify_source, copy_reserve_bytes) {
         Ok(identity) => {
             std::fs::rename(&staging, destination)?;
             Ok(identity)
@@ -23,11 +43,91 @@ pub fn recheckpoint(source: &Path, destination: &Path) -> Result<String> {
     }
 }
 
-fn recheckpoint_inner(source: &Path, destination: &Path) -> Result<String> {
-    let metadata: crate::Manifest =
-        crate::json::parse(&std::fs::read(source.join("manifest.json"))?)?;
-    let supported = metadata.required_features.iter().cloned().collect();
-    let reader = PackageReader::open(source, None, &supported)?;
+/// APFS clones keep immutable resources in distinct inodes without a second physical copy.
+/// Other filesystems may copy only when the caller's reserve survives the whole file.
+fn copy_resource(source: &Path, target: &Path, reserve: u64) -> Result<()> {
+    ensure!(
+        !target.exists(),
+        "Recheckpoint resource destination already exists"
+    );
+    #[cfg(target_os = "macos")]
+    {
+        let cloned = std::process::Command::new("/bin/cp")
+            .arg("-c")
+            .arg(source)
+            .arg(target)
+            .output();
+        if cloned.is_ok_and(|output| output.status.success()) {
+            return Ok(());
+        }
+        // A failed clone may leave only this new staging file partially created.
+        if std::fs::symlink_metadata(target).is_ok() {
+            std::fs::remove_file(target)?;
+        }
+    }
+    if reserve > 0 {
+        let required = std::fs::metadata(source)?
+            .len()
+            .checked_add(reserve)
+            .context("Copy budget overflow")?;
+        let free = filesystem_free_bytes(
+            target
+                .parent()
+                .context("Resource destination needs parent")?,
+        )?;
+        ensure!(
+            free >= required,
+            "Recheckpoint physical copy would violate reserve: free={free}, required={required}; enable APFS cloning or free obsolete build outputs"
+        );
+    }
+    std::fs::copy(source, target)?;
+    Ok(())
+}
+
+fn filesystem_free_bytes(path: &Path) -> Result<u64> {
+    let output = std::process::Command::new("/bin/df")
+        .arg("-Pk")
+        .arg(path)
+        .env("LC_ALL", "C")
+        .output()
+        .context("Cannot inspect destination filesystem copy budget")?;
+    ensure!(
+        output.status.success(),
+        "Cannot inspect destination filesystem copy budget"
+    );
+    let text = std::str::from_utf8(&output.stdout)?;
+    let fields = text
+        .lines()
+        .last()
+        .context("Missing filesystem space row")?
+        .split_whitespace()
+        .collect::<Vec<_>>();
+    // Locate Capacity after three numeric columns, allowing spaces in mount names.
+    for (index, field) in fields.iter().enumerate().skip(4) {
+        if field
+            .strip_suffix('%')
+            .is_some_and(|value| value.parse::<u64>().is_ok())
+            && fields[index - 3..index]
+                .iter()
+                .all(|value| value.parse::<u64>().is_ok())
+        {
+            return fields[index - 1]
+                .parse::<u64>()?
+                .checked_mul(1024)
+                .context("Filesystem space overflow");
+        }
+    }
+    anyhow::bail!("Invalid filesystem space row")
+}
+
+fn recheckpoint_inner(
+    source: &Path,
+    destination: &Path,
+    verify_source: bool,
+    copy_reserve_bytes: u64,
+) -> Result<String> {
+    let reader = open_reader(source)?;
+    let supported = reader.manifest.required_features.iter().cloned().collect();
     reader.verify_files()?;
     let mut writer = PackageWriter::create(destination)?;
     // Preserve resource IDs: blob indexes and optional original-row files refer to them.
@@ -37,7 +137,7 @@ fn recheckpoint_inner(source: &Path, destination: &Path) -> Result<String> {
         }
         let target = destination.join(&file.path);
         std::fs::create_dir_all(target.parent().context("Missing parent")?)?;
-        std::fs::copy(source.join(&file.path), target)?;
+        copy_resource(&source.join(&file.path), &target, copy_reserve_bytes)?;
         writer.files.push(file.clone());
     }
     for (number, name) in reader.manifest.timelines.iter().enumerate() {
@@ -94,7 +194,68 @@ fn recheckpoint_inner(source: &Path, destination: &Path) -> Result<String> {
     let identity = writer.finish(reader.manifest.clone())?;
     let result = PackageReader::open(destination, Some(&identity), &supported)?;
     result.verify_files()?;
-    // Compare every original boundary and adjacent timestamp against the original reader.
+    if verify_source {
+        verify_readers(&reader, &result)?;
+    }
+    Ok(identity)
+}
+
+fn open_reader(path: &Path) -> Result<PackageReader> {
+    let manifest = crate::resolve_file(path, "manifest.json")?;
+    ensure!(
+        std::fs::metadata(&manifest)?.len() <= crate::MAX_JSON as u64,
+        "Manifest exceeds bound"
+    );
+    let metadata: crate::Manifest = crate::json::parse(&std::fs::read(manifest)?)?;
+    let supported = metadata.required_features.iter().cloned().collect();
+    PackageReader::open(path, None, &supported)
+}
+
+/// Independently compare complete immutable packages; never rewrite either input.
+/// Returns the number of checked source/output boundary timestamps.
+pub fn verify_recheckpoint(source: &Path, destination: &Path) -> Result<u64> {
+    let before = open_reader(source)?;
+    let after = open_reader(destination)?;
+    before.verify_files()?;
+    after.verify_files()?;
+    verify_readers(&before, &after)
+}
+
+fn verify_readers(reader: &PackageReader, result: &PackageReader) -> Result<u64> {
+    let mut original_metadata = serde_json::to_value(&reader.manifest)?;
+    let mut bounded_metadata = serde_json::to_value(&result.manifest)?;
+    original_metadata
+        .as_object_mut()
+        .context("Missing original manifest object")?
+        .remove("files");
+    bounded_metadata
+        .as_object_mut()
+        .context("Missing bounded manifest object")?
+        .remove("files");
+    ensure!(
+        original_metadata == bounded_metadata,
+        "Recheckpoint changed source/profile/manifest metadata"
+    );
+    let unchanged = |package: &PackageReader| {
+        package
+            .manifest
+            .files
+            .iter()
+            .filter(|file| !file.path.starts_with("timelines/"))
+            .map(|file| {
+                (
+                    file.id,
+                    (file.path.clone(), file.length, file.sha256.clone()),
+                )
+            })
+            .collect::<std::collections::BTreeMap<_, _>>()
+    };
+    ensure!(
+        unchanged(reader) == unchanged(result),
+        "Recheckpoint changed a non-timeline resource"
+    );
+    let mut checked = 0;
+    // Check both readers' boundaries and adjacent timestamps, including unexpected output states.
     for number in 0..reader.manifest.timelines.len() {
         let path = format!("timelines/{number:04}/directory.json");
         let dir = |r: &PackageReader| -> Result<_> {
@@ -103,30 +264,42 @@ fn recheckpoint_inner(source: &Path, destination: &Path) -> Result<String> {
                 r.manifest
                     .files
                     .iter()
-                    .find(|f| f.path == path)
+                    .find(|file| file.path == path)
                     .context("Missing directory")?
                     .id,
             )
         };
-        let before = dir(&reader)?;
-        let after = dir(&result)?;
-        let mut times = BTreeSet::new();
-        for (pages, kind) in [
-            (&before.checkpoints, Kind::Checkpoints),
-            (&before.transitions, Kind::Transitions),
-        ] {
-            for page in pages {
-                for record in timeline::page_records(&reader, page, kind)? {
-                    times.insert(record.time);
+        let before = dir(reader)?;
+        let after = dir(result)?;
+        let range = before.validate()?;
+        ensure!(
+            range == after.validate()? && before.timeline_id == after.timeline_id,
+            "Recheckpoint timeline identity/range differs"
+        );
+        let mut times = BTreeSet::from(range);
+        for (package, directory) in [(reader, &before), (result, &after)] {
+            for (pages, kind) in [
+                (&directory.checkpoints, Kind::Checkpoints),
+                (&directory.transitions, Kind::Transitions),
+            ] {
+                for page in pages {
+                    for record in timeline::page_records(package, page, kind)? {
+                        times.insert(record.time);
+                        ensure!(
+                            times.len() <= 1_000_000,
+                            "Recheckpoint verification exceeds desktop state admission"
+                        );
+                    }
                 }
             }
         }
-        let end = before.validate()?[1];
-        let mut a = TimelineCursor::new(&reader, &before)?;
-        let mut b = TimelineCursor::new(&result, &after)?;
+        let mut a = TimelineCursor::new(reader, &before)?;
+        let mut b = TimelineCursor::new(result, &after)?;
         for time in times
             .into_iter()
-            .flat_map(|t| [t, t.saturating_add(1).min(end)])
+            .flat_map(|time| [time.checked_sub(1), Some(time), time.checked_add(1)])
+            .flatten()
+            .filter(|time| *time >= range[0] && *time <= range[1])
         {
             let x = a.at(time)?;
             let y = b.at(time)?;
@@ -137,6 +310,7 @@ fn recheckpoint_inner(source: &Path, destination: &Path) -> Result<String> {
                     && x.provenance == y.provenance,
                 "Re-encoded state differs at {time}"
             );
+            checked += 1;
         }
         ensure!(
             before.steps.len() == after.steps.len(),
@@ -148,10 +322,10 @@ fn recheckpoint_inner(source: &Path, destination: &Path) -> Result<String> {
                 x.first == y.first
                     && x.last == y.last
                     && x.count == y.count
-                    && read(&reader, x.file_id)? == read(&result, y.file_id)?,
+                    && read(reader, x.file_id)? == read(result, y.file_id)?,
                 "Original sensor-step index differs"
             );
         }
     }
-    Ok(identity)
+    Ok(checked)
 }

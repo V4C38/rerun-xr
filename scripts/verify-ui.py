@@ -37,6 +37,7 @@ def main():
     parser.add_argument('--existing-apk',action='store_true',help='Inspect the unchanged APK from pre-review-build.json after running software checks')
     parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
     parser.add_argument('--private-voice',action='store_true',help='Require the authorized private OpenAI configuration in the Android APK')
+    parser.add_argument('--selection-root',type=Path,help='Materialized selection output containing packages, archives and their receipts (or RERUN_XR_SELECTION_ROOT)')
     parser.add_argument('--locales',default='en,zh-Hans',help='Comma-separated UI locales to verify')
     parser.add_argument('--checks',default='localization,renders,windows,menu-depth,usability,onboarding,review-encoder',help='Comma-separated check groups')
     args=parser.parse_args()
@@ -50,6 +51,7 @@ def main():
     unknown=set(args.checks.split(","))-{"localization","renders","windows","menu-depth","usability","onboarding","review-encoder"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
+    selection_root=Path(args.selection_root or os.environ.get('RERUN_XR_SELECTION_ROOT',root/'Builds/selection-six-integration')).resolve()
     import json
     configuration=json.loads((Path.home()/'.config/rerun-xr/workspace.json').read_text())
     editor=root/'Applications/Unity'/configuration['unity_version']/'Unity.app/Contents/MacOS/Unity'
@@ -82,11 +84,11 @@ def main():
             require_clean_unity_log(log)
             assert 'RERUN_XR_REVIEW_ENCODER_VERIFICATION passed' in log.read_text(), 'Review encoder verification did not finish'
             encoder_inputs=[Path('clients/unity/Assets/RerunXRUnityClient/Editor')/(name+suffix)
-                for name in ('ReviewFrameEncoder','ReviewFrameEncoderVerification') for suffix in ('.cs','.cs.meta')]
+                for name in ('ReviewFrameEncoder','ReviewFrameEncoderVerification','ReviewCaptureClock') for suffix in ('.cs','.cs.meta')]
             (output/'review-encoder.json').write_text(json.dumps({'result':'passed','log':str(log),
                 'source_files':{str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in encoder_inputs},
                 'bounded_queue_including_active_write':True,'producer_not_blocked_by_pipe':True,
-                'ordered_drain_and_eof':True,'encoder_failure_rejected':True,'physical_headset_verified':False},indent=2)+'\n')
+                'ordered_drain_and_eof':True,'encoder_failure_rejected':True,'presentation_clock_admitted_before_update':True,'physical_headset_verified':False},indent=2)+'\n')
         for locale in args.locales.split(','):
             locale_output=output/locale;locale_output.mkdir(parents=True,exist_ok=True)
             locale_environment=dict(os.environ,RERUN_XR_UI_LANGUAGE=locale,RERUN_XR_BUILDS=str(output/locale))
@@ -106,7 +108,7 @@ def main():
                         print(log.read_text()[-12000:]);return result.returncode
                     require_clean_unity_log(log)
         if args.android:
-            examples=root/'Builds/selection-six-integration/packages'
+            examples=selection_root/'packages'
             environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'openneuro-mri'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'),RERUN_XR_MRI_VERIFY_OUTPUT=str(output/'mri-drag'),RERUN_XR_VOLUME_VERIFY_OUTPUT=str(output/'volume-rendering'))
             subprocess.run(['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
             for name,method in [
@@ -165,7 +167,7 @@ def main():
             subprocess.run([sys.executable,'scripts/verify-apk-size.py','--apk',str(apk)],check=True)
             subprocess.run([sys.executable,'scripts/verify-speech-package.py','--apk',str(apk),'--output',str(output/'speech-package.json')],check=True)
             with (output/'bundled-apk.json').open('w') as receipt:
-                subprocess.run([sys.executable,'scripts/integrate-selection.py','verify-apk','--apk',str(apk),'--output',str(root/'Builds/selection-six-integration')],check=True,stdout=receipt)
+                subprocess.run([sys.executable,'scripts/integrate-selection.py','verify-apk','--apk',str(apk),'--output',str(selection_root)],check=True,stdout=receipt)
             import zipfile
             with zipfile.ZipFile(apk) as package:
                 metadata=package.read('assets/bin/Data/Managed/Metadata/global-metadata.dat')
@@ -177,7 +179,7 @@ def main():
             if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
     final_source=source_identity()
     changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
-    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk},indent=2))
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'selection_root':str(selection_root),'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'android-package-only' if args.package_only else args.checks,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk},indent=2))
     if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
     print('PASS:', 'Android package only (software checks completed separately)' if args.package_only else args.checks+(' + Android package' if args.android else ''), '; evidence:',output)
     return 0

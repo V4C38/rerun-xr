@@ -411,8 +411,8 @@ impl StoreHub {
         maximum: usize,
     ) -> Result<DepthHistory> {
         ensure!(
-            (1..=5).contains(&cap)
-                && (1..=rerun_xr_protocol::depth::MAX_DEPTH_PIXELS).contains(&max_pixels),
+            (1..=10).contains(&cap)
+                && (1..=rerun_xr_protocol::depth::MAX_SCALAR_DEPTH_PIXELS).contains(&max_pixels),
             "Invalid depth history admission"
         );
         let mut samples = Vec::new();
@@ -526,8 +526,8 @@ impl StoreHub {
         include_spatial: bool,
     ) -> Result<Vec<TypedCameraEntity>> {
         ensure!(
-            (1..=5).contains(&cap)
-                && (1..=rerun_xr_protocol::depth::MAX_DEPTH_PIXELS).contains(&max_pixels),
+            (1..=10).contains(&cap)
+                && (1..=rerun_xr_protocol::depth::MAX_SCALAR_DEPTH_PIXELS).contains(&max_pixels),
             "Invalid depth cap or pixel budget"
         );
         let (_, recording) = self
@@ -732,6 +732,60 @@ mod tests {
             .unwrap()
             .to_string();
         Ok((h, id))
+    }
+    #[test]
+    fn offline_ten_hertz_depth_is_supported_by_scalar_cloud_and_history_readers() -> Result<()> {
+        let (mut hub, id) = ingest(crate::depth::fixture()?)?;
+        let excluded = BTreeSet::new();
+        let typed = hub.cameras_at_typed(&id, "frame", 20, 10, 76800, &excluded)?;
+        assert!(typed.iter().any(|camera| camera.panel.is_some()));
+        let legacy = hub.cameras_at(&id, "frame", 20, 10, 76800, &excluded)?;
+        assert!(legacy.iter().any(|camera| camera.depth.is_some()));
+        let history = hub.depth_history(
+            &id, "frame", 20, "/world/camera/depth", [10, 20], 10, 76800, 64,
+        )?;
+        assert!(!history.panels.is_empty());
+        assert!(
+            hub.cameras_at_typed(&id, "frame", 20, 11, 76800, &excluded)
+                .is_err()
+        );
+        assert!(
+            hub.cameras_at(&id, "frame", 20, 11, 76800, &excluded)
+                .is_err()
+        );
+        assert!(
+            hub.depth_history(
+                &id, "frame", 20, "/world/camera/depth", [10, 20], 11, 76800, 64,
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+    #[test]
+    fn offline_full_scalar_grid_preserves_source_pixels_without_reducing_legacy_limits() -> Result<()> {
+        let (recording, storage) = RecordingStreamBuilder::new("full-offline-depth-grid").memory()?;
+        recording.set_time_sequence("frame", 0);
+        recording.log_static(
+            "camera",
+            &a::Pinhole::from_focal_length_and_resolution([400., 400.], [640., 360.]),
+        )?;
+        let original = (0..230_400).flat_map(|_| 1000_u16.to_le_bytes()).collect::<Vec<_>>();
+        recording.log(
+            "camera/depth",
+            &a::DepthImage::from_gray16(original.clone(), [640, 360]).with_meter(1000.),
+        )?;
+        recording.flush_blocking()?;
+        let (mut hub, id) = ingest(storage.take())?;
+        let excluded = BTreeSet::new();
+        let scene = hub.cameras_at_typed(&id, "frame", 0, 10, 230_400, &excluded)?;
+        let panel = scene.iter().find_map(|camera| camera.panel.as_ref()).unwrap();
+        assert_eq!((panel.tile.width, panel.tile.height), (640, 360));
+        assert_eq!(panel.sample_stride, 1);
+        assert!(panel.tile.source_indices.is_none());
+        assert_eq!(panel.tile.values, original);
+        assert!(hub.cameras_at_typed(&id, "frame", 0, 10, 230_401, &excluded).is_err());
+        assert!(hub.cameras_at(&id, "frame", 0, 5, 230_400, &excluded).is_err());
+        Ok(())
     }
     #[test]
     fn same_entity_depth_and_pinhole_and_orphan_panels_are_independent() -> Result<()> {

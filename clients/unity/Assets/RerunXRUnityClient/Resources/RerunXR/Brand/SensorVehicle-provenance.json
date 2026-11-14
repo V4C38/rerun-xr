@@ -1,19 +1,27 @@
 {
-  "source": "Original authored geometry; scripts/prepare-six-intro-models.py",
-  "license": "MIT; project-authored illustration",
-  "presentation": "Educational hardware illustration; dimensions and sensor placements are authored, not recording calibration or verified hardware identity",
-  "vertices": 2448,
+  "source": "Car Concept by Eric Chadwick and Darmstadt Graphics Group",
+  "source_url": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/7d4ba189827916452eeadc82d4b712dbc6280a6f/Models/CarConcept",
+  "source_revision": "7d4ba189827916452eeadc82d4b712dbc6280a6f",
+  "source_sha256": "c272098089d78c5cd9fd9f24ff50ee8acf8d932c55f2d55fc10adb6c8998966b",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "changes": "Original exterior body/glass/mirror/light surfaces and smooth normals retained, hidden interior/mechanical parts selectively simplified; illustrative red/metal/rubber palette and opaque smoked glass, smooth normals; logo-bearing licence plates excluded and no source texture decals copied; authored scale and feature anchors, generic vehicle illustration without a fabricated sensor rig",
+  "trademark_policy": "Khronos and 3D Commerce marks and all branded texture decals omitted; no endorsement claimed",
+  "format": "TXR2",
+  "vertices": 94109,
+  "triangles": 138106,
   "features": {
-    "lidar": [
+    "vehicle_body": [
       0,
-      0.34,
+      0.13,
       0
     ],
-    "cameras": [
-      0,
-      0.285,
-      -0.12
+    "wheels": [
+      0.12,
+      0.06,
+      0.18
     ]
   },
-  "output_sha256": "1712323ac4fecdaf9bf39b209a23a192952b36cae0b2d47ff674cd99f1e214e1"
+  "output_sha256": "939e5208687a86811f9a4e3006fdec7bdd40fc6eafedaab25cd61980b1660efd",
+  "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

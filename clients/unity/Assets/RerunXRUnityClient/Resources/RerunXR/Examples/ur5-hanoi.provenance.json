@@ -1,0 +1,8 @@
+{
+  "source": "Licensed illustrative intro model render",
+  "mesh_resource": "RerunXR/Brand/BimanualRig",
+  "mesh_sha256": "21bb90a9bb34f1e19c2e491e5c37c10a619102b01ce4829dd57dcc55a3dbdce4",
+  "mesh_provenance_sha256": "f0c1953d491cbf57e981cceeaf57b5547a97a2b7c93c6985bd411c91d24e1e0e",
+  "output_sha256": "ab873a8a196bfa8352e6919736662eef1ba87de9682ba66395144b8dd31668f8",
+  "render": "Same orthographic source-mesh RGB/depth rasterizer as menu relief; no recorded camera image or inferred depth"
+}

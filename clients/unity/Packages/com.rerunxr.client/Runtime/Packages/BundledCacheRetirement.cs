@@ -27,7 +27,7 @@ namespace RerunXR.Client.Packages
     /// <summary>Retires only known inactive bundled caches; custom/imported libraries are outside this lifecycle.</summary>
     public static class BundledCacheRetirement
     {
-        static readonly HashSet<string> knownIds=new HashSet<string>(new[]{"go2-moving","arkit-scenes","urdf","dicom-mri","aist","pandaset","hocap","openneuro-mri","mast3r-slam"},StringComparer.Ordinal);
+        static readonly HashSet<string> knownIds=new HashSet<string>(new[]{"go2-moving","arkit-scenes","urdf","dicom-mri","aist","pandaset","ur5-hanoi","nuscenes","hocap","openneuro-mri","mast3r-slam"},StringComparer.Ordinal);
         static bool Hash(string name)=>name.Length==64&&name.All(c=>c>='0'&&c<='9'||c>='a'&&c<='f');
         static bool TreeIsRegular(string path)
         {

@@ -11,8 +11,9 @@ namespace RerunXR.Presentation.Connectivity
     }
     [Serializable] public sealed class DataRecordingCredit
     {
-        public string id, title, creator, source_url, license, license_url, changes, original_notice_text;
+        public string id, title, creator, source_url, license, license_url, changes, original_notice_text, source_sha256;
         public DataRecordingRights rights;
+        public DataRecordingCredit[] asset_credits;
     }
     [Serializable] public sealed class DataRecordingRights { public bool distribution_cleared; }
 

@@ -576,5 +576,10 @@
   "No recording-specific notice was supplied.": "未提供此录制数据专属的许可声明。",
   "Open source": "打开来源",
   "Open licence": "打开许可",
-  "The assistant model provider is unavailable in this build.": "此版本中的助手模型服务不可用。"
+  "The assistant model provider is unavailable in this build.": "此版本中的助手模型服务不可用。",
+  "Reset slices": "重置切片",
+  "Model credits": "模型致谢",
+  "Source SHA-256: ": "来源 SHA-256：",
+  "UR5e · RGB-D manipulation": "UR5e · RGB-D 操作",
+  "nuScenes · Street sensors": "nuScenes · 街道传感器"
 }

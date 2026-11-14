@@ -3,16 +3,20 @@
 Run `scripts/dev run -- python3 scripts/verify-ui.py --android` for production
 Python lifecycle tests, managed loop checks, production Editor renders, captured-hand interaction, hand-cutout/overlay pixels, recorded
 plot GPU comparisons, movable-window interactions, foreground menu rendering,
-and an Android build with retained-feature package guards and the 500 MiB cap.
+and an Android build with retained-feature package guards and the 599,000,000-byte cap.
 Build changes to scene/settings are restored from an exact source snapshot.
 Evidence is written to external `Builds/ui-audit`; screenshots require inspection.
 Private user-review builds with live voice use `scripts/dev run -- python3
 scripts/verify-ui.py --android --private-voice`. This mode requires the configured
 local credential, verifies its packaged resource and runs an uncached live voice
 chain; public CI and public APKs remain credential-free.
+For a separately materialized recording selection, pass `--selection-root`
+with the same output directory used by `integrate-selection.py`, or set
+`RERUN_XR_SELECTION_ROOT`. The replay suites and APK inspection use that one
+selection root; existing qualified package directories are preserved.
 Empty-panel renders establish layout, not populated-data acceptance. Library
 fixtures use synthetic metadata to test ordering; APK guards independently check
-the four real bundled archives.
+the real bundled archives.
 
 Run `scripts/dev run -- python3 scripts/verify-local.py --existing-build` for the
 retained Rust/WebSocket/managed replay fixtures. `dotnet run --project

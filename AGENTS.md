@@ -56,6 +56,29 @@ work without asking for approval again.
   APFS clones and hard links share storage, so directory sizes cannot be summed
   to predict reclaimed space; measure filesystem free space before and after.
 
+# Test scope and timing
+
+- During implementation, use only focused checks that resolve a concrete
+  uncertainty in the code being changed. Skip interim test runs when inspection
+  is sufficient. Do not run broad or long test suites after each small feature,
+  edit, or implementation step.
+- Finish the requested implementation before running one full validation pass
+  covering the relevant scope and required qualification gates. Batch related
+  changes into that final pass; do not treat each small feature as a separate
+  reason to repeat full validation.
+- If final validation fails, fix the failures and rerun only the affected tests
+  and their actual dependents. Preserve passing results whose inputs remain
+  unchanged. Do not restart the full suite after each fix, harness adjustment,
+  or retry.
+- Repeat a broad suite only when changes invalidate its coverage across that
+  scope, or the user explicitly requests it. Before doing so, explain what
+  changed and why targeted checks cannot establish the required confidence.
+- Select the smallest useful test command. Check what an aggregate verification
+  script runs before invoking it; do not use an aggregate script for a targeted
+  check if it also restarts unrelated expensive suites, builds, or packaging.
+- For documentation-only changes, inspect the diff and formatting; do not run
+  application tests or builds.
+
 # UI regression verification
 
 - Before committing Unity UI, input, navigation or playback changes, run
@@ -79,10 +102,10 @@ work without asking for approval again.
 For a milestone or large change, follow this order:
 
 1. Complete all implementation changes in the milestone.
-2. Run the relevant checks on the completed changes. Fix failures, rerun the
-   affected checks and their actual dependents, and finish required qualification.
-   Preserve valid results for unchanged inputs; do not restart every passed suite
-   after each small test-harness fix or retry.
+2. Run one full validation pass for the relevant scope on the completed changes,
+   including required qualification. Fix failures and rerun only the affected
+   checks and their actual dependents, following "Test scope and timing" above.
+   Preserve valid results for unchanged inputs.
 3. Create and inspect the walkthrough video and selected review screenshots.
 4. Create the milestone commit and push it. Bind the existing review media to
    that commit after checking its source, APK and video hashes.

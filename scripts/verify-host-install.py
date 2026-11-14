@@ -3,7 +3,7 @@
 import argparse,asyncio,hashlib,json,os,secrets,socket,struct,subprocess,tempfile,time,urllib.request,wave
 from pathlib import Path
 import websockets
-async def check(binary:Path,output:Path):
+async def check(binary:Path,output:Path,go2_python=None,build_receipt=None):
  output.parent.mkdir(parents=True,exist_ok=True)
  worker=binary.with_name('rerun-xr-audio-worker');assert worker.is_file(), 'Audio decoder sibling missing'
  worker_version=subprocess.check_output([str(worker),'--version'],text=True,timeout=5).strip();assert worker_version.startswith('rerun-xr-audio-worker ')and worker_version.endswith(' SDK da3164fcb09437b5b32375460a8626cd3f960ddd')
@@ -70,10 +70,28 @@ async def check(binary:Path,output:Path):
      message=json.loads(frame);assert message['type']!='error',message
     assert len(frame)>24,'Installed binary payload was truncated'
    result=dict(result='passed',audio_worker_decode_frames=48000,audio_worker_pcm_sha256=worker_decode_sha256,audio_worker_fixture_synthetic=True,audio_worker_version_identity=True,audio_worker_probe_deadline=True,binary=str(binary),version=version,protocol='rerun-xr/1',ffmpeg_optional_missing=True,invalid_ffmpeg_override_explicit=True,ffmpeg_probe_deadline=True,unset_path_ignores_working_directory=True,health=True,wrong_token_rejected=True,authenticated_scene_entities=len(scene['entities']),binary_resource_bytes=len(frame),hardware_verified=False)
+   if go2_python is not None:
+    # The ordinary fixture has finished; do not keep a second host resident during the optional showcase proof.
+    process.terminate();await asyncio.to_thread(process.wait,10)
+    assert go2_python.is_absolute() and go2_python.is_file(),'Go2 interpreter must be an existing absolute path; ordinary installs require no Python detector environment'
+    with tempfile.TemporaryDirectory(prefix='go2-doctor-',dir=output.parent) as scratch:
+     config=Path(scratch)/'showcase.json'
+     config.write_text(json.dumps(dict(schema=1,ar_endpoint='ws://127.0.0.1:9',rerun_proxy='rerun+http://127.0.0.1:9/proxy',python=str(go2_python),same_stack=True)))
+     # Doctor imports the actual worker embedded in the INSTALLED executable, without AR/network.
+     doctor=json.loads(subprocess.check_output([str(binary),'--doctor','--go2-showcase',str(config)],text=True,timeout=45))
+     showcase=doctor['go2_showcase'];assert showcase['available'] is True and showcase['detector']['type']=='ready',showcase
+     assert showcase['detector']['version']==1 and showcase['detector']['dictionary']=='DICT_APRILTAG_36h11' and showcase['detector']['marker_id']==0 and showcase['detector']['size_m']==.056
+    # Exercise the installed host's real TLS/camera lane and embedded subprocess, never a source-only Python detector.
+    golden=output.with_name(output.stem+'-go2')
+    subprocess.run([str(go2_python),str(Path(__file__).with_name('verify-go2-demo.py')),'--dimos-python',str(go2_python),'--server',str(binary),'--cycles','1','--output',str(golden)]+(['--build-receipt',str(build_receipt)] if build_receipt else []),check=True,timeout=240)
+    proof=json.loads((golden/'verification.json').read_text());assert proof['result']=='passed' and proof['host_tested'] and proof['cycles']==1,proof
+    required={'camera_authenticated_worker_actual_tag_raster','host_confirm_exactly_once_native_effective_destination','fresh_post_completion_reacquisition'}
+    assert required<=set(proof['cases']),'Installed Go2 worker journey incomplete'
+    result['go2_showcase']=dict(result='passed',python=str(go2_python),python_bundled=False,detector_protocol=1,profile_hash=showcase['detector']['profile_hash'],doctor_without_robot=True,installed_embedded_worker_actual_frame_roundtrip=True,golden_evidence=str(golden/'verification.json'),golden_evidence_sha256=hashlib.sha256((golden/'verification.json').read_bytes()).hexdigest())
    output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2));return result
   finally:
    process.terminate()
    try:process.wait(timeout=10)
    except subprocess.TimeoutExpired:process.kill();process.wait()
 if __name__=='__main__':
- parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--binary',type=Path,required=True);parser.add_argument('--output',type=Path,required=True);args=parser.parse_args();asyncio.run(check(args.binary,args.output))
+ parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--binary',type=Path,required=True);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--build-receipt',type=Path,help='Exact-source successful build receipt or packaged BUILD.json for optional Go2 golden');parser.add_argument('--go2-python',type=Path,help='Optional installed DimOS Python: qualify embedded Go2 detector using a real frame through the installed host');args=parser.parse_args();asyncio.run(check(args.binary,args.output,args.go2_python,args.build_receipt))

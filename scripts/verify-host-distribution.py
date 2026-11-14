@@ -7,16 +7,24 @@ from pathlib import Path
 def run(command:list[str],env:dict[str,str],*,cwd:Path|None=None):
  print('+',' '.join(map(str,command)),flush=True);subprocess.run(command,env=env,cwd=cwd,check=True)
 def main():
- parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--artifacts',type=Path,required=True);parser.add_argument('--prefix',type=Path,required=True);parser.add_argument('--target-dir',type=Path,required=True);parser.add_argument('--binstall',type=Path);parser.add_argument('--brew',type=Path);parser.add_argument('--cases',nargs='+',choices=['native','pip','cargo','binstall','brew'],default=['native','pip','cargo','binstall','brew']);args=parser.parse_args()
+ parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--artifacts',type=Path,required=True);parser.add_argument('--prefix',type=Path,required=True);parser.add_argument('--target-dir',type=Path,required=True);parser.add_argument('--go2-python',type=Path,help='Optional absolute installed DimOS interpreter for embedded Go2 worker/native+pip smoke');parser.add_argument('--binstall',type=Path);parser.add_argument('--brew',type=Path);parser.add_argument('--cases',nargs='+',choices=['native','pip','cargo','binstall','brew'],default=['native','pip','cargo','binstall','brew']);args=parser.parse_args()
  out=args.artifacts.resolve();prefix=args.prefix.resolve();assert not prefix.exists(),'Use a fresh prefix; existing installations are never deleted';prefix.mkdir(parents=True);manifest=json.loads((out/'distribution-manifest.json').read_text());artifacts={}
  for record in manifest['artifacts']:
   file=out/record['file'];assert hashlib.sha256(file.read_bytes()).hexdigest()==record['sha256'],file;artifacts[file.name]=file
  native=next(p for p in artifacts.values()if p.name.endswith(manifest['target']+'.tar.gz'));source=next(p for p in artifacts.values()if p.name.endswith('-source.tar.gz'));wheel=next(p for p in artifacts.values()if p.suffix=='.whl');env=dict(os.environ,PIP_CONFIG_FILE=os.devnull,PIP_DISABLE_PIP_VERSION_CHECK='1',PIP_CACHE_DIR=str(prefix/'pip-cache'),CARGO_TARGET_DIR=str(args.target_dir.resolve()),SOURCE_DATE_EPOCH=str(manifest['source_date_epoch']));results=[];verifier=Path(__file__).with_name('verify-host-install.py')
+ if args.go2_python:
+  assert args.go2_python.is_absolute() and args.go2_python.is_file(),'Provide the existing absolute DimOS interpreter; it is never installed or upgraded by this verifier'
+  assert manifest['go2_detector_protocol']==1 and manifest['python_bundled'] is False
+  with tarfile.open(source) as archive:
+   embedded=archive.extractfile('server/crates/rerun-xr-server/src/go2_detector.py').read()
+   assert hashlib.sha256(embedded).hexdigest()==manifest['go2_detector_source_sha256'],'Published Go2 detector source identity differs'
  if manifest['target'].endswith('apple-darwin'):env['MACOSX_DEPLOYMENT_TARGET']=manifest.get('macos_deployment_target')or'11.0'
  def verify(case,binary):
   worker=binary.with_name('rerun-xr-audio-worker');assert worker.is_file(),'Installed sibling worker is missing'
   worker_hash=hashlib.sha256(worker.read_bytes()).hexdigest();assert case=='cargo'or worker_hash==manifest['audio_worker_sha256'],'Installed worker differs from admitted artifact'
-  actual_hash=hashlib.sha256(binary.read_bytes()).hexdigest();assert case=='cargo'or actual_hash==manifest['native_sha256'],'Installed prebuilt binary differs from the admitted artifact';destination=prefix/(case+'-verification.json');run([sys.executable,str(verifier),'--binary',str(binary),'--output',str(destination)],env);record=json.loads(destination.read_text());record['binary_sha256']=actual_hash;record['audio_worker_sha256']=worker_hash;results.append(record)
+  actual_hash=hashlib.sha256(binary.read_bytes()).hexdigest();assert case=='cargo'or actual_hash==manifest['native_sha256'],'Installed prebuilt binary differs from the admitted artifact';destination=prefix/(case+'-verification.json');run([sys.executable,str(verifier),'--binary',str(binary),'--output',str(destination)]+(['--go2-python',str(args.go2_python),'--build-receipt',str(prefix/'native/BUILD.json' if case=='native' else out/'native-build.json')]if args.go2_python else[]),env);record=json.loads(destination.read_text());record['binary_sha256']=actual_hash;record['audio_worker_sha256']=worker_hash
+  if args.go2_python:record['go2_detector_source_sha256']=manifest['go2_detector_source_sha256']
+  results.append(record)
  if'native'in args.cases:
   destination=prefix/'native';destination.mkdir()
   with tarfile.open(native)as tar:tar.extractall(destination,filter='data')

@@ -61,6 +61,8 @@ class Packaging(unittest.TestCase):
   required=list(build.QUALIFICATION_INPUTS)
   self.assertIn('packaging/host-install-tools.json',required)
   self.assertIn('tests/test_host_distribution.py',required)
+  for name in ['server/crates/rerun-xr-server/src/go2_detector.py','scripts/verify-go2-demo.py','tests/fixtures/go2-demo/camera.py','tests/fixtures/go2-demo/runtime.py','tests/test_go2_detector.py']:
+   self.assertIn(name,required)
   self.assertIn('.github/workflows/host-distribution.yml',required)
   for name in required:self.write(name,('original:'+name).encode())
   self.write('private-recordings/go2.rrd',b'private source is not a distribution input')

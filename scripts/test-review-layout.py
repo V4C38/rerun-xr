@@ -2,6 +2,7 @@
 """Synthetic metadata/provenance fixtures; never bind a real commit or render media."""
 import importlib.util
 import json
+import hashlib
 from pathlib import Path
 import tempfile
 import unittest
@@ -15,13 +16,20 @@ spec.loader.exec_module(review)
 class ReviewLayoutFixtures(unittest.TestCase):
     def setUp(self):
         self.temporary=tempfile.TemporaryDirectory()
-        self.root=Path(self.temporary.name)
+        self.root=Path(self.temporary.name).resolve()
         self.output=self.root/'review'
         self.output.mkdir()
         self.project=self.root/'project'
         self.source=self.project/'Assets/RerunXRUnityClient/Runtime/Fixture.cs'
         self.source.parent.mkdir(parents=True)
         self.source.write_text('// Synthetic identity fixture; no Unity execution.\n')
+        self.recorder=self.project/'Assets/RerunXRUnityClient/Editor'
+        self.recorder.mkdir(parents=True)
+        for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
+            for suffix in ('.cs','.cs.meta'):
+                (self.recorder/(name+suffix)).write_text('Synthetic recorder identity: '+name+suffix)
+        for suffix in ('.cs','.cs.meta'):
+            (self.source.parent/('PresentationTime'+suffix)).write_text('Synthetic presentation identity:'+suffix)
 
     def tearDown(self):
         self.temporary.cleanup()
@@ -42,11 +50,13 @@ class ReviewLayoutFixtures(unittest.TestCase):
             (metadata/name).write_text(json.dumps(identity))
         (metadata/names['runtime']).write_text(json.dumps(identity))
         value=dict(video_only=not apk,commit_bound=False,video_sha256=review.digest(self.output/names['video']),
-                   screenshots=[dict(file='01-launch.png',caption='Synthetic screenshot fixture')])
+                   screenshots=[dict(file='01-launch.png',caption='Synthetic screenshot fixture')],
+                   recorder_sources=review.walkthrough_recorder_identity(self.project))
         if short:value['capture_profile']='paced-complete-tutorial/1'
         if apk:
             package=self.root/'fixture.apk';package.write_bytes(b'synthetic APK identity fixture')
-            value.update(apk=str(package),apk_sha256=review.digest(package),runtime_code_matches_qualified_apk=True)
+            source_map=self.root/'qualified-source-identity.json';source_map.write_text(json.dumps({'files':{str(self.project/name):value for name,value in identity.items()}}))
+            value.update(apk=str(package),apk_sha256=review.digest(package),runtime_code_matches_qualified_apk=True,apk_source_identity=str(source_map),apk_source_identity_sha256=review.digest(source_map))
         (metadata/names['review']).write_text(json.dumps(value))
         proof=dict(result='passed',video_sha256=value['video_sha256'],speech_stem_sha256=review.digest(metadata/names['narration-stem.f32']),
                    capture_sha256=review.digest(metadata/names['capture.json']),narration_sha256=review.digest(metadata/names['narration.json']),
@@ -85,6 +95,42 @@ class ReviewLayoutFixtures(unittest.TestCase):
             review.ensure_tutorial_review(self.output,self.project)
             self.assertIn('--short',command.call_args.args[0])
             self.assertIn('--keep-staging',command.call_args.args[0])
+
+    def test_encoder_change_cannot_reuse_or_bind_a_recording_with_unchanged_runtime(self):
+        self.fixture();self.fixture(short=True)
+        original_runtime=review.runtime_identity(self.project)
+        for suffix in ('.cs','.cs.meta'):
+            source=self.recorder/('ReviewFrameEncoder'+suffix);original=source.read_bytes()
+            source.write_text('Changed encoder code or asset identity')
+            self.assertEqual(original_runtime,review.runtime_identity(self.project))
+            for short in (False,True):
+                with self.assertRaisesRegex(AssertionError,'Recorder sources differ'):
+                    review.load_review_for_binding(self.output,self.project,short)
+            source.write_bytes(original)
+
+    def test_apk_binding_requires_valid_narrow_editor_equivalence(self):
+        relative=review.EDITOR_CAPTURE_PATH
+        source=self.project/relative
+        old=b'before\nqualified Android getter\nafter\n'
+        current=b'before\n#if UNITY_EDITOR\nEditor getter\n#else\nqualified Android getter\n#endif\nafter\n'
+        source.write_bytes(current)
+        metadata=self.fixture(apk=True)
+        path=metadata/'review.json';value=json.loads(path.read_text())
+        source_map=Path(value['apk_source_identity']);qualified=json.loads(source_map.read_text())
+        qualified['files'][str(source)]=hashlib.sha256(old).hexdigest()
+        source_map.write_text(json.dumps(qualified));value['apk_source_identity_sha256']=review.digest(source_map)
+        path.write_text(json.dumps(value))
+        with self.assertRaisesRegex(AssertionError,'APK runtime differs'):
+            review.load_review_for_binding(self.output,self.project)
+        proof=dict(schema=1,path=relative,qualified_source_utf8=old.decode(),editor_source_utf8=current.decode(),
+            qualified_raw_sha256=hashlib.sha256(old).hexdigest(),editor_raw_sha256=review.digest(source),
+            android_source_sha256=hashlib.sha256(old).hexdigest(),android_byte_identical=True,
+            qualified_source_identity=str(source_map),qualified_source_identity_sha256=review.digest(source_map))
+        value['editor_capture_equivalence']=proof;path.write_text(json.dumps(value))
+        review.load_review_for_binding(self.output,self.project)
+        proof['path']='Assets/RerunXRUnityClient/Runtime/Fixture.cs';path.write_text(json.dumps(value))
+        with self.assertRaisesRegex(AssertionError,'equivalence scope'):
+            review.load_review_for_binding(self.output,self.project)
 
     def test_compact_capture_requires_all_stages_natural_motion_and_hidden_external_button(self):
         steps=list(review.REQUIRED_TUTORIAL_STEPS)
@@ -155,6 +201,20 @@ class ReviewLayoutFixtures(unittest.TestCase):
         package=Path(value['apk']);package.write_bytes(b'changed package')
         with self.assertRaisesRegex(AssertionError,'APK changed'):
             review.load_review_for_binding(self.output,self.project)
+
+    def test_binding_gate_rejects_changed_openxr_camera_enable_configuration(self):
+        settings=self.project/'Assets/XR/Settings/OpenXRPackageSettings.asset'
+        settings.parent.mkdir(parents=True)
+        settings.write_text('CameraCaptureFeature Android\nm_enabled: 1\nversion: 1.1.0\n')
+        asset_meta=Path(str(settings)+'.meta');asset_meta.write_text('guid: original-camera-settings-guid\n')
+        self.fixture(apk=True)
+        review.load_review_for_binding(self.output,self.project)
+        for path in (settings,asset_meta):
+            with self.subTest(source=path.name):
+                original=path.read_bytes();path.write_bytes(original+b' changed')
+                with self.assertRaisesRegex(AssertionError,'Runtime differs'):
+                    review.load_review_for_binding(self.output,self.project)
+                path.write_bytes(original)
 
     def test_new_screenshot_schema_and_audio_html_are_review_root_relative(self):
         image=review.screenshot_path(self.output,'01-launch.png');image.write_bytes(b'fixture')

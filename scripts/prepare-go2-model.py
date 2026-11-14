@@ -18,7 +18,7 @@ def pose(node):
     result[:3,:3]=[[cy*cp,cy*sp*sr-sy*cr,cy*sp*cr+sy*sr],[sy*cp,sy*sp*sr+cy*cr,sy*sp*cr-cy*sr],[-sp,cp*sr,cp*cr]];result[:3,3]=[x,y,z];return result
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--cache',type=Path,required=True);a=parser.parse_args();a.cache.mkdir(parents=True,exist_ok=True)
+    parser=argparse.ArgumentParser();parser.add_argument('--cache',type=Path,required=True);parser.add_argument('--outline-only',action='store_true');a=parser.parse_args();a.cache.mkdir(parents=True,exist_ok=True)
     provenance={}
     def source(path):
         f=a.cache/Path(path).name
@@ -37,6 +37,7 @@ def main():
         if not progressed:raise ValueError('Disconnected URDF')
     cache={};triangles=[];colors=[]
     for link in urdf.findall('link'):
+        if a.outline_only and link.get('name')!='base':continue
         for visual in link.findall('visual'):
             mesh=visual.find('geometry/mesh')
             if mesh is None:continue
@@ -59,9 +60,9 @@ def main():
                 v=tri.reshape(-1,3)@transform[:3,:3].T+transform[:3,3]
                 # Cluster vertices at 3 mm, retaining connected triangles and materials.
                 cells=np.round(v/.003).astype(np.int32);_,inverse=np.unique(cells,axis=0,return_inverse=True);counts=np.bincount(inverse);merged=np.column_stack([np.bincount(inverse,weights=v[:,i])/counts for i in range(3)]);idx=inverse.reshape(-1,3);idx=idx[(idx[:,0]!=idx[:,1])&(idx[:,1]!=idx[:,2])&(idx[:,0]!=idx[:,2])];tri=merged[idx];normal=np.cross(tri[:,1]-tri[:,0],tri[:,2]-tri[:,0]);normal/=np.maximum(np.linalg.norm(normal,axis=1)[:,None],1e-9);shade=.4+.6*np.maximum(0,normal@np.array([-.3,-.4,.866]));rgb=np.maximum(.1,np.sqrt(np.array(color[:3])))*shade[:,None];triangles.append(tri);colors.append(np.repeat(np.column_stack([rgb,np.ones(len(tri))]),3,axis=0))
-    tri=np.vstack(triangles);v=tri.reshape(-1,3);v=v[:,[1,2,0]];v[:,0]*=-1;floor=v[:,1].min();v[:,1]-=floor;c=(np.clip(np.vstack(colors),0,1)*255).astype('u1');indices=np.arange(len(v),dtype='<u4');assert len(v)<600000
-    out=Path('clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand');data=struct.pack('<IIII',0x31525854,1,len(v),len(indices))+v.astype('<f4').tobytes()+c.tobytes()+indices.tobytes();(out/'Go2Robot.bytes').write_bytes(data);(out/'Go2Robot-LICENSE.txt').write_bytes(license)
+    tri=np.vstack(triangles);v=tri.reshape(-1,3);v=v[:,[1,2,0]];v[:,0]*=-1;floor=0 if a.outline_only else v[:,1].min();v[:,1]-=floor;c=(np.clip(np.vstack(colors),0,1)*255).astype('u1');indices=np.arange(len(v),dtype='<u4');indices=indices.reshape(-1,3)[:,[0,2,1]].reshape(-1) if a.outline_only else indices;assert len(v)<600000
+    out=Path('clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Brand');data=struct.pack('<IIII',0x31525854,1,len(v),len(indices))+v.astype('<f4').tobytes()+c.tobytes()+indices.tobytes();name='Go2Torso' if a.outline_only else 'Go2Robot';(out/(name+'.bytes')).write_bytes(data);(out/(name+'-LICENSE.txt')).write_bytes(license)
     # Sensor positions in original base coordinates; camera and LiDAR are on the front head assembly.
     sensors={'LiDAR':[0,float(transforms['Head_lower'][2,3]-floor),float(transforms['Head_lower'][0,3])],'Camera':[float(-transforms['front_camera'][1,3]),float(transforms['front_camera'][2,3]-floor),float(transforms['front_camera'][0,3])]}
-    (out/'Go2Robot-provenance.json').write_text(json.dumps({'repository':'https://github.com/unitreerobotics/unitree_ros','revision':REV,'source_sha256':provenance,'vertices':len(v),'triangles':len(indices)//3,'units':'metres','presentation':'URDF standing pose; 3mm vertex clustering; baked diffuse material/light','sensor_positions':sensors,'output_sha256':hashlib.sha256(data).hexdigest()},indent=2)+'\n');print(len(v),'vertices',len(data),'bytes',v.min(0),v.max(0))
+    (out/(name+'-provenance.json')).write_text(json.dumps({'repository':'https://github.com/unitreerobotics/unitree_ros','revision':REV,'source_sha256':provenance,'vertices':len(v),'triangles':len(indices)//3,'units':'metres','presentation':'URDF base link torso and integrated head; base origin preserved; RDF Unity axes' if a.outline_only else 'URDF standing pose; 3mm vertex clustering; baked diffuse material/light','sensor_positions':sensors,'output_sha256':hashlib.sha256(data).hexdigest()},indent=2)+'\n');print(len(v),'vertices',len(data),'bytes',v.min(0),v.max(0))
 if __name__=='__main__':main()

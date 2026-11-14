@@ -7,12 +7,12 @@
       "playback_package": "standalone/ui-usability-20261024/go2-moving",
       "binding": {
         "source_sha256": "af59ac216a820b432b93da307af4f2dd20c76c39df3d6455ebe8d271b2f00864",
-        "replay_manifest_sha256": "62d113b7fe895768434015c9fcbe43d8fb6ab9fee5a2c7f44bd964428ae1a826",
+        "replay_manifest_sha256": "f71df9f5753bb7baebcac4746cb1807907eec6b1da610f944a6b55d2043038c2",
         "store_id": "Recording:dimos:4f8fe84a2b9f4af4a73c449977ab3511"
       },
-      "semantic_revision": "6c271358ddd372fe901678fb671976999d48461b718a21dd664aaa1318cfbee4",
-      "sha256": "cf9d07ca6e4ab798ccd259f51e46ad674a7c81cfa3e9d7a6b5d6b98343f1f0ac",
-      "bytes": 1092184
+      "semantic_revision": "14aca1dab23f8f82e58880d1bc391fbfc57a266d4c24ec1c269bd9bbcbef7ad1",
+      "sha256": "e49b0e08ad7df04433094a7de5f3df407b9430cb6ad0deb4793f9346b07d943d",
+      "bytes": 1092197
     },
     {
       "example_id": "arkit-scenes",
@@ -20,12 +20,12 @@
       "playback_package": "standalone/ui-usability-20261024/arkit-scenes",
       "binding": {
         "source_sha256": "3460e6d41abaf6f65800d93b99cd9c78f86256f66a4a124acaa9c3275f9222a0",
-        "replay_manifest_sha256": "4b66b8360abf14ea1127758518ef0ec0b599964ad7720c554985e53981fc3204",
+        "replay_manifest_sha256": "b87cee04ba4ac31d4591b3053810b0bab2c648945cb8694dffa48ba5ce62909b",
         "store_id": "Recording:rerun_example_arkit_scenes:d454ea3a0cf148439557dbf564bbf45e"
       },
-      "semantic_revision": "6533e3e73385e1d6216c7dff742be7bf7f91973da0fbb95540fed313d512013d",
-      "sha256": "7031bac304c3465b78c65964a6753988dc875e4517f91dafab194451aa7e550b",
-      "bytes": 316536
+      "semantic_revision": "bc495f1deadd1508a0ab5d03afb6647c082403276063bc49422fd7ef4eaf3614",
+      "sha256": "94051409bb0790c3450b3adf322ed286de00e6341e6abd7429ce0e143a81544b",
+      "bytes": 316549
     },
     {
       "example_id": "urdf",
@@ -33,12 +33,12 @@
       "playback_package": "standalone/ui-usability-20261024/urdf",
       "binding": {
         "source_sha256": "8dd5357c769256f3090ff783556ff3177192c2a529d179277b03efc46726859d",
-        "replay_manifest_sha256": "058f6cf02a1f37514103e8b14b38cd5dae5797dcb71acd65ee13fefe87559c0c",
+        "replay_manifest_sha256": "bb151b569ec7dd6a709dcde02815bd3a00c8da4cd9bc908070da1f2ee8393cef",
         "store_id": "Recording:rerun_example_animated_urdf:d059f2190a624690b9fb647706970b81"
       },
-      "semantic_revision": "00844fa17d718e0153108645038fd3c6e26f64c489cbe2374285f657ec641c1d",
-      "sha256": "b46e828cfe319550866218ff4e3a6c443373a2bfbfe42acb0771d38a5714edec",
-      "bytes": 107453
+      "semantic_revision": "e54ce01837d3b0138bf48053458145e5c7f9b9c53d7a466a83e2a31f6e97a3d6",
+      "sha256": "5089f31315be3093a55839da806a66cf1ee611de805b2efbf6b6975d10488648",
+      "bytes": 97812
     },
     {
       "example_id": "dicom-mri",

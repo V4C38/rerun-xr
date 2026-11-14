@@ -29,3 +29,7 @@ The headset displays the recording as a movable spatial workspace. A companion h
 <p align="center"><sub>Unity runtime captures.</sub></p>
 
 [Setup and development](docs/DEVELOPMENT.md) · [Architecture](docs/ARCHITECTURE.md) · [Host connection](docs/CONNECTIVITY.md)
+
+The `go2-demo-video` branch also includes a [live Go2 showcase](docs/go2-demo/README.md)
+that attaches to the normal dimos-ar launcher, with stationary robot detection
+and explicit destination confirmation.

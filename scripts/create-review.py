@@ -46,10 +46,54 @@ def digest(path):
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
+def go2_qualification(path):
+    """Bind the showcase recording to the actual qualified host, detector and fixture."""
+    value=json.loads(Path(path).read_text())
+    assert value.get('result')=='passed' and value.get('final_qualification') is True and value.get('host_tested') and value.get('actual_unchanged_armodule'), 'Go2 review needs a passed actual-ARModule/final-host proof'
+    required={'production_tls_qr_bootstrap_pinned_identity','camera_authenticated_worker_actual_tag_raster','continuous_stationary_camera_qualification_has_no_window_flicker','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer',
+              'canonical_stop_latch_rotates_identity','latched_navigation_admission_rejected','resume_waits_for_native_recovery_acknowledgement','stale_resume_epoch_and_stop_identity_rejected','competing_resume_releases_latch_without_replaying_motion','explicit_stop_resume_uses_current_canonical_identity','hidden_workspace_reacquires_before_explicit_resume','resume_never_replays_prior_motion',
+              'host_confirm_exactly_once_native_effective_destination','bounded_pose_stream_skew_preserves_binding_and_terminal_outcome','fresh_post_completion_reacquisition','room_robot_pose_changes_with_native_motion','passive_xr_viewer_disconnect_does_not_stop_foreign_owned_goal',
+              'passive_xr_source_intents_preserve_foreign_owned_goal','owned_seek_stops_motion_once_without_goal_replay','frozen_draft_source_view_change_retires_lease_without_motion',
+              'foreign_planning_draft_heartbeat_expiry_preserves_owned_motion','foreign_planning_draft_source_view_retirement_preserves_owned_motion','foreign_planning_draft_ar_control_reconnect_preserves_owned_motion',
+              'owned_adjusted_goal_ar_control_loss_stops_with_observer_retained','ordered_distinct_foreign_committed_replacement_protected',
+              'foreign_committed_goal_survives_draft_source_generation_retirement','superseded_owner_ar_control_reconnect_never_stops_replacement',
+              'passive_owned_retire_preserves_foreign_motion','frozen_draft_owned_retire_releases_lease_without_stopping_foreign_motion',
+              'owned_workspace_sync_preserves_foreign_motion','invalid_workspace_stop_scope_rejected_without_effect','explicit_default_workspace_hide_stops_foreign_goal'}
+    assert required<=set(value.get('cases',[])), 'Go2 review qualification is incomplete'
+    assert value.get('cycles',0)>=20, 'Go2 review needs at least20 native/camera journeys'
+    assert value.get('physical_robot_connected') is False, 'Software review must explicitly identify its synthetic native fixture'
+    inputs=value.get('inputs',{})
+    assert len(inputs)>=6, 'Go2 source/host/config/worker provenance is incomplete'
+    for name,expected in inputs.items():
+        source=Path(name)
+        assert source.is_absolute() and source.is_file() and digest(source)==expected, 'Go2 qualified input changed: '+name
+    return value
+
+
+def go2_screenshots(output, stage, frames):
+    """Select actual rendered states; never substitute a pose mockup for the camera journey."""
+    from PIL import Image
+    selected=[]
+    for name,kind,phase,caption in [
+        ('13-go2-stationary-outline.png','outline',None,'Fresh stationary Go2 outline; Unity rendering with a calibrated synthetic camera fixture'),
+        ('14-go2-confirm.png','confirm','Frozen','Frozen costmap destination with explicit Confirm and Cancel'),
+        ('15-go2-executing.png','moving','Executing','Confirmed navigation; robot outline suppressed during motion'),
+        ('16-go2-reacquired.png','reacquired',None,'Fresh visual reacquisition after confirmed stopping')]:
+        candidates=[f for f in frames if f.get('go2_demo_stage')==kind and (phase is None or f.get('go2_phase')==phase)
+                    and (kind not in {'outline','reacquired'} or f.get('go2_outline_eligible') is True)
+                    and (stage/'frames'/f['file']).is_file()]
+        assert candidates, 'Go2 review rendered state missing: '+kind
+        frame=candidates[min(len(candidates)-1,int(len(candidates)*.7))]
+        with Image.open(stage/'frames'/frame['file']) as source:source.save(screenshot_path(output,name))
+        selected.append((name,caption))
+    return selected
+
+
 def runtime_identity(project):
     roots = [project / 'Assets/RerunXRUnityClient' / name for name in ('Runtime', 'Resources', 'Shaders')]
     roots.append(project / 'Packages/com.rerunxr.client/Runtime')
     roots.append(project / 'Assets/Plugins/Android/RerunXRSpeech.androidlib')
+    roots.append(project / 'Assets/XR/Settings')
     files = [p for root in roots for p in root.rglob('*') if p.is_file()]
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = project / 'Assets/Plugins/Android' / name
@@ -58,11 +102,135 @@ def runtime_identity(project):
     return {str(p.relative_to(project)): digest(p) for p in sorted(set(files))}
 
 
-def assert_qualified_runtime(project, identity, qualified):
+def walkthrough_recorder_identity(project):
+    """Bind capture behavior separately from the runtime shipped in the APK."""
+    project=Path(project)
+    identity={}
+    for name in ('ReviewWalkthroughCapture','ReviewFrameEncoder','ReviewCaptureClock','ReviewNarrationAudit','PreferenceVerificationScope'):
+        for suffix in ('.cs','.cs.meta'):
+            relative='Assets/RerunXRUnityClient/Editor/'+name+suffix
+            path=project/relative
+            assert path.is_file(), 'Walkthrough recorder source input missing: '+relative
+            identity[relative]=digest(path)
+    for suffix in ('.cs','.cs.meta'):
+        relative='Assets/RerunXRUnityClient/Runtime/PresentationTime'+suffix
+        path=project/relative
+        assert path.is_file(), 'Walkthrough recorder source input missing: '+relative
+        identity[relative]=digest(path)
+    return dict(sorted(identity.items()))
+
+
+def go2_live_identity(project,entry='RerunXR.Spikes.Editor.Go2LiveVerification.Run'):
+    """Exact production runtime and live driver inputs, excluding SDK caches and unrelated scripts."""
+    project=Path(project)
+    identity=runtime_identity(project)
+    name=entry.split('.')[-2]
+    assert name in {'Go2LiveVerification','ReviewWalkthroughCapture'}, 'Unsupported Go2 live proof entrypoint'
+    required=[
+        'Assets/RerunXRUnityClient/Replay.unity',
+        'Assets/RerunXRUnityClient/Editor/'+name+'.cs',
+        'Assets/RerunXRUnityClient/Editor/Go2DemoReviewSequence.cs',
+        'Assets/RerunXRUnityClient/Editor/PreferenceVerificationScope.cs',
+        'Assets/RerunXRUnityClient/Editor/WalkingSkeletonBuild.cs',
+        'Packages/manifest.json','Packages/packages-lock.json','Packages/com.rerunxr.client/package.json',
+        'ProjectSettings/ProjectSettings.asset','ProjectSettings/GraphicsSettings.asset',
+        'ProjectSettings/QualitySettings.asset','ProjectSettings/TimeManager.asset',
+    ]
+    if name=='ReviewWalkthroughCapture':identity.update(walkthrough_recorder_identity(project))
+    for relative in required:
+        path=project/relative
+        assert path.is_file(), 'Go2 live source input missing: '+relative
+        identity[relative]=digest(path)
+        if path.with_suffix(path.suffix+'.meta').is_file():identity[relative+'.meta']=digest(path.with_suffix(path.suffix+'.meta'))
+    for directory in ['Assets/RerunXRUnityClient/Settings','Assets/Plugins/macOS']:
+        for path in (project/directory).rglob('*'):
+            if path.is_file():identity[str(path.relative_to(project))]=digest(path)
+    return dict(sorted(identity.items()))
+
+
+def bind_go2_live_proof(project,before,proof_path,entry='RerunXR.Spikes.Editor.Go2LiveVerification.Run'):
+    after=go2_live_identity(project,entry)
+    assert before==after, 'Production Unity source changed during the Go2 live journey'
+    proof_path=Path(proof_path)
+    proof=json.loads(proof_path.read_text())
+    assert proof.get('result')=='passed' and proof.get('go2_demo_completed') is True, 'Go2 live journey is incomplete'
+    journey=proof.get('go2_demo_proof') if entry.endswith('ReviewWalkthroughCapture.Run') else proof.get('proof')
+    assert isinstance(journey,dict) and journey.get('moving_camera_oracle') is True, 'Live proof omitted moved-robot camera placement verification'
+    if entry.endswith('Go2LiveVerification.Run'):
+        assert proof.get('actual_pinned_host_camera_worker_path') is True and proof.get('production_rendering') is True, 'Live proof did not use the production pinned camera/rendering path'
+        assert proof.get('physical_headset_verified') is False, 'Unity software evidence must identify its runtime'
+    return {'entry':entry,'runtime_source_files':before,
+            'runtime_source_identity_sha256':hashlib.sha256(json.dumps(before,sort_keys=True,separators=(',',':')).encode()).hexdigest(),
+            'proof':str(proof_path.resolve()),'proof_sha256':digest(proof_path),'physical_headset_verified':False}
+
+
+EDITOR_CAPTURE_PATH='Assets/RerunXRUnityClient/Runtime/PresentationTime.cs'
+
+
+def android_capture_source(raw):
+    """Remove exactly one literal Editor-only branch; reject every other directive."""
+    markers=(b'#if UNITY_EDITOR\n',b'#else\n',b'#endif\n')
+    lines=raw.splitlines(keepends=True)
+    directives=[line for line in lines if line.lstrip().startswith(b'#')]
+    assert directives==list(markers), 'Editor capture equivalence requires exactly one literal balanced UNITY_EDITOR block'
+    first=lines.index(markers[0]); otherwise=lines.index(markers[1]); last=lines.index(markers[2])
+    assert first<otherwise<last, 'Editor capture directives are out of order'
+    assert otherwise>first+1 and last>otherwise+1, 'Editor capture branches must be nonempty'
+    return b''.join(lines[:first]+lines[otherwise+1:last]+lines[last+1:])
+
+
+def validate_editor_capture_equivalence(project,proof,qualified=None):
+    """A one-file Android-equivalence receipt never relaxes another source check."""
+    project=Path(project)
+    assert proof.get('schema')==1 and proof.get('path')==EDITOR_CAPTURE_PATH, 'Invalid Editor capture equivalence scope'
+    baseline=proof['qualified_source_utf8'].encode('utf-8'); current=proof['editor_source_utf8'].encode('utf-8')
+    assert hashlib.sha256(baseline).hexdigest()==proof['qualified_raw_sha256'], 'Editor capture baseline hash differs'
+    assert hashlib.sha256(current).hexdigest()==proof['editor_raw_sha256'], 'Editor capture current hash differs'
+    assert (project/EDITOR_CAPTURE_PATH).read_bytes()==current, 'Editor capture runtime source changed'
+    source_map=Path(proof['qualified_source_identity'])
+    assert source_map.is_file() and digest(source_map)==proof['qualified_source_identity_sha256'], 'Qualified source identity changed'
+    actual={str(Path(name).resolve()):value for name,value in json.loads(source_map.read_text())['files'].items()}
+    if qualified is not None:assert actual==qualified, 'Editor capture qualification map differs'
+    assert actual.get(str(project/EDITOR_CAPTURE_PATH))==proof['qualified_raw_sha256'], 'Editor capture baseline was not APK-qualified'
+    processed=android_capture_source(current)
+    assert processed==baseline, 'Android capture source differs from the APK-qualified bytes'
+    assert hashlib.sha256(processed).hexdigest()==proof['android_source_sha256'], 'Android capture equivalence hash differs'
+    assert proof.get('android_byte_identical') is True, 'Android source equivalence was not established'
+    return proof
+
+
+def create_editor_capture_equivalence(project,source_map):
+    """Recover only the Git HEAD source whose bytes match the saved APK qualification."""
+    project=Path(project).resolve(); source_map=Path(source_map).resolve()
+    repo=Path(subprocess.check_output(['git','rev-parse','--show-toplevel'],text=True).strip()).resolve()
+    relative=str((project/EDITOR_CAPTURE_PATH).relative_to(repo))
+    baseline=subprocess.check_output(['git','show','HEAD:'+relative])
+    current=(project/EDITOR_CAPTURE_PATH).read_bytes()
+    proof=dict(schema=1,path=EDITOR_CAPTURE_PATH,qualified_source_utf8=baseline.decode('utf-8'),
+        editor_source_utf8=current.decode('utf-8'),qualified_raw_sha256=hashlib.sha256(baseline).hexdigest(),
+        editor_raw_sha256=hashlib.sha256(current).hexdigest(),android_source_sha256=hashlib.sha256(android_capture_source(current)).hexdigest(),
+        android_byte_identical=True,qualified_source_identity=str(source_map),qualified_source_identity_sha256=digest(source_map),
+        baseline_origin='git HEAD, admitted only by the existing APK-qualified source hash',
+        baseline_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip())
+    return validate_editor_capture_equivalence(project,proof)
+
+
+def assert_qualified_runtime(project, identity, qualified, editor_equivalence=None):
+    accepted=False
     for relative,value in identity.items():
         path=project/relative
-        if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'} or 'Resources' in path.parts or relative.startswith('Assets/Plugins/Android/'):
-            assert qualified.get(str(path))==value, f'APK runtime differs: {relative}'
+        if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'} or 'Resources' in path.parts or relative.startswith(('Assets/Plugins/Android/','Assets/XR/Settings/')):
+            if qualified.get(str(path))!=value and relative==EDITOR_CAPTURE_PATH and editor_equivalence is not None:
+                validate_editor_capture_equivalence(project,editor_equivalence,qualified)
+                assert editor_equivalence['editor_raw_sha256']==value, 'Editor capture identity differs'
+                accepted=True
+            else:assert qualified.get(str(path))==value, f'APK runtime differs: {relative}'
+    return editor_equivalence if accepted else None
+
+
+def audit_editor_capture_equivalence(project,audit):
+    path=Path(audit)/'editor-capture-equivalence.json'
+    return validate_editor_capture_equivalence(project,json.loads(path.read_text())) if path.is_file() else None
 
 
 def review_meta_path(output, name, *, write=False):
@@ -161,11 +329,20 @@ def load_review_for_binding(output, project, short=False):
     names=review_names(short)
     review=json.loads(review_meta_path(output,names['review']).read_text())
     if short:assert review.get('capture_profile')=='paced-complete-tutorial/1', 'Tutorial must use the current paced complete capture profile'
+    if review.get('go2_qualification'):go2_qualification(review_meta_path(output,review['go2_qualification']))
     assert review.get('video_only') or review.get('runtime_code_matches_qualified_apk') is True, 'APK qualification is required for APK review builds'
     name=names['runtime'] if short or review.get('video_only') else 'qualified-runtime.json'
     expected=json.loads(review_meta_path(output,name).read_text())
     assert runtime_identity(project)==expected, 'Runtime differs from the inspected walkthrough'
+    assert review.get('recorder_sources')==walkthrough_recorder_identity(project), 'Recorder sources differ from the inspected walkthrough; record the walkthrough again'
+    if review.get('editor_capture_equivalence'):
+        validate_editor_capture_equivalence(project,review['editor_capture_equivalence'])
     if not review.get('video_only'):
+        if EDITOR_CAPTURE_PATH in expected:
+            qualified_source=Path(review['apk_source_identity'])
+            assert digest(qualified_source)==review['apk_source_identity_sha256'], 'APK source qualification changed after capture'
+            qualified={str(Path(name).resolve()):value for name,value in json.loads(qualified_source.read_text())['files'].items()}
+            assert_qualified_runtime(project,expected,qualified,review.get('editor_capture_equivalence'))
         assert digest(Path(review['apk']))==review['apk_sha256'], 'Qualified APK changed after capture'
     assert digest(output/names['video'])==review['video_sha256'], 'Walkthrough changed after capture'
     narration=json.loads(review_meta_path(output,names['narration-verification.json']).read_text())
@@ -238,6 +415,7 @@ def remove_old_review(output, screenshots, video_only):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--go2-evidence',type=Path,help='Passed final-host showcase proof; append its live production Unity journey')
     parser.add_argument('--language',choices=['en','zh-Hans'],default='en',help='Language for UI, authored narration and assistant replies')
     parser.add_argument('--associate-apk',action='store_true',help='Attach the qualified APK to existing unchanged video-only media without re-recording')
     parser.add_argument('--bind-commit',action='store_true',help='Bind inspected pre-commit media to the final unchanged source commit')
@@ -246,6 +424,8 @@ def main():
     parser.add_argument('--reuse-capture',action='store_true',help='Finalize the unchanged, already captured runtime after a media packaging retry')
     parser.add_argument('--keep-staging',action='store_true',help='Keep raw frames until the encoded video is visually inspected')
     args = parser.parse_args()
+    go2_evidence=go2_qualification(args.go2_evidence) if args.go2_evidence else None
+    if go2_evidence and not os.environ.get('RERUN_XR_GO2_REVIEW_CODE'):parser.error('Run --go2-evidence through verify-go2-demo.py --review with its owned live host')
     if args.short and not args.video_only:parser.error("--short requires --video-only; it does not build an APK")
     subprocess.run([sys.executable,'scripts/prepare-authored-narration.py','--verify'],check=True)
     development = Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
@@ -261,15 +441,16 @@ def main():
         audit=builds/'ui-audit';apk=audit/'android/audio/rerun-xr-replay.apk';qualification=json.loads((audit/'bundled-apk.json').read_text())
         assert qualification['result']=='passed' and digest(apk)==qualification['apk_sha256'],'APK qualification changed'
         qualified={str(Path(name).resolve()):value for name,value in json.loads((audit/'source-identity.json').read_text())['files'].items()}
-        assert_qualified_runtime(project,captured,qualified)
-        review.update(video_only=False,apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True)
+        editor_equivalence=assert_qualified_runtime(project,captured,qualified,audit_editor_capture_equivalence(project,audit))
+        if editor_equivalence:review['editor_capture_equivalence']=editor_equivalence
+        review.update(video_only=False,apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True,apk_source_identity=str(audit/'source-identity.json'),apk_source_identity_sha256=digest(audit/'source-identity.json'))
         if not args.short:write_review_json(output,'qualified-runtime.json',captured)
         write_review_json(output,names['review'],review);write_review_index(output)
         print(json.dumps({'apk':str(apk),'existing_video_preserved':True,'runtime_matches':True},indent=2));return 0
     if args.bind_commit:
         project=Path('clients/unity').resolve()
         review=load_review_for_binding(output,project,args.short)
-        paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']+['clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib','clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar.meta']
+        paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']+['clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib','clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar.meta','clients/unity/Assets/XR/Settings']
         assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
         review['commit']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
         commit_time=int(subprocess.check_output(['git','show','-s','--format=%ct','HEAD'],text=True))
@@ -293,13 +474,15 @@ def main():
     stage.mkdir(exist_ok=args.reuse_capture)
     project = Path('clients/unity').resolve()
     original_runtime = runtime_identity(project)
+    original_recorder = walkthrough_recorder_identity(project)
     audit = builds / 'ui-audit'
     apk = audit / 'android/audio/rerun-xr-replay.apk'
+    editor_equivalence=audit_editor_capture_equivalence(project,audit)
     if not args.video_only:
         qualification = json.loads((audit / 'bundled-apk.json').read_text())
         assert qualification['result'] == 'passed' and digest(apk) == qualification['apk_sha256']
         qualified = {str(Path(name).resolve()): value for name, value in json.loads((audit / 'source-identity.json').read_text())['files'].items()}
-        assert_qualified_runtime(project,original_runtime,qualified)
+        editor_equivalence=assert_qualified_runtime(project,original_runtime,qualified,editor_equivalence)
     configuration = json.loads((Path.home() / '.config/rerun-xr/workspace.json').read_text())
     editor = development / 'Applications/Unity' / configuration['unity_version'] / 'Unity.app/Contents/MacOS/Unity'
     spec = importlib.util.spec_from_file_location('review_source_snapshot', 'scripts/verify-image-owners.py')
@@ -307,8 +490,11 @@ def main():
     spec.loader.exec_module(helper)
     if not args.reuse_capture:
         (stage/'runtime-identity.json').write_text(json.dumps(original_runtime,indent=2)+'\n')
+        (stage/'recorder-identity.json').write_text(json.dumps(original_recorder,indent=2)+'\n')
         inventory = helper.snapshot(project, stage / 'source-backup')
         environment = dict(os.environ, RERUN_XR_REVIEW_CAPTURE=str(stage), RERUN_XR_UI_LANGUAGE=args.language)
+        if go2_evidence and not args.short:environment['RERUN_XR_GO2_REVIEW']='1'
+        else:environment.pop('RERUN_XR_GO2_REVIEW',None)
         environment.pop('RERUN_XR_NATURAL_PLAYTHROUGH',None)
         if args.short:environment['RERUN_XR_SHORT_REVIEW']='1'
         else:environment.pop('RERUN_XR_SHORT_REVIEW',None)
@@ -319,13 +505,19 @@ def main():
         finally:
             restoration = helper.restore(project, stage / 'source-backup', inventory)
             write_review_json(output,names['source-restoration.json'],restoration)
-            if not restoration['original_files_preserved'] or runtime_identity(project) != original_runtime:
+            if not restoration['original_files_preserved'] or runtime_identity(project) != original_runtime or walkthrough_recorder_identity(project) != original_recorder:
                 raise RuntimeError('Review capture changed application sources; inspect the retained staging evidence')
     else:
         assert json.loads((stage/'runtime-identity.json').read_text())==original_runtime, 'Runtime differs from the retained capture staging'
+        assert json.loads((stage/'recorder-identity.json').read_text())==original_recorder, 'Recorder differs from the retained capture staging'
         assert json.loads(review_meta_path(output,names['source-restoration.json']).read_text())['original_files_preserved'], 'Previous capture source restoration failed'
     capture = json.loads((stage / 'capture.json').read_text())
     validate_tutorial_capture(capture,args.short)
+    if go2_evidence and not args.short:
+        assert capture.get('go2_demo_completed') is True, 'Go2 review must complete actual production input and calibrated camera journey'
+        assert any(chapter.get('title')=='Go2 live showcase' for chapter in capture['chapters']), 'Go2 review chapter missing'
+        assert go2_qualification(args.go2_evidence)==go2_evidence, 'Go2 inputs changed during review capture'
+        write_review_json(output,'go2-qualification.json',go2_evidence)
     frames = capture['frames']
     assert sum(f['step']=='Boot' for f in frames)>=100, 'Startup animation frames missing'
     assert all(abs(f['seconds']-i/30)<1e-6 for i,f in enumerate(frames)), 'Capture skipped a simulation frame'
@@ -357,6 +549,9 @@ def main():
     if args.video_only:
         review=dict(language=args.language,video_only=True,short_preview=args.short,tutorial_completed=capture['tutorial_completed'],tutorial_steps=capture['tutorial_steps'],normal_menu_completed=capture['normal_menu_completed'],created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),apk=None,apk_sha256=None,capture='Unity production rendering; scripted interactions; not headset footage',duration_seconds=round(total,2),frame_count=len(frames),chapters=chapters,video_sha256=digest(video),runtime_sources_unchanged=True,runtime_code_matches_qualified_apk=False)
         review.update(review_layout(output))
+        review['recorder_sources']=original_recorder
+        if editor_equivalence:review['editor_capture_equivalence']=editor_equivalence
+        if go2_evidence and not args.short:review['go2_qualification']='go2-qualification.json'
         review.update(video_file=names['video'],runtime_metadata=names['runtime'],capture_profile='paced-complete-tutorial/1' if args.short else 'extended-review/1')
         if tutorial is not None:review['tutorial_video_sha256']=tutorial['video_sha256']
         write_review_json(output,names['runtime'],original_runtime);write_review_json(output,names['review'],review)
@@ -376,6 +571,7 @@ def main():
         if not args.short:
             for name,source in [('05-readme.png','go2-readme.png'),('06-graph.png','go2-graph.png'),('07-entities.png','recorded-entities.png')]:
                 shutil.copy2(audit/'onboarding'/source,screenshot_path(output,name));selected.append((name,name[3:-4]))
+        if go2_evidence and not args.short:selected.extend(go2_screenshots(output,stage,frames))
         review['screenshots']=[dict(file=screenshot_reference(name),caption=caption) for name,caption in selected]
         write_review_json(output,names['review'],review)
         for name in ['capture.log','capture.json']:shutil.copy2(stage/name,review_meta_path(output,names[name],write=True))
@@ -410,6 +606,7 @@ def main():
     assert menu_frames and settings_frames, 'Real menu review frames missing'
     for name,frame in [('04-main-menu.png',menu_frames[-1]),('06-settings.png',settings_frames[len(settings_frames)//2])]:
         with Image.open(stage/'frames'/frame['file']) as im:im.save(screenshot_path(output,name))
+    if go2_evidence:selected.extend((name,None,caption) for name,caption in go2_screenshots(output,stage,frames))
     apk = audit / 'android/audio/rerun-xr-replay.apk'
     qualification = json.loads((audit / 'bundled-apk.json').read_text())
     assert digest(apk) == qualification['apk_sha256']
@@ -420,6 +617,10 @@ def main():
                   chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, _, caption in selected],
                   video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Deferred until explicitly requested')
     review.update(review_layout(output))
+    review['recorder_sources']=original_recorder
+    review.update(apk_source_identity=str(audit/'source-identity.json'),apk_source_identity_sha256=digest(audit/'source-identity.json'))
+    if editor_equivalence:review['editor_capture_equivalence']=editor_equivalence
+    if go2_evidence:review['go2_qualification']='go2-qualification.json'
     review.update(video_file=names['video'],runtime_metadata='qualified-runtime.json',tutorial_video_sha256=tutorial['video_sha256'])
     write_review_json(output,'review.json',review)
     links = ''.join(f'<figure><a href="{screenshot_reference(name)}"><img src="{screenshot_reference(name)}" alt="{html.escape(caption)}"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name, _, caption in selected)

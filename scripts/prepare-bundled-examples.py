@@ -235,9 +235,39 @@ def assert_bounded_replay(package, manifest):
                 raise ValueError(f'{package}: re-encode with rerun-xr-prepare recheckpoint before bundling; reconstruction chain exceeds one delta')
 
 
+def pinned_companion(args, entry, package):
+    """Admit an existing immutable presentation and companion without modifying either."""
+    if getattr(args, 'semantic_mode', 'auto') == 'off':
+        raise ValueError('Pinned immutable bundling requires its verified semantic companion')
+    recipe = json.loads((args.repository/'assistant/semantic/bundled-local-inputs.json').read_text())
+    if recipe.get('format') != 'rerun-xr-bundled-local-inputs/1':
+        raise ValueError('Unsupported pinned local knowledge recipe')
+    expected = next(row for row in recipe['recordings'] if row['example_id'] == entry['id'])
+    if digest(package/'manifest.json') != expected['binding']['replay_manifest_sha256']:
+        raise ValueError('Immutable playback manifest differs from pinned recipe: ' + entry['id'])
+    sys.path.insert(0, str(args.repository))
+    from assistant.semantic import SemanticStore
+    builds = Path(os.environ['RERUN_XR_BUILDS'])
+    with SemanticStore(builds/expected['semantic_bundle'], package) as store:
+        if store._binding() != expected['binding'] or store.identity != expected['semantic_revision']:
+            raise ValueError('Immutable semantic companion differs from pinned recipe: ' + entry['id'])
+        if not store.manifest.get('source_verified'):
+            raise ValueError('Immutable semantic companion lacks original-source verification: ' + entry['id'])
+        return dict(semantic_manifest_sha256=store.identity,
+                    semantic_status=store.manifest['semantic_status'],
+                    semantic_profile=store.manifest['profile'],
+                    semantic_transport='paired_host',
+                    semantic_source_verified=store.manifest['source_verified'])
+
 def bundle(args):
-    subprocess.run([sys.executable,str(args.repository/"scripts/prepare-example-fit.py"),"--packages",str(args.output)],check=True)
-    attach_arkit_presentation(args)
+    pinned = {}
+    if getattr(args, 'preserve_package_presentation', False):
+        # Verify every binding before creating an archive. Shared packages remain read-only.
+        for entry in EXAMPLES:
+            pinned[entry['id']] = pinned_companion(args, entry, args.output/entry.get('package',entry['id']))
+    else:
+        subprocess.run([sys.executable,str(args.repository/"scripts/prepare-example-fit.py"),"--packages",str(args.output)],check=True)
+        attach_arkit_presentation(args)
     resources = args.repository / 'clients/unity/Assets/RerunXRUnityClient/Resources/RerunXR/Examples'
     archives = args.repository / 'clients/unity/Assets/StreamingAssets/RerunXRExamples'
     for path in (resources, archives):
@@ -253,7 +283,7 @@ def bundle(args):
         assert_bounded_replay(package, manifest)
         # Fit and authored ARKit presentation can change the playback manifest;
         # prepare after those changes rather than publishing a stale binding.
-        semantic = prepare_semantic_companion(args, entry, package)
+        semantic = pinned[entry['id']] if pinned else prepare_semantic_companion(args, entry, package)
         if manifest['source_sha256'] != entry['sha256']:
             raise ValueError('Prepared example came from a different original: ' + entry['id'])
         if entry['id'] == 'dicom-mri' and 'large_volume_f16' not in manifest['required_features']:
@@ -368,6 +398,7 @@ def main():
     parser.add_argument('--output', type=Path, default=root / 'standalone/ui-usability-20261024')
     parser.add_argument('--datasets', type=Path, default=Path(os.environ.get('RERUN_XR_DATASETS', '/Volumes/M2_EXT_1/Development/Datasets')))
     parser.add_argument('--semantic-mode', choices=('auto', 'off'), default='auto', help='Prepare source-bound semantic companions during prepare/bundle; off is an explicit diagnostic bypass')
+    parser.add_argument('--preserve-package-presentation', action='store_true', help='Bundle only exact recipe-pinned playback/semantic inputs without modifying shared presentations or generating companions')
     parser.add_argument('--cache', type=Path, default=root / 'standalone/host-verification-cache')
     parser.add_argument('--preparer', type=Path, default=Path(os.environ.get('CARGO_TARGET_DIR', str(root / 'cargo'))) / 'debug/rerun-xr-prepare')
     parser.add_argument('--only', choices=[entry['id'] for entry in EXAMPLES])

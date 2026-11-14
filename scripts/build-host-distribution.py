@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build private, reproducible host archives/wheels without publishing or global installs."""
 from __future__ import annotations
-import argparse,gzip,hashlib,io,json,os,platform,shutil,subprocess,sys,tarfile,tempfile,tomllib,zipfile
+import argparse,gzip,hashlib,importlib.util,io,json,os,platform,shutil,subprocess,sys,tarfile,tempfile,tomllib,zipfile
 from pathlib import Path
 
 # Rust source targets live in src/bin; never classify source names as build output.
@@ -24,6 +24,8 @@ QUALIFICATION_INPUTS=(
  'pyproject.toml','assistant/__init__.py','assistant/broker.py','assistant/errors.py',
  'assistant/queries.py','assistant/semantic/bundle.py',
  'server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs',
+ 'server/crates/rerun-xr-server/src/go2_detector.py','scripts/verify-go2-demo.py','scripts/qualified-native-build.py',
+ 'tests/fixtures/go2-demo/runtime.py','tests/fixtures/go2-demo/camera.py','tests/test_go2_detector.py','tests/test_native_build_receipt.py',
  'scripts/verify-host-distribution.py','scripts/verify-host-install.py','scripts/verify-host-recording.py',
  'scripts/verify-host-public-source.py','scripts/prepare-host-binstall.py','scripts/prepare-isolated-homebrew.py',
  'tests/fixtures/host-distribution/audio-worker.wav','tests/fixtures/host-distribution/audio-worker.json',
@@ -42,7 +44,7 @@ def source_inputs(root:Path):
   if(root/directory).is_dir():yield from files(root/directory)
  for name in ['README.md','pyproject.toml','THIRD_PARTY_NOTICES.md',
               'packaging/host-install-tools.json','packaging/host-public-source.json',
-              'tests/test_host_distribution.py','.github/workflows/host-distribution.yml']:
+              'tests/test_host_distribution.py','tests/test_go2_detector.py','tests/test_native_build_receipt.py','.github/workflows/host-distribution.yml']:
   if(root/name).is_file():yield root/name
 
 def archive(destination:Path,entries:list[tuple[str,Path]],epoch:int)->None:
@@ -58,6 +60,7 @@ def main()->None:
  root=args.source.resolve();validate_source_inputs(root);out=args.out.resolve();out.mkdir(parents=True,exist_ok=True);target=args.target_dir.resolve();target.mkdir(parents=True,exist_ok=True)
  env=dict(os.environ,SOURCE_DATE_EPOCH=str(args.epoch),CARGO_TARGET_DIR=str(target));manifest=root/'server/Cargo.toml';crate=root/'server/crates/rerun-xr-server/Cargo.toml';version=tomllib.loads(crate.read_text())['package']['version'];rust=subprocess.check_output(['rustc','-vV'],env=env,text=True);triple=next(line.removeprefix('host: ')for line in rust.splitlines()if line.startswith('host: '));assert triple in ['aarch64-apple-darwin','x86_64-unknown-linux-gnu','aarch64-unknown-linux-gnu'],'No package recipe for this target'
  if triple.endswith('apple-darwin'):env.setdefault('MACOSX_DEPLOYMENT_TARGET','11.0')
+ spec=importlib.util.spec_from_file_location('qualified_native_build',root/'scripts/qualified-native-build.py');native_identity=importlib.util.module_from_spec(spec);spec.loader.exec_module(native_identity);native_inputs=native_identity.source_inputs(root)
  run(['cargo','build','--manifest-path',str(manifest),'--locked','-j',str(args.jobs),'--profile',args.profile,'-p','rerun-xr-server','--bins'],cwd=root,env=env)
  binary=target/('debug'if args.profile=='dev'else'release')/'rerun-xr-server';assert binary.is_file();native_hash=digest(binary);worker=binary.with_name('rerun-xr-audio-worker');assert worker.is_file();worker_hash=digest(worker);assert subprocess.check_output([str(worker),'--version'],text=True).strip()==f'rerun-xr-audio-worker {version} SDK da3164fcb09437b5b32375460a8626cd3f960ddd'
  metadata=out/'cargo-metadata.json';run(['cargo','metadata','--manifest-path',str(manifest),'--locked','--format-version','1','--filter-platform',triple],cwd=root,env=env,output=metadata)
@@ -68,7 +71,11 @@ def main()->None:
  stage=Path(tempfile.mkdtemp(prefix='.host-stage-',dir=out));shutil.copytree(legal,stage/'legal')
  for name in ['THIRD_PARTY_NOTICES.md']:
   if(root/name).is_file():shutil.copy2(root/name,stage/name)
- build=dict(schema=1,name='rerun-xr-server',version=version,rerun_version='0.39.0',protocol='rerun-xr/1',target=triple,profile=args.profile,macos_deployment_target=env.get('MACOSX_DEPLOYMENT_TARGET'),source_date_epoch=args.epoch,native_sha256=native_hash,audio_worker_sha256=worker_hash,audio_worker_heap_limit=33554432,source_tree_sha256=source_hash,cargo_lock_sha256=digest(root/'server/Cargo.lock'),rustc=rust.strip(),license_status='Private development; no project open-source license assigned',ffmpeg_bundled=False,published=False)
+ build=dict(schema=1,name='rerun-xr-server',version=version,rerun_version='0.39.0',protocol='rerun-xr/1',target=triple,profile=args.profile,macos_deployment_target=env.get('MACOSX_DEPLOYMENT_TARGET'),source_date_epoch=args.epoch,native_sha256=native_hash,audio_worker_sha256=worker_hash,audio_worker_heap_limit=33554432,go2_detector_source_sha256=digest(root/'server/crates/rerun-xr-server/src/go2_detector.py'),go2_detector_protocol=1,python_bundled=False,source_tree_sha256=source_hash,cargo_lock_sha256=digest(root/'server/Cargo.lock'),rustc=rust.strip(),license_status='Private development; no project open-source license assigned',ffmpeg_bundled=False,published=False)
+ compilation=native_identity.receipt_fields(root,binary,native_inputs,['cargo','build','--locked','--profile',args.profile,'-p','rerun-xr-server','--bins'])
+ # Portable archive metadata must remain deterministic; wall-clock/local-path evidence stays outside the archives.
+ build.update({k:v for k,v in compilation.items()if k not in {'native_build_time','native_binary'}})
+ (out/'native-build.json').write_text(json.dumps(dict(build,**compilation),sort_keys=True,indent=2)+'\n')
  (stage/'BUILD.json').write_text(json.dumps(build,sort_keys=True,indent=2)+'\n')
  (stage/'SOURCE_FILES.json').write_text(json.dumps(snapshot,sort_keys=True,indent=2)+'\n')
  native=out/f'rerun-xr-server-{version}-{triple}.tar.gz';native_entries=[('bin/rerun-xr-server',binary),('bin/rerun-xr-audio-worker',worker),*[(str(p.relative_to(stage)),p)for p in files(stage)]];archive(native,native_entries,args.epoch);again=out/'native-repeat.tar.gz';archive(again,native_entries,args.epoch);assert digest(native)==digest(again),'Native archive is not reproducible';again.unlink()

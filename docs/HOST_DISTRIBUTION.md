@@ -16,6 +16,15 @@ SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python scripts/build-host-distribut
 
 The builder uses `--locked`, the exact SDK commit and Cargo.lock. It creates a platform-native archive, complete Rust source archive (including compiled runtime fixtures), maturin wheel, checksum-pinned Homebrew formula, `SHA256SUMS`, dependency/license inventory and `distribution-manifest.json`. A per-file `SOURCE_FILES.json` in both archives makes the server source hash independently checkable. Source/lock/native hashes and the actual Rust compiler/target/profile are recorded. Repeat archive and wheel builds must be byte-identical for the same native artifact and source timestamp; this does not claim compiler-level bit reproducibility across machines or toolchains. `--profile dev` creates explicitly identified development artifacts, never an implicitly optimized release.
 
+The optional [Go2 showcase](go2-demo/README.md) also embeds its owned Python
+detector script in the host executable. It does not bundle a Python interpreter,
+DimOS, dimos-ar or OpenCV. Set the saved showcase configuration's absolute
+`python` path to the existing DimOS environment, then check it with
+`rerun-xr-server --doctor --go2-showcase /absolute/showcase.json`. Ordinary replay
+and ordinary `--doctor` retain the native package's lack of a Python dependency.
+A pip wheel's installation interpreter does not implicitly select the detector
+environment.
+
 The expected targets are macOS ARM64, Linux x86_64 and Linux ARM64. A target becomes available only after its native build and clean-prefix smoke checks pass. Linux libc compatibility must match the emitted wheel tag/native build; an ARM64 filename alone does not establish compatibility with an older Jetson OS. Windows and Intel Mac artifacts are not produced. macOS Developer ID signing/notarization and external publication are separate gates; locally tested ad-hoc-signed binaries are not represented as notarized downloads.
 
 ## Install locally

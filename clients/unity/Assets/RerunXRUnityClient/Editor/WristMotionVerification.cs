@@ -17,7 +17,13 @@ namespace RerunXR.Spikes.Editor {
     typeof(WristTimeline).GetMethod("LateUpdate",flags).Invoke(wrist,null);
     if(wrist.Panel.Captured||wrist.Panel.GetComponent<Canvas>().enabled)throw new Exception("Menu suspension retained wrist capture/rendering");
    }finally{owner.motion.MenuSuspended=suspended;}
-   wrist.HideImmediately();File.WriteAllText(Path.Combine(output,"wrist-follow.json"),new JObject{{"result","passed"},{"continuous_pose_samples",360},{"capture_does_not_freeze",true},{"menu_releases_capture",true},{"hardware_verified",false}}.ToString());
+   var view=owner.view;
+   try{
+    owner.view=null;wrist.Panel.GetComponent<Canvas>().enabled=true;typeof(TimelinePanel).GetProperty("Captured").SetValue(wrist.Panel,true);
+    typeof(WristTimeline).GetMethod("LateUpdate",flags).Invoke(wrist,null);
+    if(wrist.Panel.Captured||wrist.Panel.GetComponent<Canvas>().enabled||wrist.EligibleForPresentation)throw new Exception("Missing view retained wrist rendering/capture");
+   }finally{owner.view=view;}
+   wrist.HideImmediately();File.WriteAllText(Path.Combine(output,"wrist-follow.json"),new JObject{{"result","passed"},{"continuous_pose_samples",360},{"capture_does_not_freeze",true},{"menu_releases_capture",true},{"missing_view_releases_capture",true},{"hardware_verified",false}}.ToString());
   }
  }
 }

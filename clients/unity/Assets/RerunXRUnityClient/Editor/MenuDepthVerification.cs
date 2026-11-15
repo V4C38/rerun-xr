@@ -82,9 +82,9 @@ namespace RerunXR.Spikes.Editor
                 }finally{UnityEngine.Object.DestroyImmediate(navigationObject);}
                 string output=Environment.GetEnvironmentVariable("RERUN_XR_MENU_DEPTH_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"standalone/menu-depth");Directory.CreateDirectory(output);
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,placements,default_distance=ConnectWizard.DefaultDistance,translated_head_poses=true,stable_anchor_across_pages=true,floating_hud_absent=true,actual_wrist_over_opaque_geometry=true,stale_saved_placement_ignored_on_reopen=true,hardware_verified=false},Formatting.Indented));
-                Debug.Log("RERUN_XR_MENU_DEPTH_PASS");EditorApplication.Exit(0);
+                Debug.Log("RERUN_XR_MENU_DEPTH_PASS");UiSynchronousVerificationBatch.Exit(0);
             }
-            catch(Exception error){Debug.LogException(error);EditorApplication.Exit(1);throw;}
+            catch(Exception error){Debug.LogException(error);UiSynchronousVerificationBatch.Exit(1);throw;}
             finally{UnityEngine.Object.DestroyImmediate(menuObject);UnityEngine.Object.DestroyImmediate(cameraObject);UnityEngine.Object.DestroyImmediate(theme);}
         }
     }

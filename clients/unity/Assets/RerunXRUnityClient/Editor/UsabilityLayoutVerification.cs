@@ -45,6 +45,47 @@ namespace RerunXR.Spikes.Editor
             browser.Pointer(ray,true,true);Need(browser.Captured,"entity browser did not capture its visible control");
             browser.Pointer(ray,false,false);Need(!browser.Captured,"entity browser retained released control");
         }
+        static void VerifyActionableSources()
+        {
+            var repo=Path.GetFullPath(Path.Combine(Application.dataPath,"../../.."));
+            var fixture=JObject.Parse(File.ReadAllText(Path.Combine(repo,"tests/fixtures/ui/actionable-sources.json")));
+            foreach(var item in (JArray)fixture["cases"]!){
+                var entity=item["entity"]!.ToObject<SceneEntity>()!;var expected=((JArray)item["expected_sources"]!).Values<uint>().OrderBy(id=>id).ToArray();
+                var actual=ActionableEntityDescriptor.SourceIds(entity).OrderBy(id=>id).ToArray();
+                Need(actual.SequenceEqual(expected),"contributor schema differs: "+item["name"]);
+                var rows=ActionableEntityDescriptor.Build(new[]{entity},null);
+                Need(rows.Select(row=>row.Key.EntityIndex).OrderBy(id=>id).SequenceEqual(expected),"browser admits provenance or omits contributors: "+item["name"]);
+                if(expected.Length==1&&expected[0]==entity.entity_idx)
+                    Need(!actual.Any(id=>id!=entity.entity_idx),"visible transform ancestor retains hidden own-source geometry");
+            }
+            var raster=fixture["cases"]!.First(item=>(string)item["name"]! =="image retains base and actual overlays")["entity"]!.ToObject<SceneEntity>()!;
+            var original=(JObject)raster.Parameters.DeepClone();
+            var overlayOnly=ActionableEntityDescriptor.ProjectImageVisibility(raster,id=>id!=7);
+            var overlays=ImageComposition.Read(overlayOnly.Parameters,overlayOnly.blob_ids,overlayOnly.resource_blob_ids);
+            Need(overlays.Rasters.Length==0&&overlays.Overlays.Length==1&&overlays.Overlays[0].EntityIndex==8,"hiding base raster also hides overlay or retains pixels");
+            var rasterOnly=ActionableEntityDescriptor.ProjectImageVisibility(raster,id=>id!=8);
+            var pixels=ImageComposition.Read(rasterOnly.Parameters,rasterOnly.blob_ids,rasterOnly.resource_blob_ids);
+            Need(pixels.Rasters.Length==1&&pixels.Overlays.Length==0,"hiding overlay also hides base raster or retains overlay geometry");
+            Need(JToken.DeepEquals(original,raster.Parameters),"visibility projection modified original source metadata");
+        }
+        static void VerifyRecycledWindowAdmission(RerunTheme theme)
+        {
+            var root=new GameObject("Window-page identity admission");
+            try{
+                var browser=root.AddComponent<ReplayWorkspacePanels>();browser.enabled=false;browser.Initialize(theme);
+                var views=new JArray(Enumerable.Range(0,8).Select(id=>new JObject{["view_id"]=id,["class"]="Spatial3D",["name"]="View "+id}));
+                var layout=new JObject{["source"]="recording",["root_container"]=99,["views"]=views,["containers"]=new JArray(new JObject{["container_id"]=99,["kind"]="Horizontal",["children"]=new JArray(new JObject{["view_id"]=0,["share"]=1})})};
+                browser.Apply(layout,new JObject{["store_id"]="window-page-admission"},new[]{new SceneEntity{entity_idx=7,view_id=0,kind="points"}});
+                var fill=browser.Chrome.GetComponentsInChildren<RoundedPanelGraphic>().First(graphic=>graphic.name=="View tab");
+                ButtonActivationGuard.Bind(fill);var guard=fill.GetComponent<ButtonActivationGuard>();guard.SendMessage("OnEnable");
+                var ready=typeof(ButtonActivationGuard).GetMethod("Ready",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                bool At(double now){Canvas.ForceUpdateCanvases();return (bool)ready.Invoke(guard,new object[]{now})!;}
+                Need(!At(100)&&At(100.5),"window control initial admission failed");
+                browser.SetViewPage(4);
+                Need(browser.ViewPageOffset==4&&!At(101)&&!At(101.499)&&At(101.5),"recycled window identity reused previous button admission");
+                browser.SetViewPage(0);Need(!At(102)&&At(102.5),"returning window page did not restart admission");
+            }finally{UnityEngine.Object.DestroyImmediate(root);}
+        }
         public static void Run()
         {
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
@@ -58,6 +99,7 @@ namespace RerunXR.Spikes.Editor
             var tensorObject=new GameObject("UI usability verification tensor",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));
             try
             {
+                VerifyActionableSources();VerifyRecycledWindowAdmission(theme);
                 var camera=cameraObject.AddComponent<Camera>();camera.enabled=false;cameraObject.tag="MainCamera";cameraObject.transform.position=new Vector3(0,1.65f,0);
                 var motion=root.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;motion.SetReducedMotion(true);motion.requested=motion.ContentReady=true;motion.Place(new Vector3(0,1.2f,1),0);
                 var presenter=root.AddComponent<WorkspacePresenter>();presenter.enabled=false;presenter.theme=theme;presenter.motion=motion;presenter.view=camera;
@@ -129,11 +171,11 @@ namespace RerunXR.Spikes.Editor
 
                 File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=true,nonoverlapping_large_controls=controls,timeline_draw_hit_agreement=true,entity_default_left=true,entity_readable_size_overrides_narrow_recorded_slot=true,entity_browser_world_width=browserWorldWidth,entity_eye_targets_toggle_original_source=true,entity_full_width_toggle_without_selection=true,entity_drag_preserves_visibility=true,entity_paging_preserves_source_binding=true,hardware_verified=false},Formatting.Indented));
                 Debug.Log("RERUN_XR_UI_USABILITY_PASS "+controls+" usable controls, timeline routing, original entity eye/focus/paging");
-                EditorApplication.Exit(0);
+                UiSynchronousVerificationBatch.Exit(0);
             }
             catch(Exception error)
             {
-                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=false,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);EditorApplication.Exit(1);
+                File.WriteAllText(Path.Combine(output,"verification.json"),JsonConvert.SerializeObject(new{passed=false,error=error.ToString(),hardware_verified=false},Formatting.Indented));Debug.LogException(error);UiSynchronousVerificationBatch.Exit(1);
             }
             finally
             {

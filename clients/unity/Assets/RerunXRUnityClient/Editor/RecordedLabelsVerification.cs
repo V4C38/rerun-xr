@@ -21,8 +21,40 @@ namespace RerunXR.Spikes.Editor
             Need(RerunXR.Presentation.RecordedLabelTarget.TryAnchor(false,null,Matrix4x4.identity,()=>geometryBounds,out var geometric)&&geometric==geometryBounds.center,"Geometry label did not use source bounds");
             affine[9]=double.NaN;Need(!RerunXR.Presentation.RecordedLabelTarget.TryOrigin(affine,out _),"Nonfinite label position accepted");
             affine[9]="2";Need(!RerunXR.Presentation.RecordedLabelTarget.TryOrigin(affine,out _),"String label position accepted");
-            VerifyPinHit();
+            VerifySourceLocalAnchor();VerifyPinHit();
             Debug.Log("RECORDED_LABELS_VERIFIED source_lifetime affine workspace_scale invalid_anchors");
+        }
+        static void VerifySourceLocalAnchor(){
+            var workspace=new GameObject("Subnormal workspace");var source=new GameObject("Source frame");
+            try{
+                source.transform.SetParent(workspace.transform,false);source.transform.localPosition=new Vector3(2,3,4);source.transform.localRotation=Quaternion.Euler(0,35,0);source.transform.localScale=Vector3.one*2;
+                workspace.transform.localScale=Vector3.one*float.Epsilon;
+                var basis=Matrix4x4.Rotate(Quaternion.Euler(90,0,0));var center=new Vector3(100,200,0);var point=center+new Vector3(1,2,3);
+                var expected=Matrix4x4.TRS(source.transform.localPosition,source.transform.localRotation,source.transform.localScale).MultiplyPoint3x4(basis.MultiplyVector(point-center));
+                foreach(float scale in new[]{float.Epsilon,0f,1f}){
+                    workspace.transform.localScale=Vector3.one*scale;
+                    Need(RerunXR.Presentation.RecordedLabelTarget.TrySourceLocalAnchor(source.transform,workspace.transform,basis,center,point,out var actual)&&Vector3.Distance(actual,expected)<.0001f,"Source anchor depends on invertible presented workspace scale");
+                }
+                Need(!RerunXR.Presentation.RecordedLabelTarget.TrySourceLocalAnchor(source.transform,workspace.transform,Matrix4x4.Scale(Vector3.one*2),Vector3.zero,Vector3.one*float.MaxValue,out _),"Overflowing local anchor accepted");
+            }finally{UnityEngine.Object.DestroyImmediate(source);UnityEngine.Object.DestroyImmediate(workspace);}
+        }
+        public static void VerifyPinRouting(RerunXR.Presentation.WorkspacePresenter owner,RerunXR.Presentation.TimelinePointerInput input,RerunXR.Presentation.TimelinePanel panel){
+            const System.Reflection.BindingFlags fields=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            var node=new GameObject("Routed label regression");
+            try{
+                int toggles=0;var annotation=node.AddComponent<RerunXR.Presentation.FeatureAnnotation>();
+                annotation.Initialize(owner.view,owner.theme,"Pinned subject",null,()=>Vector3.forward*.4f,.009f,()=>Vector3.right*.1f);annotation.ConfigurePin(()=>toggles%2==1,()=>toggles++);annotation.Show();annotation.Advance(2);Canvas.ForceUpdateCanvases();
+                var button=node.transform.Find("Annotation label/Pin subject").GetComponent<UnityEngine.UI.Graphic>();var rect=button.rectTransform;var center=rect.TransformPoint(rect.rect.center);var pinRay=new Ray(center-rect.forward*.2f,rect.forward);
+                var railPoint=panel.transform.TransformPoint(new Vector3(-300,-35,0));var railRay=new Ray(railPoint-panel.transform.forward*.2f,panel.transform.forward);
+                input.CancelCapturedInput();input.SubmitRay(railRay,false,3);panel.Pointer(railRay,true,true);Need(panel.Captured,"PIN regression rail did not acquire capture");
+                typeof(RerunXR.Presentation.TimelinePointerInput).GetField("previousHeld",fields).SetValue(input,true);
+                input.SubmitRay(pinRay,true,3);Need(panel.Captured&&toggles==0,"PIN stole an existing drag");input.SubmitRay(pinRay,false,3);Need(!panel.Captured&&toggles==0,"PIN swallowed an existing drag release");
+                RerunXR.Presentation.ButtonActivationGuard.Rearm(button);input.SubmitRay(pinRay,true,3);Need(input.WaitingForInputRelease&&toggles==0,"Early PIN press bypassed shared admission");
+                var guard=button.GetComponent<RerunXR.Presentation.ButtonActivationGuard>();typeof(RerunXR.Presentation.ButtonActivationGuard).GetField("appeared",fields).SetValue(guard,Time.realtimeSinceStartupAsDouble-1);
+                input.SubmitRay(pinRay,true,3);Need(toggles==0&&input.WaitingForInputRelease,"Held early PIN activated after delay");input.SubmitRay(pinRay,false,3);input.SubmitRay(pinRay,false,3);Need(button.color==owner.theme.hover,"PIN route omitted shared hover feedback");
+                input.SubmitRay(pinRay,true,3);Need(toggles==1&&button.color==owner.theme.selection,"Fresh PIN press or feedback failed");
+                var away=new Ray(Vector3.zero,Vector3.back);input.SubmitRay(away,true,3);Need(input.LastTargetKind==28&&input.WorkspaceHandInputBlocked(away),"Held PIN leaked to workspace acquisition");input.SubmitRay(away,false,3);Need(!input.WorkspaceHandInputBlocked(away),"PIN release retained input ownership");
+            }finally{input.CancelCapturedInput();UnityEngine.Object.DestroyImmediate(node);}
         }
         static void VerifyPinHit(){
             var cameraNode=new GameObject("Label pin camera",typeof(Camera));

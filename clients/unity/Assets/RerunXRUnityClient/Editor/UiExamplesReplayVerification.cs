@@ -85,6 +85,14 @@ namespace RerunXR.Spikes.Editor
                 if(seek<2&&(!AllAvailableLabelsPresented(p,labelTargets)||source==1&&!ManipulationCameraTitlesPresented(p))){
                     File.WriteAllText(Path.Combine(Output,SixRecordingProof.Ids[source]+"-label-state.json"),LabelDiagnostics(p).ToString());
                     Need(DateTime.UtcNow<labelDeadline,"source-bound labels did not become presented within15seconds for "+SixRecordingProof.Ids[source]+"; see label-state diagnostics");return;}
+                if(source==1&&seek==0){
+                    var imageOnly=p.Session.Scene.Representations.Single(entity=>(string)entity.Parameters["entity_path"]=="/world/cameras/side/rgb");
+                    Need(imageOnly.Parameters["image_plane"] is JArray&&(bool?)imageOnly.Parameters["plane_visible"]==false,"UR5 source must exercise the retained hidden image-plane descriptor");
+                    var previousSelection=p.SelectedEntity;p.SetSelection(imageOnly.Key);p.SendMessage("UpdatePresentation");p.selection.RenderPass();
+                    Need(!p.selection.Visible,"selecting a panel-only Workbench camera generated a floating world-space box");
+                    Go2ReplayVerification.Capture(p,Path.Combine(Output,"ur5-hanoi-camera-selected-no-world-box.png"));
+                    p.SetSelection(previousSelection);p.SendMessage("UpdatePresentation");p.selection.RenderPass();
+                }
                 var capabilities=SixRecordingRuntimeProof.RequirePresentation(p,SixRecordingProof.Ids[source]);
                 string depthGeometry=(string)capabilities["depth_geometry_signature"];
                 string camera=CameraSignature(p),pose=RobotPose(p);

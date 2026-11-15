@@ -17,7 +17,15 @@ namespace RerunXR.Presentation
         public VolumeResidency ConfigureVolumes(ComputeShader upload,long budget,bool allowLargeF16=false){if(Volumes==null)Volumes=new VolumeResidency(upload);Volumes.AllowLargeF16=allowLargeF16;Volumes.BudgetBytes=budget;return Volumes;}
         public const int MaxPoints = 16384, SlotBytes = 48 + MaxPoints * 16;
         public readonly GraphicsBuffer Arena, Slots;
-        public readonly struct PointPickMetadata {public readonly int Count;public readonly float WorldRadius,ScreenRadius;public PointPickMetadata(PointTile tile){Count=tile.Count;float world=0,screen=0;for(int i=0;i<tile.Count;i++){var radius=tile.RadiusAt(i);if(radius<0)screen=Mathf.Max(screen,-radius);else world=Mathf.Max(world,radius);}WorldRadius=world;ScreenRadius=screen;}}
+        public readonly struct PointPickMetadata {
+            public readonly int Count;public readonly float WorldRadius,ScreenRadius;
+            // Bounded immutable source witnesses survive encoded-input retirement.
+            public readonly int[] WitnessIndices;public readonly Vector3[] WitnessPositions;
+            public PointPickMetadata(PointTile tile){Count=tile.Count;float world=0,screen=0;for(int i=0;i<tile.Count;i++){var radius=tile.RadiusAt(i);if(radius<0)screen=Mathf.Max(screen,-radius);else world=Mathf.Max(world,radius);}WorldRadius=world;ScreenRadius=screen;
+                var indices=new List<int>();var positions=new List<Vector3>();
+                for(int sample=0;sample<192;sample++){int index=sample<64?sample:(int)((long)(sample-64)*Math.Max(0,tile.Count-1)/127);if(index>=tile.Count||tile.Frame[tile.ColoursOffset+index*4+3]==0||indices.Contains(index))continue;indices.Add(index);positions.Add(new Vector3(tile.Coordinate(index,0),tile.Coordinate(index,1),tile.Coordinate(index,2)));}
+                WitnessIndices=indices.ToArray();WitnessPositions=positions.ToArray();
+            }}
         readonly Dictionary<ulong,PointPickMetadata> pointPick=new Dictionary<ulong,PointPickMetadata>();
         public bool TryPointPick(ulong id,out PointPickMetadata value)=>pointPick.TryGetValue(id,out value);
         readonly Dictionary<ulong, Bounds> pointBounds=new Dictionary<ulong,Bounds>();

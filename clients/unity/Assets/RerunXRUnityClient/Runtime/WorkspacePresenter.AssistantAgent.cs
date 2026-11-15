@@ -29,8 +29,8 @@ namespace RerunXR.Presentation
         internal bool TryAssistantPresentationKey(uint entity,string originalPath,out PresentationKey key)
         {
             key=default;if(!Ready||Session==null||!AssistantContentVisible)return false;
-            var source=Session.Scene.Representations.FirstOrDefault(e=>e.entity_idx==entity&&(string)e.Parameters["entity_path"]==originalPath&&WorkspacePanels.SourceVisible(entity)&&WorkspacePanels.VisibleViews.Contains(e.view_id));
-            if(source==null)return false;key=source.Key;return true;
+            var descriptor=ActionableEntityDescriptor.Build(PresentationEntities(),Session.Recording).FirstOrDefault(row=>row.Key.EntityIndex==entity&&row.Path==originalPath&&WorkspacePanels.SourceVisible(entity)&&WorkspacePanels.VisibleViews.Contains(row.Key.ViewId));
+            if(descriptor==null)return false;key=descriptor.Key;return true;
         }
         internal async Task<bool> AssistantSeekExact(string timeline,long time,Func<bool> current,CancellationToken cancellation)
         {

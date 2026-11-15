@@ -41,10 +41,10 @@ namespace RerunXR.Presentation
             bool visible=owner.Ready&&owner.motion.requested&&owner.motion.ContentReady&&!owner.motion.OpeningHeld&&!owner.motion.MenuSuspended&&owner.motion.MenuVisibility>=.999f&&owner.ConnectionWizard?.PresentationOpen!=true;
             foreach(var label in labels){
                 bool have=false;
-                if(visible&&owner.TryRecordedLabelAnchor(label.Target,out var world,out var view)){
+                if(visible&&owner.TryRecordedLabelSourcePoint(label.Target,out var sourcePoint,out var view)){
                     // Resolve source identity/cursor here; rendering only recomposes the accepted
                     // source point through the latest presented workspace/view transform.
-                    label.SourceView=view;label.SourcePoint=owner.points.SceneMatrixFor(view).inverse.MultiplyPoint3x4(world);have=true;
+                    label.SourceView=view;label.SourcePoint=sourcePoint;have=true;
                 }
                 label.Annotation.gameObject.SetActive(have);
             }

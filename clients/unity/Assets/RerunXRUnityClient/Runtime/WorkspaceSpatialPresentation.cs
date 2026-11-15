@@ -36,27 +36,59 @@ namespace RerunXR.Presentation
         float defaultContentScale=1,presentedRadius=.3f,preview,shownPreview;
         WorkspaceGrabRegion previewRegion;
         long revision;Quaternion presentedPlatformRotation=Quaternion.identity;
+        bool frozen,freezeRequested,havePresentation,presentedPinned,frozenPinned;
+        Vector3 presentedSubjectAnchor,frozenSubjectAnchor,frozenContentOffset,frozenCenter;
+        Quaternion frozenPlatformRotation=Quaternion.identity;
+        float frozenContentYaw,frozenContentSize,frozenRadius;
+
+        /// <summary>Latch the last rendered content, independently of source/PIN targets that continue to advance.</summary>
+        public void FreezePresentation(bool value)
+        {
+            freezeRequested=value;
+            if(value==frozen||value&&!havePresentation)return;
+            frozen=value;
+            if(!value)return;
+            frozenSubjectAnchor=presentedSubjectAnchor;frozenPinned=presentedPinned;
+            frozenContentOffset=presentedContentOffset;frozenContentYaw=presentedContentYaw;
+            frozenCenter=PresentedClip.Center;frozenPlatformRotation=presentedPlatformRotation;
+            frozenContentSize=lastContentSize;frozenRadius=PresentedClip.Radius;
+        }
 
         public void Initialize(Vector3 platformCenter,float yaw,float radius,Vector3 bottomPivot,float contentScale)
         {
-            Initialized=true;HasAcceptedInteraction=false;PlatformCenter=platformCenter;PlatformYaw=yaw;DefaultRadius=Mathf.Max(.01f,radius);
-            BottomPivot=bottomPivot;defaultContentScale=ContentScale=Finite(contentScale)&&contentScale>0&&Finite(bottomPivot*contentScale)?contentScale:1;
-            ContentOffset=presentedContentOffset=Vector3.zero;ContentYaw=presentedContentYaw=0;SubjectPinned=false;subjectAnchor=bottomPivot;RadiusMultiplier=1;preview=shownPreview=0;presentedRadius=DefaultRadius;
+            // A rejected source admission must never inherit another recording's fallback pose.
+            Reset();
+            if(!Finite(platformCenter)||!Finite(yaw)||!Finite(radius)||radius<=0||!Finite(bottomPivot))return;
+            BottomPivot=bottomPivot;
+            if(!TryTransform(platformCenter,yaw,Vector3.zero,0,contentScale,bottomPivot,false,out _,out var origin)){Reset();return;}
+            Initialized=true;PlatformCenter=platformCenter;PlatformYaw=yaw;DefaultRadius=Mathf.Max(.01f,radius);
+            defaultContentScale=ContentScale=contentScale;subjectAnchor=presentedSubjectAnchor=bottomPivot;presentedRadius=DefaultRadius;
+            lastContentOrigin=origin;lastContentSize=contentScale;lastContentRotation=presentedPlatformRotation=Quaternion.Euler(0,yaw,0);
             PresentedClip=new WorkspaceCircleClipSnapshot(platformCenter,Vector3.up,DefaultRadius,false,++revision);
         }
-        public void Reset(){Initialized=HasAcceptedInteraction=SubjectPinned=false;preview=shownPreview=0;PresentedClip=new WorkspaceCircleClipSnapshot(Vector3.zero,Vector3.up,0,false,++revision);}
+        public void Reset()
+        {
+            Initialized=HasAcceptedInteraction=SubjectPinned=frozen=freezeRequested=havePresentation=presentedPinned=frozenPinned=false;
+            PlatformCenter=ContentOffset=BottomPivot=subjectAnchor=presentedSubjectAnchor=presentedContentOffset=lastContentOrigin=Vector3.zero;
+            PlatformYaw=ContentYaw=presentedContentYaw=preview=shownPreview=0;ContentScale=defaultContentScale=lastContentSize=RadiusMultiplier=1;
+            DefaultRadius=presentedRadius=.3f;lastContentRotation=presentedPlatformRotation=Quaternion.identity;
+            PresentedClip=new WorkspaceCircleClipSnapshot(Vector3.zero,Vector3.up,0,false,++revision);
+        }
         public void AcceptInteraction()=>HasAcceptedInteraction=true;
-        public void RestoreDefaultSizes(){RadiusMultiplier=1;ContentScale=defaultContentScale;preview=shownPreview=0;ApplySubjectPin();}
+        public void RestoreDefaultSizes(){if(!TrySetContentState(ContentOffset,ContentYaw,defaultContentScale,SubjectPinned))return;RadiusMultiplier=1;preview=shownPreview=0;}
+        public bool CanSetPlatformPose(Vector3 center,float yaw)=>TryTransform(center,yaw,ContentOffset,ContentYaw,ContentScale,subjectAnchor,SubjectPinned,out _,out _);
+        public bool CanSetContentState(Vector3 offset,float yaw,float scale,bool pinned)=>TryTransform(PlatformCenter,PlatformYaw,offset,yaw,scale,subjectAnchor,pinned,out _,out _);
         public void SetPlatformPose(Vector3 center,float yaw){if(!TryTransform(center,yaw,ContentOffset,ContentYaw,ContentScale,subjectAnchor,SubjectPinned,out _,out _))return;PlatformCenter=center;PlatformYaw=yaw;}
         public void SetContentPose(Vector3 offset,float yaw){TrySetContentPoseAndPin(offset,yaw,SubjectPinned);}
-        public bool TrySetContentPoseAndPin(Vector3 offset,float yaw,bool pinned)
+        public bool TrySetContentPoseAndPin(Vector3 offset,float yaw,bool pinned)=>TrySetContentState(offset,yaw,ContentScale,pinned);
+        /// <summary>Commit an entire gesture/tool update, or preserve every requested property on rejection.</summary>
+        public bool TrySetContentState(Vector3 offset,float yaw,float scale,bool pinned)
         {
-            if(!TryTransform(PlatformCenter,PlatformYaw,offset,yaw,ContentScale,subjectAnchor,pinned,out var accepted,out _))return false;
-            ContentOffset=accepted;ContentYaw=yaw;SubjectPinned=pinned;return true;
+            if(!TryTransform(PlatformCenter,PlatformYaw,offset,yaw,scale,subjectAnchor,pinned,out var accepted,out _))return false;
+            ContentOffset=accepted;ContentYaw=yaw;ContentScale=scale;SubjectPinned=pinned;return true;
         }
         public void SetSubjectAnchor(Vector3 localAnchor,bool pinned){if(!TryTransform(PlatformCenter,PlatformYaw,ContentOffset,ContentYaw,ContentScale,localAnchor,pinned,out var accepted,out _))return;subjectAnchor=localAnchor;SubjectPinned=pinned;ContentOffset=accepted;}
         public void SetSubjectPin(bool pinned){SetSubjectAnchor(subjectAnchor,pinned);}
-        void ApplySubjectPin(){if(TryTransform(PlatformCenter,PlatformYaw,ContentOffset,ContentYaw,ContentScale,subjectAnchor,SubjectPinned,out var accepted,out _))ContentOffset=accepted;}
         bool TryTransform(Vector3 center,float platformYaw,Vector3 offset,float yaw,float size,Vector3 subject,bool pinned,out Vector3 acceptedOffset,out Vector3 origin)
         {
             if(!Finite(platformYaw)){acceptedOffset=offset;origin=Vector3.zero;return false;}
@@ -77,13 +109,10 @@ namespace RerunXR.Presentation
         }
         static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
         static bool Finite(Vector3 value)=>Finite(value.x)&&Finite(value.y)&&Finite(value.z);
-        public void SetRadiusMultiplier(float value)=>RadiusMultiplier=Mathf.Clamp(value,.01f/DefaultRadius,2.5f);
-        public void SetContentScale(float value){
-            if(!TryTransform(PlatformCenter,PlatformYaw,ContentOffset,ContentYaw,value,subjectAnchor,SubjectPinned,out var accepted,out _))return;
-            ContentScale=value;ContentOffset=accepted;
-        }
+        public void SetRadiusMultiplier(float value){if(Finite(value))RadiusMultiplier=Mathf.Clamp(value,.01f/DefaultRadius,2.5f);}
+        public void SetContentScale(float value){TrySetContentState(ContentOffset,ContentYaw,value,SubjectPinned);}
         public void ClearPreview()=>preview=0;
-        public void SetPreview(WorkspaceGrabRegion region,float value){previewRegion=region;preview=Mathf.Clamp(value,-.08f,.08f);}
+        public void SetPreview(WorkspaceGrabRegion region,float value){if(!Finite(value))return;previewRegion=region;preview=Mathf.Clamp(value,-.08f,.08f);}
         public void ApplyRequested(MotionSystem motion)
         {
             if(!Initialized)return;
@@ -92,35 +121,42 @@ namespace RerunXR.Presentation
         public Vector3 ContentOriginForScale(float scale,Quaternion contentRotation)
         {
             var platform=presentedPlatformRotation;
-            var offset=SubjectPinned?-(Quaternion.Inverse(platform)*contentRotation*((subjectAnchor-BottomPivot)*scale)):presentedContentOffset;
+            var pinned=frozen&&havePresentation?frozenPinned:presentedPinned;var subject=frozen&&havePresentation?frozenSubjectAnchor:presentedSubjectAnchor;
+            var offset=pinned?-(Quaternion.Inverse(platform)*contentRotation*((subject-BottomPivot)*scale)):(frozen&&havePresentation?frozenContentOffset:presentedContentOffset);
             offset.y=0;
             var result=PresentedClip.Center+platform*offset-contentRotation*(BottomPivot*scale);
             return Finite(result)&&Finite(scale)&&scale>0?result:lastContentOrigin;
         }
         public void Evaluate(Vector3 center,Quaternion platformRotation,float scale,float dt,bool immediate,bool visible,float modelPreviewRatio,out Vector3 contentPosition,out Quaternion contentRotation,out float contentSize)
         {
-            presentedPlatformRotation=platformRotation;
-            shownPreview=Mathf.MoveTowards(shownPreview,preview,Mathf.Max(0,dt)*.08f/(preview==0?.35f:.12f));
+            if(frozen&&havePresentation){
+                center=frozenCenter;platformRotation=frozenPlatformRotation;presentedPlatformRotation=platformRotation;
+                contentRotation=platformRotation*Quaternion.Euler(0,frozenContentYaw,0);contentSize=frozenContentSize;
+                if(!TryTransform(center,platformRotation,frozenContentOffset,frozenContentYaw,contentSize,frozenSubjectAnchor,frozenPinned,out _,out contentPosition))contentPosition=lastContentOrigin;
+                if(PresentedClip.Enabled!=visible)PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,frozenRadius,visible,++revision);
+                return;
+            }
+            float nextPreview=Mathf.MoveTowards(shownPreview,preview,Mathf.Max(0,dt)*.08f/(preview==0?.35f:.12f));
             float wanted=DefaultRadius*RadiusMultiplier;
-            presentedRadius=immediate?wanted:Mathf.Lerp(presentedRadius,wanted,1-Mathf.Exp(-Mathf.Max(0,dt)/.12f));
-            float radius=Mathf.Clamp(presentedRadius*(previewRegion==WorkspaceGrabRegion.Edge?1+shownPreview:1),.01f,DefaultRadius*2.5f);
-            var normal=Vector3.up;
-            if(PresentedClip.Center!=center||PresentedClip.Normal!=normal||Mathf.Abs(PresentedClip.Radius-radius)>.000001f||PresentedClip.Enabled!=visible)
-                PresentedClip=new WorkspaceCircleClipSnapshot(center,normal,radius,visible,++revision);
+            float nextRadius=immediate?wanted:Mathf.Lerp(presentedRadius,wanted,1-Mathf.Exp(-Mathf.Max(0,dt)/.12f));
+            float radius=Mathf.Clamp(nextRadius*(previewRegion==WorkspaceGrabRegion.Edge?1+nextPreview:1),.01f,DefaultRadius*2.5f);
             float blend=immediate?1:1-Mathf.Exp(-Mathf.Max(0,dt)/.12f);
-            presentedContentOffset=presentedContentOffset*(1-blend)+ContentOffset*blend;
-            presentedContentYaw=Mathf.LerpAngle(presentedContentYaw,ContentYaw,blend);
-            contentRotation=platformRotation*Quaternion.Euler(0,presentedContentYaw,0);
-            contentSize=scale*(previewRegion==WorkspaceGrabRegion.Center?1+shownPreview*modelPreviewRatio:1);
-            if(!TryTransform(center,platformRotation,presentedContentOffset,presentedContentYaw,contentSize,subjectAnchor,SubjectPinned,out var offset,out contentPosition)){
+            var nextOffset=presentedContentOffset*(1-blend)+ContentOffset*blend;
+            float nextYaw=Mathf.LerpAngle(presentedContentYaw,ContentYaw,blend);
+            contentRotation=platformRotation*Quaternion.Euler(0,nextYaw,0);
+            contentSize=scale*(previewRegion==WorkspaceGrabRegion.Center?1+nextPreview*modelPreviewRatio:1);
+            if(!TryTransform(center,platformRotation,nextOffset,nextYaw,contentSize,subjectAnchor,SubjectPinned,out var offset,out contentPosition)){
                 // Decorative preview must never turn an accepted scale into overflow.
                 contentSize=scale;
-                if(!TryTransform(center,platformRotation,presentedContentOffset,presentedContentYaw,contentSize,subjectAnchor,SubjectPinned,out offset,out contentPosition)){
+                if(!TryTransform(center,platformRotation,nextOffset,nextYaw,contentSize,subjectAnchor,SubjectPinned,out offset,out contentPosition)){
                     contentPosition=lastContentOrigin;contentRotation=lastContentRotation;contentSize=lastContentSize;return;
                 }
             }
-            if(SubjectPinned)presentedContentOffset=offset;
-            lastContentOrigin=contentPosition;lastContentRotation=contentRotation;lastContentSize=contentSize;
+            presentedPlatformRotation=platformRotation;presentedContentOffset=SubjectPinned?offset:nextOffset;presentedContentYaw=nextYaw;
+            presentedSubjectAnchor=subjectAnchor;presentedPinned=SubjectPinned;shownPreview=nextPreview;presentedRadius=nextRadius;
+            if(PresentedClip.Center!=center||Mathf.Abs(PresentedClip.Radius-radius)>.000001f||PresentedClip.Enabled!=visible)
+                PresentedClip=new WorkspaceCircleClipSnapshot(center,Vector3.up,radius,visible,++revision);
+            lastContentOrigin=contentPosition;lastContentRotation=contentRotation;lastContentSize=contentSize;havePresentation=true;if(freezeRequested)FreezePresentation(true);
         }
     }
 }

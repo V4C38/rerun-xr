@@ -101,6 +101,42 @@ class Program {
   extreme.SetPreview(RerunXR.Presentation.WorkspaceGrabRegion.Center,.08f);
   extreme.Evaluate(Vector3.zero,Quaternion.identity,float.MaxValue,1,true,true,1,out pos,out yaw,out size);
   Need(!float.IsInfinity(size)&&size==float.MaxValue&&!float.IsNaN(pos.x),"preview overflow corrupted presentation");
+  // The owner must reject the whole gesture, including PIN, if compensating the
+  // grabbed point would overflow after an otherwise finite scale change.
+  var tx=new RerunXR.Presentation.WorkspaceSpatialPresentation();tx.Initialize(Vector3.zero,0,.3f,new Vector3(-1,0,0),1);
+  tx.SetSubjectAnchor(Vector3.zero,true);var oldTxOffset=tx.ContentOffset;
+  Need(!tx.CanSetContentState(new Vector3(float.MaxValue,0,0),0,float.MaxValue*.5f,false),"pure admission accepted overflowing final origin");
+  Need(!tx.TrySetContentState(new Vector3(float.MaxValue,0,0),0,float.MaxValue*.5f,false)&&tx.ContentScale==1&&tx.SubjectPinned&&tx.ContentOffset==oldTxOffset,"rejected scale+offset update changed requested state");
+  Need(tx.CanSetContentState(new Vector3(.2f,0,.1f),25,2,false)&&tx.ContentScale==1&&tx.SubjectPinned,"pure content admission mutated state");
+  Need(tx.TrySetContentState(new Vector3(.2f,0,.1f),25,2,false)&&tx.ContentScale==2&&!tx.SubjectPinned&&tx.ContentYaw==25,"accepted content transaction did not commit together");
+  // No captured local coordinate is divided by the tiny initial data scale.
+  Need(GestureMathProof.TryAnchoredContentOffset(new Vector3(.2f,0,.1f),new Vector3(.1f,0,.05f),0,float.Epsilon,float.Epsilon,out var tinyOffset),"tiny valid scale rejected anchored translation");
+  Near(tinyOffset,new Vector3(.1f,0,.05f),"tiny scale changed anchored translation");
+  Need(GestureMathProof.TryAnchoredContentOffset(new Vector3(.1f,0,.05f),new Vector3(.1f,0,.05f),0,float.Epsilon,float.Epsilon*2,out tinyOffset),"tiny valid scale rejected anchored scaling");
+  Near(tinyOffset,new Vector3(-.1f,0,-.05f),"tiny scale lost captured point");
+  Need(!GestureMathProof.TryAnchoredContentOffset(Vector3.zero,new Vector3(1,0,0),0,float.Epsilon,float.MaxValue,out _),"overflowing captured point compensation accepted");
+  // Freeze the successfully presented subject snapshot, not the live requested anchor.
+  var frozen=new RerunXR.Presentation.WorkspaceSpatialPresentation();frozen.Initialize(c,35,.3f,pivot,2);
+  var oldSubject=new Vector3(.4f,.1f,.2f);frozen.SetSubjectAnchor(oldSubject,true);frozen.SetContentPose(Vector3.zero,25);
+  frozen.Evaluate(c,rotation,2,.1f,true,true,0,out pos,out yaw,out size);var oldOrigin=pos;var oldSize=size;var oldRadius=frozen.PresentedClip.Radius;var oldRotation=yaw;
+  frozen.FreezePresentation(true);frozen.SetSubjectAnchor(new Vector3(1.2f,.3f,.8f),true);frozen.SetContentScale(4);frozen.SetContentPose(Vector3.zero,90);frozen.SetRadiusMultiplier(2);
+  frozen.Evaluate(c+Vector3.up,Quaternion.identity,4,1,true,true,1,out pos,out yaw,out size);
+  Near(pos,oldOrigin,"advancing pinned source moved frozen recording");Need(size==oldSize&&frozen.PresentedClip.Radius==oldRadius&&frozen.PresentedClip.Center==c,"frozen size/radius/platform changed");
+  var collapsedOrigin=frozen.ContentOriginForScale(.5f,yaw);var collapsedSubject=collapsedOrigin+yaw*(oldSubject*.5f);
+  Near(Vector3.ProjectOnPlane(collapsedSubject-c,Vector3.up),Vector3.zero,"collapse used live subject anchor instead of frozen snapshot");
+  frozen.SetSubjectPin(false);frozen.SetContentPose(new Vector3(1,0,0),90);
+  Near(frozen.ContentOriginForScale(.5f,yaw),collapsedOrigin,"requested PIN toggle changed frozen presentation");
+  frozen.FreezePresentation(false);frozen.Evaluate(c,rotation,4,1,true,true,0,out pos,out yaw,out size);
+  Need(!frozen.SubjectPinned&&size==4&&(pos-oldOrigin).sqrMagnitude>.1f,"resume discarded requested content state");
+  var early=new RerunXR.Presentation.WorkspaceSpatialPresentation();early.Initialize(c,0,.3f,Vector3.zero,1);early.FreezePresentation(true);
+  early.Evaluate(c,Quaternion.identity,1,.1f,true,true,0,out pos,out yaw,out size);early.SetContentPose(new Vector3(1,0,0),0);
+  early.Evaluate(c,Quaternion.identity,1,.1f,true,true,0,out pos,out yaw,out size);Near(pos,c,"freeze before first frame captured a default stale snapshot");
+  // Source changes clear presentation fallback, and reset sizes obeys the same admission transaction.
+  tx.Initialize(c,0,.3f,Vector3.zero,1);tx.Evaluate(c,Quaternion.identity,1,.1f,true,true,0,out pos,out yaw,out size);
+  tx.Initialize(Vector3.zero,45,.3f,new Vector3(.9f,0,.9f),float.MaxValue*.8f);Need(!tx.Initialized,"invalid rotated source initialization accepted");
+  tx.Evaluate(Vector3.zero,Quaternion.identity,float.NaN,.1f,true,false,0,out pos,out yaw,out size);Near(pos,Vector3.zero,"invalid new source reused previous recording fallback");
+  tx.Initialize(Vector3.zero,0,.3f,new Vector3(-1,0,0),float.MaxValue*.8f);tx.SetContentScale(1);tx.SetContentPose(new Vector3(float.MaxValue*.5f,0,0),0);tx.SetRadiusMultiplier(2);tx.RestoreDefaultSizes();
+  Need(tx.ContentScale==1&&tx.RadiusMultiplier==2,"failed size reset partially changed requested state");
   s.Reset();Need(!s.Initialized&&!s.PresentedClip.Enabled,"source reset retained spatial state");
   Console.WriteLine("PASS actual workspace spatial owner: independent scales, cap, stable clip revision, bottom anchor, planar data, previews, reset");
  }
@@ -117,10 +153,12 @@ class WorkspaceSpatialStateTests(unittest.TestCase):
         from test_connection_dialog_completion import method
         release_method=method(Path(__file__).resolve().parents[1]/'clients/unity/Assets/RerunXRUnityClient/Runtime/WorkspaceManipulator.cs','public void Release(')
         release_accessor='''class ReleaseAccessor {
- RerunXR.Presentation.MotionSystem motion;bool one=true,two=true,activeLeft=true,activeRight=true;
+ RerunXR.Presentation.MotionSystem motion;bool one=true,two=true,activeLeft=true,activeRight=true,scaleSoundPlayed;
  class Map{public float ScaleGatePreview;}class Panel{public void EndGrab(){}}
  Map mapBase;Panel grabbedPanel;RerunXR.Presentation.WorkspaceGrabRegion capturedRegion;
  public event Action Released;public ReleaseAccessor(RerunXR.Presentation.MotionSystem m){motion=m;}
  void EndPointerWorkspaceGrab(){} /*RELEASE*/
 }'''.replace('/*RELEASE*/',release_method)
-        execute('using System;\nusing UnityEngine;\n'+SHIM+production.replace('using UnityEngine;','')+accessor+release_accessor+CHECKS)
+        geometry=manipulator[manipulator.index('        public static bool TryAnchoredContentOffset('):manipulator.index('        void RaiseScaleStarted(')]
+        math_accessor='class GestureMathProof {static bool Finite(float v)=>!float.IsNaN(v)&&!float.IsInfinity(v);static bool Finite(Vector3 v)=>Finite(v.x)&&Finite(v.y)&&Finite(v.z);'+geometry+'}'
+        execute('using System;\nusing UnityEngine;\n'+SHIM+production.replace('using UnityEngine;','')+accessor+release_accessor+math_accessor+CHECKS)

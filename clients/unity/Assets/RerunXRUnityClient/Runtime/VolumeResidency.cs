@@ -18,12 +18,20 @@ namespace RerunXR.Presentation
             public readonly VolumeTile Tile;
             public readonly RenderTexture Texture;
             public readonly long Bytes;
+            public readonly Vector3[] ContentWitnesses;
+            public readonly float[] ContentWitnessValues;
             public bool Complete { get; internal set; }
             internal int Uploaded;
             internal ulong LastUsed;
             internal readonly int UploadKernel;
             internal Resource(VolumeTile tile, RenderTexture texture, long bytes,int uploadKernel)
-            { Tile=tile; Texture=texture; Bytes=bytes; UploadKernel=uploadKernel; }
+            { Tile=tile; Texture=texture; Bytes=bytes; UploadKernel=uploadKernel;
+                var witnesses=new List<Vector3>();var values=new List<float>();
+                for(int z=0;z<16;z++)for(int y=0;y<16;y++)for(int x=0;x<16;x++){
+                    int ix=(int)((long)(2*x+1)*tile.Width/32),iy=(int)((long)(2*y+1)*tile.Height/32),iz=(int)((long)(2*z+1)*tile.Depth/32);float value=tile.Scalar((iz*tile.Height+iy)*tile.Width+ix);
+                    if(float.IsFinite(value)){witnesses.Add(new Vector3((ix+.5f)/tile.Width,(iy+.5f)/tile.Height,(iz+.5f)/tile.Depth));values.Add(value);}
+                }ContentWitnesses=witnesses.ToArray();ContentWitnessValues=values.ToArray();
+            }
         }
         readonly Dictionary<ulong,Resource> resources=new();
         readonly HashSet<ulong> retained=new();

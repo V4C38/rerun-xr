@@ -68,7 +68,15 @@ namespace RerunXR.Presentation.Editor
                     shader.SetInt("_HasArgumentCount",0);shader.SetMatrix("_GeometryToWorld",Matrix4x4.Translate(new Vector3(0,0,1)));shader.SetMatrix("_WorldToRoot",Matrix4x4.Translate(new Vector3(0,0,-1)));shader.Dispatch(kernel,1,1,1);var moved=Read(output);Require(Mathf.Abs(moved.Distance-2.9f)<1e-5&&Mathf.Abs(moved.Root.z-1.9f)<1e-5,"workspace removed from hit");
                     Common(shader);WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(new Vector3(0,0,1.9f),Vector3.up,.025f,true,1));shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,1.9f,"circle uses curved point surface rather than its outside billboard center");
                     WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(new Vector3(0,0,2),Vector3.up,.05f,true,2));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"outside-circle curved point cannot be picked");
-                    WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(Vector3.zero,Vector3.forward,.05f,true,3));shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,1.9f,"circle picking follows its presented normal at all heights");
+                    foreach(float height in new[]{-4f,4f}){
+                        var lifted=new Vector3(0,height,0);shader.SetVector("_RayOrigin",lifted);shader.SetVector("_CameraPosition",lifted);
+                        shader.SetMatrix("_GeometryToWorld",Matrix4x4.Translate(lifted));shader.SetMatrix("_WorldToRoot",Matrix4x4.Translate(-lifted));
+                        shader.SetMatrix("_WorldToClip",Matrix4x4.Perspective(60,1,.001f,20)*Matrix4x4.Scale(new Vector3(1,1,-1))*Matrix4x4.Translate(-lifted));
+                        WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(new Vector3(0,100,1.9f),Vector3.forward,.025f,true,3));
+                        shader.Dispatch(kernel,1,1,1);Hit(Read(output),0,1.9f,"world-up cylinder retains inside curved surface at height "+height);
+                        WorkspaceCircleClipBinding.Bind(shader,new WorkspaceCircleClipSnapshot(Vector3.zero,Vector3.forward,.05f,true,4));
+                        shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"tilted requested normal cannot admit a horizontally outside point at height "+height);
+                    }
                 }
                 Common(shader);using(var geometry=Raw(Points(8,3))){shader.SetBuffer(kernel,"_Geometry",geometry);shader.SetVector("_RayOrigin",new Vector3(.15f,0,0));shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==1,"screen radius uses perspective depth");shader.SetInt("_Orthographic",1);shader.Dispatch(kernel,1,1,1);Require(Read(output).Valid==0,"screen radius uses orthographic constant");}
                 Common(shader);using(var geometry=Raw(Points(.1f,5))){shader.SetBuffer(kernel,"_Geometry",geometry);shader.SetVector("_RayOrigin",new Vector3(.15f,0,0));shader.Dispatch(kernel,1,1,1);HitAt(Read(output),1,new Vector3(.15f,0,4-Mathf.Sqrt(.32f*.32f-.15f*.15f)),4-Mathf.Sqrt(.32f*.32f-.15f*.15f),"mixed signed per-point radii skip narrow near point");}
@@ -156,11 +164,23 @@ namespace RerunXR.Presentation.Editor
                 else if(stage==5&&!pass.Busy){Require(completed==4,"circle change did not invalidate an in-flight pick");Require(!pass.RetainedBlobIds.Any(),"stale circle request retained source loans");pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,16,0,41);stage=6;}
                 else if(stage==6&&!pass.Busy){
                     Require(completed==4&&missed==1,"outside-circle CPU mesh hit was not rejected");
-                    scientificCamera=new GameObject("Unclipped scientific camera").AddComponent<Camera>();scientificCamera.enabled=false;scientificCamera.targetTexture=cameraTarget;scientificCamera.aspect=1;scientificCamera.farClipPlane=20;
+                    scientificCamera=new GameObject("Alternate world camera").AddComponent<Camera>();scientificCamera.enabled=false;scientificCamera.targetTexture=cameraTarget;scientificCamera.aspect=1;scientificCamera.farClipPlane=20;
                     pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,17,0,41);pass.RenderPreparedView(0,scientificCamera);stage=7;
                 }
-                else if(stage==7&&completed==5&&!pass.Busy){
-                    Require(pass.ColliderBakesStarted==1,"offscreen clip policy duplicated immutable collider resources");
+                else if(stage==7&&!pass.Busy){
+                    Require(completed==4&&missed==2,"alternate world camera bypassed the cylinder");
+                    spatial.SetPlatformPose(new Vector3(0,0,2),0);spatial.Evaluate(new Vector3(0,0,2),Quaternion.identity,1,0,true,true,0,out _,out _,out _);
+                    pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,20,0,41);pass.RenderPreparedView(0,scientificCamera);
+                    spatial.SetPlatformPose(new Vector3(1,0,2),0);spatial.Evaluate(new Vector3(1,0,2),Quaternion.identity,1,0,true,true,0,out _,out _,out _);stage=8;
+                }
+                else if(stage==8&&!pass.Busy){
+                    Require(completed==4&&missed==2,"alternate world camera published a pick after its cylinder changed");
+                    Require(!pass.RetainedBlobIds.Any(),"alternate-camera stale pick retained source loans");
+                    spatial.SetPlatformPose(new Vector3(0,0,2),0);spatial.Evaluate(new Vector3(0,0,2),Quaternion.identity,1,0,true,true,0,out _,out _,out _);
+                    pass.RequestPick(0,"/offset",Matrix4x4.Translate(new Vector3(-5,0,0)),new Ray(Vector3.zero,Vector3.forward),123,()=>current,21,0,41);pass.RenderPreparedView(0,scientificCamera);stage=9;
+                }
+                else if(stage==9&&completed==5&&!pass.Busy){
+                    Require(pass.ColliderBakesStarted==1,"world/offscreen clip policy duplicated immutable collider resources");
                     // The ordinary request-current callback runs inside the real
                     // submission gateway, without a test-only runtime hook.
                     var presenter=root.AddComponent<WorkspacePresenter>();presenter.view=camera;presenter.points=point;presenter.motion=motion;presenter.theme=theme;presenter.picking=pass;
@@ -174,7 +194,7 @@ namespace RerunXR.Presentation.Editor
                         var heroClip=point.CaptureCircleClip(camera);
                         Require(heroClip.Enabled==!offscreen,"hero/default clip did not follow its submission scope");
                         Require(point.CaptureCircleClip().Enabled==!offscreen,"default clip did not follow its submission scope");
-                        Require(!point.CaptureCircleClip(scientificCamera).Enabled,"foreign scientific camera inherited a gateway tabletop clip");
+                        Require(point.CaptureCircleClip(scientificCamera).Enabled==!offscreen,"alternate world camera did not follow explicit recorded offscreen submission scope");
                         if(offscreen)offscreenChecks++;else{Require(heroClip.Revision==spatial.PresentedClip.Revision,"hero gateway did not capture the presented circle");heroChecks++;}
                         return false;
                     }
@@ -189,7 +209,7 @@ namespace RerunXR.Presentation.Editor
                     Require(panelDriver.Visibility==WorkspaceVisibility.Shown,"recorded panel did not complete its deterministic reveal");
                     pass.RequestPick(1,"/",Matrix4x4.identity,new Ray(Vector3.zero,Vector3.forward),123,()=>InspectScope(true),19);gateway.RenderViews();
                     Require(offscreenChecks==1&&!pass.Busy&&gateway.CompletedPasses==1,"recorded offscreen gateway did not evaluate its queued request exactly once: callbacks="+offscreenChecks+" busy="+pass.Busy+" passes="+gateway.CompletedPasses);
-                    Require(!gateway.SubmittingGeometry&&!gateway.Offscreen&&point.CaptureCircleClip(camera).Enabled&&!point.CaptureCircleClip(scientificCamera).Enabled,"clip scope was not restored after the scientific/offscreen submissions");
+                    Require(!gateway.SubmittingGeometry&&!gateway.Offscreen&&point.CaptureCircleClip(camera).Enabled&&point.CaptureCircleClip(scientificCamera).Enabled,"world clip scope was not restored after explicit recorded offscreen submissions");
                     cleanup();success();
                 }
             }catch(Exception e){cleanup();failure(e);}};

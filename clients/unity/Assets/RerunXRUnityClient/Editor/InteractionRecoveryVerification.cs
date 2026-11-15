@@ -90,6 +90,24 @@ namespace RerunXR.Spikes.Editor
                 Need(Vector3.ProjectOnPlane(subject-center,Vector3.up).magnitude<.00001f,"Pin did not center subject at presented scale");
                 manip.ApplyTrackedHands(l,false,r,false);manip.ApplyTrackedHands(l,true,r,false);manip.ApplyTrackedHands(l+Vector3.right*.1f,true,r,false);
                 Need(!spatial.SubjectPinned,"Dragging content did not release subject pin");manip.Release();
+                // A held second hand that UI did not admit cannot join on a later sample.
+                spatial.Initialize(center,0,.3f,Vector3.zero,1);manip.ApplyTrackedHands(l,false,r,false);
+                var observe=typeof(WorkspaceManipulator).GetMethod("ObserveGripRelease",BindingFlags.Instance|BindingFlags.NonPublic);
+                var apply=typeof(WorkspaceManipulator).GetMethod("ApplyAcceptedHands",BindingFlags.Instance|BindingFlags.NonPublic);
+                observe.Invoke(manip,new object[]{true,true,true,true});apply.Invoke(manip,new object[]{l,true,r,false,null,null});
+                observe.Invoke(manip,new object[]{true,true,true,true});apply.Invoke(manip,new object[]{l,true,r,true,null,null});
+                Need(!manip.Scaling&&manip.HandCaptured(true)&&!manip.HandCaptured(false),"Pre-held unadmitted partner entered gesture");
+                manip.ApplyTrackedHands(l,true,r,false);manip.ApplyTrackedHands(l,true,r,true);
+                Need(manip.Scaling&&manip.HandCaptured(false),"Fresh second press after rejection did not join");manip.Release();
+                // The smallest positive float must still admit and translate real hand grabs.
+                spatial.Initialize(Vector3.zero,0,.3f,Vector3.zero,float.Epsilon);manip.ApplyTrackedHands(Vector3.left*.15f,false,Vector3.right*.15f,false);
+                manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.15f,false);
+                manip.ApplyTrackedHands(Vector3.left*.05f,true,Vector3.right*.15f,false);
+                Need(Mathf.Abs(spatial.ContentOffset.x-.1f)<.00001f&&spatial.ContentScale==float.Epsilon,"Smallest positive data scale disabled hand translation");manip.Release();
+                spatial.Initialize(Vector3.zero,0,.3f,Vector3.zero,float.Epsilon);manip.ApplyTrackedHands(Vector3.left*.15f,false,Vector3.right*.15f,false);
+                manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.15f,true);
+                manip.ApplyTrackedHands(Vector3.left*.225f,true,Vector3.right*.225f,true);
+                Need(spatial.ContentScale>float.Epsilon&&!float.IsInfinity(spatial.ContentScale)&&spatial.ContentOffset==Vector3.zero,"Smallest positive data scale disabled centered hand scaling");manip.Release();
                 var gapPoint=center+Quaternion.Euler(0,60,0)*Vector3.forward*map.RimRadius;map.GetComponent<MeshRenderer>().enabled=true;
                 Need(!manip.WorkspaceRaycast(new Ray(gapPoint+Vector3.up,Vector3.down),out _),"Rim gap acquires workspace gesture");
                 Debug.Log("RERUN_XR_GAZE_GRAB_PASS distant selection, rim pivot, gap exclusion");

@@ -63,7 +63,14 @@ namespace RerunXR.Spikes.Editor
         }
         static void VerifySphereDrag(TimelinePointerInput input,NarratorCoordinator narrator,Camera camera,JObject report)
         {
+            var sphereGuard=(ButtonActivationGuard)typeof(NarratorCoordinator).GetField("sphereAdmission",Fields).GetValue(narrator);
+            void AgeAdmission(){typeof(ButtonActivationGuard).GetField("visible",Fields).SetValue(sphereGuard,true);typeof(ButtonActivationGuard).GetField("appeared",Fields).SetValue(sphereGuard,Time.realtimeSinceStartupAsDouble-1);}
             var stamp=narrator.Coordinator.Stamp;Ray At()=>new Ray(camera.transform.position,(narrator.SpherePosition-camera.transform.position).normalized);
+            typeof(ButtonActivationGuard).GetField("visible",Fields).SetValue(sphereGuard,false);
+            input.SubmitRay(At(),true,4,1);Need(input.WaitingForInputRelease&&!(bool)typeof(TimelinePointerInput).GetField("spherePressed",Fields).GetValue(input),"early sphere press bypassed shared admission");
+            AgeAdmission();input.SubmitRay(At(),true,4,2);Need(input.WaitingForInputRelease&&narrator.Coordinator.Stamp.Equals(stamp),"holding rejected sphere press activated after delay");
+            input.SubmitRay(At(),false,4,3);input.SubmitRay(At(),true,4,4);Need((bool)typeof(TimelinePointerInput).GetField("spherePressed",Fields).GetValue(input),"fresh sphere press after physical release was not admitted");input.CancelCapturedInput();
+            report["sphere_admission_early_press_requires_physical_release"]=true;
             input.SubmitRay(At(),true,4,10);input.SubmitRay(At(),true,4,12.99);
             Need(narrator.Coordinator.Stamp.Equals(stamp)&&!narrator.Coordinator.State.Listening,"holding the sphere activated voice before release");
             input.SubmitRay(At(),true,4,13.01);var before=narrator.SpherePosition;
@@ -92,6 +99,7 @@ namespace RerunXR.Spikes.Editor
         {
             var client=(LocalSpeechClient)typeof(NarratorCoordinator).GetField("speech",Fields).GetValue(narrator);
             var type=typeof(LocalSpeechClient);var receive=type.GetMethod("Receive",Fields);var check=type.GetMethod("CheckedCapture",Fields);var read=type.GetMethod("ReadCapture",BindingFlags.Static|BindingFlags.NonPublic);
+            void Deliver(JObject value){value["configuration_id"]="fixture";receive.Invoke(client,new object[]{value});}
             string root=Path.Combine(Path.GetTempPath(),"rerun-capture-check-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(root);
             try{
                 type.GetField("cacheRoot",Fields).SetValue(client,root);type.GetField("captureIdentity",Fields).SetValue(client,"fixture");
@@ -102,27 +110,61 @@ namespace RerunXR.Spikes.Editor
                 }
                 bool malformed=false;try{read.Invoke(null,new object[]{owned});}catch(TargetInvocationException error){malformed=error.InnerException is InvalidDataException||error.InnerException is AssistantProviderException;}Need(malformed,"malformed WAV reached transcription");
                 // Stale and duplicate terminal events cannot enter transcription or delete current capture.
-                receive.Invoke(client,new object[]{new JObject{["type"]="recording",["generation"]=generation-1,["path"]=owned}});
-                receive.Invoke(client,new object[]{new JObject{["type"]="recording",["generation"]=generation,["path"]=owned}});
+                Deliver(new JObject{["type"]="recording",["generation"]=generation-1,["path"]=owned});
+                Deliver(new JObject{["type"]="recording",["generation"]=generation,["path"]=owned});
                 Need(File.Exists(owned)&&!client.Transcribing,"stale/unsolicited result altered active capture");
                 var decode=type.GetMethod("DecodeCaptureEvent",BindingFlags.Static|BindingFlags.NonPublic);
                 foreach(string invalid in new[]{"{",new string('x',4097),"{\"type\":3,\"generation\":0}","{\"type\":\"recording\",\"generation\":\"0\"}"}){bool rejected=false;try{decode.Invoke(null,new object[]{invalid});}catch(TargetInvocationException){rejected=true;}Need(rejected,"malformed capture event decoded");}
                 // A duplicate delivery while transcription owns a capture must leave it untouched.
                 type.GetProperty("Transcribing").SetValue(client,true);
-                receive.Invoke(client,new object[]{new JObject{["type"]="recording",["generation"]=generation,["path"]=owned}});
-                Need(File.Exists(owned),"duplicate result deleted a capture being transcribed");type.GetProperty("Transcribing").SetValue(client,false);
+                Deliver(new JObject{["type"]="recording",["generation"]=generation,["path"]=owned});
+                Need(File.Exists(owned),"duplicate result deleted a capture being transcribed");Deliver(new JObject{["type"]="input_empty",["generation"]=generation});Need(client.Transcribing&&File.Exists(owned),"duplicate empty terminal event canceled owned transcription");type.GetProperty("Transcribing").SetValue(client,false);
                 using(var canceled=new CancellationTokenSource()){
                     canceled.Cancel();var transcribe=type.GetMethod("TranscribeCapture",Fields);
                     var task=(Task<string>)transcribe.Invoke(client,new object[]{null,owned,generation,canceled.Token});
                     Need(SpinWait.SpinUntil(()=>task.IsCompleted,1000)&&task.IsCanceled&&!File.Exists(owned),"canceled transcription leaked its owned capture");
                 }
+                // Reconfiguration cannot redirect cleanup away from the immutable admitted owner.
+                File.WriteAllBytes(owned,new byte[44]);var ownedType=type.GetNestedType("OwnedCapture",BindingFlags.NonPublic);
+                var ownership=Activator.CreateInstance(ownedType,BindingFlags.Instance|BindingFlags.NonPublic,null,new object[]{root,"fixture",owned,generation},null);
+                type.GetField("captureIdentity",Fields).SetValue(client,"replacement");ownedType.GetMethod("Delete",Fields).Invoke(ownership,null);
+                Need(!File.Exists(owned),"reconfiguration leaked an earlier owned capture");type.GetField("captureIdentity",Fields).SetValue(client,"fixture");
+                // Metadata rejection must delete only its independently verified owned path.
+                File.WriteAllBytes(owned,new byte[44]);type.GetProperty("Listening").SetValue(client,true);
+                bool metadataRejected=false;try{Deliver(new JObject{["type"]="recording",["generation"]=generation,["path"]=owned,["sample_rate"]=8000,["samples"]=3200,["speech_frames"]=3200,["has_speech"]=true});}catch(TargetInvocationException error){metadataRejected=error.InnerException is InvalidDataException;}
+                Need(metadataRejected&&!File.Exists(owned),"metadata rejection leaked owned WAV");
+                type.GetProperty("Listening").SetValue(client,false);
+                File.WriteAllBytes(owned,new byte[44]);receive.Invoke(client,new object[]{new JObject{["configuration_id"]="previous",["type"]="recording",["generation"]=generation,["path"]=owned}});
+                Need(File.Exists(owned)&&!client.Transcribing,"old configuration delivered into current capture owner");
                 // Callback failure cleans the admitted capture before returning to the bounded pump error.
                 File.WriteAllBytes(owned,new byte[44]);type.GetProperty("Listening").SetValue(client,true);
                 Action fail=()=>throw new InvalidOperationException("fixture");client.CaptureStopped+=fail;
-                try{bool rejected=false;try{receive.Invoke(client,new object[]{new JObject{["type"]="recording",["generation"]=generation,["path"]=owned,["sample_rate"]=16000,["samples"]=3200,["speech_frames"]=3200,["has_speech"]=true}});}catch(TargetInvocationException){rejected=true;}Need(rejected&&!File.Exists(owned),"callback failure leaked admitted capture");}
+                try{bool rejected=false;try{Deliver(new JObject{["type"]="recording",["generation"]=generation,["path"]=owned,["sample_rate"]=16000,["samples"]=3200,["speech_frames"]=3200,["has_speech"]=true});}catch(TargetInvocationException){rejected=true;}Need(rejected&&!File.Exists(owned),"callback failure leaked admitted capture");}
                 finally{client.CaptureStopped-=fail;client.Cancel();}
+                foreach(string errorType in new[]{"transport_error","decoding_error","unavailable"}){
+                    long current=(long)type.GetField("generation",Fields).GetValue(client);type.GetProperty("Listening").SetValue(client,true);
+                    Deliver(new JObject{["type"]=errorType,["generation"]=current-1});Need(client.Listening,"stale native error canceled current listening");
+                    Deliver(new JObject{["type"]=errorType,["generation"]=current});Need(!client.Listening,"current native error waited for the capture timeout");
+                    Need(client.Status==UiLocalization.Text(errorType=="transport_error"?"Microphone capture transport failed":errorType=="decoding_error"?"Microphone result decoding failed":"The microphone is unavailable"),"native error lost its bounded category");
+                }
+                var accepted=(JObject)decode.Invoke(null,new object[]{new JObject{["configuration_id"]="fixture",["type"]="recording",["generation"]=1}.ToString()});Need((string)accepted["configuration_id"]=="fixture","fenced native event decoding failed");
                 report["microphone_canonical_ownership_malformed_duplicate_cancel_callback_software_fixture"]=true;
+                report["microphone_reconfigure_cleanup_metadata_reject_and_native_errors"]=true;
             }finally{Directory.Delete(root,true);type.GetField("cacheRoot",Fields).SetValue(client,null);type.GetField("captureIdentity",Fields).SetValue(client,null);}
+        }
+        static void VerifyPermissionAndBeforeRender(NarratorCoordinator narrator,Camera camera,GameObject root,JObject report)
+        {
+            var type=typeof(NarratorCoordinator);var stamp=narrator.Coordinator.BeginListening();
+            type.GetField("permissionPending",Fields).SetValue(narrator,true);type.GetField("permissionGranted",Fields).SetValue(narrator,false);type.GetField("permissionStamp",Fields).SetValue(narrator,stamp);type.GetField("permissionDeadline",Fields).SetValue(narrator,Time.realtimeSinceStartupAsDouble+90);
+            type.GetMethod("OnApplicationFocus",Fields).Invoke(narrator,new object[]{false});Need(narrator.Coordinator.State.Listening&&!narrator.SphereInteractionAllowed,"OS permission focus loss lost its request or left sphere interactive");
+            type.GetMethod("OnApplicationFocus",Fields).Invoke(narrator,new object[]{true});Need(narrator.Coordinator.State.Listening,"permission request resumed without its grant");
+            narrator.UserInteraction();type.GetField("permissionPending",Fields).SetValue(narrator,true);type.GetField("permissionStamp",Fields).SetValue(narrator,stamp);type.GetMethod("TryStartPermissionCapture",Fields).Invoke(narrator,null);Need(!(bool)type.GetField("permissionPending",Fields).GetValue(narrator),"obsolete permission callback survived user cancellation");
+            narrator.UserInteraction();narrator.AdvanceVisuals(.016f,0);var point=narrator.SpherePosition;
+            var focus=new AssistantFocus("fixture:caption-attachment","Fixture",AssistantTargetKind.Ui);narrator.SetAnchor(focus.Id,()=>point);narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,focus,out _);narrator.AdvanceVisuals(.016f,0);narrator.ShowTranscript("Caption attachment fixture");narrator.AdvanceVisuals(.016f,0);
+            var caption=root.GetComponentsInChildren<TMP_Text>(true).Single(text=>text.name=="Assistant caption text").transform.parent;
+            point+=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);Need(Vector3.Distance(caption.position,narrator.SpherePosition-Vector3.up*.16f)<.00001f,"before-render attachment left captions one presented frame behind sphere");
+            point-=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);narrator.UserInteraction(new AssistantFocus("idle","Narrator",AssistantTargetKind.Idle));
+            report["permission_focus_request_preserved_cancel_fenced"]=true;report["caption_before_render_attachment"]=true;
         }
         public static void Run()
         {
@@ -137,7 +179,7 @@ namespace RerunXR.Spikes.Editor
             void Capture(string name){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;foreach(var narrative in root.GetComponentsInChildren<NarrativeScreen>(true))NarrativeBackdropFeature.SetLayer(narrative.transform);foreach(var brush in root.GetComponentsInChildren<NarrativeBrushVolume>(true)){brush.SendMessage("OnEnable",SendMessageOptions.DontRequireReceiver);brush.RefreshVisibility();}Canvas.ForceUpdateCanvases();camera.Render();var before=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,target.width,target.height),0,0);pixels.Apply();RenderTexture.active=before;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());((JArray)report["captures"]).Add(name);}
             try
             {
-                AssistantWorkspaceVerification.Check();VerifyCaptureAdmission(narrator,report);
+                ButtonActivation3DVerification.Verify();AssistantWorkspaceVerification.Check();VerifyCaptureAdmission(narrator,report);VerifyPermissionAndBeforeRender(narrator,camera,root,report);
                 Need(SpeechLanguagePolicy.Resolve("海马体在这里。","en")=="zh","Mandarin reply selected English voice");Need(SpeechLanguagePolicy.Resolve("海马体 hippocampus","zh")=="zh","mixed anatomy label lost Mandarin preference");Need(SpeechLanguagePolicy.Resolve("The robot is highlighted.","zh")=="en","English reply selected Mandarin voice");narrator.Coordinator.OpenSource(1,null);Advance();Need(narrator.PlacementClear,"idle orb has no legal position");Need(Mathf.Abs(narrator.SphereScale-1)<.001f,"idle scale");Capture("idle");
                 var narratorBody=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");
                 var orbParts=narratorBody.GetComponentsInChildren<MeshRenderer>();Need(orbParts.Length==3&&orbParts.All(part=>part.enabled),"persistent glass/core/wisp renderers are missing");

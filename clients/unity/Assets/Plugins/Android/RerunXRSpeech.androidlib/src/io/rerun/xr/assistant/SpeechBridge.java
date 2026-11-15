@@ -34,12 +34,17 @@ public final class SpeechBridge {
     private volatile long audioGeneration=-1;
     private final Messenger replies = new Messenger(new Handler(Looper.getMainLooper()) {
         @Override public void handleMessage(Message message) {
+            // Fence the transport envelope before decoding an untrusted/stale callback body.
+            String identity=message.getData().getString("configuration_id", "");
+            long callbackGeneration=message.getData().getLong("generation",-1);
+            if(disposed||!configurationId.equals(identity))return;
             try {
                 JSONObject value = new JSONObject(message.getData().getString("json", "{}"));
+                if(!identity.equals(value.optString("configuration_id"))||value.optLong("generation",-1)!=callbackGeneration)throw new IllegalArgumentException("Speech callback envelope differs");
                 if (disposed || !configurationId.equals(value.optString("configuration_id"))) return;
                 if (value.optString("type").equals("ready")) reconnectAttempts = 0;
-                if (!events.offer(value.toString())) { events.clear(); offer("error", "Local speech event queue exceeded its bound"); cancel(); }
-            } catch (Exception error) { offer("error", "Invalid local speech result"); }
+                if (!events.offer(value.toString())) { events.clear(); offer("transport_error", "Local speech event queue exceeded its bound"); cancel(); }
+            } catch (Exception error) { offer("decoding_error", "Invalid local speech result",callbackGeneration); }
         }
     });
     private final ServiceConnection connection = new ServiceConnection() {
@@ -100,16 +105,16 @@ public final class SpeechBridge {
     }
     private void command(String operation, long generation, String text, String language) {
         try { send(new JSONObject().put("op", operation).put("configuration_id", configurationId).put("generation", generation).put("text", text).put("language", language).toString()); }
-        catch (Exception error) { offer("error", "Local voice request failed"); }
+        catch (Exception error) { offer("transport_error", "Local voice request failed",generation); }
     }
     private void send(String json) {
         Messenger current = service;
         if (current == null) { offer("unavailable", "Local voice worker is not ready"); return; }
-        try { Message message = Message.obtain(null, 1); Bundle data = new Bundle(); data.putString("json", json); message.setData(data); message.replyTo = replies; current.send(message); }
+        try { JSONObject envelope=new JSONObject(json);Message message = Message.obtain(null, 1); Bundle data = new Bundle(); data.putString("json", json);data.putString("configuration_id",envelope.optString("configuration_id"));data.putLong("generation",envelope.optLong("generation",-1)); message.setData(data); message.replyTo = replies; current.send(message); }
         catch (Exception error) { unavailable("Local voice worker connection failed"); }
     }
     private void offer(String type, String message) {
-        offer(type,message,-1);
+        offer(type,message,captureGeneration>=0?captureGeneration:audioGeneration);
     }
     private void offer(String type,String message,long generation) {
         if (disposed) return;

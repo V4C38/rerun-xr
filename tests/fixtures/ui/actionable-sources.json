@@ -1,0 +1,606 @@
+{
+  "producer": "Hand-authored minimal fields from the production SceneEntity, image composition, series channel, graph, categorical, table and geo contracts; placement/provenance fields are deliberate decoys.",
+  "cases": [
+    {
+      "name": "points ignores placement ancestors",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "points",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "entity_path": "/world/data",
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ],
+          "component_sources": [
+            {
+              "entity_idx": 90
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7
+      ]
+    },
+    {
+      "name": "lines ignores placement ancestors",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "lines",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "entity_path": "/world/data",
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ],
+          "component_sources": [
+            {
+              "entity_idx": 90
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7
+      ]
+    },
+    {
+      "name": "mesh ignores placement ancestors",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "mesh",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "entity_path": "/world/data",
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ],
+          "component_sources": [
+            {
+              "entity_idx": 90
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7
+      ]
+    },
+    {
+      "name": "splats ignores placement ancestors",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "splats",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "entity_path": "/world/data",
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ],
+          "component_sources": [
+            {
+              "entity_idx": 90
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7
+      ]
+    },
+    {
+      "name": "volume ignores placement ancestors",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "volume",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "entity_path": "/world/data",
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ],
+          "component_sources": [
+            {
+              "entity_idx": 90
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7
+      ]
+    },
+    {
+      "name": "image_overlay ignores placement ancestors",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "image_overlay",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "entity_path": "/world/data",
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ],
+          "component_sources": [
+            {
+              "entity_idx": 90
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7
+      ]
+    },
+    {
+      "name": "image retains base and actual overlays",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "image",
+        "blob_ids": [
+          1
+        ],
+        "resource_blob_ids": [],
+        "params": {
+          "resolution": [
+            64,
+            64
+          ],
+          "source_resolution": [
+            64,
+            64
+          ],
+          "source_kind": "Image",
+          "opacity": 1,
+          "filter": 1,
+          "overlay_layers": [
+            {
+              "entity_idx": 8,
+              "entity_path": "/camera/boxes",
+              "source_kind": "Points2D",
+              "source_primitives": 1,
+              "primitives": [
+                {
+                  "kind": "point",
+                  "positions": [
+                    [
+                      10,
+                      20
+                    ]
+                  ],
+                  "rgba": [
+                    255,
+                    20,
+                    30,
+                    255
+                  ],
+                  "radius": 2,
+                  "closed": false,
+                  "source_instance": 0,
+                  "label": null
+                }
+              ]
+            }
+          ],
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "overlay-only excludes synthetic owner",
+      "entity": {
+        "entity_idx": 99,
+        "view_id": 3,
+        "kind": "image_overlay_panel",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "overlay_only": true,
+          "overlay_layers": [
+            {
+              "entity_idx": 8,
+              "entity_path": "/camera/boxes",
+              "source_kind": "Points2D",
+              "source_primitives": 1,
+              "primitives": [
+                {
+                  "kind": "point",
+                  "positions": [
+                    [
+                      10,
+                      20
+                    ]
+                  ],
+                  "rgba": [
+                    255,
+                    20,
+                    30,
+                    255
+                  ],
+                  "radius": 2,
+                  "closed": false,
+                  "source_instance": 0,
+                  "label": null
+                }
+              ]
+            }
+          ],
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        8
+      ]
+    },
+    {
+      "name": "series uses channel sources",
+      "entity": {
+        "entity_idx": 99,
+        "view_id": 3,
+        "kind": "series",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "channels": [
+            {
+              "series_idx": 37,
+              "entity_idx": 7
+            },
+            {
+              "series_idx": 38,
+              "entity_idx": 8
+            }
+          ],
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "legacy series uses declared members",
+      "entity": {
+        "entity_idx": 99,
+        "view_id": 3,
+        "kind": "series",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "series": [
+            {
+              "entity_idx": 7
+            },
+            {
+              "entity_idx": 8
+            }
+          ],
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "graph uses node and edge source memberships",
+      "entity": {
+        "entity_idx": 99,
+        "view_id": 3,
+        "kind": "graph",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "graph": {
+            "nodes": [
+              {
+                "entity_idx": 7,
+                "component_sources": [
+                  {
+                    "entity_idx": 90
+                  }
+                ]
+              }
+            ],
+            "edges": [
+              {
+                "entity_idx": 8
+              }
+            ]
+          },
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "states use source groups only",
+      "entity": {
+        "entity_idx": 99,
+        "view_id": 3,
+        "kind": "states",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "categorical": {
+            "groups": [
+              {
+                "entity_idx": 7,
+                "component_sources": [
+                  {
+                    "entity_idx": 90
+                  }
+                ]
+              },
+              {
+                "entity_idx": 8
+              }
+            ]
+          },
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "bars use chart sources only",
+      "entity": {
+        "entity_idx": 99,
+        "view_id": 3,
+        "kind": "bars",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "categorical": {
+            "charts": [
+              {
+                "entity_idx": 7,
+                "component_sources": [
+                  {
+                    "entity_idx": 90
+                  }
+                ]
+              },
+              {
+                "entity_idx": 8
+              }
+            ]
+          },
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "table uses descriptor source_ids",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "table",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "table": {
+            "source_ids": [
+              7,
+              8
+            ],
+            "query": {
+              "not_null": {
+                "entity_idx": 90
+              }
+            }
+          },
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    },
+    {
+      "name": "map uses explicit member_ids",
+      "entity": {
+        "entity_idx": 7,
+        "view_id": 3,
+        "kind": "geo",
+        "blob_ids": [],
+        "resource_blob_ids": [],
+        "params": {
+          "member_ids": [
+            7,
+            8
+          ],
+          "transform_sources": [
+            {
+              "entity_idx": 0,
+              "path": "/world",
+              "hz": 30
+            },
+            {
+              "entity_idx": 11,
+              "path": "/world/robot",
+              "hz": 30
+            }
+          ]
+        }
+      },
+      "expected_sources": [
+        7,
+        8
+      ]
+    }
+  ]
+}

@@ -8,11 +8,11 @@
         "replay_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
         "store_id": "Recording:rerun-xr-hongkong-authentic-source:c93e8c74a54340e9a525285262cec3b1"
       },
-      "semantic_revision": "100d2fee1cb687cd03e7d11b17a21fe2e8dc1cf28e33d95b5308fcab03589cdf",
-      "sha256": "f3c6a7d3aa0bea4ac5c9c311ced8f55a58aaf90855e408efd9a80f6d791e4eb9",
-      "bytes": 841563,
+      "semantic_revision": "41c3a422536bb4db7a4a5742e07ac7fe690c5aa364138acfec19f355c1af5f52",
+      "sha256": "74c7c352d0a930114ca70fb8acbd3e07a103a4c302bec23a5d862d4143978bfc",
+      "bytes": 856189,
       "example_id": "go2-moving",
-      "semantic_bundle": "recording-corrections/hongkong/semantic60",
+      "semantic_bundle": "recording-corrections/hongkong/semantic60-iteration2b",
       "playback_package": "/Volumes/M2_EXT_1/Development/Builds/recording-corrections/packages/go2-moving"
     },
     {

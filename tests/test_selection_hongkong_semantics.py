@@ -57,4 +57,43 @@ class AuthoredCameraContractTests(unittest.TestCase):
    mobile=recording_document(output,package)
    self.assertFalse(mobile['inspect'][camera_ref]['object']['properties']['camera_projection_provenance']['source_camera_intrinsics_available'])
    self.assertTrue(any(row['concept']=='hongkong_camera_display_calibration' and 'No. The 931 px' in row['english'] for row in mobile['knowledge']))
+class AuthoredPresentationFactsTests(unittest.TestCase):
+ def inputs(self):
+  rows=[]
+  for stream,times in [('lidar',[1_000_000_000,1_300_000_000]),('color_image',[1_000_000_000,1_100_000_000]),('odom',[1_000_000_000,1_100_000_000,1_200_000_000,1_300_000_000])]:
+   rows.extend(dict(stream=stream,timestamp_ns=t,row_id=i) for i,t in enumerate(times))
+  provenance=dict(row_evidence=rows,authored_robot_proxy=dict(entity='/world/go2/authored_wire_box',half_size_m=[.35,.16,.14]),trajectory_coverage=dict(cell_m=.1,floor_z=-.1,floor_tolerance_m=.075,max_gap_m=.3,cells_sha256='a'*64,original_cells=10,closed_cells=1))
+  gate={key:True for key in ['all_source_timestamps_exact','all_original_xyz_exact','all_pose_components_float32_exact','authored_wire_box_verified','trajectory_excerpt_only','trajectory_floor_coverage_verified','prior_map_grayscale_verified']}
+  return provenance,gate,dict(strip_vertex_counts=[2])
+ def test_proxy_dimensions_and_floor_gaps_are_not_measurements_or_missing_scans(self):
+  facts=m.presentation_facts(*self.inputs());proxy=facts['authored_robot_proxy'];trail=facts['trajectory_display'];streams=facts['recorded_stream_availability']
+  self.assertFalse(proxy['measurement_eligible']);self.assertFalse(proxy['physical_robot_dimensions_measured']);self.assertEqual(proxy['display_dimensions_m'],[.7,.32,.28])
+  geometry=facts['authored_display_geometry'];self.assertFalse(geometry['measurement_eligible']);self.assertEqual(geometry['point_radii_m']['/world/instantaneous_lidar'],.03);self.assertEqual(geometry['body_axes']['vectors_m'],[[.5,0,0],[0,.3,0],[0,0,.3]])
+  self.assertFalse(trail['floor_coverage']['convex_hull_filling']);self.assertFalse(trail['pre_excerpt_trajectory_displayed']);self.assertIn('does not establish missing LiDAR',trail['meaning'])
+  self.assertEqual(streams['lidar']['sample_count'],2);self.assertEqual(streams['lidar']['largest_gap_ticks'],'300000000');self.assertEqual(len(streams['lidar']['gaps_over_250ms']),1)
+  self.assertEqual(streams['color_image']['gaps_over_250ms'],[]);self.assertFalse(streams['lidar']['samples_synthesized'])
+ def test_unqualified_facts_and_reverse_clocks_are_rejected(self):
+  p,g,t=self.inputs();g['authored_wire_box_verified']=False
+  with self.assertRaisesRegex(ValueError,'evidence gate'):m.presentation_facts(p,g,t)
+  p,g,t=self.inputs();p['row_evidence'].append(dict(p['row_evidence'][0]))
+  with self.assertRaisesRegex(ValueError,'strictly increasing'):m.presentation_facts(p,g,t)
+ def test_host_and_portable_preserve_authored_classification(self):
+  from assistant.semantic.test_semantic import fixture
+  from assistant.semantic.package import canonical,digest
+  from assistant.semantic.bundle import prepare_semantics,SemanticStore
+  from assistant.semantic.preparation_specialists import SpecialistRegistry
+  from assistant.semantic.mobile import recording_document
+  facts=m.presentation_facts(*self.inputs())
+  with tempfile.TemporaryDirectory() as td:
+   root=pathlib.Path(td);package=root/'package';fixture(package);inventory=package/'metadata/recording.json';value=json.loads(inventory.read_text());value['entities'] += [dict(entity_idx=2,path='/world/go2/authored_wire_box'),dict(entity_idx=3,path='/world/recorded_trajectory')];inventory.write_bytes(canonical(value))
+   source=root/'original.rrd';source.write_bytes(b'original source fixture');manifest_path=package/'manifest.json';manifest=json.loads(manifest_path.read_text());manifest['source_sha256']=digest(source);row=next(row for row in manifest['files'] if row['path']=='metadata/recording.json');row.update(length=inventory.stat().st_size,sha256=digest(inventory));manifest_path.write_bytes(canonical(manifest))
+   class Display:
+    name='authored_display'
+    def prepare(self,context,artifact):m.import_presentation_facts(context,digest(source),facts,context.entity_refs['/world/go2/authored_wire_box'])
+   output=root/'semantic';prepare_semantics(package,output,source_path=source,profile='generic',specialist_registry=SpecialistRegistry((Display(),),revision='authored-display-test/1'),specialist_inputs={'authored_display':source})
+   with SemanticStore(output,package) as store:
+    ref=store.db.execute("SELECT ref FROM objects WHERE path='/world/go2/authored_wire_box'").fetchone()[0];properties=store.inspect(ref)['object']['properties'];self.assertFalse(properties['measurement_eligible']);self.assertEqual(properties['presentation_provenance']['provenance'],'authored_presentation')
+    capabilities={r['capability']:r['status'] for r in store.coverage()['capabilities']};self.assertEqual(capabilities['recorded_stream_availability'],'available')
+   mobile=recording_document(output,package);self.assertFalse(mobile['inspect'][ref]['object']['properties']['presentation_provenance']['physical_robot_dimensions_measured']);self.assertTrue(any(r['concept']=='hongkong_display_provenance' and 'not measured robot geometry' in r['english'] for r in mobile['knowledge']))
+
 if __name__=='__main__':unittest.main()

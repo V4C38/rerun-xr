@@ -12,18 +12,23 @@ namespace RerunXR.Presentation
         static readonly Dictionary<uint,PanelGrabAnchor> viewAnchors=new Dictionary<uint,PanelGrabAnchor>();
         public static Transform ViewTransform(uint id)=>viewAnchors.TryGetValue(id,out var a)&&a!=null&&a.PreferenceApplication==PersistenceScope?a.transform:null;
         static uint? primaryView;
+        static bool ImageView(JObject view)=>new[]{"Spatial2D","Image","Depth","Video","Tensor"}.Contains((string)view["class"]);
         static readonly Dictionary<uint,string> dockGroups=new Dictionary<uint,string>();
         static Dictionary<uint,JObject> preferenceViews=new Dictionary<uint,JObject>();
         static Dictionary<uint,string> preferenceViewKeys=new Dictionary<uint,string>();
         public static int PreferenceKeyCacheCount=>preferenceViewKeys.Count;
         public static void SetPreferenceViews(JObject blueprint,uint? primaryViewId=null)
         {
-            primaryView=primaryViewId;
+            primaryView=null;
             dockGroups.Clear();if(blueprint?["containers"] is JArray containers)foreach(var container in containers.OfType<JObject>())if((string)container["kind"]=="Tabs"&&container["children"] is JArray children)foreach(var child in children.OfType<JObject>())if(child["view_id"]?.Type==JTokenType.Integer&&uint.TryParse(child["view_id"].ToString(),out var grouped))dockGroups[grouped]="tabs:"+container["container_id"];
             if(blueprint==null){viewAnchors.Clear();preferenceViews=new Dictionary<uint,JObject>();preferenceViewKeys=new Dictionary<uint,string>();return;}
             preferenceViews.Clear();preferenceViewKeys.Clear();
             if(!(blueprint?["views"]is JArray views))return;if(views.Count>65536)throw new InvalidOperationException("View metadata exceeds preference inventory bound");
-            if(!primaryView.HasValue)primaryView=views.OfType<JObject>().Where(v=>new[]{"Spatial2D","Image","Depth","Video","Tensor"}.Contains((string)v["class"])).OrderBy(v=>(uint)v["view_id"]).Select(v=>(uint?)v["view_id"]).FirstOrDefault();
+            // A recording's primary view may be Spatial3D. The central camera
+            // surface is an independent presentation role, resolved from image views.
+            var imageViews=views.OfType<JObject>().Where(ImageView).ToArray();
+            primaryView=imageViews.Where(v=>primaryViewId.HasValue&&(uint)v["view_id"]==primaryViewId.Value).Select(v=>(uint?)v["view_id"]).FirstOrDefault()
+                ??imageViews.OrderBy(v=>(uint)v["view_id"]).Select(v=>(uint?)v["view_id"]).FirstOrDefault();
             foreach(var node in views.OfType<JObject>()){var id=node["view_id"];if(id?.Type==JTokenType.Integer&&uint.TryParse(id.ToString(),out var value))preferenceViews[value]=node;}
         }
         public static void SetViewPersistenceKey(Transform panel,uint viewId,string role,string sourcePath=null,string legacyKey=null)
@@ -37,7 +42,7 @@ namespace RerunXR.Presentation
             var key=role+":"+viewKey+(sourcePath==null?"":":"+sourcePath);
             var anchor=panel.GetComponent<PanelGrabAnchor>();if(anchor==null)anchor=panel.gameObject.AddComponent<PanelGrabAnchor>();
             if(viewAnchors.Count>=128)viewAnchors.Clear();viewAnchors[viewId]=anchor;
-            anchor.Seat=primaryView==viewId||primaryView.HasValue&&dockGroups.TryGetValue(primaryView.Value,out var primaryDock)&&dockGroups.TryGetValue(viewId,out var viewDock)&&primaryDock==viewDock?PanelSeat.PrimaryImage:preferenceViews.TryGetValue(viewId,out var definition)&&(string)definition["class"]=="EntityTree"?PanelSeat.Entities:PanelSeat.Auxiliary;
+            anchor.Seat=preferenceViews.TryGetValue(viewId,out var seatDefinition)&&ImageView(seatDefinition)&&(primaryView==viewId||primaryView.HasValue&&dockGroups.TryGetValue(primaryView.Value,out var primaryDock)&&dockGroups.TryGetValue(viewId,out var viewDock)&&primaryDock==viewDock)?PanelSeat.PrimaryImage:preferenceViews.TryGetValue(viewId,out var definition)&&(string)definition["class"]=="EntityTree"?PanelSeat.Entities:PanelSeat.Auxiliary;
             anchor.ContentRole=role;anchor.DockGroup=(role=="image"||role=="depth"||role=="video")&&dockGroups.TryGetValue(viewId,out var group)?group:null;anchor.SetPersistenceIdentity(PersistenceScope,key,PersistenceScope+":"+(legacyKey??key));
         }
 

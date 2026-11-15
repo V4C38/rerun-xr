@@ -8,9 +8,17 @@ def command(serial,*args,check=True):
     return subprocess.run(['adb','-s',serial,*args],capture_output=True,text=True,check=check,timeout=90)
 
 
-def qualify_runtime(smoke, spoken_capture=False):
+def qualify_runtime(smoke, spoken_capture=False, normal_flow=False):
     if smoke.get('result')!='passed':
         raise RuntimeError('Android voice smoke failed: '+str(smoke.get('stage'))+' '+str(smoke.get('reason')))
+    if normal_flow:
+        required=('normal_flow_requested','normal_ui_observation','sphere_activated','listening_observed',
+                  'capture_admitted','transcript_received','thinking_observed','status_caption_observed',
+                  'user_caption_observed','agent_response_started','agent_caption_observed',
+                  'agent_response_completed','same_turn_evidence')
+        if not all(smoke.get(key) is True for key in required) or smoke.get('caption_line_limit')!=2:
+            raise RuntimeError('Normal voice flow lacks same-turn sphere/capture/model/caption/playback evidence')
+        return True
     if not smoke.get('playback_completed') or smoke.get('microphone_samples',0)<=0:
         raise RuntimeError('Voice smoke lacks microphone/playback evidence')
     if spoken_capture:
@@ -24,11 +32,15 @@ def qualify_runtime(smoke, spoken_capture=False):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial',required=True);parser.add_argument('--apk',type=Path,required=True);parser.add_argument('--output',type=Path,required=True)
-    parser.add_argument('--spoken-capture',action='store_true',help='Require an eight-second human microphone capture, canonical WAV admission and actual capture transcription')
+    modes=parser.add_mutually_exclusive_group()
+    modes.add_argument('--spoken-capture',action='store_true',help='Require an eight-second human microphone capture, canonical WAV admission and actual capture transcription')
+    modes.add_argument('--normal-flow',action='store_true',help='Observe human use of the normal sphere through capture, coordinator/model, captions and live playback; no automatic input or navigation')
     parser.add_argument('--existing-install',action='store_true',help='Verify the exact installed APK hash without reinstalling it')
     args=parser.parse_args();result={'result':'failed','scope':'Installed private development APK, physical microphone samples and generated-utterance live API/playback check','hardware_verified':False}
     result['spoken_capture_requested']=args.spoken_capture
+    result['normal_flow_requested']=args.normal_flow
     if args.spoken_capture:result['scope']='Physical headset spoken WAV through canonical admission, production transcription, model response and PCM playback; user speech required'
+    if args.normal_flow:result['scope']='Human normal sphere activation through production capture, narrator, coordinator/model, two-line captions and live playback; observation only'
     started=False;package=None
     try:
         marker=b'rerun-xr-private-openai/1';private=False
@@ -65,13 +77,16 @@ def main():
         result['installed_apk_matches']=True
         component=command(args.serial,'shell','cmd','package','resolve-activity','--brief',package).stdout.strip().splitlines()[-1]
         if not re.fullmatch(r'[A-Za-z0-9_.$/]+',component):raise RuntimeError('Launch activity unavailable')
-        report=f'/sdcard/Android/data/{package}/files/private-voice-smoke.json'
+        report_name='normal-voice-observation.json' if args.normal_flow else 'private-voice-smoke.json'
+        report=f'/sdcard/Android/data/{package}/files/{report_name}'
         command(args.serial,'shell','am','force-stop',package)
         command(args.serial,'shell','run-as',package,'rm','-f',report,check=False)
         run_id=uuid.uuid4().hex;result['run_id']=run_id
-        extras=['--ez','rerun_xr_verify_private_voice','true','--es','rerun_xr_private_voice_run_id',run_id]
+        mode_flag='rerun_xr_observe_normal_voice' if args.normal_flow else 'rerun_xr_verify_private_voice'
+        extras=['--ez',mode_flag,'true','--es','rerun_xr_private_voice_run_id',run_id]
         if args.spoken_capture:extras+=['--ez','rerun_xr_verify_spoken_capture','true']
         command(args.serial,'shell','am','start','-W','-n',component,*extras);started=True
+        if args.normal_flow:print('Normal voice observation started: complete or skip the tutorial, tap the sphere, speak naturally, and wait for its answer.',flush=True)
         announced_speech=False
         deadline=time.monotonic()+420
         while time.monotonic()<deadline:
@@ -85,8 +100,8 @@ def main():
                     print('Headset microphone is listening: speak now for the eight-second capture.',flush=True);announced_speech=True
                 if smoke.get('result') in ('passed','failed'):
                     result['runtime']=smoke
-                    qualify_runtime(smoke,args.spoken_capture)
-                    result['result']='passed';result['hardware_verified']=args.spoken_capture;result['android_runtime_verified']=True;break
+                    qualify_runtime(smoke,args.spoken_capture,args.normal_flow)
+                    result['result']='passed';result['hardware_verified']=args.spoken_capture or args.normal_flow;result['android_runtime_verified']=True;break
             time.sleep(2)
         else:raise RuntimeError('Android voice check timed out; microphone permission may require approval on the headset')
     except (OSError,KeyError,RuntimeError,subprocess.SubprocessError) as error:

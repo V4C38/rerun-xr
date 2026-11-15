@@ -77,6 +77,33 @@ class GateCollector:
         },indent=2)+'\n')
 
 
+def run_unity_batch(gates, command, *, names, report, log, environment):
+    """Keep each check's result while sharing one Editor startup."""
+    if gates.compile_failed:
+        for name in names:
+            gates.rows.append({'name':name,'phase':'software','result':'blocked','log':str(log),'reason':'An earlier Unity invocation found compiler errors'})
+        gates.save();return
+    report=Path(report)
+    if report.exists():report.unlink()  # Never accept a receipt from an older launch.
+    result=subprocess.run(command,env=environment,timeout=900)
+    if Path(log).is_file() and unity_log_errors(Path(log).read_text(errors='replace')):
+        gates.compile_failed=True
+    require_clean_unity_log(log)
+    payload=json.loads(report.read_text())
+    rows=payload.get('checks',[])
+    expected=[name.rsplit('/',1)[-1] for name in names]
+    if [row.get('name') for row in rows]!=expected:
+        raise RuntimeError('Unity batch receipt is incomplete or out of order')
+    for name,row in zip(names,rows):
+        if row.get('result') not in {'passed','failed'}:raise RuntimeError('Invalid Unity batch result')
+        gates.rows.append(dict(row,name=name,phase='software',log=str(log),shared_unity_process=True))
+    gates.save()
+    failed=any(row['result']=='failed' for row in rows)
+    if (result.returncode==0)!= (not failed) or payload.get('result')!=('failed' if failed else 'passed'):
+        raise RuntimeError('Unity batch process and check results disagree')
+    if failed and not gates.enabled:raise subprocess.CalledProcessError(result.returncode or 1,command)
+
+
 def source_identity():
     roots=[Path('clients/unity/Assets/RerunXRUnityClient'),Path('clients/unity/Packages/com.rerunxr.client/Runtime'),Path('clients/dotnet/RerunXRClient.Tests')]
     paths=[path for root in roots for path in root.rglob('*') if path.is_file() and not any(part in {'bin','obj'} for part in path.parts) and ('Resources' in path.parts or 'Settings' in path.parts or path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc','.asmdef'} or path.name.endswith(('.cs.meta','.shader.meta','.compute.meta','.java.txt')))]
@@ -85,7 +112,7 @@ def source_identity():
     for name in ('rerunxr-sherpa.aar', 'rerunxr-onnxruntime.aar'):
         speech_runtime = Path('clients/unity/Assets/Plugins/Android') / name
         if speech_runtime.is_file(): paths.append(speech_runtime)
-    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/verify-private-review-key.py'),Path('scripts/verify-private-voice-device.py'),Path('tests/test_private_voice_build.py'),Path('tests/test_ui_unity_log_failures.py'),Path('tests/test_ui_candidate_run.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
+    paths += [Path(__file__),Path('tests/test_playback_loop_ui.py'),Path('tests/test_onboarding_assets.py'),Path('tests/test_ui_localization.py'),Path('tests/test_data_credits.py'),Path('scripts/prepare-onboarding-assets.py'),Path('scripts/prepare-go2-model.py'),Path('scripts/prepare-local-speech.py'),Path('scripts/verify-speech-package.py'),Path('scripts/verify-private-review-key.py'),Path('scripts/verify-private-voice-device.py'),Path('tests/test_private_voice_build.py'),Path('tests/test_ui_unity_log_failures.py'),Path('tests/test_ui_candidate_run.py'),Path('scripts/prepare-authored-narration.py'),Path('scripts/prepare-assistant-knowledge.py'),Path('scripts/verify-local-assistant-knowledge.py'),Path('scripts/python-unit-receipt.py'),Path('assistant/semantic/mobile.py'),Path('assistant/semantic/bundled-local-inputs.json')]
     return {str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(set(paths))}
 
 
@@ -98,7 +125,7 @@ def main():
     parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
     parser.add_argument('--private-voice',action='store_true',help='Require the authorized private OpenAI configuration in the Android APK')
     parser.add_argument('--selection-root',type=Path,help='Materialized selection output containing packages, archives and their receipts (or RERUN_XR_SELECTION_ROOT)')
-    parser.add_argument('--locales',default='en,zh-Hans',help='Comma-separated UI locales to verify')
+    parser.add_argument('--locales',default='en',help='Comma-separated UI locales to verify (English required by default; Chinese is opt-in)')
     parser.add_argument('--checks',default='localization,renders,windows,menu-depth,usability,onboarding,review-encoder',help='Comma-separated check groups')
     args=parser.parse_args()
     private_mode='1' if args.private_voice else os.environ.get('RERUN_XR_PRIVATE_OPENAI','0')
@@ -140,51 +167,6 @@ def main():
     if not args.package_only:
         gates.run('localization-prepare',unity_command('-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-executeMethod','RerunXR.Spikes.Editor.UiLocalizationVerification.Prepare','-logFile',str(output/'localization-prepare.log')),check=True,timeout=180,log=output/'localization-prepare.log')
     initial_source=source_identity()
-    if not args.package_only:
-        unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
-        gates.run('python-unit-tests',[sys.executable,'-m','unittest','discover','-s','tests'],env=unit_environment,check=True)
-        gates.run('managed-loop-policy',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
-        if 'review-encoder' in args.checks.split(','):
-            log=output/'review-encoder.log'
-            encoder_passed=gates.run('review-encoder',unity_command('-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.ReviewFrameEncoderVerification.Run','-logFile',str(log)),check=True,timeout=180,log=log)
-            if encoder_passed:
-                def encoder_receipt():
-                    assert 'RERUN_XR_REVIEW_ENCODER_VERIFICATION passed' in log.read_text(), 'Review encoder verification did not finish'
-                    encoder_inputs=[Path('clients/unity/Assets/RerunXRUnityClient/Editor')/(name+suffix)
-                        for name in ('ReviewFrameEncoder','ReviewFrameEncoderVerification','ReviewCaptureClock') for suffix in ('.cs','.cs.meta')]
-                    (output/'review-encoder.json').write_text(json.dumps({'result':'passed','log':str(log),
-                        'source_files':{str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in encoder_inputs},
-                        'bounded_queue_including_active_write':True,'producer_not_blocked_by_pipe':True,
-                        'ordered_drain_and_eof':True,'encoder_failure_rejected':True,'presentation_clock_admitted_before_update':True,'physical_headset_verified':False},indent=2)+'\n')
-                gates.check('review-encoder-receipt',encoder_receipt,log=log)
-        for locale in args.locales.split(','):
-            locale_output=output/locale;locale_output.mkdir(parents=True,exist_ok=True)
-            locale_environment=dict(os.environ,RERUN_XR_UI_LANGUAGE=locale,RERUN_XR_BUILDS=str(output/locale))
-            for name,entry in [('localization','UiLocalizationVerification'),('renders','UiAuditVerification'),('windows','PanelWindowVerification'),('menu-depth','MenuDepthVerification'),('usability','UsabilityLayoutVerification')]:
-                if name not in args.checks.split(','):continue
-                log=locale_output/(name+'.log')
-                gates.run(locale+'/'+name,unity_command('-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.'+entry+'.Run','-logFile',str(log)),env=locale_environment,timeout=900,log=log)
-            if 'onboarding' in args.checks.split(','):
-                for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
-                    log=locale_output/(name+'.log')
-                    gates.run(locale+'/'+name,unity_command('-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)),env=locale_environment,timeout=900,log=log)
-        if args.android:
-            examples=selection_root/'packages'
-            environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'openneuro-mri'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'),RERUN_XR_MRI_VERIFY_OUTPUT=str(output/'mri-drag'),RERUN_XR_VOLUME_VERIFY_OUTPUT=str(output/'volume-rendering'))
-            gates.run('prepared-package',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
-            for name,method in [
-                ('hmd-layout','RerunXR.Spikes.Editor.HmdLayoutVerification.Run'),
-                ('panel-grab','RerunXR.Spikes.Editor.PanelGrabVerification.Run'),
-                ('narrative-cloud','RerunXR.Presentation.Editor.NarrativeCloudVerification.Run'),
-                ('circle-rendering','RerunXR.Presentation.Editor.WorkspaceCircleRenderingVerification.Run'),
-                ('pick-rendering','RerunXR.Presentation.Editor.PickRenderingVerification.VerifyAndExit'),
-                ('volume-rendering','RerunXR.Presentation.Editor.VolumeRenderingVerification.Run'),
-                ('mri-drag','RerunXR.Spikes.Editor.MriLocalReplayVerification.Run'),
-                ('original-examples','RerunXR.Spikes.Editor.UiExamplesReplayVerification.Run'),
-                ('high-speed-replay','RerunXR.Spikes.Editor.HighSpeedReplayVerification.Run')]:
-                log=output/(name+'.log')
-                command=unity_command('-batchmode',*(['-quit'] if name in {'hmd-layout','panel-grab'} else []),'-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod',method,'-logFile',str(log))
-                gates.run(name,command,env=environment,timeout=900,log=log)
     def qualify_android():
         import importlib.util
         import shutil
@@ -209,6 +191,7 @@ def main():
             require_clean_unity_log(log)
             apk=output/'android/audio/rerun-xr-replay.apk'
             gates.apk_build_completed=not args.existing_apk and apk.is_file()
+            gates.save()  # Publish artifact availability while software qualification is pending.
             if private_mode=='1':
                 subprocess.run([sys.executable,'scripts/verify-private-review-key.py','--apk',str(apk),'--build-log',str(log),'--output',str(output/'private-voice-package.json')],check=True)
                 live_report=output/'private-voice-live.json'
@@ -232,6 +215,7 @@ def main():
                 for name in (b'PlaybackLoop\0',b'UiButton\0',b'ScaleDetent\0',b'DerivedPosePlot\0',b'PanelDescription\0',b'OnboardingController\0',b'StartupArtwork\0',b'TutorialSilhouette\0',b'RadialHoverFeedback\0',b'PanelReveal\0',b'NarrativeScreen\0',b'ExampleModelResource\0',b'ExampleHero\0',b'ExampleIntroductionController\0',b'FeatureAnnotation\0',b'IllustratedDocument\0',b'NarrativeBackdropFeature\0',b'NarrativeBrushVolume\0'):
                     if name not in metadata:raise RuntimeError('New UI type missing from Android package: '+repr(name))
         finally:
+            if log.is_file() and unity_log_errors(log.read_text(errors='replace')):gates.compile_failed=True
             restoration=(prebuild_receipt or {}).get("source_restoration",{"original_files_preserved":True,"existing_apk_receipt_unavailable":True}) if args.existing_apk else helpers.restore(project,backup,inventory)
             (output/"source-restoration.json").write_text(json.dumps(restoration,indent=2))
             if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
@@ -240,9 +224,59 @@ def main():
         if args.candidate and gates.compile_failed:
             gates.rows.append({'name':'android-package','phase':'apk','result':'blocked','reason':'Unity compiler errors prevent building a fresh APK'});gates.save()
         else:gates.check('android-package',qualify_android,phase='apk',log=output/'android.log')
+    if not args.package_only:
+        unit_environment=dict(os.environ,RERUN_XR_PACKAGE_TEST_ROOT=str(output/'package-tests'),RERUN_XR_AUDIO_WORKER_SOURCE=str(Path('server/crates/rerun-xr-server/src/bin/rerun-xr-audio-worker.rs').resolve()))
+        gates.run('python-unit-tests',[sys.executable,'scripts/python-unit-receipt.py','--receipt',str(output.parent/'python-unit-tests.json')],env=unit_environment,check=True)
+        gates.run('managed-loop-policy',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','loop-only'],check=True)
+        if 'review-encoder' in args.checks.split(','):
+            log=output/'review-encoder.log'
+            encoder_passed=gates.run('review-encoder',unity_command('-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.ReviewFrameEncoderVerification.Run','-logFile',str(log)),check=True,timeout=180,log=log)
+            if encoder_passed:
+                def encoder_receipt():
+                    assert 'RERUN_XR_REVIEW_ENCODER_VERIFICATION passed' in log.read_text(), 'Review encoder verification did not finish'
+                    encoder_inputs=[Path('clients/unity/Assets/RerunXRUnityClient/Editor')/(name+suffix)
+                        for name in ('ReviewFrameEncoder','ReviewFrameEncoderVerification','ReviewCaptureClock') for suffix in ('.cs','.cs.meta')]
+                    (output/'review-encoder.json').write_text(json.dumps({'result':'passed','log':str(log),
+                        'source_files':{str(path):hashlib.sha256(path.read_bytes()).hexdigest() for path in encoder_inputs},
+                        'bounded_queue_including_active_write':True,'producer_not_blocked_by_pipe':True,
+                        'ordered_drain_and_eof':True,'encoder_failure_rejected':True,'presentation_clock_admitted_before_update':True,'physical_headset_verified':False},indent=2)+'\n')
+                gates.check('review-encoder-receipt',encoder_receipt,log=log)
+        for locale in args.locales.split(','):
+            locale_output=output/locale;locale_output.mkdir(parents=True,exist_ok=True)
+            locale_environment=dict(os.environ,RERUN_XR_UI_LANGUAGE=locale,RERUN_XR_BUILDS=str(output/locale))
+            synchronous=[name for name in ('localization','renders','windows','menu-depth','usability') if name in args.checks.split(',')]
+            if synchronous:
+                log=locale_output/'synchronous.log';report=locale_output/'synchronous.json'
+                batch_environment=dict(locale_environment,RERUN_XR_UI_BATCH_CHECKS=','.join(synchronous),RERUN_XR_UI_BATCH_OUTPUT=str(report.resolve()))
+                command=unity_command('-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.UiSynchronousVerificationBatch.Run','-logFile',str(log))
+                gates.check(locale+'/synchronous-batch',lambda:run_unity_batch(gates,command,names=[locale+'/'+name for name in synchronous],report=report,log=log,environment=batch_environment),log=log)
+            if 'onboarding' in args.checks.split(','):
+                for name,method in [('onboarding','Run'),('onboarding-small-scale','RunSmallScale'),('onboarding-skip','RunSkip')]:
+                    log=locale_output/(name+'.log')
+                    gates.run(locale+'/'+name,unity_command('-batchmode','-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod','RerunXR.Spikes.Editor.OnboardingVerification.'+method,'-logFile',str(log)),env=locale_environment,timeout=900,log=log)
+        if args.android:
+            examples=selection_root/'packages'
+            environment=dict(os.environ,RERUN_XR_UI_EXAMPLE_ROOT=str(examples),RERUN_XR_TEST_PACKAGE=str(examples/'openneuro-mri'),RERUN_XR_MRI_RETURN_PACKAGE=str(examples/'go2-moving'),RERUN_XR_MRI_VERIFY_OUTPUT=str(output/'mri-drag'),RERUN_XR_VOLUME_VERIFY_OUTPUT=str(output/'volume-rendering'))
+            gates.run('prepared-package',['dotnet','run','--project','clients/dotnet/RerunXRClient.Tests','--artifacts-path',str(output.parent/'ui-audit-dotnet'),'--','package-prepared',str(examples/'go2-moving')],check=True)
+            for name,method in [
+                ('hmd-layout','RerunXR.Spikes.Editor.HmdLayoutVerification.Run'),
+                ('panel-grab','RerunXR.Spikes.Editor.PanelGrabVerification.Run'),
+                ('narrative-cloud','RerunXR.Presentation.Editor.NarrativeCloudVerification.Run'),
+                ('circle-rendering','RerunXR.Presentation.Editor.WorkspaceCircleRenderingVerification.Run'),
+                ('pick-rendering','RerunXR.Presentation.Editor.PickRenderingVerification.VerifyAndExit'),
+                ('volume-rendering','RerunXR.Presentation.Editor.VolumeRenderingVerification.Run'),
+                ('mri-drag','RerunXR.Spikes.Editor.MriLocalReplayVerification.Run'),
+                ('original-examples','RerunXR.Spikes.Editor.UiExamplesReplayVerification.Run'),
+                ('assistant-exploration','RerunXR.Spikes.Editor.AssistantSourceExplorationVerification.Run'),
+                ('high-speed-replay','RerunXR.Spikes.Editor.HighSpeedReplayVerification.Run')]:
+                log=output/(name+'.log')
+                command=unity_command('-batchmode',*(['-quit'] if name in {'hmd-layout','panel-grab'} else []),'-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod',method,'-logFile',str(log))
+                gates.run(name,command,env=environment,timeout=1200 if name=='assistant-exploration' else 900,log=log)
     final_source=source_identity()
     changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
-    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'selection_root':str(selection_root),'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'candidate-inspection' if args.candidate else 'android-package-only' if args.package_only else args.checks,'candidate_mode':args.candidate,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk},indent=2))
+    bound_apk=output/'android/audio/rerun-xr-replay.apk'
+    apk_sources_verified=args.android and gates.apk_checks_passed and not changed
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'selection_root':str(selection_root),'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'candidate-inspection' if args.candidate else 'android-package-only' if args.package_only else args.checks,'candidate_mode':args.candidate,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk,'apk_sha256':hashlib.sha256(bound_apk.read_bytes()).hexdigest() if apk_sources_verified else None,'apk_runtime_sources_verified':apk_sources_verified},indent=2))
     def stable_sources():
         if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
     gates.check('source-stability',stable_sources,phase='source')

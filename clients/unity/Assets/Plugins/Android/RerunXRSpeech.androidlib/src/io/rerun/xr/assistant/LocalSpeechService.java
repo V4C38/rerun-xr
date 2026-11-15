@@ -33,8 +33,10 @@ public final class LocalSpeechService extends Service {
     private volatile Messenger replies;
     private final Messenger receiver=new Messenger(new Handler(Looper.getMainLooper()){
         @Override public void handleMessage(Message message){
+            String requestIdentity=message.getData().getString("configuration_id","");long requestGeneration=message.getData().getLong("generation",-1);
             try{
                 JSONObject command=new JSONObject(message.getData().getString("json","{}"));String operation=command.getString("op"),identity=command.getString("configuration_id");
+                if(!requestIdentity.equals(identity)||command.optLong("generation",-1)!=requestGeneration)throw new IllegalArgumentException("Speech request envelope differs");
                 if(operation.equals("configure")){cancel();configurationId=identity;replies=message.replyTo;worker.getQueue().clear();emit(identity,"ready",-1,null);return;}
                 if(!identity.equals(configurationId))return;
                 if(operation.equals("cancel")){cancel();return;}
@@ -43,7 +45,7 @@ public final class LocalSpeechService extends Service {
                 if(!operation.equals("listen")||id<0)throw new IllegalArgumentException("Invalid capture operation");
                 cancel();generation.set(id);worker.getQueue().clear();
                 worker.execute(()->{try{capture(identity,id);}catch(Exception error){if(current(identity,id))emit(identity,"error",id,"Microphone capture is unavailable");}});
-            }catch(Exception error){emit(configurationId,"error",-1,"Invalid microphone request");}
+            }catch(Exception error){if(requestIdentity.equals(configurationId))emit(requestIdentity,"decoding_error",requestGeneration,"Invalid microphone request");}
         }
     });
     @Override public IBinder onBind(Intent intent){return receiver.getBinder();}
@@ -93,6 +95,6 @@ public final class LocalSpeechService extends Service {
     private void emit(String identity,String type,long id,String message){try{JSONObject value=event(identity,type,id);if(message!=null)value.put("message",message);send(value);}catch(Exception ignored){}}
     private void send(JSONObject value){
         if(!configurationId.equals(value.optString("configuration_id")))return;
-        try{Messenger target=replies;if(target==null)return;Message message=Message.obtain(null,1);Bundle data=new Bundle();data.putString("json",value.toString());message.setData(data);target.send(message);}catch(Exception ignored){cancel();}
+        try{Messenger target=replies;if(target==null)return;Message message=Message.obtain(null,1);Bundle data=new Bundle();data.putString("json",value.toString());data.putString("configuration_id",value.optString("configuration_id"));data.putLong("generation",value.optLong("generation",-1));message.setData(data);target.send(message);}catch(Exception ignored){cancel();}
     }
 }

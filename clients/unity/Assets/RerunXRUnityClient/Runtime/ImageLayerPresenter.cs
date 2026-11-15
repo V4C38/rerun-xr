@@ -37,6 +37,27 @@ namespace RerunXR.Presentation
             }
             return false;
         }
+        static bool HasPresentedMesh(Graphic graphic)
+        {
+            if(graphic==null||!graphic.isActiveAndEnabled||graphic.color.a<=0||graphic.canvas==null||!graphic.canvas.isActiveAndEnabled||graphic.canvasRenderer.cull||graphic.canvasRenderer.GetInheritedAlpha()<.99f)return false;
+            var mesh=graphic.canvasRenderer.GetMesh();return mesh!=null&&mesh.vertexCount>=3&&mesh.colors32.Any(color=>color.a>0);
+        }
+        public bool SourceHasPresentedContent(uint entity,IEnumerable<ulong> sourceRasterIds)
+        {
+            if(shownComposition==null)return false;
+            var ids=new HashSet<ulong>(sourceRasterIds??Array.Empty<ulong>());
+            foreach(var layer in shownComposition.Rasters.Where(layer=>layer.Opacity>0&&ids.Contains(layer.BlobId))){
+                var resource=images?.Get(layer.BlobId);
+                // Unknown/transparent source pixels cannot prove visible raster content.
+                if(resource==null||!resource.IsOpaque||resource.Texture==null)continue;
+                if(rasters.Any(graphic=>graphic.texture==resource.Texture&&HasPresentedMesh(graphic)))return true;
+            }
+            for(int index=0;index<Math.Min(overlays.Count,shownComposition.Overlays.Length);index++){
+                var layer=shownComposition.Overlays[index];
+                if(layer.EntityIndex==entity&&layer.Primitives.Any(primitive=>primitive.Rgba[3]>0)&&HasPresentedMesh(overlays[index]))return true;
+            }
+            return false;
+        }
         public void Initialize(FilteredImageGraphic primary,RerunTheme theme,Material shared)
         {
             this.theme=theme;this.shared=shared;

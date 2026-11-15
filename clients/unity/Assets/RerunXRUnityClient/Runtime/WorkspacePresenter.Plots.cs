@@ -47,6 +47,7 @@ namespace RerunXR.Presentation
         }
         bool ApplyLocalPlotFrame(SeriesPanelRenderer panel,SceneEntity entity)
         {
+            panel.RefreshSourceVisibility(id=>WorkspacePanels==null||WorkspacePanels.SourceVisible(id));
             if(PresentDerivedPlot(panel))return true;
             var frame=Session?.GetLocalPlotFrame(entity.view_id);if(frame==null)return false;
             panel.SetTemporal((string)entity.Parameters["time_type"]!="sequence");

@@ -9,16 +9,30 @@ namespace RerunXR.Presentation
     {
         public const double DelaySeconds=.5;
         static readonly HashSet<ButtonActivationGuard> buttons=new HashSet<ButtonActivationGuard>();
-        Graphic graphic;bool visible;double appeared;Func<Ray,float> hitDistance;
+        Graphic graphic;bool visible,focusSuspended,pauseSuspended;double appeared;Func<Ray,float> hitDistance;Func<bool> customVisibility;
+        public bool Admitted=>Ready(Time.realtimeSinceStartupAsDouble);
         public static void Bind(Graphic value){if(value!=null&&value.GetComponent<ButtonActivationGuard>()==null)value.gameObject.AddComponent<ButtonActivationGuard>();}
         // Input owners supply their canonical hit region when paint is inset within it.
         public static void Bind(Graphic value,Func<Ray,float> hit){Bind(value);if(value!=null)value.GetComponent<ButtonActivationGuard>().hitDistance=hit;}
+        /// <summary>Uses the same admission clock for a rendered 3D action and its canonical hit test.</summary>
+        public static ButtonActivationGuard Bind3D(GameObject owner,Func<bool> shown,Func<Ray,float> hit)
+        {
+            if(owner==null)throw new ArgumentNullException(nameof(owner));
+            if(shown==null)throw new ArgumentNullException(nameof(shown));
+            if(hit==null)throw new ArgumentNullException(nameof(hit));
+            var guard=owner.GetComponent<ButtonActivationGuard>()??owner.AddComponent<ButtonActivationGuard>();
+            guard.customVisibility=shown;guard.hitDistance=hit;guard.visible=false;return guard;
+        }
         public static void Rearm(Graphic value){Bind(value);if(value!=null)value.GetComponent<ButtonActivationGuard>().visible=false;}
         public static void RearmAll(){foreach(var button in buttons)if(button!=null)button.visible=false;}
         void OnEnable(){graphic=GetComponent<Graphic>();visible=false;buttons.Add(this);}
         void OnDisable(){buttons.Remove(this);visible=false;}
+        void OnApplicationFocus(bool focused){focusSuspended=!focused;visible=false;}
+        void OnApplicationPause(bool paused){pauseSuspended=paused;visible=false;}
         bool Observe(double now){
-            bool shown=graphic!=null&&graphic.isActiveAndEnabled&&graphic.canvas!=null&&graphic.canvas.isActiveAndEnabled&&graphic.color.a*graphic.canvasRenderer.GetInheritedAlpha()>.01f&&Mathf.Abs(transform.lossyScale.x*graphic.rectTransform.rect.width*transform.lossyScale.y*graphic.rectTransform.rect.height)>1e-10f;
+            bool shown=!focusSuspended&&!pauseSuspended&&(customVisibility!=null
+                ?isActiveAndEnabled&&gameObject.activeInHierarchy&&customVisibility()
+                :graphic!=null&&graphic.isActiveAndEnabled&&graphic.canvas!=null&&graphic.canvas.isActiveAndEnabled&&graphic.color.a*graphic.canvasRenderer.GetInheritedAlpha()>.01f&&Mathf.Abs(transform.lossyScale.x*graphic.rectTransform.rect.width*transform.lossyScale.y*graphic.rectTransform.rect.height)>1e-10f);
             if(shown&&!visible)appeared=now;visible=shown;return shown;
         }
         bool Ready(double now)=>Observe(now)&&now-appeared>=DelaySeconds;
@@ -28,7 +42,7 @@ namespace RerunXR.Presentation
             foreach(var button in buttons){
                 if(button==null)continue;
                 bool shown=button.Observe(now);
-                if(shown?button.Ready(now):button.hitDistance==null)continue;
+                if(shown?button.Ready(now):button.customVisibility!=null||button.hitDistance==null)continue;
                 if(button.hitDistance!=null){var hit=button.hitDistance(ray);if(!float.IsInfinity(hit)&&hit>=0&&hit<=nearest+.002f)return true;continue;}
                 var rect=button.graphic.rectTransform;
                 if(new Plane(rect.forward,rect.position).Raycast(ray,out var distance)&&distance>=0&&distance<=nearest+.002f&&rect.rect.Contains((Vector2)rect.InverseTransformPoint(ray.GetPoint(distance))))return true;

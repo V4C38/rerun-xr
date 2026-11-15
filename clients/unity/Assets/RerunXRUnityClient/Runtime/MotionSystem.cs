@@ -182,7 +182,8 @@ namespace RerunXR.Presentation
                 x.Velocity=y.Velocity=z.Velocity=scale.Velocity=yaw.Velocity=0;rotation.Reset(closingRotation);
             }
             if(role==MotionRole.Workspace&&SpatialPresentation?.Initialized==true){
-                SpatialPresentation.Evaluate(posePosition,poseRotation,(float)scale.Value,suspendedPoseLatched?0:(float)dt,reducedMotion&&!suspendedPoseLatched,requested&&!OpeningHeld&&ContentReady&&Opacity>.001f&&MenuVisibility>.001f,theme.modelGatePreviewRatio,out posePosition,out poseRotation,out presentedSize);
+                SpatialPresentation.FreezePresentation(suspendedPoseLatched);
+                SpatialPresentation.Evaluate(posePosition,poseRotation,(float)scale.Value,suspendedPoseLatched?0:(float)dt,reducedMotion&&!suspendedPoseLatched,!OpeningHeld&&ContentReady&&Opacity>.001f&&MenuVisibility>.001f&&requestVisibility>.001f,theme.modelGatePreviewRatio,out posePosition,out poseRotation,out presentedSize);
                 LayoutCenter=SpatialPresentation.PresentedClip.Center;HasLayoutCenter=true;PanelDiscRadius=SpatialPresentation.PresentedClip.Radius;
             }
             PresentedPosition=posePosition;PresentedRotation=poseRotation;PresentedScale=presentedSize;

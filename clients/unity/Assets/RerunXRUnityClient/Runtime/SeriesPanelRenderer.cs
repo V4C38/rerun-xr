@@ -25,6 +25,25 @@ namespace RerunXR.Presentation
         public string TraceDiagnostics { get { var text=new System.Text.StringBuilder();foreach(var trace in traces)text.Append(trace.Diagnostics).Append("; ");return text.ToString(); } }
         public int TraceVertexCount { get { int count=0;foreach(var trace in traces)if(trace.gameObject.activeInHierarchy)count+=trace.RenderedVertexCount;return count; } }
         readonly Dictionary<uint, PlotChannelStyle> channelStyles=new Dictionary<uint, PlotChannelStyle>();
+        Func<uint,bool> sourceVisible;
+        HashSet<uint> hiddenSources=new HashSet<uint>();
+        readonly Dictionary<PlotGraphic,uint> traceSources=new Dictionary<PlotGraphic,uint>();
+        public void RefreshSourceVisibility(Func<uint,bool> visible)
+        {
+            sourceVisible=visible;var hidden=new HashSet<uint>();
+            foreach(var style in channelStyles.Values)if(visible?.Invoke(style.EntityIndex)==false)hidden.Add(style.EntityIndex);
+            if(tile!=null)foreach(var source in tile.Series)if(!channelStyles.ContainsKey(source.SeriesIndex)&&visible?.Invoke(source.SeriesIndex)==false)hidden.Add(source.SeriesIndex);
+            if(hiddenSources.SetEquals(hidden))return;hiddenSources=hidden;Redraw();
+        }
+        bool ChannelVisible(SeriesData source,PlotChannelStyle style)=>(style==null||style.Visible)&&(sourceVisible?.Invoke(style?.EntityIndex??source.SeriesIndex)??true);
+        public bool SourceHasPresentedTrace(uint entity)
+        {
+            var canvas=GetComponent<Canvas>();var group=GetComponent<CanvasGroup>();
+            if(canvas==null||!canvas.isActiveAndEnabled||group==null||group.alpha<.99f)return false;
+            foreach(var trace in traces)if(trace.gameObject.activeInHierarchy&&trace.RenderedVertexCount>0&&traceSources.TryGetValue(trace,out var source)&&source==entity)return true;
+            return false;
+        }
+
         readonly List<TMP_Text> unitAxes=new List<TMP_Text>();
         public void SetChannels(PlotChannelStyle[] channels){bool same=channelStyles.Count==channels.Length;foreach(var channel in channels)if(!channelStyles.TryGetValue(channel.SeriesIndex,out var old)||!old.SameAs(channel)){same=false;break;}if(same)return;channelStyles.Clear();foreach(var channel in channels){channelStyles.Add(channel.SeriesIndex,channel);names[channel.SeriesIndex]=channel.EntityPath;}Redraw();}
         readonly Dictionary<uint, string> names = new Dictionary<uint, string>();
@@ -91,7 +110,7 @@ namespace RerunXR.Presentation
             if(tile==null || Window==null)return;
             var groups=new List<string>();var ranges=new Dictionary<string,Vector2>();
             foreach(var source in tile.Series) {
-                channelStyles.TryGetValue(source.SeriesIndex,out var style);if(style!=null&&!style.Visible)continue;
+                channelStyles.TryGetValue(source.SeriesIndex,out var style);if(!ChannelVisible(source,style))continue;
                 var unit=UnitFor(source,style);
                 if(!ranges.TryGetValue(unit,out var range)){groups.Add(unit);range=new Vector2(float.PositiveInfinity,float.NegativeInfinity);}
                 for(int i=0;i<source.Min.Length;i++){range.x=Math.Min(range.x,source.Min[i]);range.y=Math.Max(range.y,source.Max[i]);if(source.BandLow!=null){range.x=Math.Min(range.x,source.BandLow[i]);range.y=Math.Max(range.y,source.BandHigh[i]);}}
@@ -117,8 +136,8 @@ namespace RerunXR.Presentation
                 channelStyles.TryGetValue(source.SeriesIndex,out var style);
                 var caption=style?.Name??(names.TryGetValue(source.SeriesIndex,out var sourceName)?ShortName(sourceName):source.SeriesIndex.ToString());var sourceUnit=UnitFor(source,style);var path=style?.EntityPath??(names.TryGetValue(source.SeriesIndex,out var recordedPath)?recordedPath:"");caption=path=="/plots/cmd_vel/linear_x"?UiLocalization.Text("Forward command"):path=="/plots/cmd_vel/angular_z"?UiLocalization.Text("Yaw command"):path=="/plots/odom/x"?"X":path=="/plots/odom/y"?"Y":caption;
                 var legendKey=style==null?source.SeriesIndex.ToString():style.EntityIndex+":"+style.Column+":"+style.Points+":"+sourceUnit+":"+caption;
-                if(legendKeys.Add(legendKey))legendItems.Add(caption+(sourceUnit.Length==0?"":" ["+sourceUnit+"]")+(style!=null&&!style.Visible?" (hidden)":""));
-                if(style!=null&&!style.Visible)continue;
+                if(legendKeys.Add(legendKey))legendItems.Add(caption+(sourceUnit.Length==0?"":" ["+sourceUnit+"]")+(!ChannelVisible(source,style)?" (hidden)":""));
+                if(!ChannelVisible(source,style))continue;
                 var unit=UnitFor(source,style);
                 int group=groups.IndexOf(unit);var range=ranges[unit];float h=(Top-Bottom)/Math.Max(1,groups.Count);
                 // Each Graphic stays below uGUI's 65k vertex bound. Overlap one
@@ -128,7 +147,7 @@ namespace RerunXR.Presentation
                         var go=new GameObject("Recorded plot trace",typeof(RectTransform),typeof(CanvasRenderer),typeof(PlotGraphic));go.transform.SetParent(transform,false);
                         var rect=go.GetComponent<RectTransform>();rect.anchorMin=Vector2.zero;rect.anchorMax=Vector2.one;rect.offsetMin=Vector2.zero;rect.offsetMax=Vector2.zero;traces.Add(go.GetComponent<PlotGraphic>());
                     }
-                    var graphic=traces[drawn++];graphic.gameObject.SetActive(true);
+                    var graphic=traces[drawn++];traceSources[graphic]=style?.EntityIndex??source.SeriesIndex;graphic.gameObject.SetActive(true);
                     graphic.color=style==null?Color.HSVToRGB((source.SeriesIndex*.23f+.12f)%1,.65f,1):new Color32(style.Rgba[0],style.Rgba[1],style.Rgba[2],style.Rgba[3]);
                     graphic.Configure(source,Window,range.x,range.y,new Rect(Left,Bottom+group*h,Right-Left,h-4),style,first,Math.Min(1024,source.Times.Length-first));
                 }

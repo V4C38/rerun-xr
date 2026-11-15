@@ -39,10 +39,11 @@ namespace RerunXR.Presentation
             if(!pointerPlane.Raycast(ray,out var distance)||distance<0)return;
             var delta=ray.GetPoint(distance)-pointerPoint;
             if(!pointerWorkspaceMoved&&delta.sqrMagnitude<.0001f)return;
+            var spatial=Spatial;bool accepted;
+            if(pointerRegion==WorkspaceGrabRegion.Edge){var position=pointerRoot+delta;spatial.SetPlatformPose(position,spatial.PlatformYaw);accepted=spatial.PlatformCenter==position;}
+            else accepted=spatial.TrySetContentPoseAndPin(pointerContentOffset+Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(delta,Vector3.up),pointerContentYaw,false);
+            if(!accepted)return;
             pointerDelta=delta;pointerWorkspaceMoved=true;
-            var spatial=Spatial;
-            if(pointerRegion==WorkspaceGrabRegion.Edge)spatial.SetPlatformPose(pointerRoot+delta,spatial.PlatformYaw);
-            else {spatial.SetSubjectPin(false);spatial.SetContentPose(pointerContentOffset+Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(delta,Vector3.up),pointerContentYaw);}
             spatial.ApplyRequested(motion);motion.manipulating=true;mapBase?.SetInteraction(true,true);
         }
 
@@ -52,34 +53,34 @@ namespace RerunXR.Presentation
             bool moved=pointerWorkspaceMoved;pointerWorkspaceCaptured=pointerWorkspaceMoved=false;motion?.SpatialPresentation?.SetPreview(pointerRegion,0);
             if(motion!=null)motion.manipulating=false;
             mapBase?.SetInteraction(false,false);
-            if(moved){if(pointerWorkspaceScaled)UiSound.PlayScale();else UiSound.Play();Released?.Invoke();}
+            if(moved){if(!pointerWorkspaceScaled)UiSound.Play();Released?.Invoke();}scaleSoundPlayed=false;
             return moved;
         }
         public bool ScaleWorkspaceAtRay(Ray ray,float logarithmicDelta)
         {
             if(Mathf.Abs(logarithmicDelta)<.00001f||!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
-            ScaleWorkspaceAround(RegionAt(ray.GetPoint(distance),null),logarithmicDelta,ray.GetPoint(distance));ScaleStarted?.Invoke();Released?.Invoke();return true;
+            if(!ScaleWorkspaceAround(RegionAt(ray.GetPoint(distance),null),logarithmicDelta,ray.GetPoint(distance)))return false;scaleSoundPlayed=false;RaiseScaleStarted();Released?.Invoke();scaleSoundPlayed=false;return true;
         }
         public void ScalePointerWorkspace(float logarithmicDelta)
         {
             if(pointerWorkspaceCaptured&&!CaptureCurrent){InvalidateSourceCapture();return;}
             if(!pointerWorkspaceCaptured||!WorkspacePointerAvailable||Mathf.Abs(logarithmicDelta)<.00001f)return;
-            bool first=!pointerWorkspaceScaled;pointerWorkspaceScaled=true;ScaleWorkspaceAround(pointerRegion,logarithmicDelta,pointerPoint+pointerDelta);pointerContentOffset=Spatial.ContentOffset-Quaternion.Inverse(Quaternion.Euler(0,Spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(pointerDelta,Vector3.up);
-            pointerWorkspaceMoved=true;motion.manipulating=true;if(first){ScaleStarted?.Invoke();UiSound.PlayScale();}
+            if(!ScaleWorkspaceAround(pointerRegion,logarithmicDelta,pointerPoint+pointerDelta))return;bool first=!pointerWorkspaceScaled;pointerWorkspaceScaled=true;pointerContentOffset=Spatial.ContentOffset-Quaternion.Inverse(Quaternion.Euler(0,Spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(pointerDelta,Vector3.up);
+            pointerWorkspaceMoved=true;motion.manipulating=true;if(first)RaiseScaleStarted();
         }
         public void SettleScaleTo(float size){if(motion==null||size<=0)return;Spatial.SetContentScale(size);Spatial.ApplyRequested(motion);}
-        void ScaleWorkspaceAround(WorkspaceGrabRegion region,float logarithmicDelta,Vector3 worldPivot)
+        bool ScaleWorkspaceAround(WorkspaceGrabRegion region,float logarithmicDelta,Vector3 worldPivot)
         {
-            var spatial=Spatial;spatial.AcceptInteraction();float factor=Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f));
-            if(region==WorkspaceGrabRegion.Edge)spatial.SetRadiusMultiplier(spatial.RadiusMultiplier*factor);
+            if(!Finite(logarithmicDelta))return false;
+            var spatial=Spatial;float factor=Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f));bool changed;
+            if(region==WorkspaceGrabRegion.Edge){float before=spatial.RadiusMultiplier;spatial.SetRadiusMultiplier(before*factor);changed=before!=spatial.RadiusMultiplier;}
             else{
                 var local=Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*(worldPivot-spatial.PlatformCenter);
-                var relative=local-spatial.ContentOffset;
-                float candidate=spatial.ContentScale*factor;
-                var offset=local-relative*(candidate/spatial.ContentScale);
-                if(Finite(offset)&&Finite(candidate)&&candidate>0){spatial.SetSubjectPin(false);spatial.SetContentScale(candidate);if(spatial.ContentScale==candidate)spatial.SetContentPose(offset,spatial.ContentYaw);}
+                var relative=local-spatial.ContentOffset;float candidate=spatial.ContentScale*factor,before=spatial.ContentScale;
+                if(!TryAnchoredContentOffset(local,relative,0,before,candidate,out var offset)||!spatial.TrySetContentState(offset,spatial.ContentYaw,candidate,spatial.SubjectPinned))return false;
+                changed=before!=spatial.ContentScale;
             }
-            spatial.ApplyRequested(motion);
+            if(!changed)return false;spatial.AcceptInteraction();spatial.ApplyRequested(motion);return true;
         }
         bool PollPointerGrab(bool actions)
         {

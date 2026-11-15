@@ -1,5 +1,8 @@
 #if UNITY_EDITOR
 using System;
+using System.Reflection;
+using System.Threading;
+using RerunXR.Client;
 using RerunXR.Client.Assistant;
 using RerunXR.Presentation;
 using UnityEngine;
@@ -33,8 +36,33 @@ namespace RerunXR.Spikes.Editor
             Reject(()=>WorkspaceAssistantControl.Apply(extreme,new AssistantWorkspaceRequest(AssistantWorkspaceOperation.Move,right:(double)(float.MaxValue*.6f)),Quaternion.identity,true));
             Need(extreme.SubjectPinned&&extreme.ContentOffset.Equals(before),"Overflowing data move released PIN or changed offset");
             Reject(()=>WorkspaceAssistantControl.Apply(extreme,new AssistantWorkspaceRequest(AssistantWorkspaceOperation.Move,"circle",right:(double)(float.MaxValue*.6f)),Quaternion.identity,true));
+            CheckPresentationGates();
             Debug.Log("RERUN_XR_ASSISTANT_WORKSPACE_PASS");
         }
+        static void CheckPresentationGates(){
+            const BindingFlags fields=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+            var root=new GameObject("Assistant workspace acknowledgement fixture");var cameraNode=new GameObject("Assistant workspace viewer",typeof(Camera));var theme=ScriptableObject.CreateInstance<RerunTheme>();
+            try{
+                var owner=root.AddComponent<WorkspacePresenter>();owner.enabled=false;owner.view=cameraNode.GetComponent<Camera>();owner.theme=theme;
+                var motion=root.AddComponent<MotionSystem>();motion.enabled=false;motion.theme=theme;owner.motion=motion;motion.role=MotionRole.Workspace;motion.requested=true;motion.ContentReady=true;motion.SetReducedMotion(true);
+                var spatial=motion.EnsureSpatialPresentation();spatial.Initialize(new Vector3(0,1,1),0,.3f,Vector3.zero,1);
+                typeof(WorkspacePresenter).GetProperty("Session").GetSetMethod(true).Invoke(owner,new object[]{new RerunXRSession()});typeof(WorkspacePresenter).GetProperty("Ready").GetSetMethod(true).Invoke(owner,new object[]{true});
+                for(int i=0;i<20;i++)motion.EvaluateAt(i*.1);
+                var request=new AssistantWorkspaceRequest(AssistantWorkspaceOperation.Scale,value:2);var prepared=WorkspaceAssistantControl.Prepare(spatial,request,Quaternion.identity,false);
+                var type=typeof(WorkspacePresenter).GetNestedType("AssistantPreparedWorkspaceUpdate",BindingFlags.NonPublic);
+                var update=(IAssistantWorkspaceUpdate)Activator.CreateInstance(type,fields,null,new object[]{owner,prepared,request},null);
+                Need(update.IsCurrent&&update.PresentationAdmitted,"Ready workspace did not admit acknowledgement fixture");
+                motion.requested=false;Need(!update.PresentationAdmitted&&!update.TransformSettled,"Hidden workspace could acknowledge an unchanged transform");motion.requested=true;
+                motion.ContentReady=false;Need(!update.PresentationAdmitted,"Unready content could acknowledge a transform");motion.ContentReady=true;
+                motion.OpeningHeld=true;Need(!update.PresentationAdmitted,"Held opening could acknowledge a transform");motion.OpeningHeld=false;
+                typeof(WorkspacePresenter).GetProperty("Ready").GetSetMethod(true).Invoke(owner,new object[]{false});Need(!update.PresentationAdmitted,"Retired recording could acknowledge a transform");typeof(WorkspacePresenter).GetProperty("Ready").GetSetMethod(true).Invoke(owner,new object[]{true});
+                motion.MenuSuspended=true;Need(!update.PresentationAdmitted,"Menu suspended workspace could acknowledge a transform");motion.MenuSuspended=false;
+                using(var opening=new CancellationTokenSource()){var openingField=typeof(WorkspacePresenter).GetField("localOpenCancellation",fields);openingField.SetValue(owner,opening);Need(!update.PresentationAdmitted,"Pending replacement-source admission could acknowledge old content");openingField.SetValue(owner,null);}
+                var sourceRequest=typeof(WorkspacePresenter).GetField("sourcePresentationRequest",fields);sourceRequest.SetValue(owner,(long)sourceRequest.GetValue(owner)+1);
+                Need(!update.IsCurrent,"New source request retained old acknowledgement while session/generation were unchanged");
+            }finally{UnityEngine.Object.DestroyImmediate(root);UnityEngine.Object.DestroyImmediate(cameraNode);UnityEngine.Object.DestroyImmediate(theme);}
+        }
+
     }
 }
 #endif

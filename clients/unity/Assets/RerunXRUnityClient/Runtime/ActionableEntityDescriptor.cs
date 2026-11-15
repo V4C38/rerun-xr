@@ -13,26 +13,59 @@ namespace RerunXR.Presentation
         public string Path;
         public bool Spatial, Image, Chart;
         static readonly HashSet<string> spatial=new HashSet<string>{"points","mesh","lines","boxes","arrows","volume","depth","urdf","skeleton","instances","labels","voxel_grid","grid_map","splats"};
-        static readonly HashSet<string> images=new HashSet<string>{"image","depth","video","tensor_panel","depth_panel","image_overlay_panel"};
+        static readonly HashSet<string> images=new HashSet<string>{"image","depth","video","tensor_panel","depth_panel","image_overlay_panel","image_overlay"};
         static readonly HashSet<string> charts=new HashSet<string>{"series","plot","graph","bars","states","bar_chart","state_timeline"};
         static readonly HashSet<string> panels=new HashSet<string>{"geo","table","text_log","text_document","panel_diagnostic","audio"};
         static bool Actionable(SceneEntity entity)=>spatial.Contains(entity.kind)||images.Contains(entity.kind)||charts.Contains(entity.kind)||panels.Contains(entity.kind);
         public static IEnumerable<uint> SourceIds(SceneEntity entity)
         {
             var ids=new HashSet<uint>();
-            void Read(JToken value){
-                if(value is JObject obj)foreach(var property in obj.Properties()){
-                    if(property.Name=="entity_idx"&&property.Value.Type==JTokenType.Integer){long id=(long)property.Value;if(id>=0&&id<=uint.MaxValue)ids.Add((uint)id);}
-                    else if(property.Name=="member_ids"&&property.Value is JArray members)foreach(var member in members){if(member.Type!=JTokenType.Integer)continue;long id=(long)member;if(id>=0&&id<=uint.MaxValue)ids.Add((uint)id);}
-                    else Read(property.Value);
-                }
-                else if(value is JArray array)foreach(var item in array)Read(item);
+            void Add(JToken value){if(value?.Type==JTokenType.Integer&&uint.TryParse(value.ToString(),out var id))ids.Add(id);}
+            void Rows(JToken rows){if(rows is JArray array)foreach(var row in array.OfType<JObject>())Add(row["entity_idx"]);}
+            // Transform ancestry and component provenance describe placement/data origin,
+            // not independent drawable contributors. Never walk arbitrary parameter trees.
+            switch(entity.kind){
+                case "image":
+                case "image_overlay_panel":
+                    if(entity.kind=="image"&&entity.Parameters["overlay_only"]?.Value<bool>()!=true)ids.Add(entity.entity_idx);
+                    Rows(entity.Parameters["overlay_layers"]);
+                    break;
+                case "series":
+                    Rows(entity.Parameters["channels"]);Rows(entity.Parameters["series"]);
+                    break;
+                case "graph":
+                    Rows(entity.Parameters["graph"]?["nodes"]);Rows(entity.Parameters["graph"]?["edges"]);
+                    break;
+                case "states":Rows(entity.Parameters["categorical"]?["groups"]);break;
+                case "bars":Rows(entity.Parameters["categorical"]?["charts"]);break;
+                case "table":
+                    if(entity.Parameters["table"]?["source_ids"] is JArray sources)foreach(var source in sources)Add(source);
+                    break;
+                case "geo":
+                    if(entity.Parameters["member_ids"] is JArray members)foreach(var member in members)Add(member);
+                    break;
+                default:ids.Add(entity.entity_idx);break;
             }
-            Read(entity.Parameters);
+            // Empty/legacy descriptors still belong to their declared source.
             if(ids.Count==0)ids.Add(entity.entity_idx);
             return ids;
         }
         public static bool Contributes(SceneEntity entity,uint id)=>SourceIds(entity).Contains(id);
+        public static SceneEntity ProjectImageVisibility(SceneEntity entity,Func<uint,bool> visible)
+        {
+            if(visible==null||(entity.kind!="image"&&entity.kind!="image_overlay_panel"))return entity;
+            var overlays=entity.Parameters["overlay_layers"] as JArray;
+            var shown=overlays?.OfType<JObject>().Where(layer=>visible((uint)layer["entity_idx"])).ToArray();
+            bool hideRaster=entity.kind=="image"&&!visible(entity.entity_idx);
+            if(!hideRaster&&(overlays==null||shown.Length==overlays.Count))return entity;
+            var parameters=(JObject)entity.Parameters.DeepClone();
+            if(overlays!=null)parameters["overlay_layers"]=new JArray(shown.Select(layer=>layer.DeepClone()));
+            if(hideRaster){parameters["overlay_only"]=true;parameters.Remove("image_layers");}
+            return new SceneEntity{entity_idx=entity.entity_idx,view_id=entity.view_id,kind=hideRaster?"image_overlay_panel":entity.kind,
+                blob_ids=hideRaster?Array.Empty<ulong>():entity.blob_ids,resource_blob_ids=hideRaster?Array.Empty<ulong>():entity.resource_blob_ids,
+                labels=entity.labels,pos=entity.pos,quat=entity.quat,scale=entity.scale,rate=entity.rate,density=entity.density,Parameters=parameters};
+        }
+
         public static ActionableEntityDescriptor[] Build(IEnumerable<SceneEntity> unfiltered,JObject recording)
         {
             var paths=new Dictionary<uint,string>();

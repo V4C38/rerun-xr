@@ -19,34 +19,51 @@ namespace RerunXR.Presentation
         static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
         static bool Finite(Vector3 value)=>Finite(value.x)&&Finite(value.y)&&Finite(value.z);
         static float Scalar(double value){float result=(float)value;if(!Finite(result)||value!=0&&result==0)throw new ArgumentException("Workspace update is not representable");return result;}
-        /// <summary>Validate complete updates before mutation. UI transforms remain owned by the shared spatial owner.</summary>
-        public static void Apply(WorkspaceSpatialPresentation spatial,AssistantWorkspaceRequest request,Quaternion viewerYaw,bool pinAvailable)
+        public sealed class Prepared
+        {
+            readonly WorkspaceSpatialPresentation spatial;
+            readonly Vector3 oldCenter,oldOffset,newCenter,newOffset;
+            readonly float oldPlatformYaw,oldYaw,oldScale,oldRadius,newScale,newRadius;
+            readonly bool oldPin,newPin;
+            readonly bool platform;
+            internal Prepared(WorkspaceSpatialPresentation spatial,Vector3 center,Vector3 offset,float scale,float radius,bool pin,bool platform){
+                this.spatial=spatial;oldCenter=spatial.PlatformCenter;oldOffset=spatial.ContentOffset;oldPlatformYaw=spatial.PlatformYaw;oldYaw=spatial.ContentYaw;oldScale=spatial.ContentScale;oldRadius=spatial.RadiusMultiplier;oldPin=spatial.SubjectPinned;
+                newCenter=center;newOffset=offset;newScale=scale;newRadius=radius;newPin=pin;this.platform=platform;
+            }
+            public bool Unchanged=>spatial.Initialized&&spatial.PlatformCenter.Equals(oldCenter)&&spatial.ContentOffset.Equals(oldOffset)&&spatial.PlatformYaw==oldPlatformYaw&&spatial.ContentYaw==oldYaw&&spatial.ContentScale==oldScale&&spatial.RadiusMultiplier==oldRadius&&spatial.SubjectPinned==oldPin;
+            public void Apply(){
+                if(!Unchanged)throw new OperationCanceledException("Workspace changed after validation");
+                if(platform){spatial.SetPlatformPose(newCenter,oldPlatformYaw);if(!spatial.PlatformCenter.Equals(newCenter))throw new OperationCanceledException("Workspace placement changed after validation");}
+                else if(!spatial.TrySetContentState(newOffset,oldYaw,newScale,newPin))throw new OperationCanceledException("Workspace content changed after validation");
+                spatial.SetRadiusMultiplier(newRadius);spatial.AcceptInteraction();spatial.ClearPreview();
+            }
+        }
+        /// <summary>Pure validation before action admission; the resulting owner update commits atomically.</summary>
+        public static Prepared Prepare(WorkspaceSpatialPresentation spatial,AssistantWorkspaceRequest request,Quaternion viewerYaw,bool pinAvailable)
         {
             if(spatial==null||!spatial.Initialized)throw new NotSupportedException("No ready 3D workspace");
-            if(request.Operation==AssistantWorkspaceOperation.Pin){if(!pinAvailable)throw new NotSupportedException("This recording has no subject pin");spatial.SetSubjectPin(request.Pinned);if(spatial.SubjectPinned!=request.Pinned)throw new ArgumentException("Subject pin transform would overflow");}
+            var center=spatial.PlatformCenter;var offset=spatial.ContentOffset;float scale=spatial.ContentScale,radius=spatial.RadiusMultiplier;bool pin=spatial.SubjectPinned,platform=false;
+            if(request.Operation==AssistantWorkspaceOperation.Pin){if(!pinAvailable)throw new NotSupportedException("This recording has no subject pin");pin=request.Pinned;}
             else if(request.Operation==AssistantWorkspaceOperation.Scale){
-                float value=Scalar(request.Value*(request.Relative?(request.Target=="data"?spatial.ContentScale:spatial.RadiusMultiplier):1));
+                float value=Scalar(request.Value*(request.Relative?(request.Target=="data"?scale:radius):1));
                 if(value<=0)throw new ArgumentException("Scale must be positive and representable");
                 if(request.Target=="circle"){
                     if(value<.01f/spatial.DefaultRadius||value>2.5f)throw new ArgumentException("Circle radius must be at least one centimetre and at most 250 percent of its fitted radius");
-                    spatial.SetRadiusMultiplier(value);
-                }else{
-                    float previous=spatial.ContentScale;spatial.SetContentScale(value);
-                    if(spatial.ContentScale!=value){if(spatial.ContentScale!=previous)throw new InvalidOperationException("Rejected update changed scale");throw new ArgumentException("Data scale transform would overflow");}
-                }
+                    radius=value;
+                }else scale=value;
             }else if(request.Operation==AssistantWorkspaceOperation.Move){
                 var delta=viewerYaw*new Vector3(Scalar(request.Right),Scalar(request.Up),Scalar(request.Forward));
                 if(!Finite(delta))throw new ArgumentException("Workspace displacement overflows");
                 if(request.Target=="circle"){
-                    var center=spatial.PlatformCenter+delta;if(!Finite(center))throw new ArgumentException("Workspace position overflows");spatial.SetPlatformPose(center,spatial.PlatformYaw);if(!spatial.PlatformCenter.Equals(center))throw new ArgumentException("Workspace position transform would overflow");
+                    center+=delta;platform=true;
                 }else{
-                    var offset=spatial.ContentOffset+Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*delta;
-                    if(!Finite(offset))throw new ArgumentException("Content offset overflows");
-                    bool pinned=delta.Equals(Vector3.zero)&&spatial.SubjectPinned;
-                    if(!spatial.TrySetContentPoseAndPin(offset,spatial.ContentYaw,pinned))throw new ArgumentException("Content movement transform would overflow");
+                    offset+=Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*delta;
+                    if(!delta.Equals(Vector3.zero))pin=false;
                 }
             }else throw new ArgumentException("Unsupported workspace operation");
-            spatial.AcceptInteraction();spatial.ClearPreview();
+            if(platform?!spatial.CanSetPlatformPose(center,spatial.PlatformYaw):!spatial.CanSetContentState(offset,spatial.ContentYaw,scale,pin))throw new ArgumentException("Workspace transform would overflow");
+            return new Prepared(spatial,center,offset,scale,radius,pin,platform);
         }
+        public static void Apply(WorkspaceSpatialPresentation spatial,AssistantWorkspaceRequest request,Quaternion viewerYaw,bool pinAvailable)=>Prepare(spatial,request,viewerYaw,pinAvailable).Apply();
     }
 }

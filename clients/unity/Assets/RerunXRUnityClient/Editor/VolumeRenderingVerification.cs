@@ -105,7 +105,14 @@ namespace RerunXR.Presentation.Editor
                 foreach(var matrix in new[]{Matrix4x4.identity,Matrix4x4.TRS(Vector3.right,Quaternion.identity,new Vector3(-1,1,1))}){
                     Draw(matrix);Check(.5f,.5f,null,"circle-clipped volume ray interval");Require(capture.GetPixel(112,64).g<.001f,"volume outside circle survived clipping");Require(capture.GetPixel(64,100).g>.01f,"circle incorrectly clipped vertical data height");
                 }
-                currentCircle=new WorkspaceCircleClipSnapshot(new Vector3(.5f,.5f,.5f),Vector3.right,.25f,true,2);Draw(Matrix4x4.identity);Check(.5f,.5f,null,"tilted circle volume interval");Require(capture.GetPixel(64,112).g<.001f,"volume ignored circle normal");currentCircle=WorkspaceCircleClipSnapshot.Disabled;
+                foreach(float floorHeight in new[]{-10f,10f}){
+                    currentCircle=new WorkspaceCircleClipSnapshot(new Vector3(.5f,floorHeight,.5f),Vector3.right,.25f,true,2);
+                    Draw(Matrix4x4.identity);Check(.5f,.5f,null,"world-up cylinder volume interval independent of requested normal/floor height");
+                    Require(capture.GetPixel(64,112).g>.01f,"world-up cylinder incorrectly capped upper volume data");
+                    Require(capture.GetPixel(64,16).g>.01f,"world-up cylinder incorrectly capped lower volume data");
+                    Require(capture.GetPixel(112,64).g<.001f,"world-up cylinder failed lateral volume rejection");
+                }
+                currentCircle=WorkspaceCircleClipSnapshot.Disabled;
 
                 Debug.Log("RERUN_XR_VOLUME_HEIGHT_CLIP_PASS bottom-third, zero, full, rotated and reflected");
                 currentOpacity=.5f;Draw(Matrix4x4.identity);Check(.5f,1,null,"premultiplied-workspace-opacity");currentOpacity=1;

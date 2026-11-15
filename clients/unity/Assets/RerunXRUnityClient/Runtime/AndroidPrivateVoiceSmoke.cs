@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
                 var raw=microphone.Call<string>("poll");if(!string.IsNullOrEmpty(raw)){
                     var value=JObject.Parse(raw);string received=(string)value["type"];
                     if(received==type)return value;
-                    if(received=="error"||received=="unavailable"||received=="configuration_error")throw new InvalidOperationException("microphone_service_failed");
+                    if(received=="error"||received=="transport_error"||received=="decoding_error"||received=="unavailable"||received=="configuration_error")throw new InvalidOperationException("microphone_service_failed");
                 }await Tick();
             }throw new InvalidOperationException("microphone_service_timeout");
         }
@@ -55,7 +55,7 @@ namespace RerunXR.Presentation
                 if(spokenCapture){stage="awaiting_spoken_capture";evidence["speech_window_seconds"]=8;Report("running");Debug.Log("RERUN_XR_PRIVATE_VOICE_SPEAK_NOW");}
                 double finish=Time.realtimeSinceStartupAsDouble+(spokenCapture?8:.75);while(Time.realtimeSinceStartupAsDouble<finish)await Tick();microphone.Call("finishListening",1L);
                 JObject captured=null;double untilCapture=Time.realtimeSinceStartupAsDouble+15;
-                while(captured==null&&Time.realtimeSinceStartupAsDouble<untilCapture){var raw=microphone.Call<string>("poll");if(!string.IsNullOrEmpty(raw)){var value=JObject.Parse(raw);if((string)value["type"]=="recording"||(string)value["type"]=="input_empty")captured=value;else if((string)value["type"]=="error")throw new InvalidOperationException("microphone_capture_failed");}await Tick();}
+                while(captured==null&&Time.realtimeSinceStartupAsDouble<untilCapture){var raw=microphone.Call<string>("poll");if(!string.IsNullOrEmpty(raw)){var value=JObject.Parse(raw);if((string)value["type"]=="recording"||(string)value["type"]=="input_empty")captured=value;else if((string)value["type"]=="error"||(string)value["type"]=="transport_error"||(string)value["type"]=="decoding_error")throw new InvalidOperationException("microphone_capture_failed");}await Tick();}
                 Need(captured!=null&&(int?)captured["samples"]>0,"microphone_samples_missing");evidence["microphone_samples"]=(int)captured["samples"];
                 byte[] capturedWave=null;string capturePath=(string)captured["path"];
                 evidence["microphone_recording_event"]=(string)captured["type"]=="recording";
@@ -69,7 +69,14 @@ namespace RerunXR.Presentation
                     evidence["canonical_capture_path_admitted"]=true;evidence["capture_configuration_generation_owned"]=true;evidence["captured_wav_validated"]=true;
                     string legacyRoot=Path.GetFullPath(Path.Combine(Application.temporaryCachePath,"assistant-speech"));
                     evidence["legacy_temporary_cache_root_matches_java_canonical"]=string.Equals(legacyRoot,canonicalRoot,StringComparison.Ordinal);
-                    evidence["legacy_path_alias_mismatch_observed"]=!string.Equals(legacyRoot,canonicalRoot,StringComparison.Ordinal);
+                    evidence["temporary_cache_root_differs_from_java_canonical"]=!string.Equals(legacyRoot,canonicalRoot,StringComparison.Ordinal);
+                    using(var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer")){using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");using var cache=activity.Call<AndroidJavaObject>("getCacheDir");
+                        string legacyNativeRoot=Path.Combine(cache.Call<string>("getPath"),"assistant-speech");
+                        evidence["legacy_native_getpath_root_matches_java_canonical"]=string.Equals(legacyNativeRoot,canonicalRoot,StringComparison.Ordinal);
+                        evidence["legacy_native_path_alias_mismatch_observed"]=!string.Equals(legacyNativeRoot,canonicalRoot,StringComparison.Ordinal);
+                        evidence["legacy_native_capture_would_fail_exact_canonical_admission"]=!string.Equals(Path.Combine(legacyNativeRoot,Path.GetFileName(admitted)),admitted,StringComparison.Ordinal);
+                    }
+                    evidence["path_alias_causality_proven"]=false;
                 }
                 microphone.Call("dispose");microphone.Dispose();microphone=null;
                 stage="uncached_api_chain";Report("running");var config=Resources.Load<TextAsset>("RerunXRPrivate/OpenAI");var profile=Resources.Load<TextAsset>("RerunXR/OpenAIVoice");Need(config!=null&&profile!=null,"private_configuration_missing");

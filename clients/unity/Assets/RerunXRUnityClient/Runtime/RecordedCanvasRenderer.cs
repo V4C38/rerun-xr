@@ -16,6 +16,26 @@ namespace RerunXR.Presentation {
    if(!views.TryGetValue(key.ViewId,out var view)||!view.Canvas.isActiveAndEnabled||view.Group.alpha<.99f||!view.Sources.Any(source=>source.Key.Equals(key)))return false;
    return view.Layers.RasterPresented(blobId,texture);
   }
+  public bool TryPresentedSourceBounds(uint entity,out UnityEngine.Bounds bounds){
+   bounds=default;
+   foreach(var view in views.Values){
+    if(!view.Canvas.isActiveAndEnabled||view.Group.alpha<.99f||owner.WorkspacePanels?.SourceVisible(entity)==false)continue;
+    var sources=view.Sources??Array.Empty<SceneEntity>();
+    var rasterIds=sources.Where(source=>source.entity_idx==entity&&source.kind=="image").SelectMany(source=>source.blob_ids.Concat(source.resource_blob_ids));
+    bool presented=view.Layers.SourceHasPresentedContent(entity,rasterIds);
+    if(!presented)foreach(var pair in view.External){
+     // Native video has an actual decoded texture and active submitted quad.
+     // Depth shaders may discard all samples; a quad alone cannot prove depth content.
+     if(pair.Key.Item1.EntityIndex!=entity||pair.Key.Item2!="video"||pair.Value.Graphic is not RawImage video||video.texture==null||!video.isActiveAndEnabled||video.color.a<=0||video.canvasRenderer.cull||video.canvasRenderer.GetInheritedAlpha()<.99f)continue;
+     var mesh=video.canvasRenderer.GetMesh();if(mesh!=null&&mesh.vertexCount>=4&&mesh.colors32.Any(color=>color.a>0)){presented=true;break;}
+    }
+    if(!presented)continue;
+    var area=view.Chrome.ContentRect;var frame=view.Canvas.transform;
+    bounds=new UnityEngine.Bounds(frame.TransformPoint(area.min),Vector3.zero);
+    bounds.Encapsulate(frame.TransformPoint(area.max));bounds.Encapsulate(frame.TransformPoint(new Vector3(area.xMin,area.yMax,0)));bounds.Encapsulate(frame.TransformPoint(new Vector3(area.xMax,area.yMin,0)));return true;
+   }
+   return false;
+  }
   public int CanvasCount=>views.Count;public int ExternalGraphicCount=>views.Values.Sum(view=>view.External.Count);
   public void Initialize(WorkspacePresenter presenter){owner=presenter;var shader=Shader.Find("RerunXR/ImagePanel");if(shader==null)throw new InvalidOperationException("Image panel shader missing");imageMaterial=new Material(shader);}
   public void SetScene(BlueprintLayout value,IEnumerable<SceneEntity> entities){

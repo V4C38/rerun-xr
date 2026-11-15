@@ -9,6 +9,15 @@ review = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(review)
 
 
+def tutorial_capture(steps=None):
+    steps=steps or review.REQUIRED_TUTORIAL_STEPS
+    frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST,
+                 point_draws=int(step in {'Move','Scale','Camera','Play','RobotPlayback','Entities','AccumulatedMap','Wrist'}),content_ready=True,opening_held=False,workspace_requested=True,menu_visibility=1,
+                 prior_map_visible=step in {'Wrist','Finish','Explore','Assistant','Done'},circle_clip_normal=[0,1,0],nontext_swoosh_count=0) for step in steps]
+    return dict(result='passed',presentation_contract=2,tutorial_completed=True,normal_menu_completed=True,tutorial_steps=steps,frames=frames,
+                chapters=[dict(title=title,seconds=i) for i,title in enumerate(('Startup / launch screen','Tutorial flow','Main menu outside tutorial'))])
+
+
 class ReplacementReview(unittest.TestCase):
     def fixture(self):
         ids = ('go2-moving', 'ur5-hanoi', 'nuscenes', 'hocap', 'openneuro-mri', 'mast3r-slam')
@@ -17,7 +26,7 @@ class ReplacementReview(unittest.TestCase):
         return frames,index
 
     def test_golden_tutorial_rejects_old_go2_binding(self):
-        capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,tutorial_steps=review.REQUIRED_TUTORIAL_STEPS,frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST) for step in review.REQUIRED_TUTORIAL_STEPS])
+        capture=tutorial_capture()
         review.validate_tutorial_capture(capture,False)
         capture['frames'][review.REQUIRED_TUTORIAL_STEPS.index('RobotPlayback')]['manifest_sha256']='a'*64
         with self.assertRaisesRegex(AssertionError,'Hong Kong Go2'):
@@ -46,10 +55,23 @@ class ReplacementReview(unittest.TestCase):
 
     def test_missing_current_playback_lesson_still_fails(self):
         steps=[step for step in review.REQUIRED_TUTORIAL_STEPS if step!='RobotPlayback']
-        capture=dict(result='passed',tutorial_completed=True,normal_menu_completed=True,tutorial_steps=steps,
-                     frames=[dict(step=step,menu_stage=-1,example_id='go2-moving',manifest_sha256=review.GOLDEN_GO2_MANIFEST) for step in steps])
+        capture=tutorial_capture(steps)
         with self.assertRaisesRegex(AssertionError,'RobotPlayback'):
             review.validate_tutorial_capture(capture,False)
+
+    def test_current_capture_requires_prior_enable_world_up_and_only_text_swooshes(self):
+        capture=tutorial_capture();review.validate_tutorial_capture(capture,False)
+        for key,value,reason in [('prior_map_visible',True,'before the first'),('circle_clip_normal',[1,0,0],'world-up'),('nontext_swoosh_count',1,'swooshes')]:
+            invalid=tutorial_capture();invalid['frames'][review.REQUIRED_TUTORIAL_STEPS.index('Move')][key]=value
+            with self.assertRaisesRegex(AssertionError,reason):review.validate_tutorial_capture(invalid,False)
+        invalid=tutorial_capture();invalid['frames'][review.REQUIRED_TUTORIAL_STEPS.index('Wrist')]['prior_map_visible']=False
+        with self.assertRaisesRegex(AssertionError,'did not enable'):review.validate_tutorial_capture(invalid,False)
+
+    def test_extended_chapter_order_and_capture_contract_are_required(self):
+        capture=tutorial_capture();capture['chapters'][0],capture['chapters'][1]=capture['chapters'][1],capture['chapters'][0]
+        with self.assertRaisesRegex(AssertionError,'chapter order'):review.validate_tutorial_capture(capture,False)
+        capture=tutorial_capture();capture.pop('presentation_contract')
+        with self.assertRaisesRegex(AssertionError,'presentation contract'):review.validate_tutorial_capture(capture,False)
 
     def test_all_six_and_translated_titles(self):
         frames,index = self.fixture()

@@ -45,6 +45,23 @@ namespace RerunXR.Presentation.Editor
                 // vertices and retained source count; replay capture checks UI pixels.
                 int vertices=plot.TraceVertexCount;
                 for(int marker=1;marker<=10;marker++){var channel=Channel(true,marker);plot.SetChannels(PlotChannelStyle.Read(new JArray(channel)));Canvas.ForceUpdateCanvases();Need(plot.TraceVertexCount>0&&plot.TraceVertexCount<65535,"marker geometry empty or exceeds uGUI limit");}
+                // Two original source identities share one real SERS panel. Eye changes
+                // must remove only that source's produced trace, even with unchanged bytes/styles.
+                var originalBody=Hex((string)golden["valid"][7]["hex"]);int seriesBytes=originalBody.Length-8;
+                var groupedBody=new byte[8+2*seriesBytes];originalBody.CopyTo(groupedBody,0);BitConverter.GetBytes(2u).CopyTo(groupedBody,4);
+                Array.Copy(originalBody,8,groupedBody,8+seriesBytes,seriesBytes);BitConverter.GetBytes(38u).CopyTo(groupedBody,8+seriesBytes);
+                var secondChannel=Channel();secondChannel["series_idx"]=38;secondChannel["entity_idx"]=8;secondChannel["entity_path"]="/temperature";
+                plot.SetChannels(PlotChannelStyle.Read(new JArray(Channel(),secondChannel)));
+                var groupedFrame=Frame(groupedBody);BitConverter.GetBytes(18UL).CopyTo(groupedFrame,8);plot.Apply(new SeriesTile(groupedFrame));
+                Canvas.ForceUpdateCanvases();Need(plot.SourceHasPresentedTrace(7)&&plot.SourceHasPresentedTrace(8),"grouped plot source trace mapping missing");
+                plot.RefreshSourceVisibility(id=>id!=7);Canvas.ForceUpdateCanvases();
+                Need(!plot.SourceHasPresentedTrace(7)&&plot.SourceHasPresentedTrace(8),"hiding first plot source retained its geometry or removed its sibling");
+                plot.SetChannels(PlotChannelStyle.Read(new JArray(Channel(),secondChannel)));Canvas.ForceUpdateCanvases();
+                Need(!plot.SourceHasPresentedTrace(7)&&plot.SourceHasPresentedTrace(8),"unchanged remote channels reset source visibility");
+                plot.RefreshSourceVisibility(id=>id!=8);Canvas.ForceUpdateCanvases();
+                Need(plot.SourceHasPresentedTrace(7)&&!plot.SourceHasPresentedTrace(8),"plot source restoration failed on unchanged source bytes");
+                plot.RefreshSourceVisibility(id=>true);Canvas.ForceUpdateCanvases();
+                Need(plot.SourceHasPresentedTrace(7)&&plot.SourceHasPresentedTrace(8),"restoring grouped plot did not restore both traces");
                 var font=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(LabelFontAssets.FontPath);
                 var cjk=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(RecordedPanelFontAssets.CjkPath);var emoji=AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(RecordedPanelFontAssets.EmojiPath);
                 Need(font.fallbackFontAssetTable.Contains(cjk)&&font.fallbackFontAssetTable.Contains(emoji)&&cjk.HasCharacter(0x4e2d)&&emoji.HasCharacter(0x1f600),"packaged multilingual fallback absent");

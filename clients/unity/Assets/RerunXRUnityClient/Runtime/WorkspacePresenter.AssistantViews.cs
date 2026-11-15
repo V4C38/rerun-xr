@@ -27,21 +27,21 @@ namespace RerunXR.Presentation
                 entities.Count < 1 || entities.Count > 6 || titles.Count != entities.Count || colors.Count != entities.Count) return false;
             var seen = new HashSet<uint>();
             for (int i=0;i<entities.Count;i++)
-                if (!seen.Add(entities[i]) || !TryAssistantSourceBounds(entities[i], out _)) return false;
+                if (!seen.Add(entities[i]) || !TryAssistantPresentedSource(entities[i], out _,out _)) return false;
             ClearAssistantHighlightGroup();
             viewIds = new string[entities.Count];
             for (int i=0;i<entities.Count;i++)
             {
                 uint entity = entities[i];
-                TryAssistantSourceBounds(entity, out var bounds);
+                TryAssistantPresentedSource(entity, out var bounds,out _);
                 var node = new GameObject("Assistant source highlight"); node.transform.SetParent(transform, false);
                 var annotation = node.AddComponent<FeatureAnnotation>();
                 var lastPosition = bounds.center;
                 annotation.Initialize(view, theme, (i+1).ToString(CultureInfo.InvariantCulture)+". "+BoundedCaption(titles[i], UiLocalization.Text("Recording object")),
-                    null, () => { if (TryAssistantSourceBounds(entity,out var current)) lastPosition=current.center; return lastPosition; },
+                    null, () => { if (TryAssistantPresentedSource(entity,out var current,out _)) lastPosition=current.center; return lastPosition; },
                     Mathf.Clamp(bounds.extents.magnitude,.025f,.18f),
                     () => AssistantLabelOrigin(annotation, lastPosition, new Vector2(310,64)) - lastPosition);
-                annotation.VisibilityConstraint=()=>AssistantContentVisible&&TryAssistantSourceBounds(entity,out var visibleBounds)&&AssistantBoundsInView(visibleBounds);
+                annotation.VisibilityConstraint=()=>AssistantContentVisible&&TryAssistantPresentedSource(entity,out var visibleBounds,out _)&&AssistantBoundsInView(visibleBounds);
                 annotation.SetAccent(colors[i]); annotation.Show(); assistantHighlights.Add(annotation); assistantHighlightEntities.Add(entity);
                 viewIds[i] = "assistant-highlight-"+node.GetInstanceID().ToString(CultureInfo.InvariantCulture);
             }
@@ -53,7 +53,7 @@ namespace RerunXR.Presentation
             for (int i=0;i<viewIds.Length;i++)
             {
                 var annotation = assistantHighlights[i];
-                if (!TryAssistantSourceBounds(assistantHighlightEntities[i],out var bounds) || !AssistantBoundsInView(bounds) || annotation == null || !annotation.gameObject.activeInHierarchy || !annotation.IsPresented ||
+                if (!TryAssistantPresentedSource(assistantHighlightEntities[i],out var bounds,out _) || !AssistantBoundsInView(bounds) || annotation == null || !annotation.gameObject.activeInHierarchy || !annotation.IsPresented ||
                     viewIds[i] != "assistant-highlight-"+annotation.gameObject.GetInstanceID().ToString(CultureInfo.InvariantCulture)) return false;
             }
             return true;

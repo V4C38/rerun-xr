@@ -38,6 +38,7 @@ namespace RerunXR.Presentation
         public JToken DecorateResult(AssistantToolContext context,string name,JObject arguments,JToken result)
         {
             if(result is not JObject data)return result;
+            if(name=="xr_recording_guide")return DecorateRecordingGuide(data);
             if(name=="xr_anatomy_regions"||name=="xr_catalog"||name=="xr_search"||name=="xr_inspect")
             {
                 AssistantServiceClient.ValidateBinding(data,context.Snapshot.Recording);
@@ -61,6 +62,25 @@ namespace RerunXR.Presentation
             if(captured["artifact_ref"]?.Type==JTokenType.String&&context.Snapshot.Recording!=null)memory.RememberEvidence(context.Snapshot.Recording,(string)captured["artifact_ref"],"Source-bound "+name+" result on "+context.Snapshot.Recording.Timeline);
             return seeks.CaptureQuery(name,captured,context.Snapshot.Recording);
         }
+        JObject DecorateRecordingGuide(JObject guide)
+        {
+            var result=(JObject)guide.DeepClone();var states=new Dictionary<string,JObject>(StringComparer.Ordinal);
+            foreach(var topic in (result["topics"] as JArray??new JArray()).OfType<JObject>()){
+                var refs=(topic["evidence_refs"] as JArray??new JArray()).Values<string>().Where(reference=>reference!=null&&sources.ContainsKey(reference)).ToArray();
+                foreach(string reference in refs)if(!states.ContainsKey(reference))states[reference]=owner.AssistantDescribeSource(sources[reference].Entity);
+                var actionable=refs.Where(reference=>(bool?)states[reference]["actionable"]==true).ToArray();
+                topic["visibility_requests"]=new JArray(actionable.Select(reference=>new JObject{["tool"]="xr_set_source_visibility",["arguments"]=new JObject{["ref"]=reference,["visible"]=true}}));
+                var visuals=new JArray((topic["visualizations"] as JArray??new JArray()).OfType<JObject>().Where(row=>(string)row["tool"]=="xr_show_plot").Select(row=>row.DeepClone()));
+                var presented=actionable.Where(reference=>(bool?)states[reference]["source_content_presented"]==true).ToArray();
+                var candidates=(presented.Length>0?presented:actionable).OrderBy(reference=>(states[reference]["current_representation_kinds"] as JArray)?.Values<string>().Any(kind=>kind=="points"||kind=="depth")==true?0:1).Take(3).ToArray();
+                if(candidates.Length==1)visuals.Insert(0,new JObject{["tool"]="xr_highlight_source",["arguments"]=new JObject{["ref"]=candidates[0]},["requires_presented_source"]=true});
+                else if(candidates.Length>1)visuals.Insert(0,new JObject{["tool"]="xr_highlight_group",["arguments"]=new JObject{["refs"]=new JArray(candidates)},["requires_presented_sources"]=true});
+                topic["visualizations"]=visuals;
+                topic["runtime_sources"]=new JArray(refs.Select(reference=>new JObject{["ref"]=reference,["state"]=states[reference].DeepClone()}));
+            }
+            result["visualization_discovery"]="Current source-bound renderer descriptors, including later temporal content and instances, supersede initial checkpoint snapshots. An indexed reference with no current representation has unknown/unavailable content at this cursor; no missing payload or geometry is synthesized. Applied filtering does not prove presentation.";
+            return result;
+        }
         public async Task<PresentationReceipt> ExecuteAsync(AssistantToolContext context,AssistantPresentationRequest request,CancellationToken cancellation)
         {
             if(!context.IsCurrent)throw new OperationCanceledException(cancellation);
@@ -72,7 +92,7 @@ namespace RerunXR.Presentation
                 bool wanted=request.Visible.Value;owner.WorkspacePanels.SetSourceVisible(source.Entity,wanted);
                 bool applied=owner.WorkspacePanels.SourceVisible(source.Entity)==wanted;
                 if(!applied)throw new InvalidOperationException("Source visibility owner did not admit the change");
-                if(!wanted||owner.AssistantSourceVisibilityPresented(source.Entity,true))shown=await owner.AssistantWaitForFrame(()=>owner.AssistantSourceVisibilityPresented(source.Entity,wanted),()=>context.IsCurrent&&owner.AssistantCanSetSourceVisibility(source.Entity)&&owner.WorkspacePanels.SourceVisible(source.Entity)==wanted,cancellation);
+                if(!wanted||owner.AssistantSourceVisibilityMayPresent)shown=await owner.AssistantWaitForSourcePresentation(source.Entity,wanted,()=>context.IsCurrent&&owner.AssistantCanSetSourceVisibility(source.Entity)&&owner.WorkspacePanels.SourceVisible(source.Entity)==wanted,cancellation);
                 evidence=new JObject{["source_ref"]=request.Reference,["visibility_requested"]=wanted,["visibility_applied"]=applied,["source_content_presented"]=wanted&&shown,["separately_closed_views_preserved"]=true,["rendering_note"]=shown?null:"Visibility filter applied; source rendering is not confirmed in the current view",["recording"]=context.Snapshot.Recording?.ToJson()};
                 return new PresentationReceipt(request.ActionId,context.Stamp,shown?PresentationStatus.Presented:PresentationStatus.Applied,evidence:evidence);
             }
@@ -144,11 +164,12 @@ namespace RerunXR.Presentation
                 for(int i=0;i<request.References.Count;i++)
                 {
                     string reference=request.References[i];
-                    if(!sources.TryGetValue(reference,out var source)||!owner.TryAssistantPresentationKey(source.Entity,source.Path,out _)||!owner.TryAssistantSourceBounds(source.Entity,out _))throw new NotSupportedException("Group contains an unavailable original source");
+                    if(!sources.TryGetValue(reference,out var source)||!owner.TryAssistantPresentationKey(source.Entity,source.Path,out _))throw new NotSupportedException("Group contains an unavailable original source");
+                    if(!await owner.AssistantWaitForSourcePresentation(source.Entity,true,()=>context.IsCurrent,cancellation))throw new NotSupportedException("Group source has no completed visible primitive or graphic");
                     groupSources.Add(source);groupItems.Add(new AssistantMemoryItem(new AssistantFocus(reference,source.Label,AssistantTargetKind.Entity,evidenceId:reference),i+1,names[i]));
                 }
                 if(groupSources.Count==0||!context.TryFocus(groupItems[0].Target)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
-                var first=groupSources[0];narrator.SetAnchor(groupItems[0].Target.Id,()=>owner.TryAssistantSourceBounds(first.Entity,out var bounds)?bounds.center:owner.view.transform.position+owner.view.transform.forward);
+                var first=groupSources[0];narrator.SetAnchor(groupItems[0].Target.Id,()=>owner.TryAssistantPresentedSource(first.Entity,out var bounds,out _)?bounds.center:owner.view.transform.position+owner.view.transform.forward);
                 string[] viewIds;bool admitted;
                 try{admitted=owner.ShowAssistantHighlightGroup(groupSources.Select(s=>s.Entity).ToArray(),groupItems.Select(i=>i.Target.Label).ToArray(),colors.Take(groupItems.Count).ToArray(),out viewIds);}
                 catch{owner.ClearAssistantHighlightGroup();throw;}
@@ -157,13 +178,15 @@ namespace RerunXR.Presentation
             }
             else if(request.Kind==AssistantPresentationKind.FocusSource||request.Kind==AssistantPresentationKind.HighlightSource)
             {
-                if(request.Reference==null||!sources.TryGetValue(request.Reference,out var source)||!owner.TryAssistantPresentationKey(source.Entity,source.Path,out var key)||!owner.TryAssistantSourceBounds(source.Entity,out var bounds))throw new NotSupportedException("Original source is not currently visible");
+                if(request.Reference==null||!sources.TryGetValue(request.Reference,out var source)||!owner.TryAssistantPresentationKey(source.Entity,source.Path,out var key))throw new NotSupportedException("Original source is not available at this cursor");
+                if(!await owner.AssistantWaitForSourcePresentation(source.Entity,true,()=>context.IsCurrent,cancellation)||!owner.TryAssistantPresentedSource(source.Entity,out var bounds,out var sourceProof))throw new NotSupportedException("Original source has no completed visible primitive or graphic");
+                evidence=sourceProof;
                 if(request.Kind==AssistantPresentationKind.HighlightSource&&!owner.AssistantBoundsInView(bounds))throw new NotSupportedException("Source is outside the current view; focus it before highlighting");
                 var focus=new AssistantFocus(request.Reference,source.Label,AssistantTargetKind.Entity,evidenceId:request.Reference);
-                narrator.SetAnchor(focus.Id,()=>owner.TryAssistantSourceBounds(source.Entity,out var current)?current.center:bounds.center);
+                narrator.SetAnchor(focus.Id,()=>owner.TryAssistantPresentedSource(source.Entity,out var current,out _)?current.center:bounds.center);
                 if(!context.TryFocus(focus)||!context.TryRegisterAction(request.ActionId))throw new OperationCanceledException(cancellation);
-                if(request.Kind==AssistantPresentationKind.FocusSource)owner.FocusEntity(key);else owner.SetSelection(key);
-                shown=await owner.AssistantWaitForFrame(()=>owner.Ready&&owner.SelectedEntity.HasValue&&owner.SelectedEntity.Value.Equals(key)&&owner.WorkspacePanels.SourceVisible(source.Entity)&&owner.TryAssistantSourceBounds(source.Entity,out var presentedBounds)&&owner.AssistantBoundsInView(presentedBounds),()=>context.IsCurrent,cancellation);
+                owner.SetSelection(key); // Narrator focus never recenters or independently moves the recording.
+                shown=await owner.AssistantWaitForFrame(()=>owner.Ready&&owner.SelectedEntity.HasValue&&owner.SelectedEntity.Value.Equals(key)&&owner.WorkspacePanels.SourceVisible(source.Entity)&&owner.TryAssistantPresentedSource(source.Entity,out var presentedBounds,out _)&&owner.AssistantBoundsInView(presentedBounds),()=>context.IsCurrent,cancellation);
             }
             else if(request.Kind==AssistantPresentationKind.ShowPlot)
             {

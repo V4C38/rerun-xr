@@ -19,13 +19,14 @@ namespace RerunXR.Presentation
         public bool Hovered {get;private set;}
         public bool Scaling=>two;
         public bool Grabbed=>motion!=null && motion.manipulating;
+        public bool HandCaptured(bool left)=>one&&(left?activeLeft:activeRight);
         public event Action Released,GrabStarted,ScaleStarted;
         readonly List<XRHandSubsystem> hands=new List<XRHandSubsystem>();
         readonly OneEuroVector3 leftFilter=new OneEuroVector3(),rightFilter=new OneEuroVector3();
         bool wasToggle,one,two,activeLeft,activeRight,leftPinched,rightPinched;
         bool sourceInitialized,handSourceL,handSourceR,blockedL,blockedR;
-        Vector3 anchor,rootStart,pairStart,grabLocal,grabWorld;
-        bool previousHeldLeft,previousHeldRight,freshLeft,freshRight;
+        Vector3 anchor,rootStart,pairStart,grabRelative,grabWorld;
+        bool previousHeldLeft,previousHeldRight,freshLeft,freshRight,scaleSoundPlayed;
         bool gazeTarget,gazeRim;Vector3 gazePoint;
         WorkspaceGrabRegion leftRegion,rightRegion,capturedRegion;
         Vector3 contentOffsetStart;float contentYawStart,platformYawStart,radiusStart;
@@ -33,7 +34,7 @@ namespace RerunXR.Presentation
         public WorkspaceGrabRegion CapturedRegion=>capturedRegion;
         public float ContentScale=>motion?.SpatialPresentation?.Initialized==true?motion.SpatialPresentation.ContentScale:motion!=null?motion.targetScale:1;
         bool CaptureCurrent=>presenter==null||ReferenceEquals(capturedSession,presenter.Session)&&capturedGeneration==(presenter.Session?.SourceGeneration??-1)&&capturedRequest==presenter.SourcePresentationRequest;
-        WorkspaceSpatialPresentation Spatial{get{var value=motion.EnsureSpatialPresentation();if(!value.Initialized){var c=mapBase!=null?mapBase.Center:motion.targetPosition;float size=Mathf.Max(.000001f,motion.targetScale);value.Initialize(c,motion.targetYaw,mapBase!=null?mapBase.WorldRadius:.3f,Quaternion.Inverse(Quaternion.Euler(0,motion.targetYaw,0))*(c-motion.targetPosition)/size,size);}return value;}}
+        WorkspaceSpatialPresentation Spatial{get{var value=motion.EnsureSpatialPresentation();if(!value.Initialized){var c=mapBase!=null?mapBase.Center:motion.targetPosition;float size=Finite(motion.targetScale)&&motion.targetScale>0?motion.targetScale:1;value.Initialize(c,motion.targetYaw,mapBase!=null?mapBase.WorldRadius:.3f,Quaternion.Inverse(Quaternion.Euler(0,motion.targetYaw,0))*(c-motion.targetPosition)/size,size);}return value;}}
         WorkspaceGrabRegion RegionAt(Vector3 point,bool? selected)=>selected.HasValue?(selected.Value?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center):mapBase!=null&&mapBase.IsRim(point)?WorkspaceGrabRegion.Edge:WorkspaceGrabRegion.Center;
         public float? TrueSizeScale;
         readonly RerunXR.Client.ScaleDetent trueSizeDetent=new RerunXR.Client.ScaleDetent();bool detentReady;
@@ -114,11 +115,14 @@ namespace RerunXR.Presentation
                 else if(trackedR && !fromHandR && gripR)PanelMotion.TryTitleHit(rayR,out panel,out distance);
                 if(panel!=null){if(presenter.Onboarding?.Running!=true)presenter.AssistantNarrator?.UserInteraction();Release();grabbedPanel=panel;panelLeft=useLeft;panel.BeginGrab(useLeft?rayL:rayR,distance);mapBase?.SetInteraction(false,false);return;}
             }
-            var labelL=FeatureAnnotation.TryPinHit(rayL,out _,out _);var labelR=FeatureAnnotation.TryPinHit(rayR,out _,out _);
-            var hitL=trackedL && !labelL && (fromHandL?HandGrabCandidate(l):!UiBlocks(rayL)&&(Near(l)||RayHit(rayL)));var hitR=trackedR && !labelR && (fromHandR?HandGrabCandidate(r):!UiBlocks(rayR)&&(Near(r)||RayHit(rayR)));
-            Hovered=motion.requested && !Captured && (hitL||hitR);
-            mapBase?.HoverHands(l,trackedL,r,trackedR);
-            gripL&=trackedL && (activeLeft||hitL||one&&freshLeft);gripR&=trackedR && (activeRight||hitR||one&&freshRight);
+            var router=presenter.GetComponent<TimelinePointerInput>();
+            bool blockedUiL=router?.WorkspaceHandInputBlocked(rayL,fromHandL)==true||UiBlocks(rayL);
+            bool blockedUiR=router?.WorkspaceHandInputBlocked(rayR,fromHandR)==true||UiBlocks(rayR);
+            var hitL=trackedL&&!blockedUiL&&(fromHandL?HandGrabCandidate(l):Near(l)||RayHit(rayL));
+            var hitR=trackedR&&!blockedUiR&&(fromHandR?HandGrabCandidate(r):Near(r)||RayHit(rayR));
+            Hovered=motion.requested&&!Captured&&(hitL||hitR);mapBase?.HoverHands(l,trackedL,r,trackedR);
+            gripL&=trackedL&&(activeLeft||!blockedUiL&&(hitL||one&&freshLeft));
+            gripR&=trackedR&&(activeRight||!blockedUiR&&(hitR||one&&freshRight));
             if(!presenter.Ready || !motion.ContentReady || !motion.requested || Captured || (!gripL && !gripR)) {Release();mapBase?.SetInteraction(Hovered,false);return;}
             var near=gripL&&Near(l)||gripR&&Near(r);ApplyAcceptedHands(l,gripL,r,gripR,!near&&gazeTarget?(bool?)gazeRim:null,!near&&gazeTarget?(Vector3?)gazePoint:null);
         }
@@ -157,14 +161,12 @@ namespace RerunXR.Presentation
                 scaleUnlocked=detentReady=false;lastPairAngle=rotationVelocity=filteredRotation=0;
                 anchor=center;grabWorld=starting?(selectedPoint??center):center;rootStart=spatial.PlatformCenter;contentOffsetStart=spatial.ContentOffset;
                 var platformRotation=Quaternion.Euler(0,spatial.PlatformYaw,0);
-                grabLocal=Quaternion.Inverse(Quaternion.Euler(0,spatial.ContentYaw,0))*(Quaternion.Inverse(platformRotation)*(grabWorld-rootStart)-contentOffsetStart)/spatial.ContentScale;
+                grabRelative=Quaternion.Inverse(Quaternion.Euler(0,spatial.ContentYaw,0))*(Quaternion.Inverse(platformRotation)*(grabWorld-rootStart)-contentOffsetStart);
                 platformYawStart=spatial.PlatformYaw;contentYawStart=spatial.ContentYaw;
                 pairStart=r-l;scaleStart=spatial.ContentScale;radiusStart=spatial.RadiusMultiplier;
             }
             var delta=center-anchor;
-            if(capturedRegion==WorkspaceGrabRegion.Edge)spatial.SetPlatformPose(rootStart+delta,platformYawStart);
-            else spatial.SetContentPose(contentOffsetStart+Quaternion.Inverse(Quaternion.Euler(0,platformYawStart,0))*Vector3.ProjectOnPlane(delta,Vector3.up),contentYawStart);
-            bool scaled=false;
+            float requestedScale=spatial.ContentScale,requestedYaw=contentYawStart,requestedRadius=spatial.RadiusMultiplier;
             if(both&&pairStart.magnitude>.005f){
                 float separation=Vector3.Distance(l,r),change=separation-pairStart.magnitude;
                 if(!scaleUnlocked&&Mathf.Abs(change)>=.05f){scaleUnlocked=true;crossedGate=pairStart.magnitude+Mathf.Sign(change)*.05f;}
@@ -173,38 +175,44 @@ namespace RerunXR.Presentation
                 float yaw=Vector3.SignedAngle(Vector3.ProjectOnPlane(pairStart,Vector3.up),Vector3.ProjectOnPlane(r-l,Vector3.up),Vector3.up);
                 float dt=Mathf.Max(.0001f,Time.unscaledDeltaTime),step=Mathf.DeltaAngle(lastPairAngle,yaw);lastPairAngle=yaw;
                 rotationVelocity=Mathf.Lerp(rotationVelocity,step/dt,1-Mathf.Exp(-dt/.09f));filteredRotation+=step*Mathf.Lerp(.25f,1,Mathf.SmoothStep(0,1,(Mathf.Abs(rotationVelocity)-5)/40));
-                if(capturedRegion==WorkspaceGrabRegion.Edge)spatial.SetPlatformPose(rootStart+delta,platformYawStart+filteredRotation);
-                else spatial.SetContentPose(spatial.ContentOffset,contentYawStart+filteredRotation);
+                requestedYaw=contentYawStart+filteredRotation;
                 if(scaleUnlocked){
                     float travel=(separation-crossedGate)/pairStart.magnitude;
-                    if(capturedRegion==WorkspaceGrabRegion.Edge){float before=spatial.RadiusMultiplier;spatial.SetRadiusMultiplier(radiusStart*Mathf.Max(.001f,1+travel));scaled=!Mathf.Approximately(before,spatial.RadiusMultiplier);}
+                    if(capturedRegion==WorkspaceGrabRegion.Edge)requestedRadius=radiusStart*Mathf.Max(.001f,1+travel);
                     else{
                         float actual=separation;
-                        var reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
+                        double reference=motion.PanelAnchorReferenceScale>0?motion.PanelAnchorReferenceScale:scaleStart;
                         if(TrueSizeScale.HasValue){
-                            float Integral(float value)=>value<=1?value:1+2f/3*(Mathf.Pow(value,1.5f)-1);
-                            float boundary=crossedGate+pairStart.magnitude*(Integral(TrueSizeScale.Value/reference)-Integral(scaleStart/reference));
-                            if(!detentReady){trueSizeDetent.Reset(crossedGate,boundary);detentReady=true;}
-                            actual=trueSizeDetent.Apply(separation,boundary,pairStart.magnitude*.02f);
-                            if(trueSizeDetent.Holding)spatial.SetPreview(capturedRegion,.08f);
+                            double boundaryValue=crossedGate+pairStart.magnitude*(ScaleIntegral(TrueSizeScale.Value/reference)-ScaleIntegral(scaleStart/reference));
+                            if(!double.IsNaN(boundaryValue)&&!double.IsInfinity(boundaryValue)&&Math.Abs(boundaryValue)<=float.MaxValue){
+                                float boundary=(float)boundaryValue;
+                                if(!detentReady){trueSizeDetent.Reset(crossedGate,boundary);detentReady=true;}
+                                actual=trueSizeDetent.Apply(separation,boundary,pairStart.magnitude*.02f);
+                                if(trueSizeDetent.Holding)spatial.SetPreview(capturedRegion,.08f);
+                            }
                         }
-                        float before=spatial.ContentScale;float candidate=reference*ScaleCurve(scaleStart/reference,(actual-crossedGate)/pairStart.magnitude);if(Finite(grabLocal*candidate))spatial.SetContentScale(candidate);scaled=!Mathf.Approximately(before,spatial.ContentScale);
+                        requestedScale=ScaleFromGesture(scaleStart,reference,(actual-crossedGate)/pairStart.magnitude);
                     }
                 }
             }
-            // Reconstruct the offset around the point captured by this gesture, retaining base height.
+            bool scaled=false,accepted;
             if(capturedRegion==WorkspaceGrabRegion.Center){
-                if(Vector3.ProjectOnPlane(delta,Vector3.up).sqrMagnitude>.00000001f)spatial.SetSubjectPin(false);
-                var platformInverse=Quaternion.Inverse(Quaternion.Euler(0,platformYawStart,0));
-                var offset=platformInverse*(grabWorld+Vector3.ProjectOnPlane(delta,Vector3.up)-rootStart)-Quaternion.Euler(0,spatial.ContentYaw,0)*(grabLocal*spatial.ContentScale);
-                spatial.SetContentPose(offset,spatial.ContentYaw);
-            }else if(both){
+                var point=Quaternion.Inverse(Quaternion.Euler(0,platformYawStart,0))*(grabWorld+Vector3.ProjectOnPlane(delta,Vector3.up)-rootStart);
+                bool pinned=spatial.SubjectPinned&&Vector3.ProjectOnPlane(delta,Vector3.up).sqrMagnitude<=.00000001f;
+                float before=spatial.ContentScale;
+                accepted=pinned?spatial.TrySetContentState(spatial.ContentOffset,requestedYaw,requestedScale,true):TryAnchoredContentOffset(point,grabRelative,requestedYaw,scaleStart,requestedScale,out var offset)&&spatial.TrySetContentState(offset,requestedYaw,requestedScale,false);
+                scaled=accepted&&spatial.ContentScale!=before;
+            }else{
                 var relative=Vector3.ProjectOnPlane(grabWorld-rootStart,Vector3.up);
-                spatial.SetPlatformPose(rootStart+delta+relative-Quaternion.Euler(0,filteredRotation,0)*relative,spatial.PlatformYaw);
+                var position=rootStart+delta+(both?relative-Quaternion.Euler(0,filteredRotation,0)*relative:Vector3.zero);
+                var angle=platformYawStart+(both?filteredRotation:0);
+                spatial.SetPlatformPose(position,angle);accepted=spatial.PlatformCenter==position&&spatial.PlatformYaw==angle;
+                if(accepted){float before=spatial.RadiusMultiplier;spatial.SetRadiusMultiplier(requestedRadius);scaled=spatial.RadiusMultiplier!=before;}
             }
+            if(!accepted&&!one)return;
             spatial.AcceptInteraction();one=true;two=both;activeLeft=gripL;activeRight=gripR;motion.manipulating=true;spatial.ApplyRequested(motion);mapBase?.SetInteraction(Hovered,true);
             if(starting){if(presenter?.Onboarding?.Running!=true)presenter?.AssistantNarrator?.UserInteraction();GrabStarted?.Invoke();}
-            if(scaled)ScaleStarted?.Invoke();
+            if(scaled)RaiseScaleStarted();
         }
         internal Ray ControllerRay(InputDevice device,Vector3 gripPosition,Quaternion gripRotation)
         {
@@ -213,6 +221,23 @@ namespace RerunXR.Presentation
         }
         static bool Finite(float value)=>!float.IsNaN(value)&&!float.IsInfinity(value);
         static bool Finite(Vector3 value)=>Finite(value.x)&&Finite(value.y)&&Finite(value.z);
+        // Keep captured geometry in world-sized units. Dividing it by a tiny valid
+        // content scale would overflow float before a perfectly valid gesture starts.
+        public static bool TryAnchoredContentOffset(Vector3 point,Vector3 relative,float yaw,float initialScale,float nextScale,out Vector3 offset)
+        {
+            offset=Vector3.zero;if(!Finite(point)||!Finite(relative)||!Finite(yaw)||!Finite(initialScale)||initialScale<=0||!Finite(nextScale)||nextScale<=0)return false;
+            var rotated=Quaternion.Euler(0,yaw,0)*relative;if(!Finite(rotated))return false;
+            double ratio=(double)nextScale/initialScale,x=(double)point.x-rotated.x*ratio,z=(double)point.z-rotated.z*ratio;
+            if(double.IsNaN(x)||double.IsInfinity(x)||Math.Abs(x)>float.MaxValue||double.IsNaN(z)||double.IsInfinity(z)||Math.Abs(z)>float.MaxValue)return false;
+            offset=new Vector3((float)x,0,(float)z);return true;
+        }
+        static double ScaleIntegral(double value)=>value<=1?value:1+2d/3*(Math.Pow(value,1.5)-1);
+        static float ScaleFromGesture(float start,double reference,double delta)
+        {
+            double target=ScaleIntegral(start/reference)+delta;
+            return (float)(reference*(target<=1?target:Math.Pow(1+1.5*(target-1),2d/3)));
+        }
+        void RaiseScaleStarted(){if(!scaleSoundPlayed){scaleSoundPlayed=true;UiSound.PlayScale();}ScaleStarted?.Invoke();}
         public static float ScaleCurve(float start,float delta){double integrated=start<=1?start:1+2d/3*(Math.Pow(start,1.5)-1);double target=integrated+delta;return (float)(target<=1?target:Math.Pow(1+1.5*(target-1),2d/3));}
         public static float SoftLimit(float value,float min,float max,float resistance)
         {
@@ -235,7 +260,7 @@ namespace RerunXR.Presentation
             if(grabbedPanel!=null){grabbedPanel.EndGrab();grabbedPanel=null;}
             var grabbed=one;
             one=two=activeLeft=activeRight=motion.manipulating=false;
-            if(grabbed)Released?.Invoke();
+            if(grabbed)Released?.Invoke();scaleSoundPlayed=false;
         }
         bool UiBlocks(Ray ray)
         {

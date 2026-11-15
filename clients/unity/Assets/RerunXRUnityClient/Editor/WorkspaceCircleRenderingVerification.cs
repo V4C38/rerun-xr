@@ -32,7 +32,9 @@ namespace RerunXR.Presentation.Editor
             var block=new MaterialPropertyBlock();var before=RenderTexture.active;int checks=0;
             var output=Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS")??Path.GetTempPath(),"ui-audit","circle-clipping");Directory.CreateDirectory(output);
             try{
-                foreach(string shaderName in new[]{"RerunXR/WorkspaceDataStroke","RerunXR/ImagePlane","RerunXR/Instances","RerunXR/Meshes","RerunXR/MeshesOpaque","RerunXR/Voxels","RerunXR/GridMap","RerunXR/Points","RerunXR/Depth","RerunXR/Lines","RerunXR/Splats","RerunXR/VideoYuv"}){
+                foreach(string shaderCase in new[]{"RerunXR/WorkspaceDataStroke","RerunXR/ImagePlane","RerunXR/Instances","RerunXR/Meshes","RerunXR/MeshesOpaque","RerunXR/Voxels","RerunXR/GridMap","RerunXR/Points","RerunXR/Depth","RerunXR/Lines","RerunXR/Splats","RerunXR/VideoYuv","RerunXR/TutorialMaskMesh","RerunXR/TutorialMaskPoints"}){
+                    bool maskMesh=shaderCase.EndsWith("TutorialMaskMesh"),maskPoints=shaderCase.EndsWith("TutorialMaskPoints");
+                    string shaderName=maskMesh||maskPoints?"RerunXR/TutorialMask":shaderCase;
                     var shader=Shader.Find(shaderName);Need(shader!=null,"missing production shader "+shaderName);var material=new Material(shader);
                     try{
                         material.SetColor("_Color",Color.blue);material.SetColor("_MeshFactor",Color.white);material.SetInteger("_MeshFaceMode",1);
@@ -48,17 +50,23 @@ namespace RerunXR.Presentation.Editor
                             block.SetBuffer("_SplatRaw",splat);block.SetBuffer("_SplatTiles",directory);block.SetBuffer("_SplatAffines",affines);block.SetBuffer("_SplatSorted",sorted);block.SetInteger("_SplatSourceCount",1);block.SetInteger("_SplatTileCount",1);block.SetInteger("_SplatCount",1);block.SetMatrix("_SceneFromSource",matrix);block.SetMatrix("_SourceFromScene",matrix.inverse);
                             block.SetTexture("_UvTex",Texture2D.grayTexture);block.SetInteger("_FullRange",1);block.SetInteger("_Matrix",1);block.SetInteger("unity_GUIZTestMode",4);
                             for(int i=0;i<4;i++)block.SetVector("_P"+i,new Vector4(vertices[i].x,vertices[i].y,0,1));
+                            if(maskMesh||maskPoints){
+                                block.SetBuffer("_Geometry",maskPoints?arena:buffer);block.SetInteger("_Kind",maskPoints?0:1);block.SetInteger("_Offset",0);
+                                block.SetInteger("_IndicesOffset",8+4*16);block.SetInteger("_HasTexture",0);block.SetFloat("_Radius",.6f);
+                                block.SetMatrix("_ViewProjection",GL.GetGPUProjectionMatrix(camera.projectionMatrix,true)*camera.worldToCameraMatrix);block.SetMatrix("_InverseView",camera.worldToCameraMatrix.inverse);
+                                if(maskPoints)block.SetMatrix("_Scene",matrix*Matrix4x4.Translate(Vector3.back*.5f));
+                            }
                             // Probe the same source locations after each affine transform;
                             // a fixed world probe can fall on the edge of a sheared thin line.
                             var inside=matrix.MultiplyPoint3x4(Vector3.zero);var outside=matrix.MultiplyPoint3x4(new Vector3(.4f,0,0));var high=matrix.MultiplyPoint3x4(new Vector3(0,.3f,0));
                             string viewSuffix="-view"+viewpoint+"-eye"+eye;
-                            string caseName=shaderName+viewSuffix+(orthographic?" orthographic":" perspective")+(reflected?" reflected/sheared":" regular");
+                            string caseName=shaderCase+viewSuffix+(orthographic?" orthographic":" perspective")+(reflected?" reflected/sheared":" regular");
                             WorkspaceCircleClipBinding.Bind(block,WorkspaceCircleClipSnapshot.Disabled);Draw();Need(Lit(outside),caseName+" baseline primitive did not render");
                             WorkspaceCircleClipBinding.Bind(block,new WorkspaceCircleClipSnapshot(Vector3.forward,Vector3.up,.3f,true,1));Draw();Need(Lit(inside),caseName+" clipped its inside fragment");Need(Lit(high),caseName+" incorrectly capped vertical data");Need(!Lit(outside),caseName+" leaked an outside fragment");
-                            File.WriteAllBytes(Path.Combine(output,shaderName.Substring(shaderName.LastIndexOf('/')+1)+(orthographic?"-ortho":"-perspective")+(reflected?"-reflected":"")+viewSuffix+".png"),pixels.EncodeToPNG());
+                            File.WriteAllBytes(Path.Combine(output,shaderCase.Substring(shaderCase.LastIndexOf('/')+1)+(orthographic?"-ortho":"-perspective")+(reflected?"-reflected":"")+viewSuffix+".png"),pixels.EncodeToPNG());
                             WorkspaceCircleClipBinding.Bind(block,new WorkspaceCircleClipSnapshot(Vector3.forward,Vector3.up,.65f,true,2));Draw();Need(Lit(outside),caseName+" retained a stale small circle");
                             WorkspaceCircleClipBinding.Bind(block,WorkspaceCircleClipSnapshot.Disabled);Draw();Need(Lit(outside),caseName+" retained tabletop clipping in an unclipped view");checks+=5;
-                            if(shaderName.EndsWith("Points")||shaderName.EndsWith("Depth")){
+                            if(!maskPoints&&(shaderName.EndsWith("Points")||shaderName.EndsWith("Depth"))){
                                 var circle=new WorkspaceCircleClipSnapshot(Vector3.forward,Vector3.up,.3f,true,3);
                                 var crossing=matrix*Matrix4x4.Translate(Vector3.right*.5f);block.SetMatrix("_Scene",crossing);WorkspaceCircleClipBinding.Bind(block,circle);Draw();
                                 var sourceCenter=shaderName.EndsWith("Points")?new Vector3(0,0,.5f):Vector3.zero;
@@ -66,11 +74,11 @@ namespace RerunXR.Presentation.Editor
                                 var away=matrix*Matrix4x4.Translate(Vector3.right*(shaderName.EndsWith("Points")?.8f:.95f));block.SetMatrix("_Scene",away);WorkspaceCircleClipBinding.Bind(block,WorkspaceCircleClipSnapshot.Disabled);Draw();Need(Lit(outside),caseName+" wholly-outside baseline footprint was not visible");
                                 WorkspaceCircleClipBinding.Bind(block,circle);Draw();foreach(var color in pixels.GetPixels32())Need(color.r<26&&color.g<26&&color.b<26,caseName+" retained a wholly-outside footprint");checks+=3;
                             }
-                            void Draw(){var render=new RenderParams(material){camera=camera,layer=Layer,matProps=block,worldBounds=new Bounds(Vector3.forward,Vector3.one*4),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};if(shaderName.EndsWith("Points")||shaderName.EndsWith("Depth"))Graphics.RenderPrimitivesIndirect(render,MeshTopology.Triangles,arguments,1);else if(shaderName.EndsWith("Lines"))Graphics.RenderPrimitives(render,MeshTopology.Triangles,63);else if(shaderName.EndsWith("Meshes")||shaderName.EndsWith("MeshesOpaque")||shaderName.EndsWith("Voxels")||shaderName.EndsWith("GridMap")||shaderName.EndsWith("Splats"))Graphics.RenderPrimitives(render,MeshTopology.Triangles,6);else Graphics.RenderMesh(render,mesh,0,matrix);camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Size,Size),0,0);pixels.Apply();RenderTexture.active=before;}
+                            void Draw(){var render=new RenderParams(material){camera=camera,layer=Layer,matProps=block,worldBounds=new Bounds(Vector3.forward,Vector3.one*4),shadowCastingMode=ShadowCastingMode.Off,receiveShadows=false};if(maskMesh||maskPoints)Graphics.RenderPrimitives(render,MeshTopology.Triangles,6);else if(shaderName.EndsWith("Points")||shaderName.EndsWith("Depth"))Graphics.RenderPrimitivesIndirect(render,MeshTopology.Triangles,arguments,1);else if(shaderName.EndsWith("Lines"))Graphics.RenderPrimitives(render,MeshTopology.Triangles,63);else if(shaderName.EndsWith("Meshes")||shaderName.EndsWith("MeshesOpaque")||shaderName.EndsWith("Voxels")||shaderName.EndsWith("GridMap")||shaderName.EndsWith("Splats"))Graphics.RenderPrimitives(render,MeshTopology.Triangles,6);else Graphics.RenderMesh(render,mesh,0,matrix);camera.Render();RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,Size,Size),0,0);pixels.Apply();RenderTexture.active=before;}
                         }
                     }finally{UnityEngine.Object.DestroyImmediate(material);}
                 }
-                Debug.Log("RERUN_XR_CIRCLE_FRAGMENT_PASS shaders=12 camera_modes=2 affine_variants=2 viewpoints=3 eye_offsets=2 checks="+checks+" crossing primitives, vertical extrusion, resize and unclipped views");
+                Debug.Log("RERUN_XR_CIRCLE_FRAGMENT_PASS shader_cases=14 camera_modes=2 affine_variants=2 viewpoints=3 eye_offsets=2 checks="+checks+" crossing primitives, vertical extrusion, resize and unclipped views");
             }finally{RenderTexture.active=before;camera.targetTexture=null;target.Release();foreach(var allocation in allocations)allocation.Dispose();foreach(var item in new UnityEngine.Object[]{cameraRoot,target,pixels,mesh})UnityEngine.Object.DestroyImmediate(item);}
             GraphicsBuffer Raw(byte[] data){var values=new uint[(data.Length+3)/4];Buffer.BlockCopy(data,0,values,0,data.Length);var result=new GraphicsBuffer(GraphicsBuffer.Target.Raw,values.Length,4);result.SetData(values);allocations.Add(result);return result;}
             bool Lit(Vector3 world){var position=camera.WorldToViewportPoint(world);var color=pixels.GetPixel(Mathf.Clamp((int)(position.x*Size),0,Size-1),Mathf.Clamp((int)(position.y*Size),0,Size-1));return Mathf.Max(color.r,Mathf.Max(color.g,color.b))>.1f;}

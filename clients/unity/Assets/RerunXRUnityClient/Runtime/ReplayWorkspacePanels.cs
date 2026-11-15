@@ -191,7 +191,7 @@ namespace RerunXR.Presentation
             while(viewButtons.Count<ViewPageSize)viewButtons.Add(MakeButton(tree,new Rect(),0,"",PanelIcon.Visible));
             for(int i=0;i<viewButtons.Count;i++){
                 var button=viewButtons[i];bool used=i<count;button.Fill.gameObject.SetActive(used);button.Icon.gameObject.SetActive(used);button.Label.gameObject.SetActive(used);if(!used)continue;
-                button.Id=windows[viewOffset+i];float width=(InnerWidth-16)/2;button.Rect=new Rect(Left+(i%2)*(width+16),browserDimensions.y/2-184-(i/2)*68,width,60);
+                var nextId=windows[viewOffset+i];if(button.Id!=nextId)ButtonActivationGuard.Rearm(button.Fill);button.Id=nextId;float width=(InnerWidth-16)/2;button.Rect=new Rect(Left+(i%2)*(width+16),browserDimensions.y/2-184-(i/2)*68,width,60);
                 button.Fill.rectTransform.anchoredPosition=button.Rect.center;button.Fill.rectTransform.sizeDelta=button.Rect.size;button.Icon.rectTransform.anchoredPosition=new Vector2(button.Rect.x+30,button.Rect.center.y);
                 button.Label.rectTransform.anchoredPosition=new Vector2(button.Rect.x+60+(button.Rect.width-72)/2,button.Rect.center.y);button.Label.rectTransform.sizeDelta=new Vector2(button.Rect.width-72,60);button.Label.text=ShortName(viewNames[button.Id]);
             }

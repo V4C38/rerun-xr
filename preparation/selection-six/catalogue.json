@@ -35,6 +35,162 @@
           "/world/prior_map": "Prior map",
           "/world/instantaneous_lidar": "Live LiDAR",
           "/world/go2/authored_wire_box": "Robot wire-box proxy"
+        },
+        "geometry_lifetimes": [
+          {
+            "path": "/world/go2/authored_wire_box",
+            "timeline": "recording",
+            "start": "1778055579617328896",
+            "end": "1778055639578562560"
+          },
+          {
+            "path": "/world/go2/body_axes",
+            "timeline": "recording",
+            "start": "1778055579617328896",
+            "end": "1778055639578562560"
+          }
+        ],
+        "source_facts": {
+          "authored_display_geometry": {
+            "body_axes": {
+              "entity_path": "/world/go2/body_axes",
+              "radius_m": 0.025,
+              "vectors_m": [
+                [
+                  0.5,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0.3,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0.3
+                ]
+              ]
+            },
+            "meaning": "Point radii and body-axis vectors/radius are authored rendering parameters, not measured robot dimensions or sensor uncertainty. Original point XYZ and recorded poses retain their separate source-measurement provenance",
+            "measurement_eligible": false,
+            "point_radii_m": {
+              "/world/instantaneous_lidar": 0.03,
+              "/world/prior_map": 0.025
+            },
+            "provenance": "authored_presentation"
+          },
+          "authored_robot_proxy": {
+            "display_dimensions_m": [
+              0.7,
+              0.32,
+              0.28
+            ],
+            "entity_path": "/world/go2/authored_wire_box",
+            "half_sizes_m": [
+              0.35,
+              0.16,
+              0.14
+            ],
+            "meaning": "Authored wire-box illustration following the original robot pose; dimensions are display parameters, not measured robot dimensions",
+            "measurement_eligible": false,
+            "physical_robot_dimensions_measured": false,
+            "pose_source": "original_recorded_odometry",
+            "provenance": "authored_presentation",
+            "valid_from": "1778055579617328896",
+            "valid_until": "1778055639578562560"
+          },
+          "binding": {
+            "replay_manifest_sha256": "2940d1f916d4137593c7ad0844c40c95ca3fad5067a93f01201ca8ffe2bb9a85",
+            "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+            "store_id": "Recording:rerun-xr-hongkong-authentic-source:c93e8c74a54340e9a525285262cec3b1"
+          },
+          "display_colors": {
+            "camera_rgb_projection": false,
+            "live_lidar": "fixed source-height Turbo",
+            "prior_map": "fixed source-height dark-to-light grayscale"
+          },
+          "recorded_stream_availability": {
+            "color_image": {
+              "first_sample": "1778055579607154176",
+              "gaps_over_250ms": [],
+              "largest_gap_ticks": "140317440",
+              "last_sample": "1778055639571222784",
+              "meaning": "Observed original clocks; no expected scan cadence or cause of gaps is asserted",
+              "provenance": "original_recorded_rows",
+              "sample_count": 858,
+              "samples_synthesized": false
+            },
+            "lidar": {
+              "first_sample": "1778055579620117504",
+              "gaps_over_250ms": [
+                {
+                  "end": "1778055589940911104",
+                  "gap_ticks": "284815616",
+                  "start": "1778055589656095488"
+                },
+                {
+                  "end": "1778055597853781760",
+                  "gap_ticks": "308424448",
+                  "start": "1778055597545357312"
+                },
+                {
+                  "end": "1778055601727427840",
+                  "gap_ticks": "288426752",
+                  "start": "1778055601439001088"
+                },
+                {
+                  "end": "1778055606915523328",
+                  "gap_ticks": "287482880",
+                  "start": "1778055606628040448"
+                }
+              ],
+              "largest_gap_ticks": "308424448",
+              "last_sample": "1778055639503644672",
+              "meaning": "Observed original clocks; no expected scan cadence or cause of gaps is asserted",
+              "provenance": "original_recorded_rows",
+              "sample_count": 462,
+              "samples_synthesized": false
+            },
+            "odom": {
+              "first_sample": "1778055579617328896",
+              "gaps_over_250ms": [],
+              "largest_gap_ticks": "224776704",
+              "last_sample": "1778055639578562560",
+              "meaning": "Observed original clocks; no expected scan cadence or cause of gaps is asserted",
+              "provenance": "original_recorded_rows",
+              "sample_count": 1126,
+              "samples_synthesized": false
+            }
+          },
+          "schema": 1,
+          "timeline": "recording",
+          "trajectory_display": {
+            "displayed_vertices": 439,
+            "floor_coverage": {
+              "cell_m": 0.1,
+              "cells_sha256": "3a5d9f6958441b9847bcfd18882f87e463a5dd9b3dc8510edd82f4629e7999e9",
+              "closed_cells": 110,
+              "convex_hull_filling": false,
+              "floor_tolerance_m": 0.075,
+              "floor_z": -0.1,
+              "max_gap_m": 0.3,
+              "original_cells": 22827,
+              "provenance": "source_bound_authored_floor_raster",
+              "rule": "bounded row/column gaps only; no dilation, convex hull or fabricated scans",
+              "source_frame": "world XY; Z up"
+            },
+            "meaning": "The visible trail is clipped to prior-map floor coverage. An absent trail segment does not establish missing LiDAR scans; original odometry remains available separately",
+            "pre_excerpt_trajectory_displayed": false,
+            "provenance": "deterministic_display_derivation",
+            "source_pose_samples": 1126,
+            "strip_vertex_counts": [
+              373,
+              66
+            ],
+            "unsupported_floor_segments": "omitted; separate strips are never connected across unsupported floor cells"
+          }
         }
       }
     },

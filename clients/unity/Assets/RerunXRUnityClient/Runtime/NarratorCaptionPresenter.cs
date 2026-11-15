@@ -9,6 +9,9 @@ namespace RerunXR.Presentation
     {
         readonly RectTransform root;
         readonly TMP_Text copy,status;
+        public bool TranscriptVisible=>root!=null&&root.gameObject.activeInHierarchy&&copy.isActiveAndEnabled&&!string.IsNullOrWhiteSpace(copy.text);
+        public bool StatusVisible=>root!=null&&root.gameObject.activeInHierarchy&&status.isActiveAndEnabled&&!string.IsNullOrWhiteSpace(status.text);
+        public int TranscriptLineLimit=>copy.maxVisibleLines;
         float statusUntil;
         float until;
         public NarratorCaptionPresenter(Transform parent)

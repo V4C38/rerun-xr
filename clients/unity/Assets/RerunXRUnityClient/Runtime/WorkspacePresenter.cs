@@ -296,6 +296,7 @@ namespace RerunXR.Presentation
                 else if (!motion.OpeningHeld && motion.Visibility == WorkspaceVisibility.Hidden && subscriptionRequested) SetSubscription(false);
             }
             FlushSubscription();
+            ObserveSourceGeometryLifetimes();
             // Local staging retains the complete front plus its pending replacement.
             // Reapplying only the front here cancels pending image decodes/uploads
             // and evicts staged GPU resources whenever a plot/control marks us dirty.
@@ -310,7 +311,7 @@ namespace RerunXR.Presentation
                             depthPanels.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                             videos.SetViewRect(layoutView["view_id"].Value<uint>(), layoutRect);
                         }
-                var representations = PresentationEntities().Where(e => WorkspacePanels == null || ActionableEntityDescriptor.SourceIds(e).Any(WorkspacePanels.RetainSourcePresentation)).ToArray();
+                var representations = PresentationEntities().Where(SourceGeometryAvailable).Where(e => WorkspacePanels == null || ActionableEntityDescriptor.SourceIds(e).Any(WorkspacePanels.RetainSourcePresentation)).Select(VisibleImageOverlays).ToArray();
                 if(rendererChangeOwner!=Session||meshMembershipDirty) {rendererChanges=new SceneChanges();rendererChangeOwner=Session;rendererChangeRevision=-1;}
                 if(rendererChangeRevision!=Session.PresentationSceneRevision) {rendererChanges.Apply(representations);rendererChangeRevision=Session.PresentationSceneRevision;}
                 var pointSceneReady = PreparePointPresentation(representations);
@@ -383,7 +384,7 @@ namespace RerunXR.Presentation
                     ApplyTables(Session.Scene.Representations);
                     var audioReady=ApplyAudio(Session.Scene.Representations);
                     var tensorsReady=!TensorsLoading;
-                    if (((rendererChanges.Changed("image")||rendererChanges.Changed("image_overlay_panel")) && images.Revision != Session.PresentationSceneRevision) || meshMembershipDirty) images.SetScene(imageEntities.Select(VisibleImageOverlays), Session.PresentationSceneRevision);
+                    if (((rendererChanges.Changed("image")||rendererChanges.Changed("image_overlay_panel")) && images.Revision != Session.PresentationSceneRevision) || meshMembershipDirty) images.SetScene(imageEntities, Session.PresentationSceneRevision);
                     Session.RetainPresentationResources("images",images.RetainedBlobIds);
                     if ((rendererChanges.Changed("depth") && depths.Revision != Session.PresentationSceneRevision) || meshMembershipDirty) depths.SetScene(depthEntities, Session.PresentationSceneRevision);
                     if ((rendererChanges.Changed("depth_panel") && depthPanels.Revision != Session.PresentationSceneRevision) || meshMembershipDirty) depthPanels.SetScene(depthPanelEntities, Session.PresentationSceneRevision);
@@ -656,6 +657,7 @@ namespace RerunXR.Presentation
                     plot.SetSelected(SelectedEntity);
                     plotPanels.Add(entity.view_id,plot);
                 }
+                plot.RefreshSourceVisibility(id=>WorkspacePanels==null||WorkspacePanels.SourceVisible(id));
                 if(ApplyLocalPlotFrame(plot,entity))continue;
                 if(entity.Parameters["channels"] is JArray channels)plot.SetChannels(PlotChannelStyle.Read(channels));
                 plot.SetTemporal((string)entity.Parameters["time_type"] != "sequence");
@@ -736,11 +738,7 @@ namespace RerunXR.Presentation
         }
         SceneEntity VisibleImageOverlays(SceneEntity entity)
         {
-            if(WorkspacePanels==null || entity.Parameters["overlay_layers"] is not JArray overlays)return entity;
-            var visible=overlays.OfType<JObject>().Where(layer=>WorkspacePanels.SourceVisible(layer["entity_idx"].Value<uint>())).ToArray();
-            if(visible.Length==overlays.Count)return entity;
-            var parameters=(JObject)entity.Parameters.DeepClone();parameters["overlay_layers"]=new JArray(visible.Select(layer=>layer.DeepClone()));
-            return new SceneEntity{entity_idx=entity.entity_idx,view_id=entity.view_id,kind=entity.kind,blob_ids=entity.blob_ids,resource_blob_ids=entity.resource_blob_ids,labels=entity.labels,pos=entity.pos,quat=entity.quat,scale=entity.scale,rate=entity.rate,density=entity.density,Parameters=parameters};
+            return WorkspacePanels==null?entity:ActionableEntityDescriptor.ProjectImageVisibility(entity,WorkspacePanels.SourceVisible);
         }
         static IEnumerable<ulong> PoseResourceIds(SceneEntity representation)
         {
@@ -818,7 +816,7 @@ namespace RerunXR.Presentation
             if (Session != null && SelectedEntity.HasValue && (selectionRevision != Session.PresentationSceneRevision || selectedSourceVisible != sourceVisible))
             {
                 var key = SelectedEntity.Value;
-                if (sourceVisible && TryGetSourceBounds(key.EntityIndex, out var bounds)) selection.SetBounds(bounds, true); else selection.Clear();
+                if (sourceVisible && TryGetPresentedSelectionBounds(key, out var bounds)) selection.SetBounds(bounds, true); else selection.Clear();
                 selectionRevision = Session.PresentationSceneRevision; selectedSourceVisible = sourceVisible;
             }
         }

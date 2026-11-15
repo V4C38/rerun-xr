@@ -61,6 +61,92 @@ def import_camera_display(context,source_sha,contract,source_evidence):
     return evidence
 
 
+def presentation_facts(provenance,gate,displayed_trajectory):
+    """Source-bound display derivations are not original sensor measurements."""
+    required=('all_source_timestamps_exact','all_original_xyz_exact','all_pose_components_float32_exact',
+              'authored_wire_box_verified','trajectory_excerpt_only','trajectory_floor_coverage_verified','prior_map_grayscale_verified')
+    if any(gate.get(key) is not True for key in required):raise ValueError('Hong Kong presentation evidence gate differs')
+    proxy=provenance.get('authored_robot_proxy',{});raster=provenance.get('trajectory_coverage',{})
+    if proxy.get('entity')!='/world/go2/authored_wire_box' or proxy.get('half_size_m')!=[.35,.16,.14]:raise ValueError('Authored robot proxy contract differs')
+    if any(raster.get(k)!=v for k,v in {'cell_m':.1,'floor_z':-.1,'floor_tolerance_m':.075,'max_gap_m':.3}.items()):raise ValueError('Source floor raster contract differs')
+    if not isinstance(raster.get('cells_sha256'),str) or len(raster['cells_sha256'])!=64:raise ValueError('Source floor raster identity missing')
+    streams={}
+    for stream in ('lidar','color_image','odom'):
+        rows=sorted((r for r in provenance['row_evidence'] if r['stream']==stream),key=lambda r:r['timestamp_ns'])
+        times=[r['timestamp_ns'] for r in rows]
+        if not times or any(type(t) is not int for t in times) or any(b<=a for a,b in zip(times,times[1:])):raise ValueError('Original stream clocks must be strictly increasing')
+        gaps=[dict(start=str(a),end=str(b),gap_ticks=str(b-a)) for a,b in zip(times,times[1:]) if b-a>250_000_000]
+        streams[stream]=dict(sample_count=len(times),first_sample=str(times[0]),last_sample=str(times[-1]),
+            largest_gap_ticks=str(max((b-a for a,b in zip(times,times[1:])),default=0)),gaps_over_250ms=gaps,
+            provenance='original_recorded_rows',samples_synthesized=False,
+            meaning='Observed original clocks; no expected scan cadence or cause of gaps is asserted')
+    sizes=displayed_trajectory.get('strip_vertex_counts')
+    if not isinstance(sizes,list) or any(type(n) is not int or n<2 for n in sizes) or sum(sizes)>streams['odom']['sample_count']:raise ValueError('Displayed trajectory evidence differs')
+    return dict(schema=1,timeline='recording',
+        authored_robot_proxy=dict(entity_path=proxy['entity'],provenance='authored_presentation',
+            half_sizes_m=proxy['half_size_m'],display_dimensions_m=[.7,.32,.28],measurement_eligible=False,
+            physical_robot_dimensions_measured=False,pose_source='original_recorded_odometry',
+            valid_from=streams['odom']['first_sample'],valid_until=streams['odom']['last_sample'],
+            meaning='Authored wire-box illustration following the original robot pose; dimensions are display parameters, not measured robot dimensions'),
+        trajectory_display=dict(provenance='deterministic_display_derivation',source_pose_samples=streams['odom']['sample_count'],
+            pre_excerpt_trajectory_displayed=False,strip_vertex_counts=sizes,displayed_vertices=sum(sizes),
+            unsupported_floor_segments='omitted; separate strips are never connected across unsupported floor cells',
+            floor_coverage=dict(raster,provenance='source_bound_authored_floor_raster',convex_hull_filling=False),
+            meaning='The visible trail is clipped to prior-map floor coverage. An absent trail segment does not establish missing LiDAR scans; original odometry remains available separately'),
+        recorded_stream_availability=streams,
+        authored_display_geometry=dict(provenance='authored_presentation',measurement_eligible=False,
+            point_radii_m={'/world/prior_map':.025,'/world/instantaneous_lidar':.03},
+            body_axes=dict(entity_path='/world/go2/body_axes',vectors_m=[[.5,0,0],[0,.3,0],[0,0,.3]],radius_m=.025),
+            meaning='Point radii and body-axis vectors/radius are authored rendering parameters, not measured robot dimensions or sensor uncertainty. Original point XYZ and recorded poses retain their separate source-measurement provenance'),
+        display_colors=dict(prior_map='fixed source-height dark-to-light grayscale',live_lidar='fixed source-height Turbo',camera_rgb_projection=False))
+
+
+def displayed_trajectory_evidence(source):
+    from rerun.chunk import RrdReader
+    last_time=None;strips=None
+    for chunk in RrdReader(source).stream().filter(content=['/world/recorded_trajectory'],has_timeline='recording'):
+        batch=chunk.to_record_batch()
+        if 'LineStrips3D:strips' not in batch.schema.names:continue
+        times=batch.column('recording').cast('int64').to_pylist()
+        for i,time in enumerate(times):
+            if last_time is None or time>last_time:last_time=time;strips=batch.column('LineStrips3D:strips')[i].as_py()
+    if strips is None:raise ValueError('Displayed excerpt trajectory missing')
+    return dict(final_sample=str(last_time),strip_vertex_counts=[len(strip) for strip in strips])
+
+
+def import_presentation_facts(context,source_sha,facts,source_evidence):
+    db=context.database;refs=context.entity_refs
+    evidence=_ref('hongkong_presentation',source_sha)
+    db.execute('INSERT INTO evidence VALUES(?,?,?,?)',(evidence,'source_bound_authored_presentation',_text({'source_evidence':source_evidence}),_text(facts)))
+    entries=[('/world/go2/authored_wire_box','authored_robot_proxy','Authored robot wire-box proxy','作者绘制的机器人线框代理'),
+             ('/world/recorded_trajectory','trajectory_display','Floor-coverage clipped display trail','按地面覆盖裁剪的展示轨迹')]
+    for path,key,en,zh in entries:
+        if path not in refs:raise ValueError('Authored presentation entity missing')
+        ref=refs[path];row=db.execute('SELECT properties FROM objects WHERE ref=?',(ref,)).fetchone();properties=json.loads(row[0])
+        properties['presentation_provenance']=facts[key]
+        if key=='authored_robot_proxy':properties['measurement_eligible']=False
+        db.execute('UPDATE objects SET properties=? WHERE ref=?',(_text(properties),ref))
+        db.execute('INSERT INTO relations VALUES(?,?,?,?)',(ref,'has_authored_presentation_evidence',evidence,source_evidence))
+        for alias in (en,zh):db.execute('INSERT OR IGNORE INTO aliases VALUES(?,?)',(ref,alias));db.execute('INSERT INTO search_index VALUES(?,?)',(ref,alias))
+    geometry=facts['authored_display_geometry']
+    for path in ('/world/prior_map','/world/instantaneous_lidar','/world/go2/body_axes'):
+        if path not in refs:continue
+        ref=refs[path];row=db.execute('SELECT properties FROM objects WHERE ref=?',(ref,)).fetchone();properties=json.loads(row[0])
+        # Style parameters are authored; do not disqualify original point XYZ or poses.
+        properties['authored_display_geometry']=geometry
+        db.execute('UPDATE objects SET properties=? WHERE ref=?',(_text(properties),ref))
+        db.execute('INSERT INTO relations VALUES(?,?,?,?)',(ref,'has_authored_display_style',evidence,source_evidence))
+    ref=_ref('knowledge',source_sha,'display_provenance')
+    db.execute('INSERT INTO knowledge VALUES(?,?,?,?,?,?)',(ref,'hongkong_display_provenance',
+        'The robot wire box is an authored illustration, not measured robot geometry. Its 0.70 × 0.32 × 0.28 m display dimensions must not be reported as measured robot dimensions. The prior map uses grayscale and authored 0.025 m point radii; live LiDAR uses a source-height Turbo ramp and authored 0.03 m point radii. The authored body axes are [0.5,0,0], [0,0.3,0], [0,0,0.3] m with 0.025 m display radius. These rendering parameters are not measured robot dimensions or sensor uncertainty; original XYZ and recorded poses retain their separate measurement provenance. The visible trail uses excerpt-only original odometry clipped by a 0.10 m source-floor raster (source Z=-0.10 ±0.075 m), closing at most 0.30 m row/column gaps without a convex hull. Unsupported segments are omitted and separate strips remain disconnected. An absent display trail is not evidence of missing scans. Recorded LiDAR, camera and odometry clock availability is a separate source-bound inventory.',
+        '机器人线框是作者绘制的示意代理，不是实测机器人几何。0.70 × 0.32 × 0.28 米是展示尺寸，不能称为实测机器人尺寸。先前地图使用灰度及作者设定的 0.025 米点半径；实时激光雷达使用按源高度编码的 Turbo 色带及 0.03 米点半径。作者绘制的机身坐标轴向量为 [0.5,0,0]、[0,0.3,0]、[0,0,0.3] 米，展示半径为 0.025 米。这些是渲染参数，不是实测机器人尺寸或传感器不确定度；原始 XYZ 与记录姿态保留独立的测量来源。可见轨迹仅使用片段内的原始里程计，并按 0.10 米地面栅格裁剪（源 Z=-0.10 ±0.075 米），最多闭合 0.30 米行列间隙，不填充凸包。不支持的片段被省略，各段不相连。缺少展示轨迹不代表缺少扫描。激光雷达、相机与里程计的记录时钟可用性是独立的源绑定清单。',
+        'https://github.com/dimensionalOS/dimos','authored_presentation_source_limitations'))
+    _coverage(db,'authored_robot_proxy','available','Authored display dimensions only; not measured robot dimensions',[evidence])
+    _coverage(db,'display_trajectory_floor_coverage','available','Source-bound floor raster and separate excerpt-only strips; not a complete motion trace',[evidence])
+    _coverage(db,'recorded_stream_availability','available','Exact original row counts and clocks, independent of display floor coverage and profiles',[evidence])
+    return evidence
+
+
 def motion_evidence(rows):
     """Preserve actual sample clocks; never synthesize an initial origin pose."""
     rows=sorted(rows,key=lambda row:row['timestamp_ns'])
@@ -100,6 +186,7 @@ def prepare(source,package_path,provenance_path,gate_path,output):
     actual=digest(source)
     if actual!=package.source_sha or actual!=provenance['output_sha256'] or actual!=gate.get('rrd_sha256') or gate.get('source_sha256')!=provenance['source_sha256'] or gate.get('result')!='passed' or gate.get('all_pose_components_float32_exact') is not True or gate.get('trajectory_has_no_future_rows') is not True:raise ValueError('Source/conversion/independent gate binding differs')
     rows=[r for r in provenance['row_evidence'] if r['stream']=='odom'];motion=motion_evidence(rows);camera_contract=camera_display_contract(provenance,gate)
+    facts=presentation_facts(provenance,gate,displayed_trajectory_evidence(source))
     timeline=next(t for t in package.timelines if t['name']=='recording');lo,hi=map(int,timeline['range'])
     if not lo<=int(motion['first_pose_time'])<=int(motion['last_pose_time'])<=hi:raise ValueError('Recorded pose interval escapes replay')
     identity=dict(source_sha256=actual,replay_manifest_sha256=package.identity,store_id=package.store_id)
@@ -115,6 +202,7 @@ def prepare(source,package_path,provenance_path,gate_path,output):
             target=context.staging/'assets/hongkong-source-poses.json';target.parent.mkdir(parents=True,exist_ok=True);target.write_bytes(canonical(artifact))
             evidence=_ref('sqlite_pose_evidence',actual,digest(target));db.execute('INSERT INTO evidence VALUES(?,?,?,?)',(evidence,'decoded_original_sqlite_pose_history',_text({'asset':'assets/hongkong-source-poses.json'}),_text(artifact)))
             import_camera_display(context,actual,camera_contract,evidence)
+            import_presentation_facts(context,actual,facts,evidence)
             for kind,english,chinese in [('low_speed_intervals','Low derived speed','低推导速度'),('turn_intervals','Turning from recorded poses','记录姿态中的转弯')]:
                 for i,interval in enumerate(motion[kind]):
                     ref=_ref('motion_interval',actual,kind,interval['start'],interval['end'])
@@ -128,8 +216,9 @@ def prepare(source,package_path,provenance_path,gate_path,output):
             _coverage(db,'derived_motion_events','available','Threshold intervals with original source-row references; not physical cause classification')
             _coverage(db,'trajectory','unavailable','No qualified native pose-trajectory adapter for this /world-origin recording; decoded original SQLite pose history is available separately; no shared validator weakened')
             _coverage(db,'motion_commands','unavailable','No recorded cmd_vel channel')
-    registry=SpecialistRegistry((HongKong(),),revision='hongkong-original-sqlite-evidence/3')
+    registry=SpecialistRegistry((HongKong(),),revision='hongkong-original-sqlite-evidence/4')
     prepare_semantics(package.root,output,profile='generic',source_path=source,allow_preview=True,specialist_registry=registry,specialist_inputs={'hongkong_source_evidence':provenance_path})
+    output.with_name(output.name+'.source-facts.json').write_bytes(canonical(dict(facts,binding=identity)))
     portable=output.with_name(output.name+'.local.json');mobile=export_recording(output,package.root,portable)
     with SemanticStore(output,package.root) as store:
         refs={r['path']:r['ref'] for r in store.db.execute('SELECT path,ref FROM objects')}
@@ -139,7 +228,7 @@ def prepare(source,package_path,provenance_path,gate_path,output):
         for ref in evidence:store.inspect(ref)
         labels=[dict(names={'en':'Unitree Go2','zh':'宇树 Go2'},reference=refs['/world/go2/body_axes'],anchor={'space':'recording_root','source_view_origin':'world','frame':'world','target_entity':'/world/go2/body_axes','pose_entity':'/world/go2','mode':'original_transform_origin'},validity={'timeline':'recording','start':motion['first_pose_time'],'end':motion['last_pose_time']},review='source_identity_and_time_binding_verified',presentation_status='requires_runtime_anchor_binding')]
         coverage=store.coverage()
-    receipt=dict(binding=identity,semantic_revision=digest(output/'manifest.json'),portable=mobile,first_valid_robot_label_time=motion['first_pose_time'],pose_samples=len(rows),low_speed_intervals=len(motion['low_speed_intervals']),turn_intervals=len(motion['turn_intervals']),bilingual_search=checks,labels=labels,coverage=coverage,native_trajectory_compatible=False,rights_qualification='Separate source-bound rights ledger; not established by semantic preparation',application_modified=False)
+    receipt=dict(binding=identity,semantic_revision=digest(output/'manifest.json'),portable=mobile,first_valid_robot_label_time=motion['first_pose_time'],pose_samples=len(rows),low_speed_intervals=len(motion['low_speed_intervals']),turn_intervals=len(motion['turn_intervals']),bilingual_search=checks,labels=labels,coverage=coverage,native_trajectory_compatible=False,presentation_facts=facts,rights_qualification='Separate source-bound rights ledger; not established by semantic preparation',application_modified=False)
     output.with_name(output.name+'.verification.json').write_bytes(canonical(receipt));return receipt
 
 

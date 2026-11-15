@@ -25,6 +25,9 @@ namespace RerunXR.Presentation
         public string PartialTranscript{get;private set;}="";
         public LocalSpeechTranscriptTiming LastTranscriptTiming{get;private set;}
         public float Envelope{get;private set;}
+        long validatedCaptures;int capturedSamples;
+        public long CaptureAdmissionReceipt=>Interlocked.Read(ref validatedCaptures);
+        public int CapturedSamplesLatest=>Volatile.Read(ref capturedSamples);
         public float PlaybackProgress=>PlaybackFramesTotal>0?Mathf.Clamp01((float)PlaybackFrames/PlaybackFramesTotal):0;
         public int PlaybackFrames{get;private set;}public int PlaybackFramesTotal{get;private set;}public int PlaybackSampleRate{get;private set;}
         public string PlaybackText=>currentSegment??"";public string PlaybackOrigin{get;private set;}="";public string PlaybackAssetId{get;private set;}="";public string PlaybackPcmSha256{get;private set;}="";public string LastCompletedAssetId{get;private set;}="";
@@ -48,7 +51,7 @@ namespace RerunXR.Presentation
         void ConfigureCloud()
         {
             if(disposed)throw new ObjectDisposedException(nameof(LocalSpeechClient));
-            cloud?.Dispose();cloud=null;Ready=false;
+            Cancel();cloud?.Dispose();cloud=null;Ready=false;
             try{
                 var settings=Resources.Load<TextAsset>("RerunXR/OpenAIVoice");var privateConfiguration=Resources.Load<TextAsset>("RerunXRPrivate/OpenAI");
                 if(settings==null||privateConfiguration==null){Status=UiLocalization.Text("Voice is not configured in this build");return;}
@@ -188,30 +191,48 @@ namespace RerunXR.Presentation
         {
             if(string.IsNullOrEmpty(text)||text.Length>4096)throw new InvalidDataException("Microphone event exceeds bounds");
             var value=JObject.Parse(text);
-            if(value["type"]?.Type!=JTokenType.String||((string)value["type"]).Length>48||value["generation"]?.Type!=JTokenType.Integer)throw new InvalidDataException("Microphone event schema is invalid");
+            if(value["configuration_id"]?.Type!=JTokenType.String||((string)value["configuration_id"]).Length>64||value["type"]?.Type!=JTokenType.String||((string)value["type"]).Length>48||value["generation"]?.Type!=JTokenType.Integer||!long.TryParse(value["generation"].ToString(),out _))throw new InvalidDataException("Microphone event schema is invalid");
             return value;
         }
         void Receive(JObject value)
         {
+            if((string)value["configuration_id"]!=captureIdentity)return;
             string type=(string)value["type"];long id=(long?)value["generation"]??-1;
             if(type=="ready")return;
-            if(type=="unavailable"||type=="configuration_error"){Status=UiLocalization.Text("The microphone is unavailable");if(Listening)Error(Status);return;}
+            if(type=="unavailable"||type=="configuration_error"){
+                if(id==generation&&Listening)Error(UiLocalization.Text("The microphone is unavailable"));
+                else if(id<0&&!Listening&&!Transcribing)Status=UiLocalization.Text("The microphone is unavailable");
+                return;
+            }
             if(id!=generation){if(type=="recording")DeleteCapture((string)value["path"],id);return;}
+            if(type=="transport_error"){Error("Microphone capture transport failed");return;}
+            if(type=="decoding_error"){Error("Microphone result decoding failed");return;}
             if(type=="error"){Error(UiLocalization.Text("The microphone is unavailable"));return;}
-            if(type=="input_empty"){Listening=false;CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
+            if(type=="input_empty"){if(!Listening||Transcribing)return;Listening=false;CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
             if(type=="recording"){
                 if(!Listening||Transcribing)return;
-                long samples=(long?)value["samples"]??-1,voiced=(long?)value["speech_frames"]??-1;
-                if(value["sample_rate"]?.Type!=JTokenType.Integer||value["samples"]?.Type!=JTokenType.Integer||value["speech_frames"]?.Type!=JTokenType.Integer||value["has_speech"]?.Type!=JTokenType.Boolean||(int?)value["sample_rate"]!=16000||samples<1600||samples>480000||voiced<0||voiced>samples)throw new InvalidDataException("Capture metadata is outside bounds");
+                try{
+                if(!long.TryParse(value["samples"]?.ToString(),out long samples)||!long.TryParse(value["speech_frames"]?.ToString(),out long voiced))throw new InvalidDataException("Capture frame metadata is invalid");
+                if(value["sample_rate"]?.Type!=JTokenType.Integer||value["samples"]?.Type!=JTokenType.Integer||value["speech_frames"]?.Type!=JTokenType.Integer||value["has_speech"]?.Type!=JTokenType.Boolean||value["sample_rate"].ToString()!="16000"||samples<1600||samples>480000||voiced<0||voiced>samples)throw new InvalidDataException("Capture metadata is outside bounds");
                 string path=CheckedCapture((string)value["path"],id);Listening=false;
                 if((bool?)value["has_speech"]!=true||(long?)value["speech_frames"]<1600){DeleteCapture(path);CaptureStopped?.Invoke();Error(UiLocalization.Text("No speech was heard. Click the sphere to try again."));return;}
                 Transcribing=true;transcriptionDeadline=Time.realtimeSinceStartupAsDouble+90;Status=UiLocalization.Text("Understanding your question");long expected=generation;try{CaptureStopped?.Invoke();}catch(Exception){DeleteCapture(path,expected);throw;}if(expected!=generation||disposed){DeleteCapture(path,expected);return;}
                 transcription=TranscribeCapture(cloud,path,expected,operation.Token);
+                }catch{DeleteCapture(value["path"]?.Type==JTokenType.String?(string)value["path"]:null,id);throw;}
             }
         }
         async Task<string> TranscribeCapture(OpenAiSpeechClient provider,string path,long captureGeneration,CancellationToken cancellation)
         {
-            try{var bytes=await Task.Run(()=>ReadCapture(path),cancellation).ConfigureAwait(false);cancellation.ThrowIfCancellationRequested();return await provider.TranscribeAsync(bytes,cancellation).ConfigureAwait(false);}finally{DeleteCapture(path,captureGeneration);}
+            // Admission captures immutable ownership before asynchronous work or reconfiguration.
+            var owned=new OwnedCapture(cacheRoot,captureIdentity,path,captureGeneration);
+            try{var bytes=await Task.Run(()=>ReadCapture(owned.Path),cancellation).ConfigureAwait(false);cancellation.ThrowIfCancellationRequested();Volatile.Write(ref capturedSamples,(bytes.Length-44)/2);Interlocked.Increment(ref validatedCaptures);return await provider.TranscribeAsync(bytes,cancellation).ConfigureAwait(false);}finally{owned.Delete();}
+        }
+        sealed class OwnedCapture
+        {
+            readonly string root,identity;readonly long generation;
+            internal readonly string Path;
+            internal OwnedCapture(string root,string identity,string path,long generation){this.root=root;this.identity=identity;this.generation=generation;Path=CheckedCapturePath(root,identity,path,generation);}
+            internal void Delete(){try{File.Delete(CheckedCapturePath(root,identity,Path,generation));}catch(Exception){}}
         }
         internal static byte[] ReadCapture(string path)
         {

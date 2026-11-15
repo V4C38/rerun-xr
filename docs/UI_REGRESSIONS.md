@@ -112,8 +112,15 @@ refresh tracks string reference identity so a recording containing the same word
 as a UI caption is not rewritten. Never localize renderer kernel names or transport
 values such as tensor filter identifiers.
 
-`verify-ui.py` defaults to both `en` and `zh-Hans`; `--locales` selects a subset for
-an affected-suite retry. Locale evidence lives below `Builds/ui-audit/<locale>`.
+`verify-ui.py` requires English only by default. Chinese runtime qualification is
+optional: select `--locales zh-Hans` or `--locales en,zh-Hans` explicitly when needed.
+Locale evidence lives below `Builds/ui-audit/<locale>`.
+Android packaging runs before the long runtime scenarios so the inspection APK is
+available sooner. A built APK remains unqualified until the software and source
+stability checks finish; candidate reports retain all failures. Compatible
+synchronous locale checks share one Unity launch and retain individual results in
+`synchronous.json`. The unit and UI entry points share a Python test receipt;
+reuse requires identical source, interpreter, dependency and environment inputs.
 The localization check validates key and placeholder coverage, Chinese glyphs and
 paired narration. Render checks also measure button captions against their actual
 font and available height. Both languages retain the shared layout and control

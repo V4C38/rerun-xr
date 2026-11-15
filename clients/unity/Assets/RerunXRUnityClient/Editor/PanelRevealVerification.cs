@@ -29,7 +29,27 @@ namespace RerunXR.Spikes.Editor
                 return positions;
             }finally{PanelMotion.SetPreferenceViews(null);UnityEngine.Object.DestroyImmediate(root);}
         }
+        static void VerifyImageRole()
+        {
+            var root=new GameObject("Independent camera seat proof");
+            try{
+                var blueprint=new JObject{["views"]=new JArray(
+                    new JObject{["view_id"]=2,["class"]="Spatial3D"},new JObject{["view_id"]=1,["class"]="Spatial2D"},new JObject{["view_id"]=3,["class"]="Depth"}),
+                    ["containers"]=new JArray(new JObject{["kind"]="Tabs",["container_id"]=4,["children"]=new JArray(new JObject{["view_id"]=1},new JObject{["view_id"]=2},new JObject{["view_id"]=3})})};
+                foreach(uint primary in new uint[]{2,3}){
+                    PanelMotion.SetPreferenceViews(blueprint,primary);
+                    foreach(uint id in new uint[]{1,2,3}){
+                        var node=new GameObject("Role "+id);node.transform.SetParent(root.transform,false);PanelMotion.SetViewPersistenceKey(node.transform,id,id==2?"spatial":"image");
+                        Need(node.GetComponent<PanelGrabAnchor>().Seat==(id==2?PanelSeat.Auxiliary:PanelSeat.PrimaryImage),"3D primary metadata or mixed tabs changed camera seat ownership");
+                    }
+                }
+                PanelMotion.SetPreferenceViews(new JObject{["views"]=new JArray(new JObject{["view_id"]=2,["class"]="Spatial3D"})},2);
+                var spatial=new GameObject("Only spatial source");spatial.transform.SetParent(root.transform,false);PanelMotion.SetViewPersistenceKey(spatial.transform,2,"spatial");
+                Need(spatial.GetComponent<PanelGrabAnchor>().Seat==PanelSeat.Auxiliary,"recording without images invented a primary camera");
+            }finally{PanelMotion.SetPreferenceViews(null);UnityEngine.Object.DestroyImmediate(root);}
+        }
         public static void Verify(RerunTheme theme){
+            VerifyImageRole();
             foreach(bool childCanvas in new[]{false,true}){
                 var root=childCanvas?new GameObject("Timeline reveal proof"):new GameObject("Panel reveal proof",typeof(RectTransform));
                 try{
@@ -95,6 +115,7 @@ namespace RerunXR.Spikes.Editor
                 var requestedOffset=spatial.ContentOffset;var requestedCenter=spatial.PlatformCenter;driver.requested=false;
                 for(int i=202;i<=250;i++){
                     driver.EvaluateAt(i*.01);
+                    if(i==202)Need(spatial.PresentedClip.Enabled,"visible closing data lost its cylinder clip");
                     Need(Vector3.Distance(dataHideProof.transform.TransformPoint(pivot),anchor)<.00001f,"data collapse moved its presented anchor while settling");
                     Need(Quaternion.Angle(dataHideProof.transform.rotation,rotation)<.001f,"data collapse continued yaw settling");
                 }

@@ -34,8 +34,21 @@ def validate_tutorial_capture(capture, short):
     missing=set(REQUIRED_TUTORIAL_STEPS)-observed
     assert not missing, f'Complete tutorial steps missing: {sorted(missing)}'
     assert set(capture.get('tutorial_steps',()))>=set(REQUIRED_TUTORIAL_STEPS), 'Tutorial completion metadata is incomplete'
+    assert capture.get('presentation_contract')==2, 'Walkthrough capture predates the current presentation contract'
+    titles=['Startup / launch screen','Complete tutorial' if short else 'Tutorial flow','Main menu outside tutorial']
+    assert [chapter['title'] for chapter in capture.get('chapters',[])[:3]]==titles, 'Walkthrough chapter order must be startup, tutorial, then normal menu'
+    assert all(frame.get('nontext_swoosh_count')==0 for frame in capture['frames']), 'Decorative swooshes appeared outside floating narrative text'
+    normals=[frame['circle_clip_normal'] for frame in capture['frames'] if frame.get('circle_clip_normal') is not None]
+    assert normals and all(len(normal)==3 and all(abs(float(value)-expected)<1e-5 for value,expected in zip(normal,(0,1,0))) for normal in normals), 'Walkthrough cylinder is not world-up'
     recorded_lessons=[frame for frame in tutorial_frames if frame['step'] in {'Move','Play','RobotPlayback','AccumulatedMap'}]
     assert recorded_lessons and all(frame.get('example_id')=='go2-moving' and frame.get('manifest_sha256')==GOLDEN_GO2_MANIFEST for frame in recorded_lessons), 'Golden path did not demonstrate the source-qualified Hong Kong Go2'
+    rendered=[frame for frame in tutorial_frames if frame.get('example_id')=='go2-moving' and frame.get('point_draws',0)>0 and frame.get('content_ready') is True and frame.get('opening_held') is False and frame.get('workspace_requested') is True and frame.get('menu_visibility',0)>=.999]
+    assert rendered and rendered[0].get('prior_map_visible') is False, 'Prior map must be hidden before the first rendered tutorial data frame'
+    lesson=next(i for i,frame in enumerate(tutorial_frames) if frame['step']=='AccumulatedMap')
+    rendered_ids={id(frame) for frame in rendered}
+    assert all(frame.get('prior_map_visible') is False for frame in tutorial_frames[:lesson] if id(frame) in rendered_ids), 'Prior map became visible before its enable lesson'
+    after=[frame for frame in tutorial_frames[lesson:] if frame['step']=='Wrist']
+    assert after and after[0].get('prior_map_visible') is True, 'Prior map lesson did not enable the original source'
     if short:
         assert capture.get('short_preview') and len(capture['chapters'])>=3, 'Compact preview must include startup, the complete tutorial and normal home menu'
         assert capture.get('natural_motion') and capture.get('external_menu_hidden_for_capture'), 'Tutorial preview must use paced motion and hide the editor recovery button'
@@ -143,6 +156,41 @@ def assert_qualified_runtime(project, identity, qualified):
         path=project/relative
         if path.suffix in {'.cs','.shader','.compute','.hlsl','.cginc'} or 'Resources' in path.parts or relative.startswith('Assets/Plugins/Android/'):
             assert qualified.get(str(path))==value, f'APK runtime differs: {relative}'
+
+
+def qualified_apk(audit,project,identity,expected_sha=None):
+    """Fail before recording if the APK is stale, unqualified or built from another runtime."""
+    apk=audit/'android/audio/rerun-xr-replay.apk'
+    qualification=json.loads((audit/'bundled-apk.json').read_text())
+    assert qualification['result']=='passed' and digest(apk)==qualification['apk_sha256'], 'APK qualification changed'
+    assert expected_sha is None or qualification['apk_sha256']==expected_sha, 'Qualified APK changed during capture'
+    sources=json.loads((audit/'source-identity.json').read_text())
+    assert sources.get('unchanged') is True, 'APK verification did not preserve its source inputs'
+    assert sources.get('apk_sha256')==qualification['apk_sha256'] and sources.get('apk_runtime_sources_verified') is True, 'Source identity receipt is not bound to this APK'
+    if sources.get('candidate_mode'):
+        candidate=json.loads((audit/'candidate-report.json').read_text())
+        assert candidate.get('qualified') is True and candidate.get('result')=='passed' and candidate.get('apk',{}).get('sha256')==qualification['apk_sha256'], 'Candidate APK has unresolved qualification failures'
+    qualified={str(Path(name).resolve()):value for name,value in sources['files'].items()}
+    assert_qualified_runtime(project,identity,qualified)
+    return apk,qualification
+
+
+def attach_qualified_apk(output,project,members,apk,qualification):
+    """Attach one unchanged APK to provenance-checked videos without touching their media."""
+    identity=runtime_identity(project)
+    assert qualification.get('result')=='passed' and digest(apk)==qualification['apk_sha256'], 'Qualified APK changed during review'
+    updates=[]
+    for short,review in members:
+        names=review_names(short)
+        runtime=names['runtime'] if short or review.get('video_only') else 'qualified-runtime.json'
+        assert json.loads(review_meta_path(output,runtime).read_text())==identity, 'Runtime differs from the recorded video'
+        assert digest(output/names['video'])==review['video_sha256'], 'Walkthrough changed during APK association'
+        updated=dict(review,video_only=False,apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True,runtime_metadata=names['runtime'] if short else 'qualified-runtime.json')
+        updates.append((short,updated))
+    for short,updated in updates:
+        if not short:write_review_json(output,'qualified-runtime.json',identity)
+        write_review_json(output,review_names(short)['review'],updated)
+    return updates
 
 
 def review_meta_path(output, name, *, write=False):
@@ -338,19 +386,17 @@ def main():
     names=review_names(args.short)
     if args.associate_apk:
         project=Path('clients/unity').resolve();review=load_review_for_binding(output,project,args.short)
-        captured=json.loads(review_meta_path(output,names['runtime']).read_text());assert runtime_identity(project)==captured,'Runtime differs from the recorded video'
-        audit=builds/'ui-audit';apk=audit/'android/audio/rerun-xr-replay.apk';qualification=json.loads((audit/'bundled-apk.json').read_text())
-        assert qualification['result']=='passed' and digest(apk)==qualification['apk_sha256'],'APK qualification changed'
-        qualified={str(Path(name).resolve()):value for name,value in json.loads((audit/'source-identity.json').read_text())['files'].items()}
-        assert_qualified_runtime(project,captured,qualified)
-        review.update(video_only=False,apk=str(apk),apk_sha256=qualification['apk_sha256'],runtime_code_matches_qualified_apk=True)
-        if not args.short:write_review_json(output,'qualified-runtime.json',captured)
-        write_review_json(output,names['review'],review);write_review_index(output)
-        print(json.dumps({'apk':str(apk),'existing_video_preserved':True,'runtime_matches':True},indent=2));return 0
+        apk,qualification=qualified_apk(builds/'ui-audit',project,runtime_identity(project))
+        members=[(args.short,review)]
+        if not args.short and review.get('tutorial_video_sha256'):members.append((True,load_review_for_binding(output,project,True)))
+        attach_qualified_apk(output,project,members,apk,qualification);write_review_index(output)
+        print(json.dumps({'apk':str(apk),'existing_videos_preserved':[review_names(short)['video'] for short,_ in members],'runtime_matches':True},indent=2));return 0
     if args.bind_commit:
         project=Path('clients/unity').resolve()
         review=load_review_for_binding(output,project,args.short)
         paths=['clients/unity/Assets/RerunXRUnityClient/'+name for name in ('Runtime','Resources','Shaders')]+['clients/unity/Packages/com.rerunxr.client/Runtime']+['clients/unity/Assets/Plugins/Android/RerunXRSpeech.androidlib','clients/unity/Assets/Plugins/Android/rerunxr-sherpa.aar.meta']
+        paths += [str(project/relative) for relative in walkthrough_recorder_identity(project)]
+        paths += ['scripts/create-review.py','scripts/verify-walkthrough-narration.py']
         assert not subprocess.check_output(['git','status','--porcelain','--',*paths],text=True).strip(), 'Commit runtime changes before binding review media'
         review['commit']=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
         commit_time=int(subprocess.check_output(['git','show','-s','--format=%ct','HEAD'],text=True))
@@ -365,9 +411,15 @@ def main():
         print(json.dumps({'commit':review['commit'],'existing_videos_preserved':[review_names(short)['video'] for short,_ in members],'captured_runtime_unchanged':True},indent=2))
         return 0
     project=Path('clients/unity').resolve()
+    # Qualification precedes BOTH captures. The child tutorial is recorded as
+    # video-only, then attached to the very same qualified APK as its paired review.
+    frozen_apk_sha=None
+    if not args.video_only:
+        apk,qualification=qualified_apk(builds/'ui-audit',project,runtime_identity(project));frozen_apk_sha=qualification['apk_sha256']
     tutorial=None
     if not args.short:
         tutorial=ensure_tutorial_review(output,project,args.language)
+        if not args.video_only:tutorial=attach_qualified_apk(output,project,[(True,tutorial)],apk,qualification)[0][1]
     stage = builds / ('tutorial-review-capture' if args.short else 'review-capture')
     if stage.exists() and not args.reuse_capture:
         raise RuntimeError(f'Capture staging already exists; inspect its owner before reusing: {stage}')
@@ -378,12 +430,11 @@ def main():
     audit = builds / 'ui-audit'
     apk = audit / 'android/audio/rerun-xr-replay.apk'
     if not args.video_only:
-        qualification = json.loads((audit / 'bundled-apk.json').read_text())
-        assert qualification['result'] == 'passed' and digest(apk) == qualification['apk_sha256']
-        qualified = {str(Path(name).resolve()): value for name, value in json.loads((audit / 'source-identity.json').read_text())['files'].items()}
-        assert_qualified_runtime(project,original_runtime,qualified)
+        apk,qualification=qualified_apk(audit,project,original_runtime,frozen_apk_sha)
     configuration = json.loads((Path.home() / '.config/rerun-xr/workspace.json').read_text())
     editor = development / 'Applications/Unity' / configuration['unity_version'] / 'Unity.app/Contents/MacOS/Unity'
+    gi_cache=Path(os.environ.get('RERUN_XR_GI_CACHE',development/'Caches/UnityGI')).resolve()
+    gi_cache.relative_to(development.resolve());gi_cache.mkdir(parents=True,exist_ok=True)
     spec = importlib.util.spec_from_file_location('review_source_snapshot', 'scripts/verify-image-owners.py')
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
@@ -396,7 +447,7 @@ def main():
         if args.short:environment['RERUN_XR_SHORT_REVIEW']='1'
         else:environment.pop('RERUN_XR_SHORT_REVIEW',None)
         try:
-            subprocess.run([str(editor), '-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
+            subprocess.run([str(editor), '-giCustomCacheLocation',str(gi_cache),'-batchmode', '-projectPath', str(project), '-buildTarget', 'Android',
                             '-burst-disable-compilation', '-executeMethod', 'RerunXR.Spikes.Editor.ReviewWalkthroughCapture.Run',
                             '-logFile', str(stage / 'capture.log')], env=environment, check=True, timeout=7500)
         finally:
@@ -454,18 +505,17 @@ def main():
     audit = builds / 'ui-audit'
     selected=export_review_frames(stage,output,frames,example_index,False)
     apk = audit / 'android/audio/rerun-xr-replay.apk'
-    qualification = json.loads((audit / 'bundled-apk.json').read_text())
-    assert digest(apk) == qualification['apk_sha256']
+    apk,qualification=qualified_apk(audit,project,original_runtime,frozen_apk_sha)
     write_review_json(output,'qualified-runtime.json',original_runtime)
     review = dict(language=args.language,created_at=datetime.now(timezone.utc).isoformat(),commit_bound=False,capture_base_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),capture='Unity production rendering with scripted interactions; not physical-headset footage',
                   commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), apk=str(apk),
                   apk_sha256=qualification['apk_sha256'], duration_seconds=round(total, 2), frame_count=len(frames),
                   chapters=chapters, screenshots=[dict(file=screenshot_reference(name), caption=caption) for name, caption in selected],
-                  video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Deferred until explicitly requested')
+                  video_sha256=digest(video), runtime_sources_unchanged=True, runtime_code_matches_qualified_apk=True, installation='Tracked separately from Unity capture; this media command does not install the APK')
     review.update(review_layout(output))
     review['recorder_sources']=original_recorder
     review.update(video_file=names['video'],runtime_metadata='qualified-runtime.json',tutorial_video_sha256=tutorial['video_sha256'])
-    write_review_json(output,'review.json',review)
+    review=attach_qualified_apk(output,project,[(True,tutorial),(False,review)],apk,qualification)[1][1]
     links = ''.join(f'<figure><a href="{screenshot_reference(name)}"><img src="{screenshot_reference(name)}" alt="{html.escape(caption)}"></a><figcaption>{html.escape(caption)}</figcaption></figure>' for name, caption in selected)
     chapter_list = ''.join(f'<li><button onclick="const v=document.querySelector(\'video\');v.currentTime={item["seconds"]};v.play()">{int(item["seconds"]) // 60:02d}:{int(item["seconds"]) % 60:02d} — {html.escape(item["title"])}</button></li>' for item in chapters)
     (output / 'index.html').write_text(f'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rerun XR — Review Data</title>

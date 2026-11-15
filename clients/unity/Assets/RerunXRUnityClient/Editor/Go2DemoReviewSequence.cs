@@ -49,7 +49,7 @@ namespace RerunXR.Spikes.Editor
             ReloadCameraFixture();
             var baseline=FixtureState();baselineGoals=(baseline["goals"] as JArray)?.Count??0;baselineStops=(int?)baseline["stops"]??0;
             chapter("Go2 live showcase");entered=Now;enteredCapture=PresentationTime.Seconds;Log("Connect paired live host and unchanged ARModule");
-            var credentials=ConnectionCredentials.Parse(code);pairedEndpoint=credentials.Endpoint;initialConnectionFailure=p.ConnectionFailure;
+            var credentials=ConnectionTarget.Parse(code);pairedEndpoint=credentials.Endpoint;initialConnectionFailure=p.ConnectionFailure;
             Need(p.ConnectionWizard!=null,"Production paired connection wizard is missing");connection=wizardConnection.Task;p.ConnectionWizard.Reopen();p.ConnectionWizard.ConnectCode(credentials);
         }
         void Need(bool condition,string message){if(!condition)throw new InvalidOperationException("Go2 live review stage "+stage+": "+message+"; "+Diagnostics());}
@@ -135,7 +135,7 @@ namespace RerunXR.Spikes.Editor
             if(!connection.IsCompleted)
             {
                 if(p.ConnectionWizard.LastFailure!=null)wizardConnection.TrySetException(p.ConnectionWizard.LastFailure);
-                else if(p.Session?.VerifiedConnection?.Endpoint==pairedEndpoint&&p.Session.Hello!=null&&!p.ConnectionWizard.OpenRequested)wizardConnection.TrySetResult(true);
+                else if(p.Session?.Target?.Endpoint==pairedEndpoint&&p.Session.Hello!=null&&!p.ConnectionWizard.OpenRequested)wizardConnection.TrySetResult(true);
             }
             if(connection.IsFaulted||connection.IsCanceled)connection.GetAwaiter().GetResult();
             CheckPairedConnection();
@@ -209,7 +209,7 @@ namespace RerunXR.Spikes.Editor
         void InstallWireTrace()
         {
             wireLog.SampleTransport(p.Session);
-            if(p.Session?.VerifiedConnection?.Endpoint!=pairedEndpoint||p.Session.Hello==null)return;
+            if(p.Session?.Target?.Endpoint!=pairedEndpoint||p.Session.Hello==null)return;
             var transport=DiagnosticField(p.Session,"hostTransport");if(transport==null)return;
             var field=transport.GetType().GetField("socket",BindingFlags.Instance|BindingFlags.NonPublic);var socket=field?.GetValue(transport) as WebSocket;
             if(socket==null||socket is TracedSocket||socket.State!=WebSocketState.Open)return;
@@ -311,7 +311,7 @@ namespace RerunXR.Spikes.Editor
             =>Need(outcomeReceipt!=null&&(string)outcomeReceipt["outcome"]==outcome.ToString()&&JToken.DeepEquals(outcomeReceipt["request_id"],expectedOutcomeRequest?["request_id"]),"No correlated authoritative "+outcome+" outcome was observed before fresh reacquisition: "+CandidateDiagnostics());
         void CheckPairedConnection()
         {
-            if(p.Session?.VerifiedConnection?.Endpoint==pairedEndpoint||connection.Status==TaskStatus.RanToCompletion)pairedConnectionObserved=true;
+            if(p.Session?.Target?.Endpoint==pairedEndpoint||connection.Status==TaskStatus.RanToCompletion)pairedConnectionObserved=true;
             if(!pairedConnectionObserved)return;
             var failure=p.ConnectionFailure;
             // Ignore a pre-existing placeholder endpoint failure until this explicit

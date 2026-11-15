@@ -11,6 +11,7 @@ namespace RerunXR.Presentation
         RoundedPanelGraphic graphic;Material owned;Color idle,hoverTint;Vector2 origin=new Vector2(.5f,.5f);float amount;bool wasHover,overlay,initialized;int overlayQueue=4000;
         public void Initialize(RerunTheme theme,Color baseColor,Color? tint=null){Theme=theme;hoverTint=tint??theme.hover;idle=baseColor;initialized=true;}
         public void UseOverlay(int queue=4000){overlay=true;overlayQueue=queue;if(owned!=null){owned.renderQueue=queue;owned.SetInt("unity_GUIZTestMode",8);}}
+        void OnEnable(){ButtonActivationGuard.Bind(GetComponent<Graphic>());}
         void Start(){router=FindFirstObjectByType<TimelinePointerInput>();graphic=GetComponent<RoundedPanelGraphic>();if(Theme==null||graphic==null){enabled=false;return;}if(!initialized)idle=graphic.color==Theme.hover?Theme.title:graphic.color;owned=new Material(Resources.Load<Shader>("RadialHover"));graphic.material=owned;if(overlay)UseOverlay(overlayQueue);}
         void LateUpdate(){
             if(graphic==null||owned==null)return;

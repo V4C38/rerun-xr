@@ -14,7 +14,7 @@ namespace RerunXR.Presentation
     {
         public AssistantAgentBridge AssistantAgent {get;private set;}
         internal void InitializeAssistantAgent(){if(AssistantAgent!=null)return;AssistantAgent=gameObject.AddComponent<AssistantAgentBridge>();AssistantAgent.Initialize(this);}
-        internal ConnectionCredentials AssistantConnectionCredentials=>pairedConnection;
+        internal ConnectionTarget AssistantConnectionTarget=>pairedConnection;
         internal bool? AssistantPlaybackComplete=>Session?.IsLocal==true?(bool?)localPackageStore?.Manifest.Metadata["complete"]:null;
         internal AssistantRecordingFacts AssistantCurrentRecordingFacts()
         {

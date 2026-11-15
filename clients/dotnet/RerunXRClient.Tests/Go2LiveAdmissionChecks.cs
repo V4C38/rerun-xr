@@ -21,7 +21,7 @@ internal static class Go2LiveAdmissionChecks
             int port=((IPEndPoint)reservation.LocalEndpoint).Port;reservation.Stop();
             peer.listener.Prefixes.Add($"http://127.0.0.1:{port}/");peer.listener.Start();
             var accept=Task.Run(async()=>{peer.socket=(await (await peer.listener.GetContextAsync()).AcceptWebSocketAsync(null)).WebSocket;return await peer.Read();});
-            await peer.Session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"go2-admission-loopback-token",peer.lifetime.Token);
+            await peer.Session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"go2-admission-loopback-token",peer.lifetime.Token);
             var request=await accept;Need((string?)request["type"]=="hello_request","Production session did not authenticate first");
             var extensions=new JArray();if(go2)extensions.Add("go2_demo");if(live)extensions.Add("live");
             await peer.Emit(new JObject{{"type","hello"},{"minor",1},{"extensions",extensions},{"time_sync",new JObject{{"ts_client",peer.Session.Now},{"ts_server",peer.Session.Now}}}});

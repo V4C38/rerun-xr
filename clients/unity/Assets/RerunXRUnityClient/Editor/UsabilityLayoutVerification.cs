@@ -50,6 +50,7 @@ namespace RerunXR.Spikes.Editor
             UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene,UnityEditor.SceneManagement.NewSceneMode.Single);
             string output=Environment.GetEnvironmentVariable("RERUN_XR_UI_USABILITY_OUTPUT")??Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS")??throw new InvalidOperationException("External builds required"),"standalone/ui-usability-v1");
             Directory.CreateDirectory(output);
+            ButtonActivationVerification.Verify();
             using var isolated=UnityWorkspacePreferences.OverrideForVerification(new WorkspacePreferences(new MemoryStore()));
             var theme=ScriptableObject.CreateInstance<RerunTheme>();
             var root=new GameObject("UI usability verification workspace");

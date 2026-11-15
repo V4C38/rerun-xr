@@ -149,7 +149,7 @@ namespace RerunXR.Spikes.Editor
             if(finished)return;finished=true;
             var report=new JObject{["result"]=failure==null?"passed":"failed",["go2_demo_completed"]=failure==null&&sequence?.Completed==true,
                 ["public_tutorial_skip"]=skipRequested,["normal_main_menu"]=menuCaptured,["production_rendering"]=screenshots.Count>0,["render_pump_frames"]=pumpedFrames,["completed_camera_frames"]=completedPumpFrames,
-                ["actual_pinned_host_camera_worker_path"]=sequence?.Completed==true,["physical_headset_verified"]=false,["physical_stopping_verified"]=false,
+                ["actual_plain_host_camera_worker_path"]=sequence?.Completed==true,["physical_headset_verified"]=false,["physical_stopping_verified"]=false,
                 ["connection_failure"]=owner?.ConnectionFailure?.ToString(),["connection_failure_type"]=owner?.ConnectionFailure?.GetType().FullName,["diagnostics"]=sequence?.RuntimeDiagnostics,["proof"]=sequence?.Proof,["chapters"]=chapters,["screenshots"]=screenshots};
             if(failure!=null){report["error"]=failure.ToString();Debug.LogException(failure);}
             try{Directory.CreateDirectory(Output);File.WriteAllText(Path.Combine(Output,"go2-live-verification.json"),report.ToString(Formatting.Indented));}

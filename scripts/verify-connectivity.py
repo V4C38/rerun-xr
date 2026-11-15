@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Original source or explicit synthetic SDK fixture -> real TLS/PIN -> production managed client.
+"""Original source or explicit synthetic SDK fixture -> plain WS/PIN -> production managed client.
 Run through scripts/dev. Servers/producers are owned subprocesses; public relays are never registered.
 """
 import argparse, hashlib, json, os, re, signal, subprocess, time
@@ -32,7 +32,7 @@ def main():
         if args.source or not args.producer or not args.producer.is_file():raise ValueError("Live proof requires --producer, without --source")
     elif not args.source or not args.source.is_file() or args.producer:raise ValueError("Recording proof requires --source, without --producer")
     out.mkdir(parents=True,exist_ok=True);log=out/"host.log";env=os.environ.copy();env.pop("RERUN_XR_TOKEN",None)
-    command=[str(args.server),"--bind","127.0.0.1:0","--tls","--status-bind","127.0.0.1:0","--no-discovery"]
+    command=[str(args.server),"--bind","127.0.0.1:0","--status-bind","127.0.0.1:0","--no-discovery","--no-pin-relay"]
     if args.mode=="live":command += ["--serve","127.0.0.1:0","--live-memory-mib",str(args.memory_mib)]
     else:
         command += ["--file",str(args.source.resolve()),"--replay-memory-mib",str(args.memory_mib),"--paging-cache",str(out/"source-cache")]
@@ -42,9 +42,9 @@ def main():
         with log.open("wb") as output:
             host=subprocess.Popen(command,stdout=output,stderr=subprocess.STDOUT,env=env,cwd=repo);processes.append(host)
             text=wait_file(log,lambda text:text if re.search(r"Open http://127\.0\.0\.1:\d+/",text) else None,time.monotonic()+180,host)
-            endpoint=re.search(r"wss://127\.0\.0\.1:(\d+)/rerun-xr",text);status=re.search(r"Open (http://127\.0\.0\.1:\d+/)",text)
+            endpoint=re.search(r"ws://127\.0\.0\.1:(\d+)/rerun-xr",text);status=re.search(r"Open (http://127\.0\.0\.1:\d+/)",text)
             if not endpoint or not status:raise ValueError("Host did not expose its public local listener/status addresses")
-            origin=f"https://127.0.0.1:{endpoint[1]}/";extra=[]
+            origin=f"http://127.0.0.1:{endpoint[1]}/";extra=[]
             if args.mode=="live":
                 ingress=re.search(r"SDK ingress: (rerun\+http://127\.0\.0\.1:\d+/proxy)",text)
                 if not ingress:raise ValueError("SDK ingress address missing")
@@ -71,5 +71,5 @@ def main():
         if shutdown_failed:raise RuntimeError("Owned host or producer reported an unsuccessful shutdown; inspect shutdown.json")
         text=log.read_text(errors="replace") if log.exists() else ""
         if "?token=" in text or "Local session token:" in text:raise RuntimeError("Credentials leaked into redirected host output")
-    print("PASS: source → TLS/PIN pairing → production session → bounded status/rates; owned shutdown complete")
+    print("PASS: source → endpoint QR/PIN locator → immediate production session → bounded status/rates; owned shutdown complete")
 if __name__=="__main__":main()

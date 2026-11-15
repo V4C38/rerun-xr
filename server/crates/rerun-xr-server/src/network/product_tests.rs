@@ -84,7 +84,6 @@ async fn negotiated_default_original_ids_failed_cap_and_explicit_uncapped_profil
         hub: Arc::new(Mutex::new(hub)),
         auto_layout: false,
         live: None,
-        token: Arc::new("network-test-token-at-least24characters".into()),
     });
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let address = listener.local_addr()?;

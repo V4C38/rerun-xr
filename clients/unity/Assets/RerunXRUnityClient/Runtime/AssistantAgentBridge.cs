@@ -57,7 +57,7 @@ namespace RerunXR.Presentation
         void Update()
         {
             if(owner==null||coordinator==null)return;
-            if(service==null&&owner.AssistantConnectionCredentials!=null){service=new AssistantServiceClient(owner.AssistantConnectionCredentials);ConfigureTools();}
+            if(service==null&&owner.AssistantConnectionTarget!=null){service=new AssistantServiceClient(owner.AssistantConnectionTarget);ConfigureTools();}
             if(owner.Session!=observedSession||(owner.Session?.SourceGeneration??-1)!=observedSource){observedSession=owner.Session;observedSource=owner.Session?.SourceGeneration??-1;ResetSource();}
             var facts=owner.AssistantCurrentRecordingFacts();
             if(facts!=null&&coordinator.State.Recording!=null&&coordinator.State.Recording.StoreId==facts.StoreId)
@@ -68,7 +68,7 @@ namespace RerunXR.Presentation
             }
             if(recordingId==null&&!configuring&&Time.unscaledTime>=nextConfiguration&&facts?.SourceSha256!=null&&facts.PlaybackSha256!=null&&coordinator.Phase==AssistantPhase.Idle){
                 if(localQueries!=null&&localQueries.TryResolve(facts,out var local))ConfigureLocalSource(facts,local);
-                else if(owner.AssistantConnectionCredentials!=null)ConfigureForSource(owner.AssistantConnectionCredentials,facts);
+                else if(owner.AssistantConnectionTarget!=null)ConfigureForSource(owner.AssistantConnectionTarget,facts);
             }
             attention.Update(coordinator.State.Recording??facts);
         }
@@ -99,7 +99,7 @@ namespace RerunXR.Presentation
             }catch(OperationCanceledException){}catch{narrator.ShowStatus(UiLocalization.Text("This recording’s local knowledge could not load. App help is still available."));}
             finally{configuring=false;}
         }
-        async void ConfigureForSource(ConnectionCredentials credentials,AssistantRecordingFacts facts)
+        async void ConfigureForSource(ConnectionTarget credentials,AssistantRecordingFacts facts)
         {
             configuring=true;nextConfiguration=Time.unscaledTime+5;var cancellation=sourceLifetime.Token;AssistantServiceClient candidate=null;
             try

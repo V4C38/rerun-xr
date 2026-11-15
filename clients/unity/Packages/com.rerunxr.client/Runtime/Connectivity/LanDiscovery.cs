@@ -78,12 +78,12 @@ namespace RerunXR.Client.Connectivity
                 var srv=current.FirstOrDefault(row=>row.Type==33&&string.Equals(row.Owner,pointer.Target,StringComparison.OrdinalIgnoreCase));
                 var txt=current.FirstOrDefault(row=>row.Type==16&&string.Equals(row.Owner,pointer.Target,StringComparison.OrdinalIgnoreCase));
                 if(srv==null||srv.Port<1||txt==null)continue;Dictionary<string,string> properties;try{properties=Txt(txt.Data);}catch(Exception e)when(e is InvalidDataException||e is DecoderFallbackException){continue;}
-                if(!properties.TryGetValue("protocol",out var protocol)||protocol!="rerun-xr/1"||!properties.TryGetValue("tls",out var tls)||tls!="1"||!properties.TryGetValue("path",out var path)||path!="/rerun-xr"||!properties.TryGetValue("server",out var id)||id.Length!=32||id.Any(c=>!(c>='0'&&c<='9'||c>='a'&&c<='f')))continue;
+                if(!properties.TryGetValue("protocol",out var protocol)||protocol!="rerun-xr/1"||!properties.TryGetValue("path",out var path)||path!="/rerun-xr"||!properties.TryGetValue("server",out var id)||id.Length!=32||id.Any(c=>!(c>='0'&&c<='9'||c>='a'&&c<='f')))continue;
                 var name=properties.TryGetValue("name",out var title)?title:"RerunXR host";if(name.Length>96||name.Any(char.IsControl))continue;
                 foreach(var address in current.Where(row=>(row.Type==1||row.Type==28)&&string.Equals(row.Owner,srv.Target,StringComparison.OrdinalIgnoreCase)))
                 {
                     var ip=new IPAddress(address.Data);if(IPAddress.IsLoopback(ip)||ip.Equals(IPAddress.Any)||ip.Equals(IPAddress.IPv6Any)||ip.IsIPv6Multicast||ip.AddressFamily==AddressFamily.InterNetwork&&ip.GetAddressBytes()[0]>=224||ip.IsIPv6LinkLocal)continue;
-                    result.Add(new DiscoveredHost(id,name,new UriBuilder("https",ip.ToString(),srv.Port,"/").Uri));break;
+                    result.Add(new DiscoveredHost(id,name,new UriBuilder("http",ip.ToString(),srv.Port,"/").Uri));break;
                 }
                 if(result.Count==32)break;
             }

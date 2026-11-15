@@ -50,7 +50,7 @@ def go2_qualification(path):
     """Bind the showcase recording to the actual qualified host, detector and fixture."""
     value=json.loads(Path(path).read_text())
     assert value.get('result')=='passed' and value.get('final_qualification') is True and value.get('host_tested') and value.get('actual_unchanged_armodule'), 'Go2 review needs a passed actual-ARModule/final-host proof'
-    required={'production_tls_qr_bootstrap_pinned_identity','camera_authenticated_worker_actual_tag_raster','continuous_stationary_camera_qualification_has_no_window_flicker','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer',
+    required={'production_plain_qr_direct_connection','camera_session_worker_actual_tag_raster','continuous_stationary_camera_qualification_has_no_window_flicker','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer',
               'canonical_stop_latch_rotates_identity','latched_navigation_admission_rejected','resume_waits_for_native_recovery_acknowledgement','stale_resume_epoch_and_stop_identity_rejected','competing_resume_releases_latch_without_replaying_motion','explicit_stop_resume_uses_current_canonical_identity','hidden_workspace_reacquires_before_explicit_resume','resume_never_replays_prior_motion',
               'host_confirm_exactly_once_native_effective_destination','bounded_pose_stream_skew_preserves_binding_and_terminal_outcome','fresh_post_completion_reacquisition','room_robot_pose_changes_with_native_motion','passive_xr_viewer_disconnect_does_not_stop_foreign_owned_goal',
               'passive_xr_source_intents_preserve_foreign_owned_goal','owned_seek_stops_motion_once_without_goal_replay','frozen_draft_source_view_change_retires_lease_without_motion',
@@ -157,7 +157,7 @@ def bind_go2_live_proof(project,before,proof_path,entry='RerunXR.Spikes.Editor.G
     journey=proof.get('go2_demo_proof') if entry.endswith('ReviewWalkthroughCapture.Run') else proof.get('proof')
     assert isinstance(journey,dict) and journey.get('moving_camera_oracle') is True, 'Live proof omitted moved-robot camera placement verification'
     if entry.endswith('Go2LiveVerification.Run'):
-        assert proof.get('actual_pinned_host_camera_worker_path') is True and proof.get('production_rendering') is True, 'Live proof did not use the production pinned camera/rendering path'
+        assert proof.get('actual_plain_host_camera_worker_path') is True and proof.get('production_rendering') is True, 'Live proof did not use the production plain camera/rendering path'
         assert proof.get('physical_headset_verified') is False, 'Unity software evidence must identify its runtime'
     return {'entry':entry,'runtime_source_files':before,
             'runtime_source_identity_sha256':hashlib.sha256(json.dumps(before,sort_keys=True,separators=(',',':')).encode()).hexdigest(),

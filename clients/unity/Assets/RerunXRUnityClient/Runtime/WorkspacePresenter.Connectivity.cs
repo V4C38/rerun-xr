@@ -8,7 +8,7 @@ namespace RerunXR.Presentation
 {
     public sealed partial class WorkspacePresenter
     {
-        ConnectionCredentials pairedConnection;TaskCompletionSource<bool> connectionCompletion;
+        ConnectionTarget pairedConnection;TaskCompletionSource<bool> connectionCompletion;
         public ConnectWizard ConnectionWizard{get;private set;}
         public OnboardingController Onboarding {get;private set;}
         public AppNavigationPanel NavigationMenu {get;private set;}
@@ -29,7 +29,7 @@ namespace RerunXR.Presentation
             if(!string.IsNullOrWhiteSpace(code))
             {
                 EnsureConnectionWizard();
-                try{var credentials=ConnectionCredentials.Parse(code);ConnectionWizard.ConnectCode(credentials);}catch(ArgumentException){Status=UiLocalization.Text("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN.");ConnectionWizard.Reopen();}
+                try{var credentials=ConnectionTarget.Parse(code);ConnectionWizard.ConnectCode(credentials);}catch(ArgumentException){Status=UiLocalization.Text("The connect code is incomplete. Scan the computer QR code or enter its PIN.");ConnectionWizard.Reopen();}
             }
             else if(string.IsNullOrWhiteSpace(token))EnsureConnectionWizard();
         }
@@ -37,7 +37,7 @@ namespace RerunXR.Presentation
         {
             if(value==null||!value.StartsWith("rerun-xr://",StringComparison.Ordinal))return;
             if(Onboarding?.Running==true){Onboarding.QueueConnection(()=>HandleConnectionLink(value));return;}ShowConnectionWizard();
-            try{ConnectionWizard.ConnectCode(ConnectionCredentials.Parse(value));}catch(ArgumentException){ConnectionWizard.ReportFailure(UiLocalization.Text("The connect code is incomplete. Scan the current host QR code or enter its IP/PIN."));}
+            try{ConnectionWizard.ConnectCode(ConnectionTarget.Parse(value));}catch(ArgumentException){ConnectionWizard.ReportFailure(UiLocalization.Text("The connect code is incomplete. Scan the computer QR code or enter its PIN."));}
         }
         void DisposeConnectivity(){Application.deepLinkActivated-=HandleConnectionLink;if(NavigationMenu!=null)Destroy(NavigationMenu.gameObject);}
         void EnsureNavigationMenu()
@@ -49,16 +49,16 @@ namespace RerunXR.Presentation
         public void ShowMainMenu(){ShowConnectionWizard();Onboarding?.MenuOpened();}
         void EnsureConnectionWizard()
         {
-            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,(credentials,cancel)=>{Onboarding?.SourceRequested();return ConnectVerifiedAsync(credentials,cancel);});ConnectionWizard.ConfigurePresentation(()=>Ready);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConfigureRecoveryWizard();ConnectionWizard.Place(view.transform);
+            if(ConnectionWizard!=null)return;var obj=new GameObject("Connect wizard",typeof(RectTransform));ConnectionWizard=obj.AddComponent<ConnectWizard>();ConnectionWizard.Initialize(theme,(credentials,cancel)=>{Onboarding?.SourceRequested();return ConnectToHostAsync(credentials,cancel);});ConnectionWizard.ConfigurePresentation(()=>Ready);ConfigureSettingsWizard();ConfigureRecordingBrowser();ConfigureRecoveryWizard();ConnectionWizard.Place(view.transform);
         }
         public void ShowConnectionWizard(){UnityEngine.Object.FindFirstObjectByType<TimelinePointerInput>()?.CancelCapturedInput();EnsureConnectionWizard();ConnectionWizard.Reopen();ConnectionWizard.Place(view.transform);}
         public async Task CloseTutorialRecordingAsync(){
             CancelLocalOpening();if(gracefulStopTask!=null)await gracefulStopTask;
             Ready=false;motion.HideImmediately();motion.ContentReady=false;panelMotion?.HideImmediately();MapBase?.HideImmediately();GetComponent<WristTimeline>()?.HideImmediately();
         }
-        public async Task ConnectVerifiedAsync(ConnectionCredentials credentials,CancellationToken cancellation)
+        public async Task ConnectToHostAsync(ConnectionTarget credentials,CancellationToken cancellation)
         {
-            cancellation.ThrowIfCancellationRequested();pairedConnection=credentials??throw new ArgumentNullException(nameof(credentials));endpoint=credentials.Endpoint.ToString();token=credentials.Token;
+            cancellation.ThrowIfCancellationRequested();pairedConnection=credentials??throw new ArgumentNullException(nameof(credentials));endpoint=credentials.Endpoint.ToString();token="";
             var completion=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             resumePoint=null;resumePanels=null;ClearRecoveryIntents();StartTransportRecovery(false,completion);var owned=recoveryOwner;
             using(cancellation.Register(()=>{completion.TrySetCanceled();owned?.Cancel();}))await completion.Task;

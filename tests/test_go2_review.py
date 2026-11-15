@@ -25,8 +25,8 @@ class Go2ReviewProvenanceTests(unittest.TestCase):
             inputs[str(path)]=hashlib.sha256(path.read_bytes()).hexdigest()
         self.value={'result':'passed','final_qualification':True,'host_tested':True,'cycles':20,'actual_unchanged_armodule':True,
                     'physical_robot_connected':False,'inputs':inputs,'cases':[
-                        'production_tls_qr_bootstrap_pinned_identity','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer',
-                        'camera_authenticated_worker_actual_tag_raster','continuous_stationary_camera_qualification_has_no_window_flicker',
+                        'production_plain_qr_direct_connection','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer',
+                        'camera_session_worker_actual_tag_raster','continuous_stationary_camera_qualification_has_no_window_flicker',
                         'canonical_stop_latch_rotates_identity','latched_navigation_admission_rejected','resume_waits_for_native_recovery_acknowledgement','stale_resume_epoch_and_stop_identity_rejected','competing_resume_releases_latch_without_replaying_motion','explicit_stop_resume_uses_current_canonical_identity','hidden_workspace_reacquires_before_explicit_resume','resume_never_replays_prior_motion',
                         'host_confirm_exactly_once_native_effective_destination','bounded_pose_stream_skew_preserves_binding_and_terminal_outcome',
                         'fresh_post_completion_reacquisition','room_robot_pose_changes_with_native_motion','passive_xr_viewer_disconnect_does_not_stop_foreign_owned_goal',
@@ -54,7 +54,7 @@ class Go2ReviewProvenanceTests(unittest.TestCase):
             self.review.go2_qualification(self.receipt)
 
     def test_missing_camera_roundtrip_cannot_qualify_review(self):
-        self.value['cases'].remove('camera_authenticated_worker_actual_tag_raster');self.save()
+        self.value['cases'].remove('camera_session_worker_actual_tag_raster');self.save()
         with self.assertRaisesRegex(AssertionError,'incomplete'):
             self.review.go2_qualification(self.receipt)
 
@@ -122,7 +122,7 @@ class Go2ReviewProvenanceTests(unittest.TestCase):
             path=project/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('original:'+name)
         proof=self.root/'live-proof.json'
         proof.write_text(json.dumps({'result':'passed','go2_demo_completed':True,
-            'proof':{'moving_camera_oracle':True},'actual_pinned_host_camera_worker_path':True,
+            'proof':{'moving_camera_oracle':True},'actual_plain_host_camera_worker_path':True,
             'production_rendering':True,'physical_headset_verified':False}))
         return project,proof
 

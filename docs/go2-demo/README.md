@@ -28,10 +28,10 @@ rerun-xr-server --doctor --go2-showcase /absolute/path/showcase.json
 ## Run
 
 1. Start the real Go2 normally through the dimos-ar launcher.
-2. Start `rerun-xr-server --tls --go2-showcase /absolute/path/showcase.json`.
+2. Start `rerun-xr-server --go2-showcase /absolute/path/showcase.json`.
 3. Keep the computer and Space Pro on the same LAN. Open the printed local
    status URL on the computer and connect Space Pro through the existing
-   XR discovery, approval or QR pairing flow. There is no additional dimos-ar PIN.
+   XR discovery, PIN or direct QR connection flow. There is no additional dimos-ar PIN.
    Allow the app's camera permission when prompted so it can find the marker.
 4. The bound Go2 recording enters live follow automatically. Wait for current
    robot, costmap and LiDAR data. It binds exactly one fresh matching recording

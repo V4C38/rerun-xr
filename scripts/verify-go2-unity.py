@@ -51,18 +51,18 @@ async def main(args):
         config = {'schema':1, 'ar_endpoint':ready['ar_endpoint'], 'rerun_proxy':ready['rerun_proxy'], 'python':str(args.dimos_python), 'same_stack':True, 'application_id':'go2-demo-fixture'}
         contract.write_json(out/'showcase.json', config)
         wsport, statusport = contract.port(), contract.port()
-        host = start([args.server, '--go2-showcase', out/'showcase.json', '--bind', f'127.0.0.1:{wsport}', '--tls', '--status-bind', f'127.0.0.1:{statusport}', '--no-discovery'], 'host.log')
+        host = start([args.server, '--go2-showcase', out/'showcase.json', '--bind', f'127.0.0.1:{wsport}', '--no-pin-relay', '--status-bind', f'127.0.0.1:{statusport}', '--no-discovery'], 'host.log')
         deadline = time.monotonic()+120
         while True:
             if host.poll() is not None:raise RuntimeError('Owned host exited; inspect host.log')
             try:
-                credentials, token, identity, context = await asyncio.to_thread(contract.pinned_qr_credentials, f'http://127.0.0.1:{statusport}', wsport, out)
+                connect_code = await asyncio.to_thread(contract.endpoint_qr, f'http://127.0.0.1:{statusport}', wsport, out)
                 break
             except OSError:
                 if time.monotonic()>deadline:raise TimeoutError('Owned host startup')
                 await asyncio.sleep(.1)
-        unity_env = dict(env, RERUN_XR_GO2_REVIEW_URL=f'wss://127.0.0.1:{wsport}/rerun-xr', RERUN_XR_GO2_REVIEW_TOKEN=token,
-            RERUN_XR_GO2_REVIEW_CODE=credentials, RERUN_XR_GO2_REVIEW_FIXTURE=str(out), RERUN_XR_GO2_REVIEW_CONTROL=str(out), RERUN_XR_GO2_OUTPUT=str(out/'unity'))
+        unity_env = dict(env, RERUN_XR_GO2_REVIEW_URL=f'ws://127.0.0.1:{wsport}/rerun-xr',
+            RERUN_XR_GO2_REVIEW_CODE=connect_code, RERUN_XR_GO2_REVIEW_FIXTURE=str(out), RERUN_XR_GO2_REVIEW_CONTROL=str(out), RERUN_XR_GO2_OUTPUT=str(out/'unity'))
         command = ['scripts/dev','unity','-batchmode','-buildTarget','Android','-burst-disable-compilation','-executeMethod',entry,'-logFile',str(out/'unity.log')]
         result = await asyncio.to_thread(subprocess.run, command, cwd=repo, env=unity_env, timeout=900)
         if result.returncode:raise RuntimeError('Production Unity journey failed; inspect unity/go2-live-verification.json')

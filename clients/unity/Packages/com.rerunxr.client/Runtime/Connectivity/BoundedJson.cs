@@ -49,14 +49,6 @@ namespace RerunXR.Client.Connectivity
     }
     public static class ManualEndpoint
     {
-        public static Uri Parse(string text)
-        {
-            if(text==null||text.Length==0||text.Length>512||Array.Exists(text.ToCharArray(),char.IsControl))throw new ArgumentException("Enter the host IP or name");
-            text=text.Trim();
-            if(text.StartsWith("https://",StringComparison.OrdinalIgnoreCase))text=text.Substring(8);else if(text.StartsWith("wss://",StringComparison.OrdinalIgnoreCase))text=text.Substring(6);
-            if(IPAddress.TryParse(text,out var address))text=address.AddressFamily==System.Net.Sockets.AddressFamily.InterNetworkV6?"["+address+"]":address.ToString();
-            if(!Uri.TryCreate("rerun-locator://"+text,UriKind.Absolute,out var uri)||uri.UserInfo.Length!=0||uri.Query.Length!=0||uri.Fragment.Length!=0||uri.AbsolutePath!=""&&uri.AbsolutePath!="/"||uri.IdnHost.Length==0||uri.IdnHost.Length>253||uri.Port==0||uri.Port>65535)throw new ArgumentException("Enter a host IP or name, with an optional port");
-            return new UriBuilder("https",uri.IdnHost,uri.Port<0?9880:uri.Port,"/").Uri;
-        }
+        public static Uri Parse(string text)=>ConnectionTarget.FromAddress(text).HttpOrigin;
     }
 }

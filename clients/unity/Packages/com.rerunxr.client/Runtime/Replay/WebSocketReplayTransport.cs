@@ -15,20 +15,13 @@ namespace RerunXR.Client.Replay
         int started, disposed;
         public WebSocketState State => socket?.State ?? WebSocketState.None;
 
-        public async Task ConnectAsync(Uri endpoint, Connectivity.ConnectionCredentials? credentials, CancellationToken cancellation)
+        public async Task ConnectAsync(Uri endpoint, CancellationToken cancellation)
         {
             if (Volatile.Read(ref disposed) != 0) throw new ObjectDisposedException(nameof(WebSocketReplayTransport));
             if (Interlocked.CompareExchange(ref started, 1, 0) != 0) throw new InvalidOperationException("Transport already started");
-            if (credentials != null)
-            {
-                var connected = await Connectivity.PinnedWebSocket.ConnectAsync(credentials, cancellation);
-                socket = connected;
-            }
-            else
-            {
-                var connected = new ClientWebSocket(); socket = connected;
-                await connected.ConnectAsync(endpoint, cancellation);
-            }
+            var connected = new ClientWebSocket(); socket = connected;
+            try{using(cancellation.Register(()=>connected.Dispose()))await connected.ConnectAsync(endpoint,cancellation);}
+            catch{connected.Dispose();throw;}
             if (Volatile.Read(ref disposed) != 0)
             {
                 socket?.Dispose();

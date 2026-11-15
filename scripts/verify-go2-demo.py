@@ -7,10 +7,8 @@ Evidence labels simulated native motion and never claims physical stopping.
 """
 from __future__ import annotations
 import argparse
-import base64
 import importlib.util
 import re
-import ssl
 import struct
 import urllib.parse
 import urllib.request
@@ -22,7 +20,6 @@ import json
 import math
 import os
 from pathlib import Path
-import secrets
 import signal
 import socket
 import subprocess
@@ -297,13 +294,11 @@ async def ar_contract(ready, fixture):
             await peer.close()
 
 
-def pinned_qr_credentials(status_origin, tls_port, output=None):
-    """Scan the actual loopback status QR and resolve its production pinned bootstrap."""
+def endpoint_qr(status_origin, ws_port, output=None):
+    """Decode the actual status QR as a direct endpoint; no bootstrap request."""
     import cv2
     import numpy as np
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(status_origin+'/api/status',timeout=5) as response:
-        status=json.load(response)
     with opener.open(status_origin+'/api/qr.svg',timeout=5) as response:
         svg_bytes=response.read()
         svg=ET.fromstring(svg_bytes)
@@ -319,7 +314,7 @@ def pinned_qr_credentials(status_origin, tls_port, output=None):
         cv2.imwrite(str(output/'pairing-qr.png'),pixels)
     # OpenCV can detect a valid production QR but fail decoding at its native
     # 539px raster. The same modules decode at half scale; never change the QR
-    # payload or obtain credentials from the plaintext status response.
+    # payload or obtain an endpoint from the status JSON instead of decoding.
     attempts=[];code=''
     for label,image in [('native',pixels),('half',cv2.resize(pixels,(round(width/2),round(height/2)),interpolation=cv2.INTER_NEAREST))]:
         code,points,_=cv2.QRCodeDetector().detectAndDecode(image)
@@ -330,23 +325,15 @@ def pinned_qr_credentials(status_origin, tls_port, output=None):
         write_json(output/'pairing-qr-scan.json',{'actual_status_svg':True,'same_raster_nearest_neighbor_only':True,
             'svg_sha256':hashlib.sha256(svg_bytes).hexdigest(),'gray_sha256':hashlib.sha256(pixels.tobytes()).hexdigest(),'attempts':attempts})
     assert code.startswith('rerun-xr://'), 'Actual status QR did not decode'
-    compact=urllib.parse.urlparse(code);query=urllib.parse.parse_qs(compact.query)
-    pem=ssl.get_server_certificate(('127.0.0.1',tls_port))
-    fingerprint=hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
-    assert fingerprint==status['identity']['certificate_sha256'],'Local status/TLS identity mismatch'
-    context=ssl.create_default_context(cadata=pem)
-    if compact.path=='/q':
-        raw=base64.urlsafe_b64decode(query['c'][0]+'='*((4-len(query['c'][0])%4)%4)).hex()
-        secure=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPSHandler(context=context))
-        request=urllib.request.Request(f'https://127.0.0.1:{tls_port}/pair/qr',data=json.dumps({'code':raw}).encode(),headers={'Content-Type':'application/json'})
-        with secure.open(request,timeout=5) as response:
-            resolved=json.load(response)['uri']
-    else:
-        resolved=code  # Retained qualified hosts may advertise the original complete QR.
-    parsed=urllib.parse.urlparse(resolved);fields=urllib.parse.parse_qs(parsed.query)
-    assert fields['fp'][0]==fingerprint
-    assert fields['server'][0]==status['identity']['server_id'] and fields['source'][0]==status['identity']['source_id']
-    return resolved,fields['token'][0],status['identity'],context
+    parsed=urllib.parse.urlparse(code)
+    assert parsed.scheme=='rerun-xr' and parsed.hostname=='127.0.0.1' and parsed.port==ws_port
+    assert parsed.path in ('','/') and not parsed.query and not parsed.fragment
+    if output is not None:
+        proof=json.loads((output/'pairing-qr-scan.json').read_text())
+        proof.update({'endpoint_only':True,'bootstrap_requests':0})
+        write_json(output/'pairing-qr-scan.json',proof)
+    return code
+
 
 
 async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cases=()):
@@ -359,19 +346,19 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
     wsport,statusport=port(),port()
     hostlog=(args.output/'host.log').open('w');logs.append(hostlog)
     host=subprocess.Popen([str(args.server),'--go2-showcase',str(config_path),'--bind',f'127.0.0.1:{wsport}',
-        '--tls','--status-bind',f'127.0.0.1:{statusport}','--no-discovery'],cwd=args.repo,env=env,stdout=hostlog,stderr=subprocess.STDOUT,start_new_session=True)
+        '--no-pin-relay','--status-bind',f'127.0.0.1:{statusport}','--no-discovery'],cwd=args.repo,env=env,stdout=hostlog,stderr=subprocess.STDOUT,start_new_session=True)
     children.append(host)
     deadline=time.monotonic()+120
     while True:
         if host.poll() is not None:raise RuntimeError('Final host exited; inspect host.log')
         try:
-            credentials,token,identity,context=await asyncio.to_thread(pinned_qr_credentials,f'http://127.0.0.1:{statusport}',wsport,args.output)
+            connect_code=await asyncio.to_thread(endpoint_qr,f'http://127.0.0.1:{statusport}',wsport,args.output)
             break
         except OSError:
-            if time.monotonic()>deadline:raise TimeoutError('Host TLS/status startup')
+            if time.monotonic()>deadline:raise TimeoutError('Host/status startup')
             await asyncio.sleep(.1)
-    endpoint=f'wss://127.0.0.1:{wsport}/rerun-xr'
-    peer=Peer(await websockets.connect(endpoint,ssl=context,max_size=64*1024*1024),resources=True)
+    endpoint=f'ws://127.0.0.1:{wsport}/rerun-xr'
+    peer=Peer(await websockets.connect(endpoint,max_size=64*1024*1024),resources=True)
     heartbeat=None;camera=None
     request_id=0;send_lock=asyncio.Lock();requested_actions={}
     async def send(action,**fields):
@@ -384,7 +371,7 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
         while True:
             await send('heartbeat');await asyncio.sleep(.25)
     try:
-        await peer.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,'token':token,'host_identity':identity,
+        await peer.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,
                          'ts_client':time.time(),'extensions':['go2_demo','live','selection','multi_view','entity_attachments','retained_placements','paged_replay']})
         hello=await peer.wait(lambda m:m.get('type')=='hello')
         assert 'go2_demo' in hello.get('extensions',[]),'Host failed to negotiate Go2 controls'
@@ -433,8 +420,8 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
             'mesh':mesh_material,'texture':texture_material,'declared_owner_dependency':True,'actual_wire_resources_fetched':True})
         spec=importlib.util.spec_from_file_location('go2_camera_fixture',args.repo/'tests/fixtures/go2-demo/camera.py')
         camera_fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(camera_fixture)
-        camera=Peer(await websockets.connect(f'wss://127.0.0.1:{wsport}/go2-camera',ssl=context,max_size=8192))
-        await camera.send({'type':'go2_camera_hello','token':token,'host_identity':identity,'ticket':state['camera_ticket']})
+        camera=Peer(await websockets.connect(f'ws://127.0.0.1:{wsport}/go2-camera',max_size=8192))
+        await camera.send({'type':'go2_camera_hello','ticket':state['camera_ticket']})
         camera_ready=await camera.wait(lambda m:m.get('type')=='go2_camera_ready')
         capture_id=0
         async def detect(current,*,distance=1.,marker_id=0,reacquisition=None,period=None):
@@ -629,8 +616,8 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
         previous_room=moved_actual[:3,3].copy()
         async def open_fresh_controller(old_actor,old_ticket,expected_goals):
             nonlocal peer,camera,heartbeat
-            peer=Peer(await websockets.connect(endpoint,ssl=context,max_size=64*1024*1024),resources=True)
-            await peer.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,'token':token,'host_identity':identity,
+            peer=Peer(await websockets.connect(endpoint,max_size=64*1024*1024),resources=True)
+            await peer.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,
                 'ts_client':time.time(),'extensions':['go2_demo','live','selection','multi_view','entity_attachments','retained_placements','paged_replay']})
             hello=await peer.wait(lambda m:m.get('type')=='hello')
             assert 'go2_demo' in hello.get('extensions',[])
@@ -638,17 +625,17 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
             await peer.send({'type':'time_request','mode':'follow_live'})
             fresh=await peer.wait(fresh_state(True),timeout=30)
             assert fresh['camera_ticket']!=old_ticket and fresh['backend']['hello']['client_id']!=old_actor
-            invalid=await websockets.connect(f'wss://127.0.0.1:{wsport}/go2-camera',ssl=context,max_size=8192)
+            invalid=await websockets.connect(f'ws://127.0.0.1:{wsport}/go2-camera',max_size=8192)
             try:
-                await invalid.send(json.dumps({'type':'go2_camera_hello','token':token,'host_identity':identity,'ticket':old_ticket}))
+                await invalid.send(json.dumps({'type':'go2_camera_hello','ticket':old_ticket}))
                 try:
                     await asyncio.wait_for(invalid.recv(),5)
                     raise AssertionError('Retired controller camera ticket was accepted')
                 except websockets.exceptions.ConnectionClosed:
                     pass
             finally:await invalid.close()
-            camera=Peer(await websockets.connect(f'wss://127.0.0.1:{wsport}/go2-camera',ssl=context,max_size=8192))
-            await camera.send({'type':'go2_camera_hello','token':token,'host_identity':identity,'ticket':fresh['camera_ticket']})
+            camera=Peer(await websockets.connect(f'ws://127.0.0.1:{wsport}/go2-camera',max_size=8192))
+            await camera.send({'type':'go2_camera_hello','ticket':fresh['camera_ticket']})
             await camera.wait(lambda m:m.get('type')=='go2_camera_ready')
             assert len((await fixture.command('snapshot'))['goals'])==expected_goals,'Reconnect replayed a native goal'
             return fresh
@@ -687,9 +674,9 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
         before=active['stops']
         # An attached viewer has a separate AR identity but owns neither this goal
         # nor its lease. Its ordinary XR teardown must never become a global Stop.
-        passive=Peer(await websockets.connect(endpoint,ssl=context,max_size=64*1024*1024))
+        passive=Peer(await websockets.connect(endpoint,max_size=64*1024*1024))
         try:
-            await passive.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,'token':token,'host_identity':identity,
+            await passive.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,
                 'ts_client':time.time(),'extensions':['go2_demo','live','multi_view','entity_attachments']})
             passive_hello=await passive.wait(lambda m:m.get('type')=='hello')
             assert 'go2_demo' in passive_hello.get('extensions',[])
@@ -822,7 +809,7 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
 
         # Exercise non-explicit retirement through the actual host lifecycle,
         # including a planning lease beside somebody else's confirmed motion.
-        auxiliary=Peer(await websockets.connect(endpoint,ssl=context,max_size=64*1024*1024))
+        auxiliary=Peer(await websockets.connect(endpoint,max_size=64*1024*1024))
         external=None;auxiliary_id=0
         async def auxiliary_send(action,**fields):
             nonlocal auxiliary_id
@@ -844,7 +831,7 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
             assert len(observed['goals'])==len(expected['goals']) and observed['goals'][-1]['ts']==expected['goals'][-1]['ts'],f'{label} replaced/replayed native motion'
             return observed
         try:
-            await auxiliary.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,'token':token,'host_identity':identity,
+            await auxiliary.send({'type':'hello_request','protocol':'rerun-xr/1','max_minor':1,
                 'ts_client':time.time(),'extensions':['go2_demo','live','selection','multi_view','entity_attachments','retained_placements','paged_replay']})
             await auxiliary.wait(lambda m:m.get('type')=='hello')
             await auxiliary.send({'type':'time_request','mode':'follow_live'})
@@ -1005,8 +992,8 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
             write_json(args.output/'lifecycle-trace.json',{'auxiliary_transitions':auxiliary.diagnostics})
             await auxiliary.close()
             if external:await external.close()
-        cases=['sdk032_proxy_to_final_host_live_mesh_source','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer','live_lidar_immutable_point_resources_advance','showcase_exposes_lidar_hidden_by_normal_desktop_blueprint','production_tls_qr_bootstrap_pinned_identity',
-               'host_rejects_stale_confirmation','camera_authenticated_worker_actual_tag_raster','bounded_pose_stream_skew_preserves_binding_and_terminal_outcome',
+        cases=['sdk032_proxy_to_final_host_live_mesh_source','live_costmap_texture_dependency_matches_installed_dimos_occupancy_producer','live_lidar_immutable_point_resources_advance','showcase_exposes_lidar_hidden_by_normal_desktop_blueprint','production_plain_qr_direct_connection',
+               'host_rejects_stale_confirmation','camera_session_worker_actual_tag_raster','bounded_pose_stream_skew_preserves_binding_and_terminal_outcome',
                'stationary_outline_room_anchor_under_camera_motion','continuous_stationary_camera_qualification_has_no_window_flicker','missing_marker_explicit_miss',
                'source_bound_candidate_cancel_no_goal','actual_module_completed_bulk_asset_retransmission_is_idempotent','host_confirm_exactly_once_native_effective_destination','authoritative_effective_route_endpoint_preserved',
                'completion_requires_new_capture_generation','room_robot_pose_changes_with_native_motion','fresh_post_completion_reacquisition','workspace_hide_reaches_native_stop','abrupt_main_xr_loss_stops_active_native_motion_with_camera_and_monitor_retained','passive_xr_viewer_disconnect_does_not_stop_foreign_owned_goal','new_xr_controller_after_owner_loss_never_replays_goal','workspace_hide_while_executing_stops_motion_and_requires_fresh_reacquisition',
@@ -1021,8 +1008,8 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
         if not args.provisional:cases.append('owned_detector_crash_recovers_without_replaying_goal_or_draft')
         if args.cycles>5:cases.append('fresh_controller_reconnect_retires_camera_ticket_and_never_replays_goal')
         if args.unity_entry or args.review:
-            unity_env=dict(env,RERUN_XR_GO2_REVIEW_URL=endpoint,RERUN_XR_GO2_REVIEW_TOKEN=token,
-                RERUN_XR_GO2_REVIEW_CODE=credentials,RERUN_XR_GO2_REVIEW_FIXTURE=str(args.output),
+            unity_env=dict(env,RERUN_XR_GO2_REVIEW_URL=endpoint,
+                RERUN_XR_GO2_REVIEW_CODE=connect_code,RERUN_XR_GO2_REVIEW_FIXTURE=str(args.output),
                 RERUN_XR_GO2_REVIEW_CONTROL=str(args.output),RERUN_XR_GO2_OUTPUT=str(args.output/'unity'))
             # The direct contract controller is no longer active during actual production Unity input.
             await camera.close();camera=None
@@ -1063,7 +1050,7 @@ async def host_contract(args, ready, fixture, env, children, logs, actual_ar_cas
             if isinstance(value,dict):
                 return {k:('<redacted>' if k in {'token','bulk_token','camera_ticket','resume_token','lease_id'} else redact(v)) for k,v in value.items()}
             if isinstance(value,list):return [redact(v) for v in value]
-            if isinstance(value,str):return value.replace(token,'<redacted>').replace(credentials,'<redacted>')
+            if isinstance(value,str):return value
             return value
         diagnostic=[redact(frame) for _,frame in peer.messages if frame.get('type') in {'go2_state','go2_result','error'}][-12:]
         transitions=[]
@@ -1088,7 +1075,7 @@ async def main(args):
     args.output=args.output.absolute();args.output.mkdir(parents=True,exist_ok=True)
     if (args.output/'fixture-ready.json').exists():raise ValueError('Use a fresh evidence output directory')
     env={k:v for k,v in os.environ.items() if k not in {'ROBOT_IP','ROBOT_IPS','CAN_PORT','REPLAY','REPLAY_DB','SIMULATION','DIMOS_AR_SIMULATION','PYTHONPATH'}}
-    env.update(PYTHONUNBUFFERED='1',RERUN_XR_TOKEN=secrets.token_urlsafe(32))
+    env['PYTHONUNBUFFERED']='1'
     spec=importlib.util.spec_from_file_location('qualified_native_build',args.repo/'scripts/qualified-native-build.py')
     native_identity=importlib.util.module_from_spec(spec);spec.loader.exec_module(native_identity)
     native_inputs=native_identity.source_inputs(args.repo)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Exercise installed host executables with no global install or external service."""
-import argparse,asyncio,hashlib,json,os,secrets,socket,struct,subprocess,tempfile,time,urllib.request,wave
+import argparse,asyncio,hashlib,json,os,socket,struct,subprocess,tempfile,time,urllib.request,wave
 from pathlib import Path
 import websockets
 async def check(binary:Path,output:Path,go2_python=None,build_receipt=None):
@@ -40,9 +40,9 @@ async def check(binary:Path,output:Path,go2_python=None,build_receipt=None):
   audio_env['RERUN_XR_AUDIO_WORKER']='relative-worker'
   relative=json.loads(subprocess.check_output([str(binary),'--doctor'],env=audio_env,text=True,timeout=5));assert not relative['audio']['available'],'Relative override must not discover an installed/PATH worker'
  with socket.socket()as reserved:reserved.bind(('127.0.0.1',0));port=reserved.getsockname()[1]
- token=secrets.token_urlsafe(32);env=dict(missing_env,RERUN_XR_TOKEN=token);log=output.with_suffix('.server.log');output.parent.mkdir(parents=True,exist_ok=True)
+ env=dict(missing_env);env.pop('RERUN_XR_TOKEN',None);log=output.with_suffix('.server.log');output.parent.mkdir(parents=True,exist_ok=True)
  with log.open('w')as stream:
-  process=subprocess.Popen([str(binary),'--fixture','--bind',f'127.0.0.1:{port}'],env=env,stdout=stream,stderr=subprocess.STDOUT)
+  process=subprocess.Popen([str(binary),'--fixture','--bind',f'127.0.0.1:{port}','--status-bind','127.0.0.1:0','--no-discovery','--no-pin-relay'],env=env,stdout=stream,stderr=subprocess.STDOUT)
   try:
    deadline=time.monotonic()+120
    while True:
@@ -54,9 +54,9 @@ async def check(binary:Path,output:Path,go2_python=None,build_receipt=None):
    uri=f'ws://127.0.0.1:{port}/ws'
    async with websockets.connect(uri,max_size=2*1024*1024)as client:
     await client.send(json.dumps(dict(type='hello_request',protocol='rerun-xr/1',token='wrong',ts_client=0))+'\n')
-    denied=json.loads(await asyncio.wait_for(client.recv(),15));assert denied['type']=='error'and denied.get('code')=='unauthorized',denied
+    admitted=json.loads(await asyncio.wait_for(client.recv(),15));assert admitted['type']=='hello',admitted
    async with websockets.connect(uri,max_size=2*1024*1024)as client:
-    await client.send(json.dumps(dict(type='hello_request',protocol='rerun-xr/1',token=token,ts_client=0,max_minor=1,extensions=[]))+'\n')
+    await client.send(json.dumps(dict(type='hello_request',protocol='rerun-xr/1',ts_client=0,max_minor=1,extensions=[]))+'\n')
     scene=None;hello=None
     for _ in range(32):
      message=json.loads(await asyncio.wait_for(client.recv(),20));assert message['type']!='error',message
@@ -69,7 +69,7 @@ async def check(binary:Path,output:Path,go2_python=None,build_receipt=None):
      if isinstance(frame,bytes):break
      message=json.loads(frame);assert message['type']!='error',message
     assert len(frame)>24,'Installed binary payload was truncated'
-   result=dict(result='passed',audio_worker_decode_frames=48000,audio_worker_pcm_sha256=worker_decode_sha256,audio_worker_fixture_synthetic=True,audio_worker_version_identity=True,audio_worker_probe_deadline=True,binary=str(binary),version=version,protocol='rerun-xr/1',ffmpeg_optional_missing=True,invalid_ffmpeg_override_explicit=True,ffmpeg_probe_deadline=True,unset_path_ignores_working_directory=True,health=True,wrong_token_rejected=True,authenticated_scene_entities=len(scene['entities']),binary_resource_bytes=len(frame),hardware_verified=False)
+   result=dict(result='passed',audio_worker_decode_frames=48000,audio_worker_pcm_sha256=worker_decode_sha256,audio_worker_fixture_synthetic=True,audio_worker_version_identity=True,audio_worker_probe_deadline=True,binary=str(binary),version=version,protocol='rerun-xr/1',ffmpeg_optional_missing=True,invalid_ffmpeg_override_explicit=True,ffmpeg_probe_deadline=True,unset_path_ignores_working_directory=True,health=True,obsolete_auth_fields_ignored=True,unauthenticated_connection_accepted=True,scene_entities=len(scene['entities']),binary_resource_bytes=len(frame),hardware_verified=False)
    if go2_python is not None:
     # The ordinary fixture has finished; do not keep a second host resident during the optional showcase proof.
     process.terminate();await asyncio.to_thread(process.wait,10)
@@ -81,11 +81,11 @@ async def check(binary:Path,output:Path,go2_python=None,build_receipt=None):
      doctor=json.loads(subprocess.check_output([str(binary),'--doctor','--go2-showcase',str(config)],text=True,timeout=45))
      showcase=doctor['go2_showcase'];assert showcase['available'] is True and showcase['detector']['type']=='ready',showcase
      assert showcase['detector']['version']==1 and showcase['detector']['dictionary']=='DICT_APRILTAG_36h11' and showcase['detector']['marker_id']==0 and showcase['detector']['size_m']==.056
-    # Exercise the installed host's real TLS/camera lane and embedded subprocess, never a source-only Python detector.
+    # Exercise the installed host's plain camera lane and embedded subprocess, never a source-only Python detector.
     golden=output.with_name(output.stem+'-go2')
     subprocess.run([str(go2_python),str(Path(__file__).with_name('verify-go2-demo.py')),'--dimos-python',str(go2_python),'--server',str(binary),'--cycles','1','--output',str(golden)]+(['--build-receipt',str(build_receipt)] if build_receipt else []),check=True,timeout=240)
     proof=json.loads((golden/'verification.json').read_text());assert proof['result']=='passed' and proof['host_tested'] and proof['cycles']==1,proof
-    required={'camera_authenticated_worker_actual_tag_raster','host_confirm_exactly_once_native_effective_destination','fresh_post_completion_reacquisition'}
+    required={'camera_session_worker_actual_tag_raster','host_confirm_exactly_once_native_effective_destination','fresh_post_completion_reacquisition'}
     assert required<=set(proof['cases']),'Installed Go2 worker journey incomplete'
     result['go2_showcase']=dict(result='passed',python=str(go2_python),python_bundled=False,detector_protocol=1,profile_hash=showcase['detector']['profile_hash'],doctor_without_robot=True,installed_embedded_worker_actual_frame_roundtrip=True,golden_evidence=str(golden/'verification.json'),golden_evidence_sha256=hashlib.sha256((golden/'verification.json').read_bytes()).hexdigest())
    output.write_text(json.dumps(result,indent=2)+'\n');print(json.dumps(result,indent=2));return result

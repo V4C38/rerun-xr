@@ -48,11 +48,6 @@ async fn run(mut ws: WebSocket, app: App) -> Result<()> {
     ensure!(text.len() <= MAX_HEADER, "Camera hello oversized");
     let hello: Value = serde_json::from_str(&text)?;
     ensure!(hello["type"] == "go2_camera_hello", "Camera hello required");
-    let token = hello["token"].as_str().context("Camera token missing")?;
-    ensure!(
-        rerun_xr_connectivity::session::authorize(token, hello.get("host_identity"), &app.token),
-        "Unauthorized camera attachment"
-    );
     let service = app
         .adapters
         .go2
@@ -65,7 +60,7 @@ async fn run(mut ws: WebSocket, app: App) -> Result<()> {
             .context("Camera attachment ticket missing")?,
     )?;
     let owner = &attachment.state;
-    rerun_xr_connectivity::session::authenticated("Go2 camera attachment")?;
+    rerun_xr_connectivity::session::connected("Go2 camera attachment")?;
     send(&mut ws,json!({"type":"go2_camera_ready","version":1,"max_header_bytes":MAX_HEADER,"max_pixels":MAX_PIXELS,"detector":service.detector_ready,"detector_status":service.detector_status()})).await?;
     let mut previous_capture = 0;
     let mut last_frame = Instant::now() - Duration::from_secs(1);

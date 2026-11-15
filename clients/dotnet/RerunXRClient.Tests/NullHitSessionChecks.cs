@@ -27,7 +27,7 @@ internal static class NullHitSessionChecks
             }
             await done.Task.WaitAsync(deadline.Token);
         });
-        using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"test",deadline.Token);await session.ReceiveAsync(deadline.Token);
+        using var session=new RerunXRSession();await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"test",deadline.Token);await session.ReceiveAsync(deadline.Token);
         int events=0;session.SelectionReceived+=value=>events++;
         await session.InspectAsync(1,new PresentationKey(2,3),"/shared",25,deadline.Token);await session.ReceiveAsync(deadline.Token);
         var valid=session.Selection;if(valid==null||valid.Hit!=null||valid.RequestId!=1||events!=1)throw new Exception("Real session rejected explicit null inspection hit");

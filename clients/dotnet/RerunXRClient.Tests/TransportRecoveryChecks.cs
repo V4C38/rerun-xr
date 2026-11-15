@@ -20,7 +20,7 @@ static class TransportRecoveryChecks
             policy.Cancel();await work;int count=policy.Attempts;await Task.Delay(40);Need(policy.Attempts==count&&policy.Phase==RecoveryPhase.Stopped,"cancel scheduled another attempt");
         }
         foreach(var failure in new Exception[]{new System.IO.InvalidDataException("bad codec"),new System.Security.Authentication.AuthenticationException("changed certificate")}) {
-            using var policy=new TransportRecovery(Options());await policy.RunAsync(_=>Task.FromException(failure));Need(policy.Phase==RecoveryPhase.TrustRequired&&policy.Attempts==1&&!policy.CanRetry,"malformed/untrusted peer retried");
+            using var policy=new TransportRecovery(Options());await policy.RunAsync(_=>Task.FromException(failure));Need(policy.Phase==RecoveryPhase.ConnectionFailed&&policy.Attempts==1&&!policy.CanRetry,"invalid peer retried");
         }
         using(var policy=new TransportRecovery(Options())) {
             RecoveryAttempt? stale=null;var entered=new TaskCompletionSource<bool>();
@@ -77,7 +77,7 @@ static class TransportRecoveryChecks
             });
             using var recovery=new TransportRecovery(Options());await recovery.RunAsync(async attempt=>{
                 using var session=new RerunXRSession();attempt.RequireSourceRestore();var source=new SourceResume(new ReplayResumePoint("original","frame",19,"paused",1));
-                await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"not-persisted",attempt.Cancellation);
+                await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"not-persisted",attempt.Cancellation);
                 for(;;){var type=await session.ReceiveAsync(attempt.Cancellation);if(type=="hello")attempt.HelloReceived();await source.ObserveAsync(session,type,attempt.Cancellation);}
             },deadline.Token);await host;
             Need(recovery.Phase==RecoveryPhase.SourceUnavailable&&recovery.Attempts==1,"missing original/history was silently replaced or retried");
@@ -97,7 +97,7 @@ static class TransportRecoveryChecks
             await Task.Delay(30,deadline.Token);await Send(ws,JObject.Parse("{type:'time',timeline:'frame',t:19,mode:'playing',speed:0.5,ts_server:0}"),deadline.Token);
             try{await Read(ws,deadline.Token);}catch(WebSocketException){}
         });
-        using var session=new RerunXRSession();var source=new SourceResume(new ReplayResumePoint("original","frame",19,"playing",.5));await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"memory-only",deadline.Token);
+        using var session=new RerunXRSession();var source=new SourceResume(new ReplayResumePoint("original","frame",19,"playing",.5));await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"memory-only",deadline.Token);
         while(!source.Completed){var type=await session.ReceiveAsync(deadline.Token);await source.ObserveAsync(session,type,deadline.Token);if(source.SceneAccepted&&!source.Completed){await source.FinishAsync(session,deadline.Token);if(type=="scene")Need(!source.Completed,"send completion was confused with authoritative playback acknowledgment");}}
         session.Dispose();await host;
     }
@@ -119,8 +119,8 @@ static class TransportRecoveryChecks
             for(int connection=0;connection<3;connection++) {
 
                 using var socket=(await(await listener.GetContextAsync()).AcceptWebSocketAsync(null)).WebSocket;
+                if(connection==0) {try{Need((string?)(await Read(socket,deadline.Token))?["type"]=="hello_request","missing original hello");await Read(socket,deadline.Token);}catch(WebSocketException){}continue;}
                 Need((string?)(await Read(socket,deadline.Token))?["type"]=="hello_request","missing original hello");
-                if(connection==0) {try{await Read(socket,deadline.Token);}catch(WebSocketException){}continue;}
                 await Send(socket,JObject.Parse("{type:'hello',minor:1,extensions:[],time_sync:{ts_client:0,ts_server:0}}"),deadline.Token);
                 await Send(socket,new JObject{["type"]="recordings",["recordings"]=new JArray(new JObject{["store_id"]=original,["name"]="Original",["source"]="file",["state"]="ready"},new JObject{["store_id"]="recording/other-namespace/original-id",["name"]="Do not choose by UUID suffix",["source"]="file",["state"]="ready"})},deadline.Token);
                 var choice=await Read(socket,deadline.Token);Need((string?)choice?["type"]=="recording_request"&&(string?)choice?["store_id"]==original,"resume changed original StoreID");requests++;
@@ -138,7 +138,7 @@ static class TransportRecoveryChecks
             int simultaneous=Interlocked.Increment(ref active);maximum=Math.Max(maximum,simultaneous);
             using var session=new RerunXRSession();var resume=new SourceResume(point);attempt.RequireSourceRestore();
             try {
-                await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/"),"memory-only-regression",attempt.Cancellation);attempt.TransportConnected();
+                await session.ConnectAsync(new Uri($"ws://127.0.0.1:{port}/rerun-xr"),"memory-only-regression",attempt.Cancellation);attempt.TransportConnected();
                 while(attempt.IsCurrent) {
                     var receive=session.ReceiveAsync(attempt.Cancellation);
                     if(await Task.WhenAny(receive,host)==host)await host;

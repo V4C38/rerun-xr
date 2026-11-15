@@ -42,15 +42,13 @@ namespace RerunXR.Client
         readonly Dictionary<ulong,double> deferredBlobs=new Dictionary<ulong,double>();
         int disposed;
         readonly CancellationTokenSource connectionLifetime=new CancellationTokenSource();
-        Connectivity.ConnectionCredentials? verifiedConnection;
-        public Connectivity.ConnectionCredentials? VerifiedConnection=>verifiedConnection;
+        public Connectivity.ConnectionTarget? Target {get;private set;}
         string clientDevice="local_development";
         public string ClientDevice{get=>clientDevice;set{BeforeConnection();if(string.IsNullOrEmpty(value)||Encoding.UTF8.GetByteCount(value)>64||value.Any(char.IsControl))throw new ArgumentException("Invalid client device name");clientDevice=value;}}
-        public async Task ConnectAsync(Connectivity.ConnectionCredentials credentials,CancellationToken cancellation)
+        public Task ConnectAsync(Connectivity.ConnectionTarget target,CancellationToken cancellation)
         {
-            if(credentials==null)throw new ArgumentNullException(nameof(credentials));
-            BeforeConnection();credentials=await credentials.ResolveBootstrapAsync(cancellation);BeforeConnection();verifiedConnection=credentials;
-            await ConnectAsync(credentials.Endpoint,credentials.Token,cancellation);
+            if(target==null)throw new ArgumentNullException(nameof(target));
+            return ConnectAsync(target.Endpoint,"",cancellation);
         }
         bool enableTypedDepth=true;
         /// <summary>Set before connecting to explicitly exercise legacy U16 depth peers/fixtures.</summary>
@@ -208,19 +206,16 @@ namespace RerunXR.Client
             try {await Writeback.StopAsync(cancellation);}catch(Exception error)when(error is OperationCanceledException||error is InvalidOperationException||error is IOException){}
         }
         readonly long blobBudget;
-        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { this.blobBudget=blobBudget;Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Go2Demo=new Go2DemoSession(SendAsync,()=>Now);Links=new LinkCommands(SendAsync); }
+        public RerunXRSession(long blobBudget = 256 * 1024 * 1024) { connectionLifetime.Token.Register(()=>hostTransport.Dispose());this.blobBudget=blobBudget;Blobs = new BlobCache(blobBudget);Writeback=new WritebackCommands(SendAsync);Go2Demo=new Go2DemoSession(SendAsync,()=>Now);Links=new LinkCommands(SendAsync); }
         public async Task ConnectAsync(Uri endpoint, string token, CancellationToken cancellation)
         {
-            if (endpoint.Scheme != "ws" && endpoint.Scheme != "wss") throw new ArgumentException("Expected WebSocket URI");
-            if(endpoint.UserInfo.Length!=0||endpoint.Query.Length!=0||endpoint.Fragment.Length!=0)throw new ArgumentException("WebSocket credentials must be sent in the authenticated hello");
-            if(endpoint.Scheme=="ws"&&!endpoint.IsLoopback)throw new ArgumentException("Remote hosts require secure pairing or a verified QR code");
-            if(verifiedConnection!=null&&(endpoint!=verifiedConnection.Endpoint||!Connectivity.ConnectionCredentials.ConstantEqual(token,verifiedConnection.Token)))throw new ArgumentException("Connection does not match the paired host");
+            Target=new Connectivity.ConnectionTarget(endpoint);
             cacheOrigin = endpoint.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
-            BeforeConnection();connectionStarted=true;SourceGeneration++;
+            BeforeConnection();connectionStarted=true;SourceGeneration++;connectionLifetime.CancelAfter(TimeSpan.FromSeconds(10));
             using var connecting=CancellationTokenSource.CreateLinkedTokenSource(cancellation,connectionLifetime.Token);
-            await hostTransport.ConnectAsync(endpoint, verifiedConnection, connecting.Token);
+            await hostTransport.ConnectAsync(endpoint, connecting.Token);
             if(Volatile.Read(ref disposed)!=0){hostTransport.Dispose();throw new ObjectDisposedException(nameof(RerunXRSession));}
-            await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, token, host_identity=verifiedConnection==null?null:new {server_id=verifiedConnection.ServerId,source_id=verifiedConnection.SourceId,certificate_sha256=verifiedConnection.CertificateSha256}, ts_client = Now,
+            await SendAsync(new { type = "hello_request", protocol = Protocol, max_minor = 1, ts_client = Now,
                 client = new { device = ClientDevice, app_version = "0.1.0", renderer = "unity" },
                 extensions = new[] { "go2_demo", "network_budget", "geo_maps", "retained_placements", "state_timelines", "bar_charts", "component_mappings", "entity_attachments", "multi_view", "table_panels", "graph_panels", "tensor_slices", "recorded_blueprint", "metadata_chunks", "timeline_density", "paged_replay", "replay_prefetch", "live", "instance_poses", "capsule_dimensions", "transform_axes", "line_radii", "arrow_radii", "instance_picking", "rich_series" }.Concat(EnableZstd?new[]{"zstd"}:Array.Empty<string>()).Concat(EnableAudio?new[]{"audio_pcm"}:Array.Empty<string>()).Concat(EnableSelection?new[]{"selection"}:Array.Empty<string>()).Concat(EnableSplats?new[]{"splats"}:Array.Empty<string>()).Concat(EnableVolumes?new[]{"volumes","volume_f16"}:Array.Empty<string>()).Concat(EnableTypedDepth?new[]{"typed_depth"}:Array.Empty<string>()).Concat(videoDecoderCodecs.Length>0?new[]{"video_streams"}:Array.Empty<string>()).ToArray(), rates = new { points = 10 }, min_rates = 1, budgets = new { max_bitrate_mbps=MaxBitrateMbps, max_points = MaxPoints,max_video_streams=maxVideoStreams,max_video_px=maxVideoPixels, max_splats=MaxSplats,max_splat_sh_degree=MaxSplatShDegree,max_splat_gpu_bytes=MaxSplatGpuBytes,max_volume_voxels=MaxVolumeVoxels,max_volume_edge=MaxVolumeEdge,max_volume_gpu_bytes=MaxVolumeGpuBytes,volume_storage_bytes_per_voxel=VolumeStorageBytesPerVoxel }, decoders = videoDecoderCodecs }, cancellation);
         }
@@ -501,7 +496,8 @@ namespace RerunXR.Client
                 case "capabilities":
                     if(message["capabilities"] is JObject changes){if(changes["writeback"] is JObject robot)Writeback.Configure(robot);if(changes["viewer_sync"] is JObject link)Links.Configure(link);}break;
                 case "hello":
-                    verifiedConnection?.ValidateHello(message);
+
+                    connectionLifetime.CancelAfter(Timeout.InfiniteTimeSpan);
                     Hello = message;
                     Go2Demo.Negotiate(message);Writeback.Configure(message["capabilities"]?["writeback"] as JObject);Links.Configure(message["capabilities"]?["viewer_sync"] as JObject);
                     var sync = message["time_sync"] ?? throw new InvalidDataException("Missing clock sync");

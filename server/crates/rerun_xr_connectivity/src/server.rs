@@ -1,11 +1,11 @@
 //! Listener orchestration shared by ordinary-file, paged and live hosts.
 use crate::{
-    credentials::{RunCredentials, Token},
+    credentials::RunIdentity,
     discovery::Advertisement,
     host::Host,
     relay::RelayClient,
     session::SessionGate,
-    transport::{self, BoundServer, TlsMaterial},
+    transport::{self, BoundServer},
 };
 use anyhow::{Context, Result, ensure};
 use axum::{Extension, Router};
@@ -18,26 +18,23 @@ use tokio_util::sync::CancellationToken;
 
 pub struct Config {
     pub bind: SocketAddr,
-    pub force_tls: bool,
     pub status_bind: SocketAddr,
     pub advertise_host: Option<String>,
     pub name: String,
     pub source_name: Option<String>,
     pub source_origin: String,
-    pub token: Option<String>,
     pub discovery: bool,
     pub relay: Option<url::Url>,
 }
 pub struct Binding {
     pub gate: SessionGate,
-    pub token: Token,
 }
 pub struct Server {
     pub address: SocketAddr,
     pub status_address: Option<SocketAddr>,
     pub advertised_host: String,
     pub gate: SessionGate,
-    secure: Option<BoundServer>,
+    listener: Option<BoundServer>,
     status: Option<BoundServer>,
     relay: Option<JoinHandle<()>>,
     advertisement: Option<Advertisement>,
@@ -73,15 +70,6 @@ impl Server {
             !config.source_origin.is_empty() && config.source_origin.len() <= 4096,
             "Invalid source origin"
         );
-        let secure = config.force_tls || !config.bind.ip().is_loopback();
-        ensure!(
-            secure || config.token.is_some(),
-            "Plain loopback compatibility requires RERUN_XR_TOKEN; use --tls for the pairing status page"
-        );
-        ensure!(
-            secure || config.relay.is_none(),
-            "PIN relay registration requires TLS"
-        );
         let listener = TcpListener::bind(config.bind)
             .await
             .context("RerunXR port is unavailable")?;
@@ -95,43 +83,18 @@ impl Server {
             advertised.is_ascii(),
             "Use an ASCII DNS name or an IP literal for --advertise-host"
         );
-        let certificate_host = advertised
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_string();
         let cancel = CancellationToken::new();
-        let tls = if secure {
-            Some(TlsMaterial::generate(vec![
-                certificate_host,
-                "localhost".into(),
-                "127.0.0.1".into(),
-            ])?)
-        } else {
-            None
-        };
-        let local = if secure {
-            Some(
-                TcpListener::bind(config.status_bind)
-                    .await
-                    .context("Local status port is unavailable; choose --status-bind")?,
-            )
-        } else {
-            None
-        };
-        let status_address = local.as_ref().map(TcpListener::local_addr).transpose()?;
-        let host = if let Some(tls) = &tls {
-            let run =
-                RunCredentials::new(&config.source_origin, &tls.leaf_der, config.token.clone())?;
-            Some(Host::new(
-                run,
-                config.name.clone(),
-                &advertised,
-                address.port(),
-                status_address.context("Missing status listener")?.port(),
-            )?)
-        } else {
-            None
-        };
+        let local = TcpListener::bind(config.status_bind)
+            .await
+            .context("Local status port unavailable")?;
+        let status_address = Some(local.local_addr()?);
+        let host = Some(Host::new(
+            RunIdentity::new(&config.source_origin)?,
+            config.name.clone(),
+            &advertised,
+            address.port(),
+            local.local_addr()?.port(),
+        )?);
         if let Some(host) = &host {
             let mode = if config.source_origin.starts_with("proxy:")
                 || config.source_origin.starts_with("ingress:")
@@ -142,7 +105,7 @@ impl Server {
             };
             host.status().update_source(
                 vec![crate::status::Source {
-                    source_id: host.credentials().identity.source_id.clone(),
+                    source_id: host.run().identity.source_id.clone(),
                     name: config
                         .source_name
                         .unwrap_or_else(|| "Recording source".into()),
@@ -153,28 +116,16 @@ impl Server {
                 crate::status::Memory::default(),
             )?;
         }
-        let token = if let Some(host) = &host {
-            host.credentials().token().clone()
-        } else {
-            match config.token {
-                Some(token) => Token::new(token)?,
-                None => Token::new(crate::credentials::random_hex::<32>()?)?,
-            }
-        };
         let gate = SessionGate::new(host.clone(), cancel.clone());
-        let app = router(Binding {
-            gate: gate.clone(),
-            token,
-        })
-        .layer(Extension(gate.clone()));
+        let app = router(Binding { gate: gate.clone() }).layer(Extension(gate.clone()));
         let app = if let Some(host) = &host {
             app.merge(host.remote_router())
         } else {
             app
         };
-        let remote = transport::serve(listener, app, tls.as_ref(), cancel.clone(), 16).await?;
-        let status = if let (Some(local), Some(host)) = (local, host.as_ref()) {
-            Some(transport::serve(local, host.status_router(), None, cancel.clone(), 4).await?)
+        let remote = transport::serve(listener, app, cancel.clone(), 16).await?;
+        let status = if let Some(host) = host.as_ref() {
+            Some(transport::serve(local, host.status_router(), cancel.clone(), 4).await?)
         } else {
             None
         };
@@ -190,7 +141,7 @@ impl Server {
                     Vec::new()
                 };
                 match Advertisement::publish(
-                    &host.credentials().identity,
+                    &host.run().identity,
                     &config.name,
                     address.port(),
                     &addresses,
@@ -206,13 +157,20 @@ impl Server {
                 ));
             }
             if let Some(url) = config.relay {
-                let ip = advertised.parse::<IpAddr>().context(
-                    "Relay registration requires --advertise-host with a LAN IP literal",
-                )?;
-                let client = RelayClient::new(url, false)?;
-                relay = Some(client.start(host.clone(), ip, address.port(), cancel.clone()));
+                match advertised.parse::<IpAddr>() {
+                    Ok(ip) if !ip.is_loopback() => {
+                        let client = RelayClient::new(url, false)?;
+                        relay =
+                            Some(client.start(host.clone(), ip, address.port(), cancel.clone()));
+                    }
+                    _ => host.relay_reason(Some(
+                        "PIN needs a LAN IP address. Scan QR or enter the address.".into(),
+                    )),
+                }
             } else {
-                host.relay_reason(Some("Public PIN lookup is disabled. Enter this host's IP and local PIN, or scan the QR code.".into()));
+                host.relay_reason(Some(
+                    "PIN lookup is unavailable. Scan QR or enter the address.".into(),
+                ));
             }
         }
         Ok(Self {
@@ -220,7 +178,7 @@ impl Server {
             status_address,
             advertised_host: advertised,
             gate,
-            secure: Some(remote),
+            listener: Some(remote),
             status,
             relay,
             advertisement,
@@ -231,7 +189,7 @@ impl Server {
     pub async fn stop(mut self) -> Result<()> {
         self.cancel.cancel();
         self.advertisement.take();
-        let remote = self.secure.take();
+        let remote = self.listener.take();
         let local = self.status.take();
         let mut relay = self.relay.take();
         let gate = self.gate.clone();

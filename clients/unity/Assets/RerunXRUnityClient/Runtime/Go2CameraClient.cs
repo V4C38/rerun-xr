@@ -62,7 +62,7 @@ namespace RerunXR.Presentation
             bool eligible=RefreshCaptureFence();
             if(capture!=null)capture.SamplingEnabled=eligible&&uploadPacer.CanSubmit(Time.realtimeSinceStartupAsDouble);
             if(paused||!focused)return;
-            if(demo==null||!demo.Enabled||session.VerifiedConnection==null||string.IsNullOrEmpty(demo.CameraTicket))
+            if(demo==null||!demo.Enabled||session.Target==null||string.IsNullOrEmpty(demo.CameraTicket))
             {if(socket!=null||connecting||capture?.IsPlaying==true)Close();return;}
             if(ticket!=demo.CameraTicket||source!=demo.SourceGeneration)
             {Close();ticket=demo.CameraTicket;source=demo.SourceGeneration;retryAt=0;}
@@ -82,12 +82,16 @@ namespace RerunXR.Presentation
             lifetime=new CancellationTokenSource();var token=lifetime.Token;
             try
             {
-                var credentials=session.VerifiedConnection;
-                if(credentials==null||session.Go2Demo.CameraPath!="/go2-camera")throw new InvalidDataException("Camera endpoint differs from paired host");
-                var connected=await PinnedWebSocket.ConnectAsync(credentials,token,"/go2-camera");
+                var credentials=session.Target;
+                if(credentials==null||session.Go2Demo.CameraPath!="/go2-camera")throw new InvalidDataException("Camera endpoint differs from connected host");
+                var connected=new ClientWebSocket();
+                using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(token)){
+                    deadline.CancelAfter(TimeSpan.FromSeconds(10));
+                    try{using(deadline.Token.Register(()=>connected.Dispose()))await connected.ConnectAsync(new UriBuilder("ws",credentials.Endpoint.IdnHost,credentials.Endpoint.Port,"/go2-camera").Uri,deadline.Token);}
+                    catch{connected.Dispose();throw;}
+                }
                 if(generation!=connectionGeneration){connected.Dispose();return;}socket=connected;
-                var hello=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new{type="go2_camera_hello",token=credentials.Token,
-                    host_identity=new{server_id=credentials.ServerId,source_id=credentials.SourceId,certificate_sha256=credentials.CertificateSha256},ticket}));
+                var hello=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(new{type="go2_camera_hello",ticket}));
                 await socket.SendAsync(new ArraySegment<byte>(hello),WebSocketMessageType.Text,true,token);
                 connecting=false;statusCode="Finding stationary Go2";
                 await Receive(generation,connected,token);

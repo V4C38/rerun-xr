@@ -62,7 +62,8 @@ namespace RerunXR.Presentation
             if(eyeFrame==Time.frameCount){ray=eyeCached;return eyeValid;}
             eyeFrame=Time.frameCount;eyeValid=ReadEyeRay(out eyeCached);if(eyeValid&&!loggedEyeReady){loggedEyeReady=true;Debug.Log("XR_EYE_READY seconds="+(Time.realtimeSinceStartupAsDouble-eyeStarted).ToString("F3",System.Globalization.CultureInfo.InvariantCulture));}ray=eyeCached;return eyeValid;
         }
-        void OnApplicationFocus(bool value){if(value){eyeFrame=-1;eyePermissionRequested=false;gazeAccepted=false;gazeFilter.Reset();}}
+        void OnApplicationFocus(bool value){RequireInputRelease();if(value){ButtonActivationGuard.RearmAll();eyeFrame=-1;eyePermissionRequested=false;gazeAccepted=false;gazeFilter.Reset();}}
+        void OnApplicationPause(bool paused){RequireInputRelease();if(!paused)ButtonActivationGuard.RearmAll();}
         bool ReadEyeRay(out Ray ray)
         {
             InitializeGaze();ray=default;if(presenter?.view==null)return false;
@@ -324,6 +325,9 @@ namespace RerunXR.Presentation
         void Submit(TimelinePanel panel, Ray ray, bool held, int source)
         {
             LastRay=ray;LastRayTime=Time.realtimeSinceStartupAsDouble;LastHeld=held;LastSource=source;
+            if(source!=previousSource){bool interrupted=previousHeld;ReleaseAll();previousHeld=false;previousSource=source;if(interrupted)requireInputRelease=held;}
+            if(requireInputRelease){if(held){previousHeld=true;return;}requireInputRelease=false;previousHeld=false;}
+            if(held&&!previousHeld&&ButtonActivationGuard.Blocks(ray,NearestUiDistance(ray))){RequireInputRelease();return;}
             var narrator=presenter.AssistantNarrator;
             if(narrator!=null){bool hit=narrator.Raycast(ray,out var sphereDistance);if(narrator.Captured||!requireInputRelease&&!previousHeld&&hit&&sphereDistance<=NearestUiDistance(ray)+.0001f){narrator.Pointer(ray,held&&!previousHeld,held);LastTargetKind=27;previousHeld=held;previousSource=source;return;}narrator.ClearPointer();if(held&&!previousHeld&&!requireInputRelease&&presenter.Onboarding?.Running!=true)narrator.UserInteraction();}
             var recovery=presenter.NavigationMenu;

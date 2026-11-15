@@ -1110,7 +1110,7 @@ mod tests {
             geo_tiles: None,
             paged: None,
             hub,
-            token: Arc::new(token.into()),
+
             auto_layout: true,
             live: Some(source.handle()),
         };
@@ -1420,7 +1420,7 @@ mod tests {
             geo_tiles: None,
             paged: None,
             hub,
-            token: Arc::new("live-metadata-test-token-long-enough".into()),
+
             auto_layout: true,
             live: Some(source.handle()),
         };

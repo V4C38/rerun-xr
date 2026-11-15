@@ -1,10 +1,9 @@
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, OriginalUri, State},
-    http::{HeaderMap, StatusCode},
+    http::StatusCode,
     routing::post,
 };
-use rerun_xr_connectivity::{credentials::secret_matches, session::SessionGate};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 use tokio::sync::Semaphore;
@@ -13,15 +12,13 @@ const LIMIT: usize = 2 * 1024 * 1024;
 
 #[derive(Clone)]
 struct Gateway {
-    gate: SessionGate,
-    legacy_token: String,
     worker_token: Option<String>,
     port: u16,
     client: reqwest::Client,
     active: Arc<Semaphore>,
 }
 
-pub fn configured() -> anyhow::Result<impl FnOnce(SessionGate, String) -> Router> {
+pub fn configured() -> anyhow::Result<impl FnOnce() -> Router> {
     let worker_token = std::env::var("RERUN_XR_ASSISTANT_TOKEN").ok();
     if let Some(token) = &worker_token {
         anyhow::ensure!(token.len() >= 32, "Assistant worker token is too short");
@@ -35,10 +32,8 @@ pub fn configured() -> anyhow::Result<impl FnOnce(SessionGate, String) -> Router
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(65))
         .build()?;
-    Ok(move |gate, legacy_token| {
+    Ok(move || {
         let state = Gateway {
-            gate,
-            legacy_token,
             worker_token,
             port,
             client,
@@ -59,28 +54,9 @@ fn failure(status: StatusCode, code: &str) -> (StatusCode, Json<Value>) {
 
 async fn respond(
     State(state): State<Gateway>,
-    headers: HeaderMap,
     OriginalUri(uri): OriginalUri,
     Json(value): Json<Value>,
 ) -> (StatusCode, Json<Value>) {
-    let token = headers
-        .get("authorization")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .unwrap_or("");
-    let authorized = if let Some(host) = state.gate.host() {
-        let credentials = host.credentials();
-        credentials.authorizes(
-            token,
-            &credentials.identity.server_id,
-            &credentials.identity.source_id,
-        )
-    } else {
-        secret_matches(&state.legacy_token, token)
-    };
-    if !authorized {
-        return failure(StatusCode::UNAUTHORIZED, "unauthorized");
-    }
     let Some(worker_token) = &state.worker_token else {
         return failure(StatusCode::SERVICE_UNAVAILABLE, "assistant_not_configured");
     };
@@ -118,7 +94,6 @@ async fn respond(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio_util::sync::CancellationToken;
 
     async fn start(router: Router) -> (String, tokio::task::JoinHandle<()>) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -136,8 +111,6 @@ mod tests {
             .route("/v1/assistant/speech", post(respond))
             .layer(DefaultBodyLimit::max(LIMIT))
             .with_state(Gateway {
-                gate: SessionGate::new(None, CancellationToken::new()),
-                legacy_token: "client-test-token".into(),
                 worker_token: token,
                 port,
                 client: reqwest::Client::builder()
@@ -150,7 +123,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn authorization_and_configuration_are_explicit() {
+    async fn incoming_requests_need_no_credentials_and_worker_configuration_is_explicit() {
         let (url, server) = start(gateway(1, None)).await;
         let client = reqwest::Client::new();
         let endpoint = format!("{url}/v1/assistant/responses");
@@ -160,10 +133,9 @@ mod tests {
             .send()
             .await
             .unwrap();
-        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(denied.status(), StatusCode::SERVICE_UNAVAILABLE);
         let missing = client
             .post(&endpoint)
-            .bearer_auth("client-test-token")
             .json(&json!({}))
             .send()
             .await
@@ -179,7 +151,7 @@ mod tests {
     #[tokio::test]
     async fn forwards_with_worker_credential_and_preserves_context() {
         async fn worker(
-            headers: HeaderMap,
+            headers: axum::http::HeaderMap,
             OriginalUri(uri): OriginalUri,
             Json(value): Json<Value>,
         ) -> Json<Value> {
@@ -202,7 +174,6 @@ mod tests {
         for route in ["responses", "query", "speech"] {
             let response = reqwest::Client::new()
                 .post(format!("{url}/v1/assistant/{route}"))
-                .bearer_auth("client-test-token")
                 .json(&json!({"context":context}))
                 .send()
                 .await

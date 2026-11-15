@@ -42,8 +42,8 @@ def main():
     worker_port, native_port = free_port(), free_port()
     while native_port == worker_port:
         native_port = free_port()
-    client_token, worker_token = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
-    environment = dict(os.environ, RERUN_XR_TOKEN=client_token, RERUN_XR_ASSISTANT_TOKEN=worker_token,
+    worker_token = secrets.token_urlsafe(32)
+    environment = dict(os.environ, RERUN_XR_ASSISTANT_TOKEN=worker_token,
                        RERUN_XR_ASSISTANT_PORT=str(worker_port))
     environment['OPENAI_API_KEY'] = ''  # Deliberate keyless fixture, including when a private default exists.
     worker_args = [sys.executable, '-B', '-m', 'assistant.broker', '--port', str(worker_port), '--speech-pack', str(args.speech_pack)]
@@ -53,10 +53,10 @@ def main():
     report = {'scope': 'actual native/worker loopback HTTP; no OpenAI, speech inference, emulator or headset',
               'server_sha256': digest(args.server), 'checks': [], 'recordings': []}
 
-    def request(route, value, expected=200, authorized=True):
+    def request(route, value, expected=200, obsolete_auth=False):
         headers = {'Content-Type': 'application/json'}
-        if authorized:
-            headers['Authorization'] = 'Bearer ' + client_token
+        if obsolete_auth:
+            headers['Authorization'] = 'Bearer obsolete-client-token'
         req = urllib.request.Request(f'http://127.0.0.1:{native_port}/v1/assistant/{route}', data=json.dumps(value).encode(), headers=headers)
         try:
             response = urllib.request.urlopen(req, timeout=15)
@@ -70,7 +70,7 @@ def main():
     with (args.output/'worker.log').open('w') as worker_log, (args.output/'native.log').open('w') as native_log:
         worker = subprocess.Popen(worker_args, env=environment, stdout=worker_log, stderr=worker_log)
         native = subprocess.Popen([str(args.server.resolve()), '--fixture', '--bind', f'127.0.0.1:{native_port}',
-            '--status-bind', '127.0.0.1:0', '--no-discovery'], env=environment, stdout=native_log, stderr=native_log)
+            '--status-bind', '127.0.0.1:0', '--no-discovery', '--no-pin-relay'], env=environment, stdout=native_log, stderr=native_log)
         try:
             deadline = time.monotonic() + 120
             while True:
@@ -83,7 +83,7 @@ def main():
                     if time.monotonic() > deadline:
                         raise RuntimeError('Assistant processes did not become ready') from None
                     time.sleep(.1)
-            assert request('speech', {'operation': 'manifest'}, 401, False)['error'] == 'unauthorized'
+            assert request('speech', {'operation': 'manifest'}, obsolete_auth=True) == manifest
             original_manifest = (args.speech_pack/'manifest.json').read_bytes()
             assert base64.b64decode(manifest['manifest_base64'], validate=True) == original_manifest
             assert manifest['sha256'] == hashlib.sha256(original_manifest).hexdigest()
@@ -95,7 +95,7 @@ def main():
                     with (args.speech_pack/path).open('rb') as source:
                         source.seek(offset)
                         assert base64.b64decode(chunk['bytes_base64'], validate=True) == source.read(31)
-            report['checks'] += ['paired-gateway-authentication', 'pinned-real-pack-manifest', 'exact-first-and-last-chunks-of-every-asset']
+            report['checks'] += ['plain-gateway-immediate-admission', 'exact-real-pack-manifest', 'exact-first-and-last-chunks-of-every-asset']
             denied = request('speech', dict(operation='chunk', path='../manifest.json', offset=0, limit=1), 404)
             assert denied['error'] == 'speech_asset_not_found'
             assert request('responses', dict(context=context, input=[dict(role='user', content='What is this?')]), 503)['error'] == 'model_not_configured'

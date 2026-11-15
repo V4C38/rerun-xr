@@ -11,12 +11,12 @@ namespace RerunXR.Client.Connectivity
     {
         public const int MaximumPixels=1024*1024;
         readonly BarcodeReaderGeneric reader=new BarcodeReaderGeneric {AutoRotate=false,Options=new DecodingOptions{PossibleFormats=new List<BarcodeFormat>{BarcodeFormat.QR_CODE},TryInverted=true,TryHarder=true}};
-        public ConnectionCredentials? Decode(byte[] luma,int width,int height)
+        public ConnectionTarget? Decode(byte[] luma,int width,int height)
         {
             if(width<16||height<16||width>1024||height>1024||(long)width*height>MaximumPixels||luma==null||luma.Length!=(long)width*height)throw new ArgumentException("Camera decode frame exceeds bounds");
             var result=reader.Decode(luma,width,height,RGBLuminanceSource.BitmapFormat.Gray8);
             if(result?.Text==null)return null;
-            try{return ConnectionCredentials.Parse(result.Text);}catch(ArgumentException){return null;}
+            try{return ConnectionTarget.Parse(result.Text);}catch(ArgumentException){return null;}
         }
     }
 }

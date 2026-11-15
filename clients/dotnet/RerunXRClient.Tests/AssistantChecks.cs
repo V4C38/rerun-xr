@@ -211,20 +211,20 @@ static class AssistantChecks
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken ct)
         {
             Calls++;var body=JObject.Parse(await request.Content!.ReadAsStringAsync(ct));
-            Need(request.Headers.Authorization?.Scheme=="Bearer","gateway lacks paired authorization");
+            Need(request.Headers.Authorization==null,"local gateway unexpectedly requires authorization");
             return new HttpResponseMessage(HttpStatusCode.OK){Content=new StringContent(Reply(request,body).ToString(Formatting.None))};
         }
     }
     static async Task Gateway()
     {
-        var handler=new Handler();using var http=new HttpClient(handler);using var service=new AssistantServiceClient(http,new Uri("https://paired.example/"),new string('x',32));var stamp=new AssistantStamp(1,2,3,4);
+        var handler=new Handler();using var http=new HttpClient(handler);using var service=new AssistantServiceClient(http,new Uri("http://host.example/"));var stamp=new AssistantStamp(1,2,3,4);
         handler.Reply=(_,body)=>new JObject{["context"]=body["context"]!.DeepClone(),["result"]=new JObject{["binding"]=new JObject{["source_sha256"]=A,["replay_manifest_sha256"]=B,["store_id"]="original-store"},["semantic_revision"]=C,["time"]="1792330200551222001"}};
         var answer=await service.QueryAsync(stamp,"go2","catalog",new JObject(),Facts(),default);Need((string?)answer["time"]=="1792330200551222001","gateway rounded exact time");
         await RejectAsync(()=>service.QueryAsync(stamp,"go2","catalog",new JObject(),Facts(store:"wrong"),default),"wrong registered recording");
         await RejectAsync(()=>service.QueryAsync(stamp,"go2","catalog",new JObject(),new AssistantRecordingFacts("original-store","log_time",0,A,new string('d',64),C),default),"wrong replay package");
         handler.Reply=(_,body)=>new JObject{["context"]=new AssistantStamp(1,999,3,4).ToJson(),["response"]=new JObject{["output"]=new JArray()}};
         await RejectAsync(()=>service.CompleteAsync(stamp,new JArray(new JObject{["role"]="user",["content"]="Hello"}),new JArray(),default),"wrong context echo");
-        Reject(()=>new AssistantServiceClient(http,new Uri("http://lan.example/"),new string('x',32)),"unsecured remote gateway");
+        Reject(()=>new AssistantServiceClient(http,new Uri("https://host.example/")),"local gateway must use HTTP");
         var tools=new AssistantToolCatalog();tools.RegisterDefaultQueries(service,()=>"go2");Need(tools.Definitions.OfType<JObject>().Any(t=>(string?)t["name"]=="xr_region_geometry")&&tools.Definitions.OfType<JObject>().Any(t=>(string?)t["name"]=="xr_trajectory_xy"),"default anatomy/analysis tools not registered");
         var manifest=System.Text.Encoding.UTF8.GetBytes("{\"files\":[]}");string manifestHash;
         using(var sha=System.Security.Cryptography.SHA256.Create())manifestHash=string.Concat(sha.ComputeHash(manifest).Select(b=>b.ToString("x2")));

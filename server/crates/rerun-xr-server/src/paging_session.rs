@@ -2341,7 +2341,6 @@ mod tests {
             hub: owner.metadata.clone(),
             auto_layout: false,
             live: None,
-            token: Arc::new("network-source-test-local-only-token".into()),
         };
         let account = crate::network::Account::new(&app)?;
         client.network.admission = Some(account.outbound());

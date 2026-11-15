@@ -4,8 +4,8 @@ The showcase uses the unchanged normal DimOS launcher. Enable its existing Rerun
 bridge if disabled. Install the showcase APK and matching native host. Configure
 one explicit computer-local ARModule/proxy pair and the Python executable from
 the existing DimOS environment. No separate dimos-ar PIN or second robot stack
-is involved. The normal secure XR discovery/pairing flow remains in use. LAN binding
-automatically uses TLS; `--tls` also enables it for explicit loopback testing.
+is involved. QR/PIN locates the host and the headset connects immediately over plain WS.
+No approval or certificate checks are involved; see [connectivity](../CONNECTIVITY.md).
 
 ## Saved configuration
 
@@ -214,9 +214,9 @@ recovery; goals are never replayed.
 
 ## Camera lane
 
-`/go2-camera` uses the same TLS certificate/run credentials. Its first text message
-is `{"type":"go2_camera_hello","token":"...","host_identity":{...},"ticket":"..."}`.
-The host validates credentials and a per-main-session one-use attachment ticket.
+`/go2-camera` uses ordinary WS on the same host. Its first text message
+is `{"type":"go2_camera_hello","ticket":"..."}`.
+The per-main-session one-use attachment ticket routes frames to their parent session.
 Only one camera socket may attach to a controller. Closing it retires the ticket;
 the next main state supplies a replacement. Camera attachment creates no second
 AR controller. The server replies `go2_camera_ready` with version, packet bounds

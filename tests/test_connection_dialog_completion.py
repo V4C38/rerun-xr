@@ -27,20 +27,21 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-class Credentials { public Uri Endpoint=new Uri("wss://localhost/rerun-xr"); public string Token="test"; }
-enum RecoveryPhase { ShutdownBlocked, Backoff, RetryRequired, TrustRequired, SourceUnavailable }
+class ConnectionTarget { public Uri Endpoint=new Uri("ws://localhost/rerun-xr"); }
+enum RecoveryPhase { ShutdownBlocked, Backoff, RetryRequired, ConnectionFailed, SourceUnavailable }
+class RecoveryOptions { public int MaximumAttempts; public TimeSpan HelloTimeout; }
 class TransportRecovery {
+    public TransportRecovery(RecoveryOptions options=null){}
     public bool Cancelled; public RecoveryPhase Phase; public Exception LastFailure;
     public string Status=""; public event Action Changed;
     public void BeginShutdown() {} public void Cancel(){Cancelled=true;}
 }
 class View { public object transform; }
-class ConnectionCredentials : Credentials { public Task<ConnectionCredentials> ResolveBootstrapAsync(CancellationToken cancellation){return Task.FromResult(this);} }
 class Presenter {
     public bool isActiveAndEnabled=true, blockedTransport;
     CancellationTokenSource localOpenCancellation;
     object resumePoint,resumePanels,Session,gracefulStopSession;
-    ConnectionCredentials pairedConnection;
+    ConnectionTarget pairedConnection;
     string endpoint,token; public string Status;
     public Exception ConnectionFailure;
     TaskCompletionSource<bool> connectionCompletion;
@@ -69,17 +70,18 @@ class Wizard {
     public bool Visible=true,Finished,Busy;
     bool busy; int generation;
     CancellationTokenSource operation;
+    ConnectionTarget lastTarget;
     public Exception LastFailure;
     public string Page="home",Message;
     public TaskCompletionSource<bool> Transition=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-    readonly Func<ConnectionCredentials,CancellationToken,Task> connect;
-    public Wizard(Func<ConnectionCredentials,CancellationToken,Task> connect){this.connect=connect;}
-    public void Begin(){FoundCode(new ConnectionCredentials());}
+    readonly Func<ConnectionTarget,CancellationToken,Task> connect;
+    public Wizard(Func<ConnectionTarget,CancellationToken,Task> connect){this.connect=connect;}
+    public void Begin(){FoundCode(new ConnectionTarget());}
     public void Cancel(){operation.Cancel();}
-    int BeginOperation(){operation=new CancellationTokenSource();busy=true;return ++generation;}
+    int BeginOperation(TimeSpan? timeout=null){int version=++generation;operation?.Cancel();operation?.Dispose();operation=new CancellationTokenSource(timeout??TimeSpan.FromSeconds(10));busy=true;return version;}
     void Show(string page){Page=page;}
     void SetMessage(string message){Message=message;}
-    void Remember(ConnectionCredentials credentials){}
+    void Remember(ConnectionTarget credentials){}
     bool PresentRecoveryFailure(){return false;}
     void FinishConnection(){Finished=true;Visible=false;operation.Cancel();Transition.TrySetResult(true);}
     public void ShowRecovery(RecoveryPhase phase,string status){} public void Place(object transform){}
@@ -97,10 +99,10 @@ class Program {
     }
     static async Task Run(){
         var p=new Presenter();
-        var first=p.ConnectVerifiedAsync(new ConnectionCredentials(),CancellationToken.None);
+        var first=p.ConnectToHostAsync(new ConnectionTarget(),CancellationToken.None);
         Need(!first.IsCompleted,"fresh request was canceled by its own teardown");
         var oldAttempt=p.Attempt;var oldOwner=p.recoveryOwner;
-        var second=p.ConnectVerifiedAsync(new ConnectionCredentials(),CancellationToken.None);
+        var second=p.ConnectToHostAsync(new ConnectionTarget(),CancellationToken.None);
         await Cancelled(first);
         Need(oldOwner.Cancelled,"superseded owner remained active");
         Need(!oldAttempt.TrySetResult(true)&&!second.IsCompleted,"stale hello completed the replacement");
@@ -108,38 +110,38 @@ class Program {
         Console.WriteLine("PASS supersession, stale hello and successful completion");
 
         p=new Presenter();using(var stop=new CancellationTokenSource()){
-            var pending=p.ConnectVerifiedAsync(new ConnectionCredentials(),stop.Token);
+            var pending=p.ConnectToHostAsync(new ConnectionTarget(),stop.Token);
             stop.Cancel();await Cancelled(pending);
             Need(p.recoveryOwner.Cancelled,"user cancellation left the transport active");
         }
         Console.WriteLine("PASS user cancellation");
 
         p=new Presenter();using(var stop=new CancellationTokenSource()){
-            var pending=p.ConnectVerifiedAsync(new ConnectionCredentials(),stop.Token);
+            var pending=p.ConnectToHostAsync(new ConnectionTarget(),stop.Token);
             p.Attempt.TrySetResult(true);await Complete(pending);stop.Cancel();
             Need(!p.recoveryOwner.Cancelled,"completed request retained its cancellation registration");
         }
         Console.WriteLine("PASS cancellation registration released after hello");
 
-        p=new Presenter{SynchronousHello=true};await Complete(p.ConnectVerifiedAsync(new ConnectionCredentials(),CancellationToken.None));
+        p=new Presenter{SynchronousHello=true};await Complete(p.ConnectToHostAsync(new ConnectionTarget(),CancellationToken.None));
         Console.WriteLine("PASS synchronous hello");
 
-        p=new Presenter{isActiveAndEnabled=false};await Cancelled(p.ConnectVerifiedAsync(new ConnectionCredentials(),CancellationToken.None));
+        p=new Presenter{isActiveAndEnabled=false};await Cancelled(p.ConnectToHostAsync(new ConnectionTarget(),CancellationToken.None));
         p=new Presenter{blockedTransport=true};
-        try {await Complete(p.ConnectVerifiedAsync(new ConnectionCredentials(),CancellationToken.None));throw new Exception("blocked transport succeeded");}
+        try {await Complete(p.ConnectToHostAsync(new ConnectionTarget(),CancellationToken.None));throw new Exception("blocked transport succeeded");}
         catch(IOException){}
         Console.WriteLine("PASS inactive and blocked presenters terminate the request");
 
-        p=new Presenter();var wizard=new Wizard(p.ConnectVerifiedAsync);p.ConnectionWizard=wizard;wizard.Begin();
+        p=new Presenter();var wizard=new Wizard(p.ConnectToHostAsync);p.ConnectionWizard=wizard;wizard.Begin();
         Need(wizard.Visible&&!wizard.Finished,"wizard closed before hello");
         p.Attempt.TrySetResult(true);await Complete(wizard.Transition.Task);
         Need(!wizard.Visible&&wizard.Finished,"successful connect left the checking dialog visible");
         Need(!p.recoveryOwner.Cancelled,"closing the successful dialog canceled its transport");
         Console.WriteLine("PASS production wizard closes after hello and keeps transport alive");
-        wizard=new Wizard((credentials,cancel)=>Task.FromException(new IOException("Host unavailable")));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="scan"&&wizard.Message.Contains("Host unavailable")&&wizard.ScanStarts==1,"QR failure lost scan recovery or actionable status");
-        Console.WriteLine("PASS QR failure remains in scan flow without PIN entry");
-        wizard=new Wizard((credentials,cancel)=>Task.FromCanceled(new CancellationToken(true)));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="scan"&&wizard.Message.Contains("timed out")&&wizard.ScanStarts==1,"QR timeout left a busy or silent dialog");
-        Console.WriteLine("PASS QR timeout provides scan recovery");
+        wizard=new Wizard((credentials,cancel)=>Task.FromException(new IOException("Host unavailable")));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="connection-error"&&wizard.Message.Contains("Host unavailable")&&wizard.ScanStarts==0,"QR failure lost scan recovery or actionable status");
+        Console.WriteLine("PASS QR failure is actionable without restarting the scanner");
+        wizard=new Wizard((credentials,cancel)=>Task.FromCanceled(new CancellationToken(true)));wizard.Begin();await Task.Delay(30);Need(wizard.Page=="connection-error"&&wizard.Message.Contains("timed out")&&wizard.ScanStarts==0,"QR timeout left a busy or silent dialog");
+        Console.WriteLine("PASS QR timeout provides explicit retry without automatic rescanning");
     }
     static int Main(){try {Run().GetAwaiter().GetResult();return 0;}catch(Exception error){Console.Error.WriteLine(error);return 1;}}
 }
@@ -149,11 +151,11 @@ class Program {
 class ConnectionDialogCompletionTests(unittest.TestCase):
     def test_production_connection_and_wizard_lifecycle(self):
         presenter = "\n".join([
-            method(RUNTIME / "WorkspacePresenter.Connectivity.cs", "public async Task ConnectVerifiedAsync("),
+            method(RUNTIME / "WorkspacePresenter.Connectivity.cs", "public async Task ConnectToHostAsync("),
             method(RUNTIME / "WorkspacePresenter.Recovery.cs", "public void CancelTransportRecovery("),
             method(RUNTIME / "WorkspacePresenter.Recovery.cs", "void StartTransportRecovery("),
         ])
-        wizard = method(RUNTIME / "Connectivity/ConnectWizard.cs", "async void FoundCode(")
+        wizard = "\n".join([method(RUNTIME / "Connectivity/ConnectWizard.cs", "async void FoundCode("), method(RUNTIME / "Connectivity/ConnectWizard.cs", "void ConnectionFailed(")])
         source = HARNESS.replace("/*PRESENTER*/", presenter).replace("/*WIZARD*/", wizard)
         source += "\nstatic class UiLocalization { public static string Text(string value)=>value; }\n"
         from csharp_harness import execute

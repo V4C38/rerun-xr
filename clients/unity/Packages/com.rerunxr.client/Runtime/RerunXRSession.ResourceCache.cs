@@ -46,12 +46,11 @@ namespace RerunXR.Client
             // Original catalog binds header entity indices; no token, selected view or cursor enters disk identity.
             var catalog = recording["entities"]?.ToString(Formatting.None) ?? "";
             var store = (string?)recording["store_id"] ?? "";
-            var serverIdentity = verifiedConnection?.ServerId ?? "";
-            var sourceIdentity = verifiedConnection?.SourceId ?? "";
-            var certificateIdentity = verifiedConnection?.CertificateSha256 ?? "";
+            var serverIdentity = (string?)Hello?["host_identity"]?["server_id"] ?? "";
+            var sourceIdentity = (string?)Hello?["host_identity"]?["source_id"] ?? "";
             var wire = Protocol + "/content-v1/typed-readers-1/" + ((int?)Hello?["minor"] ?? 0) + "/" + new JArray(((Hello?["extensions"] as JArray)?.Values<string>() ?? Enumerable.Empty<string>()).OrderBy(value => value, StringComparer.Ordinal)).ToString(Formatting.None);
             var origin = cacheOrigin;
-            resourceScope = ResourceCache.CreateScopeAsync(new[] { origin, serverIdentity, sourceIdentity, certificateIdentity, store, catalog, wire }, resourceLookupsLifetime.Token);
+            resourceScope = ResourceCache.CreateScopeAsync(new[] { origin, serverIdentity, sourceIdentity, store, catalog, wire }, resourceLookupsLifetime.Token);
         }
         ulong[] QueueResourceLookups(ulong[] missing)
         {

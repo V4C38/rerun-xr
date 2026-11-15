@@ -987,7 +987,7 @@ impl Actor {
                 }
                 self.snapshot.nav = Some(record["nav"].clone());
                 self.snapshot.nav_sequence = self.snapshot.nav_sequence.saturating_add(1);
-                if record["nav"]["state"] == "resolved"
+                if matches!(record["nav"]["state"].as_str(), Some("resolved" | "idle"))
                     && self.snapshot.interaction.as_ref().is_some_and(|s| {
                         s["active_goal"].is_null()
                             && self.confirmation.as_ref().is_some_and(|confirmation| {
@@ -998,6 +998,13 @@ impl Actor {
                     })
                 {
                     self.owns_motion = false;
+                    if record["nav"]["state"] == "idle" {
+                        // Upstream cancel_navigation retires the goal into idle,
+                        // without latching E-stop or publishing resolved. Retain
+                        // that retirement across coalesced host observations so
+                        // the old execution cannot block fresh reacquisition.
+                        self.snapshot.confirmed_target_superseded = true;
+                    }
                 }
             }
             Some("pose") => {

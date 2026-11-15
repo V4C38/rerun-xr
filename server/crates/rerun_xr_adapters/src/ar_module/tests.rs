@@ -151,6 +151,24 @@ fn committed(revision: u64, x: f64, y: f64, yaw: f64) -> Value {
     snapshot
 }
 
+#[test]
+fn authoritative_goal_timestamps_keep_exact_python_float_identity() {
+    for text in [
+        "1794754791.9680698",
+        "1794754791.9680696",
+        "1794754791.9680693",
+    ] {
+        let expected: f64 = text.parse().unwrap();
+        let value: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(value.as_f64().unwrap().to_bits(), expected.to_bits());
+        let encoded = serde_json::to_string(&value).unwrap();
+        assert_eq!(
+            encoded.parse::<f64>().unwrap().to_bits(),
+            expected.to_bits()
+        );
+    }
+}
+
 #[tokio::test]
 async fn plans_without_motion_and_confirms_exactly_once_with_original_pose() {
     let mut h = Harness::start().await;
@@ -229,6 +247,146 @@ async fn plans_without_motion_and_confirms_exactly_once_with_original_pose() {
     let stop = tokio::spawn(async move { client.stop().await });
     h.message("estop_request", None).await;
     stop.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn upstream_navigation_cancellation_retires_owned_execution_without_estop() {
+    let mut h = Harness::start().await;
+    h.ready_candidate("cancelled-goal").await;
+    let client = h.client.clone();
+    let confirm = tokio::spawn(async move { client.confirm("cancelled-goal", 7).await });
+    let request = h.message("interaction_request", Some("confirm")).await;
+    h.reply(&request, 4, None);
+    confirm.await.unwrap().unwrap();
+    h.outgoing
+        .send((
+            "control".into(),
+            vec![
+                committed(4, 1., 2., 0.5),
+                json!({"type":"state","nav":{"state":"idle","outcome":null}}),
+            ],
+        ))
+        .unwrap();
+    wait_snapshot(&h.client, |s| {
+        s.confirmed_goal.is_some() && s.nav_sequence > 0
+    })
+    .await;
+    assert!(
+        h.client.snapshot().owns_motion,
+        "Idle alone cannot retire an active goal"
+    );
+    // Goal retirement alone is not a measured stop. Require a subsequent
+    // navigation update, as emitted by the current production controller.
+    h.outgoing
+        .send(("control".into(), vec![state(5, None)]))
+        .unwrap();
+    wait_snapshot(&h.client, |s| {
+        s.interaction.as_ref().is_some_and(|i| i["revision"] == 5)
+    })
+    .await;
+    assert!(h.client.snapshot().owns_motion);
+    h.outgoing
+        .send((
+            "control".into(),
+            vec![json!({"type":"state","nav":{"state":"idle","outcome":null}})],
+        ))
+        .unwrap();
+    let retired = wait_snapshot(&h.client, |s| !s.owns_motion).await;
+    assert!(retired.confirmed_target_superseded);
+    assert!(
+        retired.safety.is_none(),
+        "Cancellation must not invent an E-stop latch"
+    );
+    h.client.retire_owned().await.unwrap();
+    h.client.shutdown().await.unwrap();
+    while let Ok(Some((_, message))) =
+        tokio::time::timeout(Duration::from_millis(100), h.incoming.recv()).await
+    {
+        assert_ne!(message["type"], "estop_request");
+        assert_ne!(message["type"], "resume_operation_request");
+        assert_ne!(message["action"], "confirm");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires RERUN_XR_TEST_ARMODULE from an isolated current ARModule fixture"]
+async fn current_armodule_navigation_cancellation_contract() {
+    let url = std::env::var("RERUN_XR_TEST_ARMODULE").unwrap();
+    assert!(url.starts_with("ws://127.0.0.1:"));
+    let owner = Client::connect(&url, "XR cancellation contract")
+        .await
+        .unwrap();
+    wait_snapshot(&owner, |s| s.interaction.is_some()).await;
+    owner
+        .candidate(
+            "cancel-contract",
+            "gaze",
+            [1., 2., 0., 0.5],
+            1,
+            Duration::from_secs(3),
+        )
+        .await
+        .unwrap();
+    owner.confirm("cancel-contract", 1).await.unwrap();
+    let active = wait_snapshot(&owner, |s| {
+        s.confirmed_goal.is_some()
+            && s.owns_motion
+            && s.nav
+                .as_ref()
+                .is_some_and(|nav| nav["state"] == "following_path")
+    })
+    .await;
+    let (mut observer, _) = tokio_tungstenite::connect_async(&url).await.unwrap();
+    observer
+        .send(Message::Text(
+            json!({"type":"hello_request","protocol_version":2,"ts_client":1.})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let text = observer.next().await.unwrap().unwrap().into_text().unwrap();
+            if text
+                .lines()
+                .any(|line| serde_json::from_str::<Value>(line).unwrap()["type"] == "hello")
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    observer
+        .send(Message::Text(
+            json!({"type":"interaction_request","request_id":"peer-cancel",
+        "action":"cancel_navigation","epoch":active.interaction.as_ref().unwrap()["epoch"],
+        "goal_ts":active.interaction.as_ref().unwrap()["active_goal"]["ts"]})
+            .to_string()
+            .into(),
+        ))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let text = observer.next().await.unwrap().unwrap().into_text().unwrap();
+            for line in text.lines() {
+                let result: Value = serde_json::from_str(line).unwrap();
+                if result["type"] == "interaction_result" && result["request_id"] == "peer-cancel" {
+                    assert_eq!(result["status"], "accepted", "{result}");
+                    return;
+                }
+            }
+        }
+    })
+    .await
+    .unwrap();
+    let retired = wait_snapshot(&owner, |s| !s.owns_motion && s.confirmed_target_superseded).await;
+    assert_eq!(retired.nav.unwrap()["state"], "idle");
+    assert!(retired.safety.is_some_and(|safety| !safety.stopped));
+    owner.shutdown().await.unwrap();
+    observer.close(None).await.unwrap();
 }
 
 #[tokio::test]

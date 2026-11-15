@@ -262,6 +262,35 @@ async def ar_contract(ready, fixture):
                 'competing_resume_releases_latch_without_replaying_motion'])
         else:
             cases.append('legacy_backend_without_safety_facts_remains_compatible')
+        # Current dimos-ar allows another connected client to cancel an exact
+        # manual goal without latching E-stop. Exercise the production callback,
+        # including stale identities and deduplication, rather than mocking it.
+        grant=await request(a,'cancel-target-draft','acquire',epoch,kind='navigation_planning',source_id='fixture',acquisition_id='cancel-target',**pose)
+        assert grant['status']=='accepted',grant
+        lease=grant['lease_id']
+        assert (await request(a,'cancel-target-release','release',epoch,lease_id=lease,sequence=1,**pose))['status']=='accepted'
+        mark=a.serial
+        assert (await request(a,'cancel-target-confirm','confirm',epoch,lease_id=lease,sequence=2,**pose))['status']=='accepted'
+        active=await a.wait(lambda m:m.get('type')=='interaction_state' and m.get('active_goal') is not None,since=mark)
+        goal_ts=active['active_goal']['ts']
+        prior=await fixture.command('snapshot')
+        for identity,bad_epoch,bad_ts in [('cancel-stale-epoch',epoch+'-stale',goal_ts),('cancel-stale-goal',epoch,goal_ts-1)]:
+            rejected=await request(b,identity,'cancel_navigation',bad_epoch,goal_ts=bad_ts)
+            assert rejected['status']!='accepted',rejected
+        assert (await fixture.command('snapshot'))['stops']==prior['stops']
+        mark=a.serial
+        cancelled=await request(b,'cancel-active-goal','cancel_navigation',epoch,goal_ts=goal_ts)
+        assert cancelled['status']=='accepted',cancelled
+        await a.wait(lambda m:m.get('type')=='interaction_state' and m.get('active_goal') is None,since=mark)
+        idle=await a.wait(lambda m:m.get('type')=='state' and m.get('nav',{}).get('state')=='idle',since=mark)
+        assert not idle.get('safety',{}).get('stopped'),idle
+        after=await fixture.state(lambda v:v['stops']>prior['stops'])
+        duplicate=await request(b,'cancel-active-goal','cancel_navigation',epoch,goal_ts=goal_ts)
+        assert duplicate==cancelled
+        assert (await fixture.command('snapshot'))['stops']==after['stops']
+        assert (await fixture.command('snapshot'))['goals']==prior['goals']
+        cases.extend(['observer_cancels_exact_goal_without_estop_latch','stale_goal_and_epoch_cannot_cancel_navigation',
+                      'navigation_cancellation_is_idle_and_deduplicated'])
         return cases
     finally:
         for peer in reversed(peers):

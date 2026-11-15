@@ -277,27 +277,27 @@
       "recording_ids": [
         "nuscenes"
       ],
-      "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
-      "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
-      "source_archive_sha256": "fac7dacac5c7874348cf19729af3ef205f3d366493edaf0a827d93f4fdf3d0c4",
+      "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
+      "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
+      "source_archive_sha256": null,
       "source_files_sha256": null,
       "copyright_license_identified": true,
       "distribution_cleared": true,
       "source_license": "CC0-1.0",
       "notice_file": "assets/hero-car/data-notice.json",
-      "evidence_sha256": "f1263bcec3ee4229fe3809d27fa83e99c51145e0287fcdb4319c5b9a0c52f4ab",
+      "evidence_sha256": "a0b304af124ba26248e3dd8e97bbf9f6d52716cef09b168def81005a833d35bd",
       "publisher_evidence": [
         {
           "file": "assets/hero-car/source-provenance.json",
-          "sha256": "024f3a97f64bca3ab9964831f93b304efa8fd42c2abf184a9b89f8caa2bcd961"
+          "sha256": "ffc500d4abd24bed928f03907ef0700aa25d170647a7c9ca22d44310a976378b"
         },
         {
           "file": "assets/hero-car/source-license.txt",
-          "sha256": "c33b7f6453d134deae7b1b8493717d9ccfa754c25ab97f6de89b88f8fda19b00"
+          "sha256": "7e6f9b8e2667f27a89196bbdd459730da2ee38d15b2f4c3c9af2c0b3d129f145"
         },
         {
           "file": "assets/hero-car/official-source-page.html",
-          "sha256": "e0ad02477ad42f6f5097d0a4f201d373fea7c3f95f9fafb0ff36177310c574f3"
+          "sha256": "967bbf6d1183f10394c75261ebdb23b78378e58cc64e1a6d7d5c2b7a35067540"
         }
       ],
       "conditions": [

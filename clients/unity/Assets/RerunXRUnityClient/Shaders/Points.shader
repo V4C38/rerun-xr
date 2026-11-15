@@ -25,7 +25,7 @@ Shader "RerunXR/Points"
             float _Highlight;
             float4 _HighlightColor;
             struct Input { uint vertex : SV_VertexID; uint instanceID : SV_InstanceID; };
-            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; float2 surface : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float2 uv : TEXCOORD0; float4 color : COLOR0; float2 surface : TEXCOORD1; float3 world : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -61,6 +61,7 @@ Shader "RerunXR/Points"
                     world += (right * o.uv.x + up * o.uv.y) * o.surface.y;
                     o.position = TransformWorldToHClip(world);
                 }
+                o.world=RerunProjectedVertexWorld(o.position);
                 uint rgba = _Arena.Load(b + 48 + _Arena.Load(b + 36) * 8 + pointIndex * 4);
                 o.color = float4(rgba & 255, (rgba >> 8) & 255, (rgba >> 16) & 255, rgba >> 24) / 255.0;
                 o.color.rgb = SRGBToLinear(o.color.rgb);
@@ -77,12 +78,16 @@ Shader "RerunXR/Points"
                 // Preserve the projected footprint and evaluate depth on its view ray.
                 float z=input.surface.x+input.surface.y*hemisphere;
                 clip(-z-_ProjectionParams.y);
-                float4 projected=mul(UNITY_MATRIX_P,float4(0,0,z,1));
+                float3 surfaceView=TransformWorldToView(input.world);
+                if(unity_OrthoParams.w>.5)surfaceView.z=z;
+                else surfaceView*=z/surfaceView.z;
+                float3 surfaceWorld=mul(UNITY_MATRIX_I_V,float4(surfaceView,1)).xyz;
+                RerunClipCircle(surfaceWorld);
+                float4 projected=mul(UNITY_MATRIX_P,float4(surfaceView,1));
                 Fragment result;result.depth=projected.z/projected.w;
                 #if defined(SHADER_API_GLCORE) || defined(SHADER_API_GLES3)
                 result.depth=result.depth*.5+.5;
                 #endif
-                RerunClipCircleFragment(input.position,result.depth);
                 float3 shaded=input.color.rgb * (.65 + .35 * hemisphere);
                 // Same point pass and alpha: selection never grows geometry or reveals hidden points.
                 float radius=sqrt(r2);float inner=_Highlight>1.5?.76:.86;float feather=max(fwidth(radius),.002);

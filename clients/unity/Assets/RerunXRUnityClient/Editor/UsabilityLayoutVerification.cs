@@ -77,7 +77,7 @@ namespace RerunXR.Spikes.Editor
                 var layout=new JObject{["source"]="recording",["root_container"]=99,["views"]=views,["containers"]=new JArray(new JObject{["container_id"]=99,["kind"]="Horizontal",["children"]=new JArray(new JObject{["view_id"]=0,["share"]=1})})};
                 browser.Apply(layout,new JObject{["store_id"]="window-page-admission"},new[]{new SceneEntity{entity_idx=7,view_id=0,kind="points"}});
                 var fill=browser.Chrome.GetComponentsInChildren<RoundedPanelGraphic>().First(graphic=>graphic.name=="View tab");
-                ButtonActivationGuard.Bind(fill);var guard=fill.GetComponent<ButtonActivationGuard>();guard.SendMessage("OnEnable");
+                ButtonActivationGuard.Bind(fill);var guard=fill.GetComponent<ButtonActivationGuard>();EditModeLifecycle.Invoke(guard,"OnEnable");
                 var ready=typeof(ButtonActivationGuard).GetMethod("Ready",BindingFlags.Instance|BindingFlags.NonPublic)!;
                 bool At(double now){Canvas.ForceUpdateCanvases();return (bool)ready.Invoke(guard,new object[]{now})!;}
                 Need(!At(100)&&At(100.5),"window control initial admission failed");
@@ -111,6 +111,13 @@ namespace RerunXR.Spikes.Editor
                 foreach(var pair in TimelinePanel.ControlBounds)
                 {
                     if(pair.Key==TimelinePanel.Control.Follow)continue; // No negotiated live source in this fixture.
+                    if(pair.Key==TimelinePanel.Control.SubjectPin){
+                        // This geometry fixture has no source-bound recording or subject anchor.
+                        // Actual eligible draw/hit/admission is covered by RecordedPinControlsVerification.
+                        Need(!presenter.SubjectPinControlAvailable&&!timeline.SubjectPinButtonVisible,"source-less fixture exposed Follow Object");
+                        Need((TimelinePanel.Control)hit.Invoke(timeline,new object[]{pair.Value.center})! == TimelinePanel.Control.None,"unavailable Follow Object retained an input target");
+                        continue;
+                    }
                     Need((TimelinePanel.Control)hit.Invoke(timeline,new object[]{pair.Value.center})! == pair.Key,"timeline draw/hit disagreement: "+pair.Key);
                 }
                 Need(!TimelinePanel.StatusRect.Overlaps(TimelinePanel.RailRect)&&!TimelinePanel.TimeRect.Overlaps(TimelinePanel.RailRect),"timeline status or clock obscures scrubbing");

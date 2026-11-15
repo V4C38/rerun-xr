@@ -13,6 +13,27 @@ from unittest.mock import patch
 spec=importlib.util.spec_from_file_location('six_integration',Path(__file__).parents[1]/'scripts/integrate-selection.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
+class MenuPresentationRecipeTests(unittest.TestCase):
+ def fixture(self):
+  order=['go2-moving','nuscenes','hocap','ur5-hanoi','openneuro-mri','mast3r-slam']
+  return dict(schema=1,apk_limit_bytes=599000000,recordings=[dict(id=ident,display_order=order.index(ident),thumbnail_resource='RerunXR/MenuIllustrations/'+ident) for ident in m.IDS])
+ def test_display_order_and_model_previews_preserve_canonical_source_ids(self):
+  with tempfile.TemporaryDirectory() as directory:
+   path=Path(directory)/'catalogue.json';value=self.fixture();m.write(path,value);parsed=m.recipe(path)
+   self.assertEqual(tuple(row['id'] for row in parsed['recordings']),m.IDS)
+   self.assertEqual([row['id'] for row in sorted(parsed['recordings'],key=lambda row:row['display_order'])],['go2-moving','nuscenes','hocap','ur5-hanoi','openneuro-mri','mast3r-slam'])
+   self.assertTrue(all(row['thumbnail_resource']=='RerunXR/MenuIllustrations/'+row['id'] for row in parsed['recordings']))
+ def test_duplicate_order_or_cross_recording_preview_is_rejected(self):
+  with tempfile.TemporaryDirectory() as directory:
+   path=Path(directory)/'catalogue.json'
+   for change in ['duplicate','boolean','cross_recording']:
+    value=self.fixture()
+    if change=='duplicate':value['recordings'][1]['display_order']=value['recordings'][0]['display_order']
+    elif change=='boolean':value['recordings'][0]['display_order']=False
+    else:value['recordings'][0]['thumbnail_resource']='RerunXR/MenuIllustrations/nuscenes'
+    m.write(path,value)
+    with self.assertRaisesRegex(ValueError,'Invalid recording'):m.recipe(path)
+
 class IntegrationQualificationTests(unittest.TestCase):
  def setUp(self):
   self.entry=dict(source_sha256='a'*64,manifest_sha256='b'*64,archive_sha256='c'*64,semantic_manifest_sha256='d'*64)

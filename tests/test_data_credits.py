@@ -148,5 +148,70 @@ class Program {
 ''')
 
 
+class DataCreditsCodecTests(unittest.TestCase):
+    def test_production_loader_uses_existing_json_codec_and_preserves_nested_credits(self):
+        import subprocess
+        import tempfile
+        from test_connection_dialog_completion import method
+        loader = method(APP / 'Runtime/Connectivity/ConnectWizard.DataCredits.cs', 'DataCreditsCatalogue LoadDataCredits(')
+        document = (APP / 'Runtime/Connectivity/DataCreditsDocument.cs').read_text()
+        harness = r'''
+class TextAsset {public string text;public TextAsset(string value){text=value;}}
+static class Resources {
+ public static TextAsset Asset;public static int Loads;
+ public static T Load<T>(string name)where T:class{if(name!="RerunXR/Examples/DataCredits")throw new Exception("Resource identity changed");Loads++;return Asset as T;}
+}
+static class JsonUtility {public static T FromJson<T>(string text){throw new Exception("Recursive Unity serialization codec must not be called");}}
+namespace RerunXR.Presentation.Connectivity {
+public partial class ConnectWizard {
+ const string DataCreditsResource="RerunXR/Examples/DataCredits";DataCreditsCatalogue dataCredits;
+ /*LOADER*/
+ public DataCreditsCatalogue Read()=>LoadDataCredits();
+}}
+class Program {
+ static void Need(bool value,string message){if(!value)throw new Exception(message);}
+ static void Credit(Newtonsoft.Json.Linq.JObject expected,RerunXR.Presentation.Connectivity.DataRecordingCredit actual){
+  Need(actual!=null,"Credit disappeared");
+  foreach(var field in new[]{"id","title","creator","source_url","license","license_url","changes","original_notice_text","source_sha256"})
+   Need((string)typeof(RerunXR.Presentation.Connectivity.DataRecordingCredit).GetField(field).GetValue(actual)==(string)expected[field],"Credit field changed: "+field);
+  var rights=expected["rights"] as Newtonsoft.Json.Linq.JObject;
+  Need((rights==null)==(actual.rights==null),"Rights presence changed");
+  if(rights!=null)Need(actual.rights.distribution_cleared==((bool?)rights["distribution_cleared"]??false),"Distribution rights changed");
+  var children=expected["asset_credits"] as Newtonsoft.Json.Linq.JArray;
+  Need((children?.Count??0)==(actual.asset_credits?.Length??0),"Nested asset count changed");
+  if(children!=null)for(int i=0;i<children.Count;i++)Credit((Newtonsoft.Json.Linq.JObject)children[i],actual.asset_credits[i]);
+ }
+ static void Check(string json){
+  var expected=Newtonsoft.Json.Linq.JObject.Parse(json);Resources.Asset=new TextAsset(json);Resources.Loads=0;
+  var owner=new RerunXR.Presentation.Connectivity.ConnectWizard();var actual=owner.Read();
+  Need(actual!=null&&actual.schema==1,"Valid catalogue unavailable");
+  var rows=(Newtonsoft.Json.Linq.JArray)expected["recordings"];Need(actual.recordings.Length==rows.Count,"Recording count changed");
+  for(int i=0;i<rows.Count;i++)Credit((Newtonsoft.Json.Linq.JObject)rows[i],actual.recordings[i]);
+  Resources.Asset=new TextAsset("{}");Need(ReferenceEquals(owner.Read(),actual)&&Resources.Loads==1,"Catalogue cache changed");
+ }
+ static void Main(string[] args){
+  var node=new Newtonsoft.Json.Linq.JObject{["id"]="nested-model",["creator"]="Creator",["license"]="CC0-1.0",["original_notice_text"]=string.Concat("Original notice",(char)13,(char)10,"许可 — exact"),["rights"]=new Newtonsoft.Json.Linq.JObject{["distribution_cleared"]=true}};
+  for(int i=0;i<12;i++)node=new Newtonsoft.Json.Linq.JObject{["id"]="recording-"+i,["original_notice_text"]=string.Concat("Preserve line one",(char)10,"Line two"),["rights"]=new Newtonsoft.Json.Linq.JObject{["distribution_cleared"]=false},["asset_credits"]=new Newtonsoft.Json.Linq.JArray(node)};
+  Check(new Newtonsoft.Json.Linq.JObject{["schema"]=1,["recordings"]=new Newtonsoft.Json.Linq.JArray(node)}.ToString());
+  foreach(var path in args)Check(System.IO.File.ReadAllText(path));
+  foreach(var invalid in new[]{"null","{}",new Newtonsoft.Json.Linq.JObject{["schema"]=2,["recordings"]=new Newtonsoft.Json.Linq.JArray()}.ToString(),new Newtonsoft.Json.Linq.JObject{["schema"]=1,["recordings"]=Newtonsoft.Json.Linq.JValue.CreateNull()}.ToString()}){Resources.Asset=new TextAsset(invalid);Need(new RerunXR.Presentation.Connectivity.ConnectWizard().Read()==null,"Unsupported/missing catalogue admitted");}
+  Resources.Asset=null;Need(new RerunXR.Presentation.Connectivity.ConnectWizard().Read()==null,"Missing resource admitted");
+  Console.WriteLine("PASS actual credits loader: cached metadata, exact nested grants/notices/Unicode, twelve asset levels and no Unity codec");
+ }
+}
+'''
+        source = 'using System;using Newtonsoft.Json;' + chr(10) + document + harness.replace('/*LOADER*/', loader)
+        with tempfile.TemporaryDirectory(prefix='rerun-xr-credit-codec-') as directory:
+            folder=Path(directory)
+            (folder/'Program.cs').write_text(source)
+            project=ROOT/'clients/dotnet/RerunXRClient/RerunXRClient.csproj'
+            (folder/'Harness.csproj').write_text(f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net9.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="{project}" /></ItemGroup></Project>')
+            catalogue=APP/'Resources/RerunXR/Examples/DataCredits.json'
+            args=[str(catalogue)] if catalogue.is_file() else []
+            result=subprocess.run(['dotnet','run','--project',str(folder/'Harness.csproj'),'--artifacts-path',str(folder/'artifacts'),'--',*args],capture_output=True,text=True,timeout=120)
+            self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+            print(result.stdout)
+
+
 if __name__ == '__main__':
     unittest.main()

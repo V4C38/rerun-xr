@@ -71,3 +71,35 @@ class NormalVoiceFlowTests(unittest.TestCase):
             result=self.complete();result.update(update)
             with self.subTest(update=update),self.assertRaises(RuntimeError):
                 device.qualify_runtime(result,normal_flow=True)
+
+class VoiceReportReaderTests(unittest.TestCase):
+    def test_pico_permission_denial_uses_exact_external_report_fallback(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        package='com.rerunxr.client'
+        for filename in ('normal-voice-observation.json', 'private-voice-smoke.json'):
+            report=f'/sdcard/Android/data/{package}/files/{filename}'
+            denied=SimpleNamespace(returncode=1,stdout='',stderr='cat: Permission denied')
+            success=SimpleNamespace(returncode=0,stdout='{"run_id":"fixture"}',stderr='')
+            with patch.object(device, 'command', side_effect=[denied,success]) as command:
+                self.assertIs(device.read_voice_report('headset',package,report),success)
+                self.assertEqual(command.call_args_list[1].args,('headset','shell','cat',report))
+
+    def test_missing_report_does_not_bypass_run_as(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        missing=SimpleNamespace(returncode=1,stdout='',stderr='No such file or directory')
+        with patch.object(device,'command',return_value=missing) as command:
+            result=device.read_voice_report('headset','com.rerunxr.client','/sdcard/Android/data/com.rerunxr.client/files/normal-voice-observation.json')
+            self.assertIs(result,missing)
+            command.assert_called_once()
+
+    def test_arbitrary_path_and_package_are_rejected_before_device_access(self):
+        from unittest.mock import patch
+        with patch.object(device,'command') as command:
+            for package,path in [('com.rerunxr.client','/sdcard/private-file.json'),
+                                 ('com.rerunxr.client','/sdcard/Android/data/com.rerunxr.client/files/../private-file.json'),
+                                 ('com.rerunxr.client;echo','/sdcard/Android/data/com.rerunxr.client/files/normal-voice-observation.json')]:
+                with self.subTest(package=package,path=path),self.assertRaises(RuntimeError):
+                    device.read_voice_report('headset',package,path)
+            command.assert_not_called()

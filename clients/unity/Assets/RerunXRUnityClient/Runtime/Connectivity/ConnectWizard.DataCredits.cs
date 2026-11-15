@@ -1,4 +1,5 @@
 using System;
+using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -32,7 +33,7 @@ namespace RerunXR.Presentation.Connectivity
             if(dataCredits!=null)return dataCredits;
             var asset=Resources.Load<TextAsset>(DataCreditsResource);
             if(asset==null)return null;
-            var parsed=JsonUtility.FromJson<DataCreditsCatalogue>(asset.text);
+            var parsed=(DataCreditsCatalogue)JsonConvert.DeserializeObject(asset.text,typeof(DataCreditsCatalogue));
             if(parsed==null||parsed.schema!=1||parsed.recordings==null)return null;
             return dataCredits=parsed;
         }

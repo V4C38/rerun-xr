@@ -134,13 +134,30 @@ namespace RerunXR.Presentation
         }
         internal bool TrySourceFloorInCenteredView(out float floor)
         {
-            floor=0;var fit=owner.ActiveSourceFloorFit;if(fit==null)return false;
-            var basis=FitBasisFor(hero??0);
+            floor=0;var basis=FitBasisFor(hero??0);
+            var plane=owner.ActivePresentationProfile.SourceFloorPlane;
+            if(plane!=null){
+                if(!TryCenteredSourceFloor(plane,basis,owner.points.recordingCenter,out floor))throw new InvalidDataException("Source floor plane does not form a finite horizontal presentation floor");
+                return true;
+            }
+            var fit=owner.ActiveSourceFloorFit;if(fit==null)return false;
             // Translating source vertices and then fitting would cancel the offset.
             // Instead provide the actual rotated floor relative to the fit centre
             // to WorkspaceSpatialPresentation's existing BottomPivot contract.
             floor=fit.FloorHeight-basis.MultiplyPoint3x4(owner.points.recordingCenter).y;
             return true;
+        }
+        /// <summary>Convert the declared source floor through the same recorded view,
+        /// axis and centering transforms as the points. Bounds outliers never select gravity.</summary>
+        public static bool TryCenteredSourceFloor(RecordingSourceFloorPlane plane,Matrix4x4 basis,Vector3 recordingCenter,out float floor)
+        {
+            floor=0;if(plane==null)return false;
+            var normal=new Vector3(plane.NormalX,plane.NormalY,plane.NormalZ).normalized;
+            var mappedNormal=basis.inverse.transpose.MultiplyVector(normal).normalized;
+            if(!float.IsFinite(mappedNormal.x)||!float.IsFinite(mappedNormal.y)||!float.IsFinite(mappedNormal.z)||Mathf.Abs(Vector3.Dot(mappedNormal,Vector3.up))<.99999f)return false;
+            var point=basis.MultiplyPoint3x4(normal*plane.Height);
+            var center=basis.MultiplyPoint3x4(recordingCenter);
+            floor=point.y-center.y;return float.IsFinite(floor);
         }
         void EnsurePanel(View view)
         {

@@ -74,6 +74,13 @@ class AuthoredNarrationTests(unittest.TestCase):
         self.assertIn('apart or together',lines['guidance.scale'])
         self.assertEqual(lines['guidance.accumulated-map'],'Try enabling the accumulated LiDAR map.')
 
+    def test_short_go2_intro_and_wrist_instruction_match_authored_captions(self):
+        lines={row['id']:row['text'] for row in self.catalogue['lines']}
+        self.assertEqual(lines['example.go2-moving.transition'],'Follow Go2 through the office.')
+        self.assertEqual(lines['example.go2-moving.transition.zh'],'跟随 Go2 穿行办公室。')
+        self.assertEqual(lines['guidance.wrist'],'Open the main menu by clicking the button on your wrist.')
+        self.assertEqual(lines['guidance.wrist.zh'],'点击手腕上的按钮，打开主菜单。')
+
     def test_synthesis_words_and_policy_cannot_be_changed_by_hash_alone(self):
         modified = copy.deepcopy(self.manifest)
         modified['clips'][0]['synthesis_text'] = 'Different words.'

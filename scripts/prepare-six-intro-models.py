@@ -86,7 +86,7 @@ def robot_model(cache):
 
 def car_model(cache):
  import importlib.util
- path=Path(__file__).with_name('prepare-kenney-vehicle.py');spec=importlib.util.spec_from_file_location('kenney_vehicle',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+ path=Path(__file__).with_name('prepare-compact-vehicle.py');spec=importlib.util.spec_from_file_location('compact_vehicle',path);module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
  return module.build(cache,Model,normals)
 
 def models(cache):
@@ -106,8 +106,8 @@ def main():
  # Retain the exact archive license, including its older explicit version.
  license=a.output/'HandCaptureRig-LICENSE.txt';license.write_bytes(pinned(a.cache/'Hand.ply/license.txt','4211d679dceb5d5e7d11541db839c2cbafcd7a5fa746c903da36b30c369178cc').read_bytes());meta(license)
  license=a.output/'BimanualRig-LICENSE.txt';license.write_text('Official UR5e visual meshes: BSD-3-Clause. Robotiq 2F-85 visual meshes: BSD-2-Clause.\nStatic illustrative pose, source geometry and smooth normals; authored joint angles, attachment, scale and palette.\n\nUR5e original notice:\n'+(a.cache/'ur5e-official/LICENSE').read_text()+'\nRobotiq original notice:\n'+(a.cache/'robotiq-2f85/LICENSE').read_text());meta(license)
- import zipfile
- with zipfile.ZipFile(a.cache/'kenney_car-kit_3.1.zip') as archive:
-  license=a.output/'SensorVehicle-LICENSE.txt';license.write_bytes(archive.read('License.txt'));meta(license)
+ import importlib.util
+ vehicle_spec=importlib.util.spec_from_file_location('compact_vehicle',Path(__file__).with_name('prepare-compact-vehicle.py'));vehicle=importlib.util.module_from_spec(vehicle_spec);vehicle_spec.loader.exec_module(vehicle)
+ license=a.output/'SensorVehicle-LICENSE.txt';license.write_text(vehicle.LICENSE);meta(license)
  license=a.output/'ReconstructionCamera-LICENSE.txt';license.write_text('Compact camera by Innerscene. CC0 1.0 Universal.\nhttps://www.innerscene.com/tools/library/3d-parts/compact-camera-f5cb8504\nhttps://creativecommons.org/publicdomain/zero/1.0/\n');meta(license)
 if __name__=='__main__':main()

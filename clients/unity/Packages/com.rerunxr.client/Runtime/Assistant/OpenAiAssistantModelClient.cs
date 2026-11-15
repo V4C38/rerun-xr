@@ -29,7 +29,7 @@ namespace RerunXR.Client.Assistant
         public OpenAiAssistantModelClient(string apiKey,string model="gpt-6.1-sol")
         {
             credential=ValidateCredential(apiKey);Model=ValidateModel(model);ownsClient=true;
-            client=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false,UseProxy=false}){Timeout=TimeSpan.FromSeconds(75)};
+            client=OpenAiHttpClientFactory.Create();
         }
         /// <summary>Injected test transport; the caller owns its TLS, redirect policy and lifetime.</summary>
         public OpenAiAssistantModelClient(HttpClient transport,string apiKey,string model="gpt-6.1-sol")

@@ -43,17 +43,21 @@ Verification combines independent managed malformed-input/reopen/storage-bound t
 Bundled source presentation is declared in each catalogue entry's source-bound
 `presentation_profile`: initial content multiplier, canonical subject anchor,
 pin availability/default, permanent-label policy and friendly display aliases.
-Go2 and nuScenes start at eight times their normal fit scale with the same
-circle radius. Their subject pin starts enabled; MASt3R offers pinning initially
+Go2 starts at four times its normal fit scale and nuScenes at eight times,
+with the same independent circle radius. Go2 floor placement uses the declared
+source-bound recorded-root plane (normal `[0,0,1]`, height `-0.1` m), matching
+the authored prior-map floor coverage; it is not inferred from outlier bounds.
+The prior map starts hidden on every Go2 load, with source-bound initial fit
+computed from the unfiltered admission bounds so normal and tutorial scale agree. Their subject pin starts enabled; MASt3R offers pinning initially
 disabled. Data dragging releases pinning while circle dragging preserves it.
 Aliases only change display text, leaving source identities and assistant
 references intact. MRI has no permanent subject label.
 
-Library thumbnails are actual Unity production runtime data views, captured by
-`RerunXR.Spikes.Editor.RuntimeRecordingThumbnails.Run` with the final six-package
-root in `RERUN_XR_UI_EXAMPLE_ROOT`. Capture output goes to
-`$RERUN_XR_BUILDS/runtime-thumbnails`; `scripts/materialize-runtime-thumbnails.py`
-checks source, manifest, profile and image hashes before installing all six.
-Introductory hero art remains separate. Credits show one concise page per
+Library thumbnails use the isolated licensed 3D introductory models under
+`RerunXR/MenuIllustrations`, rendered with their matching mesh depth. This
+supersedes the earlier runtime-data thumbnail choice. The menu order is Go2,
+nuScenes, HO-Cap, UR5e, MRI, then MASt3R. The recording paths and identities stay
+unchanged. Runtime-data captures remain separate diagnostic evidence.
+Credits show one concise page per
 recording; full licences and modification notices remain in the packaged
 notice files and source-bound credits catalogue.

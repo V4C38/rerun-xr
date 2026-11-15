@@ -33,7 +33,7 @@ static class CloudSpeechChecks
     {
         public string Received="";
         public Task<JObject> CompleteAsync(AssistantStamp stamp,JArray input,JArray tools,CancellationToken cancellation){
-            Received=(string)input[1]!["content"]!;
+            OpenAiAssistantModelClient.BuildRequest("gpt-6.1-sol",input,tools);Received=(string)input[1]!["content"]!;
             return Task.FromResult(new JObject{["output"]=new JArray(new JObject{["type"]="message",["content"]=new JArray(new JObject{["type"]="output_text",["text"]="The headset heard your question."})})});
         }
     }
@@ -80,6 +80,10 @@ static class CloudSpeechChecks
         try{await client.SpeakAsync(raw,(_,_)=>{},bodyCancellation.Token);throw new Exception("Streaming cancellation ignored");}catch(OperationCanceledException){Need(stalled.ReadStarted&&bodyCancellation.IsCancellationRequested,"body cancellation did not reach PCM read");}
         handler.Reply=(_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK){Content=new ByteArrayContent(new byte[]{1})});
         try{await client.SpeakAsync(raw,(_,_)=>{},default);throw new Exception("Odd HTTP PCM accepted");}catch(AssistantProviderException error){Need(error.Code=="invalid_audio","odd PCM receipt was produced");}
+        handler.Reply=(_,_)=>Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest){Content=new StringContent("PRIVATE "+fake)});
+        try{await client.TranscribeAsync(Wave(),default);throw new Exception("Rejected HTTP capture accepted");}catch(AssistantProviderException error){Need(error.Code=="request_rejected","HTTP rejection category lost");var audit=client.SafeRequestDiagnostic;Need((int?)audit["http_status"]==400&&(string?)audit["provider_code"]=="request_rejected"&&(string?)audit["stage"]=="headers","safe HTTP diagnostics lost actual numeric status");Need(!audit.ToString().Contains(fake)&&!audit.ToString().Contains("PRIVATE"),"safe diagnostics copied provider body or credential");}
+        handler.Reply=(_,_)=>throw new HttpRequestException("PRIVATE "+fake,new System.Security.Authentication.AuthenticationException("PRIVATE "+fake));
+        try{await client.TranscribeAsync(Wave(),default);throw new Exception("TLS failure accepted");}catch(AssistantProviderException error){Need(error.Code=="connection_failed","TLS failure category changed");var audit=client.SafeRequestDiagnostic;Need((int?)audit["http_status"]==0&&(string?)audit["transport_category"]=="tls_authentication"&&((string?)audit["exception_types"])!.Contains("AuthenticationException"),"safe diagnostics lost TLS exception types");Need(!audit.ToString().Contains(fake)&&!audit.ToString().Contains("PRIVATE"),"safe diagnostics copied exception message");}
         var fixture=new byte[4800];for(int i=0;i<2400;i++){short sample=(short)(Math.Sin(i*.1)*5000);fixture[2*i]=(byte)sample;fixture[2*i+1]=(byte)(sample>>8);}
         var capture=AssistantVoiceLiveProbe.CaptureWave(fixture);OpenAiSpeechClient.ValidateCapture(capture);
         Need(capture.Length==3244&&BitConverter.ToInt32(capture,24)==16000,"live probe resampling lost mono16k capture format");

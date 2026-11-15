@@ -20,7 +20,7 @@
       "presentation_profile": {
         "schema": 1,
         "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
-        "initial_content_multiplier": 8,
+        "initial_content_multiplier": 4,
         "subject_anchor_path": "/world/go2/body_axes",
         "default_pin": true,
         "pin_available": true,
@@ -191,7 +191,38 @@
             ],
             "unsupported_floor_segments": "omitted; separate strips are never connected across unsupported floor cells"
           }
-        }
+        },
+        "source_floor_plane": {
+          "coordinate_frame": "recorded_root",
+          "normal": [
+            0,
+            0,
+            1
+          ],
+          "height": -0.1
+        },
+        "default_hidden_paths": [
+          "/world/prior_map"
+        ]
+      },
+      "display_order": 0,
+      "thumbnail_resource": "RerunXR/MenuIllustrations/go2-moving",
+      "initial_fit": {
+        "schema": 1,
+        "source_sha256": "efba185b5e3f49c20a4f464c68c629553ce24e167420b72b79bd9b6b71bee614",
+        "coordinate_frame": "recording_root",
+        "bounds_min": [
+          -11.475000381469727,
+          3.674999952316284,
+          -0.574999988079071
+        ],
+        "bounds_max": [
+          5.525000095367432,
+          27.475000381469727,
+          1.274999976158142
+        ],
+        "initial_cursor": "1778055579624232192",
+        "provenance": "Verified original prior-map bounds at source admission +40 ms, before user visibility filtering; original camera, pose markers and live scan bounds are contained"
       }
     },
     {
@@ -227,7 +258,9 @@
           "/world/instantaneous_lidar": "Live LiDAR",
           "/world/go2/authored_wire_box": "Robot proxy"
         }
-      }
+      },
+      "display_order": 3,
+      "thumbnail_resource": "RerunXR/MenuIllustrations/ur5-hanoi"
     },
     {
       "id": "nuscenes",
@@ -261,7 +294,9 @@
           "/world/instantaneous_lidar": "Live LiDAR",
           "/world/go2/authored_wire_box": "Robot proxy"
         }
-      }
+      },
+      "display_order": 1,
+      "thumbnail_resource": "RerunXR/MenuIllustrations/nuscenes"
     },
     {
       "id": "hocap",
@@ -295,7 +330,9 @@
           "/world/instantaneous_lidar": "Live LiDAR",
           "/world/go2/authored_wire_box": "Robot proxy"
         }
-      }
+      },
+      "display_order": 2,
+      "thumbnail_resource": "RerunXR/MenuIllustrations/hocap"
     },
     {
       "id": "openneuro-mri",
@@ -329,7 +366,9 @@
           "/world/instantaneous_lidar": "Live LiDAR",
           "/world/go2/authored_wire_box": "Robot proxy"
         }
-      }
+      },
+      "display_order": 4,
+      "thumbnail_resource": "RerunXR/MenuIllustrations/openneuro-mri"
     },
     {
       "id": "mast3r-slam",
@@ -365,7 +404,9 @@
           "/world/instantaneous_lidar": "Live LiDAR",
           "/world/go2/authored_wire_box": "Robot proxy"
         }
-      }
+      },
+      "display_order": 5,
+      "thumbnail_resource": "RerunXR/MenuIllustrations/mast3r-slam"
     }
   ]
 }

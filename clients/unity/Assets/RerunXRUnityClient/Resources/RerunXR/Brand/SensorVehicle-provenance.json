@@ -1,32 +1,35 @@
 {
-  "source": "Kenney Car Kit 3.1 compact hatchback (hatchback-sports)",
-  "source_url": "https://kenney.nl/assets/car-kit",
-  "source_download_url": "https://opengameart.org/sites/default/files/kenney_car-kit_3.1.zip",
-  "source_archive_sha256": "fac7dacac5c7874348cf19729af3ef205f3d366493edaf0a827d93f4fdf3d0c4",
-  "source_sha256": "bd5c9d4c3b4bdd254a66b8426563a68b1487ae7a5076df3a2488e6ffed7be64f",
+  "source": "Silver five-door compact hatchback by Innerscene",
+  "creator": "Innerscene",
+  "title": "Silver five-door compact hatchback",
+  "source_url": "https://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878",
+  "source_download_url": "https://files.innerscene.com/library/silver-five-door-compact-hatchback-6bf4a878/d40c0ce1ee7464556dc8/silver-five-door-compact-hatchback.glb",
+  "source_sha256": "0c4970bf8673e60bcc7b2db007f1fdd78f4dd393e8f24ff1d05b393ac52a4067",
   "license": "CC0-1.0",
   "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
-  "changes": "Original compact-hatchback mesh and source material colours; display scale, smooth normals and TXR2 encoding. Illustrative substitute, not Renault Zoe geometry or a calibrated sensor rig.",
-  "zoe_download_attempt": {
-    "url": "https://api.sketchfab.com/v3/models/ffa8a5d60a7e4713855bacdea8bb3565/download",
-    "http_status": 401,
-    "reason": "Authentication credentials were not provided."
-  },
+  "source_dimensions_m": [
+    4.264859830960631,
+    1.5851422569248825,
+    2.1169200241565704
+  ],
+  "source_nodes": 315,
+  "changes": "Original detailed component geometry, source smooth normals and UV material colours sampled to vertices; glazing given an opaque dark-blue display finish; handedness conversion, 0.60 m display length and TXR2 encoding. No geometry decimation. Illustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig.",
+  "source_orientation": "Source and display length along X; front toward negative X; Y up. Introduction yaw -30 degrees shows front quarter.",
   "format": "TXR2",
-  "vertices": 3282,
-  "triangles": 2080,
+  "vertices": 133465,
+  "triangles": 130902,
   "features": {
     "vehicle_body": [
       0,
-      0.13,
-      0
+      0.15,
+      -0.1
     ],
     "wheels": [
-      0.12,
-      0.06,
-      0.18
+      -0.19,
+      0.061,
+      -0.13
     ]
   },
-  "output_sha256": "e2c3340092da8ea166e20bcc2c3727d89743e25e27a28e01f7c8f7c392d15a5e",
+  "output_sha256": "65b36f542e9fe407061eed80760721ace2fef1d7e7a7e5e38f73ab03b62a6409",
   "presentation": "Licensed illustrative source geometry; authored scale, pose and materials, not recording calibration or verified hardware identity"
 }

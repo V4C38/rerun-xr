@@ -38,15 +38,14 @@ bool RerunCircleRayInterval(float3 origin,float3 direction,inout float start,ino
 {return RerunCircleRayIntervalFor(origin,direction,_WorkspaceCircle,_WorkspaceCircleAxis,start,end);}
 #if !defined(SHADER_STAGE_COMPUTE) && !defined(RERUN_CIRCLE_COMPUTE)
 void RerunClipCircle(float3 world){if(!RerunCircleContains(world))clip(-1);}
+// Expand screen-sized primitives in the vertex stage, then interpolate their
+// actual world positions. Fragment SV_POSITION is a raster pixel, not a
+// projection coordinate: XR viewport/render scaling must not affect clipping.
 #ifndef RERUN_CIRCLE_WORLD_ONLY
-void RerunClipCircleFragment(float4 position,float deviceDepth)
+float3 RerunProjectedVertexWorld(float4 positionCS)
 {
-    if(_WorkspaceCircleAxis.w<.5)return;
-    #if !UNITY_REVERSED_Z
-        deviceDepth=lerp(UNITY_NEAR_CLIP_VALUE,1,deviceDepth);
-    #endif
-    float2 uv=GetNormalizedScreenSpaceUV(position);
-    RerunClipCircle(ComputeWorldSpacePosition(uv,deviceDepth,UNITY_MATRIX_I_VP));
+    float4 world=mul(UNITY_MATRIX_I_VP,positionCS);
+    return world.xyz/world.w;
 }
 #endif
 #endif

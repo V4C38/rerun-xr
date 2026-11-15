@@ -1,28 +1,8 @@
-	
+Silver five-door compact hatchback by Innerscene.
+Public domain: CC0 1.0 Universal.
+https://www.innerscene.com/tools/library/3d-parts/silver-five-door-compact-hatchback-6bf4a878
+https://creativecommons.org/publicdomain/zero/1.0/
 
-	Car Kit (3.1)
+The original publisher states: "Public domain (CC0). Free to use, modify and redistribute for any purpose, including commercially, with no credit required."
 
-	Created/distributed by Kenney (www.kenney.nl)
-	Creation date: 02-04-2026 14:03
-	
-			------------------------------
-
-	License: (Creative Commons Zero, CC0)
-	http://creativecommons.org/publicdomain/zero/1.0/
-
-	You can use this content for personal, educational, and commercial purposes.
-
-	Support by crediting 'Kenney' or 'www.kenney.nl' (this is not a requirement)
-
-			------------------------------
-
-	• Website : www.kenney.nl
-	• Donate  : www.kenney.nl/donate
-
-	• Patreon : patreon.com/kenney
-	
-	Follow on social media for updates:
-
-	• Twitter:	 twitter.com/KenneyNL
-	• BlueSky:	 kenney.bsky.social
-	• Instagram: instagram.com/kenney_nl
+Illustrative unbranded substitute, not Renault Zoe geometry or a calibrated sensor rig. Original component geometry and source material colours with opaque dark-blue glazing for the non-transmissive display shader; authored display scale, smooth normals and TXR2 encoding.

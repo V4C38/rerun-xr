@@ -6,7 +6,7 @@ namespace RerunXR.Presentation
     public sealed partial class WorkspaceManipulator
     {
         bool pointerWorkspaceCaptured,pointerWorkspaceMoved,pointerWorkspaceScaled;
-        WorkspaceGrabRegion pointerRegion;Vector3 pointerContentOffset;float pointerContentYaw;
+        WorkspaceGrabRegion pointerRegion;Vector3 pointerContentOffset,pointerGrabRelative,pointerPlatformRelative;float pointerContentYaw,pointerGrabReferenceScale,pointerPlatformYaw,pointerRadiusStart;
         int pointerWorkspaceSource;
         Plane pointerPlane;
         Vector3 pointerPoint,pointerRoot,pointerDelta;
@@ -24,7 +24,8 @@ namespace RerunXR.Presentation
             if(!WorkspacePointerAvailable||!WorkspaceRaycast(ray,out var distance))return false;
             UiSound.Play();Release();
             var spatial=Spatial;pointerPoint=ray.GetPoint(distance);pointerRegion=RegionAt(pointerPoint,null);capturedRegion=pointerRegion;
-            pointerRoot=spatial.PlatformCenter;pointerContentOffset=spatial.ContentOffset;pointerContentYaw=spatial.ContentYaw;pointerDelta=Vector3.zero;
+            pointerRoot=pointerRegion==WorkspaceGrabRegion.Edge?spatial.PresentedClip.Center:spatial.PlatformCenter;pointerPlatformYaw=spatial.PresentedPlatformYaw;pointerRadiusStart=spatial.PresentedClip.Radius;pointerPlatformRelative=Quaternion.Inverse(Quaternion.Euler(0,pointerPlatformYaw,0))*Vector3.ProjectOnPlane(pointerPoint-pointerRoot,Vector3.up);pointerContentOffset=spatial.ContentOffset;pointerContentYaw=spatial.PresentedContentYaw;pointerDelta=Vector3.zero;
+            if(!spatial.TryCaptureContentGrab(pointerPoint,out pointerGrabRelative,out pointerGrabReferenceScale))return false;
             pointerWorkspaceMoved=pointerWorkspaceScaled=false;pointerWorkspaceSource=source;
             capturedSession=presenter.Session;capturedGeneration=presenter.Session?.SourceGeneration??-1;capturedRequest=presenter.SourcePresentationRequest;
             pointerPlane=new Plane(pointerRegion==WorkspaceGrabRegion.Center?Vector3.up:view.transform.forward,pointerPoint);
@@ -40,8 +41,15 @@ namespace RerunXR.Presentation
             var delta=ray.GetPoint(distance)-pointerPoint;
             if(!pointerWorkspaceMoved&&delta.sqrMagnitude<.0001f)return;
             var spatial=Spatial;bool accepted;
-            if(pointerRegion==WorkspaceGrabRegion.Edge){var position=pointerRoot+delta;spatial.SetPlatformPose(position,spatial.PlatformYaw);accepted=spatial.PlatformCenter==position;}
-            else accepted=spatial.TrySetContentPoseAndPin(pointerContentOffset+Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(delta,Vector3.up),pointerContentYaw,false);
+            if(pointerRegion==WorkspaceGrabRegion.Edge){
+                accepted=WorkspaceSpatialPresentation.TryGrabPlatformCenter(pointerPoint+delta,pointerPlatformRelative,pointerPlatformYaw,pointerRadiusStart,spatial.DefaultRadius*spatial.RadiusMultiplier,pointerRoot.y+delta.y,out var position)&&spatial.TrySetPlatformState(position,pointerPlatformYaw,spatial.RadiusMultiplier,true);
+                if(accepted)spatial.SetPlatformGrabAnchor(pointerPlatformRelative,pointerRadiusStart,pointerPoint+delta);
+            }
+            else{
+                var local=Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*(pointerPoint+Vector3.ProjectOnPlane(delta,Vector3.up)-spatial.PlatformCenter);
+                accepted=TryAnchoredContentOffset(local,pointerGrabRelative,pointerContentYaw,pointerGrabReferenceScale,spatial.ContentScale,out var offset)&&spatial.TrySetContentState(offset,pointerContentYaw,spatial.ContentScale,false,true);
+                if(accepted)spatial.SetContentGrabAnchor(pointerGrabRelative,pointerGrabReferenceScale,pointerPoint+Vector3.ProjectOnPlane(delta,Vector3.up));
+            }
             if(!accepted)return;
             pointerDelta=delta;pointerWorkspaceMoved=true;
             spatial.ApplyRequested(motion);motion.manipulating=true;mapBase?.SetInteraction(true,true);
@@ -65,7 +73,7 @@ namespace RerunXR.Presentation
         {
             if(pointerWorkspaceCaptured&&!CaptureCurrent){InvalidateSourceCapture();return;}
             if(!pointerWorkspaceCaptured||!WorkspacePointerAvailable||Mathf.Abs(logarithmicDelta)<.00001f)return;
-            if(!ScaleWorkspaceAround(pointerRegion,logarithmicDelta,pointerPoint+pointerDelta))return;bool first=!pointerWorkspaceScaled;pointerWorkspaceScaled=true;pointerContentOffset=Spatial.ContentOffset-Quaternion.Inverse(Quaternion.Euler(0,Spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(pointerDelta,Vector3.up);
+            if(!ScaleWorkspaceAround(pointerRegion,logarithmicDelta,pointerPoint+pointerDelta))return;bool first=!pointerWorkspaceScaled;pointerWorkspaceScaled=true;pointerContentOffset=Spatial.ContentOffset-Quaternion.Inverse(Quaternion.Euler(0,Spatial.PlatformYaw,0))*Vector3.ProjectOnPlane(pointerDelta,Vector3.up);pointerRoot=Spatial.PlatformCenter-pointerDelta;
             pointerWorkspaceMoved=true;motion.manipulating=true;if(first)RaiseScaleStarted();
         }
         public void SettleScaleTo(float size){if(motion==null||size<=0)return;Spatial.SetContentScale(size);Spatial.ApplyRequested(motion);}
@@ -73,11 +81,21 @@ namespace RerunXR.Presentation
         {
             if(!Finite(logarithmicDelta))return false;
             var spatial=Spatial;float factor=Mathf.Exp(Mathf.Clamp(logarithmicDelta,-.5f,.5f));bool changed;
-            if(region==WorkspaceGrabRegion.Edge){float before=spatial.RadiusMultiplier;spatial.SetRadiusMultiplier(before*factor);changed=before!=spatial.RadiusMultiplier;}
+            if(region==WorkspaceGrabRegion.Edge){
+                float before=spatial.RadiusMultiplier,radius=spatial.ConstrainRadiusMultiplier(before*factor);
+                var oldCenter=pointerWorkspaceCaptured?pointerRoot:spatial.PresentedClip.Center;float angle=pointerWorkspaceCaptured?pointerPlatformYaw:spatial.PresentedPlatformYaw;
+                var relative=pointerWorkspaceCaptured?pointerPlatformRelative:Quaternion.Inverse(Quaternion.Euler(0,angle,0))*Vector3.ProjectOnPlane(worldPivot-oldCenter,Vector3.up);
+                float referenceRadius=pointerWorkspaceCaptured?pointerRadiusStart:spatial.PresentedClip.Radius;
+                if(!WorkspaceSpatialPresentation.TryGrabPlatformCenter(worldPivot,relative,angle,referenceRadius,spatial.DefaultRadius*radius,spatial.PlatformCenter.y,out var center)||!spatial.TrySetPlatformState(center,angle,radius,true))return false;
+                spatial.SetPlatformGrabAnchor(relative,referenceRadius,worldPivot);changed=before!=spatial.RadiusMultiplier;
+            }
             else{
                 var local=Quaternion.Inverse(Quaternion.Euler(0,spatial.PlatformYaw,0))*(worldPivot-spatial.PlatformCenter);
-                var relative=local-spatial.ContentOffset;float candidate=spatial.ContentScale*factor,before=spatial.ContentScale;
-                if(!TryAnchoredContentOffset(local,relative,0,before,candidate,out var offset)||!spatial.TrySetContentState(offset,spatial.ContentYaw,candidate,spatial.SubjectPinned))return false;
+                var relative=pointerWorkspaceCaptured?pointerGrabRelative:Vector3.zero;float reference=pointerWorkspaceCaptured?pointerGrabReferenceScale:0;
+                if(!pointerWorkspaceCaptured&&!spatial.TryCaptureContentGrab(worldPivot,out relative,out reference))return false;
+                float before=spatial.ContentScale,candidate=before*factor;
+                if(!TryAnchoredContentOffset(local,relative,spatial.ContentYaw,reference,candidate,out var offset)||!spatial.TrySetContentState(offset,spatial.ContentYaw,candidate,false,true))return false;
+                spatial.SetContentGrabAnchor(relative,reference,worldPivot);
                 changed=before!=spatial.ContentScale;
             }
             if(!changed)return false;spatial.AcceptInteraction();spatial.ApplyRequested(motion);return true;

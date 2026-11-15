@@ -34,7 +34,7 @@ namespace RerunXR.Spikes.Editor
             root.SetPositionAndRotation(Vector3.forward*.3f,Quaternion.identity);root.localScale=Vector3.one*(.024f/90);
             type.GetField("Visible",fields).SetValue(surface,true);var reveal=(PanelReveal)type.GetField("Reveal",fields).GetValue(surface);reveal.Begin();reveal.Apply(90,1);
             root.SetPositionAndRotation(Vector3.forward*.3f,Quaternion.identity);root.localScale=Vector3.one*(.024f/90);canvas.enabled=true;canvas.worldCamera=camera;
-            foreach(var hover in root.GetComponentsInChildren<RadialHoverFeedback>())hover.SendMessage("Start");
+            foreach(var hover in root.GetComponentsInChildren<RadialHoverFeedback>())EditModeLifecycle.Invoke(hover,"Start");
             Need(navigation.Interactive,"tracked wrist pose did not admit menu interaction");
             var wall=GameObject.CreatePrimitive(PrimitiveType.Quad);wall.transform.position=Vector3.forward*.15f;wall.transform.localScale=Vector3.one;
             var material=new Material(Shader.Find("Universal Render Pipeline/Unlit"));material.SetColor("_BaseColor",Color.black);wall.GetComponent<Renderer>().sharedMaterial=material;
@@ -69,9 +69,9 @@ namespace RerunXR.Spikes.Editor
                 var driver=menu.GetComponent<MotionSystem>();var placed=driver.targetPosition;
                 anchor.BeginGrab(menu.transform.position);anchor.EndGrab();camera.transform.position+=Vector3.right*.03f;
                 menu.Reopen();menu.Place(camera.transform);Need(Vector3.Distance(driver.targetPosition,placed)<.0001f,"reopening discarded a manual grab");
-                anchor.PinToDefault();anchor.SendMessage("BeforeRender");var expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
+                anchor.PinToDefault();EditModeLifecycle.Invoke(anchor,"BeforeRender");var expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"Pin did not restore continuous following");
-                camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);anchor.SendMessage("BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
+                camera.transform.rotation=Quaternion.Euler(0,camera.transform.eulerAngles.y+5,0);EditModeLifecycle.Invoke(anchor,"BeforeRender");expectedFollow=camera.transform.position+Vector3.ProjectOnPlane(camera.transform.forward,Vector3.up).normalized*ConnectWizard.DefaultDistance-Vector3.up*.12f;
                 Need(Vector3.Distance(driver.targetPosition,expectedFollow)<.0001f,"small head turns still have a follow deadzone");
                 var navigationObject=new GameObject("Wrist menu depth admission proof");
                 try{

@@ -105,9 +105,13 @@ namespace RerunXR.Spikes.Editor
                 manip.ApplyTrackedHands(Vector3.left*.05f,true,Vector3.right*.15f,false);
                 Need(Mathf.Abs(spatial.ContentOffset.x-.1f)<.00001f&&spatial.ContentScale==float.Epsilon,"Smallest positive data scale disabled hand translation");manip.Release();
                 spatial.Initialize(Vector3.zero,0,.3f,Vector3.zero,float.Epsilon);manip.ApplyTrackedHands(Vector3.left*.15f,false,Vector3.right*.15f,false);
-                manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.15f,true);
+                // Select the actual centre point for this centred-pivot case.
+                manip.ApplyTrackedHands(Vector3.left*.15f,true,Vector3.right*.15f,true,false,Vector3.zero);
                 manip.ApplyTrackedHands(Vector3.left*.225f,true,Vector3.right*.225f,true);
-                Need(spatial.ContentScale>float.Epsilon&&!float.IsInfinity(spatial.ContentScale)&&spatial.ContentOffset==Vector3.zero,"Smallest positive data scale disabled centered hand scaling");manip.Release();
+                // 4/3 * float.Epsilon rounds to the same positive representable float.
+                Need(spatial.ContentScale==float.Epsilon,"Subnormal rounding lost the smallest accepted positive scale");
+                manip.ApplyTrackedHands(Vector3.left*.325f,true,Vector3.right*.325f,true);
+                Need(spatial.ContentScale==float.Epsilon*2&&spatial.ContentOffset==Vector3.zero,"Smallest positive data scale disabled representable 2x centred hand scaling");manip.Release();
                 var gapPoint=center+Quaternion.Euler(0,60,0)*Vector3.forward*map.RimRadius;map.GetComponent<MeshRenderer>().enabled=true;
                 Need(!manip.WorkspaceRaycast(new Ray(gapPoint+Vector3.up,Vector3.down),out _),"Rim gap acquires workspace gesture");
                 Debug.Log("RERUN_XR_GAZE_GRAB_PASS distant selection, rim pivot, gap exclusion");

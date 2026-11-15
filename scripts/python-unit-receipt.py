@@ -74,6 +74,9 @@ def main():
     parser.add_argument('--execute', type=Path, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.execute:
+        # Running this file directly puts scripts/, rather than the repository,
+        # on sys.path. Match `python -m unittest` for source-package imports.
+        sys.path.insert(0, str(ROOT))
         suite = unittest.defaultTestLoader.discover(str(ROOT / 'tests'), top_level_dir=str(ROOT / 'tests'))
         result = unittest.TextTestRunner(verbosity=2).run(suite)
         args.execute.write_text(json.dumps({'result': 'passed' if result.wasSuccessful() else 'failed',

@@ -433,15 +433,19 @@ namespace RerunXR.Presentation
                             }
                         }
                         if (!first) {
-                        var presentationCenter=activeExample?.SpatialFit?.center??bounds.center;
-                        sourceBounds = bounds; haveSourceBounds = true;
-                        var extent = Mathf.Max(.01f,FitExtent(bounds));
+                        // Visibility is a user/tutorial choice, not a fitting input. A
+                        // source-bound initial fit retains the same opening transform
+                        // when its prior map is hidden before the first renderer frame.
+                        var fitBounds=activeExample?.InitialSpatialFit??bounds;
+                        var presentationCenter=activeExample?.SpatialFit?.center??fitBounds.center;
+                        sourceBounds = fitBounds; haveSourceBounds = true;
+                        var extent = Mathf.Max(.01f,FitExtent(fitBounds));
                         // Calibration/markers can precede the map. Expand the initial fit when
                         // substantial spatial data arrives, without resetting ordinary updates.
                         if (!hasFittedGeometry || (!motion.manipulating && SpatialPresentation?.HasAcceptedInteraction!=true && extent > fittedExtent * 1.5f)) {
-                            workspaceBounds = bounds; haveWorkspaceBounds = true;
+                            workspaceBounds = fitBounds; haveWorkspaceBounds = true;
                             points.recordingCenter = presentationCenter;
-                            sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(bounds.size).y) * .5f;
+                            sceneHalfHeight = Mathf.Abs(points.wireToUnity.MultiplyVector(fitBounds.size).y) * .5f;
                             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);
                             motion.SetInitialScale(Mathf.Min(1, .6f / extent)*InitialExampleScale);
                             fittedExtent = extent; fitted = hasFittedGeometry = true; InitializeSpatialPresentation();Show(); motion.PrepareContentReveal();
@@ -823,6 +827,7 @@ namespace RerunXR.Presentation
         public void FitScene()
         {
             if (!haveSourceBounds) return;
+            sourceBounds=activeExample?.InitialSpatialFit??sourceBounds;
             workspaceBounds = sourceBounds; haveWorkspaceBounds = true; points.recordingCenter = activeExample?.SpatialFit?.center??sourceBounds.center;
             var extent = Mathf.Max(.01f, FitExtent(sourceBounds));
             motion.PanelAnchorReferenceScale=Mathf.Min(1,.6f/extent);

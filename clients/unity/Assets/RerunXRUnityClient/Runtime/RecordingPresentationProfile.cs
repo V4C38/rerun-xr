@@ -28,6 +28,29 @@ namespace RerunXR.Presentation
         }
         public bool Contains(string timeline,long cursor)=>Timeline==timeline&&cursor>=Start&&cursor<=End;
     }
+    /// <summary>Authored source-root floor datum, bound by its containing profile.
+    /// This is a display alignment plane, not surveyed ground or sensor calibration.</summary>
+    public sealed class RecordingSourceFloorPlane
+    {
+        public float NormalX {get;}
+        public float NormalY {get;}
+        public float NormalZ {get;}
+        public float Height {get;}
+        internal RecordingSourceFloorPlane(JToken token)
+        {
+            if(!(token is JObject row)||(string)row["coordinate_frame"]!="recorded_root"||!(row["normal"] is JArray normal)||normal.Count!=3)throw new InvalidDataException("Invalid source floor plane frame");
+            double[] values=new double[4];
+            for(int i=0;i<4;i++){
+                var value=i==3?row["height"]:normal[i];
+                if(value==null||(value.Type!=JTokenType.Float&&value.Type!=JTokenType.Integer))throw new InvalidDataException("Source floor plane value missing");
+                values[i]=(double)value;
+                if(double.IsNaN(values[i])||double.IsInfinity(values[i])||Math.Abs(values[i])>float.MaxValue)throw new InvalidDataException("Invalid source floor plane value");
+            }
+            double norm=values[0]*values[0]+values[1]*values[1]+values[2]*values[2];
+            if(Math.Abs(norm-1)>1e-6)throw new InvalidDataException("Source floor plane normal is not normalized");
+            NormalX=(float)values[0];NormalY=(float)values[1];NormalZ=(float)values[2];Height=(float)values[3];
+        }
+    }
     /// <summary>Authored display choices bound to the original source; never changes canonical entity identities.</summary>
     public sealed class RecordingPresentationProfile
     {
@@ -38,6 +61,8 @@ namespace RerunXR.Presentation
         public bool DefaultPin {get;private set;}
         public bool PinAvailable {get;private set;}
         public bool PermanentLabel {get;private set;}=true;
+        public RecordingSourceFloorPlane SourceFloorPlane {get;private set;}
+        public IReadOnlyList<string> DefaultHiddenPaths {get;private set;}=Array.Empty<string>();
         public IReadOnlyList<RecordingGeometryLifetime> GeometryLifetimes {get;private set;}=Array.Empty<RecordingGeometryLifetime>();
         JObject sourceFacts=new JObject();
         /// <summary>A copy of source-bound authored presentation facts; callers cannot mutate catalogue policy.</summary>
@@ -51,6 +76,15 @@ namespace RerunXR.Presentation
             float scale=(float?)row["initial_content_multiplier"]??1;
             if(!float.IsFinite(scale)||scale<=0)throw new InvalidDataException("Invalid initial content multiplier");
             var profile=new RecordingPresentationProfile{SourceSha256=sourceSha,InitialContentMultiplier=scale,SubjectAnchorPath=(string)row["subject_anchor_path"]??"",DefaultPin=(bool?)row["default_pin"]??false,PinAvailable=(bool?)row["pin_available"]??false,PermanentLabel=(bool?)row["permanent_label"]??true};
+            if(row["source_floor_plane"]!=null&&row["source_floor_plane"].Type!=JTokenType.Null)profile.SourceFloorPlane=new RecordingSourceFloorPlane(row["source_floor_plane"]);
+            if(row["default_hidden_paths"]!=null&&row["default_hidden_paths"].Type!=JTokenType.Null){
+                if(!(row["default_hidden_paths"] is JArray paths)||paths.Count>128)throw new InvalidDataException("Invalid initial hidden source inventory");
+                var hidden=new HashSet<string>(StringComparer.Ordinal);
+                foreach(var path in paths){
+                    if(path.Type!=JTokenType.String||string.IsNullOrEmpty((string)path)||!((string)path).StartsWith("/",StringComparison.Ordinal)||((string)path).Length>1024||!hidden.Add((string)path))throw new InvalidDataException("Invalid initial hidden source path");
+                }
+                profile.DefaultHiddenPaths=Array.AsReadOnly(hidden.OrderBy(path=>path,StringComparer.Ordinal).ToArray());
+            }
             if(profile.DefaultPin&&!profile.PinAvailable)throw new InvalidDataException("Default subject pin unavailable");
             if(row["display_aliases"] is JObject names)foreach(var pair in names){if(pair.Value.Type!=JTokenType.String||pair.Key.Length>1024||((string)pair.Value).Length>128)throw new InvalidDataException("Invalid display alias");profile.aliases.Add(pair.Key,(string)pair.Value);}
             if(row["geometry_lifetimes"]!=null){

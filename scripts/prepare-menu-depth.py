@@ -111,7 +111,7 @@ def render_mesh(path,width=512,height=288):
  import numpy as np
  vertices,colors,triangles,normals=read_mesh_data(path)
  # Orthographic educational product view; this transform is authored, not sensor calibration.
- yaw,pitch=np.deg2rad([145 if path.stem=='Go2Robot' else 150 if path.stem=='SensorVehicle' else -30,-18])
+ yaw,pitch=np.deg2rad([145 if path.stem=='Go2Robot' else -30 if path.stem=='SensorVehicle' else -30,-18])
  ry=np.array([[np.cos(yaw),0,np.sin(yaw)],[0,1,0],[-np.sin(yaw),0,np.cos(yaw)]])
  rx=np.array([[1,0,0],[0,np.cos(pitch),-np.sin(pitch)],[0,np.sin(pitch),np.cos(pitch)]])
  p=(vertices-(vertices.min(0)+vertices.max(0))/2)@ry.T@rx.T

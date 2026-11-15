@@ -584,5 +584,20 @@
   "nuScenes · Street sensors": "nuScenes · Street sensors",
   "Operation canceled. You can try again.": "Operation canceled. You can try again.",
   "Microphone audio content is invalid": "Microphone audio content is invalid",
-  "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.": "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording."
+  "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.": "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.",
+  "Finishing recording": "Finishing recording",
+  "Microphone capture admission failed": "Microphone capture admission failed",
+  "Microphone capture timed out": "Microphone capture timed out",
+  "Microphone capture transport failed": "Microphone capture transport failed",
+  "Microphone did not start. Please try again.": "Microphone did not start. Please try again.",
+  "Microphone result callback failed": "Microphone result callback failed",
+  "Microphone result decoding failed": "Microphone result decoding failed",
+  "Speech recognition timed out": "Speech recognition timed out",
+  "Speech transcript callback failed": "Speech transcript callback failed",
+  "Speech error callback failed": "Speech error callback failed",
+  "Follow Object": "Follow Object",
+  "The voice service rejected the request. Please try again.": "The voice service rejected the request. Please try again.",
+  "The voice service is temporarily unavailable. Please try again shortly.": "The voice service is temporarily unavailable. Please try again shortly.",
+  "The voice service returned an invalid response. Please try again.": "The voice service returned an invalid response. Please try again.",
+  "The voice service took too long. Please try again.": "The voice service took too long. Please try again."
 }

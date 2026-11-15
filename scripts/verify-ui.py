@@ -22,15 +22,17 @@ def require_clean_unity_log(path):
 
 class GateCollector:
     """Candidate runs retain every independent failure without claiming qualification."""
-    def __init__(self, output, enabled=False):
+    def __init__(self, output, enabled=False, *, existing_apk=False):
         self.enabled=enabled;self.output=Path(output);self.rows=[];self.compile_failed=False
+        self.existing_apk=existing_apk
+        self.mode='existing-apk-collect-failures' if existing_apk else 'candidate-collect-failures'
         self.apk_build_completed=False;self.apk_checks_passed=False
 
     def save(self):
         if self.enabled:
             (self.output/'candidate-report.json').write_text(json.dumps({
-                'schema':1,'mode':'candidate-collect-failures','result':'failed' if self.failed else 'running',
-                'qualified':False,'checks':self.rows,
+                'schema':1,'mode':self.mode,'result':'failed' if self.failed else 'running',
+                'qualified':False,'checks':self.rows,'existing_apk_reused':self.existing_apk,
                 'apk_build_completed':self.apk_build_completed,'apk_checks_passed':self.apk_checks_passed,
             },indent=2)+'\n')
 
@@ -67,12 +69,12 @@ class GateCollector:
 
     def finish(self, apk=None):
         if not self.enabled:return
-        artifact={'path':str(apk) if apk else None,'exists':bool(apk and apk.is_file()),'build_completed':self.apk_build_completed,'package_checks_passed':self.apk_checks_passed}
+        artifact={'path':str(apk) if apk else None,'exists':bool(apk and apk.is_file()),'build_completed':self.apk_build_completed,'package_checks_passed':self.apk_checks_passed,'reused':self.existing_apk,'fresh_build':self.apk_build_completed}
         if artifact['exists']:artifact['sha256']=hashlib.sha256(apk.read_bytes()).hexdigest()
         software=[row for row in self.rows if row['phase']=='software']
         (self.output/'candidate-report.json').write_text(json.dumps({
-            'schema':1,'mode':'candidate-collect-failures','result':'failed' if self.failed else 'passed',
-            'qualified':not self.failed,'checks':self.rows,'apk':artifact,
+            'schema':1,'mode':self.mode,'result':'failed' if self.failed else 'passed',
+            'qualified':not self.failed,'checks':self.rows,'apk':artifact,'existing_apk_reused':self.existing_apk,
             'software_passed':bool(software) and all(row['result']=='passed' for row in software),
         },indent=2)+'\n')
 
@@ -122,7 +124,9 @@ def main():
     parser.add_argument('--android',action='store_true')
     parser.add_argument('--candidate',action='store_true',help='Collect all software failures once and still attempt an inspection APK; write candidate-report.json and return nonzero if any gate fails')
     parser.add_argument('--existing-apk',action='store_true',help='Inspect the unchanged APK from pre-review-build.json after running software checks')
+    parser.add_argument('--collect-failures',action='store_true',help='Run all software gates against --android --existing-apk, collecting failures without rebuilding or claiming a fresh APK')
     parser.add_argument('--package-only',action='store_true',help='Build and inspect the Android APK only; reuse separately completed software checks')
+    parser.add_argument('--defer-package',action='store_true',help='Build a fresh Android APK only after every software gate passes; default remains APK first')
     parser.add_argument('--private-voice',action='store_true',help='Require the authorized private OpenAI configuration in the Android APK')
     parser.add_argument('--selection-root',type=Path,help='Materialized selection output containing packages, archives and their receipts (or RERUN_XR_SELECTION_ROOT)')
     parser.add_argument('--locales',default='en',help='Comma-separated UI locales to verify (English required by default; Chinese is opt-in)')
@@ -136,6 +140,11 @@ def main():
     args.android=args.android or args.package_only
     if args.existing_apk and not args.android:parser.error("--existing-apk requires --android")
     if args.candidate and (not args.android or args.package_only or args.existing_apk):parser.error('--candidate requires --android and a fresh build with software checks')
+    if args.collect_failures and (not args.android or not args.existing_apk or args.package_only or args.candidate):parser.error('--collect-failures requires --android --existing-apk with software checks; it cannot be combined with --candidate or --package-only')
+    if args.defer_package and (not args.android or args.existing_apk or args.package_only):parser.error('--defer-package requires a fresh --android build with software checks; it cannot be combined with --existing-apk or --package-only')
+    collect_failures=args.candidate or args.collect_failures
+    # Existing-APK qualification validates immutable shipped assets; it must not prepare them.
+    os.environ['RERUN_XR_VERIFY_EXISTING_APK']='1' if args.existing_apk else '0'
     unknown=set(args.checks.split(","))-{"localization","renders","windows","menu-depth","usability","onboarding","review-encoder"}
     if unknown:parser.error("Unknown check groups: "+",".join(sorted(unknown)))
     root=Path(os.environ['RERUN_XR_DEVELOPMENT_ROOT'])
@@ -156,15 +165,15 @@ def main():
     subprocess.run([sys.executable,'scripts/prepare-assistant-knowledge.py'],check=True)
     output=Path(os.environ['RERUN_XR_BUILDS'])/'ui-audit'
     output.mkdir(parents=True,exist_ok=True)
-    gates=GateCollector(output,args.candidate)
+    gates=GateCollector(output,collect_failures,existing_apk=args.existing_apk)
     gi_cache=Path(os.environ.get('RERUN_XR_GI_CACHE',root/'Caches/UnityGI')).resolve()
     gi_cache.relative_to(root.resolve());gi_cache.mkdir(parents=True,exist_ok=True)
     def unity_command(*parts):return [str(editor),'-giCustomCacheLocation',str(gi_cache),*parts]
     if args.android and private_mode=='1':
         verified=gates.check('private-voice-source',lambda:subprocess.run([sys.executable,'scripts/verify-private-review-key.py','--output',str(output/'private-voice-source.json')],check=True),phase='credential')
-        if args.candidate and verified is False:
+        if collect_failures and verified is False:
             gates.finish(output/'android/audio/rerun-xr-replay.apk');return 1
-    if not args.package_only:
+    if not args.package_only and not args.existing_apk:
         gates.run('localization-prepare',unity_command('-batchmode','-quit','-projectPath','clients/unity','-buildTarget','Android','-executeMethod','RerunXR.Spikes.Editor.UiLocalizationVerification.Prepare','-logFile',str(output/'localization-prepare.log')),check=True,timeout=180,log=output/'localization-prepare.log')
     initial_source=source_identity()
     def qualify_android():
@@ -220,8 +229,8 @@ def main():
             (output/"source-restoration.json").write_text(json.dumps(restoration,indent=2))
             if not restoration["original_files_preserved"]:raise RuntimeError("Unity sources changed during the build; rerun verification on the final source")
         gates.apk_checks_passed=True
-    if args.android:
-        if args.candidate and gates.compile_failed:
+    if args.android and not args.defer_package:
+        if collect_failures and gates.compile_failed:
             gates.rows.append({'name':'android-package','phase':'apk','result':'blocked','reason':'Unity compiler errors prevent building a fresh APK'});gates.save()
         else:gates.check('android-package',qualify_android,phase='apk',log=output/'android.log')
     if not args.package_only:
@@ -261,6 +270,7 @@ def main():
             for name,method in [
                 ('hmd-layout','RerunXR.Spikes.Editor.HmdLayoutVerification.Run'),
                 ('panel-grab','RerunXR.Spikes.Editor.PanelGrabVerification.Run'),
+                ('pin-controls','RerunXR.Spikes.Editor.RecordedPinControlsVerification.Run'),
                 ('narrative-cloud','RerunXR.Presentation.Editor.NarrativeCloudVerification.Run'),
                 ('circle-rendering','RerunXR.Presentation.Editor.WorkspaceCircleRenderingVerification.Run'),
                 ('pick-rendering','RerunXR.Presentation.Editor.PickRenderingVerification.VerifyAndExit'),
@@ -272,17 +282,21 @@ def main():
                 log=output/(name+'.log')
                 command=unity_command('-batchmode',*(['-quit'] if name in {'hmd-layout','panel-grab'} else []),'-projectPath','clients/unity','-buildTarget','Android','-burst-disable-compilation','-executeMethod',method,'-logFile',str(log))
                 gates.run(name,command,env=environment,timeout=1200 if name=='assistant-exploration' else 900,log=log)
+    if args.defer_package:
+        if gates.failed or gates.compile_failed:
+            gates.rows.append({'name':'android-package','phase':'apk','result':'blocked','reason':'Deferred packaging requires every software gate to pass'});gates.save()
+        else:gates.check('android-package',qualify_android,phase='apk',log=output/'android.log')
     final_source=source_identity()
     changed=sorted(path for path in initial_source.keys()|final_source.keys() if initial_source.get(path)!=final_source.get(path))
     bound_apk=output/'android/audio/rerun-xr-replay.apk'
     apk_sources_verified=args.android and gates.apk_checks_passed and not changed
-    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'selection_root':str(selection_root),'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'candidate-inspection' if args.candidate else 'android-package-only' if args.package_only else args.checks,'candidate_mode':args.candidate,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk,'apk_sha256':hashlib.sha256(bound_apk.read_bytes()).hexdigest() if apk_sources_verified else None,'apk_runtime_sources_verified':apk_sources_verified},indent=2))
+    (output/'source-identity.json').write_text(json.dumps({'unchanged':not changed,'changed_files':changed,'files':final_source,'selection_root':str(selection_root),'build_profile':'private-voice' if private_mode=='1' else 'public','scope':'existing-apk-qualification' if args.collect_failures else 'candidate-inspection' if args.candidate else 'android-package-only' if args.package_only else args.checks,'candidate_mode':args.candidate,'collect_failures':collect_failures,'software_checks_reused':args.package_only,'existing_apk_reused':args.existing_apk,'deferred_packaging':args.defer_package,'apk_sha256':hashlib.sha256(bound_apk.read_bytes()).hexdigest() if apk_sources_verified else None,'apk_runtime_sources_verified':apk_sources_verified},indent=2))
     def stable_sources():
         if changed:raise RuntimeError('UI sources changed during verification: '+', '.join(changed))
     gates.check('source-stability',stable_sources,phase='source')
-    if args.candidate:
+    if collect_failures:
         gates.finish(output/'android/audio/rerun-xr-replay.apk')
-        print('CANDIDATE:', 'failed checks; inspect candidate-report.json before batching fixes' if gates.failed else 'all requested checks passed', '; evidence:',output)
+        print('EXISTING APK QUALIFICATION:' if args.existing_apk else 'CANDIDATE:', 'failed checks; inspect candidate-report.json' if gates.failed else 'all requested checks passed', '; evidence:',output)
         return 1 if gates.failed else 0
     print('PASS:', 'Android package only (software checks completed separately)' if args.package_only else args.checks+(' + Android package' if args.android else ''), '; evidence:',output)
     return 0

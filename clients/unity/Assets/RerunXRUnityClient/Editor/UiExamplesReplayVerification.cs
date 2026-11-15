@@ -21,6 +21,7 @@ namespace RerunXR.Spikes.Editor
         static readonly JArray results=new JArray();
         static int source,stage,seek,stable;static Task operation;static double playingAt;
         static DateTime labelDeadline;
+        static JObject qualifiedMapCapabilities;static int qualifiedMapSeek=-1;
         static long playingCursor;static bool advanced;static string firstCamera,firstPose,firstDepthGeometry;static JArray samples;
         static string Root=>Environment.GetEnvironmentVariable("RERUN_XR_UI_EXAMPLE_ROOT");
         static string Output=>Path.Combine(Environment.GetEnvironmentVariable("RERUN_XR_BUILDS"),"ui-audit","examples");
@@ -29,6 +30,31 @@ namespace RerunXR.Spikes.Editor
         static void Need(bool condition,string reason){if(!condition)throw new InvalidOperationException("Six source replay proof: "+reason);}
         static bool Settled(WorkspacePresenter p)=>p.Ready&&!p.Loading&&p.motion.ContentReady&&p.OpeningComplete&&p.Session?.PresentedRevision==p.Session?.SceneRevision&&!p.depths.PendingDepthBlobIds.Any();
         static Task Seek(WorkspacePresenter p)=>p.Session.SeekAsync(p.Session.ActiveTimeline.name,p.Session.ActiveTimeline.Bounds.AtFraction(Fractions[seek]),CancellationToken.None,false);
+        static async Task Wait(Func<bool> ready,string reason){var end=DateTime.UtcNow.AddSeconds(20);while(!ready()){Need(DateTime.UtcNow<end,reason);await Task.Delay(20);}}
+        static async Task SetPriorThroughBrowser(WorkspacePresenter p,bool visible){
+            p.WorkspacePanels.SetFilter("3D");var end=DateTime.UtcNow.AddSeconds(8);
+            while(true){
+                Need(p.WorkspacePanels.TutorialSourceControl("/world/prior_map",out var frame,out var bounds,out var entity),"prior-map browser row missing");
+                if(p.WorkspacePanels.SourceVisible(entity)==visible)return;
+                Need(DateTime.UtcNow<end,"prior-map browser row did not admit a released fresh press");
+                var center=frame.TransformPoint(bounds.center);var ray=new Ray(center-frame.forward*.3f,frame.forward);
+                p.WorkspacePanels.Pointer(ray,true,true);p.WorkspacePanels.Pointer(ray,false,false);
+                await Task.Delay(60); // Rejected early presses are physically released before retry.
+            }
+        }
+        static bool PriorDrawn(WorkspacePresenter p){p.RenderForReview();return p.Session.Layout.Views.Keys.SelectMany(view=>p.points.PickDraws(view)).Any(draw=>(string)draw.Entity.Parameters["entity_path"]=="/world/prior_map"&&draw.Count>0&&draw.Buffer!=null&&draw.Buffer.IsValid());}
+        static async Task QualifyPriorCycle(WorkspacePresenter p){
+            var map=p.Session.Scene.Representations.First(entity=>(string)entity.Parameters["entity_path"]=="/world/prior_map");
+            Need(!p.WorkspacePanels.SourceVisible(map.entity_idx),"prior map must remain default off before explicit browser admission");
+            await Wait(()=>!PriorDrawn(p),"default-off prior map retained GPU draw membership");
+            Go2ReplayVerification.Capture(p,Path.Combine(Output,"go2-prior-off-"+seek+".png"));
+            await SetPriorThroughBrowser(p,true);await Wait(()=>Settled(p)&&PriorDrawn(p),"enabled prior map did not reach actual GPU draw membership");
+            qualifiedMapCapabilities=SixRecordingRuntimeProof.RequirePresentation(p,"go2-moving");
+            Go2ReplayVerification.Capture(p,Path.Combine(Output,"go2-prior-enabled-"+seek+".png"));
+            await SetPriorThroughBrowser(p,false);await Wait(()=>!PriorDrawn(p),"restored-off prior map retained GPU draw membership");
+            Need(!p.WorkspacePanels.SourceVisible(map.entity_idx),"prior map choice was not restored off");
+            qualifiedMapCapabilities["prior_map_visibility_cycle"]=new JObject{["default_off_verified"]=true,["enabled_through_production_browser"]=true,["strict_both_source_gpu_proof_while_enabled"]=true,["restored_off_verified"]=true,["off_screenshot"]="go2-prior-off-"+seek+".png",["enabled_screenshot"]="go2-prior-enabled-"+seek+".png"};qualifiedMapSeek=seek;
+        }
         static object Field(object target,string name)=>target?.GetType().GetField(name,System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)?.GetValue(target);
         static JObject LabelDiagnostics(WorkspacePresenter p)=>new JObject{
             ["source_generation"]=p.Session?.SourceGeneration,["manifest_sha256"]=p.LocalPackageIdentity,["ready"]=p.Ready,["opening_complete"]=p.motion!=null&&p.OpeningComplete,["opening_held"]=p.motion?.OpeningHeld,["requested"]=p.motion?.requested,["menu_suspended"]=p.motion?.MenuSuspended,["menu_visibility"]=p.motion?.MenuVisibility,["tutorial_running"]=p.Onboarding?.Running,
@@ -72,7 +98,7 @@ namespace RerunXR.Spikes.Editor
             if(operation!=null){if(!operation.IsCompleted)return;operation.GetAwaiter().GetResult();operation=null;}
             Need(string.IsNullOrEmpty(p.PresentationError),p.PresentationError??"presentation error");
             if(stage==0){if(p.Onboarding.Running){p.Onboarding.Skip();return;}if(p.Onboarding.Closing)return;operation=p.OpenBundledRecordingAsync(p.BundledRecordings.Single(e=>e.Id==SixRecordingProof.Ids[source]),CancellationToken.None);stage=1;return;}
-            if(stage==1){if(!p.Ready||!p.motion.ContentReady)return;p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();p.Onboarding.CancelSampleIntroduction();p.ConnectionWizard.CloseMenu();operation=p.Session.SetPlayingAsync(false,CancellationToken.None);seek=0;samples=new JArray();stage=2;return;}
+            if(stage==1){if(!p.Ready||!p.motion.ContentReady)return;qualifiedMapSeek=-1;qualifiedMapCapabilities=null;p.CancelOpeningAutoplay();p.DiscardMenuPlaybackResume();p.Onboarding.CancelSampleIntroduction();p.ConnectionWizard.CloseMenu();operation=p.Session.SetPlayingAsync(false,CancellationToken.None);seek=0;samples=new JArray();stage=2;return;}
             if(stage==2){if(!Settled(p))return;operation=Seek(p);stable=0;labelDeadline=DateTime.UtcNow.AddSeconds(15);stage=3;return;}
             if(stage==3){if(!Settled(p)||++stable<6)return;SixRecordingProof.RequireBound(p,SixRecordingProof.Ids[source]);
                 Need(p.Session.IsLocal&&p.Session.Hello==null,"recording opened a socket");Need(p.RecordedCanvases.CanvasCount==Cameras[source],"wrong camera panel count: "+SixRecordingProof.Ids[source]);
@@ -85,6 +111,7 @@ namespace RerunXR.Spikes.Editor
                 if(seek<2&&(!AllAvailableLabelsPresented(p,labelTargets)||source==1&&!ManipulationCameraTitlesPresented(p))){
                     File.WriteAllText(Path.Combine(Output,SixRecordingProof.Ids[source]+"-label-state.json"),LabelDiagnostics(p).ToString());
                     Need(DateTime.UtcNow<labelDeadline,"source-bound labels did not become presented within15seconds for "+SixRecordingProof.Ids[source]+"; see label-state diagnostics");return;}
+                if(seek==0)RecordedLabelsVerification.VerifyRuntimePinControls(p);
                 if(source==1&&seek==0){
                     var imageOnly=p.Session.Scene.Representations.Single(entity=>(string)entity.Parameters["entity_path"]=="/world/cameras/side/rgb");
                     Need(imageOnly.Parameters["image_plane"] is JArray&&(bool?)imageOnly.Parameters["plane_visible"]==false,"UR5 source must exercise the retained hidden image-plane descriptor");
@@ -93,7 +120,8 @@ namespace RerunXR.Spikes.Editor
                     Go2ReplayVerification.Capture(p,Path.Combine(Output,"ur5-hanoi-camera-selected-no-world-box.png"));
                     p.SetSelection(previousSelection);p.SendMessage("UpdatePresentation");p.selection.RenderPass();
                 }
-                var capabilities=SixRecordingRuntimeProof.RequirePresentation(p,SixRecordingProof.Ids[source]);
+                if(source==0&&qualifiedMapSeek!=seek){operation=QualifyPriorCycle(p);return;}
+                var capabilities=source==0?qualifiedMapCapabilities:SixRecordingRuntimeProof.RequirePresentation(p,SixRecordingProof.Ids[source]);
                 string depthGeometry=(string)capabilities["depth_geometry_signature"];
                 string camera=CameraSignature(p),pose=RobotPose(p);
                 if(seek==0){firstCamera=camera;firstPose=pose;firstDepthGeometry=depthGeometry;}else if(seek==1){if(source!=4)Need(camera!=firstCamera,"camera pixels did not change at middle cursor");if(source==0)Need(pose!=firstPose,"recorded Go2 pose did not move");if(source==1||source==3)Need(depthGeometry!=firstDepthGeometry,"actual registered depth geometry did not change at middle cursor");}

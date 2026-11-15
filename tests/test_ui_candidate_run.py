@@ -26,7 +26,7 @@ class SnapshotFixture(importlib.abc.Loader):
 
 
 class CandidateUiTests(unittest.TestCase):
-    def invoke(self,candidate=True,compile_error=False,restore_ok=True,private_guard_ok=True,build_failure=False,android=True,fail_render=True):
+    def invoke(self,candidate=True,compile_error=False,restore_ok=True,private_guard_ok=True,build_failure=False,android=True,fail_render=True,existing_apk=False,collect_failures=False,defer_package=False):
         with tempfile.TemporaryDirectory(prefix='rerunxr-candidate-harness-') as directory:
             root=Path(directory).resolve();builds=root/'Builds';builds.mkdir()
             config=root/'.config/rerun-xr/workspace.json';config.parent.mkdir(parents=True)
@@ -36,6 +36,11 @@ class CandidateUiTests(unittest.TestCase):
                 previous.write_bytes(b'previous-validated-apk-fixture')
             calls=[];self.invocations=[];real_spec=importlib.util.spec_from_file_location
             def load_spec(name,path):
+                if name=='ui_runtime_identity':
+                    class IdentityLoader(importlib.abc.Loader):
+                        def create_module(self,spec):return None
+                        def exec_module(self,module):module.runtime_identity=lambda project:{'fixture':'same-runtime'}
+                    return importlib.util.spec_from_loader(name,IdentityLoader())
                 if name!='ui_build_snapshot':return real_spec(name,path)
                 class Loader(SnapshotFixture):
                     def exec_module(self,module):
@@ -67,9 +72,20 @@ class CandidateUiTests(unittest.TestCase):
                 if 'stdout' in kwargs:kwargs['stdout'].write('{"result":"passed"}')
                 if code and kwargs.get('check'):raise subprocess.CalledProcessError(code,command)
                 return subprocess.CompletedProcess(command,code)
+            if existing_apk:
+                apk=builds/'ui-audit/android/audio/rerun-xr-replay.apk';apk.parent.mkdir(parents=True,exist_ok=True)
+                roots=[ROOT/'clients/unity/Assets/RerunXRUnityClient/Runtime',ROOT/'clients/unity/Packages/com.rerunxr.client/Runtime']
+                names=[p.stem.encode() for source in roots for p in source.rglob('*.cs')]
+                with zipfile.ZipFile(apk,'w') as archive:archive.writestr('assets/bin/Data/Managed/Metadata/global-metadata.dat',b'\0'.join(names)+b'\0')
+                build_log=builds/'ui-audit/existing-build.log';build_log.write_text('Original qualified build')
+                import hashlib
+                (builds/'ui-audit/pre-review-build.json').write_text(json.dumps({'apk':str(apk),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'build_log':str(build_log),'runtime_identity':{'fixture':'same-runtime'},'source_restoration':{'original_files_preserved':True}}))
             argv=['verify-ui.py','--checks','localization,renders']
             if android:argv.append('--android')
             if candidate:argv.append('--candidate')
+            if existing_apk:argv.append('--existing-apk')
+            if collect_failures:argv.append('--collect-failures')
+            if defer_package:argv.append('--defer-package')
             if not private_guard_ok:argv.append('--private-voice')
             env={'RERUN_XR_DEVELOPMENT_ROOT':str(root),'RERUN_XR_BUILDS':str(builds),'RERUN_XR_PRIVATE_OPENAI':'0','RERUN_XR_GI_CACHE':str(root/'Caches/UnityGI')}
             with patch.dict(os.environ,env),patch.object(Path,'home',return_value=root),patch.object(sys,'argv',argv),patch.object(ui,'source_identity',return_value={'fixture':'unchanged'}),patch.object(subprocess,'run',side_effect=run),patch.object(importlib.util,'find_spec',return_value=object()),patch.object(importlib.util,'spec_from_file_location',side_effect=load_spec),contextlib.redirect_stdout(io.StringIO()):
@@ -147,6 +163,49 @@ class CandidateUiTests(unittest.TestCase):
         self.assertEqual(result,0);self.assertIsNone(report)
         self.assertIsNone(self.last_source_receipt['apk_sha256'])
         self.assertFalse(self.last_source_receipt['apk_runtime_sources_verified'])
+
+    def test_existing_apk_collection_runs_all_gates_without_rebuilding(self):
+        result,report,calls=self.invoke(candidate=False,existing_apk=True,collect_failures=True)
+        self.assertEqual(result,1)
+        self.assertEqual(report['mode'],'existing-apk-collect-failures')
+        self.assertFalse(report['qualified']);self.assertTrue(report['existing_apk_reused'])
+        self.assertFalse(report['apk']['build_completed']);self.assertFalse(report['apk']['fresh_build'])
+        self.assertTrue(report['apk']['reused']);self.assertTrue(report['apk']['package_checks_passed'])
+        self.assertFalse(any('RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid' in c for c in calls))
+        self.assertFalse(any('RerunXR.Spikes.Editor.UiLocalizationVerification.Prepare' in c for c in calls))
+        self.assertTrue(any('RerunXR.Spikes.Editor.HighSpeedReplayVerification.Run' in c for c in calls))
+        self.assertEqual(self.last_source_receipt['scope'],'existing-apk-qualification')
+        self.assertTrue(self.last_source_receipt['existing_apk_reused'])
+        self.assertFalse(self.last_source_receipt['candidate_mode'])
+        self.assertEqual(self.last_source_receipt['apk_sha256'],report['apk']['sha256'])
+
+    def test_existing_apk_collection_can_qualify_unchanged_passed_software(self):
+        result,report,calls=self.invoke(candidate=False,existing_apk=True,collect_failures=True,fail_render=False)
+        self.assertEqual(result,0);self.assertTrue(report['qualified'])
+        self.assertTrue(report['software_passed']);self.assertFalse(report['apk']['fresh_build'])
+
+    def test_fresh_candidate_guard_still_rejects_existing_apk(self):
+        with self.assertRaises(SystemExit):self.invoke(candidate=True,existing_apk=True)
+
+    def test_existing_collection_guard_rejects_missing_existing_apk(self):
+        with self.assertRaises(SystemExit):self.invoke(candidate=False,collect_failures=True)
+
+    def test_deferred_package_builds_once_after_all_software_passes(self):
+        result,report,calls=self.invoke(defer_package=True,fail_render=False)
+        self.assertEqual(result,0);self.assertTrue(report['qualified'])
+        builds=[i for i,c in enumerate(calls) if 'RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid' in c]
+        self.assertEqual(len(builds),1)
+        last_software=next(i for i,c in enumerate(calls) if 'RerunXR.Spikes.Editor.HighSpeedReplayVerification.Run' in c)
+        self.assertGreater(builds[0],last_software)
+        self.assertTrue(report['apk']['build_completed']);self.assertTrue(self.last_source_receipt['deferred_packaging'])
+
+    def test_deferred_package_collects_failures_without_building(self):
+        result,report,calls=self.invoke(defer_package=True)
+        self.assertEqual(result,1);self.assertFalse(report['qualified'])
+        self.assertFalse(any('RerunXR.Spikes.Editor.WalkingSkeletonBuild.AudioAndroid' in c for c in calls))
+        self.assertTrue(any('RerunXR.Spikes.Editor.HighSpeedReplayVerification.Run' in c for c in calls))
+        self.assertEqual(next(row for row in report['checks'] if row['name']=='android-package')['result'],'blocked')
+        self.assertFalse(report['apk']['build_completed']);self.assertIsNone(self.last_source_receipt['apk_sha256'])
 
 
 if __name__=='__main__':unittest.main()

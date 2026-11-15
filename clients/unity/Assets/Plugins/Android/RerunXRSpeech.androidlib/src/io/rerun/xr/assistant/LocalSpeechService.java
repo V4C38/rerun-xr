@@ -1,6 +1,7 @@
 package io.rerun.xr.assistant;
 
 import android.app.Service;
+import android.util.Log;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
@@ -41,9 +42,13 @@ public final class LocalSpeechService extends Service {
                 if(!identity.equals(configurationId))return;
                 if(operation.equals("cancel")){cancel();return;}
                 long id=command.getLong("generation");
-                if(operation.equals("finish")){if(generation.get()==id)finishRequested.compareAndSet(-1,id);return;}
+                if(operation.equals("finish")){if(generation.get()==id&&finishRequested.compareAndSet(-1,id)){
+                    Log.i("RerunXRVoice","stage=finish_requested generation="+id);
+                    // AudioRecord.read(READ_BLOCKING) must be released even if the device stops producing samples.
+                    AudioRecord input=recorder;if(input!=null)try{input.stop();}catch(RuntimeException ignored){}
+                }return;}
                 if(!operation.equals("listen")||id<0)throw new IllegalArgumentException("Invalid capture operation");
-                cancel();generation.set(id);worker.getQueue().clear();
+                cancel();generation.set(id);Log.i("RerunXRVoice","stage=listen_requested generation="+id);worker.getQueue().clear();
                 worker.execute(()->{try{capture(identity,id);}catch(Exception error){if(current(identity,id))emit(identity,"error",id,"Microphone capture is unavailable");}});
             }catch(Exception error){if(requestIdentity.equals(configurationId))emit(requestIdentity,"decoding_error",requestGeneration,"Invalid microphone request");}
         }
@@ -67,16 +72,16 @@ public final class LocalSpeechService extends Service {
             recorder=input;if(!current(identity,id))return;
             if(finishRequested.get()!=id){
             if(NoiseSuppressor.isAvailable())try{noise=NoiseSuppressor.create(input.getAudioSessionId());if(noise!=null)noise.setEnabled(true);}catch(RuntimeException ignored){}
-            input.startRecording();emit(identity,"listening",id,null);short[] samples=new short[320];
+            input.startRecording();Log.i("RerunXRVoice","stage=capture_started generation="+id);emit(identity,"listening",id,null);short[] samples=new short[320];
             while(current(identity,id)&&finishRequested.get()!=id&&pcm.size()<rate*2*30){
-                int count=input.read(samples,0,samples.length,AudioRecord.READ_BLOCKING);
-                if(count<0){if(!current(identity,id))return;throw new IllegalStateException("Microphone read failed");}
+                int count;try{count=input.read(samples,0,samples.length,AudioRecord.READ_BLOCKING);}catch(RuntimeException error){if(finishRequested.get()==id)break;throw error;}
+                if(count<0){if(!current(identity,id))return;if(finishRequested.get()==id)break;throw new IllegalStateException("Microphone read failed");}
                 if(count==0)continue;gate.accept(samples,count);
                 for(int i=0;i<count;i++){pcm.write(samples[i]&255);pcm.write((samples[i]>>>8)&255);}
                 if(gate.ended())break;
             }
             }
-        }finally{try{if(noise!=null)noise.release();}finally{release(input);}}
+        }finally{try{if(noise!=null)noise.release();}finally{release(input);Log.i("RerunXRVoice","stage=capture_released generation="+id);}}
         // The microphone is already released before any terminal event can trigger TTS.
         if(!current(identity,id))return;
         if(!gate.hasSpeech()){send(event(identity,"input_empty",id).put("samples",pcm.size()/2).put("speech_frames",gate.speechFrames()).put("has_speech",false));return;}
@@ -94,6 +99,7 @@ public final class LocalSpeechService extends Service {
     private JSONObject event(String identity,String type,long id)throws Exception{return new JSONObject().put("configuration_id",identity).put("type",type).put("generation",id);}
     private void emit(String identity,String type,long id,String message){try{JSONObject value=event(identity,type,id);if(message!=null)value.put("message",message);send(value);}catch(Exception ignored){}}
     private void send(JSONObject value){
+        Log.i("RerunXRVoice","stage=terminal_or_status generation="+value.optLong("generation",-1)+" type="+value.optString("type")+" samples="+value.optLong("samples",0));
         if(!configurationId.equals(value.optString("configuration_id")))return;
         try{Messenger target=replies;if(target==null)return;Message message=Message.obtain(null,1);Bundle data=new Bundle();data.putString("json",value.toString());data.putString("configuration_id",value.optString("configuration_id"));data.putLong("generation",value.optLong("generation",-1));message.setData(data);target.send(message);}catch(Exception ignored){cancel();}
     }

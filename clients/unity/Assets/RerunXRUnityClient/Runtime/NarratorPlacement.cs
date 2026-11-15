@@ -8,6 +8,7 @@ namespace RerunXR.Presentation
     {
         public const float ProjectionDepth=1.25f;
         public const float CalmMaximumSpeed=.16f,CalmMaximumAcceleration=.35f;
+        public const float MaximumAttachmentDelta=.35f;
         Vector3 position,velocity,anchor,initialRight,initialUp,manualTarget;
         readonly Spring manualX=new Spring(),manualY=new Spring(),manualZ=new Spring();
         bool initialized,hadSubject,manual;
@@ -28,7 +29,13 @@ namespace RerunXR.Presentation
             if(!initialized)return position;
             if(identity!=targetIdentity){identity=targetIdentity;hadSubject=false;}
             if(manual)return position;
-            if(subject.HasValue){var next=Desired(subject.Value,exact);if(hadSubject)position+=next-anchor;anchor=next;}
+            if(subject.HasValue&&!float.IsFinite(subject.Value.sqrMagnitude))subject=null;
+            if(subject.HasValue){var next=Desired(subject.Value,exact);var delta=next-anchor;
+                // A changed/revealing target may jump. Rebase that transition instead of
+                // transporting the sphere by an unbounded transform delta before smoothing.
+                if(hadSubject&&delta.sqrMagnitude<=MaximumAttachmentDelta*MaximumAttachmentDelta)position+=delta;
+                else if(hadSubject)velocity=Vector3.zero;
+                anchor=next;}
             else if(hadSubject)velocity=Vector3.zero;
             hadSubject=subject.HasValue;return position;
         }

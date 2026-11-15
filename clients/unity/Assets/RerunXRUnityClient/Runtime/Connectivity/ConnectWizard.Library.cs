@@ -34,7 +34,7 @@ namespace RerunXR.Presentation.Connectivity
         public void ShowLocalLibrary(){Reopen();Show("local-library");}
         sealed class LibraryCard
         {
-            internal string Name,Title,Status,Identity;internal Texture Thumbnail;internal Func<Texture> LoadThumbnail;internal Action Open,Delete;
+            internal string Name,Title,Status,Identity;internal bool ModelPreview;internal Texture Thumbnail;internal Func<Texture> LoadThumbnail;internal Action Open,Delete;
         }
         static string Duration(double seconds)=>seconds<=0?UiLocalization.Text("Static"):seconds<60?UiLocalization.Format("{0} seconds",Math.Round(seconds)):TimeSpan.FromSeconds(seconds).ToString(@"m\:ss");
         void CropPreview(RawImage image,Vector2 size){
@@ -43,11 +43,18 @@ namespace RerunXR.Presentation.Connectivity
             float source=image.texture.width/(float)image.texture.height,target=size.x/size.y;
             if(source>target){float fraction=target/source;image.uvRect=new Rect((1-fraction)*.5f,0,fraction,1);}else{float fraction=source/target;image.uvRect=new Rect(0,(1-fraction)*.5f,1,fraction);}
         }
+        void FitModelPreview(RawImage image,Vector2 available){
+            if(image.texture==null){CropPreview(image,available);return;}
+            MenuSpatialImage.Attach(image,()=>reducedMotion?.Invoke()??false);
+            float ratio=image.texture.width/(float)image.texture.height;
+            image.rectTransform.sizeDelta=ratio>available.x/available.y?new Vector2(available.x,available.x/ratio):new Vector2(available.y*ratio,available.y);
+            image.uvRect=new Rect(0,0,1,1);
+        }
         public void ResetCarousel(){carouselIndex=0;}
         int carouselIndex;float carouselOffset;RectTransform carouselTrack;
         readonly List<(Control Control,Rect Original)> carouselControls=new List<(Control,Rect)>();
         Texture ExampleThumbnail(BundledRecordingInfo example){var resource=example.ThumbnailResource??"";if(resource.EndsWith(".png")||resource.EndsWith(".jpg"))resource=resource.Substring(0,resource.Length-4);return Resources.Load<Texture2D>(resource);}
-        RawImage Preview(string name,Texture texture,Rect area){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));go.transform.SetParent(content,false);var image=go.GetComponent<RawImage>();image.texture=texture;image.raycastTarget=false;image.rectTransform.anchoredPosition=area.center;image.rectTransform.sizeDelta=area.size;CropPreview(image,area.size);pageObjects.Add(go);return image;}
+        RawImage Preview(string name,Texture texture,Rect area,bool containModel=false){var go=new GameObject(name,typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));go.transform.SetParent(content,false);var image=go.GetComponent<RawImage>();image.texture=texture;image.raycastTarget=false;image.rectTransform.anchoredPosition=area.center;image.rectTransform.sizeDelta=area.size;if(containModel)FitModelPreview(image,area.size);else CropPreview(image,area.size);pageObjects.Add(go);return image;}
         void DrawHomeGallery()
         {
             carouselControls.Clear();SetMessage("");
@@ -64,7 +71,7 @@ namespace RerunXR.Presentation.Connectivity
                 var example=examples[i];float x=-452+i*464,y=-178;int start=pageObjects.Count;
                 CreateButton("example-open-"+example.Id,"",new Rect(x,y,440,240),()=>OpenRecording(c=>openBundledExample(example,c),UiLocalization.Text(example.Title),ExampleThumbnail(example)));
                 carouselControls.Add((controls[controls.Count-1],new Rect(x,y,440,240)));
-                Preview(example.Title+" preview",ExampleThumbnail(example),new Rect(x+12,y+92,416,136));
+                Preview(example.Title+" preview",ExampleThumbnail(example),new Rect(x+12,y+92,416,136),true);
                 var title=Label(UiLocalization.Text(example.Title),new Rect(x+16,y+36,408,52));title.fontSize=22;title.color=theme.textStrong;
                 var detail=Label(Duration(example.DurationSeconds)+UiLocalization.Text(" · Offline"),new Rect(x+16,y,408,36));detail.fontSize=16;detail.color=theme.text;
                 foreach(var item in pageObjects.Skip(start).ToArray())if(item.transform.parent==content)item.transform.SetParent(carouselTrack,false);
@@ -90,7 +97,7 @@ namespace RerunXR.Presentation.Connectivity
                 if(ShowExampleContent||TutorialExamples)foreach(var example in examples.OrderBy(example=>TutorialExamples&&example.Id=="go2-moving"?-1:example.DisplayOrder))
                 {
                     var selected=example;var resource=example.ThumbnailResource??"";if(resource.EndsWith(".jpg",StringComparison.OrdinalIgnoreCase)||resource.EndsWith(".png",StringComparison.OrdinalIgnoreCase))resource=resource.Substring(0,resource.Length-4);
-                    cards.Add(new LibraryCard{Name="example-open-"+example.Id,Title=UiLocalization.Text(example.Title),Status=Duration(example.DurationSeconds)+UiLocalization.Text(" · Bundled offline")+(example.Preview?"\nDevelopment preview":""),Thumbnail=Resources.Load<Texture2D>(resource),Open=()=>OpenRecording(cancellation=>openBundledExample(selected,cancellation),UiLocalization.Text(selected.Title),ExampleThumbnail(selected))});
+                    cards.Add(new LibraryCard{ModelPreview=true,Name="example-open-"+example.Id,Title=UiLocalization.Text(example.Title),Status=Duration(example.DurationSeconds)+UiLocalization.Text(" · Bundled offline")+(example.Preview?"\nDevelopment preview":""),Thumbnail=Resources.Load<Texture2D>(resource),Open=()=>OpenRecording(cancellation=>openBundledExample(selected,cancellation),UiLocalization.Text(selected.Title),ExampleThumbnail(selected))});
                 }
                 var recordings=installedRecordings?.Invoke()??Array.Empty<InstalledRecording>();
                 for(int i=0;i<recordings.Count;i++)
@@ -122,7 +129,7 @@ namespace RerunXR.Presentation.Connectivity
             var imageObject=new GameObject("Recording thumbnail",typeof(RectTransform),typeof(CanvasRenderer),typeof(RawImage));imageObject.transform.SetParent(content,false);
             var image=imageObject.GetComponent<RawImage>();image.texture=card.Thumbnail??card.LoadThumbnail?.Invoke()??Resources.Load<Texture2D>("RerunXR/Brand/AppIcon");image.raycastTarget=false;
             var transform=imageObject.GetComponent<RectTransform>();transform.anchoredPosition=new Vector2(-234,y+76);transform.sizeDelta=new Vector2(168,112);
-            CropPreview(image,new Vector2(168,112));
+            if(card.ModelPreview)FitModelPreview(image,new Vector2(168,112));else CropPreview(image,new Vector2(168,112));
             pageObjects.Add(imageObject);
             Label(Short(card.Title??UiLocalization.Text("Recording"),44),new Rect(-138,y+90,card.Delete==null?450:362,46));
             Label(card.Status??"",new Rect(-138,y+22,card.Delete==null?450:362,64));

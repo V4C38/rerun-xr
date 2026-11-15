@@ -24,7 +24,7 @@ with tempfile.TemporaryDirectory(prefix='rerun-xr-unit-', dir=os.environ.get('RU
         subprocess.run(command, cwd=root, env=environment, check=True)
     if args.suite in ['client', 'all']:
         run([sys.executable, 'scripts/python-unit-receipt.py', '--receipt', str(python_receipt)])
-        for project, extra in [('clients/dotnet/RerunXRClient.Tests', []), ('tests/preferences/PreferenceTests.csproj', []), ('tests/network/NetworkTests.csproj', []), ('tests/audio/AudioVoiceTests.csproj', ['tests/fixtures/audio/pcm-goldens.json'])]:
+        for project, extra in [('clients/dotnet/RerunXRClient.Tests', []), ('tests/preferences/PreferenceTests.csproj', []), ('tests/voice-interaction/VoiceInteractionTests.csproj', []), ('tests/network/NetworkTests.csproj', []), ('tests/audio/AudioVoiceTests.csproj', ['tests/fixtures/audio/pcm-goldens.json'])]:
             run(['dotnet', 'run', '--project', project, '--artifacts-path', str(Path(scratch)/'dotnet'), '--', *extra])
     if args.suite in ['rust', 'all']:
         run(['cargo', '+1.96.0', 'test', '--manifest-path', 'server/Cargo.toml', '--locked', '--workspace', '--lib', '--bins'])

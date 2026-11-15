@@ -44,12 +44,26 @@ namespace RerunXR.Spikes.Editor
                 Need(!NarrativeBrushVolume.RefractionVisible,"run the orb-only case before creating narrative UI");
                 ordinary=new GameObject("Actual opaque queue4000 UI fixture",typeof(RectTransform),typeof(Canvas),typeof(CanvasGroup));ordinary.transform.SetParent(parent,false);ordinary.transform.localScale=Vector3.one*.001f;ordinary.transform.SetPositionAndRotation(camera.transform.position+camera.transform.forward*.4f,camera.transform.rotation);ordinary.GetComponent<Canvas>().renderMode=RenderMode.WorldSpace;
                 AddOpaqueRed(ordinary.transform);MenuOverlay.Apply(ordinary.transform);Check("orb-over-full-opaque-menu-ui",false);UnityEngine.Object.DestroyImmediate(ordinary);ordinary=null;
-                var node=new GameObject("Actual opaque narrative after-pass fixture",typeof(RectTransform));node.transform.SetParent(parent,false);narrativeScreen=node.AddComponent<NarrativeScreen>();narrativeScreen.Initialize(camera,theme);narrativeScreen.Show("",null,null);AddOpaqueRed(node.transform);narrativeScreen.SendMessage("LateUpdate");MenuOverlay.Apply(node.transform);NarrativeBackdropFeature.SetLayer(node.transform);
-                foreach(var brush in node.GetComponentsInChildren<NarrativeBrushVolume>()){brush.SendMessage("OnEnable");brush.RefreshVisibility();}
+                var node=new GameObject("Actual opaque narrative after-pass fixture",typeof(RectTransform));node.transform.SetParent(parent,false);narrativeScreen=node.AddComponent<NarrativeScreen>();narrativeScreen.Initialize(camera,theme);narrativeScreen.Show("",null,null);AddOpaqueRed(node.transform);SettleNarrative(narrativeScreen);MenuOverlay.Apply(node.transform);NarrativeBackdropFeature.SetLayer(node.transform);
+                foreach(var brush in node.GetComponentsInChildren<NarrativeBrushVolume>()){EditModeLifecycle.Invoke(brush,"OnEnable");brush.RefreshVisibility();}
                 Need(NarrativeBrushVolume.RefractionVisible,"actual readable narrative brush did not request its after-transparent pass");Check("orb-over-full-opaque-narrative-afterpass",true);
                 return new JObject{["persistent_instance_id"]=identity,["same_instance"]=true,["three_custom_pass_renderers"]=true,["no_orb_scene_copy"]=true,["opaque_ui_pixel_checks"]=checks};
             }
             finally{if(ordinary!=null)UnityEngine.Object.DestroyImmediate(ordinary);if(narrativeScreen!=null)UnityEngine.Object.DestroyImmediate(narrativeScreen.gameObject);}
+        }
+        static void SettleNarrative(NarrativeScreen screen)
+        {
+            // Initialize deliberately hides the workspace. Show requests a reveal;
+            // one LateUpdate does not advance its request-visibility scale to one.
+            // Advance that real production transition before claiming full-view UI.
+            bool capturing=PresentationTime.Capturing;double seconds=PresentationTime.CaptureSeconds;float delta=PresentationTime.CaptureFrameDeltaTime;
+            double start=PresentationTime.Seconds;var motion=screen.GetComponent<MotionSystem>();
+            try{
+                PresentationTime.Capturing=true;PresentationTime.CaptureFrameDeltaTime=1f/60;
+                for(int frame=0;frame<=120;frame++){PresentationTime.CaptureSeconds=start+frame/60d;EditModeLifecycle.Invoke(screen,"LateUpdate");motion.EvaluateAt(PresentationTime.CaptureSeconds);}
+                Need(motion.OpeningComplete&&motion.PresentedScale>=.00099f,"full-view narrative fixture did not finish its actual reveal");
+                Need(screen.GetComponent<CanvasGroup>().alpha>=.999f,"full-view narrative fixture remains transparent");
+            }finally{PresentationTime.Capturing=capturing;PresentationTime.CaptureSeconds=seconds;PresentationTime.CaptureFrameDeltaTime=delta;}
         }
         static void AddOpaqueRed(Transform parent)
         {

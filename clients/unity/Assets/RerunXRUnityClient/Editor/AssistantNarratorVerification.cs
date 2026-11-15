@@ -152,6 +152,20 @@ namespace RerunXR.Spikes.Editor
                 report["microphone_reconfigure_cleanup_metadata_reject_and_native_errors"]=true;
             }finally{Directory.Delete(root,true);type.GetField("cacheRoot",Fields).SetValue(client,null);type.GetField("captureIdentity",Fields).SetValue(client,null);}
         }
+        static void VerifyVoiceStopProgress(NarratorCoordinator narrator,JObject report)
+        {
+            var client=(LocalSpeechClient)typeof(NarratorCoordinator).GetField("speech",Fields).GetValue(narrator);var type=typeof(LocalSpeechClient);
+            client.Cancel();type.GetProperty("Listening").SetValue(client,true);type.GetField("captureDeadline",Fields).SetValue(client,Time.realtimeSinceStartupAsDouble+35);
+            long generation=(long)type.GetField("generation",Fields).GetValue(client);client.FinishListening();double deadline=(double)type.GetField("captureDeadline",Fields).GetValue(client);client.FinishListening();
+            Need(client.FinishRequested&&(long)type.GetField("generation",Fields).GetValue(client)==generation&&deadline<=Time.realtimeSinceStartupAsDouble+5.01,"stop request canceled capture or lacked bounded terminal deadline");
+            type.GetProperty("Listening").SetValue(client,false);type.GetProperty("Transcribing").SetValue(client,true);var stamp=narrator.Coordinator.BeginListening();
+            narrator.ActivateVoice();Need(narrator.Coordinator.IsCurrent(stamp)&&client.Transcribing&&(long)type.GetField("generation",Fields).GetValue(client)==generation,"stop tap canceled automatically ended capture while transcribing");
+            type.GetProperty("Transcribing").SetValue(client,false);Need(narrator.Coordinator.TryTranscriptReady(stamp),"model progress fixture rejected");narrator.ActivateVoice();Need(narrator.Coordinator.IsCurrent(stamp)&&narrator.Coordinator.State.ModelPending,"late stop tap restarted capture after fast transcription");
+            SetField("voiceRequestActive",true);SetField("voiceRequestStamp",stamp);SetField("voiceRequestStage","model");SetField("voiceStageDeadline",Time.realtimeSinceStartupAsDouble-1);typeof(NarratorCoordinator).GetMethod("ObserveVoiceProgress",Fields).Invoke(narrator,null);
+            Need(narrator.Coordinator.State.LastError!=null&&narrator.StatusCaptionVisible&&!(bool)typeof(NarratorCoordinator).GetField("voiceRequestActive",Fields).GetValue(narrator),"orphaned model progress timed out without a visible error");
+            narrator.UserInteraction();report["stop_tap_preserves_transcribing_and_model_progress"]=true;report["native_finish_and_orphan_progress_have_bounded_errors"]=true;
+            void SetField(string name,object value)=>typeof(NarratorCoordinator).GetField(name,Fields).SetValue(narrator,value);
+        }
         static void VerifyPermissionAndBeforeRender(NarratorCoordinator narrator,Camera camera,GameObject root,JObject report)
         {
             var type=typeof(NarratorCoordinator);var stamp=narrator.Coordinator.BeginListening();
@@ -162,7 +176,7 @@ namespace RerunXR.Spikes.Editor
             narrator.UserInteraction();narrator.AdvanceVisuals(.016f,0);var point=narrator.SpherePosition;
             var focus=new AssistantFocus("fixture:caption-attachment","Fixture",AssistantTargetKind.Ui);narrator.SetAnchor(focus.Id,()=>point);narrator.Coordinator.TrySetFocus(narrator.Coordinator.Stamp,focus,out _);narrator.AdvanceVisuals(.016f,0);narrator.ShowTranscript("Caption attachment fixture");narrator.AdvanceVisuals(.016f,0);
             var caption=root.GetComponentsInChildren<TMP_Text>(true).Single(text=>text.name=="Assistant caption text").transform.parent;
-            point+=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);Need(Vector3.Distance(caption.position,narrator.SpherePosition-Vector3.up*.16f)<.00001f,"before-render attachment left captions one presented frame behind sphere");
+            point+=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);var captionOwner=(NarratorCaptionPresenter)type.GetField("captions",Fields).GetValue(narrator);Need(Vector3.Distance(caption.position,captionOwner.PresentedAnchor)<.00001f,"before-render attachment left captions one presented frame behind sphere");var actualOrb=(NarratorOrbPresenter)type.GetField("orb",Fields).GetValue(narrator);Need(Vector3.Distance(captionOwner.RequestedAnchor,narrator.SpherePosition-Vector3.up*(actualOrb.VisualRadius+NarratorCaptionPresenter.SphereGap))<.00001f,"caption anchor ignores presented sphere radius");
             point-=Vector3.right*.2f;type.GetMethod("BeforeRender",Fields).Invoke(narrator,null);narrator.UserInteraction(new AssistantFocus("idle","Narrator",AssistantTargetKind.Idle));
             report["permission_focus_request_preserved_cancel_fenced"]=true;report["caption_before_render_attachment"]=true;
         }
@@ -176,10 +190,10 @@ namespace RerunXR.Spikes.Editor
             var target=new RenderTexture(1440,900,24);target.Create();var pixels=new Texture2D(1440,900,TextureFormat.RGB24,false);camera.targetTexture=target;
             var report=new JObject{["scope"]="actual Unity production render; simulated audio envelope, availability/receipt policy and chart fixtures; no speech synthesis, headset or scientific-anatomy claim",["captures"]=new JArray()};
             void Advance(float envelope=0){for(int i=0;i<60;i++)narrator.AdvanceVisuals(.02f,envelope);}
-            void Capture(string name){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;foreach(var narrative in root.GetComponentsInChildren<NarrativeScreen>(true))NarrativeBackdropFeature.SetLayer(narrative.transform);foreach(var brush in root.GetComponentsInChildren<NarrativeBrushVolume>(true)){brush.SendMessage("OnEnable",SendMessageOptions.DontRequireReceiver);brush.RefreshVisibility();}Canvas.ForceUpdateCanvases();camera.Render();var before=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,target.width,target.height),0,0);pixels.Apply();RenderTexture.active=before;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());((JArray)report["captures"]).Add(name);}
+            void Capture(string name){foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=29;foreach(var narrative in root.GetComponentsInChildren<NarrativeScreen>(true))NarrativeBackdropFeature.SetLayer(narrative.transform);foreach(var brush in root.GetComponentsInChildren<NarrativeBrushVolume>(true)){EditModeLifecycle.Invoke(brush,"OnEnable");brush.RefreshVisibility();}Canvas.ForceUpdateCanvases();camera.Render();var before=RenderTexture.active;RenderTexture.active=target;pixels.ReadPixels(new Rect(0,0,target.width,target.height),0,0);pixels.Apply();RenderTexture.active=before;File.WriteAllBytes(Path.Combine(output,name+".png"),pixels.EncodeToPNG());((JArray)report["captures"]).Add(name);}
             try
             {
-                ButtonActivation3DVerification.Verify();AssistantWorkspaceVerification.Check();VerifyCaptureAdmission(narrator,report);VerifyPermissionAndBeforeRender(narrator,camera,root,report);
+                ButtonActivation3DVerification.Verify();AssistantWorkspaceVerification.Check();VerifyCaptureAdmission(narrator,report);VerifyVoiceStopProgress(narrator,report);VerifyPermissionAndBeforeRender(narrator,camera,root,report);
                 Need(SpeechLanguagePolicy.Resolve("海马体在这里。","en")=="zh","Mandarin reply selected English voice");Need(SpeechLanguagePolicy.Resolve("海马体 hippocampus","zh")=="zh","mixed anatomy label lost Mandarin preference");Need(SpeechLanguagePolicy.Resolve("The robot is highlighted.","zh")=="en","English reply selected Mandarin voice");narrator.Coordinator.OpenSource(1,null);Advance();Need(narrator.PlacementClear,"idle orb has no legal position");Need(Mathf.Abs(narrator.SphereScale-1)<.001f,"idle scale");Capture("idle");
                 var narratorBody=root.GetComponentsInChildren<MeshRenderer>().Single(r=>r.name=="Assistant narrator");
                 var orbParts=narratorBody.GetComponentsInChildren<MeshRenderer>();Need(orbParts.Length==3&&orbParts.All(part=>part.enabled),"persistent glass/core/wisp renderers are missing");
@@ -230,7 +244,7 @@ namespace RerunXR.Spikes.Editor
                 typeof(WorkspacePresenter).GetProperty("ReducedMotion").SetValue(owner,false);narrator.Coordinator.Cancel();
                 narrator.ShowTranscript("海马体是大脑的一部分。 你好，欢迎查看记录。");Advance();var caption=root.GetComponentsInChildren<TMP_Text>().Single(t=>t.name=="Assistant caption text");caption.ForceMeshUpdate();Need(caption.textInfo.characterInfo.Count(c=>c.character>127&&c.isVisible)>=15,"Chinese caption lacks visible glyphs");Need(caption.maxVisibleLines==2,"transcript is not bounded to two lines");
                 var captionRoot=caption.transform.parent;Need(Mathf.Abs(Vector3.Dot(captionRoot.up,Vector3.up)-1)<.0001f,"sphere captions tilt away from gravity");
-                Need(Vector3.Distance(captionRoot.position,narrator.SpherePosition-Vector3.up*.16f)<.00001f,"captions are detached from sphere");Capture("chinese-caption");
+                var captionOwner=(NarratorCaptionPresenter)typeof(NarratorCoordinator).GetField("captions",Fields).GetValue(narrator);Need(Vector3.Distance(captionRoot.position,captionOwner.PresentedAnchor)<.00001f,"captions are detached from sphere");Capture("chinese-caption");
                 var silentNode=new GameObject("Persistent label stays silent");silentNode.transform.SetParent(root.transform,false);
                 var persistent=silentNode.AddComponent<FeatureAnnotation>();persistent.NarrateOnPresentation=false;
                 persistent.Initialize(camera,theme,"Unitree Go2 robot",null,()=>new Vector3(.1f,0,1.2f),.02f,()=>Vector3.up*.1f);

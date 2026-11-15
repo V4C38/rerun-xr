@@ -1,7 +1,7 @@
 {
   "format": "rerun-xr-authored-audio/1",
   "synthesis_normalization_policy": "rerun-xr-openai-text/1",
-  "catalogue_sha256": "4cbcca4f8c2c8e3ccaa0b1adbd040835ca5de788bd0d8147abc5aba2a22a2243",
+  "catalogue_sha256": "e7433439185a7af8818108a9ee5469cf6fde6f9a9db9c98a9dc68e6a2d157cfe",
   "voice_identity": {
     "format": "rerun-xr-openai-voice/1",
     "id": "openai-alloy-round2-v2",
@@ -27,7 +27,7 @@
     "instructions": "Read the text naturally in English. Rerun XR is pronounced ree-run ex ar; Go2 is pronounced go two."
   },
   "generation": {
-    "completed_at": "2026-11-15T09:58:17.559726+00:00",
+    "completed_at": "2026-11-15T18:10:37.470563+00:00",
     "provider": "OpenAI",
     "endpoint": "https://api.openai.com/v1/audio/speech",
     "reference_audio_conditioning": false
@@ -132,26 +132,26 @@
     {
       "id": "example.go2-moving.transition",
       "language": "en",
-      "text_sha256": "6fc9c7cd130377e553b64ce333bebcf3b5e9ded757b2eac16eab294ff5683e16",
-      "spoken_text": "Follow a longer office traverse through the height-coloured laser map, alongside the robot’s camera view.",
-      "spoken_text_sha256": "6fc9c7cd130377e553b64ce333bebcf3b5e9ded757b2eac16eab294ff5683e16",
-      "synthesis_text": "Follow a longer office traverse through the height-coloured laser map, alongside the robot’s camera view.",
-      "synthesis_text_sha256": "6fc9c7cd130377e553b64ce333bebcf3b5e9ded757b2eac16eab294ff5683e16",
+      "text_sha256": "75843dfd1559d5b1b8fd38251dfb999e2af4a4a56c161ac4a25c4540d556549b",
+      "spoken_text": "Follow Go2 through the office.",
+      "spoken_text_sha256": "75843dfd1559d5b1b8fd38251dfb999e2af4a4a56c161ac4a25c4540d556549b",
+      "synthesis_text": "Follow Go2 through the office.",
+      "synthesis_text_sha256": "75843dfd1559d5b1b8fd38251dfb999e2af4a4a56c161ac4a25c4540d556549b",
       "resource": "RerunXR/Narration/Clips/example.go2-moving.transition",
       "generation": {
-        "created_at": "2026-11-15T09:57:40.558213+00:00",
+        "created_at": "2026-11-15T18:10:34.944172+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "954ea5014669cb5e80ee7f78355a8787bf654ac329a6c659a6783eef7e49e00c",
+        "request_sha256": "ecf6ac9e697a4cac7bcd0b7a4749f5649d75087c5384ba257638f7da631ac4d3",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 144000,
-      "seconds": 6.0,
-      "pcm_sha256": "93bfedddd995b013439e110c92986203c4d60a17a1e9ba6eeff162d1f58b7c5d",
-      "wav_sha256": "e8d25d172bd55a2eca699d0a452a7cbb18bb973c04c193ab91f131ad05f7f53b",
-      "rms": 0.09655687115972224
+      "frames": 61200,
+      "seconds": 2.55,
+      "pcm_sha256": "f8d7f759b533422691771846bf0f873033c70c0ef3d60029640b70576c0b2030",
+      "wav_sha256": "15437241998f73dea69cd56199f7fd533af38ce10239545096c9e73bac1d22c6",
+      "rms": 0.09073648850752469
     },
     {
       "id": "example.local.title",
@@ -540,26 +540,26 @@
     {
       "id": "guidance.wrist",
       "language": "en",
-      "text_sha256": "d7a7174aa7338cbc4c85e1d53f6dbd9e239023995ce6d740c7c9bab5d669d004",
-      "spoken_text": "Open the main menu here.",
-      "spoken_text_sha256": "d7a7174aa7338cbc4c85e1d53f6dbd9e239023995ce6d740c7c9bab5d669d004",
-      "synthesis_text": "Open the main menu here.",
-      "synthesis_text_sha256": "d7a7174aa7338cbc4c85e1d53f6dbd9e239023995ce6d740c7c9bab5d669d004",
+      "text_sha256": "5e78de929703c43340b58341b65e171f27d382d5e43c3bbf328f12baa44de185",
+      "spoken_text": "Open the main menu by clicking the button on your wrist.",
+      "spoken_text_sha256": "5e78de929703c43340b58341b65e171f27d382d5e43c3bbf328f12baa44de185",
+      "synthesis_text": "Open the main menu by clicking the button on your wrist.",
+      "synthesis_text_sha256": "5e78de929703c43340b58341b65e171f27d382d5e43c3bbf328f12baa44de185",
       "resource": "RerunXR/Narration/Clips/guidance.wrist",
       "generation": {
-        "created_at": "2026-11-15T09:57:48.176695+00:00",
+        "created_at": "2026-11-15T18:10:35.054454+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "b782d126d2a149f561311a3bf5265ae8190a110cfa059d307c43e9587ddb4de7",
+        "request_sha256": "ac35ec8007cbe2d565b24ca47947f21f50666959862a114a1e74ea7c2cb683d4",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 52800,
-      "seconds": 2.2,
-      "pcm_sha256": "94606dc29e5181d92d2d5042f05b15f865e431d59bec689ac45012dc6adda121",
-      "wav_sha256": "c4162d2240d56353dd4db30bf5233a675987ed340fb457586b6fbb66f139262e",
-      "rms": 0.11099081652574602
+      "frames": 82800,
+      "seconds": 3.45,
+      "pcm_sha256": "2c60cbb3c145a98fcf819d32e979555fd90c9d1d94b5cec5ea53c7d8148db305",
+      "wav_sha256": "25fd042fe37dd4ab42dac90f98a60e9dc2ecf3687b1f394e4af876f3a731246a",
+      "rms": 0.10480719411378327
     },
     {
       "id": "guidance.finish",
@@ -756,26 +756,26 @@
     {
       "id": "example.go2-moving.transition.zh",
       "language": "zh",
-      "text_sha256": "069166c07ff963466287218270ebd1f502040119137ad417e95980362e648f15",
-      "spoken_text": "结合机器人的相机视图，沿着按高度着色的激光地图，跟随它穿行办公室。",
-      "spoken_text_sha256": "069166c07ff963466287218270ebd1f502040119137ad417e95980362e648f15",
-      "synthesis_text": "结合机器人的相机视图，沿着按高度着色的激光地图，跟随它穿行办公室。",
-      "synthesis_text_sha256": "069166c07ff963466287218270ebd1f502040119137ad417e95980362e648f15",
+      "text_sha256": "00b58d6b151ac85e0f91737cf43084194e2bf1f4b713ae2e276d60ffe56b636d",
+      "spoken_text": "跟随 Go2 穿行办公室。",
+      "spoken_text_sha256": "00b58d6b151ac85e0f91737cf43084194e2bf1f4b713ae2e276d60ffe56b636d",
+      "synthesis_text": "跟随 Go2 穿行办公室。",
+      "synthesis_text_sha256": "00b58d6b151ac85e0f91737cf43084194e2bf1f4b713ae2e276d60ffe56b636d",
       "resource": "RerunXR/Narration/Clips/example.go2-moving.transition.zh",
       "generation": {
-        "created_at": "2026-11-15T09:57:53.204418+00:00",
+        "created_at": "2026-11-15T18:10:36.708008+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "c08e3fc459e29c2b34a743184d553d7bcb91a689808ec1251880a2c80ab592f5",
+        "request_sha256": "7f4871cd473240464463495eecac10427a5a017415491da20eda25d9d07b1f64",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 194400,
-      "seconds": 8.1,
-      "pcm_sha256": "ce5eaa18bca5dcf9faba2baba08162ff9e9c3aaace76893c09b2f01114878fb0",
-      "wav_sha256": "d97b7c08905d35b2961336953466ec0d608b09e948b275a5e9025d4862be116f",
-      "rms": 0.10609385640281538
+      "frames": 85200,
+      "seconds": 3.55,
+      "pcm_sha256": "2af55c01ceb3912b3c2e8917cf470b290280eaddac600539becaacc385004467",
+      "wav_sha256": "ae55626d37ba3602578767b3fbdfb23e61da703baeed474ad0c655e09bf70928",
+      "rms": 0.11124667134074517
     },
     {
       "id": "example.local.title.zh",
@@ -1164,26 +1164,26 @@
     {
       "id": "guidance.wrist.zh",
       "language": "zh",
-      "text_sha256": "6b10d1561b4fa627d79886e2b21ead82f20580c11ebb94e2cdc3c090b31a892f",
-      "spoken_text": "在这里打开主菜单。",
-      "spoken_text_sha256": "6b10d1561b4fa627d79886e2b21ead82f20580c11ebb94e2cdc3c090b31a892f",
-      "synthesis_text": "在这里打开主菜单。",
-      "synthesis_text_sha256": "6b10d1561b4fa627d79886e2b21ead82f20580c11ebb94e2cdc3c090b31a892f",
+      "text_sha256": "37e7197e389f8aaaa121c0dd53113b389a63e5fd8909bf3e554f81c90be0ae7e",
+      "spoken_text": "点击手腕上的按钮，打开主菜单。",
+      "spoken_text_sha256": "37e7197e389f8aaaa121c0dd53113b389a63e5fd8909bf3e554f81c90be0ae7e",
+      "synthesis_text": "点击手腕上的按钮，打开主菜单。",
+      "synthesis_text_sha256": "37e7197e389f8aaaa121c0dd53113b389a63e5fd8909bf3e554f81c90be0ae7e",
       "resource": "RerunXR/Narration/Clips/guidance.wrist.zh",
       "generation": {
-        "created_at": "2026-11-15T09:58:02.134510+00:00",
+        "created_at": "2026-11-15T18:10:37.092316+00:00",
         "provider": "OpenAI",
         "endpoint": "https://api.openai.com/v1/audio/speech",
-        "request_sha256": "512230f8eecf4e204d6c0ee2754613512b920dbad4328d5b0d606cb308f4f291",
+        "request_sha256": "e2bd7a3eafe50f40878e8a222659cb3be9015590716bfb036c43553140a00be6",
         "reference_audio_conditioning": false
       },
       "sample_rate": 24000,
       "channels": 1,
-      "frames": 88800,
-      "seconds": 3.7,
-      "pcm_sha256": "796a331317965e9baf70dff65b283e15acf308f659c891112c1ce8a5ce32f63e",
-      "wav_sha256": "1ada44e1486a48871ed091fc807886d18286b06fded33fb2a6adb3d57ce5633b",
-      "rms": 0.08479076691322616
+      "frames": 106800,
+      "seconds": 4.45,
+      "pcm_sha256": "bfdce8e0fb1e5e3f4ad21d80fe34248705901e1e4a74f3c2782a44e26fbde691",
+      "wav_sha256": "58b2cfe7c71042ccbdf6b0679ad4e30e5a880287c5d0b3670556c3e393982461",
+      "rms": 0.08468663321642908
     },
     {
       "id": "guidance.finish.zh",

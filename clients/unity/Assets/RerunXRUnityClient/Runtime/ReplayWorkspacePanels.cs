@@ -45,6 +45,7 @@ namespace RerunXR.Presentation
         sealed class Button {public RoundedPanelGraphic Fill;public Image Icon;public Text Label;public uint Id;public Rect Rect;}
         sealed class Tabs {public uint Id;public uint? ActiveView;public Rect Bounds=new Rect(-400,-48,800,96);public Rect Area;public GameObject Root;public Canvas Canvas;public CanvasGroup Group;public readonly List<Button> Buttons=new List<Button>();public string[] Names;}
         readonly List<Row> source=new List<Row>(),filtered=new List<Row>();
+        readonly HashSet<string> pendingSourceDefaults=new HashSet<string>(StringComparer.Ordinal);
         readonly Dictionary<uint,Rect> rectangles=new Dictionary<uint,Rect>();
         readonly Dictionary<uint,float> retiringSources=new Dictionary<uint,float>();
         readonly HashSet<uint> hiddenViews=new HashSet<uint>(),hiddenSources=new HashSet<uint>();
@@ -163,6 +164,18 @@ namespace RerunXR.Presentation
                 Label=RerunPanelChrome.Label(parent,name,new Rect(rect.x+48,rect.y,Mathf.Max(0,rect.width-56),rect.height),theme,16)};
         }
         static string ShortName(string name){var end=name.LastIndexOf('/');return end>=0?name.Substring(end+1):name;}
+        /// <summary>Called once for every source load. Defaults are consumed only
+        /// when its unfiltered descriptors first arrive; ordinary updates keep choices.</summary>
+        public void ConfigureSourceAdmissionDefaults(IEnumerable<string> hiddenPaths){
+            pendingSourceDefaults.Clear();foreach(var path in hiddenPaths)pendingSourceDefaults.Add(path);
+        }
+        void AdmitSourceDefaults(){
+            foreach(var path in pendingSourceDefaults.ToArray()){
+                var admitted=source.Where(row=>row.Path==path).ToArray();if(admitted.Length==0)continue;
+                foreach(var row in admitted)hiddenSources.Add(row.Id);
+                pendingSourceDefaults.Remove(path);
+            }
+        }
         public void Apply(JObject layout,JObject catalog,IEnumerable<SceneEntity> values)
         {
             if(tree==null)return;var candidate=layout==null?null:BlueprintLayout.Read(layout);blueprint=layout;parsedLayout=candidate;recording=catalog;representations=values.ToArray();
@@ -179,8 +192,7 @@ namespace RerunXR.Presentation
             var descriptors=ActionableEntityDescriptor.Build(representations,catalog);
             source.Clear();
             foreach(var entity in descriptors)source.Add(new Row {Id=entity.Key.EntityIndex,Key=entity.Key,Path=entity.Path,Source="recording",Reason="",Spatial=entity.Spatial,Image=entity.Image,Chart=entity.Chart});
-            if(source.Any(row=>row.Path=="/world/prior_map")&&OnboardingController.Active?.ShouldHideInitialPriorMap(recordingId)==true)
-                foreach(var row in source.Where(row=>row.Path=="/world/prior_map"))hiddenSources.Add(row.Id);
+            AdmitSourceDefaults();
             source.Sort((a,b)=>StringComparer.Ordinal.Compare(a.Path,b.Path));RebuildViews();Refilter();
             if(!previous.SetEquals(VisibleViews))VisibilityChanged?.Invoke();
         }

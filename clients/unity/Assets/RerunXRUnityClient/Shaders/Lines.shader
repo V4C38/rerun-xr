@@ -22,7 +22,7 @@ Shader "RerunXR/Lines"
             float _RadiusScale;
             uint _AxisArrows;
             struct Input { uint vertex : SV_VertexID; UNITY_VERTEX_INPUT_INSTANCE_ID };
-            struct Output { float4 position : SV_POSITION; float4 color : COLOR0; float2 cap : TEXCOORD0; nointerpolation uint capKind : TEXCOORD1; UNITY_VERTEX_OUTPUT_STEREO };
+            struct Output { float4 position : SV_POSITION; float4 color : COLOR0; float2 cap : TEXCOORD0; nointerpolation uint capKind : TEXCOORD1; float3 world : TEXCOORD2; UNITY_VERTEX_OUTPUT_STEREO };
             Output Vert(Input input)
             {
                 UNITY_SETUP_INSTANCE_ID(input);
@@ -87,11 +87,12 @@ Shader "RerunXR/Lines"
                     float3 vertex=corner==0?b:axisBase+normal*(corner==1?-1:1)*radiusAtEnd*3*headFactor;
                     o.position=TransformWorldToHClip(vertex);
                 }
+                o.world=RerunProjectedVertexWorld(o.position);
                 uint rgba = _Lines.Load(positions + count * 12 + lo * 4);
                 o.color = float4(rgba & 255,(rgba>>8)&255,(rgba>>16)&255,rgba>>24)/255.; o.color.rgb = SRGBToLinear(o.color.rgb);
                 return o;
             }
-            float4 Frag(Output input) : SV_Target { UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); RerunClipCircleFragment(input.position,input.position.z); clip(input.color.a*_Opacity-1e-6); if(input.capKind==2u)discard;float coverage=1;if(input.capKind==1u){float distance=length(input.cap);coverage=saturate((1-distance)/max(1e-4,fwidth(distance))+.5);clip(coverage-1e-6);}return float4(input.color.rgb,input.color.a*_Opacity*coverage); }
+            float4 Frag(Output input) : SV_Target { UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input); RerunClipCircle(input.world); clip(input.color.a*_Opacity-1e-6); if(input.capKind==2u)discard;float coverage=1;if(input.capKind==1u){float distance=length(input.cap);coverage=saturate((1-distance)/max(1e-4,fwidth(distance))+.5);clip(coverage-1e-6);}return float4(input.color.rgb,input.color.a*_Opacity*coverage); }
             ENDHLSL
         }
     }

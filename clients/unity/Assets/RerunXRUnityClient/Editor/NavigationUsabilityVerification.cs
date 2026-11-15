@@ -41,6 +41,12 @@ namespace RerunXR.Spikes.Editor
                     for(int i=0;i<rects.Count;i++)for(int j=i+1;j<rects.Count;j++)Need(!rects[i].rect.Overlaps(rects[j].rect),"overlapping controls "+wizard.Page+":"+rects[i].name+" / "+rects[j].name);
                     Need(rects.All(v=>v.name!="back"),"Back duplicated inside page content");
                     var window=root.GetComponentInChildren<PanelWindowController>();Need(window!=null,"menu toolbar owner missing");window.SendMessage("LateUpdate");
+                    Need(!window.CanMinimize&&window.MinimizeRect==Rect.zero,"main menu retains minimize capability or hit bounds");
+                    var actions=window.ControlFrame.GetComponentsInChildren<Graphic>().Where(g=>g.name=="Minimize panel"||g.name=="Pin to default"||g.name=="Close panel").Select(g=>g.name).OrderBy(name=>name).ToArray();
+                    Need(actions.SequenceEqual(new[]{"Close panel","Pin to default"}),"main menu does not expose exactly Pin and Close header actions");
+                    Need(window.CloseRect.xMin-window.PinRect.xMax<window.PinRect.width*.25f,"removed minimize action left an empty header slot");
+                    bool wasMinimized=window.Minimized;window.ToggleMinimized();Need(!wasMinimized&&!window.Minimized,"main menu can still enter collapsed state");
+                    foreach(var name in new[]{"Pin to default","Close panel"})Need(window.ControlFrame.Find(name).GetComponent<ButtonActivationGuard>()!=null,"main menu action lost shared admission: "+name);
                     var backs=window.ControlFrame.GetComponentsInChildren<Graphic>().Where(g=>g.name=="Back").ToArray();
                     Need(backs.Length==(wizard.Page=="home"?0:1),"page lacks a single toolbar Back control");
                     if(backs.Length==1){

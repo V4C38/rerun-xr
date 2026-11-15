@@ -7,7 +7,7 @@ namespace RerunXR.Presentation.Connectivity {
   public float OpeningFraction {get{lock(openingLock)return openingFraction;}}
   public void ReportOpeningProgress(float fraction,string stage){lock(openingLock){openingFraction=Mathf.Max(openingFraction,Mathf.Clamp01(fraction));openingStage=UiLocalization.Original(stage);}}
   void DrawOpening(){SetMessage(UiLocalization.Text("Opening recording…"));message.rectTransform.anchoredPosition=new Vector2(0,264);message.rectTransform.sizeDelta=new Vector2(660,44);message.alignment=TextAnchor.MiddleLeft;message.fontSize=24;
-   Preview("Opening recording preview",openingThumbnail??Resources.Load<Texture2D>("RerunXR/Brand/AppIcon"),new Rect(-440,-10,880,248));
+   Preview("Opening recording preview",openingThumbnail??Resources.Load<Texture2D>("RerunXR/Brand/AppIcon"),new Rect(-440,-10,880,248),true);
    var title=Label(UiLocalization.Relocalize(openingTitle)??UiLocalization.Text("Recording"),new Rect(-440,-66,880,44));title.color=theme.textStrong;title.fontSize=24;
    openingStatus=Label(UiLocalization.Text("Preparing recording"),new Rect(-440,-114,880,36));openingStatus.fontSize=18;
    var track=RerunPanelChrome.Surface(content,"Opening progress",new Rect(-330,-148,660,12),theme.stroke,6);pageObjects.Add(track.gameObject);

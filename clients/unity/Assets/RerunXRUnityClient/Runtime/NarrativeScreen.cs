@@ -11,40 +11,57 @@ namespace RerunXR.Presentation
         public static event Action<NarrativeScreen,long,string> PrimaryPresented;
         public static event Action<NarrativeScreen> Retired;
         public long NarrationRevision {get;private set;}
-        bool primaryAnnounced,revealStarted,readingLaneChosen;Vector3 readingStart,readingEnd;int readingLane;float revealAge,hideAge=1;
+        bool primaryAnnounced,revealStarted,readingLaneChosen;int readingLane;float revealAge,hideAge=1;
         public bool NarrationComplete=>NarratorCoordinator.Active==null||NarratorCoordinator.Active.ScreenComplete(this,NarrationRevision);
         public string AuthoredLineId{get;private set;}
         public Vector3 NarrationAnchor=>TryReadingPosition(0,out var point)?point:transform.position;
         public bool TryReadingPosition(float progress,out Vector3 world)
         {
-            world=transform.position;if(copy==null||!Visible||string.IsNullOrWhiteSpace(copy.text))return false;
+            world=transform.position;if(copy==null||head==null||!Visible||string.IsNullOrWhiteSpace(copy.text))return false;
             if(copy.havePropertiesChanged)copy.ForceMeshUpdate();var glyphs=copy.textBounds;var frame=copy.rectTransform;
-            float worldUnit=Mathf.Max(.000001f,frame.TransformVector(Vector3.up).magnitude);
-            float reserve=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*1.35f+.03f;
-            float top=glyphs.max.y+reserve/worldUnit;
-            float bottom=glyphs.min.y-reserve/worldUnit;
-            float half=Mathf.Min(glyphs.extents.x,.16f/worldUnit);float left=glyphs.center.x-half,right=glyphs.center.x+half;
-            Vector3 Point(int lane,float t)
+            const float reserve=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*1.35f+.03f;
+            // Select a lane against the authored full-size layout, never the transient reveal scale.
+            // Keep only its identity. Caching a world-sized clearance in local units during a
+            // collapsed reveal magnifies that clearance by thousands when the screen opens.
+            Vector3 Point(int lane,float t,bool authored)
             {
-                if(lane==4){var projected=head.WorldToViewportPoint(frame.TransformPoint(new Vector3(Mathf.Lerp(left,right,Mathf.Clamp01(t)),glyphs.center.y,0)));return head.ViewportToWorldPoint(new Vector3(Mathf.Clamp(projected.x,.18f,.82f),Mathf.Clamp(projected.y,.18f,.80f),NarratorPlacement.ProjectionDepth));}
-                if(lane<2)return frame.TransformPoint(new Vector3(Mathf.Lerp(left,right,Mathf.Clamp01(t)),lane==0?top:bottom,0));
-                return frame.TransformPoint(new Vector3(lane==2?frame.rect.xMin-reserve/worldUnit:frame.rect.xMax+reserve/worldUnit,glyphs.center.y,0));
+                Vector3 Map(Vector3 local)=>authored
+                    ?motion.targetPosition+motion.targetRotation*((frame.localPosition+frame.localRotation*Vector3.Scale(frame.localScale,local))*motion.targetScale)
+                    :frame.TransformPoint(local);
+                var right=authored?motion.targetRotation*frame.localRotation*Vector3.right:frame.right;
+                var up=authored?motion.targetRotation*frame.localRotation*Vector3.up:frame.up;
+                float width=authored?Mathf.Abs(motion.targetScale*frame.localScale.x):frame.TransformVector(Vector3.right).magnitude;
+                float half=Mathf.Min(glyphs.extents.x*width,.16f);
+                if(lane<2)return Map(new Vector3(glyphs.center.x,lane==0?glyphs.max.y:glyphs.min.y,0))+up*(lane==0?reserve:-reserve)+right*Mathf.Lerp(-half,half,Mathf.Clamp01(t));
+                return Map(new Vector3(lane==2?frame.rect.xMin:frame.rect.xMax,glyphs.center.y,0))+right*(lane==2?-reserve:reserve);
             }
             bool Fits(Vector3 point)
             {
-                var local=head.transform.InverseTransformPoint(point);if(local.z<=.25f)return false;
-                point=head.transform.TransformPoint(local*(NarratorPlacement.ProjectionDepth/local.z));
+                if(!float.IsFinite(point.sqrMagnitude))return false;
+                var local=head.transform.InverseTransformPoint(point);
+                // Test the actual endpoint, rather than a projected copy that conceals far anchors.
+                if(local.z<=.25f||local.z>NarratorPlacement.ProjectionDepth*1.6f)return false;
                 float radius=(NarratorOrbPresenter.MaximumVisualRadius+NarratorOrbPresenter.DecorativeMotionRadius)*1.35f;
                 for(int eyeIndex=0;eyeIndex<(head.stereoEnabled?2:1);eyeIndex++){
                     var eye=!head.stereoEnabled?Camera.MonoOrStereoscopicEye.Mono:eyeIndex==0?Camera.MonoOrStereoscopicEye.Left:Camera.MonoOrStereoscopicEye.Right;
                     var center=head.WorldToViewportPoint(point,eye);var corner=head.WorldToViewportPoint(point+(head.transform.right+head.transform.up)*radius,eye);
                     float x=Mathf.Abs(corner.x-center.x),y=Mathf.Abs(corner.y-center.y);
-                    if(center.z<.6f||center.x-x<.06f||center.x+x>.94f||center.y-y<.08f||center.y+y>.92f)return false;
+                    if(center.z<.25f||center.x-x<.06f||center.x+x>.94f||center.y-y<.08f||center.y+y>.92f)return false;
                 }return true;
             }
-            // Choose once per screen: small view changes must not hop between reading lanes.
-            if(!readingLaneChosen){readingLane=4;for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0))&&Fits(Point(lane,1))){readingLane=lane;break;}readingStart=frame.InverseTransformPoint(Point(readingLane,0));readingEnd=frame.InverseTransformPoint(Point(readingLane,1));readingLaneChosen=true;}
-            world=frame.TransformPoint(Vector3.Lerp(readingStart,readingEnd,Mathf.Clamp01(progress)));return true;
+            Vector3 Fallback(float t)
+            {
+                var point=frame.TransformPoint(new Vector3(Mathf.Lerp(glyphs.min.x,glyphs.max.x,Mathf.Clamp01(t)),glyphs.max.y,0));
+                var projected=head.WorldToViewportPoint(point);
+                float clearance=head.WorldToViewportPoint(head.transform.position+head.transform.forward*NarratorPlacement.ProjectionDepth+head.transform.up*reserve).y-.5f;
+                float x=float.IsFinite(projected.x)?Mathf.Clamp(projected.x,.18f,.82f):.5f;
+                float y=float.IsFinite(projected.y)?Mathf.Clamp(projected.y+clearance,.18f,.80f):.6f;
+                return head.ViewportToWorldPoint(new Vector3(x,y,NarratorPlacement.ProjectionDepth));
+            }
+            if(!readingLaneChosen){readingLane=4;for(int lane=0;lane<4;lane++)if(Fits(Point(lane,0,true))&&Fits(Point(lane,1,true))){readingLane=lane;break;}readingLaneChosen=true;}
+            world=readingLane==4?Fallback(progress):Point(readingLane,progress,false);
+            if(!Fits(world))world=Fallback(progress);
+            return float.IsFinite(world.sqrMagnitude);
         }
         public void CollectNarrationProtectedUi(List<RectTransform> result){if(!Visible)return;if(copy!=null){if(copy.havePropertiesChanged)copy.ForceMeshUpdate();var bounds=copy.textBounds;copyProtection.localPosition=bounds.center;copyProtection.sizeDelta=new Vector2(bounds.size.x+12,bounds.size.y+12);result.Add(copyProtection);}if(bodyCopy!=null&&!string.IsNullOrEmpty(bodyCopy.text))result.Add(bodyCopy.rectTransform);if(primary!=null&&primary.gameObject.activeInHierarchy)result.Add(primary.rectTransform);if(secondary!=null&&secondary.gameObject.activeInHierarchy)result.Add(secondary.rectTransform);}
         RectTransform copyProtection;NarrativeAudio atmosphere;Camera head;RerunTheme theme;MotionSystem motion;Canvas canvas;CanvasGroup group;

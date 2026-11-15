@@ -19,16 +19,16 @@ namespace RerunXR.Presentation {
   bool GuidanceNarrationFinished {
    get {
     if(owner.AssistantNarrator==null)return true;
-    if(guidanceCue!=null)return owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(guidanceCue);
+    if(guidanceCue!=null)return owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(guidanceCue)||guidanceCue==robotPlaybackNarrationCue&&RobotPlaybackNarrationRetired;
     // Manipulation and gaze can finish before the guidance label appears. Keep
     // the stage alive until its instruction has actually been presented/spoken.
     return Step!=TutorialStep.Move&&Step!=TutorialStep.Scale&&Step!=TutorialStep.Camera&&Step!=TutorialStep.Play&&Step!=TutorialStep.Entities&&Step!=TutorialStep.AccumulatedMap;
    }
   }
-  void NarratePresentedGuidance(Transform targetFrame,Rect targetBounds,bool spatial){
+  void NarratePresentedGuidance(Transform targetFrame,Rect targetBounds,bool spatial,bool outlineOnly=false){
    var narrator=NarratorCoordinator.Active;
    if(guidanceAttempted){if(GuidanceNarrationFinished||guidanceCue!=null&&narrator?.Coordinator.State.ActiveSpeech?.Id==guidanceCue)return;guidanceAttempted=false;}
-   if(LeavingHighlight||calloutRoot==null||!calloutRoot.activeInHierarchy||calloutRoot.GetComponent<CanvasGroup>().alpha<.99f||narrator==null||Narration.Visible)return;
+   if(LeavingHighlight||narrator==null||Narration.Visible||!outlineOnly&&(calloutRoot==null||!calloutRoot.activeInHierarchy||calloutRoot.GetComponent<CanvasGroup>().alpha<.99f))return;
    var id=GuidanceId(Step);if(id==null)return;
    guidanceCue="guidance:"+GetInstanceID()+":"+guidanceRevision;
    var presentedStep=Step;var lastAnchor=spatial?owner.MapBase.Center:targetFrame.TransformPoint(targetBounds.center);
@@ -42,10 +42,13 @@ namespace RerunXR.Presentation {
   string robotPlaybackNarrationCue;bool robotPlaybackNarrationStarted;
   public string RobotPlaybackNarrationCueId=>robotPlaybackNarrationCue;
   public bool RobotPlaybackNarrationComplete=>robotPlaybackNarrationStarted&&owner.AssistantNarrator!=null&&owner.AssistantNarrator.Coordinator.State.SpokenCueIds.Contains(robotPlaybackNarrationCue);
-  bool RobotPlaybackNarrationFinished=>RobotPlaybackNarrationComplete;
+  public bool RobotPlaybackNarrationRetired=>robotPlaybackNarrationStarted&&!RobotPlaybackNarrationComplete&&owner.AssistantNarrator?.Coordinator.State.ActiveSpeech?.Id!=robotPlaybackNarrationCue;
+  bool RobotPlaybackNarrationFinished=>RobotPlaybackNarrationComplete||RobotPlaybackNarrationRetired;
   void BeginRobotPlaybackNarration(){robotPlaybackNarrationStarted=false;robotPlaybackNarrationCue="tutorial-robot-playback:"+GetInstanceID()+":"+guidanceRevision;AdvanceRobotPlaybackNarration();}
   void AdvanceRobotPlaybackNarration(){
-   if(robotPlaybackNarrationStarted){if(RobotPlaybackNarrationComplete||owner.AssistantNarrator?.Coordinator.State.ActiveSpeech?.Id==robotPlaybackNarrationCue)return;robotPlaybackNarrationStarted=false;}
+   // One accepted cue per lesson entry. A PIN press can cancel speech; it
+   // must not turn that user cancellation into another authored playback.
+   if(robotPlaybackNarrationStarted)return;
    if(LeavingHighlight||Narration.Visible||owner.AssistantNarrator==null)return;
    // This explicit instruction is independent of the persistent, silent subject label.
    var narrator=owner.AssistantNarrator;var text=AuthoredNarrationCatalogue.Current.Get("guidance.robot-playback").Text;

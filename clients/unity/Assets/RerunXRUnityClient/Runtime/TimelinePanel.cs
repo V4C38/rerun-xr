@@ -11,7 +11,7 @@ namespace RerunXR.Presentation
     /// <summary>World-space controls. The thumb follows time facts; pointer input only sends requests.</summary>
     public sealed partial class TimelinePanel : MonoBehaviour
     {
-        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity, Loop }
+        public enum Control { None, Previous, Next, Rail, Timeline, Hide, Play, Speed, Reduced, Views, Follow, Connect, Network, ZoomIn, ZoomOut, PanLeft, PanRight, FullRange, FitActivity, Loop, SubjectPin }
         public static readonly Vector2 PanelSize = new Vector2(960, 290);
         public static readonly Rect PanelRect = new Rect(-480, -145, 960, 290);
         public static readonly Rect PreviousRect = new Rect(0,0,0,0);
@@ -36,6 +36,7 @@ namespace RerunXR.Presentation
                 yield return new KeyValuePair<Control,Rect>(Control.Rail,RailRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Play,PlayRect);yield return new KeyValuePair<Control,Rect>(Control.Speed,SpeedRect);
                 yield return new KeyValuePair<Control,Rect>(Control.Follow,FollowRect);
+                yield return new KeyValuePair<Control,Rect>(Control.SubjectPin,SubjectPinRect);
             }
         }
         public bool Captured { get; private set; }
@@ -79,6 +80,7 @@ namespace RerunXR.Presentation
             loop=Surface("Loop recording",LoopRect,theme.title);InfinityGraphic.Add(transform,RerunPanelChrome.Inset(LoopRect,16),theme.text);
             speed = Surface("Replay speed", SpeedRect, theme.title); speedText = Label("Speed text", "1x", SpeedRect, 18, TextAnchor.MiddleCenter);
             follow=Surface("Follow live",FollowRect,theme.title);followText=Label("Follow live text",UiLocalization.Text("Live"),FollowRect,18,TextAnchor.MiddleCenter);
+            InitializeSubjectPin(SubjectPinRect,24,1.4f,48);
             status = Label("Status", "", StatusRect, 18);
             InitializeRail(RailRect);
             var densityObject=new GameObject("Source timeline density",typeof(RectTransform),typeof(CanvasRenderer),typeof(TimelineDensityGraphic));densityObject.transform.SetParent(transform,false);
@@ -115,6 +117,7 @@ namespace RerunXR.Presentation
             speedText.text = definition?.IsNavigation==true?UiLocalization.Text("UI only"):(owner.Session?.Timeline.Current.speed ?? 1).ToString("0.#", CultureInfo.InvariantCulture) + "x >";
             var live=LiveSourceCatalog.Negotiated(owner.Session?.Hello);follow.gameObject.SetActive(live);followText.gameObject.SetActive(live);
             followText.text=owner.Session?.Timeline.Current.mode=="follow_live"?UiLocalization.Text("Live ✓"):UiLocalization.Text("Live");follow.color=owner.Session?.Timeline.Current.mode=="follow_live"?theme.selection:Tint(Control.Follow);
+            RefreshSubjectPin(owner.SubjectPinControlAvailable);
             loop.color=owner.TimelineLoopEnabled?theme.selection:Tint(Control.Loop);
             play.color = Tint(Control.Play); speed.color = Tint(Control.Speed);
             RefreshRail();var requested=owner.RequestedCursor;
@@ -178,6 +181,7 @@ namespace RerunXR.Presentation
             if(ConnectRect.Contains(p))return Control.Connect;
             if (ReducedRect.Contains(p)) return Control.Reduced;
             if (FollowRect.Contains(p)&&LiveSourceCatalog.Negotiated(owner?.Session?.Hello)) return Control.Follow;
+            if(SubjectPinButtonVisible&&owner.SubjectPinControlAvailable&&SubjectPinRect.Contains(p))return Control.SubjectPin;
             if(LoopRect.Contains(p))return Control.Loop;
             if (PlayRect.Contains(p)) return Control.Play;
             if (SpeedRect.Contains(p)) return Control.Speed;
@@ -219,6 +223,7 @@ namespace RerunXR.Presentation
                     case Control.Connect: owner.ShowConnectionWizard();break;
                     case Control.Reduced: owner.SetReducedMotion(!owner.ReducedMotion); break;
                     case Control.Follow: owner.ToggleFollowLive(); break;
+                    case Control.SubjectPin: owner.ToggleSubjectPin(); break;
                     case Control.Loop: owner.ToggleTimelineLoop(); break;
                     case Control.Play: owner.CancelOpeningAutoplay();owner.TogglePlayback(); break;
                     case Control.Speed: owner.ChangePlaybackSpeed(); break;

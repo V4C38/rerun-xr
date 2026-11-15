@@ -39,7 +39,7 @@ namespace RerunXR.Client.Assistant
             string transcript=await speech.TranscribeAsync(wav,cancellation).ConfigureAwait(false);
             if(string.IsNullOrWhiteSpace(transcript))throw new InvalidDataException("Human capture produced no transcript");
             var response=await model.CompleteAsync(new AssistantStamp(1,1,1,0),new JArray(
-                new JObject{["role"]="system",["content"]="You are checking a headset voice connection. Reply to the user's recognized speech in one brief sentence, at most 50 words. Do not invoke tools."},
+                new JObject{["role"]="user",["content"]="You are checking a headset voice connection. Reply to the user's recognized speech in one brief sentence, at most 50 words. Do not invoke tools."},
                 new JObject{["role"]="user",["content"]=transcript}),new JArray(),cancellation).ConfigureAwait(false);
             string answer=string.Join(" ",((JArray?)response["output"]??new JArray()).OfType<JObject>().Where(x=>(string?)x["type"]=="message").SelectMany(x=>(x["content"] as JArray??new JArray()).OfType<JObject>()).Where(x=>(string?)x["type"]=="output_text").Select(x=>(string?)x["text"]??""));
             if(string.IsNullOrWhiteSpace(answer)||answer.Length>2048)throw new InvalidDataException("Human voice response is outside bounds");

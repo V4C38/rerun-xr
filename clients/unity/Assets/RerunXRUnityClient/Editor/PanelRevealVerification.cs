@@ -22,7 +22,7 @@ namespace RerunXR.Spikes.Editor
                     PanelMotion.SetViewPersistenceKey(node.transform,d.Id,d.Role);if(d.Id==6)PanelMotion.SetPersistenceKey(node.transform,"overview",PanelSeat.Overview);
                     var driver=PanelMotion.Apply(node.transform,workspace,Vector3.zero,Quaternion.identity,.001f,true);driver.enabled=false;
                 }
-                foreach(var node in nodes.Values)node.GetComponent<PanelGrabAnchor>().SendMessage("BeforeRender");
+                foreach(var node in nodes.Values)EditModeLifecycle.Invoke(node.GetComponent<PanelGrabAnchor>(),"BeforeRender");
                 var facing=Quaternion.Inverse(nodes[3].GetComponent<MotionSystem>().targetRotation);var positions=nodes.ToDictionary(pair=>pair.Key,pair=>facing*(pair.Value.GetComponent<MotionSystem>().targetPosition-workspace.PanelOrigin));
                 Need(Mathf.Abs(positions[3].x)<.001f&&Mathf.Abs(positions[6].x)<.001f&&positions[6].y>positions[3].y,"README and primary image must be the two centered windows");
                 Need(positions[7].x<-.1f&&positions[4].x>.1f&&positions[5].x>.1f,"entity browser must be left and all auxiliary data, including other images, right");

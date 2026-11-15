@@ -8,6 +8,21 @@ def command(serial,*args,check=True):
     return subprocess.run(['adb','-s',serial,*args],capture_output=True,text=True,check=check,timeout=90)
 
 
+def read_voice_report(serial, package, report):
+    # PICO scoped storage denies run-as access to external app files, although
+    # the ADB shell can read these explicit, non-secret diagnostic reports.
+    if not re.fullmatch(r'[A-Za-z0-9_.]+',package):
+        raise RuntimeError('Invalid voice diagnostic package identity')
+    allowed={f'/sdcard/Android/data/{package}/files/{name}'
+             for name in ('normal-voice-observation.json','private-voice-smoke.json')}
+    if report not in allowed:
+        raise RuntimeError('Refusing unrelated voice diagnostic path')
+    result=command(serial,'shell','run-as',package,'cat',report,check=False)
+    if result.returncode and 'Permission denied' in result.stderr+result.stdout:
+        result=command(serial,'shell','cat',report,check=False)
+    return result
+
+
 def qualify_runtime(smoke, spoken_capture=False, normal_flow=False):
     if smoke.get('result')!='passed':
         raise RuntimeError('Android voice smoke failed: '+str(smoke.get('stage'))+' '+str(smoke.get('reason')))
@@ -70,7 +85,7 @@ def main():
         result['installation_tool']='existing exact hash verified' if args.existing_install else 'PICO CLI'
         paths=command(args.serial,'shell','pm','path',package).stdout.strip().splitlines()
         base=next((line[len('package:'):] for line in paths if line.endswith('/base.apk')),None)
-        if base is None or not re.fullmatch(r'/[A-Za-z0-9_./=+\-]+',base):raise RuntimeError('Installed base APK path unavailable')
+        if base is None or not re.fullmatch(r'/[A-Za-z0-9_./=+~\-]+',base):raise RuntimeError('Installed base APK path unavailable')
         process=subprocess.Popen(['adb','-s',args.serial,'exec-out','cat',base],stdout=subprocess.PIPE,stderr=subprocess.PIPE)
         actual=hashlib.file_digest(process.stdout,'sha256').hexdigest();process.communicate(timeout=90)
         if process.returncode or actual!=apk_hash:raise RuntimeError('Installed APK differs from the inspected artifact')
@@ -90,7 +105,7 @@ def main():
         announced_speech=False
         deadline=time.monotonic()+420
         while time.monotonic()<deadline:
-            read=command(args.serial,'shell','run-as',package,'cat',report,check=False)
+            read=read_voice_report(args.serial,package,report)
             if read.returncode==0:
                 try:smoke=json.loads(read.stdout)
                 except json.JSONDecodeError:smoke={}
@@ -107,10 +122,11 @@ def main():
     except (OSError,KeyError,RuntimeError,subprocess.SubprocessError) as error:
         result['reason']=str(error) if isinstance(error,RuntimeError) else 'Device/tool operation failed'
     finally:
-        if started and package:
+        if started and package and not args.normal_flow:
             try:command(args.serial,'shell','am','force-stop',package,check=False)
             except (OSError,subprocess.SubprocessError):pass
-            # Subsequent user launch follows the normal UI; the diagnostic flag is not persisted.
+            # Passive normal-flow observation leaves the user's app running after success or timeout.
+            # Active transport diagnostics stop their own playback/capture on exit.
         args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(json.dumps(result,indent=2)+'\n')
     print(json.dumps(result,indent=2));return 0 if result['result']=='passed' else 1
 if __name__=='__main__':raise SystemExit(main())

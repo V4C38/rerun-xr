@@ -81,6 +81,12 @@ namespace RerunXR.Presentation
         string labelManifestIdentity,labelSourceIdentity;
         string subjectPinIdentity;
         internal void ResetRecordedSubjectPinInitialization()=>subjectPinIdentity=null;
+        public bool SubjectPinEnabled=>motion?.SpatialPresentation?.SubjectPinned==true;
+        public bool SubjectPinControlAvailable=>Ready&&motion?.SpatialPresentation?.Initialized==true&&TryRecordedSubjectLocalAnchor(out _);
+        public bool ToggleSubjectPin(){
+            var spatial=motion?.SpatialPresentation;if(spatial?.Initialized!=true||!TryRecordedSubjectLocalAnchor(out var local))return false;
+            bool requested=!spatial.SubjectPinned;spatial.SetSubjectAnchor(local,requested);return spatial.SubjectPinned==requested;
+        }
         internal bool TryRecordedSubjectLocalAnchor(out Vector3 local){
             local=default;var profile=ActivePresentationProfile;
             if(profile?.PinAvailable!=true||string.IsNullOrEmpty(profile.SubjectAnchorPath))return false;

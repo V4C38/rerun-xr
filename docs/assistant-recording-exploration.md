@@ -24,3 +24,18 @@ scripts/dev run -- dotnet run --project clients/dotnet/RerunXRClient.Tests \
 ```
 
 The ordinary managed unit suite also verifies that absent evidence cannot generate suggested topics and that model-supplied source overrides are rejected. Rerun the focused six-recording check after replacing a companion; preserve its final source bindings in qualification evidence.
+
+Explicit native voice connection qualification is available through the Unity Editor
+entry point `RerunXR.Spikes.Editor.NativeVoiceVerification.Run`. Set
+`RERUN_XR_NATIVE_VOICE_REPORT` to the output JSON path and optionally
+`RERUN_XR_PRIVATE_OPENAI_KEY_FILE` to the approved private credential file; the
+default is `~/.config/rerun-xr/pico-assistant/openai-api-key`. Run in batch mode
+without `-quit`, allowing its bounded Editor update pump to exit with status 0/1.
+It prepares final localization assets, checks endpoint admission, cancellation,
+upload limits and HTTP status propagation, then sends a fresh generated public
+spoken fixture through production TTS, transcription, Responses and TTS using
+Unity native HTTPS. It deliberately starts the chain from a worker thread and
+never uses authored speech or disk cache. The report contains bounded diagnostics
+and PCM evidence, never credentials or recognized text. This is an explicit live
+network check, separate from offline tests; it does not qualify a headset
+microphone, Android network environment or physical playback.

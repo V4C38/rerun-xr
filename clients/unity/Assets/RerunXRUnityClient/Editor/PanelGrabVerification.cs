@@ -204,13 +204,15 @@ namespace RerunXR.Spikes.Editor
                 Need(spatial.PlatformCenter==oldPosition,"content scaling changed circle placement");
                 var requestField=typeof(WorkspacePresenter).GetField("sourcePresentationRequest",BindingFlags.Instance|BindingFlags.NonPublic)!;
                 long priorRequest=(long)requestField.GetValue(presenter)!;
-                var sourceOffset=spatial.ContentOffset;
                 manipulator.ApplyTrackedHands(map.Center,true,Vector3.zero,false);
                 Need(manipulator.Grabbed,"source-fence fixture did not acquire a tracked grab");
+                // Capture legitimately rebases from the currently presented size/point.
+                // The source fence must preserve that admitted state, not an earlier target.
+                var sourceOffset=spatial.ContentOffset;var sourceScale=spatial.ContentScale;var sourceYaw=spatial.ContentYaw;var sourcePinned=spatial.SubjectPinned;
                 requestField.SetValue(presenter,priorRequest+1);
                 manipulator.ApplyTrackedHands(map.Center+Vector3.right*.1f,true,Vector3.zero,false);
                 manipulator.ApplyTrackedHands(map.Center+Vector3.right*.2f,true,Vector3.zero,false);
-                Need(!manipulator.Grabbed&&spatial.ContentOffset==sourceOffset,"held tracked grip crossed source identity fence");
+                Need(!manipulator.Grabbed&&spatial.ContentOffset==sourceOffset&&spatial.ContentScale==sourceScale&&spatial.ContentYaw==sourceYaw&&spatial.SubjectPinned==sourcePinned,"held tracked grip crossed source identity fence");
                 manipulator.ApplyTrackedHands(map.Center,false,Vector3.zero,false);manipulator.ApplyTrackedHands(map.Center,true,Vector3.zero,false);
                 Need(manipulator.Grabbed,"fresh tracked grip could not acquire replacement source");manipulator.Release();
                 Need(manipulator.BeginPointerWorkspaceGrab(mapRay,4),"source-fence pointer fixture did not capture");

@@ -24,8 +24,8 @@ namespace RerunXR.Presentation
         {
             using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");using var intent=activity.Call<AndroidJavaObject>("getIntent");
             if(!intent.Call<bool>("getBooleanExtra","rerun_xr_observe_normal_voice",false)||Resources.Load<TextAsset>("RerunXRPrivate/OpenAI")==null)return;
-            var owner=FindFirstObjectByType<WorkspacePresenter>();
-            if(owner!=null){var observation=owner.gameObject.AddComponent<AndroidNormalVoiceObservation>();observation.runId=intent.Call<string>("getStringExtra","rerun_xr_private_voice_run_id");}
+            if(FindFirstObjectByType<AndroidNormalVoiceObservation>()!=null)return;
+            var host=new GameObject("Normal voice observation");DontDestroyOnLoad(host);var observation=host.AddComponent<AndroidNormalVoiceObservation>();observation.runId=intent.Call<string>("getStringExtra","rerun_xr_private_voice_run_id");
         }
         void Start(){deadline=Time.realtimeSinceStartupAsDouble+360;Report("running");}
         bool SameTurn(AssistantStamp value)=>haveTurn&&value.SourceGeneration==turn.SourceGeneration&&value.IntentRevision==turn.IntentRevision&&value.TurnId==turn.TurnId;
@@ -72,7 +72,7 @@ namespace RerunXR.Presentation
                 ["normal_flow_requested"]=true,["normal_ui_observation"]=true,["sphere_activated"]=sphereActivated,["listening_observed"]=listening,
                 ["capture_admitted"]=capture,["transcript_received"]=transcript,["thinking_observed"]=thinking,["status_caption_observed"]=statusCaption,
                 ["user_caption_observed"]=userCaption,["agent_response_started"]=responseStarted,["agent_caption_observed"]=responseCaption,["agent_response_completed"]=responseCompleted,
-                ["caption_line_limit"]=narrator?.TranscriptCaptionLineLimit??0,["attempts"]=attempts,["same_turn_evidence"]=haveTurn,
+                ["pipeline_status"]=narrator?.VoiceDiagnosticStatus,["caption_line_limit"]=narrator?.TranscriptCaptionLineLimit??0,["attempts"]=attempts,["same_turn_evidence"]=haveTurn,
                 ["hardware_verified"]=result=="passed",["android_runtime_verified"]=result=="passed",["utterance_recorded"]=false,["credentials_recorded"]=false};
             string encoded=evidence.ToString(Formatting.Indented);if(encoded==lastReport)return;
             try{File.WriteAllText(Path.Combine(Application.persistentDataPath,"normal-voice-observation.json"),encoded);lastReport=encoded;}catch(IOException){Debug.LogWarning("RERUN_XR_NORMAL_VOICE_REPORT_UNAVAILABLE");}

@@ -27,6 +27,10 @@ def recipe(path):
  v=read(path)
  if v.get('schema')!=1 or tuple(r['id'] for r in v['recordings'])!=IDS:raise ValueError('Unexpected six-recording selection')
  if v.get('apk_limit_bytes')!=599000000:raise ValueError('Expected decimal 599000000-byte cap')
+ orders=[row.get('display_order',index) for index,row in enumerate(v['recordings'])]
+ if any(type(value) is not int for value in orders) or sorted(orders)!=list(range(len(IDS))):raise ValueError('Invalid recording display order')
+ for row in v['recordings']:
+  if row.get('thumbnail_resource','RerunXR/Examples/'+row['id']) not in ('RerunXR/Examples/'+row['id'],'RerunXR/MenuIllustrations/'+row['id']):raise ValueError('Invalid recording thumbnail resource')
  return v
 
 def bounded(package):
@@ -241,7 +245,7 @@ def retire_generated(repository,entries,semantics,*,enabled=False,development=Fa
  for entry in entries:
   ident=entry['id'];expected=semantics[ident];row=registered[ident]
   if entry['archive_file']!=ident+'.rxba.zst':raise ValueError('Replacement archive name differs')
-  archive=regular_beneath(repository,assets/entry['archive_file']);thumb=regular_beneath(repository,resources/(ident+'.png'))
+  archive=regular_beneath(repository,assets/entry['archive_file']);thumb=regular_beneath(repository,resources.parent.parent/(entry.get('thumbnail_resource','RerunXR/Examples/'+ident)+'.png'))
   with thumb.open('rb') as stream:
    if stream.read(8)!=b'\x89PNG\r\n\x1a\n':raise ValueError('Replacement thumbnail is not PNG')
   if entry.get('source_anchor_resource'):
@@ -352,13 +356,17 @@ def materialize(args):
   if document['semantic_revision']!=semantic['semantic_revision'] or hashlib.sha256(actual).hexdigest()!=semantic['sha256'] or len(actual)!=semantic['bytes']:raise ValueError('Semantic/mobile binding differs')
   if semantic['binding']['replay_manifest_sha256']!=verified.identity or semantic['binding']['source_sha256']!=verified.source_sha:raise ValueError('Stale source semantic companion')
   timeline=read(package/'timelines/0000/directory.json');recording=read(package/'metadata/recording.json');clock=next(t for t in recording['timelines'] if t['name']==timeline['timeline_id']);lo,hi=map(int,timeline['range']);rate=1e9 if clock['time_type']=='temporal' else clock['playback_rate'];duration=(hi-lo)/rate
-  entry=dict(id=ident,title=row['title'],description=row['description'],display_order=order,thumbnail_resource='RerunXR/Examples/'+ident,archive_file=a['archive_file'],archive_bytes=a['archive_bytes'],archive_sha256=a['archive_sha256'],unpacked_bytes=sum(f['length'] for f in m['files'])+(package/'manifest.json').stat().st_size,manifest_sha256=verified.identity,source_sha256=verified.source_sha,duration_seconds=duration,preview=not m['complete'],true_size_metres=row['metric'],semantic_manifest_sha256=semantic['semantic_revision'],portable_sha256=semantic['sha256'],required_features=m['required_features'])
+  entry=dict(id=ident,title=row['title'],description=row['description'],display_order=row.get('display_order',order),thumbnail_resource=row.get('thumbnail_resource','RerunXR/Examples/'+ident),archive_file=a['archive_file'],archive_bytes=a['archive_bytes'],archive_sha256=a['archive_sha256'],unpacked_bytes=sum(f['length'] for f in m['files'])+(package/'manifest.json').stat().st_size,manifest_sha256=verified.identity,source_sha256=verified.source_sha,duration_seconds=duration,preview=not m['complete'],true_size_metres=row['metric'],semantic_manifest_sha256=semantic['semantic_revision'],portable_sha256=semantic['sha256'],required_features=m['required_features'])
   entry.update(development_staged=development,source_reference_qualified=source_reference_qualified,package_equivalence_verified=package_equivalence_verified)
   entry['spatial_fit']=spatial_fit(package,verified.source_sha)
   if row.get('presentation_profile') is not None:
    profile=row['presentation_profile']
    if profile.get('schema')!=1 or profile.get('source_sha256')!=verified.source_sha:raise ValueError('Presentation profile source differs')
    entry['presentation_profile']=profile
+  if row.get('initial_fit') is not None:
+   initial=row['initial_fit']
+   if initial.get('schema')!=1 or initial.get('source_sha256')!=verified.source_sha or initial.get('coordinate_frame')!='recording_root':raise ValueError('Initial presentation fit source differs')
+   entry['initial_fit']=initial
   floor=reviewed_floor_alignment(row,verified.source_sha,args.output)
   if floor is not None:
    if entry['spatial_fit'] is None:raise ValueError('Reviewed floor alignment has no source geometry bounds')
@@ -374,7 +382,7 @@ def materialize(args):
   if not target.exists() or digest(target)!=a['archive_sha256']:
    atomic_cow_copy(source,target,expected_sha256=a['archive_sha256'])
   meta(target)
-  thumb=resources/(ident+'.png')
+  thumb=args.repository/'clients/unity/Assets/RerunXRUnityClient/Resources'/(entry['thumbnail_resource']+'.png')
   if not thumb.exists():raise ValueError('Required source thumbnail missing: '+str(thumb))
   for f in (thumb,):meta(f)
   entry.update(anchor_descriptor(resources,entry,verified.store_id))
@@ -384,6 +392,7 @@ def materialize(args):
   original_notice=read(args.handoff/grant['notice_file'])
   text=credit_text
   notices.append(dict(id=ident,title=row['title'],creator=text(original_notice.get('creator'),'Creator attribution unresolved'),source_url=text(original_notice.get('source_url') or grant.get('source_url') or row['source_url']),license=text(original_notice.get('license') or grant.get('source_license'),'Recording-specific grant unresolved'),license_url=text(original_notice.get('license_url') or grant.get('license_url')),original_notice_text=text(original_notice.get('original_publisher_notice')),source_sha256=verified.source_sha,changes=row['changes']+' Lossless bounded-checkpoint re-encoding for app replay.',rights=grant,original_notice_files=copied))
+ entries.sort(key=lambda entry:entry['display_order']);display_order={entry['id']:entry['display_order'] for entry in entries};notices.sort(key=lambda entry:display_order[entry['id']])
  hero_credits,hero_files=asset_credit_rows(ledger,args.handoff,assets,meta,entries,args.repository);notice_files.extend(hero_files)
  for credit in notices:credit['asset_credits']=[hero for hero in hero_credits if credit['id'] in hero['recording_ids']]
  reconcile_managed_notices(args.repository,assets,notice_files,previous_notices,dry_run=True)

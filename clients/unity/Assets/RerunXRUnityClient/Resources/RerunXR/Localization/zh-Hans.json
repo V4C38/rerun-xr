@@ -584,5 +584,20 @@
   "nuScenes · Street sensors": "nuScenes · 街道传感器",
   "Operation canceled. You can try again.": "操作已取消。您可以重试。",
   "Microphone audio content is invalid": "麦克风音频内容无效",
-  "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.": "选定的源数据及编排呈现。录制内容附带完整的原始许可、源链接和修改声明。"
+  "Selected source data and authored presentation. Full original licences, source links and modification notices are included with the recording.": "选定的源数据及编排呈现。录制内容附带完整的原始许可、源链接和修改声明。",
+  "Finishing recording": "正在结束录音",
+  "Microphone capture admission failed": "麦克风录音未通过验证",
+  "Microphone capture timed out": "麦克风录音超时",
+  "Microphone capture transport failed": "麦克风录音传输失败",
+  "Microphone did not start. Please try again.": "麦克风未能启动，请重试。",
+  "Microphone result callback failed": "麦克风录音处理失败",
+  "Microphone result decoding failed": "无法解析麦克风录音结果",
+  "Speech recognition timed out": "语音识别超时",
+  "Speech transcript callback failed": "识别文本处理失败",
+  "Speech error callback failed": "语音错误处理失败",
+  "Follow Object": "跟随对象",
+  "The voice service rejected the request. Please try again.": "语音服务拒绝了请求。请重试。",
+  "The voice service is temporarily unavailable. Please try again shortly.": "语音服务暂时不可用。请稍后重试。",
+  "The voice service returned an invalid response. Please try again.": "语音服务返回了无效响应。请重试。",
+  "The voice service took too long. Please try again.": "语音服务响应超时。请重试。"
 }

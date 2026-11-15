@@ -19,11 +19,12 @@ namespace RerunXR.Presentation
         public RectTransform LabelRect=>labelBounds;
         public Vector3 NarrationAnchor=>labelBounds!=null?labelBounds.position:plate!=null?plate.position:target!=null?target():transform.position;
         static readonly HashSet<FeatureAnnotation> pinLabels=new HashSet<FeatureAnnotation>();
-        RectTransform pinRect;UnityEngine.UI.Text pinCaption;Func<bool> pinned;Action togglePin;
+        RectTransform pinRect;UnityEngine.UI.Text pinCaption;PinGraphic pinIcon;Func<bool> pinned;Action togglePin;
         public void ConfigurePin(Func<bool> value,Action toggle){
             pinned=value;togglePin=toggle;
-            var button=ControlHover.Bind(UiButton.Create(plate,"Pin subject",new Rect(224,8,78,48),"PIN",theme,out pinCaption,false,20),theme);
-            pinRect=button.rectTransform;titleText.enableAutoSizing=true;titleText.fontSizeMin=18;titleText.fontSizeMax=25;titleText.rectTransform.sizeDelta=new Vector2(200,46);titleText.rectTransform.anchoredPosition=new Vector2(114,labelHeight-31);pinLabels.Add(this);
+            var button=ControlHover.Bind(UiButton.Create(plate,"Pin subject",new Rect(204,8,98,48),"PIN",theme,out pinCaption,true,20),theme);
+            var iconNode=new GameObject("Pin icon",typeof(RectTransform),typeof(CanvasRenderer),typeof(PinGraphic));iconNode.transform.SetParent(button.transform,false);pinIcon=iconNode.GetComponent<PinGraphic>();pinIcon.raycastTarget=false;pinIcon.color=theme.text;var iconRect=iconNode.GetComponent<RectTransform>();iconRect.sizeDelta=Vector2.one*30;iconRect.anchoredPosition=new Vector2(-29,0);
+            pinRect=button.rectTransform;titleText.enableAutoSizing=true;titleText.fontSizeMin=18;titleText.fontSizeMax=25;titleText.rectTransform.sizeDelta=new Vector2(180,46);titleText.rectTransform.anchoredPosition=new Vector2(104,labelHeight-31);pinLabels.Add(this);MenuOverlay.Apply(plate);
         }
         public static IEnumerable<RectTransform> VisiblePinButtons {
             get {foreach(var label in pinLabels)if(label!=null&&label.pinRect!=null&&label.gameObject.activeInHierarchy&&label.requested&&label.canvas!=null&&label.canvas.enabled&&label.group.alpha>=.99f)yield return label.pinRect;}
@@ -72,7 +73,7 @@ namespace RerunXR.Presentation
         public void Advance(float dt)
         {
             if(!started||head==null)return;
-            if(pinCaption!=null)pinCaption.text=pinned?.Invoke()==true?"PIN ●":"PIN";
+            if(pinIcon!=null)pinIcon.color=pinned?.Invoke()==true?theme.selection:theme.text;
             if(VisibilityConstraint!=null&&!VisibilityConstraint()){canvas.enabled=shape.enabled=leader.enabled=false;return;}
             age+=dt;if(!requested)exitAge+=dt;
             ComposePresentation();

@@ -89,8 +89,8 @@ namespace RerunXR.Spikes.Editor
             try{
                 var camera=head.GetComponent<Camera>();camera.enabled=false;camera.cullingMask=1<<27;camera.clearFlags=CameraClearFlags.SolidColor;camera.backgroundColor=new Color(.12f,.14f,.16f);camera.nearClipPlane=.01f;camera.farClipPlane=5;camera.fieldOfView=50;camera.aspect=1400f/1200;camera.targetTexture=target;target.Create();
                 var wizard=root.AddComponent<ConnectWizard>();wizard.Initialize(theme,(_,__)=>Task.CompletedTask);root.transform.position=Vector3.forward*.7f;
-                BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/Examples/"+id);return value;}
-                var examples=SixRecordingProof.Ids.Select(id=>Example(id,id)).ToArray();for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
+                BundledRecordingInfo Example(string id,string title){var value=new BundledRecordingInfo();typeof(BundledRecordingInfo).GetProperty("Id").SetValue(value,id);typeof(BundledRecordingInfo).GetProperty("Title").SetValue(value,title);typeof(BundledRecordingInfo).GetProperty("ThumbnailResource").SetValue(value,"RerunXR/MenuIllustrations/"+id);return value;}
+                var examples=new[]{"go2-moving","nuscenes","hocap","ur5-hanoi","openneuro-mri","mast3r-slam"}.Select(id=>Example(id,id)).ToArray();for(int i=0;i<examples.Length;i++)typeof(BundledRecordingInfo).GetProperty("DisplayOrder").SetValue(examples[i],i);
                 wizard.ConfigureBundledExamples(()=>examples,(_,__)=>Task.CompletedTask);
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});
                 foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;
@@ -99,8 +99,8 @@ namespace RerunXR.Spikes.Editor
                 var hero=root.GetComponentsInChildren<RawImage>(true).Single(raw=>raw.name=="Rerun hero");var originalHero=Resources.Load<Texture2D>("RerunXR/Brand/MenuHero");
                 Need(originalHero!=null&&hero.texture==originalHero&&hero.GetComponent<MenuSpatialImage>()!=null,"actual Home changed original brand RGB or lost banner depth");
                 File.WriteAllText(Path.Combine(output,"home-image-admission.json"),new JObject{["expected"]=examples.Length,["actual"]=effects.Length,["original_brand_hero_preserved"]=true,["images"]=imageAudit}.ToString());
-                Need(effects.Length==1&&effects[0].gameObject==hero.gameObject,"actual Home must attach relief only to banner, retaining source-view thumbnails: "+imageAudit.ToString());
-                foreach(var raw in root.GetComponentsInChildren<RawImage>(true))if(raw.texture!=null&&AssetDatabase.GetAssetPath(raw.texture).Contains("/Examples/"))Need(raw.GetComponent<MenuSpatialImage>()==null,"runtime recording thumbnail replaced by illustration: "+raw.name);
+                Need(effects.Length==examples.Length+1&&hero.GetComponent<MenuSpatialImage>()!=null,"actual Home must retain banner and all isolated model relief previews: "+imageAudit.ToString());
+                foreach(var raw in root.GetComponentsInChildren<RawImage>(true))if(raw.texture!=null&&AssetDatabase.GetAssetPath(raw.texture).Contains("/MenuIllustrations/")){Need(raw.GetComponent<MenuSpatialImage>()!=null,"licensed model preview lost matching depth: "+raw.name);Need(raw.uvRect==new Rect(0,0,1,1),"isolated model preview was cropped: "+raw.name);}
                 foreach(var effect in effects){var image=effect.GetComponent<RawImage>();var size=image.rectTransform.rect.size;var uv=image.uvRect;float sampled=image.texture.width*uv.width/(image.texture.height*uv.height);Need(Mathf.Abs(sampled-size.x/size.y)<.0001f,"substituted gallery illustration crop changed its aspect ratio: "+image.name);}
                 bool oldDepth=false;baselineOverride=(context,renderingCamera)=>{if(renderingCamera!=camera||!oldDepth)return;foreach(var effect in effects){var m=effect.GetComponent<RawImage>().material;m.SetFloat("_Depth",m.GetFloat("_Depth")*(effect.MaximumDepthMetres>.1f?.020f/.150f:.008f/.080f));}};
                 RenderPipelineManager.beginCameraRendering+=baselineOverride;
@@ -113,7 +113,16 @@ namespace RerunXR.Spikes.Editor
                 double oldDelta=Difference(old,flat),strongDelta=Difference(strong,flat);
                 Need(strongDelta>.05&&strongDelta>oldDelta*2,"production Home crop did not gain visible parallax");
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"local-library"});
-                Need(root.GetComponentsInChildren<MenuSpatialImage>().Length==0,"runtime library thumbnails gained illustrative depth");
+                var libraryImages=root.GetComponentsInChildren<RawImage>().Where(raw=>raw.name=="Recording thumbnail").OrderByDescending(raw=>raw.rectTransform.anchoredPosition.y).ToArray();
+                Need(libraryImages.Length==2&&root.GetComponentsInChildren<MenuSpatialImage>().Length==2,"first library page must contain two isolated model previews with matched depth");
+                Need(wizard.TryControlRect("example-open-go2-moving",out var go2)&&wizard.TryControlRect("example-open-nuscenes",out var car)&&go2.y>car.y,"library first page lost Go2 first and nuScenes second");
+                for(int index=0;index<libraryImages.Length;index++){
+                    var image=libraryImages[index];string id=examples[index].Id;var effect=image.GetComponent<MenuSpatialImage>();
+                    Need(image.texture==Resources.Load<Texture2D>("RerunXR/MenuIllustrations/"+id),"library model preview differs from its source-bound illustration: "+id);
+                    Need(effect!=null&&effect.MaximumDepthMetres>0&&image.material.GetTexture("_DepthTex")==Resources.Load<Texture2D>("RerunXR/MenuDepth/"+id),"library model preview lost its matched depth pair: "+id);
+                    var size=image.rectTransform.rect.size;float aspect=image.texture.width/(float)image.texture.height;
+                    Need(image.uvRect==new Rect(0,0,1,1)&&size.x<=168.001f&&size.y<=112.001f&&Mathf.Abs(aspect-size.x/size.y)<.0001f,"library model preview must contain the full subject without cropping or stretching: "+id);
+                }
                 typeof(ConnectWizard).GetMethod("Show",BindingFlags.Instance|BindingFlags.NonPublic).Invoke(wizard,new object[]{"home"});effects=root.GetComponentsInChildren<MenuSpatialImage>();foreach(var node in root.GetComponentsInChildren<Transform>(true))node.gameObject.layer=27;MenuOverlay.Apply(root.transform);
                 var reopened=Render("home-reopened-right");Need(Difference(strong,reopened)<.05,"reopening Home changed its depth reference or appearance");
                 camera.transform.position=Vector3.left*.08f;Render("home-strong-left");

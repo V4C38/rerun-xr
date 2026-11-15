@@ -110,6 +110,7 @@ namespace RerunXR.Presentation.Connectivity
             {
                 chromeRoot=new GameObject("Navigation surface",typeof(RectTransform));chromeRoot.transform.SetParent(transform,false);chromeRoot.transform.SetAsFirstSibling();
                 var chrome=chromeRoot.AddComponent<RerunPanelChrome>();chrome.Initialize(theme,PanelIcon.Entities,"Rerun XR",size);
+                chrome.GetComponent<PanelWindowController>().CanMinimize=false;
                 chrome.GetComponent<PanelWindowController>().BindStandalone(transform,Camera.main,"main-menu",CloseMenu);
                 GetComponent<PanelGrabAnchor>()?.SetDefaultUniformScale(1.15f);
             }

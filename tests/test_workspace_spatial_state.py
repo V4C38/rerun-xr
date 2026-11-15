@@ -7,8 +7,13 @@ SHIM = r'''
 namespace UnityEngine {
  public struct Vector3 {
   public float x,y,z; public Vector3(float a,float b,float c){x=a;y=b;z=c;}
-  public static Vector3 zero=>new(0,0,0);public static Vector3 up=>new(0,1,0);
+  public static Vector3 zero=>new(0,0,0);public static Vector3 up=>new(0,1,0);public static Vector3 forward=>new(0,0,1);public static Vector3 right=>new(1,0,0);public static Vector3 left=>new(-1,0,0);
   public float sqrMagnitude=>x*x+y*y+z*z;
+  public float magnitude=>MathF.Sqrt(sqrMagnitude);
+  public static float Distance(Vector3 a,Vector3 b)=>(a-b).magnitude;
+  public static float SignedAngle(Vector3 a,Vector3 b,Vector3 axis){var cross=new Vector3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x);return MathF.Atan2(Dot(cross,axis),Dot(a,b))*180/MathF.PI;}
+  public Vector3 normalized {get{var n=MathF.Sqrt(sqrMagnitude);return n>1e-10f?new(x/n,y/n,z/n):zero;}}
+  public static float Dot(Vector3 a,Vector3 b)=>a.x*b.x+a.y*b.y+a.z*b.z;
   public static Vector3 operator+(Vector3 a,Vector3 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z);
   public static Vector3 operator-(Vector3 a)=>new(-a.x,-a.y,-a.z);
   public static Vector3 Lerp(Vector3 a,Vector3 b,float t)=>a+(b-a)*Math.Clamp(t,0,1);
@@ -18,6 +23,15 @@ namespace UnityEngine {
   public static bool operator!=(Vector3 a,Vector3 b)=>!(a==b);
   public override bool Equals(object o)=>o is Vector3 b&&this==b;public override int GetHashCode()=>System.HashCode.Combine(x,y,z);
   public static Vector3 ProjectOnPlane(Vector3 v,Vector3 n)=>v-n*((v.x*n.x+v.y*n.y+v.z*n.z)/n.sqrMagnitude);
+ }
+ public struct Matrix4x4 {
+  System.Numerics.Matrix4x4 m;Matrix4x4(System.Numerics.Matrix4x4 value){m=value;}
+  public static Matrix4x4 identity=>new(System.Numerics.Matrix4x4.Identity);
+  public static Matrix4x4 RFU=>new(new System.Numerics.Matrix4x4(1,0,0,0,0,0,1,0,0,1,0,0,17,23,-8,1));
+  public Matrix4x4 inverse {get{System.Numerics.Matrix4x4.Invert(m,out var value);return new(value);}}
+  public Matrix4x4 transpose=>new(System.Numerics.Matrix4x4.Transpose(m));
+  public Vector3 MultiplyVector(Vector3 value){var v=System.Numerics.Vector3.TransformNormal(new(value.x,value.y,value.z),m);return new(v.X,v.Y,v.Z);}
+  public Vector3 MultiplyPoint3x4(Vector3 value){var v=System.Numerics.Vector3.Transform(new(value.x,value.y,value.z),m);return new(v.X,v.Y,v.Z);}
  }
  public struct Quaternion {
   System.Numerics.Quaternion q; Quaternion(System.Numerics.Quaternion v){q=v;}
@@ -31,10 +45,13 @@ namespace UnityEngine {
   public static float Max(float a,float b)=>MathF.Max(a,b);public static float Abs(float a)=>MathF.Abs(a);public static float Exp(float a)=>MathF.Exp(a);
   public static float Clamp(float v,float a,float b)=>Math.Clamp(v,a,b);public static float Lerp(float a,float b,float t)=>a+(b-a)*Clamp(t,0,1);
   public static float LerpAngle(float a,float b,float t)=>a+((b-a+540)%360-180)*Clamp(t,0,1);
+  public static float Sign(float a)=>MathF.Sign(a);public static float Clamp01(float a)=>Clamp(a,0,1);
+  public static float SmoothStep(float a,float b,float t){t=Clamp01(t);return a+(b-a)*t*t*(3-2*t);}
+  public static float DeltaAngle(float a,float b){float d=(b-a)%360;if(d>180)d-=360;if(d< -180)d+=360;return d;}
   public static float MoveTowards(float v,float goal,float step)=>Abs(goal-v)<=step?goal:v+MathF.Sign(goal-v)*step;
  }
 }
-namespace RerunXR.Presentation { public class MotionSystem {public UnityEngine.Vector3 targetPosition;public float targetYaw,targetScale;public bool manipulating;public WorkspaceSpatialPresentation SpatialPresentation;} }
+namespace RerunXR.Presentation { public sealed class RecordingSourceFloorPlane {public float NormalX,NormalY,NormalZ,Height;} public class MotionSystem {public UnityEngine.Vector3 targetPosition;public float targetYaw,targetScale;public bool manipulating,ContentReady=true,requested=true,MenuSuspended;public WorkspaceSpatialPresentation SpatialPresentation;} }
 '''
 CHECKS = r'''
 class Program {
@@ -137,6 +154,21 @@ class Program {
   tx.Evaluate(Vector3.zero,Quaternion.identity,float.NaN,.1f,true,false,0,out pos,out yaw,out size);Near(pos,Vector3.zero,"invalid new source reused previous recording fallback");
   tx.Initialize(Vector3.zero,0,.3f,new Vector3(-1,0,0),float.MaxValue*.8f);tx.SetContentScale(1);tx.SetContentPose(new Vector3(float.MaxValue*.5f,0,0),0);tx.SetRadiusMultiplier(2);tx.RestoreDefaultSizes();
   Need(tx.ContentScale==1&&tx.RadiusMultiplier==2,"failed size reset partially changed requested state");
+  // RFU Go2 uses source Z as Unity Y. The authored floor, not below-floor
+  // bounds outliers, must land on the circle after fit, magnification and PIN.
+  var plane=new RerunXR.Presentation.RecordingSourceFloorPlane{NormalZ=1,Height=-.1f};
+  var rfu=Matrix4x4.RFU;var recordingCenter=new Vector3(-2.975f,12.425f,.35f);
+  Need(RerunXR.Presentation.FloorProof.TryCenteredSourceFloor(plane,rfu,recordingCenter,out var floor),"Go2 RFU floor did not map to horizontal Unity plane");
+  Need(MathF.Abs(floor+.45f)<.00001f,"Go2 floor lost recorded view/centering transform");
+  Need(!RerunXR.Presentation.FloorProof.TryCenteredSourceFloor(plane,Matrix4x4.identity,recordingCenter,out _),"nonhorizontal root floor silently admitted");
+  var floorOwner=new RerunXR.Presentation.WorkspaceSpatialPresentation();var circle=new Vector3(1,1.2f,2);var rootPoint=new Vector3(-3,13,-.1f);
+  var localFloor=rfu.MultiplyPoint3x4(rootPoint)-rfu.MultiplyPoint3x4(recordingCenter);
+  foreach(float contentScale in new[]{.6f/30.1f*4,.6f/30.1f*8,.001f,1f,100f}){
+   floorOwner.Initialize(circle,35,.33f,new Vector3(0,floor,0),contentScale);floorOwner.SetSubjectAnchor(new Vector3(.1f,.65f,.2f),true);
+   floorOwner.Evaluate(circle,rotation,contentScale,.1f,true,true,0,out pos,out yaw,out size);
+   var worldFloor=pos+yaw*(localFloor*size);
+   Need(MathF.Abs(worldFloor.y-circle.y)<.0001f&&floorOwner.PresentedClip.Radius==.33f,"pinned/scaled Go2 floor lifted off unchanged circle");
+  }
   s.Reset();Need(!s.Initialized&&!s.PresentedClip.Enabled,"source reset retained spatial state");
   Console.WriteLine("PASS actual workspace spatial owner: independent scales, cap, stable clip revision, bottom anchor, planar data, previews, reset");
  }
@@ -159,6 +191,8 @@ class WorkspaceSpatialStateTests(unittest.TestCase):
  public event Action Released;public ReleaseAccessor(RerunXR.Presentation.MotionSystem m){motion=m;}
  void EndPointerWorkspaceGrab(){} /*RELEASE*/
 }'''.replace('/*RELEASE*/',release_method)
+        floor_method=method(Path(__file__).resolve().parents[1]/'clients/unity/Assets/RerunXRUnityClient/Runtime/SpatialViewPresentation.cs','public static bool TryCenteredSourceFloor(')
+        floor_accessor='namespace RerunXR.Presentation {class FloorProof {'+floor_method+'}}'
         geometry=manipulator[manipulator.index('        public static bool TryAnchoredContentOffset('):manipulator.index('        void RaiseScaleStarted(')]
         math_accessor='class GestureMathProof {static bool Finite(float v)=>!float.IsNaN(v)&&!float.IsInfinity(v);static bool Finite(Vector3 v)=>Finite(v.x)&&Finite(v.y)&&Finite(v.z);'+geometry+'}'
-        execute('using System;\nusing UnityEngine;\n'+SHIM+production.replace('using UnityEngine;','')+accessor+release_accessor+math_accessor+CHECKS)
+        execute('using System;\nusing UnityEngine;\nusing RerunXR.Presentation;\n'+SHIM+production.replace('using UnityEngine;','')+accessor+release_accessor+math_accessor+floor_accessor+CHECKS)

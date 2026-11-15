@@ -27,7 +27,7 @@
     },
     {
       "id": "example.go2-moving.transition",
-      "text": "Follow a longer office traverse through the height-coloured laser map, alongside the robot’s camera view.",
+      "text": "Follow Go2 through the office.",
       "language": "en",
       "kind": "screen"
     },
@@ -129,7 +129,7 @@
     },
     {
       "id": "guidance.wrist",
-      "text": "Open the main menu here.",
+      "text": "Open the main menu by clicking the button on your wrist.",
       "language": "en",
       "kind": "label"
     },
@@ -181,7 +181,7 @@
     },
     {
       "id": "example.go2-moving.transition.zh",
-      "text": "结合机器人的相机视图，沿着按高度着色的激光地图，跟随它穿行办公室。",
+      "text": "跟随 Go2 穿行办公室。",
       "language": "zh",
       "kind": "screen"
     },
@@ -283,7 +283,7 @@
     },
     {
       "id": "guidance.wrist.zh",
-      "text": "在这里打开主菜单。",
+      "text": "点击手腕上的按钮，打开主菜单。",
       "language": "zh",
       "kind": "label"
     },

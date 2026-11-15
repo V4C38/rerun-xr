@@ -26,6 +26,23 @@ namespace RerunXR.Spikes.Editor
             requestedExitCode = Math.Max(requestedExitCode, code);
         }
 
+        // These diagnostics are emitted only because the synchronous renders fixture
+        // exercises runtime transitions without entering Play Mode. Individual Run
+        // already permitted them. Keep their full evidence and preserve every actual
+        // transition assertion; never admit an unknown error or a runtime-mode error.
+        internal static bool ExpectedEditModeDiagnostic(string check, string message, string stack, LogType type, bool isPlaying)
+        {
+            if (check != "renders" || isPlaying || type != LogType.Error || message == null || stack == null ||
+                !stack.Contains("RerunXR.Spikes.Editor.UiAuditVerification:Run (")) return false;
+            if (message == "Destroy may not be called from edit mode! Use DestroyImmediate instead.\nDestroying an object in edit mode destroys it permanently.")
+                return stack.Contains("UnityEngine.Object:Destroy (") &&
+                    (stack.Contains("RerunXR.Presentation.IllustratedDocument:SetContent (") ||
+                     stack.Contains("RerunXR.Presentation.ExampleHero:HideImmediately ("));
+            return message == "Instantiating material due to calling renderer.material during edit mode. This will leak materials into the scene. You most likely want to use renderer.sharedMaterial instead." &&
+                stack.Contains("UnityEngine.Renderer:get_material (") &&
+                stack.Contains("RerunXR.Presentation.TimelinePointerInput:ShowAim (");
+        }
+
         static readonly Dictionary<string, Action> Checks = new Dictionary<string, Action>(StringComparer.Ordinal)
         {
             ["localization"] = UiLocalizationVerification.Run,
@@ -56,10 +73,14 @@ namespace RerunXR.Spikes.Editor
                     var clock = Stopwatch.StartNew();
                     string error = null;
                     var loggedErrors = new List<string>();
+                    var expectedEditModeDiagnostics = new List<string>();
                     Application.LogCallback capture = (message, stack, type) =>
                     {
-                        if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
-                            loggedErrors.Add(message + (string.IsNullOrEmpty(stack) ? "" : "\n" + stack));
+                        var diagnostic = message + (string.IsNullOrEmpty(stack) ? "" : "\n" + stack);
+                        if (ExpectedEditModeDiagnostic(name, message, stack, type, Application.isPlaying))
+                            expectedEditModeDiagnostics.Add(diagnostic);
+                        else if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+                            loggedErrors.Add(diagnostic);
                     };
                     try
                     {
@@ -101,6 +122,8 @@ namespace RerunXR.Spikes.Editor
                         ["result"] = error == null ? "passed" : "failed",
                         ["error"] = error,
                         ["seconds"] = Math.Round(clock.Elapsed.TotalSeconds, 3),
+                        ["expected_editmode_diagnostic_count"] = expectedEditModeDiagnostics.Count,
+                        ["expected_editmode_diagnostics"] = new JArray(expectedEditModeDiagnostics),
                     });
                     File.WriteAllText(output, new JObject
                     {

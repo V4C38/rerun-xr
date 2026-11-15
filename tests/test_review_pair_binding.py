@@ -13,12 +13,30 @@ review=importlib.util.module_from_spec(spec);spec.loader.exec_module(review)
 
 class PairedReviewBinding(unittest.TestCase):
     def fixture(self,root):
-        project=root/'project';source=project/'Assets/RerunXRUnityClient/Runtime/Marker.cs';source.parent.mkdir(parents=True);source.write_text('// runtime fixture')
+        # Production resolves the Unity project before writing absolute source keys.
+        # macOS may expose its temporary directory through /var -> /private/var.
+        project=root.resolve()/'project';source=project/'Assets/RerunXRUnityClient/Runtime/Marker.cs';source.parent.mkdir(parents=True);source.write_text('// runtime fixture')
         identity=review.runtime_identity(project);audit=root/'audit';apk=audit/'android/audio/rerun-xr-replay.apk';apk.parent.mkdir(parents=True);apk.write_bytes(b'qualified APK fixture')
         qualification={'result':'passed','apk_sha256':review.digest(apk)}
         (audit/'bundled-apk.json').write_text(json.dumps(qualification))
         (audit/'source-identity.json').write_text(json.dumps({'unchanged':True,'apk_sha256':qualification['apk_sha256'],'apk_runtime_sources_verified':True,'files':{str(project/name):value for name,value in identity.items()}}))
         return project,identity,audit,apk,qualification
+
+    def test_package_only_needs_current_aggregate_and_unchanged_evidence(self):
+        with tempfile.TemporaryDirectory(prefix='review-reused-software-') as directory:
+            project,identity,audit,apk,qualification=self.fixture(Path(directory))
+            source=json.loads((audit/'source-identity.json').read_text());source['software_checks_reused']=True
+            (audit/'source-identity.json').write_text(json.dumps(source))
+            with self.assertRaises(FileNotFoundError):review.qualified_apk(audit,project,identity)
+            proof=audit/'proof.json';proof.write_text('original passing evidence')
+            evidence={'path':str(proof),'sha256':review.digest(proof)}
+            aggregate={'result':'passed','qualified':True,'software_passed':True,'apk':{'sha256':qualification['apk_sha256']},'runtime_identity':identity,'source_inputs':source['files'],**{key:evidence for key in ('first_pass','targeted','package_source_receipt','full_unit_log')}}
+            receipt=audit/'final-qualification.json';receipt.write_text(json.dumps(aggregate))
+            self.assertEqual(review.qualified_apk(audit,project,identity),(apk,qualification))
+            aggregate['apk']['sha256']='stale';receipt.write_text(json.dumps(aggregate))
+            with self.assertRaisesRegex(AssertionError,'another APK'):review.qualified_apk(audit,project,identity)
+            aggregate['apk']['sha256']=qualification['apk_sha256'];receipt.write_text(json.dumps(aggregate));proof.write_text('changed')
+            with self.assertRaisesRegex(AssertionError,'evidence changed'):review.qualified_apk(audit,project,identity)
 
     def test_apk_gate_rejects_stale_sources_and_unqualified_candidate(self):
         with tempfile.TemporaryDirectory(prefix='paired-review-') as directory:
@@ -29,6 +47,34 @@ class PairedReviewBinding(unittest.TestCase):
             with self.assertRaisesRegex(AssertionError,'unresolved qualification'):review.qualified_apk(audit,project,identity)
             source.pop('candidate_mode');source['unchanged']=False;(audit/'source-identity.json').write_text(json.dumps(source))
             with self.assertRaisesRegex(AssertionError,'preserve'):review.qualified_apk(audit,project,identity)
+
+    def test_existing_apk_collection_requires_passed_software_report_for_same_apk(self):
+        with tempfile.TemporaryDirectory(prefix='paired-review-existing-') as directory:
+            project,identity,audit,apk,qualification=self.fixture(Path(directory))
+            source=json.loads((audit/'source-identity.json').read_text())
+            source.update(candidate_mode=False,collect_failures=True,existing_apk_reused=True)
+            (audit/'source-identity.json').write_text(json.dumps(source))
+            report=audit/'candidate-report.json'
+            with self.assertRaises(FileNotFoundError):review.qualified_apk(audit,project,identity)
+            collected={'mode':'existing-apk-collect-failures','result':'failed','qualified':False,'software_passed':False,'apk':{'sha256':qualification['apk_sha256'],'reused':True,'fresh_build':False}}
+            report.write_text(json.dumps(collected))
+            with self.assertRaisesRegex(AssertionError,'unresolved qualification'):review.qualified_apk(audit,project,identity)
+            collected.update(result='passed',qualified=True)
+            report.write_text(json.dumps(collected))
+            with self.assertRaisesRegex(AssertionError,'unresolved qualification'):review.qualified_apk(audit,project,identity)
+            collected['software_passed']=True;collected['apk']['sha256']='wrong-apk'
+            report.write_text(json.dumps(collected))
+            with self.assertRaisesRegex(AssertionError,'unresolved qualification'):review.qualified_apk(audit,project,identity)
+            collected['apk']['sha256']=qualification['apk_sha256'];report.write_text(json.dumps(collected))
+            self.assertEqual(review.qualified_apk(audit,project,identity),(apk,qualification))
+
+    def test_fixture_matches_canonical_project_paths_through_directory_alias(self):
+        with tempfile.TemporaryDirectory(prefix='paired-review-alias-') as directory:
+            root=Path(directory);actual=root/'actual';actual.mkdir();alias=root/'alias'
+            alias.symlink_to(actual,target_is_directory=True)
+            project,identity,audit,apk,qualification=self.fixture(alias)
+            self.assertEqual(project,project.resolve())
+            self.assertEqual(review.qualified_apk(audit,project,identity),(apk,qualification))
 
     def test_source_receipt_from_software_only_cannot_qualify_an_existing_apk(self):
         with tempfile.TemporaryDirectory(prefix='paired-review-') as directory:
